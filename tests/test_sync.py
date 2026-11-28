@@ -122,9 +122,11 @@ def _install_servers(
     ids: dict[str, str] = {}
     adapters: dict[str, _FakePlaylistAdapter] = {}
     login_id: Optional[str] = None
-    for row_data, adapter in specs:
-        is_login = bool(row_data.pop("is_login", False))
-        row = db.insert_media_server_row(row_data)
+    for idx, (row_data, adapter) in enumerate(specs):
+        data = dict(row_data)
+        is_login = bool(data.pop("is_login", False))
+        data.setdefault("sort_order", idx)
+        row = db.insert_media_server_row(data)
         ids[row["name"]] = row["id"]
         adapters[row["id"]] = adapter
         if is_login:
@@ -1641,8 +1643,8 @@ def test_coordinator_server_failure_does_not_stop_next_server(monkeypatch: pytes
             db,
             cfg,
             [
-                ({"kind": "jellyfin", "name": "Alpha Failing", "url": "http://jf1:8096"}, failing_adapter),
-                ({"kind": "jellyfin", "name": "Beta Ok", "url": "http://jf2:8096"}, ok_adapter),
+                ({"kind": "jellyfin", "name": "Alpha Failing", "url": "http://jf1:8096", "sort_order": 0}, failing_adapter),
+                ({"kind": "jellyfin", "name": "Beta Ok", "url": "http://jf2:8096", "sort_order": 1}, ok_adapter),
             ],
         )
 

@@ -7,6 +7,8 @@ import socket
 # Response models reject undeclared keys under test (see api/response_models.py). Must precede any
 # trackseerr import because ApiModel reads it at import time.
 os.environ.setdefault("TRACKSEERR_STRICT_RESPONSES", "1")
+# Disable background/manual GitHub update checks by default in tests so no test reaches api.github.com.
+os.environ.setdefault("UPDATE_CHECK", "false")
 
 
 import pytest
@@ -184,6 +186,7 @@ def _stop_worker_singletons_started_since(before: set) -> None:
         import_list_worker,
         mix_worker,
         pending_worker,
+        update_check,
     )
 
     workers = {
@@ -194,6 +197,7 @@ def _stop_worker_singletons_started_since(before: set) -> None:
         "ArtistRefreshWorkerThread": artist_refresh_worker.artist_refresh_worker,
         "ImportListWorkerThread": import_list_worker.import_list_worker,
         "MixWorkerThread": mix_worker.mix_worker,
+        "UpdateCheckWorkerThread": update_check.update_check_worker,
     }
     for thread in [t for t in threading.enumerate() if t not in before and t.name in workers]:
         workers[thread.name].stop()
