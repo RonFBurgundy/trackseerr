@@ -159,7 +159,7 @@ def test_one_server_errors_other_continues(db: Database, music: Path) -> None:
     with patch.object(registry, "build_adapter", side_effect=lambda r: s1 if r.id == "s1" else s2):
         run = lh.run_check(db, None, music_root=music)
 
-    assert run["error"] is None
+    assert run["error"] == "Plex 1: Could not read the media server library: MediaServerError"
     assert run["errors"] == ["Plex 1: Could not read the media server library: MediaServerError"]
     assert run["server_kind"] == "Jellyfin 2"
     got = findings(db)
@@ -183,7 +183,8 @@ def test_fake_paths_on_one_server_keep_other_server_findings(db: Database, music
     with patch.object(registry, "build_adapter", side_effect=lambda r: s1 if r.id == "s1" else s2):
         run = lh.run_check(db, None, music_root=music)
 
-    assert run["error"] is None
+    assert run["error"].startswith("Subsonic 1:") and "Report Real Path" in run["error"]
+    assert db.get_last_library_health_run()["error"] == run["error"]
     assert len(run["errors"]) == 1
     assert run["errors"][0].startswith("Subsonic 1:") and "Report Real Path" in run["errors"][0]
     got = findings(db)

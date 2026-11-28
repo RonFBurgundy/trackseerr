@@ -846,7 +846,7 @@ def _execute(db: Any, server: Optional[Any], music_root: Path, now: datetime) ->
     run["unindexed"] = sum(1 for r in rows if r["kind"] == KIND_UNINDEXED)
     run["stale"] = sum(1 for r in rows if r["kind"] == KIND_STALE)
     run["mapping_auto"] = any(c["mapping_auto"] for _, _, _, c in results)
-    return _finish(db, run)
+    return _finish(db, run, "; ".join(errors) if errors else None)
 
 
 def _chain(head: list[Any], rest: Iterator[Any]) -> Iterator[Any]:
