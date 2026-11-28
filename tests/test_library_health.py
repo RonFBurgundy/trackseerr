@@ -368,6 +368,43 @@ def test_relative_server_paths_join_onto_music_root(db, music):
     assert run["unindexed"] == 0 and run["stale"] == 0 and f.exists()
 
 
+def test_subsonic_fake_paths_give_hint_not_findings(db, music):
+    f = touch(music / "Art/Alb (2018)/01 - T.flac")
+    server = FakeServer([ServerFileRef("1", "Art/Alb/01 - T.flac")], kind="subsonic")
+    server.paths_relative = True
+    run = check(db, server, music)
+    assert run["error"] and "Report Real Path" in run["error"]
+    assert not [r for r in findings(db).values() if r["kind"] in (lh.KIND_UNINDEXED, lh.KIND_STALE)]
+    assert f.exists()
+
+
+def test_subsonic_fake_paths_clear_old_findings(db, music):
+    touch(music / "Art/Alb/1.flac")
+    touch(music / "Art/Alb/2.flac")
+    s_partial = FakeServer([ServerFileRef("1", "Art/Alb/1.flac")], kind="subsonic")
+    s_partial.paths_relative = True
+    first = check(db, s_partial, music)
+    assert first["unindexed"] == 1
+    assert findings(db)
+
+    s_fake = FakeServer([ServerFileRef("1", "Other/Alb/01 - T.flac")], kind="subsonic")
+    s_fake.paths_relative = True
+    second = check(db, s_fake, music)
+    assert second["error"] and "Report Real Path" in second["error"]
+    assert not [r for r in findings(db).values() if r["kind"] in (lh.KIND_UNINDEXED, lh.KIND_STALE)]
+
+
+def test_subsonic_absolute_real_paths_are_mapped(db, music):
+    f = touch(music / "Art/Alb/1.flac")
+    server = FakeServer([ServerFileRef("1", "/music/Art/Alb/1.flac")], kind="subsonic")
+    server.paths_relative = True
+    run = check(db, server, music)
+    assert run["error"] is None
+    assert run["unindexed"] == 0 and f.exists()
+    m = db.get_media_server_path_mapping()
+    assert m is not None and m["auto"] is True and m["server_prefix"] == "/music"
+
+
 # ------------------------------------------------------------------ error handling
 
 

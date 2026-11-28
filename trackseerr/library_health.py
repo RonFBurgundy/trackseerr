@@ -9,6 +9,7 @@ gone from disk). ``weak_match`` findings are written by the importer (``record_w
 import fnmatch
 import logging
 import os
+import re
 import stat
 import threading
 from dataclasses import dataclass, field
@@ -552,6 +553,28 @@ class _ScanError(Exception):
     """Per-server scan failure carrying a user-facing message."""
 
 
+class _FakePathsError(_ScanError):
+    """Subsonic/Navidrome returned tag-derived fake paths instead of real filesystem paths."""
+
+
+SUBSONIC_REAL_PATH_HINT = (
+    "Navidrome is reporting made-up file paths built from tags, so no file could be matched. "
+    "In Navidrome, open Settings, then Players, pick the TrackSeerr player and turn on Report Real Path. "
+    "Then run the check again."
+)
+
+_WIN_DRIVE_RE = re.compile(r"^[A-Za-z]:/")
+
+
+def _paths_look_absolute(refs: list[Any]) -> bool:
+    """True when the non-empty majority (>50%) of sample paths start with '/' or a Windows drive."""
+    non_empty = [p for p in (str(getattr(r, "path", "") or "").replace("\\", "/") for r in refs) if p]
+    if not non_empty:
+        return False
+    abs_count = sum(1 for p in non_empty if p.startswith("/") or bool(_WIN_DRIVE_RE.match(p)))
+    return abs_count * 2 > len(non_empty)
+
+
 def _saved_row_mapping(db: Any, rec: Any) -> Optional[dict[str, Any]]:
     row = db.get_media_server_row(rec.id)
     if row is not None:
@@ -580,6 +603,7 @@ def _resolve_mapping(
     disk_paths: list[str],
     first_refs: list[Any],
     *,
+    relative: bool = False,
     allow_legacy: bool = True,
 ) -> tuple[Optional[tuple[str, str]], bool]:
     """(mapping or None, auto). Uses the saved mapping; otherwise suggests one from a sample and persists it."""
@@ -596,7 +620,7 @@ def _resolve_mapping(
         if legacy_pair is not None:
             return legacy_pair
 
-    if server.paths_relative or not first_refs:
+    if relative or not first_refs:
         return None, False
     suggestion = path_mapping.suggest_mapping([r.path for r in first_refs[:SUGGEST_SAMPLE]], disk_paths)
     if suggestion is None:
@@ -607,6 +631,26 @@ def _resolve_mapping(
     else:
         db.set_media_server_path_mapping(payload)
     return (suggestion[0], suggestion[1]), True
+
+
+def _raise_if_fake_paths(
+    relative: bool,
+    zero_overlap: bool,
+    disk: dict[str, str],
+    server_map: dict[str, Any],
+    server_kind: str,
+) -> None:
+    if not (relative and zero_overlap and disk and server_map):
+        return
+    sample = next(iter(server_map.values())).path
+    logger.warning(
+        "library health: %s reported %d files (disk=%d) with zero path overlap (sample=%r); Report Real Path likely off",
+        server_kind or "server",
+        len(server_map),
+        len(disk),
+        sample,
+    )
+    raise _FakePathsError(SUBSONIC_REAL_PATH_HINT)
 
 
 def _scan_server(
@@ -630,10 +674,10 @@ def _scan_server(
             head.append(ref)
             if len(head) >= SUGGEST_SAMPLE:
                 break
+        relative = bool(server.paths_relative) and not _paths_look_absolute(head)
         mapping, auto = _resolve_mapping(
-            db, rec, server, server_kind, list(disk.values()), head, allow_legacy=allow_legacy
+            db, rec, server, server_kind, list(disk.values()), head, relative=relative, allow_legacy=allow_legacy
         )
-        relative = bool(server.paths_relative)
 
         def local_path(server_path: str) -> str:
             return path_mapping.apply_mapping(server_path, mapping, relative=relative, music_root=str(music_root))
@@ -656,6 +700,7 @@ def _scan_server(
     indexed_keys = set(disk) & set(server_map)
     unindexed = [disk[k] for k in sorted(set(disk) - indexed_keys)]
     zero_overlap = not indexed_keys
+    _raise_if_fake_paths(relative, zero_overlap, disk, server_map, server_kind)
     stale_keys = [] if zero_overlap and disk else sorted(set(server_map) - indexed_keys)
 
     root = str(music_root)
@@ -762,12 +807,17 @@ def _execute(db: Any, server: Optional[Any], music_root: Path, now: datetime) ->
     errors: list[str] = []
     raw_errors: list[str] = []
     failed_ids: set[str] = set()
+    fake_paths_seen = False
     for idx, (rec, srv) in enumerate(targets):
         label = rec.name if rec is not None else (str(getattr(srv, "kind", "") or "") or "server")
         server_id = rec.id if rec is not None else label
         try:
             srv_rows, counts = _scan_server(db, rec, srv, music_root, started, allow_legacy=(idx == 0))
             results.append((server_id, label, srv_rows, counts))
+        except _FakePathsError as exc:
+            errors.append(f"{label}: {exc}")
+            raw_errors.append(str(exc))
+            fake_paths_seen = True
         except _ScanError as exc:
             errors.append(f"{label}: {exc}")
             raw_errors.append(str(exc))
@@ -776,6 +826,10 @@ def _execute(db: Any, server: Optional[Any], music_root: Path, now: datetime) ->
     if errors:
         run["errors"] = errors
     if not results:
+        if fake_paths_seen:
+            db.delete_library_health_findings_not_seen(
+                [KIND_UNINDEXED, KIND_STALE], started, keep_server_ids=failed_ids or None
+            )
         err_msg = raw_errors[0] if len(targets) == 1 and targets[0][0] is None else "; ".join(errors)
         return _finish(db, run, err_msg)
 

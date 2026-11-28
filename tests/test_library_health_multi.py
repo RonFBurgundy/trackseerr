@@ -169,6 +169,35 @@ def test_one_server_errors_other_continues(db: Database, music: Path) -> None:
     ]
 
 
+def test_fake_paths_on_one_server_keep_other_server_findings(db: Database, music: Path) -> None:
+    f_ok = touch(music / "Art/Alb/1.flac")
+    f_miss = touch(music / "Art/Alb/2.flac")
+
+    r1 = _make_record("s1", "Plex 1", "plex", path_mapping={"server_prefix": "/s1", "local_prefix": str(music), "auto": False})
+    r2 = _make_record("s2", "Subsonic 1", "subsonic")
+    s1 = FakeServer([ref("/s1", music, f_ok)], kind="plex")
+    s2 = FakeServer([ServerFileRef("1", "Fake/Alb/01 - T.flac")], kind="subsonic")
+    s2.paths_relative = True
+
+    registry.install([r1, r2])
+    with patch.object(registry, "build_adapter", side_effect=lambda r: s1 if r.id == "s1" else s2):
+        run = lh.run_check(db, None, music_root=music)
+
+    assert run["error"] is None
+    assert len(run["errors"]) == 1
+    assert run["errors"][0].startswith("Subsonic 1:") and "Report Real Path" in run["errors"][0]
+    got = findings(db)
+    assert str(f_miss) in got
+    assert got[str(f_miss)]["detail"]["servers"] == [
+        {"id": "s1", "name": "Plex 1", "cause": lh.CAUSE_UNKNOWN},
+    ]
+    assert all(
+        srv["id"] != "s2"
+        for row in got.values()
+        for srv in (row.get("detail") or {}).get("servers", [])
+    )
+
+
 def test_per_server_mapping_and_auto_suggestion_saved_on_row(db: Database, music: Path) -> None:
     f1 = touch(music / "Art/Alb/1.flac")
     f2 = touch(music / "Art/Alb/2.flac")
