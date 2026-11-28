@@ -1658,4 +1658,55 @@ def test_coordinator_server_failure_does_not_stop_next_server(monkeypatch: pytes
         db.close()
 
 
+def test_coordinator_later_server_failure_marks_result_failed(monkeypatch: pytest.MonkeyPatch) -> None:
+    db, cfg = _seed_fanout_db()
+    try:
+        t1 = Track("Song 1", "Artist 1", "Album 1")
+        ok_adapter = _FakePlaylistAdapter(matched=[t1], missing=[])
+        failing_adapter = _FakePlaylistAdapter(exc=MediaServerConnectionError("boom", safe_detail="boom"))
+        _install_servers(
+            monkeypatch,
+            db,
+            cfg,
+            [
+                ({"kind": "jellyfin", "name": "Alpha Ok", "url": "http://jf1:8096", "sort_order": 0}, ok_adapter),
+                ({"kind": "jellyfin", "name": "Beta Failing", "url": "http://jf2:8096", "sort_order": 1}, failing_adapter),
+            ],
+        )
+
+        pl = Playlist(id="pl-1", name="Road Trip", tracks=[t1])
+        res = SyncCoordinator(cfg, None, db=db)._sync_one(pl)
+        assert res.success is False
+        assert "Beta Failing: boom" in res.error
+        assert len(ok_adapter.calls) == 1
+        assert len(failing_adapter.calls) == 1
+        assert res.matched_tracks == 1
+    finally:
+        db.close()
+
+
+def test_coordinator_all_servers_ok_stays_success(monkeypatch: pytest.MonkeyPatch) -> None:
+    db, cfg = _seed_fanout_db()
+    try:
+        t1 = Track("Song 1", "Artist 1", "Album 1")
+        ok1 = _FakePlaylistAdapter(matched=[t1], missing=[])
+        ok2 = _FakePlaylistAdapter(matched=[t1], missing=[])
+        _install_servers(
+            monkeypatch,
+            db,
+            cfg,
+            [
+                ({"kind": "jellyfin", "name": "Alpha Ok", "url": "http://jf1:8096", "sort_order": 0}, ok1),
+                ({"kind": "jellyfin", "name": "Beta Ok", "url": "http://jf2:8096", "sort_order": 1}, ok2),
+            ],
+        )
+
+        pl = Playlist(id="pl-1", name="Road Trip", tracks=[t1])
+        res = SyncCoordinator(cfg, None, db=db)._sync_one(pl)
+        assert res.success is True
+        assert res.error == ""
+    finally:
+        db.close()
+
+
 
