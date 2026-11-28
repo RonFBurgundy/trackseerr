@@ -129,8 +129,10 @@ TRACKS = [
 class Lidarr:
     """A tiny fake Lidarr behind a patched ``httpx.Client`` (record of calls in ``calls``)."""
 
+    BASE_URL = "http://lidarr.test:8686"
+
     def __init__(self, test_db):
-        test_db.update_lidarr_settings({"url": "http://lidarr.test:8686", "api_key": API_KEY})
+        test_db.update_lidarr_settings({"url": self.BASE_URL, "api_key": API_KEY})
         test_db.update_media_management_settings({"library_mode": "lidarr"})
         self.patcher = patch("trackseerr.clients.lidarr.httpx.Client")
         self.http = self.patcher.start().return_value.__enter__.return_value
@@ -152,6 +154,8 @@ class Lidarr:
         return sum(1 for m, u in self.calls if m == "GET" and u.endswith(suffix))
 
     def _get(self, url, **kw):
+        if not url.startswith(self.BASE_URL):
+            return _resp(404)
         self.calls.append(("GET", url))
         if self.delay:
             time.sleep(self.delay)
@@ -176,6 +180,8 @@ class Lidarr:
         raise AssertionError(f"unexpected GET {url}")
 
     def _write(self, method, url, kw):
+        if not url.startswith(self.BASE_URL):
+            return _resp(404)
         self.calls.append((method, url))
         self.puts.append((url, kw.get("json")))
         body = kw.get("json")
