@@ -140,6 +140,12 @@ environment:
   login once under **Settings > Account > Media server logins** instead. A saved login always wins: if you save one for
   yourself, your playlists go to that account even when your name matches the admin account.
 - Other Subsonic servers (Gonic, Airsonic) can't list their users, so only saved logins work there.
+- **Navidrome: turn on Report Real Path.** By default Navidrome makes up file paths from tags instead of giving
+  the real ones. TrackSeerr uses the real paths to find your songs for playlists and for the library health check.
+  Without them, the health check matches nothing and asks you to turn the option on. In Navidrome, open
+  **Settings > Players**, pick the TrackSeerr player, and turn on **Report Real Path**. Setting
+  `ND_SUBSONIC_DEFAULTREPORTREALPATH=true` on the Navidrome container only changes the default for new players,
+  so a TrackSeerr player that already exists still needs the switch.
 - Leave **Read play history** off: Navidrome can send plays to Last.fm and ListenBrainz itself.
 - If the server supports OpenSubsonic API keys, you can set `SUBSONIC_API_KEY` instead of a user and password. The
   hand-over needs a password login, not an API key.

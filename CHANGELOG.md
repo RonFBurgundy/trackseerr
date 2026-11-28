@@ -180,6 +180,7 @@ heading becomes the version and date.
 
 ### Fixed
 
+- Library health no longer flags your whole library for Navidrome. When Navidrome gives full file paths, TrackSeerr maps them on its own, and when it gives made-up paths, the check tells you to turn on **Report Real Path** instead. A message from one server now shows even when the other servers checked fine.
 - When a playlist starts syncing to a different Navidrome account (for example after you save your own login), the old copy TrackSeerr made is removed instead of left behind as a duplicate.
 - A scheduled sync keeps going to your other media servers when one of them fails.
 - Sync now on the Playlists page shows in the TrackSeerr logo menu, with which playlist is syncing to which server.
