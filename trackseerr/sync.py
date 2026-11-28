@@ -1,4 +1,5 @@
 import logging
+from dataclasses import replace
 from typing import TYPE_CHECKING, List, Optional
 
 from .clients.deezer import DeezerClient
@@ -14,6 +15,15 @@ if TYPE_CHECKING:
     from .storage import Database
 
 logger = logging.getLogger(__name__)
+
+
+def _combine_server_results(results: list[tuple[str, SyncResult]]) -> SyncResult:
+    base = results[0][1]
+    failures = [(label, r) for label, r in results if not r.success and not r.skipped]
+    if not failures:
+        return base
+    error = "; ".join(f"{label}: {r.error}" for label, r in failures)
+    return replace(base, success=False, error=error)
 
 
 class SyncCoordinator:
@@ -59,13 +69,13 @@ class SyncCoordinator:
             if not servers:
                 return self._match_without_media_server(pl)
             options = PlaylistSyncOptions.from_config(self.config, db=self.db)
-            first_result: Optional[SyncResult] = None
+            collected: list[tuple[str, SyncResult]] = []
             for rec, adapter in servers:
-                res_list = self._push_to_server(rec, adapter, pl, options)
-                if first_result is None and res_list:
-                    first_result = res_list[0]
-            if first_result is not None:
-                return first_result
+                label = rec.name if rec is not None else getattr(adapter, "kind", "") or "server"
+                for res in self._push_to_server(rec, adapter, pl, options):
+                    collected.append((label, res))
+            if collected:
+                return _combine_server_results(collected)
             return self._match_without_media_server(pl)
 
         server = as_media_server(self.plex)
