@@ -7,7 +7,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from trackseerr.clients.discovery import DiscoveryClient
+from trackseerr.clients.discovery import DiscoveryClient, DiscoveryUpstreamError
 from trackseerr.clients.mbid_enricher import MbidEnricherClient
 from trackseerr.models import (
     LibraryAlbum,
@@ -170,6 +170,7 @@ def _create_req(
     status: RequestStatus = RequestStatus.PROCESSING,
     batch_id: str | None = None,
     batch_kind: str | None = None,
+    trigger: str | None = None,
 ) -> dict[str, Any]:
     return db.create_request(
         MusicRequest(
@@ -183,6 +184,7 @@ def _create_req(
             status=status,
             batch_id=batch_id,
             batch_kind=batch_kind,
+            trigger=trigger,
         )
     )
 
@@ -493,7 +495,7 @@ def test_discography_batch_album_outside_catalog_is_unmatched(test_db: Database,
 
 def test_album_request_existing_unmonitored_artist(test_db: Database, mock_discovery, mock_enricher) -> None:
     # Pre-create artist and two albums with monitored=0
-    artist = test_db.upsert_library_artist(
+    test_db.upsert_library_artist(
         LibraryArtist(
             id="art-existing",
             name="Daft Punk",
@@ -502,7 +504,7 @@ def test_album_request_existing_unmonitored_artist(test_db: Database, mock_disco
             path="/music/Daft Punk",
         )
     )
-    alb1 = test_db.upsert_library_album(
+    test_db.upsert_library_album(
         LibraryAlbum(
             id="alb-1",
             artist_id="art-existing",
@@ -512,7 +514,7 @@ def test_album_request_existing_unmonitored_artist(test_db: Database, mock_disco
             foreign_album_id="deezer:album:302127",
         )
     )
-    alb2 = test_db.upsert_library_album(
+    test_db.upsert_library_album(
         LibraryAlbum(
             id="alb-2",
             artist_id="art-existing",
@@ -973,3 +975,286 @@ def test_delete_track_requeues_request(test_db: Database) -> None:
     due = test_db.list_requests_needing_catalog()
     assert [r["id"] for r in due] == ["req-del"]
     assert due[0]["catalog_track_id"] is None
+
+
+def test_seed_playlist_track_request_without_album_matches_single_album(
+    test_db: Database,
+    mock_discovery: MagicMock,
+    mock_enricher: MagicMock,
+) -> None:
+    test_db.upsert_library_artist(
+        LibraryArtist(
+            id="art-single",
+            name="French Artist",
+            foreign_artist_id="deezer:artist:900",
+            monitored=True,
+            monitor_option="none",
+        )
+    )
+    test_db.upsert_library_album(
+        LibraryAlbum(
+            id="alb-single",
+            artist_id="art-single",
+            title="French Dip",
+            foreign_album_id="deezer:album:9001",
+            album_type="single",
+            monitored=False,
+        )
+    )
+    mock_discovery.get_album_details.side_effect = lambda album_id, force=False: (
+        {
+            "id": "deezer:album:9001",
+            "title": "French Dip",
+            "artist": "French Artist",
+            "artist_id": "deezer:artist:900",
+            "tracks": [
+                {
+                    "id": "deezer:track:90011",
+                    "title": "French Dip",
+                    "track_number": 1,
+                    "disc_number": 1,
+                    "duration_seconds": 180.0,
+                },
+                {
+                    "id": "deezer:track:90012",
+                    "title": "French Dip (Instrumental)",
+                    "track_number": 2,
+                    "disc_number": 1,
+                    "duration_seconds": 180.0,
+                },
+            ],
+        }
+        if album_id == "deezer:album:9001"
+        else None
+    )
+
+    req = _create_req(
+        test_db,
+        req_id="req-pl-single",
+        artist="French Artist",
+        title="French Dip",
+        album=None,
+        foreign_id=None,
+        trigger="playlist",
+    )
+    res = seed_request_catalog(test_db, req, discovery_client=mock_discovery, enricher=mock_enricher)
+    assert res == "seeded"
+
+    row = test_db.conn.execute(
+        "SELECT catalog_seed_status, catalog_track_id, catalog_album_id FROM music_requests WHERE id = ?",
+        ("req-pl-single",),
+    ).fetchone()
+    assert row[0] == "seeded"
+    assert row[2] == "alb-single"
+
+    alb = test_db.get_library_album("alb-single")
+    assert alb["monitored"] is True
+    trk_main = test_db.get_library_track_by_foreign_id("deezer:track:90011", album_id="alb-single")
+    trk_inst = test_db.get_library_track_by_foreign_id("deezer:track:90012", album_id="alb-single")
+    assert trk_main is not None and trk_main["monitored"] is True
+    assert trk_inst is not None and trk_inst["monitored"] is False
+
+
+def test_seed_playlist_track_request_without_album_resolves_via_discovery_search(
+    test_db: Database,
+    mock_discovery: MagicMock,
+    mock_enricher: MagicMock,
+) -> None:
+    mock_discovery.search.return_value = [
+        {
+            "id": "deezer:track:3135553",
+            "title": "One More Time",
+            "artist": "Daft Punk",
+            "artist_discovery_id": "deezer:artist:27",
+            "album": "Discovery",
+            "album_discovery_id": "deezer:album:302127",
+        }
+    ]
+    req = _create_req(
+        test_db,
+        req_id="req-pl-search",
+        artist="Daft Punk",
+        title="One More Time",
+        album=None,
+        foreign_id=None,
+        trigger="playlist",
+    )
+    res = seed_request_catalog(test_db, req, discovery_client=mock_discovery, enricher=mock_enricher)
+    assert res == "seeded"
+
+    row = test_db.conn.execute(
+        "SELECT catalog_seed_status, catalog_track_id, catalog_album_id FROM music_requests WHERE id = ?",
+        ("req-pl-search",),
+    ).fetchone()
+    assert row[0] == "seeded"
+    assert row[1] is not None
+    assert row[2] is not None
+
+    alb = test_db.get_library_album(row[2])
+    assert alb["title"] == "Discovery"
+    assert alb["monitored"] is True
+
+    trk_one_more = test_db.get_library_track(row[1])
+    assert trk_one_more["title"] == "One More Time"
+    assert trk_one_more["monitored"] is True
+
+    trk_aero = test_db.get_library_track_by_foreign_id("deezer:track:3135554", album_id=row[2])
+    assert trk_aero is not None
+    assert trk_aero["monitored"] is False
+
+
+def test_seed_playlist_track_request_discovery_search_upserts_missing_album(
+    test_db: Database,
+    mock_discovery: MagicMock,
+    mock_enricher: MagicMock,
+) -> None:
+    test_db.upsert_library_artist(
+        LibraryArtist(
+            id="art-missing-alb",
+            name="Daft Punk",
+            foreign_artist_id="deezer:artist:27",
+            monitored=True,
+            monitor_option="none",
+        )
+    )
+    mock_discovery.search.return_value = [
+        {
+            "id": "deezer:track:3135553",
+            "title": "One More Time",
+            "artist": "Daft Punk",
+            "artist_discovery_id": "deezer:artist:27",
+            "album": "Discovery",
+            "album_discovery_id": "deezer:album:302127",
+        }
+    ]
+    req = _create_req(
+        test_db,
+        req_id="req-pl-upsert-alb",
+        artist="Daft Punk",
+        title="One More Time",
+        album=None,
+        foreign_id=None,
+        trigger="playlist",
+    )
+    res = seed_request_catalog(test_db, req, discovery_client=mock_discovery, enricher=mock_enricher)
+    assert res == "seeded"
+
+    alb = test_db.get_library_album_by_foreign_id("deezer:album:302127")
+    assert alb is not None
+    assert alb["monitored"] is True
+
+    trk_one_more = test_db.get_library_track_by_foreign_id("deezer:track:3135553", album_id=alb["id"])
+    trk_aero = test_db.get_library_track_by_foreign_id("deezer:track:3135554", album_id=alb["id"])
+    assert trk_one_more is not None and trk_one_more["monitored"] is True
+    assert trk_aero is not None and trk_aero["monitored"] is False
+
+
+def test_seed_playlist_track_request_album_with_remaster_suffix(
+    test_db: Database,
+    mock_discovery: MagicMock,
+    mock_enricher: MagicMock,
+) -> None:
+    req = _create_req(
+        test_db,
+        req_id="req-remaster-trk",
+        artist="Daft Punk",
+        title="One More Time",
+        album="Discovery (2006 Remaster)",
+        foreign_id=None,
+        trigger="playlist",
+    )
+    res = seed_request_catalog(test_db, req, discovery_client=mock_discovery, enricher=mock_enricher)
+    assert res == "seeded"
+
+    alb = test_db.get_library_album_by_foreign_id("deezer:album:302127")
+    assert alb is not None
+    assert alb["monitored"] is True
+    trk = test_db.get_library_track_by_foreign_id("deezer:track:3135553", album_id=alb["id"])
+    assert trk is not None and trk["monitored"] is True
+    trk_aero = test_db.get_library_track_by_foreign_id("deezer:track:3135554", album_id=alb["id"])
+    assert trk_aero is not None and trk_aero["monitored"] is False
+
+
+def test_seed_album_request_with_deluxe_suffix(
+    test_db: Database,
+    mock_discovery: MagicMock,
+    mock_enricher: MagicMock,
+) -> None:
+    req = _create_req(
+        test_db,
+        req_id="req-deluxe-alb",
+        artist="Daft Punk",
+        title="Random Access Memories (Deluxe Edition)",
+        item_type="album",
+        foreign_id=None,
+    )
+    res = seed_request_catalog(test_db, req, discovery_client=mock_discovery, enricher=mock_enricher)
+    assert res == "seeded"
+
+    alb = test_db.get_library_album_by_foreign_id("deezer:album:302128")
+    assert alb is not None
+    assert alb["monitored"] is True
+    tracks = test_db.list_library_tracks(album_id=alb["id"])
+    assert len(tracks) == 2
+    assert all(t["monitored"] is True for t in tracks)
+
+
+def test_seed_playlist_track_request_discovery_search_ignores_wrong_artist(
+    test_db: Database,
+    mock_discovery: MagicMock,
+    mock_enricher: MagicMock,
+) -> None:
+    mock_discovery.search.return_value = [
+        {
+            "id": "deezer:track:999999",
+            "title": "One More Time",
+            "artist": "Wrong Cover Band",
+            "artist_discovery_id": "deezer:artist:999",
+            "album": "Covers",
+            "album_discovery_id": "deezer:album:999",
+        }
+    ]
+    req = _create_req(
+        test_db,
+        req_id="req-pl-wrong-artist",
+        artist="Daft Punk",
+        title="One More Time",
+        album=None,
+        foreign_id=None,
+        trigger="playlist",
+    )
+    res = seed_request_catalog(test_db, req, discovery_client=mock_discovery, enricher=mock_enricher)
+    assert res == "unmatched"
+
+    row = test_db.conn.execute(
+        "SELECT catalog_seed_status, catalog_track_id, catalog_album_id FROM music_requests WHERE id = ?",
+        ("req-pl-wrong-artist",),
+    ).fetchone()
+    assert row[0] == "unmatched"
+    assert row[1] is None
+    assert row[2] is None
+
+
+def test_seed_playlist_track_request_discovery_search_handles_upstream_error(
+    test_db: Database,
+    mock_discovery: MagicMock,
+    mock_enricher: MagicMock,
+) -> None:
+    mock_discovery.search.side_effect = DiscoveryUpstreamError("Upstream unavailable")
+    req = _create_req(
+        test_db,
+        req_id="req-pl-upstream-err",
+        artist="Daft Punk",
+        title="One More Time",
+        album=None,
+        foreign_id=None,
+        trigger="playlist",
+    )
+    res = seed_request_catalog(test_db, req, discovery_client=mock_discovery, enricher=mock_enricher)
+    assert res == "unmatched"
+
+    row = test_db.conn.execute(
+        "SELECT catalog_seed_status FROM music_requests WHERE id = ?",
+        ("req-pl-upstream-err",),
+    ).fetchone()
+    assert row[0] == "unmatched"
