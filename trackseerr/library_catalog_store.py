@@ -1517,13 +1517,13 @@ class LibraryCatalogStoreMixin:
         return row is None
 
     def _monitor_track_for_new_file(self, track_id: str) -> None:
-        """A newly linked file monitors its track and album when the artist's option is ``existing``.
+        """A newly linked file monitors its track and album when the artist's option is ``existing`` or ``existing_and_future``.
 
         Caller holds the lock and commits. Other options and unmonitored artists are left alone.
         """
         owner = (
             "EXISTS (SELECT 1 FROM library_artists ar WHERE ar.id = {col} "
-            "AND ar.monitor_option = 'existing' AND ar.monitored = 1)"
+            "AND ar.monitor_option IN ('existing', 'existing_and_future') AND ar.monitored = 1)"
         )
         self.conn.execute(
             "UPDATE library_albums SET monitored = 1, updated_at = CURRENT_TIMESTAMP "

@@ -167,7 +167,7 @@ def _ingest_album_tracks(
                     duration_seconds=dur,
                     monitored=(
                         bool(existing_trk["monitored"])
-                        if existing_trk and run.monitor_option == "existing"
+                        if existing_trk and run.monitor_option in ("existing", "existing_and_future")
                         else hydrated_track_monitored(run.monitor_option)
                     ),
                     foreign_track_id=foreign_track_id,
@@ -352,9 +352,9 @@ def ingest_artist_native(
     if metadata_profile is not None and monitored and resolved_monitor_option not in ("existing", "none") and run.albums_ingested:
         _defer_profile_recompute_after_ingest(db, enricher, discovery_client, artist_id, artist_name)
 
-    if resolved_monitor_option == "existing":
-        # Track-level "existing" on add: monitor exactly the tracks that already have files (none for a new artist,
-        # but a re-added folder may already own some).
+    if resolved_monitor_option in ("existing", "existing_and_future"):
+        # Track-level "existing" / "existing_and_future" on add: monitor tracks that already have files (none for a new
+        # artist, but a re-added folder may already own some).
         db.bulk_edit_library_artists([artist_id], apply_monitor_to_albums=True)
 
     # Pre-cache the artist image and every album cover (throttled, background) so the first view is local.

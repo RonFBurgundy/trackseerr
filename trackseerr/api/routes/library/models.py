@@ -41,6 +41,7 @@ class ArtistMonitoredRequest(BaseModel):
     # recomputes the albums like an option change (omitted: no recompute for a profile-only change).
     metadata_profile_id: Optional[int] = None
     apply_monitor_to_albums: Optional[bool] = None
+    preserve_monitored: bool = False
 
     @model_validator(mode="before")
     @classmethod
@@ -66,6 +67,7 @@ class ArtistBulkEditRequest(BaseModel):
     # Omitted: an unmonitor (monitored=false) cascades to albums (and native tracks) by default, so artists never end
     # up unmonitored with monitored children; an explicit value always wins.
     apply_monitor_to_albums: Optional[bool] = None
+    preserve_monitored: bool = False
     # Native only: tag ids to add to / remove from every selected artist (no overlap allowed).
     add_tags: list[int] = Field(default_factory=list)
     remove_tags: list[int] = Field(default_factory=list)
@@ -74,6 +76,14 @@ class ArtistBulkEditRequest(BaseModel):
     @classmethod
     def _deprecated_profile_keys(cls, data: Any) -> Any:
         return accept_deprecated_profile_keys(data)
+
+class BulkArtistsPreviewResult(ApiModel):
+    artists_affected: int
+    albums_to_monitor: int
+    albums_to_unmonitor: int
+    tracks_to_monitor: int
+    tracks_to_unmonitor: int
+
 
 class ArtistTagsRequest(BaseModel):
     tags: list[int] = Field(default_factory=list, description="Tag ids; replaces the artist's tags")
