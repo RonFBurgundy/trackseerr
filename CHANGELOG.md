@@ -180,6 +180,7 @@ heading becomes the version and date.
 
 ### Fixed
 
+- Playlist track requests without an album name (and requests whose album title includes remaster or deluxe suffixes) now resolve and monitor the right song in your library instead of leaving the artist added with nothing monitored.
 - Library health no longer flags your whole library for Navidrome. When Navidrome gives full file paths, TrackSeerr maps them on its own, and when it gives made-up paths, the check tells you to turn on **Report Real Path** instead. A message from one server now shows even when the other servers checked fine.
 - A scheduled or one-shot sync that pushes to several media servers now reports a failure on any of them, naming the server, instead of only the first server's result.
 - When a playlist starts syncing to a different Navidrome account (for example after you save your own login), the old copy TrackSeerr made is removed instead of left behind as a duplicate.
