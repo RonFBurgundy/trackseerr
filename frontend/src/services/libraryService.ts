@@ -30,6 +30,7 @@ import type {
 import type {
   BulkAlbumEditRequest,
   BulkAlbumEditResult,
+  BulkArtistEditPreview,
   BulkArtistEditRequest,
   BulkArtistEditResult,
   BulkTrackEditRequest,
@@ -318,6 +319,10 @@ export async function getAlbumTracksPaged(albumId: number | string, signal?: Abo
 
 export async function bulkEditArtists(body: BulkArtistEditRequest): Promise<BulkArtistEditResult> {
   return apiRequest<BulkArtistEditResult>('/api/library/artists/bulk-edit', { method: 'POST', body });
+}
+
+export async function previewBulkEditArtists(body: BulkArtistEditRequest): Promise<BulkArtistEditPreview> {
+  return apiRequest<BulkArtistEditPreview>('/api/library/artists/bulk-edit/preview', { method: 'POST', body });
 }
 
 export async function bulkEditAlbums(body: BulkAlbumEditRequest): Promise<BulkAlbumEditResult> {

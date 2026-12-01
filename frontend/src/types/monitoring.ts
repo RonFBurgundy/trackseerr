@@ -1,12 +1,13 @@
 import type { Schema } from './apiSchema';
 /** Native-library monitor options (Lidarr's own set is `LidarrMonitorOption`; it is intentionally separate). */
-export type MonitorOption = 'all' | 'albums' | 'singles_eps' | 'existing' | 'future' | 'none';
+export type MonitorOption = 'all' | 'albums' | 'singles_eps' | 'existing' | 'existing_and_future' | 'future' | 'none';
 
 export const MONITOR_OPTION_LABELS: Readonly<Record<MonitorOption, string>> = {
   all: 'All albums',
   albums: 'Albums only',
   singles_eps: 'Singles & EPs only',
   existing: 'Existing tracks',
+  existing_and_future: 'Existing & future',
   future: 'Future releases only',
   none: 'None',
 };
@@ -17,6 +18,7 @@ export const MONITOR_OPTION_HINTS: Readonly<Record<MonitorOption, string>> = {
   albums: 'Monitor studio albums only.',
   singles_eps: 'Monitor singles and EPs only.',
   existing: 'Monitor only the tracks you already have files for. Other tracks and albums stay unmonitored.',
+  existing_and_future: 'Monitor tracks you already have files for, plus any future releases.',
   future: 'Monitor only releases dated after the artist was added.',
   none: 'Monitor nothing.',
 };
@@ -35,12 +37,22 @@ export interface BulkArtistEditRequest {
   /** Native only: metadata profile id; an explicit null clears it, omitted leaves it alone. */
   metadata_profile_id?: number | null;
   apply_monitor_to_albums?: boolean;
+  /** Native only: keep currently monitored albums/tracks and only add newly matching items. */
+  preserve_monitored?: boolean;
   /** Native only: tag ids to add to / remove from every targeted artist (409 in Lidarr mode). */
   add_tags?: number[];
   remove_tags?: number[];
 }
 
 export type BulkArtistEditResult = Schema<'BulkArtistsResult'>;
+
+export interface BulkArtistEditPreview {
+  artists_affected: number;
+  albums_to_monitor: number;
+  albums_to_unmonitor: number;
+  tracks_to_monitor: number;
+  tracks_to_unmonitor: number;
+}
 
 /** Body of `POST /api/library/albums/bulk-edit`. */
 export interface BulkAlbumEditRequest {

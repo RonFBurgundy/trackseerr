@@ -1,7 +1,7 @@
-import { useCallback, useState } from 'react';
-import type { BulkArtistEditRequest, BulkArtistEditResult } from '@/types/monitoring';
-import { bulkEditArtists } from '@/services/libraryService';
-import { errorMessage } from '@/services/apiClient';
+import { useCallback, useEffect, useState } from 'react';
+import type { BulkArtistEditPreview, BulkArtistEditRequest, BulkArtistEditResult } from '@/types/monitoring';
+import { bulkEditArtists, previewBulkEditArtists } from '@/services/libraryService';
+import { ApiError, errorMessage } from '@/services/apiClient';
 import type { UseBulkSelectionReturn } from './useBulkSelection';
 
 /** The editable part of a bulk request; the target (ids or all) is added from the selection. */
@@ -23,6 +23,9 @@ export interface PendingArtistBulkEdit {
 export interface UseArtistBulkEditReturn {
   busy: boolean;
   pending: PendingArtistBulkEdit | null;
+  preview: BulkArtistEditPreview | null;
+  previewLoading: boolean;
+  previewError: string | null;
   /** Stages the patch for confirmation; nothing is sent until `confirm`. */
   request: (patch: ArtistBulkPatch, summary: string, changes: string, warnings?: string[]) => void;
   /** Sends the staged patch. Resolves true on success. The selection is kept so edits can be chained. */
@@ -50,7 +53,55 @@ export function useArtistBulkEdit(
 ): UseArtistBulkEditReturn {
   const [busy, setBusy] = useState<boolean>(false);
   const [pending, setPending] = useState<PendingArtistBulkEdit | null>(null);
+  const [preview, setPreview] = useState<BulkArtistEditPreview | null>(null);
+  const [previewLoading, setPreviewLoading] = useState<boolean>(false);
+  const [previewError, setPreviewError] = useState<string | null>(null);
   const { allMatching, selected } = selection;
+
+  useEffect(() => {
+    if (!pending) {
+      setPreview(null);
+      setPreviewLoading(false);
+      setPreviewError(null);
+      return;
+    }
+    const target: BulkArtistEditRequest = allMatching
+      ? { ...pending.patch, all: true }
+      : { ...pending.patch, artist_ids: Array.from(selected, String) };
+    if (!allMatching && (target.artist_ids?.length ?? 0) === 0) {
+      setPreview(null);
+      setPreviewLoading(false);
+      setPreviewError(null);
+      return;
+    }
+
+    let cancelled = false;
+    setPreview(null);
+    setPreviewLoading(true);
+    setPreviewError(null);
+
+    previewBulkEditArtists(target)
+      .then((res) => {
+        if (cancelled) return;
+        setPreview(res);
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        setPreview(null);
+        if (err instanceof ApiError && err.status === 409) {
+          setPreviewError(null);
+        } else {
+          setPreviewError(errorMessage(err, 'Preview unavailable'));
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setPreviewLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [pending, allMatching, selected]);
 
   const execute = useCallback(
     async (staged: PendingArtistBulkEdit): Promise<boolean> => {
@@ -96,5 +147,5 @@ export function useArtistBulkEdit(
   const confirm = useCallback(async (): Promise<boolean> => (pending ? execute(pending) : false), [pending, execute]);
   const cancel = useCallback((): void => setPending(null), []);
 
-  return { busy, pending, request, confirm, cancel };
+  return { busy, pending, preview, previewLoading, previewError, request, confirm, cancel };
 }
