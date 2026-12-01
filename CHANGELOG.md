@@ -13,6 +13,7 @@ heading becomes the version and date.
 
 ### Added
 
+- **Existing & future monitoring, additive bulk edit, and impact preview**: choose **Existing & future** to monitor every song you already own plus future releases; turn on **Keep current monitors (add-only)** in Library → Artists bulk edit to monitor owned files without unmonitoring hand-monitored or requested missing items; and see the exact album and track counts that will change before clicking Apply.
 - **Navidrome users without passwords**: with a Navidrome admin account in Settings, TrackSeerr imports every Navidrome user and hands each person their playlists on their own account. They don't need to sign in to TrackSeerr or share their password.
 - **Sync Targets by server**: users are listed in a section per media server, and an admin can link a person's accounts when their names differ (Settings → Users).
 - **Share adopted playlists**: after adopting a server playlist, pick who else gets it, on the same server or another one. The original owner's playlist is never written over.
