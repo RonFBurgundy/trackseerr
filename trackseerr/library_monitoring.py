@@ -11,7 +11,15 @@ import re
 from datetime import date, datetime
 from typing import Any, Mapping, Optional, Sequence
 
-NATIVE_MONITOR_OPTIONS: tuple[str, ...] = ("all", "albums", "singles_eps", "existing", "future", "none")
+NATIVE_MONITOR_OPTIONS: tuple[str, ...] = (
+    "all",
+    "albums",
+    "singles_eps",
+    "existing",
+    "existing_and_future",
+    "future",
+    "none",
+)
 
 # Default for new native artists and a fresh install's "add" setting: monitor exactly the tracks with files.
 DEFAULT_MONITOR_OPTION = "existing"
@@ -207,6 +215,16 @@ def _added_date(artist_added_at: object) -> Optional[date]:
     return _parse_partial_date(str(artist_added_at).strip()[:10])
 
 
+def _is_future_release(
+    release_date: Optional[str], year: Optional[int], artist_added_at: object
+) -> bool:
+    released = _album_date(release_date, year)
+    added = _added_date(artist_added_at)
+    if released is None or added is None:
+        return False
+    return released > added
+
+
 def album_monitored_for_option(
     option: str,
     *,
@@ -221,15 +239,23 @@ def album_monitored_for_option(
 ) -> bool:
     """Decides an album's monitored flag from its artist's monitor option and optional metadata profile.
 
-    ``existing`` ignores the profile (files win: the user owns those releases) and ``none`` is always False. For
-    every other option an album outside ``profile`` is not auto-monitored. ``profile=None`` is the original
-    behaviour. Unknown options and unknown/unparseable dates (for ``future``) yield False. ``future`` means the album's
-    release date (year-only dates pad to Jan 1) is strictly after the date the artist was added.
+    ``existing`` ignores the profile (files win: the user owns those releases) and ``none`` is always False.
+    ``existing_and_future`` combines ``existing`` (files always win, ignoring ``profile``) with ``future`` (releases
+    strictly after the artist was added that match ``profile``). For every other option an album outside ``profile``
+    is not auto-monitored. ``profile=None`` is the original behaviour. Unknown options and unknown/unparseable dates
+    (for ``future``) yield False. ``future`` means the album's release date (year-only dates pad to Jan 1) is strictly
+    after the date the artist was added.
     """
     if not artist_monitored:
         return False
     if option == "existing":
         return bool(has_files)
+    if option == "existing_and_future":
+        if has_files:
+            return True
+        if not album_in_metadata_profile(profile, album_type, secondary_types):
+            return False
+        return _is_future_release(release_date, year, artist_added_at)
     if not album_in_metadata_profile(profile, album_type, secondary_types):
         return False
     if option == "all":
@@ -239,11 +265,7 @@ def album_monitored_for_option(
     if option == "singles_eps":
         return normalize_album_type(album_type) in ("single", "ep")
     if option == "future":
-        released = _album_date(release_date, year)
-        added = _added_date(artist_added_at)
-        if released is None or added is None:
-            return False
-        return released > added
+        return _is_future_release(release_date, year, artist_added_at)
     return False
 
 
@@ -304,10 +326,21 @@ IN_PROFILE_SQL = (
 ALBUM_MONITORED_SQL = (
     "CASE WHEN {art_mon} = 0 THEN 0 "
     f"WHEN {{opt}} = 'existing' THEN {HAS_FILES_SQL} "
+    f"WHEN {{opt}} = 'existing_and_future' THEN ({HAS_FILES_SQL} "
+    f"OR ({IN_PROFILE_SQL} AND COALESCE(({ALBUM_DATE_SQL}) > date(ar.created_at), 0))) "
     f"WHEN NOT {IN_PROFILE_SQL} THEN 0 "
     "WHEN {opt} = 'all' THEN 1 "
     f"WHEN {{opt}} = 'albums' THEN ({ALBUM_TYPE_SQL} = 'album') "
     f"WHEN {{opt}} = 'singles_eps' THEN ({ALBUM_TYPE_SQL} IN ('single', 'ep')) "
     f"WHEN {{opt}} = 'future' THEN COALESCE(({ALBUM_DATE_SQL}) > date(ar.created_at), 0) "
     "ELSE 0 END"
+)
+# SQL twin for track-level monitoring given an album's monitored expression ``{album_monitored}``.
+# Expects ``library_tracks``, ``library_albums`` aliased as ``a``, and ``library_artists`` aliased as ``ar``.
+TRACK_MONITORED_SQL = (
+    "CASE "
+    f"WHEN ar.monitor_option = 'existing' THEN ({{album_monitored}}) AND {TRACK_HAS_FILE_SQL} "
+    f"WHEN ar.monitor_option = 'existing_and_future' THEN ({{album_monitored}}) AND "
+    f"({TRACK_HAS_FILE_SQL} OR ({IN_PROFILE_SQL} AND COALESCE(({ALBUM_DATE_SQL}) > date(ar.created_at), 0))) "
+    "ELSE ({album_monitored}) END"
 )

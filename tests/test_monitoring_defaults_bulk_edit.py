@@ -9,6 +9,7 @@ import pytest
 from trackseerr.artist_refresh import refresh_single_artist
 from trackseerr.clients.mbid_enricher import MbidEnricherClient
 from trackseerr.library_monitoring import (
+    ALBUM_MONITORED_SQL,
     NATIVE_MONITOR_OPTIONS,
     album_monitored_for_option,
 )
@@ -46,7 +47,15 @@ def _helper(option: str, **kw: Any) -> bool:
 
 class TestHelper:
     def test_options_constant(self):
-        assert NATIVE_MONITOR_OPTIONS == ("all", "albums", "singles_eps", "existing", "future", "none")
+        assert NATIVE_MONITOR_OPTIONS == (
+            "all",
+            "albums",
+            "singles_eps",
+            "existing",
+            "existing_and_future",
+            "future",
+            "none",
+        )
 
     @pytest.mark.parametrize("option", NATIVE_MONITOR_OPTIONS)
     def test_unmonitored_artist_is_always_false(self, option):
@@ -547,3 +556,255 @@ def test_bulk_edit_albums_lidarr_mode_uses_single_call(app_and_client, test_db, 
     lidarr.bulk_edit_artists.assert_called_once_with([1, 2], monitored=False, quality_profile_id=3)
     r = client.post("/api/library/artists/bulk-edit", json={"artist_ids": ["1"], "monitor_option": "future"}, headers=h)
     assert r.status_code == 400
+
+
+def _create_albums_only_profile(db: Database, name: str = "Albums Only") -> dict[str, Any]:
+    return db.create_metadata_profile(name, ["album"], ["studio"])
+
+
+def test_existing_and_future_python_and_sql_parity(test_db: Database):
+    prof = _create_albums_only_profile(test_db)
+    pid = int(prof["id"])
+
+    _seed_artist(test_db, "EF-MON", option="existing_and_future", monitored=True, created_at=ADDED)
+    test_db.conn.execute("UPDATE library_artists SET metadata_profile_id = ? WHERE id = ?", (pid, "EF-MON"))
+    _seed_artist(test_db, "EF-OFF", option="existing_and_future", monitored=False, created_at=ADDED)
+    test_db.conn.execute("UPDATE library_artists SET metadata_profile_id = ? WHERE id = ?", (pid, "EF-OFF"))
+    test_db.conn.commit()
+
+    # Owned past album outside profile (single) -> True
+    _seed_album(
+        test_db, "ef-own-out", "EF-MON", with_file=True, album_type="single", release_date="2020-01-01"
+    )
+    # Unowned past album inside profile -> False
+    _seed_album(
+        test_db, "ef-past-in", "EF-MON", with_file=False, album_type="album", release_date="2020-01-01"
+    )
+    # Unowned future album inside profile -> True
+    _seed_album(
+        test_db, "ef-fut-in", "EF-MON", with_file=False, album_type="album", release_date="2025-01-01"
+    )
+    # Unowned future album outside profile (single) -> False
+    _seed_album(
+        test_db, "ef-fut-out", "EF-MON", with_file=False, album_type="single", release_date="2025-01-01"
+    )
+    # Unmonitored artist with owned + future album -> False
+    _seed_album(
+        test_db, "ef-off-own", "EF-OFF", with_file=True, album_type="album", release_date="2025-01-01"
+    )
+
+    album_expr = ALBUM_MONITORED_SQL.format(opt="ar.monitor_option", art_mon="ar.monitored")
+    sql_rows = test_db.conn.execute(
+        f"SELECT a.id, ({album_expr}) AS sql_mon FROM library_albums a "
+        "JOIN library_artists ar ON ar.id = a.artist_id"
+    ).fetchall()
+    sql_by_id = {r["id"]: bool(r["sql_mon"]) for r in sql_rows}
+
+    cases = [
+        ("ef-own-out", True, "single", True, "2020-01-01", True),
+        ("ef-past-in", True, "album", False, "2020-01-01", False),
+        ("ef-fut-in", True, "album", False, "2025-01-01", True),
+        ("ef-fut-out", True, "single", False, "2025-01-01", False),
+        ("ef-off-own", False, "album", True, "2025-01-01", False),
+    ]
+    for alb_id, art_mon, alb_type, has_files, rel_date, expected in cases:
+        py_val = album_monitored_for_option(
+            "existing_and_future",
+            artist_monitored=art_mon,
+            album_type=alb_type,
+            has_files=has_files,
+            release_date=rel_date,
+            artist_added_at=ADDED,
+            profile=prof,
+            secondary_types=[],
+        )
+        assert py_val is expected, alb_id
+        assert sql_by_id[alb_id] is expected, alb_id
+
+
+def test_existing_and_future_track_granularity(test_db: Database):
+    _seed_artist(test_db, "EF-TRK", option="none", monitored=True, created_at=ADDED)
+    # Owned past album: 1 owned track + 1 unowned sibling track
+    test_db.upsert_library_album(
+        {
+            "id": "past-own",
+            "artist_id": "EF-TRK",
+            "title": "Past Owned",
+            "album_type": "album",
+            "release_date": "2020-01-01",
+            "monitored": False,
+        }
+    )
+    test_db.upsert_library_track(
+        {"id": "po-t1", "album_id": "past-own", "artist_id": "EF-TRK", "title": "Owned", "monitored": False}
+    )
+    test_db.upsert_library_track(
+        {"id": "po-t2", "album_id": "past-own", "artist_id": "EF-TRK", "title": "Sibling", "monitored": False}
+    )
+    test_db.upsert_library_file(
+        {
+            "id": "po-f1",
+            "track_id": "po-t1",
+            "file_path": "/m/po-t1.flac",
+            "relative_path": "po-t1.flac",
+            "codec": "FLAC",
+            "quality_name": "FLAC",
+            "size_bytes": 1,
+        }
+    )
+    # Future album released after created_at: 2 unowned tracks
+    test_db.upsert_library_album(
+        {
+            "id": "fut-alb",
+            "artist_id": "EF-TRK",
+            "title": "Future",
+            "album_type": "album",
+            "release_date": "2025-02-01",
+            "monitored": False,
+        }
+    )
+    test_db.upsert_library_track(
+        {"id": "fa-t1", "album_id": "fut-alb", "artist_id": "EF-TRK", "title": "F1", "monitored": False}
+    )
+    test_db.upsert_library_track(
+        {"id": "fa-t2", "album_id": "fut-alb", "artist_id": "EF-TRK", "title": "F2", "monitored": False}
+    )
+
+    test_db.bulk_edit_library_artists(["EF-TRK"], monitor_option="existing_and_future", apply_monitor_to_albums=True)
+
+    assert test_db.get_library_album("past-own")["monitored"] is True
+    assert test_db.get_library_track("po-t1")["monitored"] is True
+    assert test_db.get_library_track("po-t2")["monitored"] is False
+    assert test_db.get_library_album("fut-alb")["monitored"] is True
+    assert test_db.get_library_track("fa-t1")["monitored"] is True
+    assert test_db.get_library_track("fa-t2")["monitored"] is True
+
+
+def test_bulk_edit_preserve_monitored_keeps_hand_monitored_and_monitors_owned(
+    app_and_client, test_db: Database, test_config, seeded_users
+):
+    _, client = app_and_client
+    h = _auth_headers(seeded_users["admin"], test_db, test_config)
+    _seed_artist(test_db, "PM-1", option="none", monitored=True, created_at=ADDED)
+    test_db.upsert_library_album(
+        {"id": "pm-alb", "artist_id": "PM-1", "title": "Mix", "album_type": "album", "monitored": False}
+    )
+    for tid in ("pm-own1", "pm-own2"):
+        test_db.upsert_library_track(
+            {"id": tid, "album_id": "pm-alb", "artist_id": "PM-1", "title": tid, "monitored": False}
+        )
+        test_db.upsert_library_file(
+            {
+                "id": f"f-{tid}",
+                "track_id": tid,
+                "file_path": f"/m/{tid}.flac",
+                "relative_path": f"{tid}.flac",
+                "codec": "FLAC",
+                "quality_name": "FLAC",
+                "size_bytes": 1,
+            }
+        )
+    test_db.upsert_library_track(
+        {"id": "pm-hand", "album_id": "pm-alb", "artist_id": "PM-1", "title": "Hand", "monitored": True}
+    )
+    test_db.upsert_library_track(
+        {"id": "pm-miss", "album_id": "pm-alb", "artist_id": "PM-1", "title": "Miss", "monitored": False}
+    )
+
+    r = client.post(
+        "/api/library/artists/bulk-edit",
+        json={
+            "artist_ids": ["PM-1"],
+            "monitor_option": "existing",
+            "apply_monitor_to_albums": True,
+            "preserve_monitored": True,
+        },
+        headers=h,
+    )
+    assert r.status_code == 200, r.text
+    assert test_db.get_library_track("pm-own1")["monitored"] is True
+    assert test_db.get_library_track("pm-own2")["monitored"] is True
+    assert test_db.get_library_track("pm-hand")["monitored"] is True
+    assert test_db.get_library_track("pm-miss")["monitored"] is False
+
+
+def test_bulk_edit_preserve_monitored_rejects_unmonitor_artist(
+    app_and_client, test_db: Database, test_config, seeded_users
+):
+    _, client = app_and_client
+    h = _auth_headers(seeded_users["admin"], test_db, test_config)
+    _seed_artist(test_db, "PM-UNM", option="all", monitored=True)
+    r = client.post(
+        "/api/library/artists/bulk-edit",
+        json={"artist_ids": ["PM-UNM"], "monitored": False, "preserve_monitored": True},
+        headers=h,
+    )
+    assert r.status_code == 400
+
+
+def _snapshot_monitored(db: Database) -> tuple[dict[str, bool], dict[str, bool]]:
+    albums = {r["id"]: bool(r["monitored"]) for r in db.conn.execute("SELECT id, monitored FROM library_albums")}
+    tracks = {r["id"]: bool(r["monitored"]) for r in db.conn.execute("SELECT id, monitored FROM library_tracks")}
+    return albums, tracks
+
+
+@pytest.mark.parametrize("preserve_monitored", [True, False])
+def test_bulk_edit_preview_matches_actual_apply_replace_and_additive(
+    app_and_client, test_db: Database, test_config, seeded_users, preserve_monitored: bool
+):
+    _, client = app_and_client
+    h = _auth_headers(seeded_users["admin"], test_db, test_config)
+    _seed_artist(test_db, "PV-1", option="all", monitored=True, created_at=ADDED)
+    # Owned album currently unmonitored -> should become monitored
+    _seed_album(test_db, "pv-own", "PV-1", with_file=True, release_date="2020-01-01")
+    test_db.bulk_set_albums_monitored(["pv-own"], False)
+    # Unowned past album currently monitored -> unmonitored only when preserve_monitored=False
+    _seed_album(test_db, "pv-miss", "PV-1", with_file=False, release_date="2020-01-01")
+
+    before_alb, before_trk = _snapshot_monitored(test_db)
+    payload = {
+        "artist_ids": ["PV-1"],
+        "monitor_option": "existing",
+        "apply_monitor_to_albums": True,
+        "preserve_monitored": preserve_monitored,
+    }
+    prev = client.post("/api/library/artists/bulk-edit/preview", json=payload, headers=h)
+    assert prev.status_code == 200, prev.text
+    p = prev.json()
+    assert _snapshot_monitored(test_db) == (before_alb, before_trk)
+    assert test_db.get_library_artist("PV-1")["monitor_option"] == "all"
+
+    applied = client.post("/api/library/artists/bulk-edit", json=payload, headers=h)
+    assert applied.status_code == 200, applied.text
+    after_alb, after_trk = _snapshot_monitored(test_db)
+
+    assert p == {
+        "artists_affected": 1,
+        "albums_to_monitor": sum(not before_alb[k] and after_alb[k] for k in before_alb),
+        "albums_to_unmonitor": sum(before_alb[k] and not after_alb[k] for k in before_alb),
+        "tracks_to_monitor": sum(not before_trk[k] and after_trk[k] for k in before_trk),
+        "tracks_to_unmonitor": sum(before_trk[k] and not after_trk[k] for k in before_trk),
+    }
+
+
+def test_monitor_track_for_new_file_under_existing_and_future(test_db: Database):
+    _seed_artist(test_db, "NF-EF", option="existing_and_future", monitored=True, created_at=ADDED)
+    test_db.upsert_library_album(
+        {"id": "nf-alb", "artist_id": "NF-EF", "title": "Past", "release_date": "2020-01-01", "monitored": False}
+    )
+    test_db.upsert_library_track(
+        {"id": "nf-t1", "album_id": "nf-alb", "artist_id": "NF-EF", "title": "Song", "monitored": False}
+    )
+    test_db.upsert_library_file(
+        {
+            "id": "nf-f1",
+            "track_id": "nf-t1",
+            "file_path": "/m/nf-t1.flac",
+            "relative_path": "nf-t1.flac",
+            "codec": "FLAC",
+            "quality_name": "FLAC",
+            "size_bytes": 1,
+        }
+    )
+    assert test_db.get_library_track("nf-t1")["monitored"] is True
+    assert test_db.get_library_album("nf-alb")["monitored"] is True

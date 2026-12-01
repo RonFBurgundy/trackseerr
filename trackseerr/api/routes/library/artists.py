@@ -77,7 +77,15 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 from ._shared import (validate_media_path, NATIVE_ONLY_DETAIL, _is_lidarr, native_only, _lidarr_fetch, _lidarr_mutation, _lidarr_image, _versioned_art_url, _art_media_type, _native_art, _with_discovery_ids, _enrich_artists, _unlink_library_file, _artist_track_counts)
-from .models import (IngestArtistRequest, ArtistMonitoredRequest, MetadataProfileBody, ArtistBulkEditRequest, ArtistTagsRequest, ArtistTagsResponse)
+from .models import (
+    ArtistBulkEditRequest,
+    ArtistMonitoredRequest,
+    ArtistTagsRequest,
+    ArtistTagsResponse,
+    BulkArtistsPreviewResult,
+    IngestArtistRequest,
+    MetadataProfileBody,
+)
 from trackseerr.artist_refresh import _store_total_tracks, _album_track_counts, refresh_single_artist
 from trackseerr.artist_ingest import (
     MetadataProfileNotFound,
@@ -438,6 +446,7 @@ def set_artist_monitored(
                 monitor_option=body.monitor_option,
                 metadata_profile_id=body.metadata_profile_id if profile_given else Database._UNSET,
                 apply_monitor_to_albums=apply_recompute,
+                preserve_monitored=body.preserve_monitored,
             )
         except ValueError as exc:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
@@ -480,6 +489,28 @@ def set_artist_tags(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Artist not found")
     return ArtistTagsResponse(artist_id=str(artist_id), tags=result)
 
+def _bulk_edit_recompute_flags(body: ArtistBulkEditRequest) -> tuple[bool, bool]:
+    # Omitted: unmonitoring cascades, and switching to "existing" / "existing_and_future" recomputes --
+    # but only the artists whose option actually changes; artists already on it are left alone unless explicit.
+    apply_to_albums = (
+        body.apply_monitor_to_albums if body.apply_monitor_to_albums is not None else body.monitored is False
+    )
+    recompute_on_change = (
+        body.apply_monitor_to_albums is None and body.monitor_option in ("existing", "existing_and_future")
+    )
+    return apply_to_albums, recompute_on_change
+
+
+def _validate_bulk_edit_target(body: ArtistBulkEditRequest) -> tuple[bool, Optional[list[str]]]:
+    has_ids = bool(body.artist_ids)
+    if has_ids == bool(body.all):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Provide exactly one of a non-empty artist_ids or all=true",
+        )
+    return has_ids, (list(body.artist_ids) if has_ids else None)
+
+
 @router.post("/artists/bulk-edit", dependencies=[Depends(require_core_tier), Depends(track_admin_actor)], response_model=BulkArtistsResult, response_model_exclude_unset=True)
 def bulk_edit_artists(
     body: ArtistBulkEditRequest,
@@ -494,12 +525,7 @@ def bulk_edit_artists(
     option. Lidarr mode: ``monitored``/``quality_profile_id`` via ``artist/editor`` and the presets
     all/albums/singles_eps/none per artist.
     """
-    has_ids = bool(body.artist_ids)
-    if has_ids == bool(body.all):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Provide exactly one of a non-empty artist_ids or all=true",
-        )
+    has_ids, target_artist_ids = _validate_bulk_edit_target(body)
     profile_given = "quality_profile_id" in body.model_fields_set
     release_given = "metadata_profile_id" in body.model_fields_set
     tags_given = bool(body.add_tags or body.remove_tags)
@@ -512,16 +538,9 @@ def bulk_edit_artists(
             detail="Provide at least one of monitored, monitor_option, quality_profile_id, metadata_profile_id, "
             "add_tags or remove_tags",
         )
-    if (release_given or tags_given) and _is_lidarr(db):
+    if (release_given or tags_given or body.preserve_monitored) and _is_lidarr(db):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=NATIVE_ONLY_DETAIL)
-    # Omitted: unmonitoring cascades, and switching to "existing" recomputes (track-level: only tracks with files) --
-    # but only the artists whose option actually changes; artists already on "existing" are left alone unless the
-    # flag is explicitly true.
-    apply_to_albums = (
-        body.apply_monitor_to_albums if body.apply_monitor_to_albums is not None else body.monitored is False
-    )
-    recompute_on_change = body.apply_monitor_to_albums is None and body.monitor_option == "existing"
-    target_artist_ids = list(body.artist_ids) if has_ids else None
+    apply_to_albums, recompute_on_change = _bulk_edit_recompute_flags(body)
     if _is_lidarr(db):
         lidarr = require_lidarr(client)
         if body.monitored and has_ids and target_artist_ids:
@@ -557,10 +576,43 @@ def bulk_edit_artists(
             apply_monitor_to_albums=apply_to_albums,
             metadata_profile_id=body.metadata_profile_id if release_given else Database._UNSET,
             recompute_when_option_changes=recompute_on_change,
+            preserve_monitored=body.preserve_monitored,
             add_tag_ids=body.add_tags,
             remove_tag_ids=body.remove_tags,
         )
     except ValueError as exc:  # includes tag_store.UnknownTag
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+
+@router.post(
+    "/artists/bulk-edit/preview",
+    dependencies=[Depends(require_core_tier)],
+    response_model=BulkArtistsPreviewResult,
+)
+def preview_bulk_edit_artists(
+    body: ArtistBulkEditRequest,
+    db: Database = Depends(get_db),
+    _admin: dict[str, Any] = Depends(require_admin),
+) -> dict[str, int]:
+    """Dry-run of ``bulk_edit_artists`` returning exact album and track monitoring change counts."""
+    if _is_lidarr(db):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=NATIVE_ONLY_DETAIL)
+    has_ids, target_artist_ids = _validate_bulk_edit_target(body)
+    release_given = "metadata_profile_id" in body.model_fields_set
+    apply_to_albums, recompute_on_change = _bulk_edit_recompute_flags(body)
+    if body.monitored and has_ids and target_artist_ids:
+        target_artist_ids = _filter_excluded_artists(db, target_artist_ids)
+    try:
+        return db.preview_bulk_edit_library_artists(
+            target_artist_ids,
+            monitored=body.monitored,
+            monitor_option=body.monitor_option,
+            metadata_profile_id=body.metadata_profile_id if release_given else Database._UNSET,
+            apply_monitor_to_albums=apply_to_albums,
+            recompute_when_option_changes=recompute_on_change,
+            preserve_monitored=body.preserve_monitored,
+        )
+    except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
 _NATIVE_ADMIN = [Depends(require_core_tier), Depends(native_only)]

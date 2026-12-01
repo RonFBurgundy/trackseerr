@@ -16,7 +16,7 @@ from trackseerr.exclusions import find_exclusion
 from trackseerr.library_monitoring import (
     ALBUM_MONITORED_SQL,
     DEFAULT_MONITOR_OPTION,
-    TRACK_HAS_FILE_SQL,
+    TRACK_MONITORED_SQL,
     album_in_metadata_profile,
     validate_monitor_option,
     validate_release_types,
@@ -602,10 +602,10 @@ class LibraryArtistStoreMixin:
                 f"JOIN {ar_sub} ON ar.id = a.artist_id WHERE a.artist_id = ?) a",
                 [*ar_params, str(artist_id)],
             ).fetchone()
+            track_expr = TRACK_MONITORED_SQL.format(album_monitored=album_expr)
             trk = conn.execute(
                 "SELECT COALESCE(SUM(m = 0 AND n = 1), 0), COALESCE(SUM(m = 1 AND n = 0), 0) FROM ("
-                "SELECT library_tracks.monitored AS m, CASE WHEN ar.monitor_option = 'existing' "
-                f"THEN ({album_expr}) AND {TRACK_HAS_FILE_SQL} ELSE ({album_expr}) END AS n "
+                f"SELECT library_tracks.monitored AS m, ({track_expr}) AS n "
                 "FROM library_tracks JOIN library_albums a ON a.id = library_tracks.album_id "
                 f"JOIN {ar_sub} ON ar.id = a.artist_id WHERE a.artist_id = ?)",
                 [*ar_params, str(artist_id)],
@@ -662,6 +662,7 @@ class LibraryArtistStoreMixin:
         apply_monitor_to_albums: bool = False,
         metadata_profile_id: Any = _UNSET,
         recompute_when_option_changes: bool = False,
+        preserve_monitored: bool = False,
         add_tag_ids: Optional[list[int]] = None,
         remove_tag_ids: Optional[list[int]] = None,
     ) -> dict[str, int]:
@@ -671,8 +672,10 @@ class LibraryArtistStoreMixin:
         given. With ``apply_monitor_to_albums`` every album of the affected artists is recomputed from the artist's
         resulting option and monitored flag (see ``library_monitoring.ALBUM_MONITORED_SQL``; ``existing`` keeps
         albums having at least one track with a library file), and each album's tracks follow their album.
+        ``preserve_monitored=True`` makes recomputes additive-only: currently monitored albums and tracks stay
+        monitored (cannot be combined with ``monitored=False``).
         ``metadata_profile_id`` (None clears it) is the artist's optional metadata profile; an album outside it is not
-        auto-monitored by the recompute (files still win under ``existing``).
+        auto-monitored by the recompute (files still win under ``existing`` / ``existing_and_future``).
         ``recompute_when_option_changes`` (ignored when ``apply_monitor_to_albums``) recomputes only the artists whose
         ``monitor_option`` differs from the new ``monitor_option`` before this edit; the rest are just written.
         ``add_tag_ids`` / ``remove_tag_ids`` add/remove tags in the same transaction (the result then also carries
@@ -680,6 +683,8 @@ class LibraryArtistStoreMixin:
         Returns ``artists_updated`` plus the post-update count of ``albums_monitored`` / ``albums_unmonitored``
         among the affected artists' albums (0/0 when albums were not recomputed).
         """
+        if preserve_monitored and monitored is False:
+            raise ValueError("preserve_monitored cannot be combined with monitored=False")
         tag_add = list(dict.fromkeys(int(i) for i in add_tag_ids or []))
         tag_remove = list(dict.fromkeys(int(i) for i in remove_tag_ids or []))
         if set(tag_add) & set(tag_remove):
@@ -731,21 +736,28 @@ class LibraryArtistStoreMixin:
                 + (f" AND id IN ({marks})" if target is not None else ""),
                 params,
             )
+            album_set = (
+                f"CASE WHEN a.monitored = 1 THEN 1 ELSE (SELECT {album_expr} FROM library_artists ar WHERE ar.id = a.artist_id) END"
+                if preserve_monitored
+                else f"(SELECT {album_expr} FROM library_artists ar WHERE ar.id = a.artist_id)"
+            )
             self.conn.execute(
-                "UPDATE library_albums AS a SET monitored = ("
-                f"SELECT {album_expr} FROM library_artists ar WHERE ar.id = a.artist_id"
-                f"), updated_at = CURRENT_TIMESTAMP{alb_where_a}",
+                f"UPDATE library_albums AS a SET monitored = {album_set}, updated_at = CURRENT_TIMESTAMP{alb_where_a}",
                 params,
             )
-            # Tracks follow their album, except under ``existing`` where monitoring is track-granular: only
-            # tracks that have a file stay monitored (and only inside a monitored album).
+            # Tracks follow their album, except under ``existing`` / ``existing_and_future`` where past owned albums
+            # stay track-granular so unowned sibling tracks are not auto-monitored.
+            track_expr = TRACK_MONITORED_SQL.format(album_monitored="a.monitored")
+            track_set = (
+                "CASE WHEN library_tracks.monitored = 1 THEN 1 ELSE ("
+                f"SELECT {track_expr} FROM library_albums a JOIN library_artists ar ON ar.id = a.artist_id "
+                "WHERE a.id = library_tracks.album_id) END"
+                if preserve_monitored
+                else f"(SELECT {track_expr} FROM library_albums a JOIN library_artists ar ON ar.id = a.artist_id "
+                "WHERE a.id = library_tracks.album_id)"
+            )
             self.conn.execute(
-                "UPDATE library_tracks SET monitored = ("
-                "SELECT CASE WHEN ar.monitor_option = 'existing' "
-                f"THEN al.monitored AND {TRACK_HAS_FILE_SQL} ELSE al.monitored END "
-                "FROM library_albums al JOIN library_artists ar ON ar.id = al.artist_id "
-                "WHERE al.id = library_tracks.album_id"
-                f"), updated_at = CURRENT_TIMESTAMP{alb_where}",
+                f"UPDATE library_tracks SET monitored = {track_set}, updated_at = CURRENT_TIMESTAMP{alb_where}",
                 params,
             )
             counts = self.conn.execute(
@@ -804,6 +816,104 @@ class LibraryArtistStoreMixin:
             result.update(result_tags)
             self._emit_tag_events(tag_events)
         return result
+
+    def preview_bulk_edit_library_artists(
+        self,
+        artist_ids: Optional[list[str]] = None,
+        *,
+        monitored: Optional[bool] = None,
+        monitor_option: Optional[str] = None,
+        metadata_profile_id: Any = _UNSET,
+        apply_monitor_to_albums: bool = False,
+        recompute_when_option_changes: bool = False,
+        preserve_monitored: bool = False,
+    ) -> dict[str, int]:
+        """Dry-run of ``bulk_edit_library_artists`` returning exact album/track change counts without mutating."""
+        if preserve_monitored and monitored is False:
+            raise ValueError("preserve_monitored cannot be combined with monitored=False")
+        if monitor_option is not None:
+            validate_monitor_option(monitor_option)
+        if (
+            metadata_profile_id is not self._UNSET
+            and metadata_profile_id is not None
+            and self.get_metadata_profile(int(metadata_profile_id)) is None
+        ):
+            raise ValueError(f"Metadata profile {metadata_profile_id} does not exist")
+
+        out = {
+            "artists_affected": 0,
+            "albums_to_monitor": 0,
+            "albums_to_unmonitor": 0,
+            "tracks_to_monitor": 0,
+            "tracks_to_unmonitor": 0,
+        }
+        if artist_ids is None:
+            chunks: list[Optional[list[str]]] = [None]
+        else:
+            unique = list(dict.fromkeys(str(i) for i in artist_ids))
+            if not unique:
+                return out
+            chunks = [unique[i : i + self._BULK_CHUNK] for i in range(0, len(unique), self._BULK_CHUNK)]
+
+        mon_col = ("1" if monitored else "0") if monitored is not None else "monitored"
+        opt_col = "? AS monitor_option" if monitor_option is not None else "monitor_option"
+        prof_col = "? AS metadata_profile_id" if metadata_profile_id is not self._UNSET else "metadata_profile_id"
+        ar_params: list[Any] = []
+        if monitor_option is not None:
+            ar_params.append(monitor_option)
+        if metadata_profile_id is not self._UNSET:
+            ar_params.append(int(metadata_profile_id) if metadata_profile_id is not None else None)
+
+        album_expr = ALBUM_MONITORED_SQL.format(opt="ar.monitor_option", art_mon="ar.monitored")
+        cand_album_expr = f"CASE WHEN a.monitored = 1 THEN 1 ELSE ({album_expr}) END" if preserve_monitored else album_expr
+        track_expr = TRACK_MONITORED_SQL.format(album_monitored=cand_album_expr)
+        cand_track_expr = (
+            f"CASE WHEN library_tracks.monitored = 1 THEN 1 ELSE ({track_expr}) END"
+            if preserve_monitored
+            else track_expr
+        )
+        recomputes = apply_monitor_to_albums or (recompute_when_option_changes and monitor_option is not None)
+
+        with self.reader() as conn:
+            for chunk in chunks:
+                art_where = ""
+                params: list[Any] = []
+                if chunk is not None:
+                    marks = ", ".join("?" for _ in chunk)
+                    art_where = f" WHERE id IN ({marks})"
+                    params = chunk
+                out["artists_affected"] += int(
+                    conn.execute(f"SELECT COUNT(*) FROM library_artists{art_where}", params).fetchone()[0]
+                )
+                if not recomputes:
+                    continue
+                recompute_where = art_where
+                recompute_params = list(params)
+                if not apply_monitor_to_albums and recompute_when_option_changes and monitor_option is not None:
+                    recompute_where += f"{' AND' if recompute_where else ' WHERE'} monitor_option <> ?"
+                    recompute_params.append(monitor_option)
+                ar_sub = (
+                    f"(SELECT id, {opt_col}, {mon_col} AS monitored, created_at, {prof_col} "
+                    f"FROM library_artists{recompute_where}) ar"
+                )
+                alb = conn.execute(
+                    "SELECT COALESCE(SUM(m = 0 AND n = 1), 0), COALESCE(SUM(m = 1 AND n = 0), 0) FROM ("
+                    f"SELECT a.monitored AS m, ({cand_album_expr}) AS n "
+                    f"FROM library_albums a JOIN {ar_sub} ON ar.id = a.artist_id)",
+                    [*ar_params, *recompute_params],
+                ).fetchone()
+                trk = conn.execute(
+                    "SELECT COALESCE(SUM(m = 0 AND n = 1), 0), COALESCE(SUM(m = 1 AND n = 0), 0) FROM ("
+                    f"SELECT library_tracks.monitored AS m, ({cand_track_expr}) AS n "
+                    "FROM library_tracks JOIN library_albums a ON a.id = library_tracks.album_id "
+                    f"JOIN {ar_sub} ON ar.id = a.artist_id)",
+                    [*ar_params, *recompute_params],
+                ).fetchone()
+                out["albums_to_monitor"] += int(alb[0])
+                out["albums_to_unmonitor"] += int(alb[1])
+                out["tracks_to_monitor"] += int(trk[0])
+                out["tracks_to_unmonitor"] += int(trk[1])
+        return out
 
     def bulk_set_albums_monitored(
         self, album_ids: list[str], monitored: bool, cascade_tracks: bool = True, *, by_hand: bool = False
