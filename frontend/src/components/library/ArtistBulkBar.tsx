@@ -58,6 +58,7 @@ export const ArtistBulkBar: React.FC<ArtistBulkBarProps> = ({
   const [addTags, setAddTags] = useState<number[]>([]);
   const [removeTags, setRemoveTags] = useState<number[]>([]);
   const [applyToAlbums, setApplyToAlbums] = useState<boolean>(false);
+  const [preserveMonitored, setPreserveMonitored] = useState<boolean>(false);
   // Until the user touches the checkbox it mirrors the server default; only a touched value is sent.
   const [applyTouched, setApplyTouched] = useState<boolean>(false);
 
@@ -75,6 +76,10 @@ export const ArtistBulkBar: React.FC<ArtistBulkBarProps> = ({
     if (!applyTouched) setApplyToAlbums(serverDefaultApply);
   }, [applyTouched, serverDefaultApply]);
 
+  useEffect(() => {
+    if (monitored === 'false') setPreserveMonitored(false);
+  }, [monitored]);
+
   const resetFields = (): void => {
     setMonitored('');
     setOption(KEEP);
@@ -83,6 +88,7 @@ export const ArtistBulkBar: React.FC<ArtistBulkBarProps> = ({
     setAddTags([]);
     setRemoveTags([]);
     setApplyToAlbums(false);
+    setPreserveMonitored(false);
     setApplyTouched(false);
   };
 
@@ -123,20 +129,32 @@ export const ArtistBulkBar: React.FC<ArtistBulkBarProps> = ({
       changes.push(`remove tags ${tagLabels(removeTags)}`);
     }
     if (cascadeRelevant) {
+      const keepCurrent = preserveMonitored && monitored !== 'false';
+      if (keepCurrent) {
+        patch.preserve_monitored = true;
+      }
       if (applyTouched) {
         patch.apply_monitor_to_albums = applyToAlbums;
         if (applyToAlbums) {
-          changes.push('apply to their existing albums (replaces manual choices)');
-          warnings.push('Monitoring on every existing album of each artist is recomputed; manual album choices are replaced.');
+          changes.push(keepCurrent ? 'apply to their existing albums' : 'apply to their existing albums (replaces manual choices)');
+          if (!keepCurrent) {
+            warnings.push('Monitoring on every existing album of each artist is recomputed; manual album choices are replaced.');
+          }
         } else {
           warnings.push('Existing albums are left unchanged; settings apply to future releases only.');
         }
       } else if (monitored === 'false') {
         warnings.push('Unmonitoring also unmonitors every existing album of these artists.');
       } else if (option !== KEEP) {
-        warnings.push('Existing albums are recomputed only for artists whose monitor option actually changes; manual choices on those are replaced.');
+        if (!keepCurrent) {
+          warnings.push('Existing albums are recomputed only for artists whose monitor option actually changes; manual choices on those are replaced.');
+        }
       } else {
         warnings.push('Existing albums are unchanged; settings apply to future releases only.');
+      }
+      if (keepCurrent) {
+        changes.push('keep current monitors (add-only)');
+        warnings.push('Currently monitored albums and tracks are kept; only newly matching items are added.');
       }
     }
     const target = `${count.toLocaleString()} ${count === 1 ? 'artist' : 'artists'}`;
@@ -306,6 +324,17 @@ export const ArtistBulkBar: React.FC<ArtistBulkBarProps> = ({
             className="col-span-2 sm:col-span-1"
           />
         )}
+        {cascadeRelevant && monitored !== 'false' && (
+          <TactileSwitch
+            id={field('preserve')}
+            name="bulk-preserve-monitored"
+            label="Keep current monitors (add-only)"
+            checked={preserveMonitored}
+            disabled={edit.busy}
+            onChange={setPreserveMonitored}
+            className="col-span-2 sm:col-span-1"
+          />
+        )}
       </BulkEditSheet>
       <ConfirmDialog
         isOpen={edit.pending !== null}
@@ -316,6 +345,34 @@ export const ArtistBulkBar: React.FC<ArtistBulkBarProps> = ({
         onCancel={edit.cancel}
       >
         <p className="font-mono text-xs text-white">{edit.pending?.summary}</p>
+        {edit.previewLoading ? (
+          <p className="mt-2 font-mono text-[11px] text-neutral-400">Calculating impact...</p>
+        ) : edit.preview ? (
+          <div className="mt-2 space-y-1 rounded-[4px] border border-[#222222] bg-[#121212] px-3 py-2 font-mono text-[11px] text-neutral-300">
+            <div>
+              Albums:{' '}
+              <span className={edit.preview.albums_to_monitor > 0 ? 'text-white' : 'text-neutral-400'}>
+                +{edit.preview.albums_to_monitor.toLocaleString()} monitored
+              </span>{' '}
+              /{' '}
+              <span className={edit.preview.albums_to_unmonitor > 0 ? 'text-amber-300' : 'text-neutral-400'}>
+                -{edit.preview.albums_to_unmonitor.toLocaleString()} unmonitored
+              </span>
+            </div>
+            <div>
+              Tracks:{' '}
+              <span className={edit.preview.tracks_to_monitor > 0 ? 'text-white' : 'text-neutral-400'}>
+                +{edit.preview.tracks_to_monitor.toLocaleString()} monitored
+              </span>{' '}
+              /{' '}
+              <span className={edit.preview.tracks_to_unmonitor > 0 ? 'text-amber-300' : 'text-neutral-400'}>
+                -{edit.preview.tracks_to_unmonitor.toLocaleString()} unmonitored
+              </span>
+            </div>
+          </div>
+        ) : edit.previewError ? (
+          <p className="mt-2 font-mono text-[11px] text-neutral-500">{edit.previewError}</p>
+        ) : null}
         {edit.pending?.warnings.map((w) => (
           <p key={w} className="mt-2 font-mono text-[11px] text-amber-300">
             {w}
