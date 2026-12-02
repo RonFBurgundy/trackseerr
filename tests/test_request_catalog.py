@@ -1258,3 +1258,82 @@ def test_seed_playlist_track_request_discovery_search_handles_upstream_error(
         ("req-pl-upstream-err",),
     ).fetchone()
     assert row[0] == "unmatched"
+
+
+def test_seed_track_request_skips_discovery_search_when_owned_under_related_artist(
+    test_db: Database,
+    mock_discovery: MagicMock,
+    mock_enricher: MagicMock,
+) -> None:
+    test_db.upsert_library_artist(
+        {
+            "id": "art-elvis",
+            "name": "Elvis Costello",
+            "clean_name": "elvis costello",
+            "monitored": True,
+        }
+    )
+    test_db.upsert_library_artist(
+        {
+            "id": "art-attractions",
+            "name": "Elvis Costello & The Attractions",
+            "clean_name": "elvis costello the attractions",
+            "monitored": False,
+        }
+    )
+    test_db.upsert_library_album(
+        {
+            "id": "alb-elvis",
+            "artist_id": "art-elvis",
+            "title": "This Year's Model",
+            "clean_title": "this years model",
+            "monitored": True,
+        }
+    )
+    test_db.upsert_library_track(
+        {
+            "id": "trk-hand-in-hand",
+            "album_id": "alb-elvis",
+            "artist_id": "art-elvis",
+            "title": "Hand In Hand",
+            "clean_title": "hand in hand",
+            "track_number": 1,
+            "monitored": True,
+        }
+    )
+    test_db.upsert_library_file(
+        {
+            "id": "file-hand-in-hand",
+            "track_id": "trk-hand-in-hand",
+            "album_id": "alb-elvis",
+            "artist_id": "art-elvis",
+            "path": "/music/Elvis Costello/This Year's Model/01 Hand In Hand.flac",
+            "size": 1000,
+        }
+    )
+
+    req = _create_req(
+        test_db,
+        req_id="req-related-owned",
+        artist="Elvis Costello & The Attractions",
+        title="Hand In Hand",
+        album=None,
+        foreign_id=None,
+    )
+    res = seed_request_catalog(
+        test_db,
+        req,
+        discovery_client=mock_discovery,
+        enricher=mock_enricher,
+    )
+    assert res == "seeded"
+    mock_discovery.search.assert_not_called()
+
+    row = test_db.conn.execute(
+        "SELECT catalog_seed_status, catalog_track_id, catalog_album_id FROM music_requests WHERE id = ?",
+        ("req-related-owned",),
+    ).fetchone()
+    assert row[0] == "seeded"
+    assert row[1] == "trk-hand-in-hand"
+    assert row[2] == "alb-elvis"
+
