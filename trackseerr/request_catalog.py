@@ -27,6 +27,7 @@ from trackseerr.storage import Database, clean_library_name
 from trackseerr.track_matching import (
     _title_qualifiers,
     find_owned_equivalent,
+    find_owned_for_item,
     same_song_title,
 )
 
@@ -502,6 +503,8 @@ def _find_track(
     req: dict[str, Any],
     artist_id: str,
     discovery_client: DiscoveryClient,
+    *,
+    allow_discovery_search: bool = True,
 ) -> dict[str, Any] | None:
     """Resolves track in native library catalog by album/title, foreign ID, or discovery search."""
     album_name = req.get("album")
@@ -539,7 +542,8 @@ def _find_track(
             if trk:
                 return trk
 
-        return _find_track_via_discovery_search(db, req, artist_id, discovery_client)
+        if allow_discovery_search:
+            return _find_track_via_discovery_search(db, req, artist_id, discovery_client)
 
     return None
 
@@ -551,7 +555,28 @@ def _seed_track_request(
     discovery_client: DiscoveryClient,
 ) -> tuple[str, str | None, str | None]:
     """Seeds a track request, monitoring the track and its album without track cascade."""
-    trk = _find_track(db, req, artist_id, discovery_client)
+    trk = _find_track(
+        db,
+        req,
+        artist_id,
+        discovery_client,
+        allow_discovery_search=False,
+    )
+    if not trk:
+        req_title = (req.get("title") or "").strip()
+        if req_title:
+            owned = find_owned_for_item(
+                db,
+                {"artist": req.get("artist")},
+                req_title,
+                None,
+                artist_id=artist_id,
+            )
+            if owned:
+                owned_id = str(owned["id"])
+                owned_album_id = str(owned["album_id"]) if owned.get("album_id") else None
+                return "seeded", owned_id, owned_album_id
+            trk = _find_track_via_discovery_search(db, req, artist_id, discovery_client)
     if not trk:
         return "unmatched", None, None
 
