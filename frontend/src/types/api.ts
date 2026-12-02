@@ -2302,6 +2302,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/library/artists/bulk-edit/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Bulk Edit Artists
+         * @description Dry-run of ``bulk_edit_artists`` returning exact album and track monitoring change counts.
+         */
+        post: operations["preview_bulk_edit_artists_api_library_artists_bulk_edit_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/library/artists/index": {
         parameters: {
             query?: never;
@@ -7463,6 +7483,11 @@ export interface components {
             monitor_option?: string | null;
             /** Monitored */
             monitored?: boolean | null;
+            /**
+             * Preserve Monitored
+             * @default false
+             */
+            preserve_monitored: boolean;
             /** Quality Profile Id */
             quality_profile_id?: string | null;
             /** Remove Tags */
@@ -7483,6 +7508,11 @@ export interface components {
             monitor_option?: string | null;
             /** Monitored */
             monitored: boolean;
+            /**
+             * Preserve Monitored
+             * @default false
+             */
+            preserve_monitored: boolean;
         };
         /** ArtistProfileResponse */
         ArtistProfileResponse: {
@@ -7731,6 +7761,19 @@ export interface components {
             approved: number;
             /** Skipped */
             skipped: number;
+        };
+        /** BulkArtistsPreviewResult */
+        BulkArtistsPreviewResult: {
+            /** Albums To Monitor */
+            albums_to_monitor: number;
+            /** Albums To Unmonitor */
+            albums_to_unmonitor: number;
+            /** Artists Affected */
+            artists_affected: number;
+            /** Tracks To Monitor */
+            tracks_to_monitor: number;
+            /** Tracks To Unmonitor */
+            tracks_to_unmonitor: number;
         };
         /** BulkArtistsResult */
         BulkArtistsResult: {
@@ -20332,6 +20375,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BulkArtistsResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_bulk_edit_artists_api_library_artists_bulk_edit_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ArtistBulkEditRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkArtistsPreviewResult"];
                 };
             };
             /** @description Validation Error */
