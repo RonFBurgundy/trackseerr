@@ -1,26 +1,18 @@
-"""One-time startup cleanup for playlist requests closed by the wrong song version and orphaned missing tracks."""
+"""Admin-run repair for playlist requests closed by a different version of the song, and playlist songs that were never requested."""
 
 from __future__ import annotations
 
 import logging
-import sqlite3
-import threading
 from collections.abc import Callable
-from datetime import datetime, timezone
 from typing import Any
 
 from trackseerr.library_manager import get_library_mode
 from trackseerr.models import RequestStatus, Track
 from trackseerr.native_match import resolve_playlist_library_hits
-from trackseerr.redaction import safe_exc
 from trackseerr.request_catalog import _base_title_key
 from trackseerr.track_matching import _title_qualifiers
 
 logger = logging.getLogger(__name__)
-
-CLEANUP_KV_KEY = "playlist_request_cleanup_v1"
-
-StopFn = Callable[[], bool] | None
 
 
 def _mismatched_owned_titles(
@@ -124,40 +116,21 @@ def unstamp_orphaned_playlist_tracks(db: Any) -> int:
     return cleared
 
 
-def run_startup_playlist_request_cleanup(db: Any, stopping: StopFn = None) -> bool:
-    """Run the one-time playlist request cleanup and record the completion marker."""
-    if db.get_kv(CLEANUP_KV_KEY) is not None or get_library_mode(db) == "lidarr":
-        return False
-    try:
-        reopened = reopen_wrong_version_requests(db)
-        if stopping is not None and stopping():
-            return False
-        unstamped = unstamp_orphaned_playlist_tracks(db)
-        if stopping is not None and stopping():
-            return False
-        db.set_kv(CLEANUP_KV_KEY, datetime.now(timezone.utc).isoformat())
-    except sqlite3.Error as exc:
-        logger.error("Startup playlist request cleanup failed, will retry next start: %s", safe_exc(exc))
-        logger.debug("Playlist request cleanup traceback", exc_info=True)
-        return False
-
+def run_playlist_request_repair(
+    db: Any,
+    should_stop: Callable[[], bool] | None = None,
+) -> dict[str, int]:
+    """Reopen wrong-version playlist requests and requeue orphaned playlist missing tracks."""
+    if get_library_mode(db) == "lidarr":
+        logger.info("Repair Playlist Requests: skipped, library is in Lidarr mode")
+        return {}
+    reopened = reopen_wrong_version_requests(db)
+    if should_stop is not None and should_stop():
+        return {"reopened": reopened, "requeued": 0}
+    requeued = unstamp_orphaned_playlist_tracks(db)
     logger.info(
-        "Playlist request cleanup: %d request(s) reopened, %d playlist track(s) queued to request again",
+        "Repair Playlist Requests: %d request(s) reopened, %d playlist song(s) will be requested on the next sync",
         reopened,
-        unstamped,
+        requeued,
     )
-    return True
-
-
-def start_startup_playlist_request_cleanup(db: Any, stopping: StopFn = None) -> threading.Thread | None:
-    """Starts the one-time playlist request cleanup on a daemon thread in native mode; None when not needed."""
-    if get_library_mode(db) == "lidarr" or db.get_kv(CLEANUP_KV_KEY) is not None:
-        return None
-    thread = threading.Thread(
-        target=run_startup_playlist_request_cleanup,
-        args=(db, stopping),
-        daemon=True,
-        name="StartupPlaylistRequestCleanup",
-    )
-    thread.start()
-    return thread
+    return {"reopened": reopened, "requeued": requeued}

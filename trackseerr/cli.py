@@ -600,10 +600,8 @@ def _start_core_workers(
     _start_lidarr_trickle(db, config)
     _start_local_workers(db, config)
     from .artist_repair import start_startup_artist_repair
-    from .playlist_request_cleanup import start_startup_playlist_request_cleanup
 
     start_startup_artist_repair(db, _stopping)  # one-time, native mode only, background thread
-    start_startup_playlist_request_cleanup(db, _stopping)  # one-time, native mode only, background thread
 
 
 def _background_init(

@@ -1,4 +1,4 @@
-"""Tests for one-time startup playlist request cleanup."""
+"""Tests for manual playlist request repair."""
 
 from __future__ import annotations
 
@@ -11,10 +11,8 @@ import pytest
 from trackseerr import cli
 from trackseerr.models import MusicRequest, RequestStatus
 from trackseerr.playlist_request_cleanup import (
-    CLEANUP_KV_KEY,
     reopen_wrong_version_requests,
-    run_startup_playlist_request_cleanup,
-    start_startup_playlist_request_cleanup,
+    run_playlist_request_repair,
     unstamp_orphaned_playlist_tracks,
 )
 from trackseerr.storage import Database
@@ -247,39 +245,35 @@ def test_stamped_row_owned_untouched(test_db: Database) -> None:
     assert test_db.get_missing_tracks("pl-1")[0]["list_applied_at"] is not None
 
 
-def test_marker_prevents_second_run(test_db: Database) -> None:
+def test_repair_returns_counts(test_db: Database) -> None:
     _seed_library_track(test_db, track_id="trk-1", artist="Madonna", title="Lucky Star")
     _create_req(test_db, req_id="req-1", artist="Madonna", title="Lucky Star - US ReMix Version")
     _seed_playlist_missing(test_db, playlist_id="pl-1", mode="track", artist="Kanye West", title="Runaway")
 
-    assert run_startup_playlist_request_cleanup(test_db) is True
-    assert test_db.get_kv(CLEANUP_KV_KEY) is not None
+    assert run_playlist_request_repair(test_db) == {"reopened": 1, "requeued": 1}
     assert test_db.get_request("req-1")["status"] == RequestStatus.PROCESSING.value
     assert test_db.get_missing_tracks("pl-1")[0]["list_applied_at"] is None
 
-    # Seed new candidates after the first run; a second run must be a no-op.
-    _create_req(test_db, req_id="req-2", artist="Madonna", title="Lucky Star - Dub Version")
-    _seed_playlist_missing(test_db, playlist_id="pl-2", mode="track", artist="Daft Punk", title="One More Time")
 
-    assert run_startup_playlist_request_cleanup(test_db) is False
-    assert start_startup_playlist_request_cleanup(test_db) is None
-    assert test_db.get_request("req-2")["status"] == RequestStatus.AVAILABLE.value
-    assert test_db.get_missing_tracks("pl-2")[0]["list_applied_at"] is not None
+def test_repair_twice_changes_nothing_second_time(test_db: Database) -> None:
+    _seed_library_track(test_db, track_id="trk-1", artist="Madonna", title="Lucky Star")
+    _create_req(test_db, req_id="req-1", artist="Madonna", title="Lucky Star - US ReMix Version")
+    _seed_playlist_missing(test_db, playlist_id="pl-1", mode="track", artist="Kanye West", title="Runaway")
+
+    assert run_playlist_request_repair(test_db) == {"reopened": 1, "requeued": 1}
+    assert run_playlist_request_repair(test_db) == {"reopened": 0, "requeued": 0}
 
 
-def test_skipped_in_lidarr_mode(test_db: Database) -> None:
+def test_repair_skipped_in_lidarr_mode(test_db: Database) -> None:
     test_db.update_media_management_settings({"library_mode": "lidarr"})
     _seed_library_track(test_db, track_id="trk-1", artist="Madonna", title="Lucky Star")
     _create_req(test_db, req_id="req-1", artist="Madonna", title="Lucky Star - US ReMix Version")
     _seed_playlist_missing(test_db, playlist_id="pl-1", mode="track", artist="Kanye West", title="Runaway")
 
-    assert run_startup_playlist_request_cleanup(test_db) is False
-    assert start_startup_playlist_request_cleanup(test_db) is None
-    assert test_db.get_kv(CLEANUP_KV_KEY) is None
+    assert run_playlist_request_repair(test_db) == {}
     assert test_db.get_request("req-1")["status"] == RequestStatus.AVAILABLE.value
     assert test_db.get_missing_tracks("pl-1")[0]["list_applied_at"] is not None
 
 
-def test_cli_start_core_workers_invokes_playlist_request_cleanup() -> None:
-    src = inspect.getsource(cli._start_core_workers)
-    assert "start_startup_playlist_request_cleanup" in src
+def test_not_started_at_boot() -> None:
+    assert "playlist_request" not in inspect.getsource(cli._start_core_workers)

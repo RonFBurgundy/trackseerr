@@ -93,6 +93,8 @@ When a missing track arrives in the library, the next sync adds it to the playli
 
 **Fix a wrong miss.** Sometimes a track is in your library but TrackSeerr did not match it, for example because the titles differ. Admins can click **Missing (N)** on a playlist card, then **Match** on the track. Search your library, pick the right track, and TrackSeerr remembers the match for every playlist. **Match Memory** on the Playlists page lists saved matches; undo any of them there.
 
+**Repair playlist requests.** If a playlist request for a specific version of a song (like a remix or live cut) was marked done by a different version in your library, or a missing playlist track got stuck without an active request, admins can run **Repair Playlist Requests** on the **Tasks** page. It only runs when you start it, reopens those mismatched requests, and queues the stuck playlist songs for the next sync. It never touches plain requests or songs that aren't in your library.
+
 Admins see every missing and below-quality item in **Wanted**. Missing playlist tracks can also be read from these addresses:
 
 | Format | Address |

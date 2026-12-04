@@ -713,6 +713,25 @@ def test_manual_run_endpoint_records_a_manual_run(app_and_client, seeded_users, 
     assert rows[0]["message"] == "items_checked=4"
 
 
+def test_manual_run_playlist_request_repair(app_and_client, seeded_users, secret_key, test_db):
+    _, client = app_and_client
+    admin = create_auth_cookies(test_db, seeded_users["admin"], secret_key)
+    with patch(
+        "trackseerr.playlist_request_cleanup.run_playlist_request_repair",
+        return_value={"reopened": 2, "requeued": 1},
+    ):
+        assert client.post("/api/system/tasks/playlist_request_repair/run", cookies=admin).status_code == 200
+        deadline = time.monotonic() + 5
+        rows = []
+        while time.monotonic() < deadline:
+            rows = test_db.list_task_runs("playlist_request_repair", _iso(timedelta(days=-1)))
+            if rows and rows[0]["status"] != "running":
+                break
+            time.sleep(0.05)
+    assert rows and rows[0]["trigger"] == "manual" and rows[0]["status"] == "success"
+    assert rows[0]["message"] == "reopened=2, requeued=1"
+
+
 def test_manual_run_records_failure(app_and_client, seeded_users, secret_key, test_db):
     _, client = app_and_client
     admin = create_auth_cookies(test_db, seeded_users["admin"], secret_key)
