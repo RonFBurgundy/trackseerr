@@ -17,6 +17,7 @@ from trackseerr.library_manager import (
     native_is_configured,
 )
 from trackseerr.lidarr_release import norm_title, titles_match
+from trackseerr.media_match import split_artist_credits
 from trackseerr.mb_metadata_store import (
     get_shared_discovery_client,
     get_shared_enricher,
@@ -419,9 +420,16 @@ def _item_matches_artist(
     item_artist = (item.get("artist") or "").strip()
     if not item_artist:
         return False
-    return (
+    if (
         clean_library_name(item_artist) == clean_library_name(artist_name)
         or norm_title(item_artist) == norm_title(artist_name)
+    ):
+        return True
+    target_clean = clean_library_name(artist_name)
+    target_norm = norm_title(artist_name)
+    return any(
+        clean_library_name(credit) == target_clean or norm_title(credit) == target_norm
+        for credit in split_artist_credits(item_artist)
     )
 
 

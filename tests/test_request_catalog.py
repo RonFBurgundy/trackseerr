@@ -1105,6 +1105,41 @@ def test_seed_playlist_track_request_without_album_resolves_via_discovery_search
     assert trk_aero["monitored"] is False
 
 
+def test_item_matches_artist_shared_credit() -> None:
+    from trackseerr.request_catalog import _item_matches_artist
+
+    assert _item_matches_artist({"artist": "Angèle & Justice"}, "Justice", None) is True
+    assert _item_matches_artist({"artist": "Angèle & Fcukers"}, "Justice", None) is False
+
+
+def test_seed_playlist_track_request_shared_artist_credit_resolves_via_discovery_search(
+    test_db: Database,
+    mock_discovery: MagicMock,
+    mock_enricher: MagicMock,
+) -> None:
+    mock_discovery.search.return_value = [
+        {
+            "id": "deezer:track:3135553",
+            "title": "One More Time",
+            "artist": "Daft Punk & Friend",
+            "artist_discovery_id": "deezer:artist:27",
+            "album": "Discovery",
+            "album_discovery_id": "deezer:album:302127",
+        }
+    ]
+    req = _create_req(
+        test_db,
+        req_id="req-pl-shared",
+        artist="Daft Punk",
+        title="One More Time",
+        album=None,
+        foreign_id=None,
+        trigger="playlist",
+    )
+    res = seed_request_catalog(test_db, req, discovery_client=mock_discovery, enricher=mock_enricher)
+    assert res == "seeded"
+
+
 def test_seed_playlist_track_request_discovery_search_upserts_missing_album(
     test_db: Database,
     mock_discovery: MagicMock,
