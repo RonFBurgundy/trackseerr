@@ -72,6 +72,19 @@ class ImportListStoreMixin:
             self.conn.commit()
             return cur.rowcount
 
+    def clear_missing_tracks_list_applied(self, track_ids: list[int]) -> int:
+        """Clears list_applied_at on missing tracks so the next sync can queue them again."""
+        if not track_ids:
+            return 0
+        placeholders = ",".join("?" for _ in track_ids)
+        with self._lock:
+            cur = self.conn.execute(
+                f"UPDATE missing_tracks SET list_applied_at = NULL WHERE id IN ({placeholders})",
+                [int(t) for t in track_ids],
+            )
+            self.conn.commit()
+            return cur.rowcount
+
     def mark_missing_track_artist_added(self, track_id: int) -> None:
         """Records that applying this missing track added its artist, so a retry finishes the artist's setup."""
         with self._lock:

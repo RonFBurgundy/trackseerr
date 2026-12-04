@@ -276,6 +276,24 @@ class RequestStoreMixin:
             self.conn.commit()
             return cur.rowcount > 0
 
+    def reset_request_catalog(self, request_id: str) -> bool:
+        """Clears catalog seeding fields on a request so it can be re-matched."""
+        with self._lock:
+            cur = self.conn.execute(
+                """
+                UPDATE music_requests
+                SET catalog_track_id = NULL,
+                    catalog_album_id = NULL,
+                    catalog_seeded_at = NULL,
+                    catalog_seed_status = NULL,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+                """,
+                (str(request_id),),
+            )
+            self.conn.commit()
+            return cur.rowcount > 0
+
     def set_request_outcome(
         self,
         request_id: str,
