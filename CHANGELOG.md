@@ -19,6 +19,8 @@ heading becomes the version and date.
 
 - Playlist tracks with a version label from Spotify, such as "Single Version", "Edit", "Bonus Track" or "2006 Remaster", now show as owned when your library has that song, instead of staying missing forever.
 - Requested playlist songs with a version label are now found in the music catalog and show up in Wanted as monitored.
+- Requested songs that are only on a deluxe or soundtrack edition, or whose title uses a fraction like "33⅓", are now placed on the right album and show up in Wanted.
+- A playlist song whose request is already linked to a file you own now shows as owned, even when the playlist spells the title a little differently.
 
 ## [0.7.7] - 2026-12-04
 
