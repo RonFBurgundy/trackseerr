@@ -1705,6 +1705,23 @@ def test_album_track_match_rejects_remix_for_original() -> None:
     assert _match_album_track(tracks, "The Recipe (Black Hippy Remix) - Bonus Track", strict_version=True) is None
 
 
+def test_album_track_match_specific_remix_rejects_original_in_named_album() -> None:
+    """_match_album_track must not match an original track to a specific remix request in default mode."""
+    tracks = [{"id": "1", "title": "The Recipe (Bonus Track)"}]
+    assert _match_album_track(tracks, "The Recipe (Black Hippy Remix) - Bonus Track") is None
+
+
+def test_album_track_match_specific_remix_found_in_named_album() -> None:
+    """_match_album_track picks the matching remix when both original and remix exist in default mode."""
+    tracks = [
+        {"id": "1", "title": "The Recipe (Bonus Track)"},
+        {"id": "2", "title": "The Recipe (Black Hippy Remix)"},
+    ]
+    matched = _match_album_track(tracks, "The Recipe (Black Hippy Remix) - Bonus Track")
+    assert matched is not None
+    assert matched["id"] == "2"
+
+
 def test_album_track_match_rejects_other_edit() -> None:
     """_match_album_track must not match a different edit/version in strict mode."""
     tracks = [{"id": "1", "title": "Kaleid (7'' Version)"}]

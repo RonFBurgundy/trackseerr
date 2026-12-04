@@ -394,7 +394,7 @@ def _match_album_track(
         return None
 
     req_quals = _title_qualifiers(req_title)
-    if strict_version:
+    if strict_version or req_quals:
         candidates = [t for t in candidates if _title_qualifiers(t.get("title") or "") == req_quals]
         return candidates[0] if len(candidates) == 1 else None
 
