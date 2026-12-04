@@ -255,9 +255,42 @@ def test_repair_returns_counts(test_db: Database) -> None:
     assert test_db.get_missing_tracks("pl-1")[0]["list_applied_at"] is None
 
 
+def test_second_run_does_not_reopen_older_duplicate(test_db: Database) -> None:
+    _seed_library_track(test_db, track_id="trk-1", artist="Madonna", title="Lucky Star")
+    _create_req(test_db, req_id="req-old", artist="Madonna", title="Lucky Star - US ReMix Version")
+    _create_req(test_db, req_id="req-new", artist="Madonna", title="Lucky Star - US ReMix Version")
+
+    assert reopen_wrong_version_requests(test_db) == 1
+    assert reopen_wrong_version_requests(test_db) == 0
+
+    open_statuses = {
+        r["id"]: r["status"]
+        for r in test_db.list_requests()
+        if r["status"] not in {RequestStatus.AVAILABLE.value, RequestStatus.REJECTED.value, "failed"}
+    }
+    assert len(open_statuses) == 1
+
+
+def test_song_with_open_request_is_skipped(test_db: Database) -> None:
+    _seed_library_track(test_db, track_id="trk-1", artist="Madonna", title="Lucky Star")
+    _create_req(test_db, req_id="req-avail", artist="Madonna", title="Lucky Star - US ReMix Version")
+    _create_req(
+        test_db,
+        req_id="req-proc",
+        artist="Madonna",
+        title="Lucky Star - US ReMix Version",
+        status=RequestStatus.PROCESSING,
+    )
+
+    assert reopen_wrong_version_requests(test_db) == 0
+    assert test_db.get_request("req-avail")["status"] == RequestStatus.AVAILABLE.value
+    assert test_db.get_request("req-proc")["status"] == RequestStatus.PROCESSING.value
+
+
 def test_repair_twice_changes_nothing_second_time(test_db: Database) -> None:
     _seed_library_track(test_db, track_id="trk-1", artist="Madonna", title="Lucky Star")
     _create_req(test_db, req_id="req-1", artist="Madonna", title="Lucky Star - US ReMix Version")
+    _create_req(test_db, req_id="req-2", artist="Madonna", title="Lucky Star - US ReMix Version")
     _seed_playlist_missing(test_db, playlist_id="pl-1", mode="track", artist="Kanye West", title="Runaway")
 
     assert run_playlist_request_repair(test_db) == {"reopened": 1, "requeued": 1}

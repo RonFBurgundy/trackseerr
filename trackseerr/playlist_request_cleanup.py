@@ -32,6 +32,18 @@ def _mismatched_owned_titles(
 
 def reopen_wrong_version_requests(db: Any) -> int:
     """Reopen the newest available playlist track request per (artist, title) when only another version is owned."""
+    terminal_statuses = {
+        RequestStatus.AVAILABLE.value,
+        RequestStatus.REJECTED.value,
+        "failed",
+    }
+    open_keys: set[tuple[str, str]] = {
+        (str(r.get("artist") or "").strip().lower(), str(r.get("title") or "").strip().lower())
+        for r in db.list_requests()
+        if str(r.get("status") or "").lower() not in terminal_statuses
+        and str(r.get("artist") or "").strip()
+        and str(r.get("title") or "").strip()
+    }
     rows = db.list_requests(status=RequestStatus.AVAILABLE)
     seen_keys: set[tuple[str, str]] = set()
     owned_cache: dict[str, list[str]] = {}
@@ -46,7 +58,7 @@ def reopen_wrong_version_requests(db: Any) -> int:
             continue
 
         key = (artist.lower(), title.lower())
-        if key in seen_keys:
+        if key in open_keys or key in seen_keys:
             continue
         seen_keys.add(key)
 
@@ -65,6 +77,7 @@ def reopen_wrong_version_requests(db: Any) -> int:
         req_id = str(row["id"])
         db.update_request_status(req_id, RequestStatus.PROCESSING)
         db.reset_request_catalog(req_id)
+        open_keys.add(key)
         logger.info(
             "Reopened request %s (%s - %s): the library only has a different version (%s)",
             req_id,
