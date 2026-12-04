@@ -724,3 +724,104 @@ def test_match_playlist_tracks_native_uses_fallbacks() -> None:
         db.close()
 
 
+def test_native_match_versioned_title_on_other_album_is_owned(tmp_path: Path) -> None:
+    """A versioned playlist track whose base title is owned on another album matches natively."""
+    from trackseerr.native_match import (
+        match_playlist_tracks_native,
+        resolve_playlist_library_hits,
+    )
+
+    db = Database(str(tmp_path / "native.db"))
+    try:
+        _seed_library_track(
+            db,
+            track_id="trk-1",
+            title="Personal Jesus",
+            artist="Depeche Mode",
+            album="Violator",
+            file_path="/music/Depeche Mode/Violator/01 Personal Jesus.flac",
+        )
+        tracks = [Track("Personal Jesus - Single Version", "Depeche Mode", "Personal Jesus")]
+        matched, missing_list = match_playlist_tracks_native(db, tracks)
+        assert [t.title for t in matched] == ["Personal Jesus - Single Version"]
+        assert missing_list == []
+
+        hits, missing_set = resolve_playlist_library_hits(db, tracks)
+        assert missing_set == set()
+        assert set(hits.keys()) == {0}
+        assert hits[0].track_id == "trk-1"
+    finally:
+        db.close()
+
+
+def test_native_match_multi_qualifier_suffix_is_owned(tmp_path: Path) -> None:
+    """Multiple noise qualifiers in a dash suffix still match the owned base track."""
+    from trackseerr.native_match import match_playlist_tracks_native
+
+    db = Database(str(tmp_path / "native.db"))
+    try:
+        _seed_library_track(
+            db,
+            track_id="trk-1",
+            title="Porcelain",
+            artist="Pretenders",
+            album="Pretenders",
+            file_path="/music/Pretenders/Pretenders/01 Porcelain.flac",
+        )
+        tracks = [Track("Porcelain - Single Version; 2006 Remaster", "Pretenders", "")]
+        matched, missing = match_playlist_tracks_native(db, tracks)
+        assert [t.title for t in matched] == ["Porcelain - Single Version; 2006 Remaster"]
+        assert missing == []
+    finally:
+        db.close()
+
+
+def test_native_match_remix_is_still_missing(tmp_path: Path) -> None:
+    """Remixes are distinct recordings and must not match the studio track."""
+    from trackseerr.native_match import match_playlist_tracks_native
+
+    db = Database(str(tmp_path / "native.db"))
+    try:
+        _seed_library_track(
+            db,
+            track_id="trk-1",
+            title="Personal Jesus",
+            artist="Depeche Mode",
+            album="Violator",
+            file_path="/music/Depeche Mode/Violator/01 Personal Jesus.flac",
+        )
+        tracks = [Track("Personal Jesus - Pump Mix", "Depeche Mode", "")]
+        matched, missing = match_playlist_tracks_native(db, tracks)
+        assert matched == []
+        assert [t.title for t in missing] == ["Personal Jesus - Pump Mix"]
+    finally:
+        db.close()
+
+
+def test_native_match_fileless_catalog_track_is_still_missing(tmp_path: Path) -> None:
+    """A catalog track without an indexed file must not count as owned."""
+    from trackseerr.native_match import match_playlist_tracks_native
+
+    db = Database(str(tmp_path / "native.db"))
+    try:
+        db.upsert_library_artist({"id": "art-1", "name": "Artist X"})
+        db.upsert_library_album({"id": "alb-1", "artist_id": "art-1", "title": "Album X"})
+        db.upsert_library_track(
+            {
+                "id": "trk-1",
+                "album_id": "alb-1",
+                "artist_id": "art-1",
+                "title": "Song X",
+                "track_number": 1,
+                "disc_number": 1,
+                "duration_seconds": 180.0,
+            }
+        )
+        tracks = [Track("Song X - Single Version", "Artist X", "")]
+        matched, missing = match_playlist_tracks_native(db, tracks)
+        assert matched == []
+        assert [t.title for t in missing] == ["Song X - Single Version"]
+    finally:
+        db.close()
+
+
