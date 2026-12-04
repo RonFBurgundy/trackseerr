@@ -17,6 +17,8 @@ from trackseerr.models import (
     RequestStatus,
 )
 from trackseerr.request_catalog import (
+    _item_matches_title,
+    _match_album_track,
     _seed_track_request,
     seed_pending_request_catalog,
     seed_request_catalog,
@@ -1695,4 +1697,139 @@ def test_discovery_search_matches_unicode_fraction_title(
     tracks = test_db.list_library_tracks(album_id="alb-frac")
     assert len(tracks) == 1
     assert tracks[0]["monitored"] is True
+
+
+def test_album_track_match_rejects_remix_for_original() -> None:
+    """_match_album_track must not match an original track to a remix request in strict mode."""
+    tracks = [{"id": "1", "title": "The Recipe (Bonus Track)"}]
+    assert _match_album_track(tracks, "The Recipe (Black Hippy Remix) - Bonus Track", strict_version=True) is None
+
+
+def test_album_track_match_rejects_other_edit() -> None:
+    """_match_album_track must not match a different edit/version in strict mode."""
+    tracks = [{"id": "1", "title": "Kaleid (7'' Version)"}]
+    assert _match_album_track(tracks, "Kaleid - 2006 Remaster", strict_version=True) is None
+
+
+def test_album_track_match_lone_version_accepted_when_not_strict() -> None:
+    """Named-album policy: a lone available version is accepted when strict_version is False."""
+    tracks = [{"id": "1", "title": "Kaleid (7'' Version)"}]
+    matched = _match_album_track(tracks, "Kaleid - 2006 Remaster")
+    assert matched is not None
+    assert matched["id"] == "1"
+
+
+def test_album_track_match_picks_same_version_among_edits() -> None:
+    """_match_album_track picks the matching version among multiple edits."""
+    tracks = [
+        {"id": "1", "title": "Kaleid (7'' Version)"},
+        {"id": "2", "title": "Kaleid (2006 Remaster)"},
+    ]
+    matched = _match_album_track(tracks, "Kaleid - 2006 Remaster", strict_version=True)
+    assert matched is not None
+    assert matched["id"] == "2"
+
+
+def test_album_track_match_accepts_bracket_vs_dash_mix() -> None:
+    """_match_album_track matches identical mix qualifiers across bracket vs dash."""
+    tracks = [{"id": "1", "title": "Love Shy (Tuff Jam Vocal Mix)"}]
+    for strict in (False, True):
+        matched = _match_album_track(tracks, "Love Shy - Tuff Jam Vocal Mix", strict_version=strict)
+        assert matched is not None
+        assert matched["id"] == "1"
+
+
+def test_album_track_match_accepts_edit_noise() -> None:
+    """_match_album_track matches when only noise like 'Edit' differs in punctuation."""
+    tracks = [{"id": "1", "title": "All I Want Is The Bass (Edit)"}]
+    for strict in (False, True):
+        matched = _match_album_track(tracks, "All I Want Is The Bass - Edit", strict_version=strict)
+        assert matched is not None
+        assert matched["id"] == "1"
+
+
+def test_item_title_rejects_original_for_remix_request() -> None:
+    """_item_matches_title rejects original vs remix, but accepts matching qualifiers."""
+    assert _item_matches_title("The Recipe (Bonus Track)", "The Recipe (Black Hippy Remix) - Bonus Track") is False
+    assert _item_matches_title("The Recipe (Bonus Track)", "The Recipe - Bonus Track") is True
+
+
+def test_discovery_search_rejects_mismatched_version_on_found_edition(
+    test_db: Database,
+    mock_discovery: MagicMock,
+    mock_enricher: MagicMock,
+) -> None:
+    """Discovery search must not resolve a remix request onto an original/bonus track."""
+    test_db.upsert_library_artist(
+        LibraryArtist(
+            id="art-deluxe-remix",
+            name="Artist",
+            foreign_artist_id="mbid-art-1",
+            monitored=True,
+            monitor_option="none",
+        )
+    )
+    test_db.upsert_library_album(
+        LibraryAlbum(
+            id="alb-std-remix",
+            artist_id="art-deluxe-remix",
+            title="Album",
+            foreign_album_id="mbid-std",
+            album_type="album",
+            monitored=False,
+        )
+    )
+    test_db.upsert_library_track(
+        LibraryTrack(
+            id="trk-std-a",
+            album_id="alb-std-remix",
+            artist_id="art-deluxe-remix",
+            title="A",
+            track_number=1,
+            disc_number=1,
+            monitored=False,
+        )
+    )
+
+    mock_discovery.search.return_value = [
+        {
+            "id": "deezer:track:9991",
+            "title": "Bonus Song (Bonus Track)",
+            "artist": "Artist",
+            "album": "Album (Deluxe)",
+            "album_discovery_id": "deezer:album:999",
+        }
+    ]
+    mock_discovery.get_album_details.side_effect = lambda album_id, force=False: (
+        {
+            "id": "deezer:album:999",
+            "title": "Album (Deluxe)",
+            "artist": "Artist",
+            "tracks": [
+                {"id": "deezer:track:999a", "title": "A", "track_number": 1, "disc_number": 1},
+                {
+                    "id": "deezer:track:9991",
+                    "title": "Bonus Song (Bonus Track)",
+                    "track_number": 2,
+                    "disc_number": 1,
+                },
+            ],
+        }
+        if album_id == "deezer:album:999"
+        else None
+    )
+
+    req = _create_req(
+        test_db,
+        req_id="req-deluxe-remix",
+        artist="Artist",
+        title="Bonus Song (Big Remix) - Bonus Track",
+        album=None,
+        foreign_id=None,
+        trigger="playlist",
+    )
+    res = seed_request_catalog(test_db, req, discovery_client=mock_discovery, enricher=mock_enricher)
+    assert res == "unmatched"
+    assert all(not t["monitored"] for t in test_db.list_library_tracks())
+
 

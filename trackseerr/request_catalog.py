@@ -268,6 +268,7 @@ def _resolve_track_on_album(
     foreign_track_id: str | None = None,
     fallback_album_id: str | None = None,
     alternate_title: str | None = None,
+    strict_version: bool = False,
 ) -> dict[str, Any] | None:
     """Hydrates an album's tracks and matches the requested track by foreign ID or title."""
     album_id = str(album["id"])
@@ -295,12 +296,12 @@ def _resolve_track_on_album(
 
     album_tracks = db.list_library_tracks(album_id=album_id)
     if req_title:
-        trk = _match_album_track(album_tracks, req_title)
+        trk = _match_album_track(album_tracks, req_title, strict_version=strict_version)
         if trk:
             return trk
 
     if alternate_title and alternate_title != req_title:
-        return _match_album_track(album_tracks, alternate_title)
+        return _match_album_track(album_tracks, alternate_title, strict_version=strict_version)
 
     return None
 
@@ -365,7 +366,12 @@ def _base_title_key(title: str) -> str:
     return norm_title(title_core(title))
 
 
-def _match_album_track(tracks: list[dict[str, Any]], req_title: str) -> dict[str, Any] | None:
+def _match_album_track(
+    tracks: list[dict[str, Any]],
+    req_title: str,
+    *,
+    strict_version: bool = False,
+) -> dict[str, Any] | None:
     """Finds an unambiguous album track matching ``req_title`` despite feat./edit/mix differences."""
     if not tracks or not req_title:
         return None
@@ -384,12 +390,17 @@ def _match_album_track(tracks: list[dict[str, Any]], req_title: str) -> dict[str
             return None
         candidates = [t for t in tracks if _base_title_key(t.get("title") or "") == req_base]
 
-    if len(candidates) == 1:
-        return candidates[0]
     if not candidates:
         return None
 
     req_quals = _title_qualifiers(req_title)
+    if strict_version:
+        candidates = [t for t in candidates if _title_qualifiers(t.get("title") or "") == req_quals]
+        return candidates[0] if len(candidates) == 1 else None
+
+    if len(candidates) == 1:
+        return candidates[0]
+
     exact_quals = [t for t in candidates if _title_qualifiers(t.get("title") or "") == req_quals]
     if len(exact_quals) == 1:
         return exact_quals[0]
@@ -417,6 +428,8 @@ def _item_matches_artist(
 def _item_matches_title(item_title: str, req_title: str) -> bool:
     """Checks whether a discovery search item title matches the requested track title."""
     if not item_title:
+        return False
+    if _title_qualifiers(item_title) != _title_qualifiers(req_title):
         return False
     if same_song_title(item_title, req_title):
         return True
@@ -496,6 +509,7 @@ def _resolve_on_found_edition(
             foreign_track_id=candidate.get("id"),
             fallback_album_id=alb_foreign_id,
             alternate_title=candidate.get("title"),
+            strict_version=True,
         )
 
     edition = db.get_library_album_by_foreign_id(alb_foreign_id) or _upsert_unmonitored_album(
@@ -512,6 +526,7 @@ def _resolve_on_found_edition(
         foreign_track_id=candidate.get("id"),
         fallback_album_id=alb_foreign_id,
         alternate_title=candidate.get("title"),
+        strict_version=True,
     )
 
 
@@ -560,6 +575,7 @@ def _find_track_via_discovery_search(
                 foreign_track_id=candidate.get("id"),
                 fallback_album_id=alb_foreign_id,
                 alternate_title=candidate.get("title"),
+                strict_version=True,
             )
             if trk:
                 return trk
