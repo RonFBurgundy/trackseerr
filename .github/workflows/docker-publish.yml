@@ -5,7 +5,7 @@ on:
   workflow_run:
     workflows: ["CI"]
     types: [completed]
-    branches: [main]
+    branches: [main, dev]
   push:
     tags: ["v*"]
   schedule:
@@ -66,7 +66,8 @@ jobs:
       (needs.test.result == 'success' || needs.test.result == 'skipped') &&
       (github.event_name != 'workflow_run' ||
       (github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.event == 'push'))
+      github.event.workflow_run.event == 'push' &&
+      contains(fromJSON('["main","dev"]'), github.event.workflow_run.head_branch)))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -87,18 +88,21 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # In workflow_run events, github.ref is the default branch (main), not the
+      # triggering branch; use workflow_run.head_branch for branch/latest tagging.
       - name: Extract metadata (tags, labels) for Docker
         id: meta
         uses: docker/metadata-action@v5
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           flavor: |
-            latest=auto
+            latest=false
           tags: |
-            type=ref,event=branch
+            type=raw,value=${{ github.event.workflow_run.head_branch }},enable=${{ github.event_name == 'workflow_run' }}
+            type=ref,event=branch,enable=${{ github.event_name != 'workflow_run' }}
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') }}
+            type=raw,value=latest,enable=${{ (github.event_name == 'workflow_run' && github.event.workflow_run.head_branch == 'main') || startsWith(github.ref, 'refs/tags/v') || (github.event_name != 'workflow_run' && github.ref == 'refs/heads/main') }}
 
       - name: Release version guard
         if: startsWith(github.ref, 'refs/tags/v')
