@@ -17,6 +17,8 @@ from trackseerr.models import (
     RequestStatus,
 )
 from trackseerr.request_catalog import (
+    _item_matches_title,
+    _match_album_track,
     _seed_track_request,
     seed_pending_request_catalog,
     seed_request_catalog,
@@ -1103,6 +1105,41 @@ def test_seed_playlist_track_request_without_album_resolves_via_discovery_search
     assert trk_aero["monitored"] is False
 
 
+def test_item_matches_artist_shared_credit() -> None:
+    from trackseerr.request_catalog import _item_matches_artist
+
+    assert _item_matches_artist({"artist": "Angèle & Justice"}, "Justice", None) is True
+    assert _item_matches_artist({"artist": "Angèle & Fcukers"}, "Justice", None) is False
+
+
+def test_seed_playlist_track_request_shared_artist_credit_resolves_via_discovery_search(
+    test_db: Database,
+    mock_discovery: MagicMock,
+    mock_enricher: MagicMock,
+) -> None:
+    mock_discovery.search.return_value = [
+        {
+            "id": "deezer:track:3135553",
+            "title": "One More Time",
+            "artist": "Daft Punk & Friend",
+            "artist_discovery_id": "deezer:artist:27",
+            "album": "Discovery",
+            "album_discovery_id": "deezer:album:302127",
+        }
+    ]
+    req = _create_req(
+        test_db,
+        req_id="req-pl-shared",
+        artist="Daft Punk",
+        title="One More Time",
+        album=None,
+        foreign_id=None,
+        trigger="playlist",
+    )
+    res = seed_request_catalog(test_db, req, discovery_client=mock_discovery, enricher=mock_enricher)
+    assert res == "seeded"
+
+
 def test_seed_playlist_track_request_discovery_search_upserts_missing_album(
     test_db: Database,
     mock_discovery: MagicMock,
@@ -1425,4 +1462,426 @@ def test_discovery_search_upstream_error_does_not_retry(
     res = seed_request_catalog(test_db, req, discovery_client=mock_discovery, enricher=mock_enricher)
     assert res == "unmatched"
     assert mock_discovery.search.call_count == 1
+
+
+def test_discovery_search_tries_found_deluxe_edition(
+    test_db: Database,
+    mock_discovery: MagicMock,
+    mock_enricher: MagicMock,
+) -> None:
+    test_db.upsert_library_artist(
+        LibraryArtist(
+            id="art-deluxe",
+            name="Artist",
+            foreign_artist_id="mbid-art-1",
+            monitored=True,
+            monitor_option="none",
+        )
+    )
+    test_db.upsert_library_album(
+        LibraryAlbum(
+            id="alb-std",
+            artist_id="art-deluxe",
+            title="Album",
+            foreign_album_id="mbid-std",
+            album_type="album",
+            monitored=False,
+        )
+    )
+    test_db.upsert_library_track(
+        LibraryTrack(
+            id="trk-std-a",
+            album_id="alb-std",
+            artist_id="art-deluxe",
+            title="A",
+            track_number=1,
+            disc_number=1,
+            monitored=False,
+        )
+    )
+    test_db.upsert_library_track(
+        LibraryTrack(
+            id="trk-std-b",
+            album_id="alb-std",
+            artist_id="art-deluxe",
+            title="B",
+            track_number=2,
+            disc_number=1,
+            monitored=False,
+        )
+    )
+
+    mock_discovery.search.return_value = [
+        {
+            "id": "deezer:track:9991",
+            "title": "Bonus Song (Bonus Track)",
+            "artist": "Artist",
+            "album": "Album (Deluxe)",
+            "album_discovery_id": "deezer:album:999",
+        }
+    ]
+    mock_discovery.get_album_details.side_effect = lambda album_id, force=False: (
+        {
+            "id": "deezer:album:999",
+            "title": "Album (Deluxe)",
+            "artist": "Artist",
+            "tracks": [
+                {"id": "deezer:track:999a", "title": "A", "track_number": 1, "disc_number": 1},
+                {"id": "deezer:track:999b", "title": "B", "track_number": 2, "disc_number": 1},
+                {
+                    "id": "deezer:track:9991",
+                    "title": "Bonus Song (Bonus Track)",
+                    "track_number": 3,
+                    "disc_number": 1,
+                },
+            ],
+        }
+        if album_id == "deezer:album:999"
+        else None
+    )
+
+    req = _create_req(
+        test_db,
+        req_id="req-deluxe-bonus",
+        artist="Artist",
+        title="Bonus Song - Bonus Track",
+        album=None,
+        foreign_id=None,
+        trigger="playlist",
+    )
+    res = seed_request_catalog(test_db, req, discovery_client=mock_discovery, enricher=mock_enricher)
+    assert res == "seeded"
+
+    row = test_db.conn.execute(
+        "SELECT catalog_seed_status, catalog_track_id, catalog_album_id FROM music_requests WHERE id = ?",
+        ("req-deluxe-bonus",),
+    ).fetchone()
+    assert row[0] == "seeded"
+    assert row[2] != "alb-std"
+
+    deluxe_alb = test_db.get_library_album(row[2])
+    assert deluxe_alb is not None
+    assert deluxe_alb["foreign_album_id"] == "deezer:album:999"
+    assert deluxe_alb["monitored"] is True
+
+    seeded_trk = test_db.get_library_track(row[1])
+    assert seeded_trk is not None
+    assert seeded_trk["monitored"] is True
+
+    std_tracks = test_db.list_library_tracks(album_id="alb-std")
+    assert len(std_tracks) == 2
+
+
+def test_discovery_search_fills_thin_same_edition_album(
+    test_db: Database,
+    mock_discovery: MagicMock,
+    mock_enricher: MagicMock,
+) -> None:
+    test_db.upsert_library_artist(
+        LibraryArtist(
+            id="art-strait",
+            name="George Strait",
+            foreign_artist_id="mbid-strait",
+            monitored=True,
+            monitor_option="none",
+        )
+    )
+    test_db.upsert_library_album(
+        LibraryAlbum(
+            id="alb-pure-country",
+            artist_id="art-strait",
+            title="Pure Country",
+            foreign_album_id=None,
+            album_type="album",
+            monitored=False,
+        )
+    )
+    test_db.upsert_library_track(
+        LibraryTrack(
+            id="trk-thin-1",
+            album_id="alb-pure-country",
+            artist_id="art-strait",
+            title="Heartland",
+            track_number=1,
+            disc_number=1,
+            monitored=False,
+        )
+    )
+
+    mock_discovery.search.return_value = [
+        {
+            "id": "deezer:track:6391301",
+            "title": "Baby Your Baby",
+            "artist": "George Strait",
+            "album": "Pure Country",
+            "album_discovery_id": "deezer:album:639130",
+        }
+    ]
+    mock_discovery.get_album_details.side_effect = lambda album_id, force=False: (
+        {
+            "id": "deezer:album:639130",
+            "title": "Pure Country",
+            "artist": "George Strait",
+            "tracks": [
+                {"id": "deezer:track:6391300", "title": "Heartland", "track_number": 1, "disc_number": 1},
+                {"id": "deezer:track:6391301", "title": "Baby Your Baby", "track_number": 2, "disc_number": 1},
+                {"id": "deezer:track:6391302", "title": "I Cross My Heart", "track_number": 3, "disc_number": 1},
+            ],
+        }
+        if album_id == "deezer:album:639130"
+        else None
+    )
+
+    req = _create_req(
+        test_db,
+        req_id="req-pure-country",
+        artist="George Strait",
+        title='Baby Your Baby - From "Pure Country" Soundtrack',
+        album=None,
+        foreign_id=None,
+        trigger="playlist",
+    )
+    res = seed_request_catalog(test_db, req, discovery_client=mock_discovery, enricher=mock_enricher)
+    assert res == "seeded"
+
+    row = test_db.conn.execute(
+        "SELECT catalog_seed_status, catalog_track_id, catalog_album_id FROM music_requests WHERE id = ?",
+        ("req-pure-country",),
+    ).fetchone()
+    assert row[0] == "seeded"
+    assert row[2] == "alb-pure-country"
+
+    alb = test_db.get_library_album("alb-pure-country")
+    assert alb is not None
+    assert alb["monitored"] is True
+
+    tracks = test_db.list_library_tracks(album_id="alb-pure-country")
+    assert len(tracks) >= 3
+    seeded_trk = test_db.get_library_track(row[1])
+    assert seeded_trk is not None
+    assert seeded_trk["title"] == "Baby Your Baby"
+    assert seeded_trk["monitored"] is True
+
+
+def test_discovery_search_matches_unicode_fraction_title(
+    test_db: Database,
+    mock_discovery: MagicMock,
+    mock_enricher: MagicMock,
+) -> None:
+    test_db.upsert_library_artist(
+        LibraryArtist(
+            id="art-frac",
+            name="Fraction Artist",
+            foreign_artist_id="mbid-frac",
+            monitored=True,
+            monitor_option="none",
+        )
+    )
+    test_db.upsert_library_album(
+        LibraryAlbum(
+            id="alb-frac",
+            artist_id="art-frac",
+            title="Fraction Album",
+            foreign_album_id="mbid-alb-frac",
+            album_type="album",
+            monitored=False,
+        )
+    )
+    test_db.upsert_library_track(
+        LibraryTrack(
+            id="trk-frac-1",
+            album_id="alb-frac",
+            artist_id="art-frac",
+            title="War at 33⅓",
+            track_number=1,
+            disc_number=1,
+            monitored=False,
+        )
+    )
+
+    mock_discovery.search.return_value = [
+        {
+            "id": "deezer:track:7771",
+            "title": "War At 33 1/3",
+            "artist": "Fraction Artist",
+            "album": "Fraction Album",
+            "album_discovery_id": "deezer:album:777",
+        }
+    ]
+
+    req = _create_req(
+        test_db,
+        req_id="req-frac",
+        artist="Fraction Artist",
+        title="War At 33 1/3",
+        album=None,
+        foreign_id=None,
+        trigger="playlist",
+    )
+    res = seed_request_catalog(test_db, req, discovery_client=mock_discovery, enricher=mock_enricher)
+    assert res == "seeded"
+
+    row = test_db.conn.execute(
+        "SELECT catalog_seed_status, catalog_track_id, catalog_album_id FROM music_requests WHERE id = ?",
+        ("req-frac",),
+    ).fetchone()
+    assert row[0] == "seeded"
+    assert row[1] == "trk-frac-1"
+    assert row[2] == "alb-frac"
+
+    tracks = test_db.list_library_tracks(album_id="alb-frac")
+    assert len(tracks) == 1
+    assert tracks[0]["monitored"] is True
+
+
+def test_album_track_match_rejects_remix_for_original() -> None:
+    """_match_album_track must not match an original track to a remix request in strict mode."""
+    tracks = [{"id": "1", "title": "The Recipe (Bonus Track)"}]
+    assert _match_album_track(tracks, "The Recipe (Black Hippy Remix) - Bonus Track", strict_version=True) is None
+
+
+def test_album_track_match_specific_remix_rejects_original_in_named_album() -> None:
+    """_match_album_track must not match an original track to a specific remix request in default mode."""
+    tracks = [{"id": "1", "title": "The Recipe (Bonus Track)"}]
+    assert _match_album_track(tracks, "The Recipe (Black Hippy Remix) - Bonus Track") is None
+
+
+def test_album_track_match_specific_remix_found_in_named_album() -> None:
+    """_match_album_track picks the matching remix when both original and remix exist in default mode."""
+    tracks = [
+        {"id": "1", "title": "The Recipe (Bonus Track)"},
+        {"id": "2", "title": "The Recipe (Black Hippy Remix)"},
+    ]
+    matched = _match_album_track(tracks, "The Recipe (Black Hippy Remix) - Bonus Track")
+    assert matched is not None
+    assert matched["id"] == "2"
+
+
+def test_album_track_match_rejects_other_edit() -> None:
+    """_match_album_track must not match a different edit/version in strict mode."""
+    tracks = [{"id": "1", "title": "Kaleid (7'' Version)"}]
+    assert _match_album_track(tracks, "Kaleid - 2006 Remaster", strict_version=True) is None
+
+
+def test_album_track_match_lone_version_accepted_when_not_strict() -> None:
+    """Named-album policy: a lone available version is accepted when strict_version is False."""
+    tracks = [{"id": "1", "title": "Kaleid (7'' Version)"}]
+    matched = _match_album_track(tracks, "Kaleid - 2006 Remaster")
+    assert matched is not None
+    assert matched["id"] == "1"
+
+
+def test_album_track_match_picks_same_version_among_edits() -> None:
+    """_match_album_track picks the matching version among multiple edits."""
+    tracks = [
+        {"id": "1", "title": "Kaleid (7'' Version)"},
+        {"id": "2", "title": "Kaleid (2006 Remaster)"},
+    ]
+    matched = _match_album_track(tracks, "Kaleid - 2006 Remaster", strict_version=True)
+    assert matched is not None
+    assert matched["id"] == "2"
+
+
+def test_album_track_match_accepts_bracket_vs_dash_mix() -> None:
+    """_match_album_track matches identical mix qualifiers across bracket vs dash."""
+    tracks = [{"id": "1", "title": "Love Shy (Tuff Jam Vocal Mix)"}]
+    for strict in (False, True):
+        matched = _match_album_track(tracks, "Love Shy - Tuff Jam Vocal Mix", strict_version=strict)
+        assert matched is not None
+        assert matched["id"] == "1"
+
+
+def test_album_track_match_accepts_edit_noise() -> None:
+    """_match_album_track matches when only noise like 'Edit' differs in punctuation."""
+    tracks = [{"id": "1", "title": "All I Want Is The Bass (Edit)"}]
+    for strict in (False, True):
+        matched = _match_album_track(tracks, "All I Want Is The Bass - Edit", strict_version=strict)
+        assert matched is not None
+        assert matched["id"] == "1"
+
+
+def test_item_title_rejects_original_for_remix_request() -> None:
+    """_item_matches_title rejects original vs remix, but accepts matching qualifiers."""
+    assert _item_matches_title("The Recipe (Bonus Track)", "The Recipe (Black Hippy Remix) - Bonus Track") is False
+    assert _item_matches_title("The Recipe (Bonus Track)", "The Recipe - Bonus Track") is True
+
+
+def test_discovery_search_rejects_mismatched_version_on_found_edition(
+    test_db: Database,
+    mock_discovery: MagicMock,
+    mock_enricher: MagicMock,
+) -> None:
+    """Discovery search must not resolve a remix request onto an original/bonus track."""
+    test_db.upsert_library_artist(
+        LibraryArtist(
+            id="art-deluxe-remix",
+            name="Artist",
+            foreign_artist_id="mbid-art-1",
+            monitored=True,
+            monitor_option="none",
+        )
+    )
+    test_db.upsert_library_album(
+        LibraryAlbum(
+            id="alb-std-remix",
+            artist_id="art-deluxe-remix",
+            title="Album",
+            foreign_album_id="mbid-std",
+            album_type="album",
+            monitored=False,
+        )
+    )
+    test_db.upsert_library_track(
+        LibraryTrack(
+            id="trk-std-a",
+            album_id="alb-std-remix",
+            artist_id="art-deluxe-remix",
+            title="A",
+            track_number=1,
+            disc_number=1,
+            monitored=False,
+        )
+    )
+
+    mock_discovery.search.return_value = [
+        {
+            "id": "deezer:track:9991",
+            "title": "Bonus Song (Bonus Track)",
+            "artist": "Artist",
+            "album": "Album (Deluxe)",
+            "album_discovery_id": "deezer:album:999",
+        }
+    ]
+    mock_discovery.get_album_details.side_effect = lambda album_id, force=False: (
+        {
+            "id": "deezer:album:999",
+            "title": "Album (Deluxe)",
+            "artist": "Artist",
+            "tracks": [
+                {"id": "deezer:track:999a", "title": "A", "track_number": 1, "disc_number": 1},
+                {
+                    "id": "deezer:track:9991",
+                    "title": "Bonus Song (Bonus Track)",
+                    "track_number": 2,
+                    "disc_number": 1,
+                },
+            ],
+        }
+        if album_id == "deezer:album:999"
+        else None
+    )
+
+    req = _create_req(
+        test_db,
+        req_id="req-deluxe-remix",
+        artist="Artist",
+        title="Bonus Song (Big Remix) - Bonus Track",
+        album=None,
+        foreign_id=None,
+        trigger="playlist",
+    )
+    res = seed_request_catalog(test_db, req, discovery_client=mock_discovery, enricher=mock_enricher)
+    assert res == "unmatched"
+    assert all(not t["monitored"] for t in test_db.list_library_tracks())
+
 

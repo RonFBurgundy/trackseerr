@@ -51,7 +51,12 @@ TrackSeerr is in active development. 0.7.7 is the first tagged release; features
 - **Request.** Users request a track, an album, or a whole discography. You set quotas and approve requests, or let trusted users skip approval.
 - **Playlists.** Import playlists from Spotify, Deezer, YouTube Music, Last.fm, ListenBrainz, or plain text. TrackSeerr matches them to your library, keeps them in sync, and pushes them to your media server for each user.
 - **Get the music.** Search Usenet and torrent indexers, or Soulseek, and download through SABnzbd, qBittorrent, or slskd. Or send requests to Lidarr.
-- **Manage the library.** Scan, tag, rename, and import files. Track quality and upgrade it over time. Find files your media server missed.
+- **Manage the library.** Scan and import files. Track quality and upgrade it over time. Find files your media server missed.
+- **Tags and file names.** Write MusicBrainz tags and album art to your files, and rename files and folders to your own naming format. You see every change side by side before anything happens. AcoustID listens to the audio, so a file linked to the wrong song is flagged before it gets renamed. Files that are still seeding as torrents are protected.
+- **Keeps itself tidy.** A weekly Library Self-Heal links albums to MusicBrainz, joins artists listed twice under different spellings, fills in missing IDs from AcoustID, and applies only the renames it is sure about. It never rewrites tags on its own.
+- **Give back.** TrackSeerr lists the albums MusicBrainz doesn't know yet, with a form already filled in so you can add them. If you turn it on, it also sends your files' audio fingerprints to AcoustID, so other people's copies get identified too.
+- **Your own metadata server.** Album and artist data comes from a community MusicBrainz mirror, with musicbrainz.org as a backup. Run your own mirror? Point TrackSeerr at it with one setting.
+- **Safety nets.** Scheduled database backups, a recycle bin instead of instant deletes, a quarantine for suspicious downloads, and health checks that tell you when a service stops answering.
 - **Users.** Sign in with Plex or with a local account. Each user has their own requests, playlists, quotas, and scrobbling.
 - **Notify.** Send alerts to Discord, Telegram, Pushover, email, or a webhook.
 
@@ -140,11 +145,12 @@ Using TrackSeerr:
 - [Users and requests](docs/USERS_AND_REQUESTS.md): sign-in, local accounts, permissions, quotas, approval
 - [Playlists](docs/PLAYLISTS.md): importing, syncing, and per-user playlists
 - [Downloading music](docs/ACQUISITION.md): download clients, indexers, profiles, seeding, Lidarr
-- [Library management](docs/LIBRARY.md): scanning, importing, naming, quality, cleanup
+- [Library management](docs/LIBRARY.md): scanning, importing, tagging, renaming, MusicBrainz linking, quality, cleanup
 
 Reference:
 
 - [Architecture and security](docs/ARCHITECTURE_AND_SECURITY.md)
+- [External services](docs/EXTERNAL_SERVICES.md): every outside service TrackSeerr talks to, the MusicBrainz mirror, and using your own
 - [Roadmap](docs/ROADMAP.md)
 - [Contributing](CONTRIBUTING.md)
 - [Security policy](SECURITY.md)

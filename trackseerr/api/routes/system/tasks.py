@@ -148,6 +148,7 @@ _MANUAL_RUNNABLE = {
     "track_credits_backfill",
     "acoustid_contribute",
     "mb_release_match",
+    "playlist_request_repair",
     "library_self_heal",
     "library_retag",
 }
@@ -319,6 +320,7 @@ def get_all_scheduled_tasks(
         "track_credits_backfill": ("running" if "track_credits_backfill" in _running_tasks else "idle", None, False),
         "acoustid_contribute": ("running" if "acoustid_contribute" in _running_tasks else "idle", None, False),
         "mb_release_match": ("running" if "mb_release_match" in _running_tasks else "idle", None, False),
+        "playlist_request_repair": ("running" if "playlist_request_repair" in _running_tasks else "idle", None, False),
         "library_self_heal": (
             "running"
             if (
@@ -944,6 +946,15 @@ def run_scheduled_task(  # noqa: C901, PLR0915
             run_repair_and_match(db, run)
 
         _run_manual(db, task_id, "ManualMbReleaseMatchTask", _match, cancellable=True)
+
+    elif task_id == "playlist_request_repair":
+        def _repair(run: RunHandle) -> None:
+            from trackseerr.playlist_request_cleanup import run_playlist_request_repair
+
+            counts = run_playlist_request_repair(db, should_stop=run.should_stop)
+            run.message = ", ".join(f"{k}={v}" for k, v in counts.items())
+
+        _run_manual(db, task_id, "ManualPlaylistRequestRepairTask", _repair, cancellable=True)
 
     elif task_id == "library_self_heal":
         with _tasks_lock:

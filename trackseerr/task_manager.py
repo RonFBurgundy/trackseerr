@@ -113,6 +113,13 @@ TASKS: dict[str, TaskSpec] = {
             _presets(15 * _MIN),
             group=GROUP_PLAYLISTS,
         ),
+        TaskSpec(
+            "playlist_request_repair",
+            "Repair Playlist Requests",
+            "Reopens playlist requests that were marked done with a different version of the song (for example the album cut instead of the remix you asked for), and queues playlist songs that were never requested. Runs only when you start it.",
+            KIND_MANUAL,
+            group=GROUP_PLAYLISTS,
+        ),
         # Searches indexers per wanted item: >=15m so indexer API limits are respected.
         # Config: BACKLOG_SEARCH_INTERVAL_MINUTES.
         TaskSpec(
@@ -441,6 +448,7 @@ WORKER_THREAD_TASKS: dict[str, str] = {
     "ManualAcoustidContributeTask": "acoustid_contribute",
     "ManualMbReleaseMatchTask": "mb_release_match",
     "StartupArtistRepairTask": "mb_release_match",
+    "ManualPlaylistRequestRepairTask": "playlist_request_repair",
     "LibrarySelfHealWorkerThread": "library_self_heal",
     "ManualLibrarySelfHealTask": "library_self_heal",
     "ManualLibraryRetagTask": "library_retag",

@@ -34,6 +34,7 @@ _NOISE = re.compile(
     r"|(?:[a-z0-9]+\s+)?single\s+version"
     r"|album\s+version"
     r"|from\s+(?:the\s+)?.+?\s+(?:soundtrack|motion\s+picture(?:\s+soundtrack)?|original\s+soundtrack)"
+    r"|from\s+.+"
     r"|(?:mono|stereo|explicit|clean|bonus\s+track)(?:\s+version)?"
     r"|deluxe(?:\s+(?:edition|version))?"
     r"|(?:platinum|expanded|special|limited|collector'?s|anniversary|super\s+deluxe|remastered|(?:\d+(?:st|nd|rd|th)\s+)?anniversary)\s+edition"
@@ -47,7 +48,11 @@ def _squash(text: str) -> str:
 
 
 def _fold(text: Any) -> str:
-    raw = unicodedata.normalize("NFKD", str(text or "")).casefold().replace("&", " and ")
+    expanded = "".join(
+        f" {unicodedata.normalize('NFKD', ch)} " if unicodedata.name(ch, "").startswith("VULGAR FRACTION") else ch
+        for ch in str(text or "")
+    )
+    raw = unicodedata.normalize("NFKD", expanded).casefold().replace("&", " and ")
     raw = _APOSTROPHES.sub("", raw)  # "Don't" and "Dont" are one word
     return "".join(ch for ch in raw if not unicodedata.combining(ch))
 
@@ -58,6 +63,8 @@ def _is_noise(qualifier: str) -> bool:
     if not words:
         return True
     if _FEATURING.match(words):
+        return True
+    if _NOISE.match(words):
         return True
     parts = [_squash(p) for p in re.split(r"[,/;]", qualifier)]
     return all(p and _NOISE.match(p) for p in parts)

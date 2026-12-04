@@ -276,6 +276,24 @@ class RequestStoreMixin:
             self.conn.commit()
             return cur.rowcount > 0
 
+    def reset_request_catalog(self, request_id: str) -> bool:
+        """Clears catalog seeding fields on a request so it can be re-matched."""
+        with self._lock:
+            cur = self.conn.execute(
+                """
+                UPDATE music_requests
+                SET catalog_track_id = NULL,
+                    catalog_album_id = NULL,
+                    catalog_seeded_at = NULL,
+                    catalog_seed_status = NULL,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+                """,
+                (str(request_id),),
+            )
+            self.conn.commit()
+            return cur.rowcount > 0
+
     def set_request_outcome(
         self,
         request_id: str,
@@ -421,6 +439,30 @@ class RequestStoreMixin:
             )
             self.conn.commit()
             return cur.rowcount > 0
+
+    def get_request_linked_owned_track(self, artist: str, title: str) -> Optional[str]:
+        """Return the owned catalog_track_id for the most recent matching request, or None."""
+        if not artist or not title:
+            return None
+        with self._lock:
+            cur = self.conn.execute(
+                """
+                SELECT r.catalog_track_id
+                FROM music_requests r
+                JOIN library_tracks lt ON lt.id = r.catalog_track_id
+                WHERE LOWER(r.artist) = LOWER(?)
+                  AND LOWER(r.title) = LOWER(?)
+                  AND r.catalog_track_id IS NOT NULL
+                  AND EXISTS (
+                      SELECT 1 FROM library_files lf WHERE lf.track_id = lt.id
+                  )
+                ORDER BY r.created_at DESC, r.rowid DESC
+                LIMIT 1
+                """,
+                (artist, title),
+            )
+            row = cur.fetchone()
+            return str(row["catalog_track_id"]) if row is not None else None
 
     def delete_request(self, request_id: str) -> bool:
         """Deletes a request by ID."""
