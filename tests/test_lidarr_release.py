@@ -56,3 +56,8 @@ def test_norm_title_drops_soundtrack_source() -> None:
 def test_norm_title_keeps_full_length_and_year_version() -> None:
     assert norm_title("Common People - Full Length Version") != norm_title("Common People")
     assert norm_title("Whole Lot of BS - 1972 Version") != norm_title("Whole Lot of BS")
+
+
+def test_norm_title_unicode_fraction_matches_ascii() -> None:
+    assert titles_match("War at 33⅓", "War At 33 1/3")
+    assert norm_title("½ Full") == norm_title("1/2 Full")
