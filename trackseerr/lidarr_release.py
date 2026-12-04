@@ -47,7 +47,11 @@ def _squash(text: str) -> str:
 
 
 def _fold(text: Any) -> str:
-    raw = unicodedata.normalize("NFKD", str(text or "")).casefold().replace("&", " and ")
+    expanded = "".join(
+        f" {unicodedata.normalize('NFKD', ch)} " if unicodedata.name(ch, "").startswith("VULGAR FRACTION") else ch
+        for ch in str(text or "")
+    )
+    raw = unicodedata.normalize("NFKD", expanded).casefold().replace("&", " and ")
     raw = _APOSTROPHES.sub("", raw)  # "Don't" and "Dont" are one word
     return "".join(ch for ch in raw if not unicodedata.combining(ch))
 
