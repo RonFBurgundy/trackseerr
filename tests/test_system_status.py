@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from fastapi.testclient import TestClient
 
+import trackseerr
 from trackseerr.api.app import create_app
 from trackseerr.api.dependencies import get_config, get_db, get_plex_client
 from trackseerr.api.routes.system.logs import log_ring_buffer
@@ -119,7 +120,7 @@ def test_admin_system_status_success(app_and_client, seeded_users, secret_key, t
     data = resp.json()
     # 1. Environment Status
     env = data["environment"]
-    assert env["version"] == "1.0.0"
+    assert env["version"] == trackseerr.__version__
     assert "python_version" in env
     assert "platform" in env
     assert "role" in env
@@ -174,7 +175,20 @@ def test_admin_system_status_success(app_and_client, seeded_users, secret_key, t
     # Also verify the /api/system alias endpoint
     alias_resp = client.get("/api/system", cookies=cookies)
     assert alias_resp.status_code == 200
-    assert alias_resp.json()["environment"]["version"] == "1.0.0"
+    assert alias_resp.json()["environment"]["version"] == trackseerr.__version__
+
+
+def test_system_status_reports_package_version(app_and_client, seeded_users, secret_key, test_db):
+    """GET /api/system/status reports trackseerr.__version__."""
+    app, client = app_and_client
+    mock_plex = MagicMock()
+    mock_plex.test_connection.return_value = (True, "Connected to Plex Media Server")
+    app.dependency_overrides[get_plex_client] = lambda: mock_plex
+
+    cookies = create_auth_cookies(test_db, seeded_users["admin"], secret_key)
+    resp = client.get("/api/system/status", cookies=cookies)
+    assert resp.status_code == 200
+    assert resp.json()["environment"]["version"] == trackseerr.__version__
 
 
 def test_system_status_includes_metadata_sources(app_and_client, seeded_users, secret_key, test_db):

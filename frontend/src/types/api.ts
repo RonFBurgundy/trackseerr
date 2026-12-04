@@ -8705,10 +8705,7 @@ export interface components {
             role: string;
             /** Uptime Seconds */
             uptime_seconds: number;
-            /**
-             * Version
-             * @default 1.0.0
-             */
+            /** Version */
             version: string;
         };
         /** EvaluateTitlePayload */

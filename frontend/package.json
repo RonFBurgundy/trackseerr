@@ -1,7 +1,7 @@
 {
   "name": "trackseerr-frontend",
   "private": true,
-  "version": "1.0.0",
+  "version": "0.7.7",
   "type": "module",
   "scripts": {
     "dev": "vite",

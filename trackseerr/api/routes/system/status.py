@@ -15,6 +15,7 @@ from fastapi import (
     APIRouter,
     Depends,
 )
+from trackseerr import __version__
 from trackseerr.api.response_models import ApiModel
 from trackseerr.api.schemas.system import (
     MediaServerStatus,
@@ -104,7 +105,7 @@ class WorkerStatus(ApiModel):
 
 
 class EnvironmentStatus(ApiModel):
-    version: str = "1.0.0"
+    version: str
     python_version: str
     platform: str
     role: str
@@ -617,7 +618,7 @@ def get_system_status(
 ) -> SystemStatusResponse:
     """Returns comprehensive system telemetry, storage, service connectivity, and worker heartbeats."""
     env_status = EnvironmentStatus(
-        version="1.0.0",
+        version=__version__,
         python_version=platform.python_version(),
         platform=f"{platform.system()} {platform.release()} ({platform.machine()})",
         role=os.getenv("ROLE", "all-in-one").lower().strip(),

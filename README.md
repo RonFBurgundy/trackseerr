@@ -14,9 +14,36 @@ TrackSeerr is a self-hosted music request and library manager. Your users find m
 
 It works with Plex, Jellyfin, and Subsonic servers such as Navidrome. It can download music on its own, or hand the work to Lidarr if you already use it.
 
+<details>
+<summary><strong>Screenshots</strong> (click to expand, click a picture to see it full size)</summary>
+
+Desktop
+
+<p>
+  <a href="docs/screenshots/desktop-discover.png"><img src="docs/screenshots/desktop-discover.png" width="260" alt="Discover" title="Discover"></a>
+  <a href="docs/screenshots/desktop-artist.png"><img src="docs/screenshots/desktop-artist.png" width="260" alt="Artist page" title="Artist page"></a>
+  <a href="docs/screenshots/desktop-library-albums.png"><img src="docs/screenshots/desktop-library-albums.png" width="260" alt="Library albums" title="Library albums"></a>
+  <a href="docs/screenshots/desktop-library-artists.png"><img src="docs/screenshots/desktop-library-artists.png" width="260" alt="Library artists" title="Library artists"></a>
+  <a href="docs/screenshots/desktop-activity.png"><img src="docs/screenshots/desktop-activity.png" width="260" alt="Download queue" title="Download queue"></a>
+  <a href="docs/screenshots/desktop-wanted.png"><img src="docs/screenshots/desktop-wanted.png" width="260" alt="Missing" title="Missing"></a>
+</p>
+
+Phone
+
+<p>
+  <a href="docs/screenshots/mobile-discover.png"><img src="docs/screenshots/mobile-discover.png" width="140" alt="Discover" title="Discover"></a>
+  <a href="docs/screenshots/mobile-artist.png"><img src="docs/screenshots/mobile-artist.png" width="140" alt="Artist page" title="Artist page"></a>
+  <a href="docs/screenshots/mobile-library-albums.png"><img src="docs/screenshots/mobile-library-albums.png" width="140" alt="Library" title="Library"></a>
+  <a href="docs/screenshots/mobile-wanted.png"><img src="docs/screenshots/mobile-wanted.png" width="140" alt="Missing" title="Missing"></a>
+</p>
+
+All pictures are in [docs/screenshots](docs/screenshots/).
+
+</details>
+
 ## Status
 
-TrackSeerr is in active development. Features, settings, and the API still change between builds. Version 1.0.0 will be tagged once TrackSeerr has official access to the BrainzMash MusicBrainz mirror. Until then, wait for a tagged release before you rely on it.
+TrackSeerr is in active development. 0.7.7 is the first tagged release; features, settings, and the API can still change between releases. Version 1.0.0 will follow once TrackSeerr has official access to the BrainzMash MusicBrainz mirror.
 
 ## What it does
 

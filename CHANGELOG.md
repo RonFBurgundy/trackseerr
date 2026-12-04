@@ -11,8 +11,31 @@ heading becomes the version and date.
 
 ## [Unreleased]
 
+## [0.7.7] - 2026-12-04
+
+The first TrackSeerr release. It began as a fork of plex-playlist-sync. The earlier `v1.0.0`–`v1.0.3`
+tags belong to that project.
+
 ### Added
 
+- Missing tracks from Spotify and Deezer playlists set to "track" monitoring are now requested automatically as the playlist's owner, so they show up as request cards you can follow (quota and approval rules apply). Each sync logs how many were requested, already owned or waiting.
+- Native library management: monitored artists and albums, missing and cutoff-unmet lists, upgrades, rename preview and apply, tag writing on import.
+- Acquisition through Torznab and Newznab indexers, qBittorrent, SABnzbd and slskd, with RSS sync, interactive search, a blocklist and failed-download handling.
+- Quality, metadata, delay and release profiles, and custom formats.
+- Per-indexer seeding rules and seed cleanup.
+- Import security: file type checks, quarantine and archive limits.
+- AcoustID fingerprint matching and manual import.
+- Library health checks against the media server, an issues tracker and a recycle bin.
+- Requests with approvals, quotas and auto-approve, plus per-item history.
+- Discovery with unified artist profiles and artist tags.
+- Import lists from Last.fm, ListenBrainz and MusicBrainz collections; iTunes library import.
+- Playlist sync from Spotify and Deezer, listening playlists, tailored mixes and scrobbling.
+- Plex, Jellyfin and Subsonic servers (Navidrome, Gonic, Airsonic), or no media server at all.
+- Local accounts with invites and two-factor authentication.
+- A two-container setup for exposing TrackSeerr to the internet.
+- Notifications through Discord, Telegram, Pushover, webhooks and email.
+- A Tasks page for scheduled jobs, log rotation and a mobile-first web UI.
+- Optional Lidarr mode with migration to the native library.
 - **Existing & future monitoring, additive bulk edit, and impact preview**: choose **Existing & future** to monitor every song you already own plus future releases; turn on **Keep current monitors (add-only)** in Library → Artists bulk edit to monitor owned files without unmonitoring hand-monitored or requested missing items; and see the exact album and track counts that will change before clicking Apply.
 - **Navidrome users without passwords**: with a Navidrome admin account in Settings, TrackSeerr imports every Navidrome user and hands each person their playlists on their own account. They don't need to sign in to TrackSeerr or share their password.
 - **Sync Targets by server**: users are listed in a section per media server, and an admin can link a person's accounts when their names differ (Settings → Users).
@@ -397,30 +420,3 @@ heading becomes the version and date.
 - Albums and artists whose MusicBrainz IDs were merged or changed are relinked automatically.
 - The MusicBrainz mirror setting is now used everywhere; some background tasks ignored it.
 - The artist page now shows how many of the artist's tracks are actually in your library (it read 0 for local libraries), and artist status lights show complete or missing tracks for local libraries.
-
-
-## [1.0.0] - first TrackSeerr release (not yet tagged)
-
-TrackSeerr began as a fork of plex-playlist-sync. The earlier `v1.0.0`–`v1.0.3`
-tags belong to that project.
-
-### Added
-
-- Missing tracks from Spotify and Deezer playlists set to "track" monitoring are now requested automatically as the playlist's owner, so they show up as request cards you can follow (quota and approval rules apply). Each sync logs how many were requested, already owned or waiting.
-- Native library management: monitored artists and albums, missing and cutoff-unmet lists, upgrades, rename preview and apply, tag writing on import.
-- Acquisition through Torznab and Newznab indexers, qBittorrent, SABnzbd and slskd, with RSS sync, interactive search, a blocklist and failed-download handling.
-- Quality, metadata, delay and release profiles, and custom formats.
-- Per-indexer seeding rules and seed cleanup.
-- Import security: file type checks, quarantine and archive limits.
-- AcoustID fingerprint matching and manual import.
-- Library health checks against the media server, an issues tracker and a recycle bin.
-- Requests with approvals, quotas and auto-approve, plus per-item history.
-- Discovery with unified artist profiles and artist tags.
-- Import lists from Last.fm, ListenBrainz and MusicBrainz collections; iTunes library import.
-- Playlist sync from Spotify and Deezer, listening playlists, tailored mixes and scrobbling.
-- Plex, Jellyfin and Subsonic servers (Navidrome, Gonic, Airsonic), or no media server at all.
-- Local accounts with invites and two-factor authentication.
-- A two-container setup for exposing TrackSeerr to the internet.
-- Notifications through Discord, Telegram, Pushover, webhooks and email.
-- A Tasks page for scheduled jobs, log rotation and a mobile-first web UI.
-- Optional Lidarr mode with migration to the native library.

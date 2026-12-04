@@ -6,6 +6,8 @@ ytmusicapi>=1.12,<2
 requests>=2.32.0
 urllib3>=2.2.0
 fastapi>=0.110.0
+# fastapi 0.165.x passes get_logger() args positionally; opentelemetry-api 1.46 made them keyword-only and the app crashes at startup
+opentelemetry-api<1.46
 uvicorn>=0.28.0
 mutagen>=1.47.0
 pyacoustid>=1.3.0

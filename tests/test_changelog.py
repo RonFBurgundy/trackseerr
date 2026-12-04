@@ -156,8 +156,8 @@ def test_real_repo_changelog():
     releases = get_changelog()
     assert len(releases) >= 2
 
-    # Check for release 1.0.0
-    v1_rel = next((r for r in releases if r["version"] == "1.0.0"), None)
+    # Check for release 0.7.7
+    v1_rel = next((r for r in releases if r["version"] == "0.7.7"), None)
     assert v1_rel is not None
     assert v1_rel["unreleased"] is False
     assert len(v1_rel["sections"]) >= 1
@@ -346,6 +346,7 @@ def test_unseen_seen_flow_and_user_isolation(app_and_client, secret_key, test_db
     and per-user isolation between multiple admins.
     """
     _, client = app_and_client
+    monkeypatch.setattr("trackseerr.api.routes.changelog.get_build_info", lambda *a, **k: ("1.0.0", None))
 
     # Create test changelog with versions 1.0.0 and 0.9.0
     test_md = """## [1.0.0] - first TrackSeerr release
@@ -371,7 +372,7 @@ def test_unseen_seen_flow_and_user_isolation(app_and_client, secret_key, test_db
     resp1 = client.get("/api/system/changelog/unseen", cookies=admin1_cookies)
     assert resp1.status_code == 200
     assert resp1.json() == {"show": False, "release": None}
-    assert test_db.get_last_seen_changelog_version(admin1["id"]) == trackseerr.__version__
+    assert test_db.get_last_seen_changelog_version(admin1["id"]) == "1.0.0"
 
     # Calling again remains show: false
     resp1_again = client.get("/api/system/changelog/unseen", cookies=admin1_cookies)
@@ -389,7 +390,7 @@ def test_unseen_seen_flow_and_user_isolation(app_and_client, secret_key, test_db
     resp_seen = client.post("/api/system/changelog/seen", cookies=admin1_cookies)
     assert resp_seen.status_code == 200
     assert resp_seen.json()["success"] is True
-    assert test_db.get_last_seen_changelog_version(admin1["id"]) == trackseerr.__version__
+    assert test_db.get_last_seen_changelog_version(admin1["id"]) == "1.0.0"
 
     # Next check for Admin 1 returns show: false
     resp_after_seen = client.get("/api/system/changelog/unseen", cookies=admin1_cookies)
