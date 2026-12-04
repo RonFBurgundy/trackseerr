@@ -243,3 +243,33 @@ def test_duplicate_title_disambiguated_by_duration_is_weak() -> None:
     assert strength == "weak"
 
 
+def test_title_qualifiers_splits_semicolon_parts() -> None:
+    from trackseerr.track_matching import _title_qualifiers
+
+    assert (
+        _title_qualifiers("Happiest Girl - Jack Mix; 2006 Remaster")
+        == _title_qualifiers("Happiest Girl (Jack Mix)")
+        == frozenset({"jack mix"})
+    )
+
+
+def test_title_qualifiers_soundtrack_label_is_noise() -> None:
+    from trackseerr.track_matching import _title_qualifiers
+
+    assert _title_qualifiers('Baby Your Baby - From "Pure Country/" Soundtrack') == frozenset()
+
+
+def test_title_qualifiers_keeps_remix_and_live() -> None:
+    from trackseerr.track_matching import _title_qualifiers
+
+    assert _title_qualifiers("The Recipe (Black Hippy Remix) - Bonus Track") == frozenset({"black hippy remix"})
+    assert _title_qualifiers("Sabre Dance - Live at the Marquee Club, London, 1979")
+
+
+def test_title_qualifiers_porcelain_all_noise() -> None:
+    from trackseerr.track_matching import _title_qualifiers
+
+    assert _title_qualifiers("Porcelain - Single Version; 2006 Remaster") == frozenset()
+
+
+

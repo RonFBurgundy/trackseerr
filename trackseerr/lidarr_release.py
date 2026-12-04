@@ -63,6 +63,8 @@ def _is_noise(qualifier: str) -> bool:
         return True
     if _FEATURING.match(words):
         return True
+    if _NOISE.match(words):
+        return True
     parts = [_squash(p) for p in re.split(r"[,/;]", qualifier)]
     return all(p and _NOISE.match(p) for p in parts)
 

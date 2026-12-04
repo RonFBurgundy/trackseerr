@@ -32,12 +32,19 @@ def reconcile_audio_file_to_track(
 
 
 
+def _clean_qualifier(text: str) -> str:
+    if _is_noise(text):
+        return ""
+    kept = [_squash(p) for p in re.split(r"[,;]", text) if not _is_noise(p)]
+    return " ".join(p for p in kept if p)
+
+
 def _title_qualifiers(title: str) -> frozenset[str]:
     """The identity-changing qualifiers of a title (instrumental, live, remix...); noise like "remastered" is ignored."""
     folded = _fold(title)
-    found = {_squash(m.group(1)) for m in _BRACKETED.finditer(folded) if not _is_noise(m.group(1))}
+    found = {_clean_qualifier(m.group(1)) for m in _BRACKETED.finditer(folded)}
     parts = _DASH_SPLIT.split(_BRACKETED.sub(" ", folded))
-    found.update(_squash(p) for p in parts[1:] if not _is_noise(p))
+    found.update(_clean_qualifier(p) for p in parts[1:])
     return frozenset(q for q in found if q)
 
 
