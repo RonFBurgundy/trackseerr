@@ -34,6 +34,7 @@ _NOISE = re.compile(
     r"|(?:[a-z0-9]+\s+)?single\s+version"
     r"|album\s+version"
     r"|from\s+(?:the\s+)?.+?\s+(?:soundtrack|motion\s+picture(?:\s+soundtrack)?|original\s+soundtrack)"
+    r"|from\s+.+"
     r"|(?:mono|stereo|explicit|clean|bonus\s+track)(?:\s+version)?"
     r"|deluxe(?:\s+(?:edition|version))?"
     r"|(?:platinum|expanded|special|limited|collector'?s|anniversary|super\s+deluxe|remastered|(?:\d+(?:st|nd|rd|th)\s+)?anniversary)\s+edition"

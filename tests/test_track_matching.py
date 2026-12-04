@@ -272,4 +272,11 @@ def test_title_qualifiers_porcelain_all_noise() -> None:
     assert _title_qualifiers("Porcelain - Single Version; 2006 Remaster") == frozenset()
 
 
+def test_title_qualifiers_from_label_is_noise() -> None:
+    from trackseerr.track_matching import _title_qualifiers
+
+    assert _title_qualifiers("Sexy Magic (from GTAVI: The Album)") == frozenset()
+    assert _title_qualifiers("Song (Live)") == frozenset({"live"})
+
+
 

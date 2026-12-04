@@ -69,3 +69,8 @@ def test_is_noise_whole_soundtrack_label_with_slash() -> None:
     assert _is_noise('from "pure country/" soundtrack') is True
     assert norm_title('Baby Your Baby - From "Pure Country/" Soundtrack') == "baby your baby"
 
+
+def test_norm_title_drops_from_source_label() -> None:
+    assert norm_title("Sexy Magic (from GTAVI: The Album)") == "sexy magic"
+    assert norm_title("Song - From the Motion Picture Barbie") == "song"
+
