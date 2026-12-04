@@ -141,8 +141,8 @@ def test_stamp_last_login_leaves_lockout_columns_alone():
 # --------------------------------------------------------------------------- 3. background init isolation
 
 
-def _run_init(tmp_path, *, patches: dict[str, Any], plex: Any = None):
-    config = _config(tmp_path)
+def _run_init(tmp_path, *, patches: dict[str, Any], plex: Any = None, **config_extra: Any):
+    config = _config(tmp_path, **config_extra)
     clients = cli._Clients(plex=plex)
     server = MagicMock()
     server.should_exit = False
@@ -195,6 +195,32 @@ def test_pre_ready_failure_still_exits(tmp_path):
     )
     assert server.should_exit is True and failure["code"] == 1
     assert not boot_state.ready
+
+
+def test_read_only_starts_no_workers(tmp_path, caplog):
+    caplog.set_level(logging.WARNING)
+    server, failure, mocks = _run_init(
+        tmp_path,
+        patches={
+            "trackseerr.cli._start_sync_scheduler": {},
+            "trackseerr.artist_repair.start_startup_artist_repair": {},
+            "trackseerr.cli._discover_all_server_users": {},
+        },
+        read_only=True,
+    )
+    assert server.should_exit is False
+    assert failure["code"] == 0
+    assert boot_state.ready is True
+    mocks["trackseerr.cli._connect_clients"].assert_called_once()
+    mocks["trackseerr.cli._start_local_workers"].assert_not_called()
+    mocks["trackseerr.cli._start_lidarr_trickle"].assert_not_called()
+    mocks["trackseerr.acquisition_worker.acquisition_worker.start"].assert_not_called()
+    mocks["trackseerr.cli._start_sync_scheduler"].assert_not_called()
+    mocks["trackseerr.artist_repair.start_startup_artist_repair"].assert_not_called()
+    mocks["trackseerr.cli._discover_all_server_users"].assert_not_called()
+    assert any(
+        r.levelno == logging.WARNING and "READ_ONLY" in r.getMessage() for r in caplog.records
+    )
 
 
 def test_scheduler_event_is_set_even_when_connect_fails(tmp_path):

@@ -73,6 +73,7 @@ from trackseerr.api.tier_middleware import (
     StartupGateMiddleware,
 )
 from trackseerr.api.client_tz import ClientTzOffsetMiddleware
+from trackseerr.api.read_only_middleware import ReadOnlyMiddleware
 from trackseerr.api.dependencies import register_db
 from trackseerr.config import Config
 from trackseerr.internal_auth import MIN_SECRET_LENGTH, validate_secret_strength
@@ -199,6 +200,7 @@ def _attach_state(app: FastAPI, db: Optional[Database], config: Optional[Config]
 def _install_middleware(app: FastAPI) -> None:
     app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=5)
     app.add_middleware(ClientTzOffsetMiddleware)
+    app.add_middleware(ReadOnlyMiddleware)
     # 0. Two-tier security: hash signed bodies (all roles); deny-by-default guard (gateway role only, checked per request)
     # Added last = outermost: forged X-TS-* headers are refused on a gateway before the guard forwards anything.
     app.add_middleware(GatewayGuardMiddleware)

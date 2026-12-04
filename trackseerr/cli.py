@@ -589,6 +589,21 @@ def _log_when_listening(server: uvicorn.Server, host: str, port: int, started_at
         time.sleep(0.05)
 
 
+def _start_core_workers(
+    db: Database, config: Config, clients: _Clients, clients_ready: threading.Event
+) -> None:
+    if config.wait_seconds > 0:
+        _start_sync_scheduler(db, config, clients, clients_ready)
+    from .library_manager import migrate_library_mode
+
+    migrate_library_mode(db, config)  # before any worker can route a request
+    _start_lidarr_trickle(db, config)
+    _start_local_workers(db, config)
+    from .artist_repair import start_startup_artist_repair
+
+    start_startup_artist_repair(db, _stopping)  # one-time, native mode only, background thread
+
+
 def _background_init(
     *,
     role: str,
@@ -634,17 +649,13 @@ def _background_init(
             return
 
         clients_ready = threading.Event()
-        with boot_state.step_timer("starting background workers"):
-            if config.wait_seconds > 0:
-                _start_sync_scheduler(db, config, clients, clients_ready)
-            from .library_manager import migrate_library_mode
-
-            migrate_library_mode(db, config)  # before any worker can route a request
-            _start_lidarr_trickle(db, config)
-            _start_local_workers(db, config)
-            from .artist_repair import start_startup_artist_repair
-
-            start_startup_artist_repair(db, _stopping)  # one-time, native mode only, background thread
+        if config.read_only:
+            logger.warning(
+                "READ_ONLY=1: preview mode. No background workers, syncs, searches, grabs, imports or file changes will run; requests that change data are refused."
+            )
+        else:
+            with boot_state.step_timer("starting background workers"):
+                _start_core_workers(db, config, clients, clients_ready)
         boot_state.mark_ready()
         logger.info("[boot] ready after %.2fs (external connection checks continue in the background)", boot_state.elapsed())
     except Exception as e:  # last resort for a daemon thread: fail loudly instead of staying "starting" forever
@@ -663,18 +674,19 @@ def _background_init(
         logger.debug("Client connect traceback", exc_info=True)
     finally:
         clients_ready.set()  # success or failure: the scheduler must not wait forever
-    with boot_state.step_timer("discovering media server users", publish=False):
-        _discover_all_server_users(db, config, clients.plex)
-    try:
-        from .acquisition_worker import acquisition_worker
+    if not config.read_only:
+        with boot_state.step_timer("discovering media server users", publish=False):
+            _discover_all_server_users(db, config, clients.plex)
+        try:
+            from .acquisition_worker import acquisition_worker
 
-        with boot_state.step_timer("starting AcquisitionWorker", publish=False):
-            acquisition_worker.start(
-                db=db, plex_client_provider=_make_plex_provider(config, clients), poll_interval=5.0
-            )
-    except Exception as e:
-        logger.error("AcquisitionWorker failed to start; continuing degraded: %s", safe_exc(e))
-        logger.debug("AcquisitionWorker traceback", exc_info=True)
+            with boot_state.step_timer("starting AcquisitionWorker", publish=False):
+                acquisition_worker.start(
+                    db=db, plex_client_provider=_make_plex_provider(config, clients), poll_interval=5.0
+                )
+        except Exception as e:
+            logger.error("AcquisitionWorker failed to start; continuing degraded: %s", safe_exc(e))
+            logger.debug("AcquisitionWorker traceback", exc_info=True)
     logger.info("[boot] complete after %.2fs", boot_state.elapsed())
 
 
