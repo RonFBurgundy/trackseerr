@@ -825,3 +825,134 @@ def test_native_match_fileless_catalog_track_is_still_missing(tmp_path: Path) ->
         db.close()
 
 
+def _create_linked_request(
+    db: Database,
+    *,
+    req_id: str,
+    artist: str,
+    title: str,
+    album: str | None = None,
+    track_id: str,
+    album_id: str,
+) -> None:
+    from trackseerr.models import MusicRequest, RequestStatus
+
+    db.conn.execute(
+        "INSERT OR IGNORE INTO users (id, username) VALUES ('user-1', 'user-1')"
+    )
+    db.create_request(
+        MusicRequest(
+            id=req_id,
+            user_id="user-1",
+            item_type="track",
+            title=title,
+            artist=artist,
+            album=album,
+            status=RequestStatus.PROCESSING,
+        )
+    )
+    db.set_request_catalog(req_id, status="seeded", track_id=track_id, album_id=album_id)
+
+
+def test_native_match_uses_request_catalog_link(tmp_path: Path) -> None:
+    """A playlist track whose request is linked to an owned library track counts as owned."""
+    from trackseerr.native_match import match_playlist_tracks_native, resolve_playlist_library_hits
+
+    db = Database(str(tmp_path / "native.db"))
+    try:
+        _seed_library_track(
+            db,
+            track_id="trk-1",
+            title="Same Situation",
+            artist="Joni Mitchell",
+            album="Court and Spark",
+            file_path="/music/Joni Mitchell/Court and Spark/03 Same Situation.flac",
+        )
+        _create_linked_request(
+            db,
+            req_id="req-1",
+            artist="Joni Mitchell",
+            title="The Same Situation",
+            album="Court and Spark",
+            track_id="trk-1",
+            album_id="alb-trk-1",
+        )
+        tracks = [Track("The Same Situation", "Joni Mitchell", "Court and Spark")]
+        matched, missing = match_playlist_tracks_native(db, tracks)
+        assert [t.title for t in matched] == ["The Same Situation"]
+        assert missing == []
+
+        hits, lib_missing = resolve_playlist_library_hits(db, tracks)
+        assert lib_missing == set()
+        assert hits[0].track_id == "trk-1"
+    finally:
+        db.close()
+
+
+def test_request_link_ignored_when_track_has_no_file(tmp_path: Path) -> None:
+    """A linked catalog track without an indexed library file must still be missing."""
+    from trackseerr.native_match import match_playlist_tracks_native
+
+    db = Database(str(tmp_path / "native.db"))
+    try:
+        db.upsert_library_artist({"id": "art-trk-1", "name": "Joni Mitchell"})
+        db.upsert_library_album({"id": "alb-trk-1", "artist_id": "art-trk-1", "title": "Court and Spark"})
+        db.upsert_library_track(
+            {
+                "id": "trk-1",
+                "album_id": "alb-trk-1",
+                "artist_id": "art-trk-1",
+                "title": "Same Situation",
+                "track_number": 3,
+                "disc_number": 1,
+                "duration_seconds": 180.0,
+            }
+        )
+        _create_linked_request(
+            db,
+            req_id="req-1",
+            artist="Joni Mitchell",
+            title="The Same Situation",
+            album="Court and Spark",
+            track_id="trk-1",
+            album_id="alb-trk-1",
+        )
+        tracks = [Track("The Same Situation", "Joni Mitchell", "Court and Spark")]
+        matched, missing = match_playlist_tracks_native(db, tracks)
+        assert matched == []
+        assert [t.title for t in missing] == ["The Same Situation"]
+    finally:
+        db.close()
+
+
+def test_request_link_requires_same_artist(tmp_path: Path) -> None:
+    """A request by another artist with the same title must not match."""
+    from trackseerr.native_match import match_playlist_tracks_native
+
+    db = Database(str(tmp_path / "native.db"))
+    try:
+        _seed_library_track(
+            db,
+            track_id="trk-1",
+            title="Same Situation",
+            artist="Joni Mitchell",
+            album="Court and Spark",
+            file_path="/music/Joni Mitchell/Court and Spark/03 Same Situation.flac",
+        )
+        _create_linked_request(
+            db,
+            req_id="req-1",
+            artist="Other Artist",
+            title="The Same Situation",
+            album="Court and Spark",
+            track_id="trk-1",
+            album_id="alb-trk-1",
+        )
+        tracks = [Track("The Same Situation", "Joni Mitchell", "Court and Spark")]
+        matched, missing = match_playlist_tracks_native(db, tracks)
+        assert matched == []
+        assert [t.title for t in missing] == ["The Same Situation"]
+    finally:
+        db.close()
+
+

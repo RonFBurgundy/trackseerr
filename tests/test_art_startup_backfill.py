@@ -87,17 +87,18 @@ def test_start_does_not_block_the_caller(test_db, real_startup):
 
 
 def test_local_workers_start_backfill_and_gateway_tier_does_not(test_db, art_scheduler_calls):
-    """_start_local_workers is the non-gateway boot path; the gateway branch of cli.main never calls it."""
+    """_start_core_workers is the non-gateway boot path; _background_init returns before calling it for gateway, and _start_core_workers invokes _start_local_workers."""
     import inspect
 
     from trackseerr import cli
 
     src = inspect.getsource(cli._background_init)
     gateway_branch, _, rest = src.partition('if role == "gateway":')
-    gw_body = rest.split("_start_local_workers", 1)[0]
-    assert "_start_local_workers" in rest  # the call exists, and only after the gateway branch has returned
+    gw_body = rest.split("_start_core_workers", 1)[0]
+    assert "_start_core_workers" in rest  # the call exists, and only after the gateway branch has returned
     assert "return" in gw_body
     assert "start_startup_backfill" not in src
+    assert "_start_local_workers" in inspect.getsource(cli._start_core_workers)
 
 
 def test_start_local_workers_invokes_backfill_for_core(test_db, art_scheduler_calls):

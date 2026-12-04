@@ -30,6 +30,18 @@ def _match_owned_fallback(
     return None
 
 
+def _match_request_link(db: Database, track: Track) -> tuple[str, str] | None:
+    """Match via a music_requests row whose catalog_track_id points to an owned track."""
+    if not track.artist or not track.title:
+        return None
+    if not hasattr(db, "get_request_linked_owned_track"):
+        return None
+    track_id = db.get_request_linked_owned_track(track.artist, track.title)
+    if track_id is not None:
+        return (track_id, "request_link")
+    return None
+
+
 def _match_with_fallbacks(db: Database, matcher: TrackMatcher, track: Track) -> tuple[str, str] | None:
     """Try ``TrackMatcher`` with raw metadata, then cleaned title and/or first credited artist."""
     cleaned_title = clean_title(track.title) or track.title
@@ -54,7 +66,10 @@ def _match_with_fallbacks(db: Database, matcher: TrackMatcher, track: Track) -> 
         )
         if matched is not None:
             return matched
-    return _match_owned_fallback(db, track, first_artist)
+    matched = _match_owned_fallback(db, track, first_artist)
+    if matched is not None:
+        return matched
+    return _match_request_link(db, track)
 
 
 def resolve_playlist_library_hits(
