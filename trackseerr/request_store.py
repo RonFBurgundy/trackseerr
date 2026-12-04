@@ -422,6 +422,30 @@ class RequestStoreMixin:
             self.conn.commit()
             return cur.rowcount > 0
 
+    def get_request_linked_owned_track(self, artist: str, title: str) -> Optional[str]:
+        """Return the owned catalog_track_id for the most recent matching request, or None."""
+        if not artist or not title:
+            return None
+        with self._lock:
+            cur = self.conn.execute(
+                """
+                SELECT r.catalog_track_id
+                FROM music_requests r
+                JOIN library_tracks lt ON lt.id = r.catalog_track_id
+                WHERE LOWER(r.artist) = LOWER(?)
+                  AND LOWER(r.title) = LOWER(?)
+                  AND r.catalog_track_id IS NOT NULL
+                  AND EXISTS (
+                      SELECT 1 FROM library_files lf WHERE lf.track_id = lt.id
+                  )
+                ORDER BY r.created_at DESC, r.rowid DESC
+                LIMIT 1
+                """,
+                (artist, title),
+            )
+            row = cur.fetchone()
+            return str(row["catalog_track_id"]) if row is not None else None
+
     def delete_request(self, request_id: str) -> bool:
         """Deletes a request by ID."""
         with self._lock:
