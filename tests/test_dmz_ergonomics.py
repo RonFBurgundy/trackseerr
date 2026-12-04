@@ -412,7 +412,7 @@ def test_instance_id_is_stable_across_calls_and_reopen(tmp_path):
 
 
 def _hb_body(**over: Any) -> bytes:
-    payload = {"version": "1.0.0", "protocol": 1, "gateway_id": "gw1", "started_at": time.time(), "active_sessions": 3}
+    payload = {"version": trackseerr.__version__, "protocol": 1, "gateway_id": "gw1", "started_at": time.time(), "active_sessions": 3}
     payload.update(over)
     return json.dumps(payload).encode()
 
@@ -697,7 +697,7 @@ def test_status_online_after_a_signed_heartbeat(core, db):
     data = _status(client, db, cfg).json()
     assert data["state"] == "online"
     assert data["active_sessions"] == 4
-    assert data["version"] == "1.0.0" and data["protocol"] == 1
+    assert data["version"] == trackseerr.__version__ and data["protocol"] == 1
     assert data["version_match"] is True
     assert data["last_seen_at"].endswith("+00:00")
 
