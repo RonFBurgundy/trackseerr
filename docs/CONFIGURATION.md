@@ -122,6 +122,7 @@ Quotas are set in **Settings > Requests > Users**. See [Users and requests](USER
 | `BACKLOG_SEARCH_INTERVAL_MINUTES` | `60` | Minutes between backlog searches. |
 | `ENABLE_IMPORT_LISTS` | `1` | Sync import lists (Last.fm, ListenBrainz, MusicBrainz collections) when they are due. `0` syncs them only when you click sync. |
 | `UPDATE_CHECK` | `1` | Check for new TrackSeerr releases. Setting this to 0 turns off automatic update checks. The check sends only a GET request to GitHub with a User-Agent header and no install details. |
+| `READ_ONLY` | `0` | Set to `1` to run a look-only copy: no background jobs, and anything that would change data is refused. Use it with a copy of your database, never the live one. |
 
 You can see and run every background job in **Settings > System > Tasks**.
 

@@ -41,3 +41,18 @@ def test_mixed_bracket_live_and_remaster() -> None:
 
 def test_all_noise_bracket_still_dropped() -> None:
     assert titles_match("Song", "Song (2011 Remaster; Explicit)")
+
+
+def test_norm_title_drops_label_single_version() -> None:
+    assert norm_title("My Son Calls Another Man Daddy - MGM Single Version") == norm_title(
+        "My Son Calls Another Man Daddy"
+    )
+
+
+def test_norm_title_drops_soundtrack_source() -> None:
+    assert norm_title('Baby Your Baby - From "Pure Country" Soundtrack') == "baby your baby"
+
+
+def test_norm_title_keeps_full_length_and_year_version() -> None:
+    assert norm_title("Common People - Full Length Version") != norm_title("Common People")
+    assert norm_title("Whole Lot of BS - 1972 Version") != norm_title("Whole Lot of BS")

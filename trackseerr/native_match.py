@@ -12,9 +12,25 @@ from trackseerr.media_servers.song_scoring import clean_title
 from trackseerr.models import Track
 from trackseerr.playlist_identity import LibraryHit, hit_from_track
 from trackseerr.storage import Database
+from trackseerr.track_matching import find_owned_for_item
 
 
-def _match_with_fallbacks(matcher: TrackMatcher, track: Track) -> tuple[str, str] | None:
+def _match_owned_fallback(
+    db: Database, track: Track, first_artist: str
+) -> tuple[str, str] | None:
+    """Match an owned file by artist and normalized title regardless of album."""
+    if not track.title:
+        return None
+    for artist in dict.fromkeys([track.artist, first_artist]):
+        if not artist:
+            continue
+        row = find_owned_for_item(db, {"artist": artist}, track.title)
+        if row is not None:
+            return (str(row["id"]), "same_song")
+    return None
+
+
+def _match_with_fallbacks(db: Database, matcher: TrackMatcher, track: Track) -> tuple[str, str] | None:
     """Try ``TrackMatcher`` with raw metadata, then cleaned title and/or first credited artist."""
     cleaned_title = clean_title(track.title) or track.title
     credits = split_artist_credits(track.artist)
@@ -38,7 +54,7 @@ def _match_with_fallbacks(matcher: TrackMatcher, track: Track) -> tuple[str, str
         )
         if matched is not None:
             return matched
-    return None
+    return _match_owned_fallback(db, track, first_artist)
 
 
 def resolve_playlist_library_hits(
@@ -53,7 +69,7 @@ def resolve_playlist_library_hits(
         if pin_hit is not None:
             hits[idx] = pin_hit
             continue
-        matched = _match_with_fallbacks(matcher, track)
+        matched = _match_with_fallbacks(db, matcher, track)
         if matched is None:
             missing.add(idx)
             continue
@@ -76,7 +92,7 @@ def match_playlist_tracks_native(db: Database, tracks: list[Track]) -> tuple[lis
         if hasattr(db, "get_library_pin") and db.get_library_pin(track.title, track.artist) is not None:
             matched.append(track)
             continue
-        if _match_with_fallbacks(matcher, track) is not None:
+        if _match_with_fallbacks(db, matcher, track) is not None:
             matched.append(track)
         else:
             missing.append(track)

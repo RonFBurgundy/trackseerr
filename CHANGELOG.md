@@ -11,6 +11,15 @@ heading becomes the version and date.
 
 ## [Unreleased]
 
+### Added
+
+- `READ_ONLY=1` runs a look-only copy of TrackSeerr: no background jobs, and anything that would change data is refused. Use it with a copy of your database.
+
+### Fixed
+
+- Playlist tracks with a version label from Spotify, such as "Single Version", "Edit", "Bonus Track" or "2006 Remaster", now show as owned when your library has that song, instead of staying missing forever.
+- Requested playlist songs with a version label are now found in the music catalog and show up in Wanted as monitored.
+
 ## [0.7.7] - 2026-12-04
 
 The first TrackSeerr release. It began as a fork of plex-playlist-sync. The earlier `v1.0.0`–`v1.0.3`

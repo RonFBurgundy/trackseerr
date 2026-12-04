@@ -1337,3 +1337,92 @@ def test_seed_track_request_skips_discovery_search_when_owned_under_related_arti
     assert row[1] == "trk-hand-in-hand"
     assert row[2] == "alb-elvis"
 
+
+def test_discovery_search_retries_with_core_title(
+    test_db: Database,
+    mock_discovery: MagicMock,
+    mock_enricher: MagicMock,
+) -> None:
+    def _search_side_effect(query: str, **_kwargs: object) -> list[dict[str, str]]:
+        if "Bonus Track" in query:
+            return []
+        return [
+            {
+                "id": "deezer:track:3135553",
+                "title": "One More Time",
+                "artist": "Daft Punk",
+                "artist_discovery_id": "deezer:artist:27",
+                "album": "Discovery",
+                "album_discovery_id": "deezer:album:302127",
+            }
+        ]
+
+    mock_discovery.search.side_effect = _search_side_effect
+    req = _create_req(
+        test_db,
+        req_id="req-pl-retry-core",
+        artist="Daft Punk",
+        title="One More Time - Bonus Track",
+        album=None,
+        foreign_id=None,
+        trigger="playlist",
+    )
+    res = seed_request_catalog(test_db, req, discovery_client=mock_discovery, enricher=mock_enricher)
+    assert res == "seeded"
+    assert mock_discovery.search.call_count == 2
+    assert mock_discovery.search.call_args_list[1].args[0] == "Daft Punk One More Time"
+
+    row = test_db.conn.execute(
+        "SELECT catalog_seed_status, catalog_track_id, catalog_album_id FROM music_requests WHERE id = ?",
+        ("req-pl-retry-core",),
+    ).fetchone()
+    assert row[0] == "seeded"
+    assert row[1] is not None
+    assert row[2] is not None
+
+    trk = test_db.get_library_track(row[1])
+    assert trk["title"] == "One More Time"
+    assert trk["monitored"] is True
+
+
+def test_discovery_search_single_query_when_title_has_no_suffix(
+    test_db: Database,
+    mock_discovery: MagicMock,
+    mock_enricher: MagicMock,
+) -> None:
+    mock_discovery.search.return_value = []
+    req = _create_req(
+        test_db,
+        req_id="req-pl-single-query",
+        artist="Daft Punk",
+        title="One More Time",
+        album=None,
+        foreign_id=None,
+        trigger="playlist",
+    )
+    res = seed_request_catalog(test_db, req, discovery_client=mock_discovery, enricher=mock_enricher)
+    assert res == "unmatched"
+    assert mock_discovery.search.call_count == 1
+
+
+def test_discovery_search_upstream_error_does_not_retry(
+    test_db: Database,
+    mock_discovery: MagicMock,
+    mock_enricher: MagicMock,
+) -> None:
+    import requests
+
+    mock_discovery.search.side_effect = requests.RequestException("upstream error")
+    req = _create_req(
+        test_db,
+        req_id="req-pl-upstream-err",
+        artist="Daft Punk",
+        title="One More Time - Bonus Track",
+        album=None,
+        foreign_id=None,
+        trigger="playlist",
+    )
+    res = seed_request_catalog(test_db, req, discovery_client=mock_discovery, enricher=mock_enricher)
+    assert res == "unmatched"
+    assert mock_discovery.search.call_count == 1
+
