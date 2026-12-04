@@ -424,6 +424,44 @@ def _item_matches_title(item_title: str, req_title: str) -> bool:
     return bool(req_base and _base_title_key(item_title) == req_base)
 
 
+def _discovery_track_matches(
+    db: Database,
+    discovery_client: DiscoveryClient,
+    artist_name: str,
+    req_title: str,
+    artist_id: str,
+) -> list[dict[str, Any]]:
+    """Searches Discovery with raw and core track titles, returning matching items."""
+    query_titles = [req_title]
+    core_title = title_core(req_title).strip()
+    if core_title and core_title.casefold() != req_title.casefold():
+        query_titles.append(core_title)
+
+    artist_row = db.get_library_artist(artist_id)
+    artist_foreign_id = artist_row.get("foreign_artist_id") if artist_row else None
+
+    for query_title in query_titles:
+        try:
+            results = discovery_client.search(f"{artist_name} {query_title}", item_type="track", limit=10)
+        except DISCOVERY_ERRORS as exc:
+            logger.warning("Discovery track search failed for %s - %s: %s", artist_name, query_title, exc)
+            return []
+
+        if not isinstance(results, list) or not results:
+            continue
+
+        matches = [
+            item
+            for item in results
+            if _item_matches_artist(item, artist_name, artist_foreign_id)
+            and _item_matches_title((item.get("title") or "").strip(), req_title)
+        ]
+        if matches:
+            return matches
+
+    return []
+
+
 def _find_track_via_discovery_search(
     db: Database,
     req: dict[str, Any],
@@ -436,24 +474,7 @@ def _find_track_via_discovery_search(
     if not artist_name or not req_title:
         return None
 
-    try:
-        results = discovery_client.search(f"{artist_name} {req_title}", item_type="track", limit=10)
-    except DISCOVERY_ERRORS as exc:
-        logger.warning("Discovery track search failed for %s - %s: %s", artist_name, req_title, exc)
-        return None
-
-    if not isinstance(results, list) or not results:
-        return None
-
-    artist_row = db.get_library_artist(artist_id)
-    artist_foreign_id = artist_row.get("foreign_artist_id") if artist_row else None
-
-    matches = [
-        item
-        for item in results
-        if _item_matches_artist(item, artist_name, artist_foreign_id)
-        and _item_matches_title((item.get("title") or "").strip(), req_title)
-    ]
+    matches = _discovery_track_matches(db, discovery_client, artist_name, req_title, artist_id)
     if not matches:
         return None
 
