@@ -83,12 +83,23 @@ def test_docker_publish_workflow_declares_build_args_and_release_guard() -> None
 
     assert build_idx != -1, "docker/build-push-action step not found in publish job"
 
-    # Assert build-args passes TRACKSEERR_COMMIT
+    # Assert build-args passes TRACKSEERR_COMMIT from ctx step
     with_args = build_step.get("with", {})
     build_args = with_args.get("build-args", "")
-    assert "TRACKSEERR_COMMIT=${{ github.sha }}" in build_args, (
-        f"build-args must contain TRACKSEERR_COMMIT=${{{{ github.sha }}}}, got {build_args!r}"
+    assert "TRACKSEERR_COMMIT=${{ steps.ctx.outputs.sha }}" in build_args, (
+        f"build-args must contain TRACKSEERR_COMMIT=${{{{ steps.ctx.outputs.sha }}}}, got {build_args!r}"
     )
+
+    # Assert publish job has a ctx step that resolves WR_SHA / workflow_run.head_sha
+    ctx_steps = [s for s in steps if s.get("id") == "ctx"]
+    assert len(ctx_steps) == 1, "Expected exactly 1 step with id: ctx in publish job"
+    ctx_step = ctx_steps[0]
+    ctx_env = ctx_step.get("env", {})
+    ctx_run = ctx_step.get("run", "")
+    assert "workflow_run.head_sha" in str(ctx_env.get("WR_SHA", "")), (
+        "ctx step env.WR_SHA must reference workflow_run.head_sha"
+    )
+    assert "WR_SHA" in ctx_run, "ctx step run script must reference WR_SHA"
 
     # Find the release guard step before the build
     guard_steps = [
@@ -160,3 +171,47 @@ def test_release_guard_logic_execution(monkeypatch: pytest.MonkeyPatch, tmp_path
         text=True,
     )
     assert res_no_heading.returncode != 0, "Guard should fail when CHANGELOG.md lacks heading"
+
+
+def test_dev_branch_never_tagged_latest() -> None:
+    """Asserts dev branch builds are never tagged latest and are gated on ctx outputs."""
+    workflow_path = REPO_ROOT / ".github" / "workflows" / "docker-publish.yml"
+    parsed: dict[str, Any] = yaml.safe_load(workflow_path.read_text(encoding="utf-8"))
+
+    # PyYAML parses top-level `on:` as boolean True
+    on_config = parsed.get("on") if "on" in parsed else parsed.get(True, {})
+    wr_branches = on_config.get("workflow_run", {}).get("branches", [])
+    assert "main" in wr_branches, f"workflow_run.branches must include 'main', got {wr_branches!r}"
+    assert "dev" in wr_branches, f"workflow_run.branches must include 'dev', got {wr_branches!r}"
+
+    steps: list[dict[str, Any]] = parsed.get("jobs", {}).get("publish", {}).get("steps", [])
+    meta_steps = [s for s in steps if "docker/metadata-action" in s.get("uses", "")]
+    assert len(meta_steps) == 1, "Expected exactly 1 docker/metadata-action step in publish job"
+    meta_with = meta_steps[0].get("with", {})
+
+    flavor = meta_with.get("flavor", "")
+    assert "latest=false" in flavor, f"metadata flavor must contain 'latest=false', got {flavor!r}"
+
+    tags_lines = [line.strip() for line in meta_with.get("tags", "").splitlines() if line.strip()]
+    latest_rules = [line for line in tags_lines if "value=latest," in line]
+    main_rules = [line for line in tags_lines if "value=main," in line]
+    dev_rules = [line for line in tags_lines if "value=dev," in line or "value=dev-" in line]
+
+    assert len(latest_rules) == 1, f"Expected 1 latest tag rule, got {latest_rules!r}"
+    assert "steps.ctx.outputs.is_main" in latest_rules[0], (
+        f"latest tag rule must be gated on steps.ctx.outputs.is_main: {latest_rules[0]!r}"
+    )
+    assert "refs/tags/v" in latest_rules[0], (
+        f"latest tag rule must allow refs/tags/v: {latest_rules[0]!r}"
+    )
+
+    assert len(main_rules) == 1, f"Expected 1 main tag rule, got {main_rules!r}"
+    assert "steps.ctx.outputs.is_main" in main_rules[0], (
+        f"main tag rule must be gated on steps.ctx.outputs.is_main: {main_rules[0]!r}"
+    )
+
+    assert len(dev_rules) >= 2, f"Expected dev and dev-<sha> tag rules, got {dev_rules!r}"
+    for rule in dev_rules:
+        assert "steps.ctx.outputs.is_dev" in rule, (
+            f"dev tag rule must be gated on steps.ctx.outputs.is_dev: {rule!r}"
+        )
