@@ -240,7 +240,7 @@ def test_expected_tracks_from_request_catalog_link(db: Database, tmp_path: Path)
     target_album, expected = resolve_download_expected_tracks(db, item, req)
     assert target_album is not None and target_album["id"] == "alb-1"
     assert [t["id"] for t in expected] == ["trk-1"]
-    assert wanted_song(db, item) == ("Target Song", 215.0)
+    assert wanted_song(db, item) == ("Target Song (Playlist Title)", None)
 
 
 # ------------------------------------------------------------------ owned upgrade
@@ -725,3 +725,216 @@ def test_download_without_request_never_auto_rejected(db: Database, tmp_path: Pa
     assert row["status"] == DownloadStatus.WARNING.value
     assert not db.is_blocklisted(release_title="James.Taylor.Live.FLAC")
     mock_retry.assert_not_called()
+
+
+def test_wrong_catalog_link_does_not_reject_right_file(db: Database, tmp_path: Path):
+    music, staging = _init_env(db, tmp_path)
+    db.upsert_library_artist(LibraryArtist(id="art-1", name="Carmen", path=str(music / "Carmen")))
+    db.upsert_library_album(LibraryAlbum(id="alb-1", artist_id="art-1", title="Radio Hits", year=1994))
+    db.upsert_library_track(
+        LibraryTrack(
+            id="trk-other",
+            album_id="alb-1",
+            artist_id="art-1",
+            title="Some Other Track",
+            duration_seconds=200.0,
+            track_number=1,
+            disc_number=1,
+            monitored=True,
+        )
+    )
+    db.upsert_library_album(LibraryAlbum(id="alb-cat", artist_id="art-1", title="Time to Move", year=1994))
+    db.upsert_library_track(
+        LibraryTrack(
+            id="trk-cat",
+            album_id="alb-cat",
+            artist_id="art-1",
+            title="Time to Move (extended mix)",
+            duration_seconds=316.87,
+            track_number=1,
+            disc_number=1,
+            monitored=True,
+        )
+    )
+    existing = music / "Carmen" / "Time to Move" / "01 - Time to Move (extended mix).flac"
+    _flac(existing)
+    db.upsert_library_file(
+        LibraryFile(
+            id="fil-cat",
+            track_id="trk-cat",
+            file_path=str(existing),
+            relative_path="Carmen/Time to Move/01 - Time to Move (extended mix).flac",
+            codec="FLAC",
+            bitrate=900,
+            quality_name="FLAC",
+            size_bytes=42,
+            cutoff_met=True,
+        )
+    )
+    db.create_request(
+        MusicRequest(
+            id="req-1",
+            user_id="u1",
+            item_type="track",
+            title="Time To Move",
+            artist="Carmen",
+            album="",
+            status=RequestStatus.APPROVED,
+        )
+    )
+    db.create_active_download(
+        ActiveDownload(
+            id="dl-1",
+            client_id="c1",
+            request_id="req-1",
+            title="Carmen.Time.To.Move.Radio.FLAC",
+            artist="Carmen",
+            item_type="track",
+            status=DownloadStatus.DOWNLOADING.value,
+            download_hash="h1",
+            album_id="alb-1",
+            track_id=None,
+        )
+    )
+    db.set_request_catalog("req-1", status="seeded", track_id="trk-cat", album_id="alb-cat")
+
+    dl = staging / "Carmen.Time.To.Move.FLAC"
+    _flac(dl / "time_to_move.flac")
+    mock_retry = MagicMock()
+
+    with patch("trackseerr.acquisition_import.activity_service.native_retry_queue_item", mock_retry):
+        _run_worker(
+            db,
+            dl,
+            staging,
+            {
+                "time_to_move.flac": {
+                    "title": "Time To Move",
+                    "album": "Time To Move",
+                    "duration": 191.0,
+                }
+            },
+            artist="Carmen",
+            album="Time To Move",
+        )
+
+    row = db.get_active_download("dl-1")
+    assert row is not None
+    assert row["status"] == DownloadStatus.WARNING.value
+    assert "manual import required" in (row.get("error_message") or "")
+    assert not db.is_blocklisted(release_title="Carmen.Time.To.Move.Radio.FLAC")
+    mock_retry.assert_not_called()
+
+
+def test_live_word_in_album_without_request_album_is_not_a_version(db: Database, tmp_path: Path):
+    music, staging = _init_env(db, tmp_path)
+    _seed_track_hold(
+        db,
+        music,
+        artist_name="Hole",
+        album_title="Some Album",
+        req_title="Doll Parts",
+        req_album="",
+        release_title="Hole.Live.Through.This.Doll.Parts.FLAC",
+    )
+
+    dl = staging / "Hole.Live.Through.This.FLAC"
+    _flac(dl / "doll_parts.flac")
+    mock_retry = MagicMock()
+
+    with patch("trackseerr.acquisition_import.activity_service.native_retry_queue_item", mock_retry):
+        _run_worker(
+            db,
+            dl,
+            staging,
+            {
+                "doll_parts.flac": {
+                    "title": "Doll Parts",
+                    "album": "Live Through This",
+                    "duration": 211.0,
+                }
+            },
+            artist="Hole",
+            album="Live Through This",
+        )
+
+    row = db.get_active_download("dl-1")
+    assert row is not None
+    assert row["status"] == DownloadStatus.WARNING.value
+    assert "manual import required" in (row.get("error_message") or "")
+    assert not db.is_blocklisted(release_title="Hole.Live.Through.This.Doll.Parts.FLAC")
+    mock_retry.assert_not_called()
+
+
+def test_catalog_duration_used_when_same_version(db: Database, tmp_path: Path):
+    from trackseerr.acquisition_import import _ImportJob
+
+    music, staging = _init_env(db, tmp_path)
+    db.upsert_library_artist(LibraryArtist(id="art-1", name="Artist", path=str(music / "Artist")))
+    db.upsert_library_album(LibraryAlbum(id="alb-cat", artist_id="art-1", title="Catalog Album", year=2000))
+    db.upsert_library_track(
+        LibraryTrack(
+            id="trk-cat",
+            album_id="alb-cat",
+            artist_id="art-1",
+            title="Same Song",
+            duration_seconds=150.0,
+            track_number=1,
+            disc_number=1,
+            monitored=True,
+        )
+    )
+    db.create_request(
+        MusicRequest(
+            id="req-1",
+            user_id="u1",
+            item_type="track",
+            title="Same Song",
+            artist="Artist",
+            album="",
+            status=RequestStatus.APPROVED,
+        )
+    )
+    dl_row = db.create_active_download(
+        ActiveDownload(
+            id="dl-1",
+            client_id="c1",
+            request_id="req-1",
+            title="Artist.Same.Song.300s.FLAC",
+            artist="Artist",
+            item_type="track",
+            status=DownloadStatus.DOWNLOADING.value,
+            download_hash="h1",
+            album_id=None,
+            track_id=None,
+        )
+    )
+    db.set_request_catalog("req-1", status="seeded", track_id="trk-cat", album_id="alb-cat")
+
+    held_path = str(staging / "Artist.Same.Song.FLAC" / "same_song.flac")
+    job = _ImportJob(
+        item=dl_row,
+        download_id="dl-1",
+        client_id="c1",
+        client_config={},
+        driver=MagicMock(),
+        driver_type="slskd",
+        import_mode="move",
+        status_dict={},
+        target_lookup={},
+        db=db,
+        req=db.get_request("req-1"),
+        held_files=[held_path],
+        held_meta={held_path: {"title": "Same Song", "album": "Album", "duration": 300.0}},
+        held_msg="manual import required",
+    )
+    mock_search = MagicMock(return_value={"success": False, "message": "Nothing found"})
+
+    with patch("trackseerr.acquisition_import.threading.Thread", _InlineThread), \
+         patch("trackseerr.acquisition_coordinator.acquisition_coordinator.search_and_grab", mock_search):
+        rejected = AcquisitionWorker()._handle_wrong_version_hold(db, job)
+
+    assert rejected is True
+    assert db.get_active_download("dl-1") is None
+    assert db.is_blocklisted(release_title="Artist.Same.Song.300s.FLAC")
+    mock_search.assert_called_once()

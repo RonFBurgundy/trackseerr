@@ -590,9 +590,9 @@ def _track_title_and_duration(track: Optional[dict[str, Any]]) -> Optional[tuple
 def wanted_song(db: Database, item: dict[str, Any]) -> tuple[Optional[str], Optional[float]]:
     """Returns the song a download was for as (title, duration_seconds).
 
-    Resolves to (track["title"], track["duration_seconds"]) when item["track_id"] or
-    request["catalog_track_id"] resolves via db.get_library_track; else (request["title"], None)
-    via db.get_request(item["request_id"]) when set; else (None, None). Never uses item["title"].
+    Resolves to (track["title"], track["duration_seconds"]) when item["track_id"] resolves
+    via db.get_library_track; else (request["title"], None) via db.get_request(item["request_id"])
+    when set; else (None, None). Never uses item["title"].
     """
     track_id = item.get("track_id")
     if track_id is not None:
@@ -602,14 +602,8 @@ def wanted_song(db: Database, item: dict[str, Any]) -> tuple[Optional[str], Opti
     req_id = item.get("request_id")
     if req_id is not None:
         req = db.get_request(str(req_id))
-        if req:
-            cat_track_id = req.get("catalog_track_id")
-            if cat_track_id is not None:
-                resolved = _track_title_and_duration(db.get_library_track(str(cat_track_id)))
-                if resolved is not None:
-                    return resolved
-            if req.get("title"):
-                return (req["title"], None)
+        if req and req.get("title"):
+            return (req["title"], None)
     return (None, None)
 
 

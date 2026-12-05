@@ -1437,6 +1437,37 @@ class ImportPipelineMixin(ImportCatalogMixin):
                 db=db,
             )
 
+    def _request_target(
+        self,
+        db: Optional[Database],
+        job: _ImportJob,
+    ) -> tuple[Optional[str], str, Optional[float]]:
+        """Returns (wanted_title, request_album, wanted_duration) for version checks."""
+        req_id = job.item.get("request_id")
+        req = db.get_request(str(req_id)) if db is not None and req_id is not None else job.req
+        req_title = str(req["title"]) if req and req.get("title") else None
+        wanted_title = req_title or (wanted_song(db, job.item)[0] if db is not None else None)
+        req_album = str((req.get("album") if req else None) or "")
+        if db is None or not wanted_title:
+            return wanted_title, req_album, None
+
+        track_id = job.item.get("track_id")
+        track = db.get_library_track(str(track_id)) if track_id is not None else None
+        cat_id = req.get("catalog_track_id") if req else None
+        if track is None and cat_id is not None:
+            track = db.get_library_track(str(cat_id))
+
+        wanted_duration: Optional[float] = None
+        if track and track.get("title"):
+            track_title = str(track["title"])
+            if same_song_title(track_title, wanted_title) and version_words(track_title) == version_words(wanted_title):
+                dur = track.get("duration_seconds")
+                try:
+                    wanted_duration = float(dur) if dur is not None else None
+                except (ValueError, TypeError):
+                    wanted_duration = None
+        return wanted_title, req_album, wanted_duration
+
     def _is_different_version(
         self,
         job: _ImportJob,
@@ -1444,18 +1475,17 @@ class ImportPipelineMixin(ImportCatalogMixin):
         wanted_title: str,
     ) -> bool:
         """True when version qualifiers or duration indicate a different recording from the request."""
-        db = job.db
-        req = db.get_request(str(job.item["request_id"])) if db is not None and job.item.get("request_id") else job.req
-        req_album = (req.get("album") if req else None) or ""
+        _, req_album, wanted_duration = self._request_target(job.db, job)
         file_title = str(metadata.get("title") or "")
         file_album = str(metadata.get("album") or "")
-        if version_words(f"{file_title} {file_album}") != version_words(f"{wanted_title} {req_album}"):
-            return True
-        if db is not None:
-            _, wanted_duration = wanted_song(db, job.item)
-            file_duration = metadata.get("duration") or metadata.get("duration_seconds")
-            if wanted_duration is not None and _durations_conflict(file_duration, wanted_duration):
+        if req_album:
+            if version_words(f"{file_title} {file_album}") != version_words(f"{wanted_title} {req_album}"):
                 return True
+        elif version_words(file_title) != version_words(wanted_title):
+            return True
+        file_duration = metadata.get("duration") or metadata.get("duration_seconds")
+        if wanted_duration is not None and _durations_conflict(file_duration, wanted_duration):
+            return True
         return False
 
     def _owned_upgrade_match(
@@ -1493,7 +1523,7 @@ class ImportPipelineMixin(ImportCatalogMixin):
             return False
         if job.imported_paths or not job.held_files:
             return False
-        wanted_title, _ = wanted_song(db, job.item)
+        wanted_title, _, _ = self._request_target(db, job)
         if not wanted_title:
             return False
         for path in job.held_files:
