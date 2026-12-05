@@ -5,7 +5,7 @@ import { getActivityHistory, getActivityHistoryIndex, markHistoryFailed } from '
 import { errorMessage } from '@/services/apiClient';
 import { pagedFetcher, useVirtualPagedList } from '@/hooks/useVirtualPagedList';
 import { useGroupIndex } from '@/hooks/useGroupIndex';
-import { ConfirmDialog, TapeDeckButton, TabStrip, type OverflowMenuItem } from '@/components/ui';
+import { ConfirmDialog, StatusChip, TapeDeckButton, TabStrip, type OverflowMenuItem, type StatusTone } from '@/components/ui';
 import { FlatList, ListPanel, ScrubberRail, formatDateTime, orDash, type FlatListColumn } from '@/components/lists';
 import type { ActivityPanelProps } from './ActivityQueuePanel';
 import { LibraryLink } from './LibraryLink';
@@ -23,27 +23,26 @@ const EVENTS: Array<{ id: ActivityHistoryEvent; label: string }> = [
   { id: 'upgraded', label: 'Upgraded' },
 ];
 
-const EVENT_STYLE: Readonly<Record<string, { cls: string; icon: React.ReactNode }>> = {
-  grabbed: { cls: 'text-info-300 border-info-800 bg-info-950/50', icon: <Download className="h-3 w-3" /> },
-  imported: { cls: 'text-green-300 border-green-800 bg-green-950/50', icon: <CheckCircle2 className="h-3 w-3" /> },
-  failed: { cls: 'text-red-300 border-red-800 bg-red-950/50', icon: <XCircle className="h-3 w-3" /> },
-  held: { cls: 'text-amber-300 border-amber-800 bg-amber-950/50', icon: <AlertTriangle className="h-3 w-3" /> },
-  deleted: { cls: 'text-neutral-300 border-neutral-700 bg-neutral-900', icon: <Trash2 className="h-3 w-3" /> },
-  blocklisted: { cls: 'text-orange-300 border-orange-800 bg-orange-950/50', icon: <Ban className="h-3 w-3" /> },
-  upgraded: { cls: 'text-[#e5a00d] border-[#e5a00d]/40 bg-[#e5a00d]/10', icon: <ArrowUpCircle className="h-3 w-3" /> },
+const EVENT_STYLE: Readonly<Record<string, { tone: StatusTone; icon: React.ReactNode }>> = {
+  grabbed: { tone: 'info', icon: <Download className="h-3 w-3" /> },
+  imported: { tone: 'success', icon: <CheckCircle2 className="h-3 w-3" /> },
+  failed: { tone: 'error', icon: <XCircle className="h-3 w-3" /> },
+  held: { tone: 'attention', icon: <AlertTriangle className="h-3 w-3" /> },
+  deleted: { tone: 'off', icon: <Trash2 className="h-3 w-3" /> },
+  blocklisted: { tone: 'error', icon: <Ban className="h-3 w-3" /> },
+  upgraded: { tone: 'success', icon: <ArrowUpCircle className="h-3 w-3" /> },
 };
 
 const EventBadge: React.FC<{ event: string | null | undefined; message: string | null | undefined }> = ({ event, message }) => {
   const style = (event ? EVENT_STYLE[event] : undefined) ?? EVENT_STYLE.deleted;
   const label = EVENTS.find((e) => e.id === event)?.label ?? event;
   return (
-    <span
-      title={message ?? undefined}
-      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] border text-micro font-bold uppercase ${style.cls}`}
-    >
-      {style.icon}
-      {label}
-    </span>
+    <StatusChip tone={style.tone} title={message ?? undefined}>
+      <span className="inline-flex items-center gap-1">
+        {style.icon}
+        {label}
+      </span>
+    </StatusChip>
   );
 };
 

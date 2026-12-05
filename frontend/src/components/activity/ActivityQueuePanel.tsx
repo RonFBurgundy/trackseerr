@@ -6,7 +6,7 @@ import { errorMessage } from '@/services/apiClient';
 import { pagedFetcher, useVirtualPagedList, type ListKey } from '@/hooks/useVirtualPagedList';
 import { usePolling } from '@/hooks/usePolling';
 import { useListSelection } from '@/hooks/useListSelection';
-import { ConfirmDangerButton, ConfirmDialog, TactileSwitch, TapeDeckButton, type OverflowMenuItem } from '@/components/ui';
+import { ConfirmDangerButton, ConfirmDialog, StatusChip, TactileSwitch, TapeDeckButton, type OverflowMenuItem } from '@/components/ui';
 import { SeedingLine } from './SeedingLine';
 import { SoulseekQueueDetail } from './SoulseekQueueDetail';
 import { ManualImportModal } from '@/components/manualImport';
@@ -44,15 +44,13 @@ const StatusCell: React.FC<{ record: ActivityQueueRecord }> = ({ record }) => {
   const reason = record.stalled_reason || record.messages.join(' | ') || 'Stalled';
   return (
     <span className="inline-flex flex-wrap items-center gap-1.5">
-      <span className="uppercase text-micro font-bold text-neutral-300">{record.status}</span>
+      <StatusChip tone="info">{record.status}</StatusChip>
       {record.stalled && (
-        <span
-          title={reason}
-          aria-label={`Stalled: ${reason}`}
-          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] border border-[#e5a00d]/50 bg-[#e5a00d]/10 text-[#e5a00d] text-micro font-bold uppercase cursor-help"
-        >
-          <AlertTriangle className="h-3 w-3" /> Stalled
-        </span>
+        <StatusChip tone="attention" title={reason} aria-label={`Stalled: ${reason}`}>
+          <span className="inline-flex items-center gap-1">
+            <AlertTriangle className="h-3 w-3" /> Stalled
+          </span>
+        </StatusChip>
       )}
       {record.seeding && <SeedingLine seeding={record.seeding} />}
     </span>
