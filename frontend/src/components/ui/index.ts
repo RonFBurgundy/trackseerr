@@ -25,3 +25,5 @@ export * from './PageLoader';
 export * from './KbpsSlider';
 export * from './RangeSlider';
 export * from './SegmentedChoice';
+export * from './StatusChip';
+export * from './ListRow';

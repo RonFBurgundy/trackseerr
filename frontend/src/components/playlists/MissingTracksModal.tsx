@@ -8,7 +8,7 @@ import {
   Loader2,
   Search,
 } from 'lucide-react';
-import { ObsidianModal, PageLoader, TapeDeckButton } from '@/components/ui';
+import { ListRow, ObsidianModal, PageLoader, StatusChip, TapeDeckButton, type ListRowAction } from '@/components/ui';
 import { ExcludeConfirm } from '@/components/library/ExcludeConfirm';
 import { compactInputClass, compactLabelClass } from '@/components/settings/formClasses';
 import { usePlaylistServers } from '@/hooks';
@@ -408,69 +408,51 @@ export const MissingTracksModal: React.FC<MissingTracksModalProps> = ({
                   tabIndex={0}
                   role="region"
                   aria-label="Missing tracks list (scrollable)"
-                  className="virtual-scroll overflow-y-auto border border-[#222222] rounded-[4px] bg-[#0d0d0d] divide-y divide-[#1c1c1c] max-h-[55vh]"
+                  className="virtual-scroll overflow-y-auto flex flex-col gap-1 max-h-[55vh]"
                 >
-                  {tracks.map((track) => (
-                    <div
-                      key={track.id}
-                      className="p-3 flex items-center justify-between gap-3 hover:bg-[#141414] transition-colors"
-                    >
-                      <div className="min-w-0 flex-1 space-y-0.5">
-                        <p className="text-xs font-semibold text-white truncate">{track.title}</p>
-                        <p className="text-xs font-mono text-neutral-400 truncate">
-                          {track.artist}
-                          {track.album ? ` • ${track.album}` : ''}
-                        </p>
-                        {track.monitor_state ? (
-                          (() => {
-                            const badge = MONITOR_STATE_BADGES[track.monitor_state];
-                            const colorClasses =
-                              track.monitor_state === 'monitored'
-                                ? 'bg-[var(--status-success)]/10 text-[var(--status-success)]'
-                                : 'bg-neutral-800 text-neutral-300';
-                            return (
-                              <span
-                                title={badge.title}
-                                className={`inline-block mt-0.5 text-[10px] font-mono uppercase px-1.5 py-0.2 ${colorClasses} rounded-[2px]`}
-                              >
-                                {badge.label}
-                              </span>
-                            );
-                          })()
-                        ) : (
-                          track.lidarr_status && (
-                            <span className="inline-block mt-0.5 text-[10px] font-mono uppercase px-1.5 py-0.2 bg-neutral-800 text-neutral-300 rounded-[2px]">
-                              {track.lidarr_status}
-                            </span>
-                          )
-                        )}
-                      </div>
+                  {tracks.map((track) => {
+                    const chips = track.monitor_state ? (
+                      <StatusChip
+                        tone={track.monitor_state === 'monitored' ? 'info' : 'neutral'}
+                        title={MONITOR_STATE_BADGES[track.monitor_state].title}
+                      >
+                        {MONITOR_STATE_BADGES[track.monitor_state].label}
+                      </StatusChip>
+                    ) : track.lidarr_status ? (
+                      <StatusChip tone="neutral">{track.lidarr_status}</StatusChip>
+                    ) : undefined;
 
-                      <div className="shrink-0 flex items-center gap-1.5">
-                        {isAdmin && !lidarrMode && (
-                          <TapeDeckButton
-                            size="sm"
-                            onClick={() => setExcludeTrack(track)}
-                            icon={<Ban className="h-3.5 w-3.5" />}
-                            title={`Exclude ${track.title}`}
-                            aria-label={`Exclude ${track.title}`}
-                          >
-                            Exclude song…
-                          </TapeDeckButton>
-                        )}
-                        <TapeDeckButton
-                          size="sm"
-                          variant="amber"
-                          onClick={() => void handleStartMatch(track)}
-                          icon={<Search className="h-3.5 w-3.5" />}
-                          title={`Match ${track.title} to a library track`}
-                          aria-label={`Match ${track.title}`}
-                        >
-                          Match
-                        </TapeDeckButton>
-                      </div>
-                    </div>
-                  ))}
+                    const actions: ListRowAction[] = [
+                      {
+                        key: 'match',
+                        label: 'Match',
+                        icon: <Search className="h-3.5 w-3.5" />,
+                        variant: 'amber',
+                        onSelect: () => void handleStartMatch(track),
+                      },
+                    ];
+                    if (isAdmin && !lidarrMode) {
+                      actions.push({
+                        key: 'exclude',
+                        label: 'Exclude song\u2026',
+                        icon: <Ban className="h-3.5 w-3.5" />,
+                        onSelect: () => setExcludeTrack(track),
+                      });
+                    }
+
+                    return (
+                      <ListRow
+                        key={track.id}
+                        as="div"
+                        title={track.title}
+                        titleText={track.title}
+                        subtitle={[track.artist, track.album].filter(Boolean).join(' \u00b7 ')}
+                        chips={chips}
+                        actions={actions}
+                        primaryActionKey="match"
+                      />
+                    );
+                  })}
                 </div>
               </div>
             )}

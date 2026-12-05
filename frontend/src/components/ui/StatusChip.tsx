@@ -1,0 +1,44 @@
+import React from 'react';
+
+/**
+ * Standard site-wide status badge tones:
+ * - `attention`: needs the user — missing, wanted, needs review
+ * - `success`: done / have — owned, complete, matched, fixed, imported
+ * - `error`: failed, rejected, blocked
+ * - `info`: in motion / waiting — monitored, searching, downloading, queued, pending, awaiting approval
+ * - `neutral`: plain fact — source, format, type, unmonitored
+ * - `off`: ignored, excluded, disabled
+ */
+export type StatusTone = 'attention' | 'success' | 'error' | 'info' | 'neutral' | 'off';
+
+export interface StatusChipProps {
+  tone?: StatusTone;
+  title?: string;
+  children: React.ReactNode;
+  className?: string;
+}
+
+const TONE_CLASSES: Record<StatusTone, string> = {
+  attention: 'border-amber/50 bg-amber/10 text-amber',
+  success: 'border-status-success/40 bg-status-success/10 text-status-success',
+  error: 'border-status-error/50 bg-status-error/10 text-status-error',
+  info: 'border-status-info/40 bg-status-info/10 text-status-info',
+  neutral: 'border-[#2a2a2a] bg-neutral-800 text-neutral-300',
+  off: 'border-[#2a2a2a] bg-transparent text-neutral-500',
+};
+
+export const StatusChip: React.FC<StatusChipProps> = React.memo(({
+  tone = 'neutral',
+  title,
+  children,
+  className = '',
+}) => (
+  <span
+    title={title}
+    className={`inline-flex items-center shrink-0 whitespace-nowrap rounded-[3px] border px-1.5 py-px text-[10px] font-mono font-bold uppercase tracking-wider leading-4 ${TONE_CLASSES[tone]} ${className}`}
+  >
+    {children}
+  </span>
+));
+
+StatusChip.displayName = 'StatusChip';

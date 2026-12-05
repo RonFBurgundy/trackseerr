@@ -166,7 +166,7 @@ export const OverflowMenu: React.FC<OverflowMenuProps> = ({ items, label, attent
           role="menu"
           aria-label={label}
           style={{ top: pos?.top ?? 0, right: pos?.right ?? 0, visibility: pos ? 'visible' : 'hidden' }}
-          className="fixed z-40 min-w-[11rem] rounded-[4px] border border-[#2a2a2a] bg-[#181818] py-1 shadow-[0_8px_20px_rgba(0,0,0,0.6)]"
+          className="fixed z-[70] min-w-[11rem] rounded-[4px] border border-[#2a2a2a] bg-[#181818] py-1 shadow-[0_8px_20px_rgba(0,0,0,0.6)]"
         >
           {items.map((item) => (
             <button

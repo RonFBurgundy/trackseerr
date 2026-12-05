@@ -17,8 +17,14 @@ export default {
           borderDefault: "#2a2a2a",
         },
         amber: {
+          DEFAULT: "#e5a00d",
           led: "#e5a00d",
           ledGlow: "rgba(229, 160, 13, 0.25)",
+        },
+        status: {
+          success: "#22c55e",
+          error: "#ef4444",
+          info: "#60a5fa",
         },
         // In-progress / informational status colour. Restyle here, never with raw blue/sky classes.
         info: {
