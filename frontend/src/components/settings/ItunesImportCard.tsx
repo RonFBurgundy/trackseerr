@@ -1,6 +1,6 @@
 import React, { useRef } from 'react';
 import { Upload, Plus, Trash2, Loader2 } from 'lucide-react';
-import { TapeDeckButton, MachinedCard, SelectionCheckbox, TactileSwitch } from '@/components/ui';
+import { TapeDeckButton, MachinedCard, SelectionCheckbox, StatusChip, TactileSwitch } from '@/components/ui';
 import { useItunesImport } from '@/hooks/useItunesImport';
 import { LIST_MONITOR_MODES, LIST_MONITOR_MODE_LABELS, type ListMonitorMode } from '@/types/importLists';
 import { inputClass, labelClass } from './formClasses';
@@ -92,9 +92,9 @@ export const ItunesImportCard: React.FC = () => {
                   />
                   <span className="min-w-0 flex-1 truncate text-sm text-white" title={p.name}>{p.name}</span>
                   {p.is_smart && (
-                    <span className="px-2 py-0.5 rounded-[2px] bg-[#1a1a1a] border border-[#2a2a2a] text-micro font-mono uppercase text-[#e5a00d]">
+                    <StatusChip tone="neutral">
                       Smart
-                    </span>
+                    </StatusChip>
                   )}
                   <span className="text-xs font-mono text-neutral-400 tabular-nums">{p.item_count}</span>
                 </div>

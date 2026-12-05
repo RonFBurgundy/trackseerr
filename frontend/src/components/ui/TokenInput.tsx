@@ -1,6 +1,7 @@
 import React, { forwardRef, useId, useImperativeHandle, useState } from 'react';
 import { Plus, X } from 'lucide-react';
 import { TapeDeckButton } from './TapeDeckButton';
+import { StatusChip } from './StatusChip';
 import { inputClass, labelClass } from './FormField';
 
 /** True for a `/pattern/` or `/pattern/flags` term (matches the backend's regex-term syntax). */
@@ -79,7 +80,7 @@ export const TokenInput = forwardRef<TokenInputHandle, TokenInputProps>(function
             >
               <span className={`truncate ${isRegexTerm(t) ? 'font-mono text-[var(--accent-amber)]' : 'text-[var(--text-primary)]'}`}>{t}</span>
               {isRegexTerm(t) && (
-                <span className="rounded-[2px] border border-amber/40 px-1 text-micro font-mono uppercase text-[var(--accent-amber)]">regex</span>
+                <StatusChip tone="info">regex</StatusChip>
               )}
               <button
                 type="button"

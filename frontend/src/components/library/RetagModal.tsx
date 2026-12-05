@@ -334,25 +334,19 @@ export const RetagModal: React.FC<RetagModalProps> = ({ scope, onClose, onRetagg
                     <span className="text-neutral-300 truncate font-mono text-tiny">{res.file_id}</span>
                     <div className="flex items-center gap-2 shrink-0">
                       {res.status === 'ok' && (
-                        <span className="px-1.5 py-0.5 rounded-[2px] bg-green-950/80 border border-green-800/60 text-green-400 text-micro font-bold uppercase">
+                        <StatusChip tone="success">
                           OK
-                        </span>
+                        </StatusChip>
                       )}
                       {res.status === 'skipped' && (
-                        <span
-                          className="px-1.5 py-0.5 rounded-[2px] bg-amber-950/80 border border-amber-800/60 text-amber-400 text-micro font-bold uppercase"
-                          title={res.reason || undefined}
-                        >
+                        <StatusChip tone="off" title={res.reason || undefined}>
                           Skipped: {res.reason || 'Protected'}
-                        </span>
+                        </StatusChip>
                       )}
                       {res.status === 'error' && (
-                        <span
-                          className="px-1.5 py-0.5 rounded-[2px] bg-red-950/80 border border-red-800/60 text-red-400 text-micro font-bold uppercase"
-                          title={res.reason || undefined}
-                        >
+                        <StatusChip tone="error" title={res.reason || undefined}>
                           Error: {res.reason || 'Failed'}
-                        </span>
+                        </StatusChip>
                       )}
                     </div>
                   </div>

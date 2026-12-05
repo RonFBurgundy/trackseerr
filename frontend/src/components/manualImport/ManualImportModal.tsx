@@ -110,7 +110,7 @@ export const ManualImportModal: React.FC<ManualImportModalProps> = ({ scope, onC
               </TapeDeckButton>
               <span className="ml-auto text-tiny font-mono text-[var(--text-muted)]">{mi.rows.length} files</span>
             </div>
-            <ul className="space-y-2">
+            <ul className="flex flex-col gap-1">
               {mi.rows.map((row) => (
                 <ManualImportRowView
                   key={row.item.file_path}

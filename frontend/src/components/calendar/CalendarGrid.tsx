@@ -1,6 +1,7 @@
 import React from 'react';
 import type { CalendarItem } from '@/types/calendar';
 import { CalendarAlbumChip } from './CalendarAlbumChip';
+import { StatusChip } from '@/components/ui';
 import { toDateKey } from '@/hooks/useCalendar';
 
 export interface CalendarGridProps {
@@ -70,9 +71,9 @@ export const CalendarGrid: React.FC<CalendarGridProps> = ({
               {/* Day header row */}
               <div className="flex items-center justify-between px-1">
                 {isToday ? (
-                  <span className="text-micro font-mono font-bold uppercase tracking-wider text-[var(--accent-amber)] bg-amber/10 px-1 rounded-[2px]">
+                  <StatusChip tone="attention">
                     Today
-                  </span>
+                  </StatusChip>
                 ) : (
                   <span />
                 )}

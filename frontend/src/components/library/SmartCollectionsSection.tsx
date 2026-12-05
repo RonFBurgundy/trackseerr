@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Plus, Sparkles } from 'lucide-react';
 import type { Playlist, User } from '@/types/models';
-import { MachinedCard, TapeDeckButton, CassetteLoader } from '@/components/ui';
+import { MachinedCard, StatusChip, TapeDeckButton, CassetteLoader } from '@/components/ui';
 import { parseTrackCount } from '@/lib/trackCount';
 import { SmartCollectionModal } from '@/components/playlists/SmartCollectionModal';
 
@@ -88,13 +88,13 @@ export const SmartCollectionsSection: React.FC<SmartCollectionsSectionProps> = (
 
                 <div className="pt-2 border-t border-[#1f1f1f] space-y-1.5 text-xs font-mono">
                   <div className="flex items-center justify-between">
-                    <span className="text-micro uppercase tracking-wider px-2 py-0.5 rounded-[2px] bg-[#1a1a1a] border border-[#2a2a2a] text-neutral-300">
+                    <StatusChip tone={col.enabled ? 'info' : 'neutral'}>
                       {col.enabled ? 'Auto-update' : 'One-time'}
-                    </span>
+                    </StatusChip>
                     {trackCount !== null && (
-                      <span className="text-micro text-[#e5a00d] bg-[#e5a00d]/10 px-2 py-0.5 rounded-[2px] border border-[#e5a00d]/20">
+                      <StatusChip tone="neutral">
                         {trackCount} tracks
-                      </span>
+                      </StatusChip>
                     )}
                   </div>
                   {col.last_synced_at && (

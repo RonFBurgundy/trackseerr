@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Loader2, AlertTriangle, ExternalLink, ChevronDown, ChevronRight } from 'lucide-react';
-import { MachinedCard, TapeDeckButton } from '@/components/ui';
+import { MachinedCard, StatusChip, TapeDeckButton } from '@/components/ui';
 import { RequestPortalCard } from '@/components/deployment';
 import { useSystemOverview } from '@/hooks/useSystemOverview';
 import { useMediaServer } from '@/hooks/useMediaServer';
@@ -277,15 +277,9 @@ export const SystemStatusPanel: React.FC<SystemStatusPanelProps> = ({ isCore, li
           <div className="flex items-center justify-between gap-3">
             <h4 className="text-sm font-bold uppercase font-mono text-white">Lidarr Health</h4>
             {lidarrHealth && (
-              <span
-                className={`px-2 py-0.5 rounded-[2px] border text-micro font-mono uppercase ${
-                  lidarrHealth.reachable
-                    ? 'text-green-400 border-green-800/40 bg-green-950/30'
-                    : 'text-red-300 border-red-800/50 bg-red-950/40'
-                }`}
-              >
+              <StatusChip tone={lidarrHealth.reachable ? 'success' : 'error'}>
                 {lidarrHealth.reachable ? `Reachable${lidarrHealth.version ? ` v${lidarrHealth.version}` : ''}` : 'Unreachable'}
-              </span>
+              </StatusChip>
             )}
           </div>
 
