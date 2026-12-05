@@ -352,7 +352,7 @@ TASKS: dict[str, TaskSpec] = {
         TaskSpec(
             "quality_cutoff_recheck",
             "Recheck Quality Cutoff",
-            "Scores every file in your library against its quality profile again and marks the ones below the cutoff, so they show orange and can be upgraded. Use it after a Lidarr import. Runs only when you start it.",
+            "Scores every file in your library against its quality profile again, so files below the cutoff show orange and can be upgraded. Run it after changing a quality profile or after a Lidarr import. Runs only when you start it.",
             KIND_MANUAL,
             group=GROUP_LIBRARY,
         ),

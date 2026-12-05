@@ -34,16 +34,28 @@ export function useQualityProfiles(enabled: boolean, onToast: Toast): UseQuality
 
   const save = useCallback(
     async (input: QualityProfileInput): Promise<string | null> => {
+      const prev = input.id ? items.find((p) => p.id === input.id) : undefined;
+      const rulesChanged =
+        prev !== undefined &&
+        (prev.cutoff !== input.cutoff ||
+          prev.upgrade_allowed !== input.upgrade_allowed ||
+          JSON.stringify(prev.items) !== JSON.stringify(input.items));
       try {
         await saveQualityProfile(input);
         await reload();
-        onToast(input.id ? 'Quality profile saved' : 'Quality profile created');
+        if (rulesChanged) {
+          onToast(
+            'Quality profile saved. Existing files keep their old quality status until you run Recheck Quality Cutoff on the Tasks page.'
+          );
+        } else {
+          onToast(input.id ? 'Quality profile saved' : 'Quality profile created');
+        }
         return null;
       } catch (err: unknown) {
         return errorMessage(err, 'Failed to save quality profile');
       }
     },
-    [reload, onToast]
+    [items, reload, onToast]
   );
 
   const run = useCallback(
