@@ -29,10 +29,13 @@ import {
   MachinedCard,
   ObsidianModal,
   TactileSwitch,
-  ConfirmDangerButton,
+  StatusChip,
+  OverflowMenu,
+  ConfirmDialog,
   MonitorModeSelect,
   CassetteLoader,
   ToastBanner,
+  type OverflowMenuItem,
 } from '@/components/ui';
 import { PlaylistTracksModal } from '@/components/playlists/PlaylistTracksModal';
 import { PageFrame } from '@/components/layout';
@@ -452,6 +455,7 @@ const SyncPlaylistsPanel: React.FC<PlaylistsViewProps> = ({
   const [selectedMissingPlaylistId, setSelectedMissingPlaylistId] = useState<string | null>(null);
   const [selectedMissingPlaylistName, setSelectedMissingPlaylistName] = useState<string>('');
   const [tracksModalPlaylist, setTracksModalPlaylist] = useState<{ id: string; name: string } | null>(null);
+  const [confirmDeletePlaylist, setConfirmDeletePlaylist] = useState<{ id: string; name: string } | null>(null);
   const [isOverridesModalOpen, setIsOverridesModalOpen] = useState<boolean>(false);
   const [openTargets, setOpenTargets] = useState<ReadonlySet<string>>(new Set());
   const [openServers, setOpenServers] = useState<ReadonlySet<string>>(new Set());
@@ -651,58 +655,94 @@ const SyncPlaylistsPanel: React.FC<PlaylistsViewProps> = ({
 
       {!isLoading && playlists.length > 0 && (
         <div aria-label="Playlists" className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 content-start">
-          {playlists.map((pl) => (
-            <MachinedCard key={pl.id} className="p-3 sm:p-4 flex flex-col justify-between gap-4">
-              <div>
-                <div className="flex items-start justify-between gap-2 mb-2">
-                  <span className="px-2 py-0.5 rounded-[2px] bg-[#1a1a1a] border border-[#2a2a2a] text-micro font-mono uppercase text-neutral-300">
-                    {isSmartCollection(pl)
-                      ? 'Smart collection'
-                      : isListeningService(pl.service)
-                      ? LISTENING_PROVIDER_LABELS[pl.service]
-                      : PLAYLIST_SERVICE_LABELS[pl.service] || pl.service}
-                  </span>
-                  {onToggleActive && (
-                    <div className="flex items-center gap-2">
-                      {isSmartCollection(pl) && (
-                        <span className="text-micro font-mono text-neutral-400">
-                          {pl.enabled ? 'Auto-update' : 'One-time'}
-                        </span>
-                      )}
-                      <TactileSwitch
-                        checked={pl.enabled}
-                        onChange={(val) => onToggleActive(pl.id, val)}
-                        ariaLabel={
-                          isSmartCollection(pl)
-                            ? `Auto-update ${pl.name}`
-                            : `Playlist ${pl.name} active`
-                        }
-                        title={isSmartCollection(pl) ? `Auto-update ${pl.name}` : undefined}
-                      />
-                    </div>
+          {playlists.map((pl) => {
+            const missingCount = missingHook.missingCountByPlaylist[pl.id] || 0;
+            const canDelete =
+              (isAdmin || (currentUserId != null && String(pl.creator_id) === String(currentUserId))) &&
+              Boolean(onDelete);
+            const menuItems: OverflowMenuItem[] = [];
+            if (isAdmin && missingCount > 0) {
+              menuItems.push({
+                key: 'missing',
+                label: `Missing songs (${missingCount})`,
+                icon: <AlertCircle className="h-3.5 w-3.5" />,
+                onSelect: () => {
+                  setSelectedMissingPlaylistId(pl.id);
+                  setSelectedMissingPlaylistName(pl.name);
+                },
+              });
+            }
+            if (canDelete) {
+              menuItems.push({
+                key: 'delete',
+                label: 'Delete playlist',
+                icon: <Trash2 className="h-3.5 w-3.5" />,
+                onSelect: () => setConfirmDeletePlaylist({ id: pl.id, name: pl.name }),
+              });
+            }
+
+            return (
+              <MachinedCard key={pl.id} className="p-3 sm:p-4 flex flex-col justify-between gap-4">
+                <div>
+                  <div className="flex items-start justify-between gap-2 mb-2">
+                    <StatusChip tone="neutral">
+                      {isSmartCollection(pl)
+                        ? 'Smart collection'
+                        : isListeningService(pl.service)
+                        ? LISTENING_PROVIDER_LABELS[pl.service]
+                        : PLAYLIST_SERVICE_LABELS[pl.service] || pl.service}
+                    </StatusChip>
+                    {onToggleActive && (
+                      <div className="flex items-center gap-2">
+                        {isSmartCollection(pl) && (
+                          <StatusChip tone={pl.enabled ? 'info' : 'neutral'}>
+                            {pl.enabled ? 'Auto-update' : 'One-time'}
+                          </StatusChip>
+                        )}
+                        <TactileSwitch
+                          checked={pl.enabled}
+                          onChange={(val) => onToggleActive(pl.id, val)}
+                          ariaLabel={
+                            isSmartCollection(pl)
+                              ? `Auto-update ${pl.name}`
+                              : `Playlist ${pl.name} active`
+                          }
+                          title={isSmartCollection(pl) ? `Auto-update ${pl.name}` : undefined}
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  <h4 className="font-bold text-sm sm:text-base text-white truncate" title={pl.name}>
+                    {pl.name}
+                  </h4>
+
+                  <div className="flex items-center gap-3 text-xs text-neutral-400 font-mono mt-2">
+                    <span>{pl.sync_status}</span>
+                    {parseTrackCount(pl.tracks_json) !== null && (
+                      <span>{`\u00b7 ${parseTrackCount(pl.tracks_json)} tracks`}</span>
+                    )}
+                    {isAdmin && missingCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedMissingPlaylistId(pl.id);
+                          setSelectedMissingPlaylistName(pl.name);
+                        }}
+                        title={`View ${missingCount} missing track${missingCount === 1 ? '' : 's'}`}
+                        className="focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d] rounded-[3px]"
+                      >
+                        <StatusChip tone="attention">{missingCount} missing</StatusChip>
+                      </button>
+                    )}
+                  </div>
+
+                  {pl.last_synced_at && (
+                    <p className="text-micro text-neutral-500 font-mono mt-1">
+                      Last sync: {new Date(pl.last_synced_at).toLocaleString()}
+                    </p>
                   )}
                 </div>
-
-                <h4 className="font-bold text-sm sm:text-base text-white truncate" title={pl.name}>
-                  {pl.name}
-                </h4>
-
-                <div className="flex items-center gap-3 text-xs text-neutral-400 font-mono mt-2">
-                  <span>{pl.sync_status}</span>
-                  {parseTrackCount(pl.tracks_json) !== null && (
-                    <span>{`\u00b7 ${parseTrackCount(pl.tracks_json)} tracks`}</span>
-                  )}
-                  {isAdmin && (missingHook.missingCountByPlaylist[pl.id] || 0) > 0 && (
-                    <span className="text-[#e5a00d]">{`\u00b7 ${missingHook.missingCountByPlaylist[pl.id]} missing`}</span>
-                  )}
-                </div>
-
-                {pl.last_synced_at && (
-                  <p className="text-micro text-neutral-500 font-mono mt-1">
-                    Last sync: {new Date(pl.last_synced_at).toLocaleString()}
-                  </p>
-                )}
-              </div>
 
               {isListeningService(pl.service) ? (
                 <div className="space-y-1.5 pt-3 border-t border-[#1f1f1f]">
@@ -797,62 +837,40 @@ const SyncPlaylistsPanel: React.FC<PlaylistsViewProps> = ({
                 />
               )}
 
-              {/* Actions */}
-              <div className="flex items-center justify-between pt-2 border-t border-[#1f1f1f]">
-                {isSmartCollection(pl) ? (
-                  isAdmin ? (
-                    <SmartCollectionCardActions
-                      playlist={pl}
-                      onEdit={(id) => {
-                        setEditingCollectionId(id);
-                        setIsSmartModalOpen(true);
-                      }}
-                      editDisabled={lidarrMode}
-                      onPlaylistsChanged={onPlaylistsChanged ?? onSync}
-                      onToast={showToast}
-                    />
+                {/* Actions */}
+                <div className="flex items-center justify-between pt-2 border-t border-[#1f1f1f]">
+                  {isSmartCollection(pl) ? (
+                    isAdmin ? (
+                      <SmartCollectionCardActions
+                        playlist={pl}
+                        onEdit={(id) => {
+                          setEditingCollectionId(id);
+                          setIsSmartModalOpen(true);
+                        }}
+                        editDisabled={lidarrMode}
+                        onPlaylistsChanged={onPlaylistsChanged ?? onSync}
+                        onToast={showToast}
+                      />
+                    ) : (
+                      <span />
+                    )
+                  ) : !isListeningService(pl.service) ? (
+                    <TapeDeckButton
+                      size="xs"
+                      onClick={() => setTracksModalPlaylist({ id: pl.id, name: pl.name })}
+                      icon={<ListMusic className="h-3.5 w-3.5" />}
+                      title={`View the tracks in ${pl.name}`}
+                    >
+                      Tracks
+                    </TapeDeckButton>
                   ) : (
                     <span />
-                  )
-                ) : (
-                  <div className="flex items-center gap-2">
-                    {!isListeningService(pl.service) && (
-                      <TapeDeckButton
-                        size="sm"
-                        onClick={() => setTracksModalPlaylist({ id: pl.id, name: pl.name })}
-                        icon={<ListMusic className="h-3.5 w-3.5" />}
-                        title={`View the tracks in ${pl.name}`}
-                      >
-                        Tracks
-                      </TapeDeckButton>
-                    )}
-                    {isAdmin && (missingHook.missingCountByPlaylist[pl.id] || 0) > 0 && (
-                      <TapeDeckButton
-                        size="sm"
-                        variant="amber"
-                        onClick={() => {
-                          setSelectedMissingPlaylistId(pl.id);
-                          setSelectedMissingPlaylistName(pl.name);
-                        }}
-                        icon={<AlertCircle className="h-3.5 w-3.5" />}
-                        title={`View ${missingHook.missingCountByPlaylist[pl.id]} missing track${missingHook.missingCountByPlaylist[pl.id] === 1 ? '' : 's'}`}
-                      >
-                        Missing ({missingHook.missingCountByPlaylist[pl.id]})
-                      </TapeDeckButton>
-                    )}
-                  </div>
-                )}
-                {(isAdmin || (currentUserId != null && String(pl.creator_id) === String(currentUserId))) && onDelete && (
-                  <ConfirmDangerButton
-                    onConfirm={() => onDelete(pl.id)}
-                    icon={<Trash2 className="h-3 w-3" />}
-                    ariaLabel={`Delete playlist ${pl.name}`}
-                    confirmLabel="Delete"
-                  />
-                )}
-              </div>
-            </MachinedCard>
-          ))}
+                  )}
+                  {menuItems.length > 0 && <OverflowMenu label={`Actions for ${pl.name}`} items={menuItems} />}
+                </div>
+              </MachinedCard>
+            );
+          })}
         </div>
       )}
 
@@ -1166,6 +1184,19 @@ const SyncPlaylistsPanel: React.FC<PlaylistsViewProps> = ({
         onDelete={missingHook.deleteOverride}
         onReload={missingHook.loadOverrides}
       />
+
+      <ConfirmDialog
+        isOpen={confirmDeletePlaylist !== null}
+        title={confirmDeletePlaylist ? `Delete ${confirmDeletePlaylist.name}?` : 'Delete playlist?'}
+        confirmLabel="Delete"
+        onConfirm={() => {
+          if (confirmDeletePlaylist && onDelete) onDelete(confirmDeletePlaylist.id);
+          setConfirmDeletePlaylist(null);
+        }}
+        onCancel={() => setConfirmDeletePlaylist(null)}
+      >
+        The playlist is removed from TrackSeerr. Songs already in your library stay.
+      </ConfirmDialog>
     </PageFrame>
   );
 };
