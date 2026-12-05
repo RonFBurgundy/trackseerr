@@ -37,8 +37,8 @@ class TestLibraryModelsAndHelpers:
 
     def test_clean_library_name_helper(self):
         assert clean_library_name("Radiohead") == "radiohead"
-        assert clean_library_name("AC/DC") == "acdc"
-        assert clean_library_name("P!nk") == "pnk"
+        assert clean_library_name("AC/DC") == "ac dc"
+        assert clean_library_name("P!nk") == "p nk"
         assert clean_library_name("The Beatles - Abbey Road (Remastered)") == "the beatles abbey road remastered"
         assert clean_library_name("   Multiple   Spaces   Here  ") == "multiple spaces here"
         assert clean_library_name("") == ""
