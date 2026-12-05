@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Loader2, Lock, Plus, Save, Trash2, X } from 'lucide-react';
-import { ActionBar, ConfirmDangerButton, MachinedCard, PageLoader, TactileSwitch, TapeDeckButton } from '@/components/ui';
+import { Loader2, Lock, Plus, Save, X } from 'lucide-react';
+import { ActionBar, ConfirmDialog, ListRow, type ListRowAction, MachinedCard, PageLoader, StatusChip, TactileSwitch, TapeDeckButton } from '@/components/ui';
 import { compactInputClass, compactLabelClass } from '@/components/settings/formClasses';
 import { useMediaServerList } from '@/hooks/useMediaServerList';
 import { errorMessage } from '@/services/apiClient';
@@ -71,6 +71,7 @@ export const MediaServerList: React.FC<MediaServerListProps> = ({ onToast, onSer
   const [isTestingDraft, setIsTestingDraft] = useState<boolean>(false);
   const [testingId, setTestingId] = useState<string | null>(null);
   const [loginUpdatingId, setLoginUpdatingId] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<MediaServerItem | null>(null);
 
   useEffect(() => {
     onServersChange?.(servers);
@@ -157,71 +158,74 @@ export const MediaServerList: React.FC<MediaServerListProps> = ({ onToast, onSer
           No media servers yet. Trackseerr still manages your library without one.
         </p>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 content-start">
-          {servers.map((srv) => (
-            <MachinedCard
-              key={srv.id}
-              className={`p-3 sm:p-4 flex items-center justify-between gap-3 ${srv.enabled ? '' : 'opacity-60'}`}
-            >
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-bold text-sm text-white">{srv.name}</span>
-                  <span className="px-1.5 py-0.5 rounded-[2px] bg-[#1a1a1a] text-micro font-mono uppercase text-[#e5a00d]">
-                    {srv.kind}
-                  </span>
-                  {srv.is_login && (
-                    <span className="px-1.5 py-0.5 rounded-[2px] bg-[#1a1a1a] text-micro font-mono uppercase text-[#e5a00d]">
-                      Sign-in
-                    </span>
-                  )}
-                  {srv.locked && (
-                    <span className="px-1.5 py-0.5 rounded-[2px] bg-[#1a1a1a] text-micro font-mono uppercase text-neutral-300">
-                      Env
-                    </span>
-                  )}
-                  {!srv.enabled && (
-                    <span className="px-1.5 py-0.5 rounded-[2px] bg-[#1a1a1a] text-micro font-mono uppercase text-neutral-500">
-                      Disabled
-                    </span>
-                  )}
-                </div>
-                <p className="text-xs text-neutral-400 font-mono mt-1 truncate max-w-xs">{srv.url}</p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <TapeDeckButton type="button" size="sm" onClick={() => draft.startEdit(srv)}>
-                  Edit
-                </TapeDeckButton>
-                <TapeDeckButton
-                  type="button"
-                  size="sm"
-                  disabled={testingId === srv.id}
-                  onClick={() => void handleTestCard(srv)}
-                >
-                  Test
-                </TapeDeckButton>
-                {srv.kind === 'plex' && !srv.is_login && (
-                  <TapeDeckButton
-                    type="button"
-                    size="sm"
-                    disabled={loginUpdatingId === srv.id}
-                    onClick={() => void handleSetLogin(srv.id)}
-                  >
-                    Use for sign-in
-                  </TapeDeckButton>
-                )}
-                {!srv.locked && (
-                  <ConfirmDangerButton
-                    onConfirm={() => void handleDelete(srv.id)}
-                    icon={<Trash2 className="h-3 w-3" />}
-                    ariaLabel={`Delete ${srv.name}`}
-                    confirmLabel="Confirm Delete"
-                  />
-                )}
-              </div>
-            </MachinedCard>
-          ))}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-2 content-start">
+          {servers.map((srv) => {
+            const actions: ListRowAction[] = [
+              { key: 'edit', label: 'Edit', onSelect: () => draft.startEdit(srv) },
+              {
+                key: 'test',
+                label: 'Test',
+                disabled: testingId === srv.id,
+                onSelect: () => void handleTestCard(srv),
+              },
+            ];
+            if (srv.kind === 'plex' && !srv.is_login) {
+              actions.push({
+                key: 'login',
+                label: 'Use for sign-in',
+                disabled: loginUpdatingId === srv.id,
+                onSelect: () => void handleSetLogin(srv.id),
+              });
+            }
+            if (!srv.locked) {
+              actions.push({
+                key: 'delete',
+                label: 'Delete',
+                variant: 'danger',
+                onSelect: () => setConfirmDelete(srv),
+              });
+            }
+
+            return (
+              <ListRow
+                key={srv.id}
+                as="div"
+                title={srv.name}
+                titleText={srv.name}
+                subtitle={<span className="font-mono">{srv.url}</span>}
+                tone={srv.enabled ? 'default' : 'dim'}
+                chips={
+                  <>
+                    <StatusChip tone="neutral">{srv.kind}</StatusChip>
+                    {srv.is_login && <StatusChip tone="neutral">Sign-in</StatusChip>}
+                    {srv.locked && (
+                      <StatusChip tone="neutral" title="Set by environment variables">
+                        Env
+                      </StatusChip>
+                    )}
+                    {!srv.enabled && <StatusChip tone="off">Disabled</StatusChip>}
+                  </>
+                }
+                primaryActionKey="edit"
+                actions={actions}
+              />
+            );
+          })}
         </div>
       )}
+
+      <ConfirmDialog
+        isOpen={confirmDelete !== null}
+        title={confirmDelete ? `Delete ${confirmDelete.name}?` : 'Delete?'}
+        confirmLabel="Delete"
+        onConfirm={() => {
+          if (confirmDelete) void handleDelete(confirmDelete.id);
+          setConfirmDelete(null);
+        }}
+        onCancel={() => setConfirmDelete(null)}
+      >
+        This removes it from TrackSeerr.
+      </ConfirmDialog>
 
       <MachinedCard className="p-3 sm:p-5 max-w-xl">
         <h4 className="text-xs font-bold uppercase font-mono text-white mb-4">

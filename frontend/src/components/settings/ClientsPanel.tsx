@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Trash2, Plus, Save, X } from 'lucide-react';
-import { TapeDeckButton, MachinedCard, TactileSwitch, ConfirmDangerButton, ActionBar } from '@/components/ui';
+import { TapeDeckButton, MachinedCard, TactileSwitch, ActionBar, ListRow, StatusChip, ConfirmDialog } from '@/components/ui';
 import type { DownloadClientItem } from '@/types/models';
 import { saveClientSettings, deleteClientSettings, testClientConnection } from '@/services/settingsService';
 import { ApiError } from '@/services/apiClient';
@@ -40,6 +40,7 @@ export const ClientsPanel: React.FC<ClientsPanelProps> = ({ clients, reload, onT
   // The serialized payload that last passed a form Test; any field change makes it stale.
   const [testedKey, setTestedKey] = useState<string | null>(null);
   const [status, setStatus] = useState<TestStatus | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<DownloadClientItem | null>(null);
 
   const payload = draft.toPayload();
   const payloadKey = JSON.stringify(payload);
@@ -120,46 +121,45 @@ export const ClientsPanel: React.FC<ClientsPanelProps> = ({ clients, reload, onT
       {clients.length === 0 ? (
         <p className="text-xs font-mono text-neutral-500 py-4">No download clients configured yet.</p>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 content-start">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-2 content-start">
           {clients.map((c) => (
-            <MachinedCard key={c.id} className={`p-3 sm:p-4 flex items-center justify-between gap-3 ${c.enabled ? '' : 'opacity-60'}`}>
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="font-bold text-sm text-white">{c.name}</span>
-                  <span className="px-1.5 py-0.5 rounded-[2px] bg-[#1a1a1a] text-micro font-mono uppercase text-[#e5a00d]">
-                    {c.driver_type}
-                  </span>
-                  <span className="px-1.5 py-0.5 rounded-[2px] bg-[#1a1a1a] text-micro font-mono uppercase text-neutral-300">
-                    P{c.priority}
-                  </span>
-                  {!c.enabled && (
-                    <span className="px-1.5 py-0.5 rounded-[2px] bg-[#1a1a1a] text-micro font-mono uppercase text-neutral-500">
-                      Disabled
-                    </span>
-                  )}
-                </div>
-                <p className="text-xs text-neutral-400 font-mono mt-1">
-                  {c.host_url}
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                <TapeDeckButton size="sm" onClick={() => handleStartEdit(c)}>
-                  Edit
-                </TapeDeckButton>
-                <TapeDeckButton size="sm" onClick={() => void handleCardTest(c)}>
-                  Test
-                </TapeDeckButton>
-                <ConfirmDangerButton
-                  onConfirm={() => void handleDelete(c.id)}
-                  icon={<Trash2 className="h-3 w-3" />}
-                  ariaLabel="Delete client"
-                  confirmLabel="Confirm Delete"
-                />
-              </div>
-            </MachinedCard>
+            <ListRow
+              key={c.id}
+              as="div"
+              title={c.name}
+              titleText={c.name}
+              subtitle={<span className="font-mono">{c.host_url}</span>}
+              tone={c.enabled ? 'default' : 'dim'}
+              chips={
+                <>
+                  <StatusChip tone="neutral">{c.driver_type}</StatusChip>
+                  <StatusChip tone="neutral">P{c.priority}</StatusChip>
+                  {!c.enabled && <StatusChip tone="off">Disabled</StatusChip>}
+                </>
+              }
+              primaryActionKey="edit"
+              actions={[
+                { key: 'edit', label: 'Edit', onSelect: () => handleStartEdit(c) },
+                { key: 'test', label: 'Test', onSelect: () => void handleCardTest(c) },
+                { key: 'delete', label: 'Delete', variant: 'danger', onSelect: () => setConfirmDelete(c) },
+              ]}
+            />
           ))}
         </div>
       )}
+
+      <ConfirmDialog
+        isOpen={confirmDelete !== null}
+        title={confirmDelete ? `Delete ${confirmDelete.name}?` : 'Delete?'}
+        confirmLabel="Delete"
+        onConfirm={() => {
+          if (confirmDelete) void handleDelete(confirmDelete.id);
+          setConfirmDelete(null);
+        }}
+        onCancel={() => setConfirmDelete(null)}
+      >
+        This removes it from TrackSeerr.
+      </ConfirmDialog>
 
       <MachinedCard className="p-3 sm:p-5 max-w-xl">
         <h4 className="text-xs font-bold uppercase font-mono text-white mb-4">
