@@ -13,6 +13,7 @@ export type StatusTone = 'attention' | 'success' | 'error' | 'info' | 'neutral' 
 
 export interface StatusChipProps {
   tone?: StatusTone;
+  solid?: boolean;
   title?: string;
   children: React.ReactNode;
   className?: string;
@@ -27,15 +28,25 @@ const TONE_CLASSES: Record<StatusTone, string> = {
   off: 'border-[#2a2a2a] bg-transparent text-neutral-500',
 };
 
+const SOLID_TONE_CLASSES: Record<StatusTone, string> = {
+  attention: 'bg-amber text-black border-amber',
+  success: 'bg-status-success text-black border-status-success',
+  info: 'bg-status-info text-black border-status-info',
+  error: 'bg-status-error text-white border-status-error',
+  neutral: 'bg-neutral-800 text-neutral-100 border-neutral-700',
+  off: 'bg-neutral-900 text-neutral-400 border-neutral-800',
+};
+
 export const StatusChip: React.FC<StatusChipProps> = React.memo(({
   tone = 'neutral',
+  solid = false,
   title,
   children,
   className = '',
 }) => (
   <span
     title={title}
-    className={`inline-flex items-center shrink-0 whitespace-nowrap rounded-[3px] border px-1.5 py-px text-micro font-mono font-bold uppercase tracking-wider leading-4 ${TONE_CLASSES[tone]} ${className}`}
+    className={`inline-flex items-center shrink-0 whitespace-nowrap rounded-[3px] border px-1.5 py-px text-micro font-mono font-bold uppercase tracking-wider leading-4 ${(solid ? SOLID_TONE_CLASSES : TONE_CLASSES)[tone]} ${className}`}
   >
     <span className="truncate min-w-0">{children}</span>
   </span>
