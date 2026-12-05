@@ -34,10 +34,7 @@ const rowTone = (r: ActivityQueueRecord): RowTone => (r.stalled ? 'warning' : nu
 const NO_GROUPS = [] as const;
 
 const TitleCell: React.FC<{ record: ActivityQueueRecord }> = ({ record }) => (
-  <span className="flex flex-col min-w-0">
-    <span className="truncate">{orDash(record.title)}</span>
-    {record.peer && <SoulseekQueueDetail record={record} />}
-  </span>
+  <span className="truncate">{orDash(record.title)}</span>
 );
 
 const StatusCell: React.FC<{ record: ActivityQueueRecord }> = ({ record }) => {
@@ -221,6 +218,7 @@ export const ActivityQueuePanel: React.FC<ActivityPanelProps> = ({ onToast }) =>
       { key: 'artist', label: 'Artist', sortable: true, width: 'minmax(120px,1fr)', truncate: true, mobile: 'sub', render: (r) => orDash(r.artist) },
       { key: 'album', label: 'Album', width: 'minmax(120px,1fr)', truncate: true, xlOnly: true, mobile: 'sub', render: (r) => orDash(r.album) },
       { key: 'title', label: 'Title', sortable: true, width: 'minmax(140px,1.4fr)', truncate: true, mobile: 'title', render: (r) => <TitleCell record={r} /> },
+      { key: 'peer', label: 'Peer', width: 'minmax(0,1fr)', mobile: 'meta', hideOnMobile: false, render: (r) => (r.peer ? <SoulseekQueueDetail record={r} /> : null) },
       { key: 'quality', label: 'Quality', width: '80px', mobile: 'meta', render: (r) => orDash(r.quality) },
       { key: 'protocol', label: 'Protocol', width: '70px', xlOnly: true, hideOnMobile: true, render: (r) => orDash(r.protocol) },
       { key: 'indexer', label: 'Indexer', width: '100px', xlOnly: true, hideOnMobile: true, render: (r) => orDash(r.indexer) },
