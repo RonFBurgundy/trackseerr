@@ -18,6 +18,7 @@ heading becomes the version and date.
 - **Text size** setting under Account → Display makes text bigger (110%, 120% or 130%) on tablets and computers without changing the layout. Auto picks 110% on very wide screens. Find it by searching "text size" in the menu.
 - The Indexers page explains how to sync indexers from Prowlarr (add TrackSeerr as a Lidarr app in Prowlarr). The guide folds away once you have indexers.
 - Tab rows with more tabs than fit now fade at the edge, and on computers get rewind and fast-forward keys to scroll them.
+- **Recheck Quality Cutoff** on the Tasks page checks every file against its quality profile again. Run it after changing a profile or after a Lidarr import. Saving a profile change now reminds you.
 
 ### Changed
 
@@ -49,6 +50,11 @@ heading becomes the version and date.
 - Tapping a status badge on Activity → Queue no longer opens Manual import by surprise. Manual import is in the row's ⋮ menu.
 - Artist and album on Activity → Queue line up with the title again for Soulseek downloads.
 - Tables that had to be scrolled sideways on phones (users, backups, scrobbling users, import list history) are now normal lists.
+- The Lidarr import marked every file as good enough for your quality profile, so MP3s under a FLAC profile never showed as wanting an upgrade. New imports check each file, and the recheck task fixes files imported before.
+- Files whose stored quality name didn't match the actual file (for example an MP3 labelled FLAC) are corrected by the recheck task.
+- Dropdown lists no longer open with a white background that made the options hard to read.
+- Settings pages use the full width of large screens instead of half-width cards.
+- Library → Tracks and the artist page show monitoring with the amber light like the rest of the app.
 
 ## [0.7.7] - 2026-12-04
 

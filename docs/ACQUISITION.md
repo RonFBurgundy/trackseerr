@@ -155,6 +155,10 @@ How a release is chosen:
 
 Use the **Release tester** in **Profiles** to paste a release title and see how it scores.
 
+### After you change a profile
+
+Files you already have keep the quality status they had when they were added. A green quality badge means the file meets its profile's cutoff; orange means it is below the cutoff and an upgrade is wanted. After you change a profile's cutoff or allowed qualities, or after a Lidarr import, run **Recheck Quality Cutoff** on the **Tasks** page. It checks every file against its profile again and only changes the ones that are wrong. Files that turn orange are picked up by the upgrade search, a hundred at a time, so turn off upgrades on the profile first if you don't want that yet.
+
 ## How searching works
 
 TrackSeerr searches in three ways:
