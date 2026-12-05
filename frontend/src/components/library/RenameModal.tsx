@@ -1,7 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { AlertTriangle, ArrowRight, AudioLines, Check, FileCheck, Link2, Loader2, RefreshCw, TriangleAlert } from 'lucide-react';
+import { AlertTriangle, ArrowRight, AudioLines, Check, ChevronDown, FileCheck, Link2, Loader2, RefreshCw, TriangleAlert } from 'lucide-react';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { ListRow, ObsidianModal, SelectionCheckbox, StatusChip, TactileSwitch, TapeDeckButton, type ListRowAction } from '@/components/ui';
+import { FoldAway, ListRow, ObsidianModal, SelectionCheckbox, StatusChip, TactileSwitch, TapeDeckButton, useFoldOnScroll, type ListRowAction } from '@/components/ui';
 import { useRenamePreview } from '@/hooks/useRenamePreview';
 import { useRenameRelink } from '@/hooks/useRenameRelink';
 import { useRenameVerify } from '@/hooks/useRenameVerify';
@@ -401,6 +401,7 @@ export const RenameModal: React.FC<RenameModalProps> = ({ scope, onClose, onRena
   };
 
   const parentRef = useRef<HTMLDivElement | null>(null);
+  const { folded, reveal } = useFoldOnScroll(parentRef);
 
   const rowVirtualizer = useVirtualizer({
     count: filteredItems.length,
@@ -527,171 +528,189 @@ export const RenameModal: React.FC<RenameModalProps> = ({ scope, onClose, onRena
               </div>
             ) : (
               <div className="flex flex-col min-h-0 flex-1 gap-3 sm:block sm:flex-none sm:space-y-3">
-                {safetyWarnings.length > 0 && (
-                  <div
-                    role="note"
-                    className="shrink-0 p-3 rounded-[3px] border border-amber/50 bg-amber/10 text-xs font-mono text-[var(--accent-amber)] space-y-1"
-                  >
-                    <div className="flex items-start gap-2">
-                      <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
-                      <div className="space-y-1">
-                        {safetyWarnings.map((warning, idx) => (
-                          <p key={idx} className="text-xs font-mono">
-                            {warning}
-                          </p>
-                        ))}
+                <FoldAway folded={folded}>
+                  <div className="space-y-3">
+                    {safetyWarnings.length > 0 && (
+                      <div
+                        role="note"
+                        className="p-3 rounded-[3px] border border-amber/50 bg-amber/10 text-xs font-mono text-[var(--accent-amber)] space-y-1"
+                      >
+                        <div className="flex items-start gap-2">
+                          <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+                          <div className="space-y-1">
+                            {safetyWarnings.map((warning, idx) => (
+                              <p key={idx} className="text-xs font-mono">
+                                {warning}
+                              </p>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    <p className="text-xs font-mono text-neutral-400">
+                      {truncated ? (
+                        <>
+                          Showing <strong className="text-white">{items.length}</strong> of{' '}
+                          <strong className="text-[var(--accent-amber)]">{total}</strong> proposed moves — apply these, then run the
+                          preview again for the rest.
+                        </>
+                      ) : (
+                        <>
+                          Showing <strong className="text-white">{items.length}</strong> proposed move
+                          {items.length === 1 ? '' : 's'}
+                        </>
+                      )}
+                    </p>
+
+                    {/* Reason filter bar */}
+                    <div
+                      role="group"
+                      aria-label="Filter by reason"
+                      className="tab-strip overflow-x-auto pb-0.5"
+                    >
+                      {reasonCodes.map((code) => {
+                        const info = reasonInfo(code);
+                        const active = activeReasons.has(code);
+                        return (
+                          <button
+                            key={code}
+                            type="button"
+                            aria-pressed={active}
+                            title={info.help}
+                            onClick={() => toggleReason(code)}
+                            className={`${CHIP_BASE} cursor-pointer transition-colors ${
+                              active
+                                ? 'border-[#e5a00d] bg-[#e5a00d] text-black font-bold'
+                                : info.risky
+                                  ? `${CHIP_RISKY} hover:border-[#e5a00d]`
+                                  : `${CHIP_SAFE} hover:text-white hover:border-[#3a3a3a]`
+                            }`}
+                          >
+                            {info.label} · {reasonCounts[code]}
+                          </button>
+                        );
+                      })}
+                      {activeReasons.size > 0 && (
+                        <button
+                          type="button"
+                          onClick={clearReasons}
+                          className={`${CHIP_BASE} cursor-pointer border-transparent text-neutral-400 hover:text-white underline`}
+                        >
+                          Clear filter
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Toolbar Options */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={selectSafe}
+                          title="Select only the cosmetic, low-risk moves"
+                          className="text-neutral-400 hover:text-white transition-colors"
+                        >
+                          Select safe only
+                        </button>
+                        <span className="text-neutral-500">•</span>
+                        <button
+                          type="button"
+                          onClick={selectAll}
+                          className="text-neutral-400 hover:text-white transition-colors"
+                        >
+                          All
+                        </button>
+                        <span className="text-neutral-500">•</span>
+                        <button
+                          type="button"
+                          onClick={selectNone}
+                          className="text-neutral-400 hover:text-white transition-colors"
+                        >
+                          None
+                        </button>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 text-neutral-400">
+                        <TactileSwitch
+                          name="rename-relink-prefer-quality"
+                          label="Keep the higher-quality file when the right track already has one"
+                          title="Off: ask each time the right track already has a file (skipped conflicts are reported in batch relink)"
+                          checked={preferQuality}
+                          onChange={setPreferQuality}
+                          className="max-w-[18rem] text-tiny leading-tight"
+                        />
+                        <TapeDeckButton
+                          size="sm"
+                          disabled={verifyDisabled}
+                          title={verifyTitle}
+                          onClick={() => {
+                            verifyingFileIdsRef.current = riskyIds;
+                            void startVerify(riskyIds);
+                          }}
+                          icon={
+                            verifyRunning || verifyStarting ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <AudioLines className="h-3 w-3" />
+                            )
+                          }
+                        >
+                          Verify risky ({riskyIds.length})
+                        </TapeDeckButton>
+                        <TapeDeckButton size="sm" onClick={() => void handleReload()} icon={<RefreshCw className="h-3 w-3" />} title="Reload preview">
+                          Refresh
+                        </TapeDeckButton>
                       </div>
                     </div>
                   </div>
-                )}
+                </FoldAway>
 
-                <p className="shrink-0 text-xs font-mono text-neutral-400">
-                  {truncated ? (
-                    <>
-                      Showing <strong className="text-white">{items.length}</strong> of{' '}
-                      <strong className="text-[var(--accent-amber)]">{total}</strong> proposed moves — apply these, then run the
-                      preview again for the rest.
-                    </>
-                  ) : (
-                    <>
-                      Showing <strong className="text-white">{items.length}</strong> proposed move
-                      {items.length === 1 ? '' : 's'}
-                    </>
-                  )}
-                </p>
-
-                {/* Reason filter bar */}
-                <div
-                  role="group"
-                  aria-label="Filter by reason"
-                  className="shrink-0 tab-strip overflow-x-auto pb-0.5"
-                >
-                  {reasonCodes.map((code) => {
-                    const info = reasonInfo(code);
-                    const active = activeReasons.has(code);
-                    return (
-                      <button
-                        key={code}
-                        type="button"
-                        aria-pressed={active}
-                        title={info.help}
-                        onClick={() => toggleReason(code)}
-                        className={`${CHIP_BASE} cursor-pointer transition-colors ${
-                          active
-                            ? 'border-[#e5a00d] bg-[#e5a00d] text-black font-bold'
-                            : info.risky
-                              ? `${CHIP_RISKY} hover:border-[#e5a00d]`
-                              : `${CHIP_SAFE} hover:text-white hover:border-[#3a3a3a]`
-                        }`}
-                      >
-                        {info.label} · {reasonCounts[code]}
-                      </button>
-                    );
-                  })}
-                  {activeReasons.size > 0 && (
-                    <button
-                      type="button"
-                      onClick={clearReasons}
-                      className={`${CHIP_BASE} cursor-pointer border-transparent text-neutral-400 hover:text-white underline`}
-                    >
-                      Clear filter
-                    </button>
-                  )}
-                </div>
-
-                {/* Header Toolbar */}
-                <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 border-b border-[#222222] pb-2 text-xs font-mono">
-                  <div className="flex items-center gap-2">
-                    <SelectionCheckbox
-                      name="rename-select-all"
-                      checked={allSelected}
-                      onChange={() => {
-                        if (allSelected) selectNone();
-                        else selectAll();
-                      }}
-                      label="Select all"
-                      inline
-                    />
-                    <span className="text-neutral-300">Select all</span>
-                    <span className="text-neutral-500">•</span>
-                    <button
-                      type="button"
-                      onClick={selectSafe}
-                      title="Select only the cosmetic, low-risk moves"
-                      className="text-neutral-400 hover:text-white transition-colors"
-                    >
-                      Select safe only
-                    </button>
-                    <span className="text-neutral-500">•</span>
-                    <button
-                      type="button"
-                      onClick={selectAll}
-                      className="text-neutral-400 hover:text-white transition-colors"
-                    >
-                      All
-                    </button>
-                    <span className="text-neutral-500">•</span>
-                    <button
-                      type="button"
-                      onClick={selectNone}
-                      className="text-neutral-400 hover:text-white transition-colors"
-                    >
-                      None
-                    </button>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2 text-neutral-400">
-                    <TactileSwitch
-                      name="rename-relink-prefer-quality"
-                      label="Keep the higher-quality file when the right track already has one"
-                      title="Off: ask each time the right track already has a file (skipped conflicts are reported in batch relink)"
-                      checked={preferQuality}
-                      onChange={setPreferQuality}
-                      className="max-w-[18rem] text-tiny leading-tight"
-                    />
-                    <span>
-                      <strong className="text-white">{selectedIds.size}</strong> of {items.length} files selected
-                    </span>
+                {/* Pinned Slim Toolbar */}
+                <div className="shrink-0 flex items-center gap-2 flex-nowrap overflow-x-auto py-1.5 border-b border-[#222222] text-xs font-mono">
+                  <SelectionCheckbox
+                    name="rename-select-all"
+                    checked={allSelected}
+                    onChange={() => {
+                      if (allSelected) selectNone();
+                      else selectAll();
+                    }}
+                    label="Select all"
+                    inline
+                  />
+                  <span className="text-neutral-300 whitespace-nowrap">Select all</span>
+                  <span className="text-neutral-400 whitespace-nowrap">
+                    <strong className="text-white">{selectedIds.size}</strong> of {items.length} files selected
+                  </span>
+                  <TapeDeckButton
+                    size="xs"
+                    disabled={suggestedCount === 0 || batchRelinking}
+                    title={
+                      suggestedCount === 0
+                        ? 'No selected audio mismatches with known library tracks'
+                        : `Relink ${suggestedCount} selected audio mismatches to their identified tracks`
+                    }
+                    onClick={() => void handleBatchRelink()}
+                    className="shrink-0"
+                    icon={
+                      batchRelinking ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <Link2 className="h-3 w-3" />
+                      )
+                    }
+                  >
+                    Relink suggested ({suggestedCount})
+                  </TapeDeckButton>
+                  {folded && (
                     <TapeDeckButton
-                      size="sm"
-                      disabled={verifyDisabled}
-                      title={verifyTitle}
-                      onClick={() => {
-                        verifyingFileIdsRef.current = riskyIds;
-                        void startVerify(riskyIds);
-                      }}
-                      icon={
-                        verifyRunning || verifyStarting ? (
-                          <Loader2 className="h-3 w-3 animate-spin" />
-                        ) : (
-                          <AudioLines className="h-3 w-3" />
-                        )
-                      }
+                      size="xs"
+                      onClick={reveal}
+                      icon={<ChevronDown className="h-3 w-3" />}
+                      className="ml-auto shrink-0"
                     >
-                      Verify risky ({riskyIds.length})
+                      Filters
                     </TapeDeckButton>
-                    <TapeDeckButton
-                      size="sm"
-                      disabled={suggestedCount === 0 || batchRelinking}
-                      title={
-                        suggestedCount === 0
-                          ? 'No selected audio mismatches with known library tracks'
-                          : `Relink ${suggestedCount} selected audio mismatches to their identified tracks`
-                      }
-                      onClick={() => void handleBatchRelink()}
-                      icon={
-                        batchRelinking ? (
-                          <Loader2 className="h-3 w-3 animate-spin" />
-                        ) : (
-                          <Link2 className="h-3 w-3" />
-                        )
-                      }
-                    >
-                      Relink suggested ({suggestedCount})
-                    </TapeDeckButton>
-                    <TapeDeckButton size="sm" onClick={() => void handleReload()} icon={<RefreshCw className="h-3 w-3" />} title="Reload preview">
-                      Refresh
-                    </TapeDeckButton>
-                  </div>
+                  )}
                 </div>
 
                 {verifyRunning && verifyStatus && (
