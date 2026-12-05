@@ -1,4 +1,4 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useState } from 'react';
 import {
   Bell,
   FlaskConical,
@@ -13,9 +13,10 @@ import {
   MachinedCard,
   TapeDeckButton,
   TactileSwitch,
-  ActionBar,
-  ConfirmDangerButton,
   CassetteLoader,
+  ListRow,
+  StatusChip,
+  ConfirmDialog,
 } from '@/components/ui';
 import { useUserWebPush } from '@/hooks/useUserWebPush';
 import { useUserNotificationPrefs } from '@/hooks/useUserNotificationPrefs';
@@ -25,6 +26,8 @@ import {
   NOTIFICATION_CHANNEL_TYPE_LABELS,
   NOTIFICATION_EVENT_LABELS,
   NOTIFICATION_EVENT_GROUPS,
+  isNotificationChannelType,
+  type NotificationChannel,
 } from '@/types/notifications';
 import { UserChannelModal } from '@/components/notifications/UserChannelModal';
 
@@ -44,6 +47,7 @@ export const UserNotificationsSection: React.FC<UserNotificationsSectionProps> =
   const prefsHook = useUserNotificationPrefs(true, toast);
   const channels = useUserChannels(true, toast);
   const editor = useUserChannelEditor(channels.refresh, toast);
+  const [confirmDelete, setConfirmDelete] = useState<NotificationChannel | null>(null);
 
   return (
     <div className="space-y-4">
@@ -324,31 +328,33 @@ export const UserNotificationsSection: React.FC<UserNotificationsSectionProps> =
           </div>
         )}
 
-        <div className="grid grid-cols-1 gap-3 content-start">
+        <div className="grid grid-cols-1 gap-2 content-start">
           {channels.channels.map((c) => {
             const events = c.events ?? [];
             const isTesting = channels.testingIds.has(c.id);
+            const channelTypeLabel = isNotificationChannelType(c.channel_type)
+              ? NOTIFICATION_CHANNEL_TYPE_LABELS[c.channel_type]
+              : c.channel_type;
+            const eventsText =
+              events.length > 0
+                ? events.map((e) => NOTIFICATION_EVENT_LABELS[e] ?? e).join(', ')
+                : 'No events selected';
 
             return (
-              <div
+              <ListRow
                 key={c.id}
-                className="p-3 bg-[#181818] border border-[#222222] rounded-[3px] space-y-2.5"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <h4 className="font-bold text-xs sm:text-sm text-white truncate" title={c.name}>
-                      {c.name}
-                    </h4>
-                    <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-micro font-mono text-neutral-400">
-                      <span className="px-1.5 py-0.5 rounded-[2px] bg-[#121212] border border-[#2a2a2a] uppercase text-neutral-300">
-                        {NOTIFICATION_CHANNEL_TYPE_LABELS[c.channel_type as keyof typeof NOTIFICATION_CHANNEL_TYPE_LABELS] || c.channel_type}
-                      </span>
-                      <span>
-                        {events.length} {events.length === 1 ? 'event' : 'events'}
-                      </span>
-                    </div>
-                  </div>
-
+                as="div"
+                title={c.name}
+                titleText={c.name}
+                subtitle={`${events.length} ${events.length === 1 ? 'event' : 'events'}`}
+                tone={c.enabled ? 'default' : 'dim'}
+                chips={
+                  <>
+                    <StatusChip tone="neutral">{channelTypeLabel}</StatusChip>
+                    {!c.enabled && <StatusChip tone="off">Disabled</StatusChip>}
+                  </>
+                }
+                trailing={
                   <TactileSwitch
                     id={`user-ch-toggle-${c.id}`}
                     name={`user_ch_toggle_${c.id}`}
@@ -357,48 +363,49 @@ export const UserNotificationsSection: React.FC<UserNotificationsSectionProps> =
                     title={c.enabled ? 'Disable channel' : 'Enable channel'}
                     ariaLabel={`Enable notification channel ${c.name}`}
                   />
-                </div>
-
-                <div className="text-tiny font-mono text-neutral-500 break-words">
-                  {events.length > 0
-                    ? events.map((e) => NOTIFICATION_EVENT_LABELS[e] ?? e).join(', ')
-                    : 'No events selected'}
-                </div>
-
-                <ActionBar bay className="pt-1">
-                  <TapeDeckButton
-                    size="sm"
-                    disabled={isTesting}
-                    onClick={() => void channels.test(c)}
-                    icon={
-                      isTesting ? (
-                        <Loader2 className="h-3 w-3 animate-spin" />
-                      ) : (
-                        <FlaskConical className="h-3 w-3" />
-                      )
-                    }
-                  >
-                    Test
-                  </TapeDeckButton>
-                  <TapeDeckButton
-                    size="sm"
-                    onClick={() => editor.openEdit(c)}
-                    icon={<Pencil className="h-3 w-3" />}
-                  >
-                    Edit
-                  </TapeDeckButton>
-                  <ConfirmDangerButton
-                    idleLabel="Delete"
-                    ariaLabel={`Delete ${c.name}`}
-                    icon={<Trash2 className="h-3 w-3" />}
-                    onConfirm={() => void channels.remove(c.id)}
-                  />
-                </ActionBar>
-              </div>
+                }
+                details={<div className="text-tiny font-mono text-neutral-400 break-words">{eventsText}</div>}
+                primaryActionKey="edit"
+                actions={[
+                  {
+                    key: 'test',
+                    label: 'Test',
+                    disabled: isTesting,
+                    icon: isTesting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FlaskConical className="h-3.5 w-3.5" />,
+                    onSelect: () => void channels.test(c),
+                  },
+                  {
+                    key: 'edit',
+                    label: 'Edit',
+                    icon: <Pencil className="h-3.5 w-3.5" />,
+                    onSelect: () => editor.openEdit(c),
+                  },
+                  {
+                    key: 'delete',
+                    label: 'Delete',
+                    variant: 'danger',
+                    icon: <Trash2 className="h-3.5 w-3.5" />,
+                    onSelect: () => setConfirmDelete(c),
+                  },
+                ]}
+              />
             );
           })}
         </div>
       </MachinedCard>
+
+      <ConfirmDialog
+        isOpen={confirmDelete !== null}
+        title={confirmDelete ? `Delete ${confirmDelete.name}?` : 'Delete?'}
+        confirmLabel="Delete"
+        onConfirm={() => {
+          if (confirmDelete) void channels.remove(confirmDelete.id);
+          setConfirmDelete(null);
+        }}
+        onCancel={() => setConfirmDelete(null)}
+      >
+        This removes the personal notification channel.
+      </ConfirmDialog>
 
       <UserChannelModal editor={editor} />
     </div>
