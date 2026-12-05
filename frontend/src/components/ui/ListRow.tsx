@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useId, useState } from 'react';
+import { ChevronDown } from 'lucide-react';
 import { MonitorLed, type MonitorLedState } from './MonitorLed';
 import { OverflowMenu, type OverflowMenuItem } from './OverflowMenu';
 import { TactileSwitch } from './TactileSwitch';
@@ -33,6 +34,10 @@ export interface ListRowProps {
   actions?: ListRowAction[];
   primaryActionKey?: string;
   tone?: 'default' | 'attention' | 'dim';
+  details?: React.ReactNode;
+  expanded?: boolean;
+  onExpandedChange?: (open: boolean) => void;
+  defaultExpanded?: boolean;
   className?: string;
   as?: 'li' | 'div';
 }
@@ -54,10 +59,26 @@ export const ListRow: React.FC<ListRowProps> = React.memo(({
   actions,
   primaryActionKey,
   tone = 'default',
+  details,
+  expanded,
+  onExpandedChange,
+  defaultExpanded = false,
   className = '',
   as = 'div',
 }) => {
   const Tag = as;
+  const detailsId = useId();
+  const [internalExpanded, setInternalExpanded] = useState(defaultExpanded);
+  const isControlled = expanded !== undefined;
+  const open = isControlled ? expanded : internalExpanded;
+
+  const toggleExpanded = () => {
+    const next = !open;
+    if (!isControlled) {
+      setInternalExpanded(next);
+    }
+    onExpandedChange?.(next);
+  };
   const primaryAction = actions && actions.length > 0
     ? (primaryActionKey ? actions.find((a) => a.key === primaryActionKey) : undefined) ??
       actions.find((a) => a.variant === 'amber')
@@ -92,8 +113,9 @@ export const ListRow: React.FC<ListRowProps> = React.memo(({
 
   return (
     <Tag
-      className={`flex items-center gap-2 sm:gap-3 rounded-[3px] border px-2.5 py-1.5 sm:py-1.5 min-w-0 ${TONE_CLASSES[tone]} ${className}`}
+      className={`rounded-[3px] border min-w-0 ${TONE_CLASSES[tone]} ${className}`}
     >
+      <div className="flex items-center gap-2 sm:gap-3 px-2.5 py-1.5 min-w-0">
       {leading && <div className="shrink-0">{leading}</div>}
 
       <div className="min-w-0 flex-1">
@@ -176,6 +198,26 @@ export const ListRow: React.FC<ListRowProps> = React.memo(({
             label={`Actions for ${titleText ?? 'item'}`}
             items={phoneMenuItems}
           />
+        </div>
+      )}
+
+      {details && (
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={detailsId}
+          aria-label={open ? `Hide details for ${titleText ?? 'item'}` : `Show details for ${titleText ?? 'item'}`}
+          onClick={toggleExpanded}
+          className="inline-flex h-8 w-8 sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-[3px] text-neutral-400 hover:text-white focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
+        >
+          <ChevronDown className={`h-4 w-4 transition-transform duration-150 ${open ? 'rotate-180' : ''}`} />
+        </button>
+      )}
+      </div>
+
+      {open && details && (
+        <div id={detailsId} className="border-t border-[#222222] px-2.5 py-2 text-xs text-neutral-300">
+          {details}
         </div>
       )}
     </Tag>
