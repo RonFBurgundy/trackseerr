@@ -1,8 +1,8 @@
 import React, { useEffect, useId, useState } from 'react';
-import { AlertTriangle, Check, ChevronDown, ChevronRight, Download, Loader2, RefreshCw, X } from 'lucide-react';
+import { AlertTriangle, Check, Download, Loader2, RefreshCw, X } from 'lucide-react';
 import { useManualSearch } from '@/hooks/useManualSearch';
 import type { ManualSearchFilter, ManualSearchSort, ManualSearchTarget, SearchRelease } from '@/types/manualSearch';
-import { CassetteLoader, ConfirmDangerButton, ObsidianModal, TabStrip, TapeDeckButton } from '@/components/ui';
+import { CassetteLoader, ConfirmDialog, ListRow, ObsidianModal, StatusChip, TabStrip, TapeDeckButton, type ListRowAction } from '@/components/ui';
 import { ItemHistoryTimeline } from '@/components/library/ItemHistoryTimeline';
 import { RejectCurrentButton } from '@/components/library/RejectCurrentButton';
 import { historyRelativeTime } from '@/components/library/itemHistoryFormat';
@@ -88,44 +88,12 @@ function pathBasename(path: string): string {
   return parts.length > 0 ? parts[parts.length - 1] : path;
 }
 
-const BADGE =
-  'px-1 py-px rounded-[2px] text-micro uppercase border flex-shrink-0 font-mono';
-
-const ReleaseBadges: React.FC<{ release: SearchRelease }> = ({ release }) => {
-  const note = blocklistNote(release);
-  return (
-    <>
-      {note && (
-        <span className={`${BADGE} border-[#ef4444]/40 text-[#ef4444]`} title={note}>
-          Blocklisted
-        </span>
-      )}
-      {release.in_queue && (
-        <span className={`${BADGE} border-[#e5a00d]/40 text-[#e5a00d]`} title="This release is already in the download queue">
-          Downloading
-        </span>
-      )}
-      {release.pending_until && (
-        <span
-          className={`${BADGE} border-[#2a2a2a] text-neutral-300`}
-          title={`Held by the delay profile until ${formatWhen(release.pending_until)}`}
-        >
-          Held until {formatWhen(release.pending_until)}
-        </span>
-      )}
-    </>
-  );
-};
-
 function formatValue(value: unknown): string {
   if (value === null || value === undefined) return '-';
   if (typeof value === 'string') return value;
   if (typeof value === 'number' || typeof value === 'boolean') return String(value);
   return JSON.stringify(value);
 }
-
-const ROW_GRID =
-  'sm:grid sm:grid-cols-[20px_minmax(0,1fr)_140px_90px_64px_52px_44px_72px_128px] sm:items-center sm:gap-3';
 
 interface ReleaseRowProps {
   release: SearchRelease;
@@ -134,6 +102,7 @@ interface ReleaseRowProps {
   grabbed: boolean;
   onToggle: (id: string) => void;
   onGrab: (release: SearchRelease) => void;
+  onConfirmGrab: (release: SearchRelease) => void;
 }
 
 const StatusIcon: React.FC<{ release: SearchRelease }> = ({ release }) => {
@@ -146,139 +115,150 @@ const StatusIcon: React.FC<{ release: SearchRelease }> = ({ release }) => {
   return <Check className="h-4 w-4 text-[#22c55e]" aria-label="Accepted" />;
 };
 
-const ReleaseRow = React.memo<ReleaseRowProps>(({ release: r, expanded, busy, grabbed, onToggle, onGrab }) => {
-  const isTorrent = r.protocol === 'torrent';
+const ReleaseRow = React.memo<ReleaseRowProps>(({ release: r, expanded, busy, grabbed, onToggle, onGrab, onConfirmGrab }) => {
   const packMeta = parsePackMeta(r.extra);
-  const detailId = `release-detail-${r.id}`;
+  const note = blocklistNote(r);
   const breakdown = r.breakdown ? Object.entries(r.breakdown) : [];
-  const grabButton = grabbed ? (
-    <span className="text-xs font-mono uppercase tracking-wider text-[#22c55e]">Grabbed</span>
-  ) : r.is_acceptable ? (
-    <TapeDeckButton
-      size="sm"
-      disabled={busy}
-      onClick={() => onGrab(r)}
-      aria-label={`Download ${r.title}`}
-      icon={busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
-    >
-      Download
-    </TapeDeckButton>
-  ) : (
-    <ConfirmDangerButton
-      icon={busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
-      idleLabel="Download"
-      ariaLabel={`Download rejected release ${r.title}`}
-      confirmLabel="Grab anyway"
-      disabled={busy}
-      onConfirm={() => onGrab(r)}
-    />
-  );
-
   const packTooltip = packMeta
     ? `${packMeta.pack_title} — ${pathBasename(packMeta.file_paths[0] || '')}, 1 of ${packMeta.pack_file_count} files`
     : undefined;
 
-  return (
-    <li className={`border-b border-[#181818] ${r.is_acceptable ? '' : 'opacity-60'}`}>
-      <div className={`px-2.5 py-2 flex flex-col gap-1 ${ROW_GRID} hover:bg-[#141414] transition-colors`}>
-        <div className="flex items-center gap-2 min-w-0 sm:contents">
-          <span className="flex-shrink-0 flex items-center justify-center">
-            <StatusIcon release={r} />
-          </span>
-          <button
-            type="button"
-            onClick={() => onToggle(r.id)}
-            aria-expanded={expanded}
-            aria-controls={detailId}
-            className="min-w-0 flex-1 flex items-center gap-1 text-left text-sm text-neutral-200 hover:text-white"
-            title={r.title}
-          >
-            {expanded ? (
-              <ChevronDown className="h-3.5 w-3.5 flex-shrink-0 text-neutral-500" />
-            ) : (
-              <ChevronRight className="h-3.5 w-3.5 flex-shrink-0 text-neutral-500" />
-            )}
-            <span className="truncate">{r.title}</span>
-          </button>
-          <span className="sm:hidden font-mono text-xs text-neutral-300 flex-shrink-0" title="Score">
-            {r.score}
-          </span>
-        </div>
-        <div className="flex items-center gap-1.5 min-w-0 text-xs font-mono text-neutral-400 truncate">
-          <span className="truncate">{r.indexer_name}</span>
-          <span className="px-1 py-px rounded-[2px] text-micro uppercase bg-[#1a1a1a] border border-[#2a2a2a] text-neutral-300 flex-shrink-0">
-            {r.protocol}
-          </span>
+  const statusChip = grabbed ? (
+    <StatusChip tone="success">Grabbed</StatusChip>
+  ) : note ? (
+    <StatusChip tone="error" title={note}>
+      Blocklisted
+    </StatusChip>
+  ) : r.in_queue ? (
+    <StatusChip tone="info" title="This release is already in the download queue">
+      Downloading
+    </StatusChip>
+  ) : r.pending_until ? (
+    <StatusChip tone="info" title={`Held until ${formatWhen(r.pending_until)}`}>
+      Held
+    </StatusChip>
+  ) : !r.is_acceptable ? (
+    <StatusChip tone="error">Rejected</StatusChip>
+  ) : null;
+
+  const chips = (
+    <>
+      <StatusChip
+        tone={!r.is_acceptable ? 'neutral' : r.meets_cutoff ? 'success' : 'attention'}
+        title={r.meets_cutoff ? undefined : 'Below quality cutoff'}
+      >
+        {r.parsed_quality || '?'}
+      </StatusChip>
+      {r.protocol === 'torrent' && r.seeders != null && (
+        <StatusChip tone="neutral">{r.seeders} seeds</StatusChip>
+      )}
+      {statusChip}
+    </>
+  );
+
+  const actions: ListRowAction[] | undefined = grabbed
+    ? undefined
+    : [
+        r.is_acceptable
+          ? {
+              key: 'grab',
+              label: 'Download',
+              variant: 'amber',
+              disabled: busy,
+              icon: busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />,
+              onSelect: () => onGrab(r),
+            }
+          : {
+              key: 'grab',
+              label: 'Grab anyway…',
+              variant: 'danger',
+              disabled: busy,
+              onSelect: () => onConfirmGrab(r),
+            },
+      ];
+
+  const hasDetailChips = Boolean(packMeta || note || r.in_queue || r.pending_until);
+
+  const details = (
+    <div className="text-xs font-mono space-y-2">
+      <p className="text-neutral-400">
+        Protocol {r.protocol} · Score {r.score}
+        {r.format_score !== 0 ? ` (format ${r.format_score})` : ''}
+        {r.indexer_priority != null ? ` · Indexer priority ${r.indexer_priority}` : ''}
+      </p>
+      {hasDetailChips && (
+        <div className="flex flex-wrap gap-1">
           {packMeta && (
-            <span
-              className={`${BADGE} bg-[#1a1a1a] border-[#2a2a2a] text-neutral-300`}
-              title={packTooltip}
-            >
+            <StatusChip tone="neutral" title={packTooltip}>
               In pack
-            </span>
+            </StatusChip>
           )}
-          <ReleaseBadges release={r} />
-        </div>
-        <span className="hidden sm:block text-xs font-mono text-neutral-300 truncate" title={r.parsed_quality}>
-          {r.parsed_quality || '-'}
-        </span>
-        <span className="hidden sm:block text-xs font-mono text-neutral-300">{formatBytes(r.size_bytes)}</span>
-        <span className="hidden sm:block text-xs font-mono text-neutral-300">
-          {isTorrent ? (r.seeders ?? '-') : '-'}
-        </span>
-        <span className="hidden sm:block text-xs font-mono text-neutral-300">{formatAge(r.publish_date)}</span>
-        <span className="hidden sm:block text-xs font-mono text-neutral-200" title="Score (format score)">
-          {r.score}
-          {r.format_score !== 0 && <span className="text-neutral-500"> ({r.format_score})</span>}
-        </span>
-        <div className="flex items-center justify-between gap-2 sm:justify-end">
-          <span className="sm:hidden text-xs font-mono text-neutral-400 truncate">
-            {[r.parsed_quality, formatBytes(r.size_bytes), isTorrent && r.seeders != null ? `${r.seeders} seeds` : null]
-              .filter((p): p is string => Boolean(p))
-              .join(' · ')}
-          </span>
-          {grabButton}
-        </div>
-      </div>
-      {expanded && (
-        <div id={detailId} className="px-3 pb-3 pt-1 bg-[#0d0d0d] text-xs font-mono space-y-2">
-          {packMeta && (
-            <p className="text-neutral-300">
-              Pack: {packMeta.pack_title} ({packMeta.pack_file_count} files). Only this song is downloaded.
-            </p>
+          {note && (
+            <StatusChip tone="error" title={note}>
+              Blocklisted
+            </StatusChip>
           )}
-          {blocklistNote(r) && <p className="text-[#ef4444]/90 break-words">{blocklistNote(r)}</p>}
-          {r.indexer_priority != null && (
-            <p className="text-neutral-400">Indexer priority: {r.indexer_priority}</p>
+          {r.in_queue && (
+            <StatusChip tone="info" title="This release is already in the download queue">
+              Downloading
+            </StatusChip>
           )}
-          <div>
-            <div className="text-neutral-500 uppercase tracking-wider text-micro mb-1">Rejection reasons</div>
-            {r.rejection_reasons.length > 0 ? (
-              <ul className="list-disc pl-4 text-[#ef4444]/90 space-y-0.5">
-                {r.rejection_reasons.map((reason) => (
-                  <li key={reason}>{reason}</li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-neutral-400">None</p>
-            )}
-          </div>
-          {breakdown.length > 0 && (
-            <div>
-              <div className="text-neutral-500 uppercase tracking-wider text-micro mb-1">Score breakdown</div>
-              <dl className="grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-3 gap-y-0.5">
-                {breakdown.map(([k, v]) => (
-                  <React.Fragment key={k}>
-                    <dt className="text-neutral-500">{k}</dt>
-                    <dd className="text-neutral-300 break-words">{formatValue(v)}</dd>
-                  </React.Fragment>
-                ))}
-              </dl>
-            </div>
+          {r.pending_until && (
+            <StatusChip tone="info" title={`Held by the delay profile until ${formatWhen(r.pending_until)}`}>
+              Held until {formatWhen(r.pending_until)}
+            </StatusChip>
           )}
         </div>
       )}
-    </li>
+      {packMeta && (
+        <p className="text-neutral-300">
+          Pack: {packMeta.pack_title} ({packMeta.pack_file_count} files). Only this song is downloaded.
+        </p>
+      )}
+      {note && <p className="text-[#ef4444]/90 break-words">{note}</p>}
+      <div>
+        <div className="text-neutral-500 uppercase tracking-wider text-micro mb-1">Rejection reasons</div>
+        {r.rejection_reasons.length > 0 ? (
+          <ul className="list-disc pl-4 text-[#ef4444]/90 space-y-0.5">
+            {r.rejection_reasons.map((reason) => (
+              <li key={reason}>{reason}</li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-neutral-400">None</p>
+        )}
+      </div>
+      {breakdown.length > 0 && (
+        <div>
+          <div className="text-neutral-500 uppercase tracking-wider text-micro mb-1">Score breakdown</div>
+          <dl className="grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-3 gap-y-0.5">
+            {breakdown.map(([k, v]) => (
+              <React.Fragment key={k}>
+                <dt className="text-neutral-500">{k}</dt>
+                <dd className="text-neutral-300 break-words">{formatValue(v)}</dd>
+              </React.Fragment>
+            ))}
+          </dl>
+        </div>
+      )}
+    </div>
+  );
+
+  return (
+    <ListRow
+      as="li"
+      leading={<StatusIcon release={r} />}
+      title={r.title}
+      titleText={r.title}
+      subtitle={[r.indexer_name, formatBytes(r.size_bytes), formatAge(r.publish_date)].filter(Boolean).join(' · ')}
+      chips={chips}
+      tone={r.is_acceptable ? 'default' : 'dim'}
+      actions={actions}
+      primaryActionKey="grab"
+      expanded={expanded}
+      onExpandedChange={() => onToggle(r.id)}
+      details={details}
+    />
   );
 });
 ReleaseRow.displayName = 'ReleaseRow';
@@ -287,6 +267,7 @@ ReleaseRow.displayName = 'ReleaseRow';
 export const ManualSearchModal: React.FC<ManualSearchModalProps> = ({ target, onClose, onToast, onGrabbed }) => {
   const search = useManualSearch(target, onToast, onGrabbed);
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [confirmGrab, setConfirmGrab] = useState<SearchRelease | null>(null);
   const [tab, setTab] = useState<'releases' | 'history'>('releases');
   const [historyKey, setHistoryKey] = useState<number>(0);
   const [exclusionReason, setExclusionReason] = useState<string | null>(null);
@@ -469,38 +450,44 @@ export const ManualSearchModal: React.FC<ManualSearchModalProps> = ({ target, on
             ) : search.results.length === 0 ? (
               <p className="text-xs text-neutral-500 font-mono py-6 text-center">No releases found</p>
             ) : (
-              <div className="border border-[#1f1f1f] rounded-[3px] bg-[#0a0a0a]">
-                <div
-                  className={`hidden ${ROW_GRID} px-2.5 py-1.5 border-b border-[#1f1f1f] text-micro font-mono uppercase tracking-wider text-neutral-500`}
-                >
-                  <span />
-                  <span>Release</span>
-                  <span>Indexer</span>
-                  <span>Quality</span>
-                  <span>Size</span>
-                  <span>Seeds</span>
-                  <span>Age</span>
-                  <span>Score</span>
-                  <span />
-                </div>
-                <ul>
-                  {search.results.map((r) => (
-                    <ReleaseRow
-                      key={r.id}
-                      release={r}
-                      expanded={expandedId === r.id}
-                      busy={search.busyIds.has(r.id)}
-                      grabbed={search.grabbedIds.has(r.id)}
-                      onToggle={toggle}
-                      onGrab={(rel) => void search.grab(rel)}
-                    />
-                  ))}
-                </ul>
-              </div>
+              <ul className="flex flex-col gap-1">
+                {search.results.map((r) => (
+                  <ReleaseRow
+                    key={r.id}
+                    release={r}
+                    expanded={expandedId === r.id}
+                    busy={search.busyIds.has(r.id)}
+                    grabbed={search.grabbedIds.has(r.id)}
+                    onToggle={toggle}
+                    onGrab={(rel) => void search.grab(rel)}
+                    onConfirmGrab={setConfirmGrab}
+                  />
+                ))}
+              </ul>
             )}
           </>
         )}
       </div>
+      <ConfirmDialog
+        isOpen={confirmGrab !== null}
+        title="Download a rejected release?"
+        confirmLabel="Grab anyway"
+        onConfirm={() => {
+          if (confirmGrab) void search.grab(confirmGrab);
+          setConfirmGrab(null);
+        }}
+        onCancel={() => setConfirmGrab(null)}
+      >
+        {confirmGrab && confirmGrab.rejection_reasons.length > 0 ? (
+          <ul className="list-disc pl-4 space-y-1 text-xs font-mono text-neutral-300">
+            {confirmGrab.rejection_reasons.map((reason) => (
+              <li key={reason}>{reason}</li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-xs text-neutral-300">It did not pass your profile.</p>
+        )}
+      </ConfirmDialog>
     </ObsidianModal>
   );
 };
