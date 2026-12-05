@@ -1516,6 +1516,13 @@ class ImportPipelineMixin(ImportCatalogMixin):
         trk = db.get_library_track(str(owned["id"]))
         if not trk:
             return None, False
+        album_id = trk.get("album_id") or owned.get("album_id")
+        owned_album = db.get_library_album(str(album_id)) if album_id is not None else None
+        owned_album_title = str((owned_album.get("title") if owned_album else None) or "")
+        file_title = str(metadata.get("title") or "")
+        file_album = str(metadata.get("album") or "")
+        if version_words(f"{file_title} {file_album}") != version_words(f"{owned_title} {owned_album_title}"):
+            return None, False
         if self._existing_file_blocks_placement(db, job, af, metadata, trk):
             return None, True
         self._apply_matched_track(db, ctx, job, metadata, trk)

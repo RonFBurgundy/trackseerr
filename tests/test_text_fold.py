@@ -24,10 +24,15 @@ def test_fold_initialism() -> None:
     assert fold_text("A Whole Lot of B.S.") == "A Whole Lot of BS"
     assert fold_text("R.E.M.") == "REM"
     assert fold_text("U.S.A") == "USA"
+    assert fold_text("E•N•D") == "END"
 
 
 def test_fold_keeps_non_latin() -> None:
     assert fold_text("坂本龍一") == "坂本龍一"
+    assert fold_text("방탄소년단") == "방탄소년단"
+    assert fold_text("ガンダム") == "ガンダム"
+    assert fold_text("Café") == "Cafe"
+    assert fold_text("Ёлка") == "Елка"
 
 
 def test_clean_library_name_fraction_forms_equal() -> None:

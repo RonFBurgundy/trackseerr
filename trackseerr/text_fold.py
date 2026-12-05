@@ -27,7 +27,9 @@ LETTER_FOLD = str.maketrans(
     }
 )
 
-_INITIALISM_RE = re.compile(r"\b(?:[^\W\d_]\.){2,}(?:[^\W\d_]\b)?")
+_INITIALISM_SEPS = ".\u2022\u00b7\u2219\u2027"
+_INITIALISM_RE = re.compile(rf"\b(?:[^\W\d_][{_INITIALISM_SEPS}]){{2,}}(?:[^\W\d_]\b)?")
+_INITIALISM_SEP_RE = re.compile(rf"[{_INITIALISM_SEPS}]")
 
 
 def fold_text(text: Any) -> str:
@@ -44,5 +46,14 @@ def fold_text(text: Any) -> str:
     )
     expanded = expanded.replace("\u2044", "/")
     decomposed = unicodedata.normalize("NFKD", expanded)
-    stripped = "".join(ch for ch in decomposed if not unicodedata.combining(ch)).translate(LETTER_FOLD)
-    return _INITIALISM_RE.sub(lambda m: m.group(0).replace(".", ""), stripped)
+    kept: list[str] = []
+    base = ""
+    for ch in decomposed:
+        if unicodedata.combining(ch):
+            if not (base and unicodedata.name(base, "").startswith(("LATIN", "GREEK", "CYRILLIC"))):
+                kept.append(ch)
+        else:
+            base = ch
+            kept.append(ch)
+    stripped = unicodedata.normalize("NFC", "".join(kept)).translate(LETTER_FOLD)
+    return _INITIALISM_RE.sub(lambda m: _INITIALISM_SEP_RE.sub("", m.group(0)), stripped)
