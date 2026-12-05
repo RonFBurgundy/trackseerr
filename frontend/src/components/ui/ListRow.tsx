@@ -58,7 +58,6 @@ export const ListRow: React.FC<ListRowProps> = React.memo(({
   as = 'div',
 }) => {
   const Tag = as;
-  const hasActions = Boolean(actions && actions.length > 0);
   const primaryAction = actions && actions.length > 0
     ? (primaryActionKey ? actions.find((a) => a.key === primaryActionKey) : undefined) ??
       actions.find((a) => a.variant === 'amber')
@@ -119,36 +118,20 @@ export const ListRow: React.FC<ListRowProps> = React.memo(({
         <div className="hidden sm:flex items-center justify-end gap-1 shrink-0">{chips}</div>
       )}
 
-      {hasActions && (
+      {primaryAction && (
         <div className="hidden sm:flex items-center gap-1.5 shrink-0">
-          {primaryAction && (
-            <TapeDeckButton
-              key={primaryAction.key}
-              type="button"
-              size="xs"
-              variant={primaryAction.variant}
-              icon={primaryAction.icon}
-              disabled={primaryAction.disabled}
-              title={primaryAction.title}
-              onClick={primaryAction.onSelect}
-            >
-              {primaryAction.label}
-            </TapeDeckButton>
-          )}
-          {secondaryActions.length > 0 && (
-            <OverflowMenu
-              label={`More actions for ${titleText ?? 'item'}`}
-              items={secondaryActions.map((a) => ({
-                key: a.key,
-                label: a.label,
-                icon: a.icon,
-                disabled: a.disabled,
-                title: a.title,
-                highlight: a.variant === 'amber',
-                onSelect: a.onSelect,
-              }))}
-            />
-          )}
+          <TapeDeckButton
+            key={primaryAction.key}
+            type="button"
+            size="xs"
+            variant={primaryAction.variant}
+            icon={primaryAction.icon}
+            disabled={primaryAction.disabled}
+            title={primaryAction.title}
+            onClick={primaryAction.onSelect}
+          >
+            {primaryAction.label}
+          </TapeDeckButton>
         </div>
       )}
 
@@ -169,6 +152,23 @@ export const ListRow: React.FC<ListRowProps> = React.memo(({
       )}
 
       {trailing && <div className="shrink-0">{trailing}</div>}
+
+      {secondaryActions.length > 0 && (
+        <div className="hidden sm:flex shrink-0">
+          <OverflowMenu
+            label={`More actions for ${titleText ?? 'item'}`}
+            items={secondaryActions.map((a) => ({
+              key: a.key,
+              label: a.label,
+              icon: a.icon,
+              disabled: a.disabled,
+              title: a.title,
+              highlight: a.variant === 'amber',
+              onSelect: a.onSelect,
+            }))}
+          />
+        </div>
+      )}
 
       {phoneMenuItems.length > 0 && (
         <div className="sm:hidden shrink-0">
