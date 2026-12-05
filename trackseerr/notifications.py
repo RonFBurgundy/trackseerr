@@ -18,6 +18,7 @@ from typing import Any, Optional, Union
 import httpx
 
 from trackseerr.models import NotificationChannelType, NotificationEvent
+from trackseerr.read_only import is_read_only, log_blocked
 from trackseerr.security import is_safe_service_url
 from trackseerr.storage import Database
 
@@ -630,6 +631,10 @@ class NotificationDispatcher:
         user_id: str,
     ) -> tuple[bool, str]:
         """Synchronously sends a test Web Push notification to user_id."""
+        if is_read_only():
+            log_blocked("push test")
+            return False, "READ_ONLY=1: outbound action blocked"
+
         subs = db.get_user_web_push_subscriptions(user_id)
         if not subs:
             return False, "No push subscriptions found for this device or account"
@@ -927,6 +932,10 @@ class NotificationDispatcher:
         db: Optional[Database] = None,
     ) -> None:
         """Asynchronously dispatches an event notification to all eligible channels."""
+        if is_read_only():
+            log_blocked("notification dispatch")
+            return
+
         event_str = event.value if isinstance(event, NotificationEvent) else str(event)
         data_copy = dict(data)
         t = threading.Thread(
@@ -945,6 +954,10 @@ class NotificationDispatcher:
         owner_user_id: Optional[str] = None,
     ) -> tuple[bool, str]:
         """Synchronously tests a channel configuration with a synthetic test event."""
+        if is_read_only():
+            log_blocked("notification channel test")
+            return False, "READ_ONLY=1: outbound action blocked"
+
         synthetic_data = {
             "artist": "TrackSeerr Test Artist",
             "title": "Notification Test Track",
