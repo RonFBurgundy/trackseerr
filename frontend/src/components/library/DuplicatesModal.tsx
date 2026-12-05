@@ -1,10 +1,10 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { FileCheck, Loader2, RefreshCw } from 'lucide-react';
+import { ChevronDown, FileCheck, Loader2, RefreshCw } from 'lucide-react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import type { DuplicateChoice, DuplicateFileRef, DuplicateResolveChoice, DuplicateResolveResponse } from '@/types/models';
 import { useDuplicateChoices, type BatchSummary, type DuplicateKind } from '@/hooks/useDuplicateChoices';
 import { errorMessage } from '@/services/apiClient';
-import { ListRow, ObsidianModal, SelectionCheckbox, StatusChip, TapeDeckButton, type ListRowAction } from '@/components/ui';
+import { FoldAway, ListRow, ObsidianModal, SelectionCheckbox, StatusChip, TapeDeckButton, useFoldOnScroll, type ListRowAction } from '@/components/ui';
 import { formatBytes } from '@/components/lists';
 import { CHIP_BASE, CHIP_RISKY, CHIP_SAFE } from './libraryChips';
 
@@ -278,6 +278,7 @@ export const DuplicatesModal: React.FC<DuplicatesModalProps> = ({ isOpen, onClos
   const [activeBatchChoice, setActiveBatchChoice] = useState<DuplicateResolveChoice | null>(null);
 
   const parentRef = useRef<HTMLDivElement | null>(null);
+  const { folded, reveal } = useFoldOnScroll(parentRef);
 
   const rowVirtualizer = useVirtualizer({
     count: filteredItems.length,
@@ -419,111 +420,126 @@ export const DuplicatesModal: React.FC<DuplicatesModalProps> = ({ isOpen, onClos
               </div>
             ) : (
               <div className="flex flex-col min-h-0 flex-1 gap-3 sm:block sm:flex-none sm:space-y-3">
-                <div className="shrink-0 space-y-1">
-                  <p className="text-xs font-mono text-neutral-400">
-                    These albums were merged by MusicBrainz match, but both had a file for the same track. Pick which copy to keep.
-                    The copy you don&apos;t keep goes to the recycle bin.
-                  </p>
-                  <p className="text-xs font-mono text-neutral-400">
-                    Showing <strong className="text-white">{filteredItems.length}</strong>{' '}
-                    {filteredItems.length === 1 ? 'album' : 'albums'}
-                    {filteredItems.length !== items.length ? ` of ${items.length}` : ''}
-                  </p>
-                </div>
+                <FoldAway folded={folded}>
+                  <div className="shrink-0 space-y-3 pb-2">
+                    <div className="space-y-1">
+                      <p className="text-xs font-mono text-neutral-400">
+                        These albums were merged by MusicBrainz match, but both had a file for the same track. Pick which copy to keep.
+                        The copy you don&apos;t keep goes to the recycle bin.
+                      </p>
+                      <p className="text-xs font-mono text-neutral-400">
+                        Showing <strong className="text-white">{filteredItems.length}</strong>{' '}
+                        {filteredItems.length === 1 ? 'album' : 'albums'}
+                        {filteredItems.length !== items.length ? ` of ${items.length}` : ''}
+                      </p>
+                    </div>
 
-                {/* Kind filter bar */}
-                <div
-                  role="group"
-                  aria-label="Filter by kind"
-                  className="shrink-0 tab-strip overflow-x-auto pb-0.5"
-                >
-                  {visibleKinds.map((kind) => {
-                    const meta = KIND_META[kind];
-                    const active = activeKinds.has(kind);
-                    return (
-                      <button
-                        key={kind}
-                        type="button"
-                        aria-pressed={active}
-                        title={meta.help}
-                        onClick={() => toggleKind(kind)}
-                        className={`${CHIP_BASE} cursor-pointer transition-colors ${
-                          active
-                            ? 'border-[#e5a00d] bg-[#e5a00d] text-black font-bold'
-                            : meta.risky
-                              ? `${CHIP_RISKY} hover:border-[#e5a00d]`
-                              : `${CHIP_SAFE} hover:text-white hover:border-[#3a3a3a]`
-                        }`}
+                    {/* Kind filter bar */}
+                    <div
+                      role="group"
+                      aria-label="Filter by kind"
+                      className="tab-strip overflow-x-auto pb-0.5"
+                    >
+                      {visibleKinds.map((kind) => {
+                        const meta = KIND_META[kind];
+                        const active = activeKinds.has(kind);
+                        return (
+                          <button
+                            key={kind}
+                            type="button"
+                            aria-pressed={active}
+                            title={meta.help}
+                            onClick={() => toggleKind(kind)}
+                            className={`${CHIP_BASE} cursor-pointer transition-colors ${
+                              active
+                                ? 'border-[#e5a00d] bg-[#e5a00d] text-black font-bold'
+                                : meta.risky
+                                  ? `${CHIP_RISKY} hover:border-[#e5a00d]`
+                                  : `${CHIP_SAFE} hover:text-white hover:border-[#3a3a3a]`
+                            }`}
+                          >
+                            {meta.label} · {kindCounts[kind]}
+                          </button>
+                        );
+                      })}
+                      {activeKinds.size > 0 && (
+                        <button
+                          type="button"
+                          onClick={clearKinds}
+                          className={`${CHIP_BASE} cursor-pointer border-transparent text-neutral-400 hover:text-white underline`}
+                        >
+                          Clear filter
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Toolbar Options */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={selectSafe}
+                          title="Select only albums with matching duplicate tracks"
+                          className="text-neutral-400 hover:text-white transition-colors"
+                        >
+                          Select safe only
+                        </button>
+                        <span className="text-neutral-500">•</span>
+                        <button
+                          type="button"
+                          onClick={selectAll}
+                          className="text-neutral-400 hover:text-white transition-colors"
+                        >
+                          All
+                        </button>
+                        <span className="text-neutral-500">•</span>
+                        <button
+                          type="button"
+                          onClick={selectNone}
+                          className="text-neutral-400 hover:text-white transition-colors"
+                        >
+                          None
+                        </button>
+                      </div>
+                      <TapeDeckButton
+                        size="sm"
+                        disabled={batchRunning}
+                        onClick={handleReload}
+                        icon={<RefreshCw className="h-3 w-3" />}
+                        title="Reload duplicates"
                       >
-                        {meta.label} · {kindCounts[kind]}
-                      </button>
-                    );
-                  })}
-                  {activeKinds.size > 0 && (
-                    <button
-                      type="button"
-                      onClick={clearKinds}
-                      className={`${CHIP_BASE} cursor-pointer border-transparent text-neutral-400 hover:text-white underline`}
-                    >
-                      Clear filter
-                    </button>
-                  )}
-                </div>
+                        Refresh
+                      </TapeDeckButton>
+                    </div>
+                  </div>
+                </FoldAway>
 
-                {/* Header Toolbar */}
-                <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 border-b border-[#222222] pb-2 text-xs font-mono">
-                  <div className="flex items-center gap-2">
-                    <SelectionCheckbox
-                      name="duplicates-select-all"
-                      checked={allSelected}
-                      onChange={() => {
-                        if (allSelected) selectNone();
-                        else selectAll();
-                      }}
-                      label="Select all"
-                      inline
-                    />
-                    <span className="text-neutral-300">Select all</span>
-                    <span className="text-neutral-500">•</span>
-                    <button
-                      type="button"
-                      onClick={selectSafe}
-                      title="Select only albums with matching duplicate tracks"
-                      className="text-neutral-400 hover:text-white transition-colors"
-                    >
-                      Select safe only
-                    </button>
-                    <span className="text-neutral-500">•</span>
-                    <button
-                      type="button"
-                      onClick={selectAll}
-                      className="text-neutral-400 hover:text-white transition-colors"
-                    >
-                      All
-                    </button>
-                    <span className="text-neutral-500">•</span>
-                    <button
-                      type="button"
-                      onClick={selectNone}
-                      className="text-neutral-400 hover:text-white transition-colors"
-                    >
-                      None
-                    </button>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2 text-neutral-400">
-                    <span>
-                      <strong className="text-white">{selectedIds.size}</strong> of {items.length} albums selected
-                    </span>
+                {/* Pinned Slim Toolbar */}
+                <div className="shrink-0 flex items-center gap-2 flex-nowrap overflow-x-auto py-1.5 border-b border-[#222222] text-xs font-mono">
+                  <SelectionCheckbox
+                    name="duplicates-select-all"
+                    checked={allSelected}
+                    onChange={() => {
+                      if (allSelected) selectNone();
+                      else selectAll();
+                    }}
+                    label="Select all"
+                    inline
+                  />
+                  <span className="text-neutral-300 whitespace-nowrap">Select all</span>
+                  <span className="text-neutral-400 whitespace-nowrap">
+                    <strong className="text-white">{selectedIds.size}</strong> of {items.length} albums selected
+                  </span>
+                  {folded && (
                     <TapeDeckButton
-                      size="sm"
-                      disabled={batchRunning}
-                      onClick={handleReload}
-                      icon={<RefreshCw className="h-3 w-3" />}
-                      title="Reload duplicates"
+                      size="xs"
+                      onClick={reveal}
+                      icon={<ChevronDown className="h-3 w-3" />}
+                      className="ml-auto shrink-0"
                     >
-                      Refresh
+                      Filters
                     </TapeDeckButton>
-                  </div>
+                  )}
                 </div>
 
                 {batchProgress && (
