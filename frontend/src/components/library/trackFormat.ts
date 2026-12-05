@@ -1,13 +1,10 @@
+import type { StatusTone } from '@/components/ui';
 import type { TrackItem } from '@/types/models';
 
 export interface QualityBadge {
   label: string;
-  className: string;
+  tone: StatusTone;
 }
-
-const LOSSLESS = 'bg-emerald-950/40 text-emerald-400 border border-emerald-500/30';
-const AMBER = 'bg-[#e5a00d]/10 text-[#e5a00d] border border-[#e5a00d]/30';
-const NEUTRAL = 'bg-neutral-800 text-neutral-300 border border-neutral-700';
 
 /** Track length in seconds from `duration_seconds`, the only duration field the backend sends. */
 export function trackSeconds(track: TrackItem): number | undefined {
@@ -23,8 +20,6 @@ export function formatTrackDuration(seconds?: number): string {
   return `${m}:${s < 10 ? '0' : ''}${s}`;
 }
 
-const UNMONITORED = 'bg-transparent text-neutral-500 border border-neutral-800';
-
 /**
  * Badge for a track's file state. A file-less track reads "Missing" only when it is wanted:
  * explicitly unmonitored tracks, or tracks on an unmonitored album (Lidarr tracks carry
@@ -36,30 +31,30 @@ export function getQualityBadge(track: TrackItem, albumMonitored?: boolean): Qua
   const wanted = track.monitored === true || (track.monitored == null && albumMonitored !== false);
   if (!file && !track.has_file) {
     if (track.owned_elsewhere) {
-      return { label: `On ${track.owned_elsewhere.album_title ?? 'another release'}`, className: NEUTRAL };
+      return { label: `On ${track.owned_elsewhere.album_title ?? 'another release'}`, tone: 'success' };
     }
-    if (!wanted) return { label: 'Unmonitored', className: UNMONITORED };
-    return { label: 'Missing', className: 'bg-red-950/30 text-red-400 border border-red-800/40' };
+    if (!wanted) return { label: 'Unmonitored', tone: 'neutral' };
+    return { label: 'Missing', tone: 'attention' };
   }
   if (file?.quality) {
-    return { label: file.quality, className: file.quality.toLowerCase().includes('flac') ? LOSSLESS : AMBER };
+    return { label: file.quality, tone: 'success' };
   }
   if (file) {
     // The backend sends no `format` (only `codec`), so this stays the bitrate-only path.
     const bitrate = file.bitrate;
     if (bitrate) {
       const kbps = Math.round(bitrate / 1000);
-      return { label: `MP3 ${kbps}`, className: kbps >= 320 ? AMBER : NEUTRAL };
+      return { label: `MP3 ${kbps}`, tone: 'success' };
     }
   }
   const path = file?.file_path ?? null;
   if (path) {
     const lower = path.toLowerCase();
-    if (lower.endsWith('.flac')) return { label: 'FLAC Lossless', className: LOSSLESS };
-    if (lower.endsWith('.mp3')) return { label: 'MP3 320', className: AMBER };
-    return { label: 'Available', className: LOSSLESS };
+    if (lower.endsWith('.flac')) return { label: 'FLAC Lossless', tone: 'success' };
+    if (lower.endsWith('.mp3')) return { label: 'MP3 320', tone: 'success' };
+    return { label: 'Available', tone: 'success' };
   }
-  if (track.has_file) return { label: 'Available', className: LOSSLESS };
-  if (!wanted) return { label: 'Unmonitored', className: UNMONITORED };
-  return { label: 'Missing', className: 'bg-neutral-800 text-neutral-400 border border-neutral-700' };
+  if (track.has_file) return { label: 'Available', tone: 'success' };
+  if (!wanted) return { label: 'Unmonitored', tone: 'neutral' };
+  return { label: 'Missing', tone: 'attention' };
 }

@@ -17,7 +17,7 @@ import {
   orDash,
   type FlatListColumn,
 } from '@/components/lists';
-import { TactileSwitch } from '@/components/ui';
+import { StatusChip, TactileSwitch } from '@/components/ui';
 import { LibrarySortControl } from './LibrarySortControl';
 import { LibraryToolbarPortal, type LibrarySelectAction } from './LibraryToolbarPortal';
 import { AlbumBulkBar } from './AlbumBulkBar';
@@ -192,11 +192,7 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
         mobile: 'end',
         render: (t) => {
           const badge = getQualityBadge(t);
-          return (
-            <span className={`px-2 py-0.5 rounded-[2px] text-[10px] font-mono font-bold ${badge.className}`}>
-              {badge.label}
-            </span>
-          );
+          return <StatusChip tone={badge.tone}>{badge.label}</StatusChip>;
         },
       },
       {

@@ -12,7 +12,6 @@ import {
   MachinedCard,
   OverflowMenu,
   SelectionCheckbox,
-  TapeDeckButton,
   type OverflowMenuItem,
 } from '@/components/ui';
 import { ManualSearchModal } from '@/components/manualSearch';
@@ -349,12 +348,14 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
             onToast={onToast}
             albumMonitored={album.monitored === true}
             artistExcluded={artistExcluded || album.excluded === true}
-            renderRowAction={
+            rowActions={
               isAdmin && !lidarrMode
-                ? (t) => (
-                    <TapeDeckButton
-                      size="sm"
-                      onClick={() =>
+                ? (t) => [
+                    {
+                      key: 'search',
+                      label: 'Manual search',
+                      icon: <ListFilter className="h-3.5 w-3.5" />,
+                      onSelect: () =>
                         setSearchTarget({
                           artist: album.artist_name || 'Unknown Artist',
                           album: album.title,
@@ -362,13 +363,9 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
                           itemType: 'track',
                           albumId: album.id,
                           trackId: t.id,
-                        })
-                      }
-                      icon={<ListFilter className="h-3.5 w-3.5" />}
-                      aria-label={`Manual search for ${t.title ?? 'track'}`}
-                      title="Manual search for this track"
-                    />
-                  )
+                        }),
+                    },
+                  ]
                 : undefined
             }
             onToggleMonitored={(id, cur) => void handleTrackToggle(id, cur)}
