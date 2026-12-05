@@ -82,8 +82,46 @@ export const IndexersPanel: React.FC<IndexersPanelProps> = ({ indexers, media, r
 
   return (
     <div className="space-y-6">
+      <MachinedCard className="p-3 sm:p-5 max-w-xl">
+        <h4 className="text-xs font-bold uppercase font-mono text-white mb-4">Sync from Prowlarr (recommended)</h4>
+        <div className="space-y-2 text-xs text-neutral-300">
+          <p>Prowlarr sends its music indexers to TrackSeerr for you. You set this up in Prowlarr, not here.</p>
+          <ol className="list-decimal pl-5 space-y-1">
+            <li>
+              In Prowlarr, open <strong>Settings → Apps</strong> and click <strong>+</strong>.
+            </li>
+            <li>
+              Choose <strong>Lidarr</strong> (TrackSeerr speaks the Lidarr language).
+            </li>
+            <li>
+              <strong>Prowlarr Server</strong>: the address TrackSeerr uses to reach Prowlarr, e.g.{' '}
+              <code className="font-mono text-[#e5a00d]">http://prowlarr:9696</code>.
+            </li>
+            <li>
+              <strong>Lidarr Server</strong>: your TrackSeerr core address, e.g.{' '}
+              <code className="font-mono text-[#e5a00d]">http://trackseerr:5250</code> (two-container setup:{' '}
+              <code className="font-mono text-[#e5a00d]">http://trackseerr-core:5251</code>; the public Requests
+              container won&apos;t work).
+            </li>
+            <li>
+              <strong>API Key</strong>: your TrackSeerr API key from <strong>Settings → General → Security</strong>.
+            </li>
+            <li>
+              Leave <strong>Sync Level</strong> on <strong>Full Sync</strong>, click <strong>Test</strong>,{' '}
+              <strong>Save</strong>, then <strong>Sync App Indexers</strong>.
+            </li>
+          </ol>
+          <p className="text-[11px] text-neutral-500">
+            Synced indexers appear in the list below and stay up to date. Prowlarr only sends indexers with music
+            categories.
+          </p>
+        </div>
+      </MachinedCard>
+
       {indexers.length === 0 ? (
-        <p className="text-xs font-mono text-neutral-500 py-4">No indexers registered yet.</p>
+        <p className="text-xs font-mono text-neutral-500 py-4">
+          No indexers yet. Sync them from Prowlarr (above) or add one by hand (below).
+        </p>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 content-start">
           {indexers.map((idx) => (
@@ -130,7 +168,7 @@ export const IndexersPanel: React.FC<IndexersPanelProps> = ({ indexers, media, r
       )}
 
       <MachinedCard className="p-3 sm:p-5 max-w-xl">
-        <h4 className="text-xs font-bold uppercase font-mono text-white mb-4">{editing ? `Edit Indexer (${editing.name})` : 'Add New Indexer (Torznab / Newznab)'}</h4>
+        <h4 className="text-xs font-bold uppercase font-mono text-white mb-4">{editing ? `Edit Indexer (${editing.name})` : 'Add an indexer by hand (Torznab / Newznab)'}</h4>
         <form onSubmit={handleAdd} className="space-y-4">
           <div>
             <label htmlFor="indexer-name" className={compactLabelClass}>Name</label>
@@ -150,11 +188,11 @@ export const IndexersPanel: React.FC<IndexersPanelProps> = ({ indexers, media, r
               required
               value={url}
               onChange={(e) => draft.setUrl(e.target.value)}
-              placeholder="http://prowlarr:9696/1"
+              placeholder="https://indexer.example.com/torznab"
               className={compactInputClass}
             />
             <p className="text-[10px] font-mono text-neutral-500 mt-1">
-              The indexer's Torznab or Newznab address. To add all your Prowlarr indexers at once, add TrackSeerr as a Lidarr app in Prowlarr instead.
+              Only for indexers you don&apos;t manage in Prowlarr. Paste the indexer&apos;s Torznab or Newznab address, without /api.
             </p>
           </div>
           <div>

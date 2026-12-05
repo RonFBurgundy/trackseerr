@@ -88,7 +88,7 @@ What to expect:
 
 Add indexers in **Settings > Media Management > Indexers**. TrackSeerr supports Torznab (torrents) and Newznab (Usenet). Prowlarr, Jackett, and NZBHydra2 all provide these.
 
-For a single Prowlarr indexer, the address is the indexer's Torznab or Newznab feed without the trailing `/api`, such as `http://prowlarr:9696/1`. Copy the API key from Prowlarr. To bring in all your Prowlarr indexers at once, use [Sync indexers from Prowlarr](#sync-indexers-from-prowlarr) instead.
+Adding by hand is only for indexers you don't manage in Prowlarr. Paste the indexer's Torznab or Newznab address without the trailing `/api`. If you use Prowlarr, don't add indexers here: set TrackSeerr up as a Lidarr app in Prowlarr and it sends them for you. See [Sync indexers from Prowlarr](#sync-indexers-from-prowlarr).
 
 Torrent indexers have seeding rules. Leave a field empty to use the global value.
 
