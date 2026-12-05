@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { FastForward, Rewind } from 'lucide-react';
 import { TapeTransportBay } from './TapeTransportBay';
 
 export interface TabStripProps extends React.HTMLAttributes<HTMLDivElement> {
@@ -121,28 +121,30 @@ export const TabStrip: React.FC<TabStripProps> = ({
         {children}
       </TapeTransportBay>
       {canLeft && (
-        <div className="pointer-events-none absolute inset-y-0 left-0 w-8 rounded-l-[4px] bg-gradient-to-r from-[#0d0d0d] to-transparent">
+        <div className="pointer-events-none absolute inset-y-0 left-0 w-8 sm:w-14 rounded-l-[4px] bg-gradient-to-r from-[#0d0d0d] to-transparent">
           <button
             type="button"
             tabIndex={-1}
             aria-hidden="true"
+            title="Scroll tabs left"
             onClick={() => scrollByDirection(-1)}
-            className="pointer-events-auto hidden sm:inline-flex absolute top-1/2 -translate-y-1/2 left-0.5 h-6 w-6 items-center justify-center rounded-[3px] border border-[#2a2a2a] bg-[#181818] text-neutral-300 hover:text-white hover:border-[#e5a00d]/60"
+            className="tape-deck-btn pointer-events-auto hidden sm:inline-flex items-center justify-center absolute inset-y-[2px] sm:inset-y-[3px] left-[2px] sm:left-[3px] w-8 text-neutral-300"
           >
-            <ChevronLeft className="h-3.5 w-3.5" />
+            <Rewind className="h-3.5 w-3.5 fill-current" />
           </button>
         </div>
       )}
       {canRight && (
-        <div className="pointer-events-none absolute inset-y-0 right-0 w-8 rounded-r-[4px] bg-gradient-to-l from-[#0d0d0d] to-transparent">
+        <div className="pointer-events-none absolute inset-y-0 right-0 w-8 sm:w-14 rounded-r-[4px] bg-gradient-to-l from-[#0d0d0d] to-transparent">
           <button
             type="button"
             tabIndex={-1}
             aria-hidden="true"
+            title="Scroll tabs right"
             onClick={() => scrollByDirection(1)}
-            className="pointer-events-auto hidden sm:inline-flex absolute top-1/2 -translate-y-1/2 right-0.5 h-6 w-6 items-center justify-center rounded-[3px] border border-[#2a2a2a] bg-[#181818] text-neutral-300 hover:text-white hover:border-[#e5a00d]/60"
+            className="tape-deck-btn pointer-events-auto hidden sm:inline-flex items-center justify-center absolute inset-y-[2px] sm:inset-y-[3px] right-[2px] sm:right-[3px] w-8 text-neutral-300"
           >
-            <ChevronRight className="h-3.5 w-3.5" />
+            <FastForward className="h-3.5 w-3.5 fill-current" />
           </button>
         </div>
       )}
