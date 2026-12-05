@@ -1,4 +1,4 @@
-import React, { useId, useState } from 'react';
+import React, { useId, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { OverflowMenu, SelectionCheckbox, type OverflowMenuItem } from '@/components/ui';
 import type { FlatListColumn, MobileCardLayout, RowTone } from './FlatList';
@@ -47,6 +47,25 @@ function ItemCardInner<T>({
 }: ItemCardProps<T>): React.ReactElement | null {
   const detailsId = useId();
   const [textOpen, setTextOpen] = useState(false);
+  const [clippable, setClippable] = useState(false);
+  const textBlockRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const el = textBlockRef.current;
+    if (!el) return;
+    const measure = () => {
+      const clipped =
+        textOpen ||
+        Array.from(el.querySelectorAll<HTMLElement>('[data-clip]')).some(
+          (n) => n.scrollWidth > n.clientWidth + 1,
+        );
+      setClippable((prev) => (prev === clipped ? prev : clipped));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [textOpen]);
 
   const handleTextClick = (e: React.MouseEvent<HTMLElement>) => {
     if (e.target instanceof Element && e.target.closest('a,button,input,select,label')) return;
@@ -55,6 +74,14 @@ function ItemCardInner<T>({
       (n) => n.scrollWidth > n.clientWidth + 1,
     );
     if (textOpen || clipped) setTextOpen(!textOpen);
+  };
+
+  const handleTextKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
+    if (e.target instanceof Element && e.target.closest('a,button,input,select,label')) return;
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      setTextOpen(!textOpen);
+    }
   };
 
   const split: MobileCardLayout<T> | null = columns ?? (title ? {
@@ -88,7 +115,16 @@ function ItemCardInner<T>({
       <div role="cell" className="min-w-0 flex-1 flex flex-col gap-1.5 font-mono">
         {/* Row 1: details (title · artist · album, truncating) + monitor + chevron + overflow menu */}
         <div className="flex items-start sm:items-center justify-between gap-2 min-w-0">
-          <div className="min-w-0 flex-1 cursor-pointer" onClick={handleTextClick}>
+          <div
+            ref={textBlockRef}
+            role={clippable ? 'button' : undefined}
+            tabIndex={clippable ? 0 : undefined}
+            aria-expanded={clippable ? textOpen : undefined}
+            className={`min-w-0 flex-1 cursor-pointer ${clippable ? 'focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d] rounded-[2px]' : ''}`}
+            onClick={handleTextClick}
+            onKeyDown={clippable ? handleTextKeyDown : undefined}
+          >
+            {clippable && <span className="sr-only">{textOpen ? ', expanded' : ', tap to read in full'}</span>}
             {/* ≥sm (desktop): title and sub on ONE truncating line */}
             <div className={`hidden sm:flex ${textOpen ? 'flex-wrap items-baseline' : 'items-center'} gap-1.5 min-w-0 text-sm leading-5`}>
               <div
