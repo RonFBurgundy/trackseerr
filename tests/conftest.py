@@ -363,8 +363,8 @@ def _stub_featured_covers_by_default(request, monkeypatch):
             playlists_routes._FEATURED_COVER_CACHE.clear()
         monkeypatch.setattr(
             playlists_routes,
-            "_fetch_playlist_metadata",
-            lambda *_args, **_kwargs: ("", "", ""),
+            "_featured_with_live_covers",
+            lambda *_a, **_k: [dict(c) for c in playlists_routes.FEATURED_CHARTS],
         )
         yield
         with playlists_routes._FEATURED_COVER_LOCK:
