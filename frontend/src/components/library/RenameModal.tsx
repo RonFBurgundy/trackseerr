@@ -1,7 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { AlertTriangle, ArrowRight, AudioLines, Check, FileCheck, Link2, Loader2, RefreshCw, TriangleAlert } from 'lucide-react';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { ObsidianModal, SelectionCheckbox, TactileSwitch, TapeDeckButton } from '@/components/ui';
+import { ListRow, ObsidianModal, SelectionCheckbox, StatusChip, TactileSwitch, TapeDeckButton, type ListRowAction } from '@/components/ui';
 import { useRenamePreview } from '@/hooks/useRenamePreview';
 import { useRenameRelink } from '@/hooks/useRenameRelink';
 import { useRenameVerify } from '@/hooks/useRenameVerify';
@@ -67,14 +67,174 @@ function diffPaths(current: string, proposed: string): PathDiff {
   };
 }
 
-const ReasonChip: React.FC<{ code: string }> = ({ code }) => {
-  const info = reasonInfo(code);
-  return (
-    <span title={info.help} className={`${CHIP_BASE} ${info.risky ? CHIP_RISKY : CHIP_SAFE}`}>
-      {info.label}
-    </span>
+function splitPath(filePath: string): { dir: string; name: string } {
+  const sep = Math.max(filePath.lastIndexOf('/'), filePath.lastIndexOf('\\'));
+  if (sep === -1) return { dir: '', name: filePath };
+  return {
+    dir: filePath.slice(0, sep),
+    name: filePath.slice(sep + 1),
+  };
+}
+
+interface RenameRowProps {
+  item: RenamePreviewItem;
+  isSelected: boolean;
+  busy: boolean;
+  onToggleSelect: (fileId: string) => void;
+  onRelink: (fileId: string, targetTrackId: string) => void;
+}
+
+const RenameRow: React.FC<RenameRowProps> = React.memo(({
+  item,
+  isSelected,
+  busy,
+  onToggleSelect,
+  onRelink,
+}) => {
+  const mismatch = item.verification?.status === 'mismatch';
+  const currentParts = splitPath(item.current_path);
+  const proposedParts = splitPath(item.proposed_path);
+  const fullDiff = diffPaths(item.current_path, item.proposed_path);
+
+  let titleNode: React.ReactNode = proposedParts.name;
+  if (currentParts.name !== proposedParts.name) {
+    const nameDiff = diffPaths(currentParts.name, proposedParts.name);
+    if (nameDiff.changed) {
+      titleNode = (
+        <>
+          {nameDiff.prefix}
+          <mark className="rounded-[2px] bg-[#e5a00d]/25 px-0.5 font-semibold text-[#ffc94d]">
+            {nameDiff.changed}
+          </mark>
+          {nameDiff.suffix}
+        </>
+      );
+    }
+  }
+
+  let chips: React.ReactNode = null;
+  if (mismatch) {
+    chips = (
+      <StatusChip tone="error" title="The audio is a different track">
+        Different song
+      </StatusChip>
+    );
+  } else if (item.reasons.length > 0) {
+    const firstInfo = reasonInfo(item.reasons[0]);
+    const extraCount = item.reasons.length - 1;
+    chips = (
+      <>
+        <StatusChip tone={firstInfo.risky ? 'attention' : 'neutral'} title={firstInfo.help}>
+          {firstInfo.label}
+        </StatusChip>
+        {extraCount > 0 && (
+          <StatusChip tone="neutral">+{extraCount}</StatusChip>
+        )}
+      </>
+    );
+  }
+
+  const targetTrackId = mismatch ? item.verification?.actual_track_id : undefined;
+  const actions: ListRowAction[] | undefined = targetTrackId
+    ? [
+        {
+          key: 'relink',
+          label: 'Relink to this track',
+          icon: busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Link2 className="h-3 w-3" />,
+          disabled: busy,
+          title: `Link this file to ${item.verification?.actual_title ?? 'that track'} instead of its current track`,
+          onSelect: () => onRelink(item.file_id, targetTrackId),
+        },
+      ]
+    : undefined;
+
+  const details = (
+    <div className="space-y-2">
+      <div className="space-y-1 font-mono text-tiny leading-tight">
+        <div className="flex items-start gap-1.5 text-neutral-400">
+          <span className="shrink-0 text-micro uppercase text-neutral-500 font-bold">From:</span>
+          <span className="break-all whitespace-normal">{item.current_path}</span>
+        </div>
+        <div className="flex items-start gap-1.5 text-[#e5a00d]/80">
+          <ArrowRight className="mt-0.5 h-3 w-3 shrink-0 text-[#e5a00d]/70" />
+          <span className="shrink-0 text-micro uppercase text-[#e5a00d]/80 font-bold">To:</span>
+          <span className="break-all whitespace-normal">
+            {fullDiff.prefix}
+            {fullDiff.changed && (
+              <mark className="rounded-[2px] bg-[#e5a00d]/25 px-0.5 font-semibold text-[#ffc94d]">
+                {fullDiff.changed}
+              </mark>
+            )}
+            {fullDiff.suffix}
+          </span>
+        </div>
+      </div>
+
+      {item.reasons.length > 0 && (
+        <div className="flex flex-wrap gap-1">
+          {item.reasons.map((code) => {
+            const info = reasonInfo(code);
+            return (
+              <StatusChip
+                key={code}
+                tone={info.risky ? 'attention' : 'neutral'}
+                title={info.help}
+              >
+                {info.label}
+              </StatusChip>
+            );
+          })}
+        </div>
+      )}
+
+      {mismatch && item.verification && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <p className="flex items-start gap-1.5 break-words font-mono text-tiny text-[var(--status-error)]">
+            <TriangleAlert className="mt-0.5 h-3 w-3 shrink-0" />
+            <span>
+              Audio is actually: {item.verification.actual_title ?? 'unknown track'}
+              {item.verification.actual_artist ? ` — ${item.verification.actual_artist}` : ''}
+            </span>
+          </p>
+          {!item.verification.actual_track_id && (
+            <span className="font-mono text-tiny text-[var(--text-muted)]">
+              Not in your library — no track to relink to
+            </span>
+          )}
+        </div>
+      )}
+    </div>
   );
-};
+
+  return (
+    <ListRow
+      as="div"
+      className={`mb-1${isSelected ? ' ring-1 ring-[#e5a00d]/40' : ''}`}
+      tone={mismatch ? 'attention' : 'default'}
+      leading={
+        <div title={mismatch ? 'Blocked: the audio is a different track' : undefined}>
+          <SelectionCheckbox
+            name={`rename-file-${item.file_id}`}
+            checked={isSelected}
+            disabled={mismatch}
+            onChange={() => onToggleSelect(item.file_id)}
+            label={`Select rename for ${item.proposed_path}`}
+            inline
+          />
+        </div>
+      }
+      title={titleNode}
+      titleText={item.proposed_path}
+      subtitle={proposedParts.dir || undefined}
+      chips={chips}
+      actions={actions}
+      primaryActionKey={actions ? 'relink' : undefined}
+      details={details}
+    />
+  );
+});
+
+RenameRow.displayName = 'RenameRow';
 
 export const RenameModal: React.FC<RenameModalProps> = ({ scope, onClose, onRenamed }) => {
   const isOpen = scope !== null;
@@ -245,7 +405,7 @@ export const RenameModal: React.FC<RenameModalProps> = ({ scope, onClose, onRena
   const rowVirtualizer = useVirtualizer({
     count: filteredItems.length,
     getScrollElement: () => parentRef.current,
-    estimateSize: () => 92,
+    estimateSize: () => 56,
     overscan: 8,
   });
 
@@ -602,7 +762,7 @@ export const RenameModal: React.FC<RenameModalProps> = ({ scope, onClose, onRena
                   tabIndex={0}
                   role="region"
                   aria-label="Rename preview files (scrollable)"
-                  className="virtual-scroll flex-1 min-h-[16rem] sm:flex-none sm:max-h-[min(450px,55vh)] overflow-y-auto border border-[#222222] rounded-[4px] bg-[#0d0d0d] divide-y divide-[#1c1c1c]"
+                  className="virtual-scroll flex-1 min-h-[16rem] sm:flex-none sm:max-h-[min(450px,55vh)] overflow-y-auto border border-[#222222] rounded-[4px] bg-[#0d0d0d] p-1"
                 >
                   <div
                     style={{
@@ -613,10 +773,6 @@ export const RenameModal: React.FC<RenameModalProps> = ({ scope, onClose, onRena
                   >
                     {rowVirtualizer.getVirtualItems().map((virtualRow) => {
                       const item: RenamePreviewItem = filteredItems[virtualRow.index];
-                      const isSelected = selectedIds.has(item.file_id);
-                      const diff = diffPaths(item.current_path, item.proposed_path);
-                      const mismatch = item.verification?.status === 'mismatch';
-
                       return (
                         <div
                           key={item.file_id}
@@ -629,87 +785,14 @@ export const RenameModal: React.FC<RenameModalProps> = ({ scope, onClose, onRena
                             width: '100%',
                             transform: `translateY(${virtualRow.start}px)`,
                           }}
-                          className={`p-2.5 transition-colors flex items-start gap-2.5 ${
-                            isSelected ? 'bg-[#181818]' : 'hover:bg-[#141414]'
-                          }`}
                         >
-                          <div className="pt-0.5 shrink-0" title={mismatch ? 'Blocked: the audio is a different track' : undefined}>
-                            <SelectionCheckbox
-                              name={`rename-file-${item.file_id}`}
-                              checked={isSelected}
-                              disabled={mismatch}
-                              onChange={() => toggleSelect(item.file_id)}
-                              label={`Select rename for ${item.proposed_path}`}
-                              inline
-                            />
-                          </div>
-
-                          <div className="min-w-0 flex-1">
-                            <div
-                              tabIndex={0}
-                              role="group"
-                              aria-label="Current and proposed path (scrolls horizontally)"
-                              className="overflow-x-auto pb-1 font-mono text-tiny leading-tight"
-                            >
-                              <div className="w-max min-w-full space-y-1 whitespace-nowrap">
-                                <div className="flex items-center gap-1.5 text-neutral-400">
-                                  <span className="shrink-0 text-micro uppercase text-neutral-500 font-bold">From:</span>
-                                  <span title={item.current_path}>{item.current_path}</span>
-                                </div>
-                                <div className="flex items-center gap-1.5 text-[#e5a00d]/80">
-                                  <ArrowRight className="h-3 w-3 shrink-0 text-[#e5a00d]/70" />
-                                  <span className="shrink-0 text-micro uppercase text-[#e5a00d]/80 font-bold">To:</span>
-                                  <span title={item.proposed_path}>
-                                    {diff.prefix}
-                                    <mark className="rounded-[2px] bg-[#e5a00d]/25 px-0.5 font-semibold text-[#ffc94d]">
-                                      {diff.changed}
-                                    </mark>
-                                    {diff.suffix}
-                                  </span>
-                                </div>
-                              </div>
-                            </div>
-                            {mismatch && item.verification && (
-                              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
-                                <p className="flex items-start gap-1.5 break-words font-mono text-tiny text-[var(--status-error)]">
-                                  <TriangleAlert className="mt-0.5 h-3 w-3 shrink-0" />
-                                  <span>
-                                    Audio is actually: {item.verification.actual_title ?? 'unknown track'}
-                                    {item.verification.actual_artist ? ` — ${item.verification.actual_artist}` : ''}
-                                  </span>
-                                </p>
-                                {item.verification.actual_track_id ? (
-                                  <TapeDeckButton
-                                    size="sm"
-                                    disabled={busyFileId === item.file_id}
-                                    title={`Link this file to ${item.verification.actual_title ?? 'that track'} instead of its current track`}
-                                    onClick={() => {
-                                      const target = item.verification?.actual_track_id;
-                                      if (target) void relink(item.file_id, target);
-                                    }}
-                                    icon={
-                                      busyFileId === item.file_id ? (
-                                        <Loader2 className="h-3 w-3 animate-spin" />
-                                      ) : (
-                                        <Link2 className="h-3 w-3" />
-                                      )
-                                    }
-                                  >
-                                    Relink to this track
-                                  </TapeDeckButton>
-                                ) : (
-                                  <span className="font-mono text-tiny text-[var(--text-muted)]">
-                                    Not in your library — no track to relink to
-                                  </span>
-                                )}
-                              </div>
-                            )}
-                            <div className="tab-strip mt-1 h-4 overflow-x-auto">
-                              {item.reasons.map((code) => (
-                                <ReasonChip key={code} code={code} />
-                              ))}
-                            </div>
-                          </div>
+                          <RenameRow
+                            item={item}
+                            isSelected={selectedIds.has(item.file_id)}
+                            busy={busyFileId === item.file_id}
+                            onToggleSelect={toggleSelect}
+                            onRelink={(fileId, target) => void relink(fileId, target)}
+                          />
                         </div>
                       );
                     })}
