@@ -15,6 +15,7 @@ export interface StatusChipProps {
   tone?: StatusTone;
   solid?: boolean;
   title?: string;
+  expandable?: boolean;
   children: React.ReactNode;
   className?: string;
 }
@@ -41,15 +42,41 @@ export const StatusChip: React.FC<StatusChipProps> = React.memo(({
   tone = 'neutral',
   solid = false,
   title,
+  expandable = false,
   children,
   className = '',
-}) => (
-  <span
-    title={title}
-    className={`inline-flex items-center shrink-0 whitespace-nowrap rounded-[3px] border px-1.5 py-px text-micro font-mono font-bold uppercase tracking-wider leading-4 ${(solid ? SOLID_TONE_CLASSES : TONE_CLASSES)[tone]} ${className}`}
-  >
-    <span className="truncate min-w-0">{children}</span>
-  </span>
-));
+}) => {
+  const [open, setOpen] = React.useState(false);
+  const toneClasses = (solid ? SOLID_TONE_CLASSES : TONE_CLASSES)[tone];
+
+  if (expandable) {
+    const resolvedTitle = typeof children === 'string' ? children : title;
+    return (
+      <button
+        type="button"
+        aria-expanded={open}
+        title={resolvedTitle}
+        onClick={(e) => {
+          e.stopPropagation();
+          setOpen((prev) => !prev);
+        }}
+        className={`inline-flex items-center shrink rounded-[3px] border px-1.5 py-px text-micro font-mono font-bold uppercase tracking-wider leading-4 cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d] ${open ? '' : 'max-w-[11rem] sm:max-w-[18rem] whitespace-nowrap'} ${toneClasses} ${className}`}
+      >
+        <span className={open ? 'min-w-0 whitespace-normal break-words text-left' : 'truncate min-w-0'}>
+          {children}
+        </span>
+      </button>
+    );
+  }
+
+  return (
+    <span
+      title={title}
+      className={`inline-flex items-center shrink-0 whitespace-nowrap rounded-[3px] border px-1.5 py-px text-micro font-mono font-bold uppercase tracking-wider leading-4 ${toneClasses} ${className}`}
+    >
+      <span className="truncate min-w-0">{children}</span>
+    </span>
+  );
+});
 
 StatusChip.displayName = 'StatusChip';

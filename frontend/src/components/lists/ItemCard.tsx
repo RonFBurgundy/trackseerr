@@ -148,7 +148,7 @@ function ItemCardInner<T>({
               </div>
             )}
             {split.end.length > 0 && (
-              <div className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+              <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1.5">
                 {attention ? (
                   <button
                     type="button"
