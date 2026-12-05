@@ -18,7 +18,6 @@ from pathlib import Path
 from typing import Any, Optional
 
 from trackseerr import art_pipeline, delay_gate
-from trackseerr.acquisition_coordinator import _to_quality_profile
 from trackseerr.album_titles import clean_new_album_title
 from trackseerr.library import (
     AUDIO_EXTENSIONS,
@@ -35,7 +34,7 @@ from trackseerr.models import (
     LibraryFile,
     LibraryTrack,
 )
-from trackseerr.quality import evaluate_release, parse_release_title
+from trackseerr.quality_cutoff import evaluate_file_cutoff
 from trackseerr.job_tracker import track_job
 from trackseerr.task_manager import TRIGGER_MANUAL, record_task_run
 from trackseerr.library_manager import ModeChanged, run_guarded
@@ -753,8 +752,7 @@ class LibraryScanner:
         metadata: dict[str, Any],
     ) -> tuple[bool, str]:
         """Evaluates release quality and cutoff compliance against artist quality profile."""
-        cutoff_met = True
-        quality_name = str(metadata.get("quality_full") or metadata.get("codec") or "Unknown")
+        fallback_name = str(metadata.get("quality_full") or metadata.get("codec") or "Unknown")
         try:
             qp_id = artist_row.get("quality_profile_id")
             profile_dict = run.quality_profile_cache.get(qp_id)
@@ -763,40 +761,31 @@ class LibraryScanner:
                 if not profile_dict:
                     profile_dict = run.db.get_default_quality_profile()
                 run.quality_profile_cache[qp_id] = profile_dict
-            if profile_dict:
-                qp = _to_quality_profile(profile_dict)
-                quality_input = (
-                    metadata.get("quality_full")
-                    or metadata.get("codec")
-                    or file_path.suffix.lstrip(".").upper()
+            if not profile_dict:
+                return True, fallback_name
+            quality_input = str(
+                metadata.get("quality_full")
+                or metadata.get("codec")
+                or file_path.suffix.lstrip(".").upper()
+                or ""
+            )
+            if artist_id not in run.artist_tag_cache:
+                run.artist_tag_cache[artist_id] = delay_gate.artist_tags(
+                    run.db, artist_row.get("name"), artist_id
                 )
-                parsed = parse_release_title(str(quality_input))
-                if parsed.quality == "Unknown" and quality_input:
-                    parsed.quality = str(quality_input)
-                if artist_id not in run.artist_tag_cache:
-                    run.artist_tag_cache[artist_id] = delay_gate.artist_tags(
-                        run.db, artist_row.get("name"), artist_id
-                    )
-                eval_result = evaluate_release(
-                    parsed, qp, size_bytes=file_size, artist_tags=run.artist_tag_cache[artist_id]
-                )
-                # A library file is scored from a bare quality string (its release title is unknown), so
-                # its format score is 0 and could never reach ``cutoff_format_score``: judge the quality
-                # tier only, i.e. treat the format-score cutoff as met.
-                bd = eval_result.breakdown
-                cutoff_met = bool(
-                    bd.quality_cutoff_met if bd is not None else eval_result.meets_cutoff
-                )
-                quality_name = eval_result.parsed_quality or str(quality_input)
+            return evaluate_file_cutoff(
+                quality_input,
+                file_size,
+                profile_dict,
+                run.artist_tag_cache[artist_id],
+            )
         except Exception as exc:
             logger.warning(
                 "LibraryScanner: Cutoff evaluation error for %s: %s. Defaulting cutoff_met=True.",
                 file_path,
                 exc,
             )
-            cutoff_met = True
-
-        return cutoff_met, quality_name
+            return True, fallback_name
 
     def _scan_one_file(
         self,

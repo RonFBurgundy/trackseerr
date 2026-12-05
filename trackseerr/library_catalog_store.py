@@ -1467,6 +1467,51 @@ class LibraryCatalogStoreMixin:
             if len(rows) < batch_size:
                 return
 
+    def iter_library_files_for_cutoff(
+        self, batch_size: int = 500
+    ) -> Iterator[list[dict[str, Any]]]:
+        """Yield batches of library files joined with track and artist quality profile info."""
+        sql_base = (
+            "SELECT f.id, f.cutoff_met, f.quality_name, f.codec, f.size_bytes, "
+            "t.artist_id, a.name AS artist_name, a.quality_profile_id "
+            "FROM library_files f "
+            "JOIN library_tracks t ON f.track_id = t.id "
+            "JOIN library_artists a ON t.artist_id = a.id"
+        )
+        after: Optional[str] = None
+        limit = int(batch_size)
+        while True:
+            where = " WHERE f.id > ?" if after is not None else ""
+            params: list[Any] = [after, limit] if after is not None else [limit]
+            with self.reader() as conn:
+                rows = conn.execute(
+                    f"{sql_base}{where} ORDER BY f.id LIMIT ?",
+                    params,
+                ).fetchall()
+            if not rows:
+                return
+            yield [dict(row) for row in rows]
+            after = str(rows[-1]["id"])
+            if len(rows) < limit:
+                return
+
+    def set_library_file_cutoff(self, updates: list[tuple[str, bool]]) -> int:
+        """Persist updated ``cutoff_met`` flags for library files in one transaction."""
+        if not updates:
+            return 0
+        params = [(1 if met else 0, str(file_id)) for file_id, met in updates]
+        with self._lock:
+            try:
+                with self.conn:
+                    cur = self.conn.executemany(
+                        "UPDATE library_files SET cutoff_met = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                        params,
+                    )
+                    return cur.rowcount if cur.rowcount is not None and cur.rowcount >= 0 else len(params)
+            except sqlite3.Error as exc:
+                logger.error("Failed to update library_files cutoff_met (%d row(s)): %s", len(params), exc)
+                raise
+
     def count_library_files_with_track(self) -> int:
         """Counts library files associated with a track."""
         sql = "SELECT COUNT(*) FROM library_files f JOIN library_tracks t ON f.track_id = t.id"

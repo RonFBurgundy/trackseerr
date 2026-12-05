@@ -349,6 +349,13 @@ TASKS: dict[str, TaskSpec] = {
             KIND_MANUAL,
             group=GROUP_LIBRARY,
         ),
+        TaskSpec(
+            "quality_cutoff_recheck",
+            "Recheck Quality Cutoff",
+            "Scores every file in your library against its quality profile again and marks the ones below the cutoff, so they show orange and can be upgraded. Use it after a Lidarr import. Runs only when you start it.",
+            KIND_MANUAL,
+            group=GROUP_LIBRARY,
+        ),
     )
 }
 
@@ -449,6 +456,7 @@ WORKER_THREAD_TASKS: dict[str, str] = {
     "ManualMbReleaseMatchTask": "mb_release_match",
     "StartupArtistRepairTask": "mb_release_match",
     "ManualPlaylistRequestRepairTask": "playlist_request_repair",
+    "ManualQualityCutoffRecheckTask": "quality_cutoff_recheck",
     "LibrarySelfHealWorkerThread": "library_self_heal",
     "ManualLibrarySelfHealTask": "library_self_heal",
     "ManualLibraryRetagTask": "library_retag",

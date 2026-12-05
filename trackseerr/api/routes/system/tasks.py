@@ -149,6 +149,7 @@ _MANUAL_RUNNABLE = {
     "acoustid_contribute",
     "mb_release_match",
     "playlist_request_repair",
+    "quality_cutoff_recheck",
     "library_self_heal",
     "library_retag",
 }
@@ -321,6 +322,7 @@ def get_all_scheduled_tasks(
         "acoustid_contribute": ("running" if "acoustid_contribute" in _running_tasks else "idle", None, False),
         "mb_release_match": ("running" if "mb_release_match" in _running_tasks else "idle", None, False),
         "playlist_request_repair": ("running" if "playlist_request_repair" in _running_tasks else "idle", None, False),
+        "quality_cutoff_recheck": ("running" if "quality_cutoff_recheck" in _running_tasks else "idle", None, False),
         "library_self_heal": (
             "running"
             if (
@@ -955,6 +957,15 @@ def run_scheduled_task(  # noqa: C901, PLR0915
             run.message = ", ".join(f"{k}={v}" for k, v in counts.items())
 
         _run_manual(db, task_id, "ManualPlaylistRequestRepairTask", _repair, cancellable=True)
+
+    elif task_id == "quality_cutoff_recheck":
+        def _recheck(run: RunHandle) -> None:
+            from trackseerr.quality_cutoff import run_quality_cutoff_recheck
+
+            counts = run_quality_cutoff_recheck(db, should_stop=run.should_stop)
+            run.message = ", ".join(f"{k}={v}" for k, v in counts.items())
+
+        _run_manual(db, task_id, "ManualQualityCutoffRecheckTask", _recheck, cancellable=True)
 
     elif task_id == "library_self_heal":
         with _tasks_lock:

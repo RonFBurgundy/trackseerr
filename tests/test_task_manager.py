@@ -732,6 +732,28 @@ def test_manual_run_playlist_request_repair(app_and_client, seeded_users, secret
     assert rows[0]["message"] == "reopened=2, requeued=1"
 
 
+def test_manual_run_quality_cutoff_recheck(app_and_client, seeded_users, secret_key, test_db):
+    _, client = app_and_client
+    admin = create_auth_cookies(test_db, seeded_users["admin"], secret_key)
+    list_resp = client.get("/api/system/tasks", cookies=admin)
+    assert list_resp.status_code == 200
+    assert any(t["id"] == "quality_cutoff_recheck" for t in list_resp.json())
+    with patch(
+        "trackseerr.quality_cutoff.run_quality_cutoff_recheck",
+        return_value={"checked": 10, "now_below_cutoff": 3, "now_meets_cutoff": 1},
+    ):
+        assert client.post("/api/system/tasks/quality_cutoff_recheck/run", cookies=admin).status_code == 200
+        deadline = time.monotonic() + 5
+        rows = []
+        while time.monotonic() < deadline:
+            rows = test_db.list_task_runs("quality_cutoff_recheck", _iso(timedelta(days=-1)))
+            if rows and rows[0]["status"] != "running":
+                break
+            time.sleep(0.05)
+    assert rows and rows[0]["trigger"] == "manual" and rows[0]["status"] == "success"
+    assert rows[0]["message"] == "checked=10, now_below_cutoff=3, now_meets_cutoff=1"
+
+
 def test_manual_run_records_failure(app_and_client, seeded_users, secret_key, test_db):
     _, client = app_and_client
     admin = create_auth_cookies(test_db, seeded_users["admin"], secret_key)
