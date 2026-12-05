@@ -2,15 +2,15 @@ import { useCallback, useState } from 'react';
 
 const PROWLARR_GUIDE_OPEN_KEY = 'trackseerr.indexers.prowlarrGuideOpen';
 
-function readGuideOpen(defaultOpen: boolean): boolean {
+function readGuideOpen(): boolean | null {
   try {
     const raw = localStorage.getItem(PROWLARR_GUIDE_OPEN_KEY);
     if (raw === '1') return true;
     if (raw === '0') return false;
-    return defaultOpen;
+    return null;
   } catch (err) {
     if (err instanceof DOMException) {
-      return defaultOpen;
+      return null;
     }
     throw err;
   }
@@ -30,10 +30,10 @@ function writeGuideOpen(value: boolean): void {
 
 /** Open/collapsed state for the Prowlarr setup guide, persisted per browser. */
 export function useProwlarrGuideOpen(defaultOpen: boolean): [boolean, (open: boolean) => void] {
-  const [guideOpen, setGuideOpenState] = useState<boolean>(() => readGuideOpen(defaultOpen));
+  const [stored, setStored] = useState<boolean | null>(() => readGuideOpen());
   const setGuideOpen = useCallback((open: boolean): void => {
-    setGuideOpenState(open);
+    setStored(open);
     writeGuideOpen(open);
   }, []);
-  return [guideOpen, setGuideOpen];
+  return [stored ?? defaultOpen, setGuideOpen];
 }
