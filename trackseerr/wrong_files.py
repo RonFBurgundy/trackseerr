@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import difflib
 import re
-import unicodedata
 from collections import Counter
 from typing import Any, Callable, Literal, Optional
 
 from trackseerr.compilation_artist import _has_secondary_type
 from trackseerr.rename_verification import MISMATCH, start_verification, verdict_for
+from trackseerr.text_fold import fold_text
 
 _NO_KEY_MESSAGE = "Add an AcoustID API key in Settings → Media Management first"
 _STOP_WORDS = frozenset({"the", "a", "an", "and", "of", "pt", "part", "pts", "parts"})
@@ -55,9 +55,8 @@ _MIX_WORD_RE = re.compile(r"\bmix\b", re.IGNORECASE)
 
 
 def _tokenize_list(text: str) -> list[str]:
-    text = unicodedata.normalize("NFKD", text).lower()
+    text = fold_text(text).lower()
     text = _APOSTROPHE_RE.sub("", text)
-    text = text.encode("ascii", "ignore").decode("ascii")
     for pat, repl in _CENSOR_REPLACEMENTS:
         text = pat.sub(repl, text)
     tokens = [_ROMAN_MAP.get(tok, tok) for tok in _TOKEN_RE.findall(text)]
@@ -69,7 +68,7 @@ def _tokenize(text: str) -> frozenset[str]:
 
 
 def _strip_title(title: str) -> str:
-    text = unicodedata.normalize("NFKD", title).lower()
+    text = fold_text(title).lower()
     text = _FEAT_RE.sub("", text)
     text = _PARENS_RE.sub(" ", text)
     return _DASH_CUT_RE.sub("", text)

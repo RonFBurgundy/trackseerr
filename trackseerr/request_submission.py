@@ -30,7 +30,7 @@ from trackseerr.library_availability import get_item_availability
 from trackseerr.library_manager import ModeChanged, dispatch_to_lidarr, native_is_configured, run_for_mode
 from trackseerr.models import MusicRequest, NotificationEvent, RequestStatus, UserPermission
 from trackseerr.notifications import notification_dispatcher
-from trackseerr.storage import Database
+from trackseerr.storage import Database, clean_library_name
 from trackseerr.track_matching import find_owned_for_item
 
 logger = logging.getLogger(__name__)
@@ -330,7 +330,7 @@ def _record_requested(db: Database, user: dict[str, Any], created: dict[str, Any
 
 
 def _norm(text: Optional[str]) -> str:
-    return (text or "").strip().casefold()
+    return clean_library_name(text or "")
 
 
 def submit_batch_requests(  # noqa: C901
@@ -391,7 +391,7 @@ def submit_batch_requests(  # noqa: C901
             title = (it.get("title") or "").strip()
             art = (it.get("artist") or "").strip()
             fid = (it.get("foreign_id") or "").strip() or None
-            key = (art.casefold(), title.casefold())
+            key = (_norm(art), _norm(title))
             it_type = it.get("item_type") or "album"
             alb = (it.get("album") or "").strip() or None
 

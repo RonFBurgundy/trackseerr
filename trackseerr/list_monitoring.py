@@ -31,6 +31,7 @@ from trackseerr import lidarr_library
 from trackseerr.clients.lidarr import LidarrApiError, LidarrClient
 from trackseerr.clients.mbid_enricher import MbidEnricherClient
 from trackseerr.exclusions import find_exclusion
+from trackseerr.lidarr_release import norm_title
 from trackseerr.mb_metadata_store import get_shared_enricher
 from trackseerr.item_history import TRIGGER_PLAYLIST, GrabTrigger, provenance
 from trackseerr.library_manager import MODE_LIDARR, ModeChanged, build_lidarr_client, get_library_mode, run_for_mode
@@ -369,7 +370,7 @@ def _wait_for_lidarr_albums(client: LidarrClient, artist_id: int) -> list[dict[s
 
 
 def _norm_title(text: Any) -> str:
-    return " ".join(str(text or "").split()).casefold()
+    return norm_title(text)
 
 
 def _apply_album_lidarr(db: Database, client: LidarrClient, resolved: _Resolved) -> None:

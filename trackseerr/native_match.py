@@ -5,7 +5,6 @@ matcher is the one the iTunes import uses (normalized artist + album + title aga
 """
 
 import re
-import unicodedata
 from collections.abc import Sequence
 
 from trackseerr.itunes_import import TrackMatcher
@@ -14,6 +13,7 @@ from trackseerr.media_servers.song_scoring import clean_title
 from trackseerr.models import Track
 from trackseerr.playlist_identity import LibraryHit, hit_from_track
 from trackseerr.storage import Database, clean_library_name
+from trackseerr.text_fold import fold_text
 from trackseerr.track_matching import (
     _title_qualifiers,
     find_owned_equivalent,
@@ -27,9 +27,7 @@ def artist_loose_key(name: str) -> str:
     """Fold accents and strip quoted nicknames/parentheticals before ``clean_library_name``."""
     if not name:
         return ""
-    folded = "".join(
-        ch for ch in unicodedata.normalize("NFKD", str(name)) if not unicodedata.combining(ch)
-    )
+    folded = fold_text(str(name))
     stripped = _QUOTED_OR_PAREN_RE.sub(" ", folded)
     return re.sub(r"\s+", " ", clean_library_name(stripped)).strip()
 

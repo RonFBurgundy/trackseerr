@@ -3,6 +3,7 @@ import re
 from typing import Any, Optional
 
 from .security import sanitize_text
+from trackseerr.text_fold import fold_text
 from trackseerr.text_limits import cap
 
 # Regex for #EXTINF:<seconds> [attributes],<title / artist - title>
@@ -31,7 +32,7 @@ _AUDIO_EXTENSIONS = (
 
 def _norm(text: str) -> str:
     """Comparison key: lowercase alphanumerics only, so 'Daft Punk_ X' and 'Daft Punk; X' compare equal."""
-    return re.sub(r"[\W_]+", "", str(text or "").lower())
+    return re.sub(r"[\W_]+", "", fold_text(text).lower())
 
 
 def _path_hints(raw_path: str) -> tuple[Optional[str], Optional[str]]:

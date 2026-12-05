@@ -8,7 +8,6 @@ import os
 import re
 import threading
 import time
-import unicodedata
 from typing import TYPE_CHECKING, Any, Optional
 import urllib.parse
 
@@ -16,6 +15,7 @@ import requests
 
 from trackseerr.storage_common import clean_library_name
 from trackseerr.system_paths import is_system_folder_name
+from trackseerr.text_fold import fold_text
 
 VARIOUS_ARTISTS_MBID = "89ad4ac3-39f7-470e-963a-56509c546377"
 
@@ -243,8 +243,7 @@ def artist_name_key(name: str) -> str:
 
     'Jay Z', 'JAY-Z' and 'JA\u0178-Z' all give 'jayz'; 'Guns N\u2019 Roses' never equals 'guns'.
     """
-    text = unicodedata.normalize("NFKD", str(name or ""))
-    text = "".join(ch for ch in text if not unicodedata.combining(ch)).lower()
+    text = fold_text(str(name or "")).lower()
     text = re.sub("[\u2010\u2011\u2013\u2014\u2212]", "-", text)
     text = text.replace("&", " and ").replace("+", " and ").replace("\u2019", "'")
     text = _strip_article(text)
