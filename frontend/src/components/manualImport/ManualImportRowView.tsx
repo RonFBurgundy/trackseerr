@@ -1,15 +1,15 @@
 import React, { useEffect, useId, useState } from 'react';
-import { Fingerprint, Loader2, Search } from 'lucide-react';
+import { Fingerprint, Loader2 } from 'lucide-react';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { errorMessage } from '@/services/apiClient';
 import { searchManualImportAlbums } from '@/services/manualImportService';
-import { SelectionCheckbox, TapeDeckButton } from '@/components/ui';
+import { ListRow, SelectionCheckbox, StatusChip, TapeDeckButton, type ListRowAction, type StatusTone } from '@/components/ui';
 import type { ManualImportAlbumHit, ManualImportRow, MatchStrength } from '@/types/manualImport';
 
-const STRENGTH_CLASS: Record<MatchStrength, string> = {
-  strong: 'border-status-success/50 text-[var(--status-success)] bg-status-success/10',
-  weak: 'border-amber/50 text-[var(--accent-amber)] bg-amber/10',
-  none: 'border-[var(--border-default)] text-[var(--text-muted)] bg-[var(--bg-surface-elevated)]',
+const STRENGTH_TONE: Record<MatchStrength, StatusTone> = {
+  strong: 'success',
+  weak: 'attention',
+  none: 'neutral',
 };
 
 const SEARCH_DEBOUNCE_MS = 300;
@@ -129,12 +129,125 @@ export const ManualImportRowView = React.memo<ManualImportRowViewProps>(function
   const baseId = useId();
   const key = row.item.file_path;
   const [searching, setSearching] = useState<boolean>(false);
+  const [expanded, setExpanded] = useState<boolean>(row.selectedTrackId === null);
   const imported = row.result?.status === 'imported';
+  const failed = row.result?.status === 'failed';
   const identifyBusy = row.identify.phase === 'running';
 
+  const chosen = row.selectedTrackId ? row.candidates.find((c) => c.id === row.selectedTrackId) : undefined;
+  const subtitle = chosen ? `${chosen.title} — ${chosen.artist_name}` : tagSummary(row);
+
+  let secondChip: React.ReactNode = null;
+  if (imported) {
+    secondChip = <StatusChip tone="success">Imported</StatusChip>;
+  } else if (failed) {
+    secondChip = (
+      <StatusChip tone="error" title={row.result?.error ?? undefined}>
+        Failed
+      </StatusChip>
+    );
+  } else if (duplicate) {
+    secondChip = <StatusChip tone="error">Duplicate</StatusChip>;
+  } else if (row.loadingTracks) {
+    secondChip = <StatusChip tone="info">Loading</StatusChip>;
+  }
+
+  const chips = (
+    <>
+      <StatusChip tone={STRENGTH_TONE[row.item.match_strength]}>{row.item.match_strength}</StatusChip>
+      {secondChip}
+    </>
+  );
+
+  const tone = duplicate || failed ? 'attention' : imported ? 'dim' : 'default';
+
+  const actions: ListRowAction[] = [
+    {
+      key: 'album',
+      label: 'Change album…',
+      disabled: disabled || imported || row.loadingTracks,
+      onSelect: () => {
+        setSearching(true);
+        setExpanded(true);
+      },
+    },
+    {
+      key: 'identify',
+      label: 'Identify',
+      icon: identifyBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Fingerprint className="h-3.5 w-3.5" />,
+      disabled: disabled || imported || identifyBusy,
+      onSelect: () => void onIdentify(key),
+    },
+  ];
+
+  const details = (
+    <div className="space-y-2">
+      <p className="text-tiny text-[var(--text-secondary)] break-words">{tagSummary(row)}</p>
+
+      <div>
+        <label htmlFor={`${baseId}-track`} className={labelClass}>
+          Library track
+        </label>
+        <select
+          id={`${baseId}-track`}
+          name={`manual-import-track-${key}`}
+          value={row.selectedTrackId ?? ''}
+          disabled={disabled || imported || row.loadingTracks}
+          onChange={(e) => onSelectTrack(key, e.target.value === '' ? null : e.target.value)}
+          className={controlClass}
+        >
+          <option value="">{row.candidates.length === 0 ? 'No candidate tracks' : 'Choose a track'}</option>
+          {row.candidates.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.track_number !== null ? `${c.track_number}. ` : ''}
+              {c.title} &mdash; {c.artist_name} / {c.album_title}
+              {c.has_file ? ' (has file)' : ''}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {searching && (
+        <AlbumSearch
+          onCancel={() => setSearching(false)}
+          onPick={(albumId) => {
+            setSearching(false);
+            void onChangeAlbum(key, albumId);
+          }}
+        />
+      )}
+
+      {(row.identify.phase === 'done' || row.identify.phase === 'failed') && (
+        <p
+          className={`text-tiny font-mono break-words ${
+            row.identify.phase === 'done' ? 'text-[var(--text-secondary)]' : 'text-[var(--status-error)]'
+          }`}
+        >
+          {row.identify.message}
+        </p>
+      )}
+      {duplicate && (
+        <p role="alert" className="text-tiny font-mono text-[var(--status-error)]">
+          Another selected file already uses this track. Pick a different track or untick one file.
+        </p>
+      )}
+      {row.result && (
+        <p
+          className={`text-tiny font-mono break-words ${
+            imported ? 'text-[var(--status-success)]' : 'text-[var(--status-error)]'
+          }`}
+        >
+          {imported ? 'Imported' : `Failed: ${row.result.error ?? 'unknown error'}`}
+        </p>
+      )}
+    </div>
+  );
+
   return (
-    <li className={`p-2.5 sm:p-3 rounded-[4px] border bg-[var(--bg-card)] ${duplicate ? 'border-status-error/60' : 'border-[var(--border-default)]'}`}>
-      <div className="flex items-start gap-2.5">
+    <ListRow
+      as="li"
+      tone={tone}
+      leading={
         <SelectionCheckbox
           inline
           name={`manual-import-select-${key}`}
@@ -142,98 +255,16 @@ export const ManualImportRowView = React.memo<ManualImportRowViewProps>(function
           checked={row.checked}
           disabled={disabled || imported || row.selectedTrackId === null}
           onChange={() => onToggle(key)}
-          className="mt-0.5"
         />
-        <div className="min-w-0 flex-1">
-          <div className="flex items-start justify-between gap-2">
-            <p className="min-w-0 break-all text-compact font-mono text-[var(--text-primary)]" title={key}>
-              {row.item.filename}
-            </p>
-            <span
-              className={`shrink-0 px-1.5 py-0.5 rounded-[2px] border text-micro font-bold uppercase tracking-wider ${STRENGTH_CLASS[row.item.match_strength]}`}
-            >
-              {row.item.match_strength}
-            </span>
-          </div>
-          <p className="mt-0.5 text-tiny text-[var(--text-secondary)] break-words">{tagSummary(row)}</p>
-
-          <div className="mt-2">
-            <label htmlFor={`${baseId}-track`} className={labelClass}>
-              Library track
-            </label>
-            <select
-              id={`${baseId}-track`}
-              name={`manual-import-track-${key}`}
-              value={row.selectedTrackId ?? ''}
-              disabled={disabled || imported || row.loadingTracks}
-              onChange={(e) => onSelectTrack(key, e.target.value === '' ? null : e.target.value)}
-              className={controlClass}
-            >
-              <option value="">{row.candidates.length === 0 ? 'No candidate tracks' : 'Choose a track'}</option>
-              {row.candidates.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.track_number !== null ? `${c.track_number}. ` : ''}
-                  {c.title} &mdash; {c.artist_name} / {c.album_title}
-                  {c.has_file ? ' (has file)' : ''}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="mt-2 flex flex-wrap items-center gap-1.5">
-            <TapeDeckButton size="sm" disabled={disabled || imported || row.loadingTracks} onClick={() => setSearching((v) => !v)}>
-              Change album&hellip;
-            </TapeDeckButton>
-            <TapeDeckButton
-              size="sm"
-              disabled={disabled || imported || identifyBusy}
-              onClick={() => void onIdentify(key)}
-              icon={identifyBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Fingerprint className="h-3.5 w-3.5" />}
-            >
-              Identify
-            </TapeDeckButton>
-            {row.loadingTracks && (
-              <span className="flex items-center gap-1 text-tiny font-mono text-[var(--text-muted)]">
-                <Search className="h-3 w-3" /> Loading tracks
-              </span>
-            )}
-          </div>
-
-          {searching && (
-            <AlbumSearch
-              onCancel={() => setSearching(false)}
-              onPick={(albumId) => {
-                setSearching(false);
-                void onChangeAlbum(key, albumId);
-              }}
-            />
-          )}
-
-          {(row.identify.phase === 'done' || row.identify.phase === 'failed') && (
-            <p
-              className={`mt-1.5 text-tiny font-mono break-words ${
-                row.identify.phase === 'done' ? 'text-[var(--text-secondary)]' : 'text-[var(--status-error)]'
-              }`}
-            >
-              {row.identify.message}
-            </p>
-          )}
-          {duplicate && (
-            <p role="alert" className="mt-1.5 text-tiny font-mono text-[var(--status-error)]">
-              Another selected file already uses this track. Pick a different track or untick one file.
-            </p>
-          )}
-          {row.result && (
-            <p
-              className={`mt-1.5 text-tiny font-mono break-words ${
-                imported ? 'text-[var(--status-success)]' : 'text-[var(--status-error)]'
-              }`}
-            >
-              {imported ? 'Imported' : `Failed: ${row.result.error ?? 'unknown error'}`}
-            </p>
-          )}
-        </div>
-      </div>
-    </li>
+      }
+      title={row.item.filename}
+      titleText={key}
+      subtitle={subtitle}
+      chips={chips}
+      actions={actions}
+      details={details}
+      expanded={expanded}
+      onExpandedChange={setExpanded}
+    />
   );
 });
