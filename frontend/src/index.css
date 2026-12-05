@@ -3,6 +3,7 @@
 @tailwind utilities;
 
 :root {
+  color-scheme: dark;
   --bg-canvas: #0a0a0a;
   --bg-surface: #121212;
   --bg-surface-elevated: #181818;
@@ -341,6 +342,20 @@ body,
   .tab-strip {
     width: fit-content;
   }
+}
+
+/* Native dropdown lists: dark like the rest of the app (some browsers ignore color-scheme for <option>). */
+select option,
+select optgroup {
+  background-color: #121212;
+  color: #e5e5e5;
+}
+select option:checked {
+  background-color: #2a2a2a;
+  color: #ffffff;
+}
+select option:disabled {
+  color: #7a7a7a;
 }
 
 /* Compact phones: text inputs and selects are 36px (13px text); the hit area stays generous via row spacing. */
