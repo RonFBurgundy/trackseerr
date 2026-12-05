@@ -377,6 +377,12 @@ class LibraryArtistStoreMixin:
                 return hit
         return None
 
+    def list_library_artist_names(self) -> list[tuple[str, str]]:
+        """Returns (id, name) pairs for all library artists."""
+        with self.reader() as conn:
+            rows = conn.execute("SELECT id, name FROM library_artists").fetchall()
+            return [(str(row["id"]), str(row["name"])) for row in rows]
+
     def get_library_artist_by_foreign_id(
         self, foreign_id: str
     ) -> Optional[dict[str, Any]]:
