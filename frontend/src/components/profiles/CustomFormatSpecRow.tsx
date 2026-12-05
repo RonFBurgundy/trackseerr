@@ -6,7 +6,7 @@ import { RELEASE_PROTOCOLS } from '@/types/qualityProfiles';
 import type { QualityDefinition } from '@/types/qualityDefinitions';
 import type { SpecDraft, UseCustomFormatDraftReturn } from '@/hooks/useCustomFormatDraft';
 import { compactInputClass, compactLabelClass } from '@/components/settings/formClasses';
-import { Badge } from './ProfileSection';
+import { StatusChip } from '@/components/ui';
 
 export interface CustomFormatSpecRowProps {
   spec: SpecDraft;
@@ -74,9 +74,9 @@ export const CustomFormatSpecRow: React.FC<CustomFormatSpecRowProps> = ({ spec, 
         {header}
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="font-mono text-xs text-neutral-300">{spec.implementation}</span>
-          <Badge tone="error">Unsupported</Badge>
-          {spec.negate && <Badge>Negate</Badge>}
-          {spec.required && <Badge>Required</Badge>}
+          <StatusChip tone="error">Unsupported</StatusChip>
+          {spec.negate && <StatusChip tone="neutral">Negate</StatusChip>}
+          {spec.required && <StatusChip tone="neutral">Required</StatusChip>}
         </div>
         <p className="text-tiny font-mono text-[var(--text-muted)]">
           TrackSeerr&apos;s engine does not implement this specification type. It is kept so the format exports unchanged, but it is ignored when

@@ -4,7 +4,8 @@ import { ConfirmDialog, MachinedCard, TapeDeckButton } from '@/components/ui';
 import type { Schema } from '@/types';
 import { useTagManager } from '@/hooks/useTagManager';
 import { TagEditorModal } from './TagEditorModal';
-import { Badge, EmptyNote, ProfileSection } from './ProfileSection';
+import { StatusChip } from '@/components/ui';
+import { EmptyNote, ProfileSection } from './ProfileSection';
 
 const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
 
@@ -49,7 +50,7 @@ export const TagsSection: React.FC<TagsSectionProps> = ({ enabled, onToast }) =>
             <li key={t.id}>
               <MachinedCard className="flex items-center justify-between gap-2 p-2.5">
                 <div className="min-w-0">
-                  <Badge tone="amber">{t.label}</Badge>
+                  <StatusChip tone="neutral">{t.label}</StatusChip>
                   <p className="mt-1 text-tiny font-mono text-neutral-400">{usageSummary(t)}</p>
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">

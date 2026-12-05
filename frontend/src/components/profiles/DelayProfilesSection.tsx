@@ -6,7 +6,8 @@ import type { DelayProfile } from '@/types/delayProfiles';
 import { useDelayProfiles, usePendingReleases } from '@/hooks/useDelayProfiles';
 import { DelayProfileEditorModal, type DelayProfileTarget } from './DelayProfileEditorModal';
 import { PendingReleasesList } from './PendingReleasesList';
-import { Badge, EmptyNote, ProfileSection } from './ProfileSection';
+import { StatusChip } from '@/components/ui';
+import { EmptyNote, ProfileSection } from './ProfileSection';
 
 function describe(p: DelayProfile): string {
   const d = p.delays;
@@ -17,11 +18,11 @@ const Summary: React.FC<{ p: DelayProfile }> = ({ p }) => (
   <div className="min-w-0">
     <div className="flex flex-wrap items-center gap-1.5">
       <span className="break-words text-sm font-bold text-white">{p.name}</span>
-      {p.is_default && <Badge>Default, last</Badge>}
+      {p.is_default && <StatusChip tone="neutral">Default, last</StatusChip>}
       {p.tags.map((t) => (
-        <Badge key={t} tone="amber">
+        <StatusChip key={t} tone="neutral">
           {t}
-        </Badge>
+        </StatusChip>
       ))}
     </div>
     <p className="mt-1 text-tiny font-mono text-neutral-400">{describe(p)}</p>

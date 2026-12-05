@@ -4,7 +4,7 @@ import { ObsidianModal, TapeDeckButton } from '@/components/ui';
 import { useCustomFormatImport } from '@/hooks/useCustomFormatImport';
 import type { ImportOutcome } from '@/hooks/useCustomFormats';
 import { compactLabelClass } from '@/components/settings/formClasses';
-import { Badge } from './ProfileSection';
+import { StatusChip } from '@/components/ui';
 
 export interface CustomFormatImportModalProps {
   onClose: () => void;
@@ -84,14 +84,14 @@ const ImportBody: React.FC<CustomFormatImportModalProps> = ({ onClose, importTex
           <div className="space-y-1 text-xs font-mono" aria-live="polite">
             {imp.result.imported.map((f) => (
               <p key={f.id} className="flex items-center gap-2 text-neutral-200">
-                <Badge tone="amber">{f.action}</Badge>
+                <StatusChip tone="info">{f.action}</StatusChip>
                 <span className="truncate">{f.name}</span>
               </p>
             ))}
             {imp.result.errors.map((e) => (
               <div key={`${e.index}:${e.name ?? ''}`} className="text-[var(--status-error)]">
                 <p className="flex items-center gap-2">
-                  <Badge tone="error">error</Badge>
+                  <StatusChip tone="error">error</StatusChip>
                   <span className="truncate">
                     #{e.index + 1} {e.name ?? '(unnamed)'}
                   </span>

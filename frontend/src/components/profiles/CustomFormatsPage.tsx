@@ -7,7 +7,8 @@ import { useQualityDefinitions } from '@/hooks/useQualityDefinitions';
 import { CustomFormatEditorModal, type CustomFormatTarget } from './CustomFormatEditorModal';
 import { CustomFormatExportModal } from './CustomFormatExportModal';
 import { CustomFormatImportModal } from './CustomFormatImportModal';
-import { Badge, EmptyNote } from './ProfileSection';
+import { StatusChip } from '@/components/ui';
+import { EmptyNote } from './ProfileSection';
 
 export interface CustomFormatsPageProps {
   enabled: boolean;
@@ -56,11 +57,11 @@ export const CustomFormatsPage: React.FC<CustomFormatsPageProps> = ({ enabled, o
               <div className="min-w-0">
                 <p className="break-words text-sm font-bold text-white">{f.name}</p>
                 <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                  <Badge>
+                  <StatusChip tone="neutral">
                     {f.specifications.length} {f.specifications.length === 1 ? 'spec' : 'specs'}
-                  </Badge>
-                  {f.unsupported && <Badge tone="error">Unsupported</Badge>}
-                  {f.include_in_rename && <Badge>Rename</Badge>}
+                  </StatusChip>
+                  {f.unsupported && <StatusChip tone="error">Unsupported</StatusChip>}
+                  {f.include_in_rename && <StatusChip tone="neutral">Rename</StatusChip>}
                 </div>
               </div>
               <div className="flex items-center gap-1.5">
