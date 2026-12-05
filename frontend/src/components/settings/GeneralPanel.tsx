@@ -91,10 +91,10 @@ export const GeneralPanel: React.FC<GeneralPanelProps> = ({
   };
 
   return (
-    <div className="space-y-6">
-      <MachinedCard className="p-3 sm:p-6 max-w-2xl">
-        <form onSubmit={handleSave} className="space-y-5">
-          <div>
+    <div className="grid grid-cols-1 gap-4 xl:grid-cols-2 items-start">
+      <MachinedCard className="p-3 sm:p-6">
+        <form onSubmit={handleSave} className="grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-3">
+          <div className="col-span-full">
             <label htmlFor="general-application-url" className={labelClass}>Application URL</label>
             <input
               id="general-application-url"
@@ -109,7 +109,7 @@ export const GeneralPanel: React.FC<GeneralPanelProps> = ({
               External address used in invite links, Plex sign-in redirects and notifications.
             </p>
           </div>
-          <ActionBar align="end" className="pt-3">
+          <ActionBar align="end" className="pt-3 col-span-full">
             <TapeDeckButton
               type="submit"
               variant="amber"
@@ -124,7 +124,7 @@ export const GeneralPanel: React.FC<GeneralPanelProps> = ({
       </MachinedCard>
 
       {showApiKeyBlock && (
-        <MachinedCard className="p-3 sm:p-6 max-w-2xl space-y-4">
+        <MachinedCard className="p-3 sm:p-6 space-y-4">
           <div>
             <h3 className="text-sm font-bold text-white uppercase tracking-wider mb-1">API Key</h3>
             <p className="text-tiny font-mono text-neutral-400">

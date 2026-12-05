@@ -57,7 +57,7 @@ export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({ settings, 
   };
 
   return (
-    <MachinedCard className="p-3 sm:p-6 max-w-2xl space-y-5">
+    <MachinedCard className="p-3 sm:p-6 space-y-5">
       <div className="border-b border-[#222222] pb-3">
         <h4 className="text-sm font-bold uppercase font-mono text-white">Root Folders &amp; Naming</h4>
         <p className="text-xs text-neutral-400 font-mono mt-0.5">
@@ -66,8 +66,8 @@ export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({ settings, 
       </div>
 
       <div>
-      <form onSubmit={handleSave} className="space-y-4">
-        <div>
+      <form onSubmit={handleSave} className="grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-3">
+        <div className="col-span-full">
           <label htmlFor={rootId} className={labelClass}>Root Music Folder</label>
           <input
             id={rootId}
@@ -80,7 +80,7 @@ export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({ settings, 
           />
         </div>
 
-        <div className="space-y-2">
+        <div className="col-span-full space-y-2">
           <div className="flex items-center justify-between gap-2">
             <span className={labelClass}>Download folders (read from your clients)</span>
             <TapeDeckButton
@@ -137,7 +137,7 @@ export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({ settings, 
           </ul>
         </div>
 
-        <div>
+        <div className="col-span-full">
           <label htmlFor={stagingId} className={labelClass}>Extra import folder (advanced)</label>
           <input
             id={stagingId}
@@ -154,26 +154,28 @@ export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({ settings, 
           </p>
         </div>
 
-        <NamingFormatsEditor
-          value={{
-            artist_folder_format: settings?.artist_folder_format || '',
-            standard_track_format: settings?.standard_track_format || '',
-            multi_disc_track_format: settings?.multi_disc_track_format || '',
-            compilation_track_format: settings?.compilation_track_format || '',
-          }}
-          context={{
-            root_folder_path: settings?.root_folder_path,
-            colon_replacement_format: settings?.colon_replacement_format,
-            replace_illegal_characters: settings?.replace_illegal_characters,
-            rename_artist_folders: settings?.rename_artist_folders,
-            remix_credit: settings?.remix_credit,
-            featured_artists: settings?.featured_artists,
-            compilation_artist_folder: settings?.compilation_artist_folder,
-          }}
-          onChange={(patch) => onChange((prev) => (prev ? { ...prev, ...patch } : null))}
-        />
+        <div className="col-span-full">
+          <NamingFormatsEditor
+            value={{
+              artist_folder_format: settings?.artist_folder_format || '',
+              standard_track_format: settings?.standard_track_format || '',
+              multi_disc_track_format: settings?.multi_disc_track_format || '',
+              compilation_track_format: settings?.compilation_track_format || '',
+            }}
+            context={{
+              root_folder_path: settings?.root_folder_path,
+              colon_replacement_format: settings?.colon_replacement_format,
+              replace_illegal_characters: settings?.replace_illegal_characters,
+              rename_artist_folders: settings?.rename_artist_folders,
+              remix_credit: settings?.remix_credit,
+              featured_artists: settings?.featured_artists,
+              compilation_artist_folder: settings?.compilation_artist_folder,
+            }}
+            onChange={(patch) => onChange((prev) => (prev ? { ...prev, ...patch } : null))}
+          />
+        </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2 border-t border-[#1f1f1f]">
+        <div className="col-span-full grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-3 pt-2 border-t border-[#1f1f1f]">
           <div>
             <label htmlFor={importModeId} className={labelClass}>Import mode (torrents)</label>
             <select
@@ -283,7 +285,7 @@ export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({ settings, 
             </div>
           </div>
 
-          <div className="flex flex-col justify-end sm:col-span-3">
+          <div className="flex flex-col justify-end col-span-full">
             <div className="flex items-center justify-between pb-2">
               <span className="text-xs font-mono text-neutral-300">Keep compilations together</span>
               <TactileSwitch
@@ -297,7 +299,7 @@ export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({ settings, 
             </p>
           </div>
 
-          <div className="flex flex-col justify-end sm:col-span-3">
+          <div className="flex flex-col justify-end col-span-full">
             <div className="flex items-center justify-between pb-2">
               <span className="text-xs font-mono text-neutral-300">Name compilations by series or label</span>
               <TactileSwitch
@@ -316,16 +318,18 @@ export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({ settings, 
           </div>
         </div>
 
-        <RecycleBinSection settings={settings} onChange={onChange} onToast={onToast} warnings={saveWarnings} />
+        <div className="col-span-full">
+          <RecycleBinSection settings={settings} onChange={onChange} onToast={onToast} warnings={saveWarnings} />
+        </div>
 
-        <div className="pt-2 border-t border-[#1f1f1f] space-y-3">
+        <div className="col-span-full pt-2 border-t border-[#1f1f1f] space-y-3">
           <div>
             <h5 className="text-xs font-bold uppercase font-mono text-white">Monitoring</h5>
             <p className="text-tiny text-neutral-400 font-mono mt-0.5">
               &ldquo;Existing tracks&rdquo; monitors exactly the tracks you have files for; every other track and album stays unmonitored until you choose it.
             </p>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-3">
             <FormField label="Artists found by library scan" htmlFor={scanMonitorId}>
               <MonitorOptionSelect
                 id={scanMonitorId}
@@ -358,7 +362,7 @@ export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({ settings, 
           </div>
         </div>
 
-        <ActionBar align="end" className="pt-3">
+        <ActionBar align="end" className="pt-3 col-span-full">
           <TapeDeckButton
             type="submit"
             variant="amber"

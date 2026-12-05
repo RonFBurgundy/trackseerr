@@ -141,7 +141,7 @@ export const MetadataSourcesPanel: React.FC<MetadataSourcesPanelProps> = ({ sett
   };
 
   return (
-    <MachinedCard className="p-3 sm:p-6 max-w-2xl space-y-5">
+    <MachinedCard className="p-3 sm:p-6 space-y-5">
       <div>
         <h4 className="text-sm font-bold uppercase tracking-wider font-mono text-white">Metadata Sources</h4>
         <p className="text-xs text-neutral-400 font-mono mt-1">
@@ -149,8 +149,8 @@ export const MetadataSourcesPanel: React.FC<MetadataSourcesPanelProps> = ({ sett
         </p>
       </div>
 
-      <form onSubmit={handleSave} className="space-y-5">
-        <div className="space-y-3">
+      <form onSubmit={handleSave} className="grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-3">
+        <div className="col-span-full space-y-3">
           <div>
             <h5 className="text-xs font-bold uppercase font-mono text-white">MusicBrainz server</h5>
             <p className="text-tiny text-neutral-400 font-mono mt-0.5">
@@ -212,8 +212,8 @@ export const MetadataSourcesPanel: React.FC<MetadataSourcesPanelProps> = ({ sett
           </div>
         </div>
 
-        <div className="pt-2 border-t border-[#1f1f1f] space-y-3">
-          <div>
+        <div className="col-span-full pt-2 border-t border-[#1f1f1f] grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-3">
+          <div className="col-span-full">
             <h5 className="text-xs font-bold uppercase font-mono text-white">Audio fingerprinting</h5>
             <p className="text-tiny text-neutral-400 font-mono mt-0.5">
               Identify downloads by their audio via AcoustID when tags are not enough.
@@ -342,7 +342,7 @@ export const MetadataSourcesPanel: React.FC<MetadataSourcesPanelProps> = ({ sett
               </div>
             )}
           </div>
-          <div>
+          <div className="col-span-full">
             <div className="flex items-center justify-between gap-3">
               <span className="text-xs font-mono text-neutral-300">Identify by fingerprint when tags are ambiguous</span>
               <TactileSwitch
@@ -361,7 +361,7 @@ export const MetadataSourcesPanel: React.FC<MetadataSourcesPanelProps> = ({ sett
           </div>
         </div>
 
-        <ActionBar align="end" className="pt-3">
+        <ActionBar align="end" className="pt-3 col-span-full">
           <TapeDeckButton
             type="submit"
             variant="amber"
