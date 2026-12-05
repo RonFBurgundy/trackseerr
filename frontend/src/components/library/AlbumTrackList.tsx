@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ExternalLink, History } from 'lucide-react';
 import type { TrackItem } from '@/types/models';
-import { TactileSwitch, CassetteLoader, ListRow, StatusChip, type ListRowAction } from '@/components/ui';
+import { CassetteLoader, ListRow, StatusChip, type ListRowAction, type ListRowMonitor } from '@/components/ui';
 import { ItemHistoryModal } from './ItemHistoryModal';
 import { formatTrackDuration, getQualityBadge, trackSeconds } from './trackFormat';
 
@@ -139,37 +139,29 @@ export const AlbumTrackList: React.FC<AlbumTrackListProps> = ({
           </>
         );
 
-        const trailing =
-          mbRecordingId || showSwitch ? (
-            <div className="flex items-center gap-2">
-              {mbRecordingId && (
-                <a
-                  href={`https://musicbrainz.org/recording/${mbRecordingId}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="relative hidden sm:inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[3px] bg-[#ba478f]/20 text-[#e599cf] border border-[#ba478f]/40 hover:bg-[#ba478f]/30 transition-colors after:absolute after:-inset-1 after:content-['']"
-                  title="Open recording on MusicBrainz"
-                  aria-label="Open recording on MusicBrainz"
-                >
-                  <ExternalLink className="h-3.5 w-3.5" />
-                </a>
-              )}
-              {showSwitch && (
-                <TactileSwitch
-                  checked={isMonitored}
-                  disabled={isExcluded}
-                  variant={isExcluded ? 'danger' : 'default'}
-                  title={
-                    isExcluded
-                      ? `${t.exclusion_reason || 'Excluded'}. Remove the exclusion to monitor it.`
-                      : undefined
-                  }
-                  onChange={() => onToggleMonitored(t.id, isMonitored)}
-                  ariaLabel={isExcluded ? `Excluded: ${t.title}` : `Monitor ${t.title}`}
-                />
-              )}
-            </div>
-          ) : undefined;
+        const trailing = mbRecordingId ? (
+          <a
+            href={`https://musicbrainz.org/recording/${mbRecordingId}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="relative hidden sm:inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[3px] bg-[#ba478f]/20 text-[#e599cf] border border-[#ba478f]/40 hover:bg-[#ba478f]/30 transition-colors after:absolute after:-inset-1 after:content-['']"
+            title="Open recording on MusicBrainz"
+            aria-label="Open recording on MusicBrainz"
+          >
+            <ExternalLink className="h-3.5 w-3.5" />
+          </a>
+        ) : undefined;
+
+        const monitor: ListRowMonitor | undefined = showSwitch
+          ? {
+              state: isExcluded ? 'excluded' : isMonitored ? 'monitored' : 'unmonitored',
+              onToggle: () => onToggleMonitored(t.id, isMonitored),
+              disabledReason: isExcluded
+                ? `${t.exclusion_reason || 'Excluded'}. Remove the exclusion to monitor it.`
+                : undefined,
+              label: isExcluded ? `Excluded: ${t.title}` : `Monitor ${t.title}`,
+            }
+          : undefined;
 
         return (
           <ListRow
@@ -197,6 +189,7 @@ export const AlbumTrackList: React.FC<AlbumTrackListProps> = ({
             subtitle={formatTrackDuration(trackSeconds(t))}
             chips={chips}
             actions={actions.length > 0 ? actions : undefined}
+            monitor={monitor}
             trailing={trailing}
             tone={isExcluded ? 'dim' : 'default'}
           />

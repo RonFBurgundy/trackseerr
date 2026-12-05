@@ -1,5 +1,7 @@
 import React from 'react';
-import { OverflowMenu } from './OverflowMenu';
+import { MonitorLed, type MonitorLedState } from './MonitorLed';
+import { OverflowMenu, type OverflowMenuItem } from './OverflowMenu';
+import { TactileSwitch } from './TactileSwitch';
 import { TapeDeckButton } from './TapeDeckButton';
 
 export interface ListRowAction {
@@ -12,6 +14,14 @@ export interface ListRowAction {
   onSelect: () => void;
 }
 
+export interface ListRowMonitor {
+  state: MonitorLedState;
+  onToggle?: () => void;
+  disabled?: boolean;
+  disabledReason?: string;
+  label: string;
+}
+
 export interface ListRowProps {
   title: React.ReactNode;
   titleText?: string;
@@ -19,6 +29,7 @@ export interface ListRowProps {
   leading?: React.ReactNode;
   chips?: React.ReactNode;
   trailing?: React.ReactNode;
+  monitor?: ListRowMonitor;
   actions?: ListRowAction[];
   primaryActionKey?: string;
   tone?: 'default' | 'attention' | 'dim';
@@ -39,6 +50,7 @@ export const ListRow: React.FC<ListRowProps> = React.memo(({
   leading,
   chips,
   trailing,
+  monitor,
   actions,
   primaryActionKey,
   tone = 'default',
@@ -55,6 +67,30 @@ export const ListRow: React.FC<ListRowProps> = React.memo(({
     ? (primaryAction ? actions.filter((a) => a !== primaryAction) : actions)
     : [];
 
+  const phoneMenuItems: OverflowMenuItem[] = [
+    ...(monitor
+      ? [
+          {
+            key: 'monitor',
+            label: monitor.state === 'excluded' ? 'Excluded' : 'Monitored',
+            checked: monitor.state === 'monitored',
+            disabled: monitor.disabled || monitor.state === 'excluded' || !monitor.onToggle,
+            title: monitor.disabledReason,
+            onSelect: monitor.onToggle ?? (() => {}),
+          },
+        ]
+      : []),
+    ...(actions ?? []).map((a) => ({
+      key: a.key,
+      label: a.label,
+      icon: a.icon,
+      disabled: a.disabled,
+      title: a.title,
+      highlight: a.variant === 'amber',
+      onSelect: a.onSelect,
+    })),
+  ];
+
   return (
     <Tag
       className={`flex items-center gap-2 sm:gap-3 rounded-[3px] border px-2.5 py-1.5 sm:py-1.5 min-w-0 ${TONE_CLASSES[tone]} ${className}`}
@@ -62,7 +98,8 @@ export const ListRow: React.FC<ListRowProps> = React.memo(({
       {leading && <div className="shrink-0">{leading}</div>}
 
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex items-center gap-1.5 min-w-0">
+          {monitor && <MonitorLed state={monitor.state} className="sm:hidden" />}
           <p className="text-sm text-white truncate min-w-0" title={titleText}>
             {title}
           </p>
@@ -115,21 +152,26 @@ export const ListRow: React.FC<ListRowProps> = React.memo(({
         </div>
       )}
 
+      {monitor && (
+        <div className="hidden sm:inline-flex shrink-0">
+          <TactileSwitch
+            checked={monitor.state === 'monitored'}
+            disabled={monitor.disabled || monitor.state === 'excluded' || !monitor.onToggle}
+            variant={monitor.state === 'excluded' ? 'danger' : 'default'}
+            title={monitor.disabledReason}
+            ariaLabel={monitor.label}
+            onChange={() => monitor.onToggle?.()}
+          />
+        </div>
+      )}
+
       {trailing && <div className="shrink-0">{trailing}</div>}
 
-      {hasActions && actions && (
+      {phoneMenuItems.length > 0 && (
         <div className="sm:hidden shrink-0">
           <OverflowMenu
             label={`Actions for ${titleText ?? 'item'}`}
-            items={actions.map((a) => ({
-              key: a.key,
-              label: a.label,
-              icon: a.icon,
-              disabled: a.disabled,
-              title: a.title,
-              highlight: a.variant === 'amber',
-              onSelect: a.onSelect,
-            }))}
+            items={phoneMenuItems}
           />
         </div>
       )}

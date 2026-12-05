@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Ban, Bookmark, BookmarkPlus, ChevronDown, Disc, FolderInput, History, Info, ListFilter, Loader2, Search, Sliders } from 'lucide-react';
+import { Ban, BookmarkPlus, ChevronDown, Disc, FolderInput, History, Info, ListFilter, Loader2, Search, Sliders } from 'lucide-react';
 import type { AlbumItem } from '@/types/models';
 import type { ManualSearchTarget } from '@/types/manualSearch';
 import { useAlbumTracks } from '@/hooks/useAlbumTracks';
@@ -10,8 +10,10 @@ import { deleteExclusion } from '@/services/exclusionsService';
 import {
   ConfirmDialog,
   MachinedCard,
+  MonitorLed,
   OverflowMenu,
   SelectionCheckbox,
+  TactileSwitch,
   type OverflowMenuItem,
 } from '@/components/ui';
 import { ManualSearchModal } from '@/components/manualSearch';
@@ -265,6 +267,11 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
           </div>
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
+              {isAdmin && (
+                <span className="sm:hidden inline-flex shrink-0">
+                  <MonitorLed state={album.excluded ? 'excluded' : album.monitored ? 'monitored' : 'unmonitored'} />
+                </span>
+              )}
               <h4 className="font-bold text-[13px] sm:text-sm leading-tight text-white truncate" title={album.title ?? undefined}>
                 {album.title}
               </h4>
@@ -289,34 +296,20 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
 
         <div className="flex items-center flex-shrink-0 -my-1.5">
           {isAdmin && (
-            album.excluded ? (
-              <button
-                type="button"
-                disabled
-                aria-label={`Excluded: ${album.title ?? ''}`}
-                title={`${album.exclusion_reason || 'Excluded'}. Remove the exclusion to monitor it.`}
-                className="inline-flex h-9 w-9 items-center justify-center rounded-[3px] text-red-400 opacity-60 cursor-not-allowed focus:outline-none"
-              >
-                <Ban className="h-4 w-4 text-red-400" />
-              </button>
-            ) : (
-              <button
-                type="button"
-                aria-pressed={album.monitored === true}
-                aria-label={`${album.monitored ? 'Monitored' : 'Not monitored'} ${album.title ?? ''}`.trim()}
-                title={album.monitored ? 'Monitored for automated library acquisition' : 'Unmonitored'}
-                onClick={() => onToggleAlbumMonitored(album.id, album.monitored === true)}
-                className="inline-flex h-9 w-9 items-center justify-center rounded-[3px] text-neutral-400 hover:text-white focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
-              >
-                <Bookmark
-                  className={`h-4 w-4 ${
-                    album.monitored === true
-                      ? 'fill-[#e5a00d] text-[#e5a00d]'
-                      : 'text-neutral-500'
-                  }`}
-                />
-              </button>
-            )
+            <span className="hidden sm:inline-flex">
+              <TactileSwitch
+                checked={album.monitored === true}
+                disabled={album.excluded === true}
+                variant={album.excluded ? 'danger' : 'default'}
+                title={
+                  album.excluded
+                    ? `${album.exclusion_reason || 'Excluded'}. Remove the exclusion to monitor it.`
+                    : undefined
+                }
+                ariaLabel={album.excluded ? `Excluded: ${album.title ?? ''}` : `Monitor ${album.title ?? ''}`}
+                onChange={() => onToggleAlbumMonitored(album.id, album.monitored === true)}
+              />
+            </span>
           )}
           <button
             type="button"
