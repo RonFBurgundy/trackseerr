@@ -13,6 +13,7 @@ import {
   MonitorLed,
   OverflowMenu,
   SelectionCheckbox,
+  StatusChip,
   TactileSwitch,
   type OverflowMenuItem,
 } from '@/components/ui';
@@ -275,11 +276,12 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
               {(album.track_file_count ?? 0) > 0 && <> &bull; {album.track_file_count} in library</>}
               {album.in_profile === false && (
                 <span
-                  className="ml-2 inline-block align-middle px-1.5 py-px rounded-[2px] border border-[#2a2a2a] bg-[#161616] text-micro uppercase text-neutral-500"
                   title="Outside metadata profile — not auto-monitored"
                   aria-label={`${album.album_type ?? 'album'}: outside metadata profile, not auto-monitored`}
                 >
-                  {album.album_type ?? 'album'}
+                  <StatusChip tone="off" className="ml-2 align-middle">
+                    {album.album_type ?? 'album'}
+                  </StatusChip>
                 </span>
               )}
             </p>

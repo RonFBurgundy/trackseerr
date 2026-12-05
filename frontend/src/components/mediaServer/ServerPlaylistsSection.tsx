@@ -3,7 +3,7 @@ import { RefreshCw, X } from 'lucide-react';
 import type { User } from '@/types/models';
 import type { MediaServerKind } from '@/types/mediaServer';
 import { useServerPlaylists } from '@/hooks/useServerPlaylists';
-import { TapeDeckButton, MachinedCard, CassetteLoader } from '@/components/ui';
+import { TapeDeckButton, MachinedCard, CassetteLoader, StatusChip } from '@/components/ui';
 import { ServerPlaylistDetailModal } from './ServerPlaylistDetailModal';
 
 export interface ServerPlaylistsSectionProps {
@@ -12,9 +12,6 @@ export interface ServerPlaylistsSectionProps {
   kind: MediaServerKind;
   users: User[];
 }
-
-const ADOPTED_BADGE =
-  'px-2 py-0.5 rounded-[2px] border text-micro font-mono uppercase tracking-wide bg-[#22c55e]/10 border-[#22c55e]/40 text-[#22c55e]';
 
 export const ServerPlaylistsSection: React.FC<ServerPlaylistsSectionProps> = ({
   serverId,
@@ -108,7 +105,7 @@ export const ServerPlaylistsSection: React.FC<ServerPlaylistsSectionProps> = ({
             >
               {pl.adopted_playlist_id && (
                 <div className="flex items-center gap-1.5">
-                  <span className={ADOPTED_BADGE}>Adopted</span>
+                  <StatusChip tone="success">Adopted</StatusChip>
                 </div>
               )}
               <h4 className="font-bold text-sm sm:text-base text-white truncate" title={pl.title}>
