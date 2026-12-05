@@ -38,6 +38,7 @@ heading becomes the version and date.
 
 ### Fixed
 
+- Library artist tiles show the same picture as the artist page. Artists with no picture, including ones you don't monitor, now get one from Deezer the first time their tile loads.
 - Chart covers on the Featured tab (Add playlist) load again. They are fetched fresh from Spotify and Deezer, and a cover that still fails shows a placeholder instead of a broken image.
 - Finished downloads that were the wrong version of a song (a live or unplugged take, a remix) are now blocklisted and searched again automatically instead of waiting for manual import. It gives up after three wrong grabs for the same song and leaves it for you.
 - A download of a song you already own below your quality cutoff now imports as an upgrade instead of waiting for manual import, and playlist downloads keep their link to the song in your library.
