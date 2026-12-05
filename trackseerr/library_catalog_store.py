@@ -164,6 +164,15 @@ class LibraryCatalogStoreMixin:
             self.conn.execute(sql, (int(count), str(album_id)))
             self.conn.commit()
 
+    def set_library_album_cover_url(self, album_id: str, cover_url: str) -> None:
+        """Updates the cover_url and updated_at timestamp for a library album."""
+        with self._lock:
+            self.conn.execute(
+                "UPDATE library_albums SET cover_url = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (cover_url, str(album_id)),
+            )
+            self.conn.commit()
+
     def get_library_album(self, album_id: str) -> Optional[dict[str, Any]]:
         """Retrieves a single library album by ID."""
         with self.reader() as conn:

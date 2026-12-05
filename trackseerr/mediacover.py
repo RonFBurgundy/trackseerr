@@ -76,6 +76,10 @@ class MediaCoverService:
         except ValueError:
             return ""
 
+    def is_known_bad(self, url: str) -> bool:
+        """Public check for whether ``url`` is negative-cached or its host circuit breaker is open."""
+        return self._should_skip(url)
+
     def _should_skip(self, url: str) -> bool:
         """True while ``url`` is negative-cached or its host's circuit breaker is open."""
         now = time.monotonic()

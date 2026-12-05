@@ -5,10 +5,11 @@ from datetime import datetime
 import json
 import logging
 from pathlib import Path
+import sqlite3
 from typing import Any, Optional
 import uuid
 
-
+import requests
 
 from trackseerr import art_pipeline
 from trackseerr.album_years import merge_album_year, merge_release_date, plausible_year
@@ -18,7 +19,7 @@ from trackseerr.track_matching import (
 )
 from trackseerr.clients.discovery import DiscoveryClient
 from trackseerr.album_track_hydration import album_hydration_lock
-from trackseerr.clients.mbid_enricher import MbidEnricherClient, VARIOUS_ARTISTS_MBID
+from trackseerr.clients.mbid_enricher import MbidEnricherClient, VARIOUS_ARTISTS_MBID, artist_name_key
 from trackseerr.library_monitoring import (
     album_monitored_for_option,
     normalize_secondary_types,
@@ -651,6 +652,42 @@ def _resolve_deezer_artist(st: _RefreshState) -> None:
         logger.warning("Error resolving Deezer artist ID for '%s': %s", st.artist_name, exc)
 
 
+def _fill_missing_artist_art(st: _RefreshState) -> None:
+    """Fill missing artist image/banner from Deezer when MusicBrainz-linked artists have no picture."""
+    if not st.artist_name or not _art_missing(st.artist.get("image_url")):
+        return
+    try:
+        d_art = st.discovery_client.search_artist(st.artist_name)
+        if not isinstance(d_art, dict):
+            return
+        if artist_name_key(d_art.get("name") or "") != artist_name_key(st.artist_name):
+            return
+        art_upd: list[str] = []
+        art_params: list[Any] = []
+        img = d_art.get("image_url")
+        if img and isinstance(img, str) and _art_missing(st.artist.get("image_url")):
+            art_upd.append("image_url = ?")
+            art_params.append(img)
+            st.artist["image_url"] = img
+        banner = d_art.get("banner_url")
+        if banner and isinstance(banner, str) and not st.artist.get("banner_url"):
+            art_upd.append("banner_url = ?")
+            art_params.append(banner)
+            st.artist["banner_url"] = banner
+        if not art_upd:
+            return
+        art_upd.append("updated_at = CURRENT_TIMESTAMP")
+        art_params.append(st.artist_id)
+        with st.db._lock:
+            st.db.conn.execute(
+                f"UPDATE library_artists SET {', '.join(art_upd)} WHERE id = ?",
+                art_params,
+            )
+            st.db.conn.commit()
+    except (requests.RequestException, ValueError, KeyError, sqlite3.Error) as exc:
+        logger.warning("Error filling missing artist art for '%s': %s", st.artist_name, exc)
+
+
 def _apply_deezer_artist_art(st: _RefreshState, artist_details: dict[str, Any]) -> None:
     """Update artist image and banner URLs from Deezer artist details if missing."""
     d_img = (
@@ -1023,6 +1060,9 @@ def refresh_single_artist(  # noqa: C901
                     logger.warning("Error enriching artist %s via MusicBrainz: %s", st.artist_id, exc)
                 else:
                     st.db.finish_pending_profile_recompute(st.artist_id)
+
+    if not st.source_unavailable:
+        _fill_missing_artist_art(st)
 
     # Cache artist poster & banner
     _cache_artist_artwork(st)
