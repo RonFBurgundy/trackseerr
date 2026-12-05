@@ -17,7 +17,7 @@ import {
   orDash,
   type FlatListColumn,
 } from '@/components/lists';
-import { StatusChip, TactileSwitch } from '@/components/ui';
+import { MonitorLed, OverflowMenu, StatusChip, TactileSwitch } from '@/components/ui';
 import { LibrarySortControl } from './LibrarySortControl';
 import { LibraryToolbarPortal, type LibrarySelectAction } from './LibraryToolbarPortal';
 import { AlbumBulkBar } from './AlbumBulkBar';
@@ -227,26 +227,35 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
         : undefined;
       return (
         <div className="flex items-center justify-end gap-2">
-          <span
-            className={`hidden lg:inline text-micro font-mono uppercase tracking-wider ${
-              isExcluded
-                ? 'text-red-400'
-                : monitored
-                ? 'text-[#e5a00d]'
-                : 'text-neutral-500'
-            }`}
-          >
-            {isExcluded ? 'Excluded' : monitored ? 'Monitored' : 'Unmonitored'}
-          </span>
+          <MonitorLed state={isExcluded ? 'excluded' : monitored ? 'monitored' : 'unmonitored'} />
           {isAdmin && (
-            <TactileSwitch
-              checked={!isExcluded && monitored === true}
-              disabled={isExcluded}
-              variant={isExcluded ? 'danger' : 'default'}
-              onChange={(val) => void handleToggle(t.id, val)}
-              title={exclusionTooltip ?? (monitored ? 'Monitored' : 'Unmonitored')}
-              ariaLabel={isExcluded ? `Excluded: ${t.title}` : `Monitor ${t.title}`}
-            />
+            <>
+              <span className="hidden sm:inline-flex">
+                <TactileSwitch
+                  checked={!isExcluded && monitored === true}
+                  disabled={isExcluded}
+                  variant={isExcluded ? 'danger' : 'default'}
+                  onChange={(val) => void handleToggle(t.id, val)}
+                  title={exclusionTooltip ?? (monitored ? 'Monitored' : 'Unmonitored')}
+                  ariaLabel={isExcluded ? `Excluded: ${t.title}` : `Monitor ${t.title}`}
+                />
+              </span>
+              <span className="sm:hidden">
+                <OverflowMenu
+                  label={`Actions for ${t.title ?? 'track'}`}
+                  items={[
+                    {
+                      key: 'monitor',
+                      label: isExcluded ? 'Excluded' : 'Monitored',
+                      checked: !isExcluded && monitored === true,
+                      disabled: isExcluded,
+                      title: exclusionTooltip,
+                      onSelect: () => void handleToggle(t.id, !(monitored === true)),
+                    },
+                  ]}
+                />
+              </span>
+            </>
           )}
         </div>
       );
