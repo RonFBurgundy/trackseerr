@@ -1,12 +1,13 @@
 import React from 'react';
+import { StatusChip, type StatusTone } from '@/components/ui';
 import type { IssueStatus } from '@/types/models';
 import { ISSUE_STATUS_LABELS } from '@/types/models';
 
-const STATUS_CLASS: Record<IssueStatus, string> = {
-  open: 'border-[var(--accent-amber)] text-[var(--accent-amber)]',
-  in_progress: 'border-[var(--text-secondary)] text-[var(--text-primary)]',
-  resolved: 'border-[var(--status-success)] text-[var(--status-success)]',
-  wont_fix: 'border-[var(--border-default)] text-[var(--text-muted)]',
+const STATUS_TONE: Record<IssueStatus, StatusTone> = {
+  open: 'attention',
+  in_progress: 'info',
+  resolved: 'success',
+  wont_fix: 'off',
 };
 
 export interface IssueStatusChipProps {
@@ -15,9 +16,7 @@ export interface IssueStatusChipProps {
 }
 
 export const IssueStatusChip: React.FC<IssueStatusChipProps> = ({ status, prefix }) => (
-  <span
-    className={`inline-flex items-center px-2 py-0.5 rounded-[2px] border bg-[var(--bg-surface-elevated)] text-tiny font-mono uppercase ${STATUS_CLASS[status]}`}
-  >
+  <StatusChip tone={STATUS_TONE[status]}>
     {prefix ? `${prefix} (${ISSUE_STATUS_LABELS[status]})` : ISSUE_STATUS_LABELS[status]}
-  </span>
+  </StatusChip>
 );
