@@ -109,7 +109,7 @@ export const AlbumTrackList: React.FC<AlbumTrackListProps> = ({
         const qualityChip = (
           <StatusChip
             tone={badge.tone}
-            title={t.owned_elsewhere ? `Owned on ${t.owned_elsewhere.album_title ?? 'another release'}` : undefined}
+            title={t.owned_elsewhere ? `Owned on ${t.owned_elsewhere.album_title ?? 'another release'}` : badge.title}
             className="max-w-[7rem] sm:max-w-[10rem]"
           >
             {badge.label}

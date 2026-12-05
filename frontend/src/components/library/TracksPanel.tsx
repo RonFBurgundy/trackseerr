@@ -192,7 +192,7 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
         mobile: 'end',
         render: (t) => {
           const badge = getQualityBadge(t);
-          return <StatusChip tone={badge.tone}>{badge.label}</StatusChip>;
+          return <StatusChip tone={badge.tone} title={badge.title}>{badge.label}</StatusChip>;
         },
       },
       {
