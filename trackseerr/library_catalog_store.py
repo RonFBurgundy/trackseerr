@@ -1472,7 +1472,7 @@ class LibraryCatalogStoreMixin:
     ) -> Iterator[list[dict[str, Any]]]:
         """Yield batches of library files joined with track and artist quality profile info."""
         sql_base = (
-            "SELECT f.id, f.cutoff_met, f.quality_name, f.codec, f.size_bytes, "
+            "SELECT f.id, f.cutoff_met, f.quality_name, f.codec, f.bitrate, f.size_bytes, "
             "t.artist_id, a.name AS artist_name, a.quality_profile_id "
             "FROM library_files f "
             "JOIN library_tracks t ON f.track_id = t.id "
@@ -1495,16 +1495,22 @@ class LibraryCatalogStoreMixin:
             if len(rows) < limit:
                 return
 
-    def set_library_file_cutoff(self, updates: list[tuple[str, bool]]) -> int:
-        """Persist updated ``cutoff_met`` flags for library files in one transaction."""
+    def set_library_file_cutoff(
+        self,
+        updates: list[tuple[str, bool] | tuple[str, bool, str | None]],
+    ) -> int:
+        """Persist updated ``cutoff_met`` (and optional ``quality_name``) for library files."""
         if not updates:
             return 0
-        params = [(1 if met else 0, str(file_id)) for file_id, met in updates]
+        params = [
+            (1 if item[1] else 0, item[2] if len(item) > 2 else None, str(item[0]))
+            for item in updates
+        ]
         with self._lock:
             try:
                 with self.conn:
                     cur = self.conn.executemany(
-                        "UPDATE library_files SET cutoff_met = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                        "UPDATE library_files SET cutoff_met = ?, quality_name = COALESCE(?, quality_name), updated_at = CURRENT_TIMESTAMP WHERE id = ?",
                         params,
                     )
                     return cur.rowcount if cur.rowcount is not None and cur.rowcount >= 0 else len(params)

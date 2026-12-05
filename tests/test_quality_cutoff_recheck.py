@@ -86,7 +86,7 @@ def test_mp3_under_flac_profile_flips_to_below_cutoff(test_db: Database):
 
     counts = run_quality_cutoff_recheck(test_db)
 
-    assert counts == {"checked": 1, "now_below_cutoff": 1, "now_meets_cutoff": 0}
+    assert counts == {"checked": 1, "now_below_cutoff": 1, "now_meets_cutoff": 0, "quality_name_fixed": 0}
     row = test_db.get_library_file_by_path("/music/Radiohead/OK Computer/01 Airbag.mp3")
     assert row is not None
     assert row["cutoff_met"] is False
@@ -105,7 +105,7 @@ def test_flac_stays_met(test_db: Database):
 
     counts = run_quality_cutoff_recheck(test_db)
 
-    assert counts == {"checked": 1, "now_below_cutoff": 0, "now_meets_cutoff": 0}
+    assert counts == {"checked": 1, "now_below_cutoff": 0, "now_meets_cutoff": 0, "quality_name_fixed": 0}
     row = test_db.get_library_file_by_path("/music/Radiohead/OK Computer/01 Airbag.flac")
     assert row is not None
     assert row["cutoff_met"] is True
@@ -124,7 +124,7 @@ def test_wrongly_unmet_flac_flips_back(test_db: Database):
 
     counts = run_quality_cutoff_recheck(test_db)
 
-    assert counts == {"checked": 1, "now_below_cutoff": 0, "now_meets_cutoff": 1}
+    assert counts == {"checked": 1, "now_below_cutoff": 0, "now_meets_cutoff": 1, "quality_name_fixed": 0}
     row = test_db.get_library_file_by_path("/music/Radiohead/OK Computer/01 Airbag.flac")
     assert row is not None
     assert row["cutoff_met"] is True
@@ -158,7 +158,7 @@ def test_artist_profile_overrides_default(test_db: Database):
 
     counts = run_quality_cutoff_recheck(test_db)
 
-    assert counts == {"checked": 1, "now_below_cutoff": 0, "now_meets_cutoff": 0}
+    assert counts == {"checked": 1, "now_below_cutoff": 0, "now_meets_cutoff": 0, "quality_name_fixed": 0}
     row = test_db.get_library_file_by_path("/music/Daft Punk/Discovery/01 One More Time.mp3")
     assert row is not None
     assert row["cutoff_met"] is True
@@ -177,8 +177,8 @@ def test_second_run_changes_nothing(test_db: Database):
     first = run_quality_cutoff_recheck(test_db)
     second = run_quality_cutoff_recheck(test_db)
 
-    assert first == {"checked": 1, "now_below_cutoff": 1, "now_meets_cutoff": 0}
-    assert second == {"checked": 1, "now_below_cutoff": 0, "now_meets_cutoff": 0}
+    assert first == {"checked": 1, "now_below_cutoff": 1, "now_meets_cutoff": 0, "quality_name_fixed": 0}
+    assert second == {"checked": 1, "now_below_cutoff": 0, "now_meets_cutoff": 0, "quality_name_fixed": 0}
 
 
 def test_skipped_in_lidarr_mode(test_db: Database):
@@ -224,7 +224,7 @@ def test_stop_between_batches(test_db: Database):
     with patch.object(test_db, "iter_library_files_for_cutoff", side_effect=one_per_batch):
         counts = run_quality_cutoff_recheck(test_db, should_stop=stop_after_first)
 
-    assert counts == {"checked": 1, "now_below_cutoff": 1, "now_meets_cutoff": 0}
+    assert counts == {"checked": 1, "now_below_cutoff": 1, "now_meets_cutoff": 0, "quality_name_fixed": 0}
     row1 = test_db.get_library_file_by_path("/music/Radiohead/OK Computer/01 Airbag.mp3")
     row2 = test_db.get_library_file_by_path("/music/Radiohead/OK Computer/02 Paranoid Android.mp3")
     assert row1 is not None and row1["cutoff_met"] is False
@@ -234,3 +234,43 @@ def test_stop_between_batches(test_db: Database):
 def test_evaluate_file_cutoff_none_profile():
     assert evaluate_file_cutoff("MP3 320", 1000, None, []) == (True, "MP3 320")
     assert evaluate_file_cutoff("", 0, None, []) == (True, "Unknown")
+
+
+def test_mp3_file_labelled_flac_is_rescored_from_codec(test_db: Database):
+    _set_default_cutoff_flac(test_db)
+    _seed_file(
+        test_db,
+        file_id="file-mp3-mislabeled",
+        file_path="/music/Radiohead/OK Computer/01 Airbag.mp3",
+        codec="MP3",
+        quality_name="FLAC 16bit",
+        cutoff_met=True,
+    )
+
+    counts = run_quality_cutoff_recheck(test_db)
+
+    assert counts == {"checked": 1, "now_below_cutoff": 1, "now_meets_cutoff": 0, "quality_name_fixed": 1}
+    row = test_db.get_library_file_by_path("/music/Radiohead/OK Computer/01 Airbag.mp3")
+    assert row is not None
+    assert row["cutoff_met"] is False
+    assert str(row["quality_name"]).startswith("MP3")
+
+
+def test_flac_file_labelled_mp3_is_rescored_from_codec(test_db: Database):
+    _set_default_cutoff_flac(test_db)
+    _seed_file(
+        test_db,
+        file_id="file-flac-mislabeled",
+        file_path="/music/Radiohead/OK Computer/01 Airbag.flac",
+        codec="FLAC",
+        quality_name="MP3 320",
+        cutoff_met=False,
+    )
+
+    counts = run_quality_cutoff_recheck(test_db)
+
+    assert counts == {"checked": 1, "now_below_cutoff": 0, "now_meets_cutoff": 1, "quality_name_fixed": 1}
+    row = test_db.get_library_file_by_path("/music/Radiohead/OK Computer/01 Airbag.flac")
+    assert row is not None
+    assert row["cutoff_met"] is True
+    assert str(row["quality_name"]).startswith("FLAC")

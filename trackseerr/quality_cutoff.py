@@ -81,31 +81,73 @@ def _resolve_tags(
     return tag_cache[artist_id]
 
 
+_FAMILY_ALIASES = {"VORBIS": "OGG", "PCM": "WAV"}
+_KNOWN_FAMILIES = {"FLAC", "MP3", "ALAC", "AAC", "OGG", "OPUS", "WAV"}
+
+
+def _quality_family(value: str | None) -> str | None:
+    """Return normalized codec family from the first word of ``value``, or None."""
+    stripped = (value or "").strip()
+    if not stripped:
+        return None
+    first_word = stripped.split(None, 1)[0].upper()
+    family = _FAMILY_ALIASES.get(first_word, first_word)
+    return family if family in _KNOWN_FAMILIES else None
+
+
+def _scoring_input(
+    quality_name: str | None,
+    codec: str | None,
+    bitrate: int | None,
+) -> tuple[str, bool]:
+    """Return ``(quality_string_to_score, contradicted)`` trusting codec on family mismatch."""
+    qn_family = _quality_family(quality_name)
+    codec_family = _quality_family(codec)
+    if qn_family and codec_family and qn_family != codec_family:
+        if codec_family == "MP3":
+            scored = f"MP3 {round(bitrate / 1000)}" if bitrate else "MP3"
+        elif codec_family == "FLAC":
+            scored = "FLAC"
+        else:
+            scored = str(codec).strip()
+        return scored, True
+    return str(quality_name or codec or ""), False
+
+
 def _score_batch(
     db: Any,
     batch: list[dict[str, Any]],
     profile_cache: dict[Any, dict[str, Any] | None],
     tag_cache: dict[str, list[str]],
-) -> tuple[list[tuple[str, bool]], int, int]:
-    """Score one batch of library file rows and return ``(updates, below_count, meets_count)``."""
-    updates: list[tuple[str, bool]] = []
+) -> tuple[list[tuple[str, bool, str | None]], int, int, int]:
+    """Score one batch of library file rows and return ``(updates, below, meets, fixed)``."""
+    updates: list[tuple[str, bool, str | None]] = []
     now_below = 0
     now_meets = 0
+    quality_name_fixed = 0
     for row in batch:
-        quality_input = str(row.get("quality_name") or row.get("codec") or "")
+        quality_input, contradicted = _scoring_input(
+            row.get("quality_name"),
+            row.get("codec"),
+            row.get("bitrate"),
+        )
         size_bytes = int(row.get("size_bytes") or 0)
         artist_id = str(row.get("artist_id") or "")
         profile = _resolve_profile(db, row.get("quality_profile_id"), profile_cache)
         tags = _resolve_tags(db, artist_id, row.get("artist_name"), tag_cache)
-        new_met, _ = evaluate_file_cutoff(quality_input, size_bytes, profile, tags)
+        new_met, evaluated_name = evaluate_file_cutoff(quality_input, size_bytes, profile, tags)
         old_met = bool(row.get("cutoff_met"))
-        if new_met != old_met:
-            updates.append((str(row["id"]), new_met))
-            if new_met:
-                now_meets += 1
-            else:
-                now_below += 1
-    return updates, now_below, now_meets
+        if new_met != old_met or contradicted:
+            fixed_name = evaluated_name if contradicted else None
+            updates.append((str(row["id"]), new_met, fixed_name))
+            if contradicted:
+                quality_name_fixed += 1
+            if new_met != old_met:
+                if new_met:
+                    now_meets += 1
+                else:
+                    now_below += 1
+    return updates, now_below, now_meets, quality_name_fixed
 
 
 def run_quality_cutoff_recheck(
@@ -122,27 +164,31 @@ def run_quality_cutoff_recheck(
     checked = 0
     now_below_cutoff = 0
     now_meets_cutoff = 0
+    quality_name_fixed = 0
 
     for batch in db.iter_library_files_for_cutoff(batch_size=500):
         checked += len(batch)
-        updates, below_delta, meets_delta = _score_batch(
+        updates, below_delta, meets_delta, fixed_delta = _score_batch(
             db, batch, profile_cache, tag_cache
         )
         if updates:
             db.set_library_file_cutoff(updates)
         now_below_cutoff += below_delta
         now_meets_cutoff += meets_delta
+        quality_name_fixed += fixed_delta
         if should_stop is not None and should_stop():
             break
 
     logger.info(
-        "Recheck Quality Cutoff: checked %d file(s), %d now below cutoff, %d now meet cutoff",
+        "Recheck Quality Cutoff: checked %d file(s), %d now below cutoff, %d now meet cutoff, %d quality_name fixed",
         checked,
         now_below_cutoff,
         now_meets_cutoff,
+        quality_name_fixed,
     )
     return {
         "checked": checked,
         "now_below_cutoff": now_below_cutoff,
         "now_meets_cutoff": now_meets_cutoff,
+        "quality_name_fixed": quality_name_fixed,
     }
