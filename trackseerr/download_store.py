@@ -555,6 +555,33 @@ class DownloadStoreMixin:
             selected_files = str(selected_files)
 
         with self._lock:
+            if not track_id and not album_id and req_id:
+                req_row = self.conn.execute(
+                    "SELECT catalog_track_id, catalog_album_id FROM music_requests WHERE id = ?",
+                    (str(req_id),),
+                ).fetchone()
+                if req_row:
+                    t_row = None
+                    if req_row["catalog_track_id"]:
+                        t_row = self.conn.execute(
+                            "SELECT id, album_id FROM library_tracks WHERE id = ?",
+                            (str(req_row["catalog_track_id"]),),
+                        ).fetchone()
+                        if t_row:
+                            track_id = t_row["id"]
+                    for cand_album_id in (
+                        req_row["catalog_album_id"],
+                        t_row["album_id"] if t_row else None,
+                    ):
+                        if cand_album_id:
+                            a_row = self.conn.execute(
+                                "SELECT id FROM library_albums WHERE id = ?",
+                                (str(cand_album_id),),
+                            ).fetchone()
+                            if a_row:
+                                album_id = a_row["id"]
+                                break
+
             self.conn.execute(
                 """
                 INSERT INTO active_downloads (
