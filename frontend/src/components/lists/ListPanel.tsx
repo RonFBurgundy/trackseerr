@@ -17,7 +17,7 @@ export const ListPanel: React.FC<ListPanelProps> = ({ title, description, mode, 
   <section className="space-y-3">
     {toolbar && (
       <PageActionsPortal>
-        <div className="flex items-center justify-end gap-2 min-w-0">{toolbar}</div>
+        <div className="flex items-center justify-start gap-2 min-w-0 w-full">{toolbar}</div>
       </PageActionsPortal>
     )}
     <div className="min-w-0">
