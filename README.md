@@ -115,6 +115,18 @@ With Lidarr as the library manager, Lidarr does steps 3 to 5 and TrackSeerr is t
 
 **Two ways to deploy.** Run one container on your home network. If you put TrackSeerr on the internet, split it into two containers: a public one that holds no files and no secrets, and a private core that holds everything else. If the public container is compromised, the attacker gets request data, not your library or admin controls. See [Architecture and security](docs/ARCHITECTURE_AND_SECURITY.md).
 
+```
+ Internet
+    |
+ Reverse proxy
+    |
+ +------------------------+    signed     +----------------------------+
+ | Gateway (public)       | ------------> | Core (private)             |
+ | user pages only        |   requests    | library, secrets, admin    |
+ | no files, no secrets   |               | media server, downloads    |
+ +------------------------+               +----------------------------+
+```
+
 ## Install
 
 You need Docker and a folder for your music. Pick one setup:
