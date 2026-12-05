@@ -44,9 +44,7 @@ const StatusCell: React.FC<{ record: ActivityQueueRecord }> = ({ record }) => {
       <StatusChip tone="info">{record.status}</StatusChip>
       {record.stalled && (
         <StatusChip tone="attention" title={reason} aria-label={`Stalled: ${reason}`}>
-          <span className="inline-flex items-center gap-1">
-            <AlertTriangle className="h-3 w-3" /> Stalled
-          </span>
+          <AlertTriangle /> Stalled
         </StatusChip>
       )}
       {record.seeding && <SeedingLine seeding={record.seeding} />}

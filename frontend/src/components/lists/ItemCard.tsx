@@ -214,28 +214,13 @@ function ItemCardInner<T>({
             )}
             {split.end.length > 0 && (
               <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1.5">
-                {attention ? (
-                  <button
-                    type="button"
-                    onClick={attention.onSelect}
-                    aria-label={attention.label}
-                    className="inline-flex items-center gap-1.5 rounded-[3px] text-left focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d] hover:opacity-90"
-                  >
-                    {split.end.map((c) => (
-                      <span key={c.key} className="min-w-0">
-                        {c.render(item)}
-                      </span>
-                    ))}
-                  </button>
-                ) : (
-                  <div className="inline-flex items-center gap-1.5 min-w-0">
-                    {split.end.map((c) => (
-                      <span key={c.key} className="min-w-0">
-                        {c.render(item)}
-                      </span>
-                    ))}
-                  </div>
-                )}
+                <div className="inline-flex items-center gap-1.5 min-w-0">
+                  {split.end.map((c) => (
+                    <span key={c.key} className="min-w-0">
+                      {c.render(item)}
+                    </span>
+                  ))}
+                </div>
               </div>
             )}
           </div>
