@@ -41,7 +41,7 @@ def test_migration_v116_recomputes_clean_names_and_is_idempotent(tmp_path: Path)
         )
         assert (
             cur.execute("SELECT clean_title FROM library_albums WHERE id = ?", (album["id"],)).fetchone()[0]
-            == "war at 33 1 3"
+            == "war at 33 13"
         )
         assert (
             cur.execute("SELECT clean_title FROM library_tracks WHERE id = ?", (track["id"],)).fetchone()[0]

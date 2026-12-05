@@ -12,8 +12,6 @@ from typing import Any, Optional
 from trackseerr.text_fold import fold_text
 from trackseerr.text_limits import cap
 
-_APOSTROPHES_RE = re.compile(r"['’‘]")
-
 
 def clean_library_name(text: str) -> str:
     """Normalizes string for indexing and resilient comparison: folded, lowercased, alphanumerics and single spaces.
@@ -24,8 +22,7 @@ def clean_library_name(text: str) -> str:
     if not text:
         return ""
     folded = fold_text(text).lower().replace("_", " ")
-    folded = _APOSTROPHES_RE.sub("", folded)
-    cleaned = re.sub(r"[^\w\s]", " ", folded)
+    cleaned = re.sub(r"[^\w\s]", "", folded)
     return re.sub(r"\s+", " ", cleaned).strip()
 
 

@@ -8,7 +8,7 @@ from trackseerr.text_fold import fold_text
 def test_fold_vulgar_fraction() -> None:
     folded = fold_text("33⅓")
     assert "1/3" in folded
-    assert clean_library_name("33⅓") == "33 1 3"
+    assert clean_library_name("33⅓") == "33 13"
 
 
 def test_fold_accents() -> None:
@@ -31,11 +31,12 @@ def test_fold_keeps_non_latin() -> None:
 
 
 def test_clean_library_name_fraction_forms_equal() -> None:
-    expected = "war at 33 1 3"
+    expected = "war at 33 13"
     assert clean_library_name("War at 33⅓") == expected
     assert clean_library_name("War At 33 1,3") == expected
     assert clean_library_name("War At 33 1/3") == expected
     assert clean_library_name("War At 33 1\u20443") == expected
+    assert clean_library_name("AC/DC") == "acdc"
 
 
 def test_clean_library_name_apostrophe() -> None:
