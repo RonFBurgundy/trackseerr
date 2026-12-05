@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { ArrowRight, History, Loader2, RotateCcw } from 'lucide-react';
-import { ObsidianModal, PageLoader, TapeDeckButton } from '@/components/ui';
+import { History, Loader2, RotateCcw } from 'lucide-react';
+import { ListRow, ObsidianModal, PageLoader, StatusChip, TapeDeckButton } from '@/components/ui';
 import type { MatchOverride } from '@/services/missingService';
 import { errorMessage } from '@/services/apiClient';
 
@@ -90,54 +90,57 @@ export const MatchOverridesModal: React.FC<MatchOverridesModalProps> = ({
               tabIndex={0}
               role="region"
               aria-label="Match overrides list (scrollable)"
-              className="virtual-scroll overflow-y-auto border border-[#222222] rounded-[4px] bg-[#0d0d0d] divide-y divide-[#1c1c1c] max-h-[60vh]"
+              className="virtual-scroll overflow-y-auto max-h-[60vh] flex flex-col gap-1"
             >
               {overrides.map((override) => {
                 const rowKey = overrideKey(override);
                 const isDeleting = deletingKey === rowKey;
                 const scopeLabel = override.kind === 'library' ? 'All servers' : override.server_name;
+                const matchedTrack = `${override.plex_artist} - ${override.plex_title}`;
+                const sourceTrack = `${override.source_artist} - ${override.source_title}`;
 
                 return (
-                  <div
+                  <ListRow
                     key={rowKey}
-                    className="p-3 flex items-center justify-between gap-3 hover:bg-[#141414] transition-colors"
-                  >
-                    <div className="min-w-0 flex-1 space-y-1 font-mono text-xs">
-                      <div className="flex items-center gap-1.5 text-neutral-400 break-all">
-                        <span className="shrink-0 text-micro uppercase text-neutral-500 font-bold">Playlist Source:</span>
-                        <span className="text-neutral-200">
-                          {override.source_artist} - {override.source_title}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-1.5 text-[#e5a00d] break-all">
-                        <ArrowRight className="h-3 w-3 shrink-0 text-[#e5a00d]/70" />
-                        <span className="shrink-0 text-micro uppercase text-[#e5a00d]/80 font-bold">Matched Library Track:</span>
-                        <span className="font-semibold text-white">
-                          {override.plex_artist} - {override.plex_title}
-                        </span>
-                      </div>
-                      {(scopeLabel || override.created_at) && (
-                        <div className="text-micro text-neutral-500">
-                          {scopeLabel ? `${scopeLabel}${override.created_at ? ' · ' : ''}` : ''}
-                          {override.created_at ? `Matched on ${new Date(override.created_at).toLocaleString()}` : ''}
+                    as="div"
+                    title={matchedTrack}
+                    titleText={matchedTrack}
+                    subtitle={`From playlist: ${sourceTrack}`}
+                    chips={scopeLabel ? <StatusChip tone="neutral">{scopeLabel}</StatusChip> : undefined}
+                    actions={[
+                      {
+                        key: 'undo',
+                        label: 'Undo',
+                        icon: isDeleting ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <RotateCcw className="h-3.5 w-3.5" />
+                        ),
+                        variant: 'danger',
+                        disabled: isDeleting,
+                        title: 'Undo match override',
+                        onSelect: () => void handleDelete(override),
+                      },
+                    ]}
+                    primaryActionKey="undo"
+                    details={
+                      <div className="space-y-1 font-mono text-xs text-neutral-300">
+                        {override.created_at && (
+                          <div className="text-neutral-400">
+                            Matched on {new Date(override.created_at).toLocaleString()}
+                          </div>
+                        )}
+                        <div className="break-words">
+                          <span className="text-neutral-500">Playlist source: </span>
+                          {sourceTrack}
                         </div>
-                      )}
-                    </div>
-
-                    <div className="shrink-0">
-                      <TapeDeckButton
-                        size="sm"
-                        variant="danger"
-                        disabled={isDeleting}
-                        onClick={() => void handleDelete(override)}
-                        icon={isDeleting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5" />}
-                        title="Undo match override"
-                        aria-label={`Undo match override for ${override.source_title}`}
-                      >
-                        Undo
-                      </TapeDeckButton>
-                    </div>
-                  </div>
+                        <div className="break-words">
+                          <span className="text-neutral-500">Matched library track: </span>
+                          {matchedTrack}
+                        </div>
+                      </div>
+                    }
+                  />
                 );
               })}
             </div>
