@@ -37,7 +37,7 @@ export const AccountPanel: React.FC<AccountPanelProps> = ({
   const isLocal = account.auth_type === 'local';
 
   return (
-    <div className="space-y-4 max-w-2xl">
+    <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
       <MachinedCard className="p-3 sm:p-6 space-y-1">
         <h3 className="text-sm font-bold uppercase tracking-wider">Account</h3>
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs font-mono pt-2">

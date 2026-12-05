@@ -58,7 +58,7 @@ export const SystemHealthCard: React.FC = () => {
   const checks = health?.checks ?? [];
 
   return (
-    <MachinedCard className="p-3 sm:p-6 max-w-2xl space-y-4">
+    <MachinedCard className="p-3 sm:p-6 space-y-4">
       <div className="flex items-center justify-between gap-3">
         <h4 className="text-sm font-bold uppercase font-mono text-white">Health</h4>
         <TapeDeckButton
@@ -162,7 +162,7 @@ export const SystemHealthCard: React.FC = () => {
         <div id="system-health-thresholds">
           {thresholdsExpanded && (
             <form onSubmit={handleSubmit} className="mt-3 pt-3 border-t border-[#1f1f1f] space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-3">
                 <FormField label="Indexer failing for (minutes)" htmlFor="health-indexer-fail-minutes">
                   <input
                     id="health-indexer-fail-minutes"

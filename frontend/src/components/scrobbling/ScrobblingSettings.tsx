@@ -54,7 +54,7 @@ export const ScrobblingSettings: React.FC<ScrobblingSettingsProps> = ({
       )}
 
       {!s.isLoading && s.config && (
-        <div className="grid grid-cols-1 gap-6 max-w-3xl">
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
           <MusicIdentityCard
             config={s.config}
             isSaving={s.isSaving}
@@ -72,7 +72,7 @@ export const ScrobblingSettings: React.FC<ScrobblingSettingsProps> = ({
       )}
 
       {!s.isLoading && isAdmin && (
-        <div id={SERVER_SCROBBLING_ID} className="max-w-3xl">
+        <div id={SERVER_SCROBBLING_ID}>
           <ScrobbleAdminPanel
             serverConfig={s.serverConfig}
             webhookUrl={s.webhookUrl}

@@ -41,8 +41,8 @@ export const ChangePasswordForm: React.FC<ChangePasswordFormProps> = ({ username
 
   return (
     <MachinedCard className="p-3 sm:p-6">
-      <form onSubmit={handleSubmit} className="space-y-4 max-w-md">
-        <h3 className="text-sm font-bold uppercase tracking-wider">Change password</h3>
+      <form onSubmit={handleSubmit} className="grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-3">
+        <h3 className="col-span-full text-sm font-bold uppercase tracking-wider">Change password</h3>
         <FormField label="Current password" htmlFor="acct-current-pw">
           <input
             id="acct-current-pw"
@@ -54,30 +54,40 @@ export const ChangePasswordForm: React.FC<ChangePasswordFormProps> = ({ username
             className={inputClass}
           />
         </FormField>
-        <PasswordSetupFields
-          idPrefix="acct"
-          passwordLabel="New password"
-          username={username}
-          password={next}
-          confirm={confirm}
-          onPasswordChange={setNext}
-          onConfirmChange={setConfirm}
-          disabled={isSaving}
-        />
-        {error && <StatusMessage variant="error">{error}</StatusMessage>}
-        {success && (
-          <StatusMessage variant="success">
-            Password changed. Your other sessions were signed out.
-          </StatusMessage>
+        <div className="col-span-full">
+          <PasswordSetupFields
+            idPrefix="acct"
+            passwordLabel="New password"
+            username={username}
+            password={next}
+            confirm={confirm}
+            onPasswordChange={setNext}
+            onConfirmChange={setConfirm}
+            disabled={isSaving}
+          />
+        </div>
+        {error && (
+          <div className="col-span-full">
+            <StatusMessage variant="error">{error}</StatusMessage>
+          </div>
         )}
-        <TapeDeckButton
-          type="submit"
-          variant="amber"
-          disabled={!ok || isSaving}
-          icon={isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : undefined}
-        >
-          Change password
-        </TapeDeckButton>
+        {success && (
+          <div className="col-span-full">
+            <StatusMessage variant="success">
+              Password changed. Your other sessions were signed out.
+            </StatusMessage>
+          </div>
+        )}
+        <div className="col-span-full pt-1">
+          <TapeDeckButton
+            type="submit"
+            variant="amber"
+            disabled={!ok || isSaving}
+            icon={isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : undefined}
+          >
+            Change password
+          </TapeDeckButton>
+        </div>
       </form>
     </MachinedCard>
   );
