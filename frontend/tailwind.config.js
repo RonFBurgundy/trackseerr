@@ -7,6 +7,10 @@ export default {
   theme: {
     extend: {
       colors: {
+        neutral: {
+          500: "#8f8f8f",
+          600: "#7a7a7a",
+        },
         obsidian: {
           canvas: "#0a0a0a",
           surface: "#121212",

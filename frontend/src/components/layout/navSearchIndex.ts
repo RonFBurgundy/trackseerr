@@ -184,6 +184,7 @@ const SETTINGS: readonly SettingDef[] = [
   { label: 'Clear Logs', section: 'system', leaf: 'logs', anchor: 'Clear Logs', keywords: 'clear logs truncate delete purge output' },
   // Account
   { label: 'Account details', section: 'account', anchor: 'Account', keywords: 'account username profile auth sign in plex local' },
+  { label: 'Interface size', section: 'account', anchor: 'Interface size', keywords: 'display interface size text size font bigger larger zoom scale readability contrast high resolution ultrawide monitor small' },
   { label: 'Request quota', section: 'account', keywords: 'limit usage remaining requests' },
   { label: 'Change password', section: 'account', keywords: 'password credentials security' },
   { label: 'Two-factor authentication', section: 'account', keywords: 'mfa 2fa totp authenticator recovery codes security' },

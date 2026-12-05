@@ -6,6 +6,7 @@ import { ChangePasswordForm } from './ChangePasswordForm';
 import { MfaPanel } from './MfaPanel';
 import { UserNotificationsSection } from './UserNotificationsSection';
 import { ServerLoginsCard } from './ServerLoginsCard';
+import { DisplayCard } from './DisplayCard';
 
 export interface AccountPanelProps {
   accountHook: UseAccountReturn;
@@ -46,6 +47,8 @@ export const AccountPanel: React.FC<AccountPanelProps> = ({
           <dd>{isLocal ? 'Local account' : 'Plex'}</dd>
         </dl>
       </MachinedCard>
+
+      <DisplayCard />
 
       <MachinedCard className="p-3 sm:p-6 space-y-4">
         <h3 className="text-sm font-bold uppercase tracking-wider">Request quota</h3>

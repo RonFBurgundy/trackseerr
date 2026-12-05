@@ -1,4 +1,5 @@
 import { useCallback, useLayoutEffect, useState, type RefObject } from 'react';
+import { getUiScale } from '@/lib';
 
 /** Floor (px) for a filled list on a tiny viewport. */
 const MIN_FILL_PX = 220;
@@ -43,7 +44,7 @@ export function useFillViewportHeight(ref: RefObject<HTMLElement | null>, minPx:
       const viewportH = window.visualViewport?.height ?? window.innerHeight;
       available = viewportH - rect.top;
     }
-    const next = Math.max(minPx, Math.floor(available));
+    const next = Math.max(minPx, Math.floor(available / getUiScale()));
     setHeight((prev) => (prev === next ? prev : next));
   }, [ref, minPx]);
 

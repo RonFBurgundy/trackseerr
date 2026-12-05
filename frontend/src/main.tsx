@@ -1,7 +1,10 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
+import { applyUiScale } from '@/lib';
 import App from './App';
 import './index.css';
+
+applyUiScale();
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {
