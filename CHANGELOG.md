@@ -21,6 +21,8 @@ heading becomes the version and date.
 - Playlist tracks with a version label from Spotify, such as "Single Version", "Edit", "Bonus Track" or "2006 Remaster", now show as owned when your library has that song, instead of staying missing forever.
 - Requested playlist songs with a version label are now found in the music catalog and show up in Wanted as monitored.
 - Requested songs that are only on a deluxe or soundtrack edition, or whose title uses a fraction like "33⅓", are now placed on the right album and show up in Wanted.
+- The **View missing** list on a playlist now shows each song's real state (Monitored, Requested, Downloading or Not monitored). It used to say "unmonitored" for every song in native mode.
+- Playlists set to album or artist mode now request a song by itself when MusicBrainz can't find its album, or when the album it found doesn't contain the song. This works in Lidarr mode too.
 - Songs credited to several artists, such as "Angèle & Justice", now match a request for one of them, and labels like "(from GTAVI: The Album)" no longer count as a different version.
 - A playlist song whose request is already linked to a file you own now shows as owned, even when the playlist spells the title a little differently.
 
