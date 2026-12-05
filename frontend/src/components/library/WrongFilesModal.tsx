@@ -17,10 +17,13 @@ import { useRenameRelink } from '@/hooks/useRenameRelink';
 import { useWrongFiles, type WrongFileKind } from '@/hooks/useWrongFiles';
 import {
   ConfirmDialog,
+  ListRow,
   ObsidianModal,
   SelectionCheckbox,
+  StatusChip,
   TactileSwitch,
   TapeDeckButton,
+  type ListRowAction,
 } from '@/components/ui';
 import { CHIP_BASE, CHIP_RISKY, CHIP_SAFE } from './libraryChips';
 import { RelinkConflictModal } from './RelinkConflictModal';
@@ -51,14 +54,151 @@ const KIND_META: Record<WrongFileKind, KindMeta> = {
 
 const KIND_ORDER: ReadonlyArray<WrongFileKind> = ['different_song', 'different_version'];
 
-const KindChip: React.FC<{ kind: WrongFileKind }> = ({ kind }) => {
-  const info = KIND_META[kind];
-  return (
-    <span title={info.help} className={`${CHIP_BASE} ${info.risky ? CHIP_RISKY : CHIP_SAFE}`}>
-      {info.label}
-    </span>
+const SHARED_SONG_HELP =
+  'Another file also points at this song — at least one of them is wrong. Check by ear and relink one at a time';
+const DJ_MIX_HELP = 'Continuous mixes fingerprint unreliably — check by ear';
+
+interface WrongFileRowProps {
+  item: WrongFileItem;
+  isSelected: boolean;
+  relinkBusy: boolean;
+  deleteBusy: boolean;
+  batchBusy: boolean;
+  onToggleSelect: (fileId: string) => void;
+  onRelink: (fileId: string, targetTrackId: string) => void;
+  onRequestDelete: (item: WrongFileItem) => void;
+}
+
+const WrongFileRow: React.FC<WrongFileRowProps> = React.memo(({
+  item,
+  isSelected,
+  relinkBusy,
+  deleteBusy,
+  batchBusy,
+  onToggleSelect,
+  onRelink,
+  onRequestDelete,
+}) => {
+  const rowDisabled = relinkBusy || deleteBusy || batchBusy;
+  const filePath = item.relative_path || item.track_title;
+  const actualTrackId = item.actual_track_id;
+  const relinkTargetTitle = item.actual_track_title ?? item.actual_title ?? 'that track';
+  const relinkTargetArtist = item.actual_artist_name ?? item.actual_artist ?? 'that artist';
+
+  const kindMeta = KIND_META[item.kind];
+  const kindTone = item.kind === 'different_song' ? 'error' : 'attention';
+
+  const chips = (
+    <>
+      <StatusChip tone={kindTone} title={kindMeta.help}>
+        {kindMeta.label}
+      </StatusChip>
+      {item.claimed_by_others > 0 ? (
+        <StatusChip tone="attention" title={SHARED_SONG_HELP}>
+          Shared song
+        </StatusChip>
+      ) : item.album_is_mix ? (
+        <StatusChip tone="attention" title={DJ_MIX_HELP}>
+          DJ mix
+        </StatusChip>
+      ) : null}
+    </>
   );
-};
+
+  const actions: ListRowAction[] = [];
+  if (actualTrackId) {
+    actions.push({
+      key: 'relink',
+      label: 'Relink to this track',
+      icon: relinkBusy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Link2 className="h-3 w-3" />,
+      disabled: rowDisabled,
+      title: `Link this file to ${relinkTargetTitle} by ${relinkTargetArtist}`,
+      onSelect: () => onRelink(item.file_id, actualTrackId),
+    });
+  }
+  actions.push({
+    key: 'delete',
+    label: 'Delete file',
+    icon: deleteBusy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Trash2 className="h-3 w-3" />,
+    variant: 'danger',
+    disabled: rowDisabled,
+    onSelect: () => onRequestDelete(item),
+  });
+
+  const details = (
+    <div className="space-y-2">
+      <div className="space-y-1 font-mono text-tiny leading-tight">
+        <div className="flex items-start gap-1.5 text-neutral-400">
+          <span className="shrink-0 text-micro uppercase text-neutral-500 font-bold">File:</span>
+          <span className="break-all whitespace-normal">{filePath}</span>
+        </div>
+        <div className="flex items-start gap-1.5 text-neutral-300">
+          <span className="shrink-0 text-micro uppercase text-neutral-500 font-bold">Filed as:</span>
+          <span className="break-all whitespace-normal">
+            &ldquo;{item.artist_name} — {item.track_title}&rdquo; ({item.album_title})
+          </span>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <p className="flex items-start gap-1.5 break-words font-mono text-tiny text-[var(--status-error)]">
+          <TriangleAlert className="mt-0.5 h-3 w-3 shrink-0" />
+          <span>
+            Audio is actually: {item.actual_title ?? 'unknown track'}
+            {item.actual_artist ? ` — ${item.actual_artist}` : ''}
+          </span>
+        </p>
+        {!actualTrackId && (
+          <span className="font-mono text-tiny text-[var(--text-muted)]">
+            Not in your library — no track to relink to
+          </span>
+        )}
+      </div>
+
+      <div className="flex flex-wrap gap-1">
+        <StatusChip tone={kindTone} title={kindMeta.help}>
+          {kindMeta.label}
+        </StatusChip>
+        {item.claimed_by_others > 0 && (
+          <StatusChip tone="attention" title={SHARED_SONG_HELP}>
+            Shared song
+          </StatusChip>
+        )}
+        {item.album_is_mix && (
+          <StatusChip tone="attention" title={DJ_MIX_HELP}>
+            DJ mix
+          </StatusChip>
+        )}
+      </div>
+    </div>
+  );
+
+  return (
+    <ListRow
+      as="div"
+      className={`mb-1${isSelected ? ' ring-1 ring-[#e5a00d]/40' : ''}`}
+      tone="attention"
+      leading={
+        <SelectionCheckbox
+          name={`wrong-file-${item.file_id}`}
+          checked={isSelected}
+          onChange={() => onToggleSelect(item.file_id)}
+          label={`Select ${item.track_title}`}
+          inline
+        />
+      }
+      title={item.track_title}
+      titleText={item.track_title}
+      subtitle={`Audio is: ${item.actual_title ?? 'unknown track'}${item.actual_artist ? ` — ${item.actual_artist}` : ''}`}
+      chips={chips}
+      actions={actions}
+      primaryActionKey={actualTrackId ? 'relink' : undefined}
+      details={details}
+    />
+  );
+});
+
+WrongFileRow.displayName = 'WrongFileRow';
 
 function formatRemainingEstimate(
   done: number,
@@ -151,7 +291,7 @@ export const WrongFilesModal: React.FC<WrongFilesModalProps> = ({ isOpen, onClos
   const rowVirtualizer = useVirtualizer({
     count: filteredItems.length,
     getScrollElement: () => parentRef.current,
-    estimateSize: () => 92,
+    estimateSize: () => 56,
     overscan: 8,
   });
 
@@ -663,7 +803,7 @@ export const WrongFilesModal: React.FC<WrongFilesModalProps> = ({ isOpen, onClos
                     tabIndex={0}
                     role="region"
                     aria-label="Wrong files (scrollable)"
-                    className="virtual-scroll flex-1 min-h-[16rem] sm:flex-none sm:max-h-[min(450px,55vh)] overflow-y-auto border border-[#222222] rounded-[4px] bg-[#0d0d0d] divide-y divide-[#1c1c1c]"
+                    className="virtual-scroll flex-1 min-h-[16rem] sm:flex-none sm:max-h-[min(450px,55vh)] overflow-y-auto border border-[#222222] rounded-[4px] bg-[#0d0d0d] p-1"
                   >
                     <div
                       style={{
@@ -675,12 +815,6 @@ export const WrongFilesModal: React.FC<WrongFilesModalProps> = ({ isOpen, onClos
                       {rowVirtualizer.getVirtualItems().map((virtualRow) => {
                         const item = filteredItems[virtualRow.index];
                         if (!item) return null;
-                        const isSelected = selectedIds.has(item.file_id);
-                        const rowBusy = relinkBusyId === item.file_id || deleteBusyId === item.file_id;
-                        const filePath = item.relative_path || item.track_title;
-                        const actualTrackId = item.actual_track_id;
-                        const relinkTargetTitle = item.actual_track_title ?? item.actual_title ?? 'that track';
-                        const relinkTargetArtist = item.actual_artist_name ?? item.actual_artist ?? 'that artist';
 
                         return (
                           <div
@@ -694,110 +828,17 @@ export const WrongFilesModal: React.FC<WrongFilesModalProps> = ({ isOpen, onClos
                               width: '100%',
                               transform: `translateY(${virtualRow.start}px)`,
                             }}
-                            className={`p-2.5 transition-colors flex items-start gap-2.5 ${
-                              isSelected ? 'bg-[#181818]' : 'hover:bg-[#141414]'
-                            }`}
                           >
-                            <div className="pt-0.5 shrink-0">
-                              <SelectionCheckbox
-                                name={`wrong-file-${item.file_id}`}
-                                checked={isSelected}
-                                onChange={() => toggleSelect(item.file_id)}
-                                label={`Select ${item.track_title}`}
-                                inline
-                              />
-                            </div>
-
-                            <div className="min-w-0 flex-1">
-                              <div
-                                tabIndex={0}
-                                role="group"
-                                aria-label="File path and filed track (scrolls horizontally)"
-                                className="overflow-x-auto pb-1 font-mono text-tiny leading-tight"
-                              >
-                                <div className="w-max min-w-full space-y-1 whitespace-nowrap">
-                                  <div className="flex items-center gap-1.5 text-neutral-400">
-                                    <span className="shrink-0 text-micro uppercase text-neutral-500 font-bold">
-                                      File:
-                                    </span>
-                                    <span title={filePath}>{filePath}</span>
-                                  </div>
-                                  <div className="flex items-center gap-1.5 text-neutral-300">
-                                    <span className="shrink-0 text-micro uppercase text-neutral-500 font-bold">
-                                      Filed as:
-                                    </span>
-                                    <span>
-                                      &ldquo;{item.artist_name} — {item.track_title}&rdquo; ({item.album_title})
-                                    </span>
-                                  </div>
-                                </div>
-                              </div>
-
-                              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
-                                <p className="flex items-start gap-1.5 break-words font-mono text-tiny text-[var(--status-error)]">
-                                  <TriangleAlert className="mt-0.5 h-3 w-3 shrink-0" />
-                                  <span>
-                                    Audio is actually: {item.actual_title ?? 'unknown track'}
-                                    {item.actual_artist ? ` — ${item.actual_artist}` : ''}
-                                  </span>
-                                </p>
-                                {actualTrackId ? (
-                                  <TapeDeckButton
-                                    size="sm"
-                                    disabled={rowBusy || batchRelinking || batchDeleting}
-                                    title={`Link this file to ${relinkTargetTitle} by ${relinkTargetArtist}`}
-                                    onClick={() => void relink(item.file_id, actualTrackId)}
-                                    icon={
-                                      relinkBusyId === item.file_id ? (
-                                        <Loader2 className="h-3 w-3 animate-spin" />
-                                      ) : (
-                                        <Link2 className="h-3 w-3" />
-                                      )
-                                    }
-                                  >
-                                    Relink to this track
-                                  </TapeDeckButton>
-                                ) : (
-                                  <span className="font-mono text-tiny text-[var(--text-muted)]">
-                                    Not in your library — no track to relink to
-                                  </span>
-                                )}
-                                <TapeDeckButton
-                                  size="sm"
-                                  disabled={rowBusy || batchRelinking || batchDeleting}
-                                  onClick={() => setPendingDelete(item)}
-                                  icon={
-                                    deleteBusyId === item.file_id ? (
-                                      <Loader2 className="h-3 w-3 animate-spin" />
-                                    ) : (
-                                      <Trash2 className="h-3 w-3" />
-                                    )
-                                  }
-                                >
-                                  Delete file
-                                </TapeDeckButton>
-                              </div>
-
-                              <div className="tab-strip mt-1 h-4 overflow-x-auto flex items-center gap-1">
-                                <KindChip kind={item.kind} />
-                                {item.claimed_by_others > 0 && (
-                                  <span
-                                    title="Another file also points at this song — at least one of them is wrong. Check by ear and relink one at a time"
-                                    className={`${CHIP_BASE} ${CHIP_RISKY}`}
-                                  >
-                                    Shared song
-                                  </span>
-                                )}
-                                {item.album_is_mix && (
-                                  <span
-                                    title="Continuous mixes fingerprint unreliably — check by ear"
-                                    className={`${CHIP_BASE} ${CHIP_RISKY}`}
-                                  >
-                                    DJ mix
-                                  </span>
-                                )}
-                              </div>
-                            </div>
+                            <WrongFileRow
+                              item={item}
+                              isSelected={selectedIds.has(item.file_id)}
+                              relinkBusy={relinkBusyId === item.file_id}
+                              deleteBusy={deleteBusyId === item.file_id}
+                              batchBusy={batchRelinking || batchDeleting}
+                              onToggleSelect={toggleSelect}
+                              onRelink={(fileId, targetTrackId) => void relink(fileId, targetTrackId)}
+                              onRequestDelete={setPendingDelete}
+                            />
                           </div>
                         );
                       })}
