@@ -7,6 +7,8 @@ def test_norm_name_dollar_and_the():
     assert norm_name("Ke$ha") == norm_name("Kesha")
     assert norm_name("The Black Eyed Peas") == norm_name("Black Eyed Peas")
     assert norm_name("Beyoncé") == "beyonce"
+    assert norm_name("Beyoncé") == norm_name("Beyonce")
+    assert norm_name("坂本龍一") != ""
 
 
 def test_artist_credits_split():

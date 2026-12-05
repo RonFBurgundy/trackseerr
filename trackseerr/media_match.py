@@ -1,14 +1,14 @@
 """Pure helpers for matching tracks and artist credits across music services."""
 
 import re
-import unicodedata
 from difflib import SequenceMatcher
 
 from trackseerr.search_terms import title_core, version_descriptor
+from trackseerr.text_fold import fold_text
 from trackseerr.text_limits import cap
 
 _DOLLAR_RE = re.compile(r"\$")
-_NON_ALPHANUM_RE = re.compile(r"[^a-z0-9]+")
+_NON_ALPHANUM_RE = re.compile(r"[\W_]+", re.UNICODE)
 _LEADING_THE_RE = re.compile(r"^the\s+")
 _SPLIT_CREDITS_RE = re.compile(
     r"\s*(?:[;,/&]|\bfeat\.?|\bft\.?|\bfeaturing\b|\bwith\b|\band\b|\bx\b)\s*",
@@ -17,11 +17,10 @@ _SPLIT_CREDITS_RE = re.compile(
 
 
 def norm_name(text: str) -> str:
-    """NFKD-fold accents to ASCII, lowercase, $->s, strip leading 'the ', collapse non-alphanumeric to spaces."""
+    """Fold accents, lowercase, $->s, strip leading 'the ', collapse non-alphanumeric to spaces."""
     if not text:
         return ""
-    # NFKD-fold accents to ASCII
-    folded = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
+    folded = fold_text(text)
     lowered = folded.lower()
     # $ -> s
     dollar_subbed = _DOLLAR_RE.sub("s", lowered).strip()

@@ -1049,6 +1049,7 @@ def test_artist_loose_key() -> None:
     assert artist_loose_key("Pete Rodriguez") == "pete rodriguez"
     assert artist_loose_key("Pete Rodriguez (Salsa)") == "pete rodriguez"
     assert artist_loose_key("Beyoncé") == artist_loose_key("Beyonce")
+    assert artist_loose_key("Ørsted") == artist_loose_key("Orsted")
     assert artist_loose_key("Prince") != artist_loose_key("Princess")
 
 

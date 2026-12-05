@@ -283,3 +283,8 @@ def test_clear_different_song_is_safe(app_and_client, test_db, admin):
     assert item["claimed_by_others"] == 0
     assert item["album_is_mix"] is False
     assert item["safe"] is True
+
+
+def test_base_tokens_fold_vulgar_fractions_and_initialisms():
+    assert wf._base_tokens("War at 33⅓") == wf._base_tokens("War At 33 1,3")
+    assert wf._base_tokens("A Whole Lot of B.S.") == wf._base_tokens("Whole Lot of BS")
