@@ -161,7 +161,7 @@ def test_library_stats_and_browsing_routes(
     assert artists[0]["name"] == "Radiohead"
     assert artists[0]["album_count"] == 1
     assert artists[0]["track_count"] == 1
-    assert artists[0]["image_url"] == "https://example.com/okc.jpg"
+    assert artists[0]["image_url"] == "/api/library/artists/art-1/image"
 
     # Search query
     resp_search = client.get("/api/library/artists?query=Radio", headers=admin_headers)
@@ -181,7 +181,7 @@ def test_library_stats_and_browsing_routes(
     assert len(art_detail["albums"]) == 1
     assert art_detail["albums"][0]["id"] == "alb-1"
     assert all(alb["artist_name"] == art_detail["name"] for alb in art_detail["albums"])
-    assert art_detail["image_url"] == "https://example.com/okc.jpg"
+    assert art_detail["image_url"] == "/api/library/artists/art-1/image"
 
     # Artist 404
     resp_art_404 = client.get("/api/library/artists/unknown-id", headers=admin_headers)
@@ -223,7 +223,7 @@ def test_library_stats_and_browsing_routes(
     assert resp_trks_filtered.status_code == 200
     assert len(resp_trks_filtered.json()) == 1
 
-    # Verify metadata_json image_url takes precedence over child album cover_url
+    # Verify artist detail and list both return the unversioned proxy URL when no local art_version exists
     test_db.upsert_library_artist({
         "id": "art-1",
         "name": "Radiohead",
@@ -231,11 +231,11 @@ def test_library_stats_and_browsing_routes(
     })
     resp_art_meta = client.get("/api/library/artists/art-1", headers=admin_headers)
     assert resp_art_meta.status_code == 200
-    assert resp_art_meta.json()["image_url"] == "https://example.com/radiohead_artist.jpg"
+    assert resp_art_meta.json()["image_url"] == "/api/library/artists/art-1/image"
 
     resp_artists_meta = client.get("/api/library/artists", headers=admin_headers)
     assert resp_artists_meta.status_code == 200
-    assert resp_artists_meta.json()[0]["image_url"] == "https://example.com/radiohead_artist.jpg"
+    assert resp_artists_meta.json()[0]["image_url"] == "/api/library/artists/art-1/image"
 
 
 # =========================================================================

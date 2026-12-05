@@ -1,7 +1,6 @@
 """Shared helpers and internal utilities for library routes."""
 
 import sqlite3
-import json
 import logging
 import os
 from pathlib import Path
@@ -272,6 +271,13 @@ def _versioned_art_url(kind: str, item_id: Any, version: Optional[str], fallback
         return fallback
     leaf = "image" if kind == "artist" else "cover"
     return f"/api/library/{kind}s/{item_id}/{leaf}?v={version}"
+
+def artist_tile_image_url(artist: dict[str, Any]) -> str:
+    """Returns the tile/detail image URL for a native artist: versioned local URL when cached, else the proxy route."""
+    artist_id = artist["id"]
+    fallback = f"/api/library/artists/{artist_id}/image"
+    return _versioned_art_url("artist", artist_id, artist.get("art_version"), fallback) or fallback
+
 
 def _art_media_type(path: Path) -> str:
     return "image/png" if path.suffix.lower() == ".png" else "image/jpeg"
@@ -553,7 +559,6 @@ def _enrich_artists(db: Database, artists: list[dict[str, Any]]) -> list[dict[st
         return []
     artist_ids = [a["id"] for a in artists if a.get("id") is not None]
     album_counts: dict[Any, int] = {}
-    cover_urls: dict[Any, str] = {}
     if artist_ids:
         with db.reader() as conn:
             for chunk in _chunked(artist_ids, 500):
@@ -563,11 +568,6 @@ def _enrich_artists(db: Database, artists: list[dict[str, Any]]) -> list[dict[st
                     list(chunk),
                 )
                 album_counts.update(dict(album_cur.fetchall()))
-                cover_cur = conn.execute(
-                    f"SELECT artist_id, cover_url FROM library_albums WHERE artist_id IN ({placeholders}) AND cover_url IS NOT NULL AND cover_url != '' GROUP BY artist_id",
-                    list(chunk),
-                )
-                cover_urls.update(dict(cover_cur.fetchall()))
     track_counts = _artist_track_counts(db, artist_ids)
     tag_ids = db.get_artist_tags_map(artist_ids)
 
@@ -580,28 +580,7 @@ def _enrich_artists(db: Database, artists: list[dict[str, Any]]) -> list[dict[st
         a_dict["track_count"] = tc
         a_dict["total_track_count"] = ttc
         a_dict["track_file_count"] = tfc
-
-        # Image resolution: parsed metadata_json image_url or first album cover_url
-        img: Optional[str] = None
-        if a_dict.get("metadata_json"):
-            try:
-                m = (
-                    json.loads(a_dict["metadata_json"])
-                    if isinstance(a_dict["metadata_json"], str)
-                    else a_dict["metadata_json"]
-                )
-                if isinstance(m, dict):
-                    img = (
-                        m.get("image_url")
-                        or m.get("picture_xl")
-                        or m.get("picture_large")
-                        or m.get("picture")
-                    )
-            except (ValueError, TypeError, json.JSONDecodeError):
-                pass
-        if not img:
-            img = cover_urls.get(artist["id"])
-        a_dict["image_url"] = _versioned_art_url("artist", artist["id"], a_dict.get("art_version"), img)
+        a_dict["image_url"] = artist_tile_image_url(a_dict)
         results.append(a_dict)
     return _with_discovery_ids(db, results)
 

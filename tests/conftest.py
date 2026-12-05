@@ -526,6 +526,7 @@ def art_scheduler_calls(request, monkeypatch):
         art_pipeline.art_backfill_scheduler, "start", lambda *a, **kw: calls.scheduler_start.append((a, kw)) or False
     )
     monkeypatch.setattr(art_fallback, "request_album_cover_fallback", lambda *a, **kw: False)
+    monkeypatch.setattr(art_fallback, "request_artist_image_fallback", lambda *a, **kw: False)
     yield calls
 
 
