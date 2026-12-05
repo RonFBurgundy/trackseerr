@@ -8,7 +8,7 @@ import type {
   PlexUserOption,
 } from '@/types/models';
 import type { MoveDirection } from '@/hooks/usePlexPlaylists';
-import { ObsidianModal, TapeDeckButton, TactileSwitch, CassetteLoader } from '@/components/ui';
+import { ObsidianModal, TapeDeckButton, TactileSwitch, CassetteLoader, ListRow } from '@/components/ui';
 import { PlexKindBadge, PlexOwnerBadge } from './PlexBadges';
 
 export interface PlexPlaylistDetailModalProps {
@@ -186,48 +186,43 @@ const DetailBody: React.FC<BodyProps> = ({
         ) : items.length === 0 ? (
           <div className="text-center py-6 text-neutral-500 font-mono text-xs">No tracks.</div>
         ) : (
-          <ul className="divide-y divide-[#1f1f1f] border border-[#222222] rounded-[3px] bg-[#0f0f0f]">
+          <ul className="flex flex-col gap-1">
             {items.map((item, idx) => (
-              <li key={item.playlist_item_id} className="flex items-center gap-2 px-3 py-2">
-                <span className="w-6 text-right text-micro font-mono text-neutral-600">{idx + 1}</span>
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm text-white truncate">{item.title}</p>
-                  <p className="text-xs text-neutral-400 truncate">
-                    {item.artist}
-                    {item.album ? ` · ${item.album}` : ''}
-                  </p>
-                </div>
-                <span className="hidden sm:inline text-micro font-mono text-neutral-500">
-                  {formatDuration(item.duration_ms)}
-                </span>
-                <div className="flex items-center gap-1">
-                  <TapeDeckButton
-                    size="sm"
-                    disabled={isSmart || idx === 0}
-                    title={isSmart ? SMART_HINT : 'Move up'}
-                    aria-label="Move track up"
-                    onClick={() => void onMoveItem(item, 'up')}
-                    icon={<ArrowUp className="h-3.5 w-3.5" />}
-                  />
-                  <TapeDeckButton
-                    size="sm"
-                    disabled={isSmart || idx === items.length - 1}
-                    title={isSmart ? SMART_HINT : 'Move down'}
-                    aria-label="Move track down"
-                    onClick={() => void onMoveItem(item, 'down')}
-                    icon={<ArrowDown className="h-3.5 w-3.5" />}
-                  />
-                  <TapeDeckButton
-                    size="sm"
-                    variant="danger"
-                    disabled={isSmart}
-                    title={isSmart ? SMART_HINT : 'Remove from playlist'}
-                    aria-label="Remove track"
-                    onClick={() => void onRemoveItem(item)}
-                    icon={<Trash2 className="h-3.5 w-3.5" />}
-                  />
-                </div>
-              </li>
+              <ListRow
+                as="li"
+                key={item.playlist_item_id}
+                leading={<span className="w-6 text-right text-micro font-mono text-neutral-500">{idx + 1}</span>}
+                title={item.title}
+                titleText={item.title}
+                subtitle={[item.artist, item.album, formatDuration(item.duration_ms)].filter(Boolean).join(' · ')}
+                actions={[
+                  {
+                    key: 'up',
+                    label: 'Move up',
+                    icon: <ArrowUp className="h-3.5 w-3.5" />,
+                    disabled: isSmart || idx === 0,
+                    title: isSmart ? SMART_HINT : undefined,
+                    onSelect: () => void onMoveItem(item, 'up'),
+                  },
+                  {
+                    key: 'down',
+                    label: 'Move down',
+                    icon: <ArrowDown className="h-3.5 w-3.5" />,
+                    disabled: isSmart || idx === items.length - 1,
+                    title: isSmart ? SMART_HINT : undefined,
+                    onSelect: () => void onMoveItem(item, 'down'),
+                  },
+                  {
+                    key: 'remove',
+                    label: 'Remove from playlist',
+                    icon: <Trash2 className="h-3.5 w-3.5" />,
+                    variant: 'danger',
+                    disabled: isSmart,
+                    title: isSmart ? SMART_HINT : undefined,
+                    onSelect: () => void onRemoveItem(item),
+                  },
+                ]}
+              />
             ))}
           </ul>
         )}
