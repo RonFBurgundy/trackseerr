@@ -1453,7 +1453,11 @@ class ImportPipelineMixin(ImportCatalogMixin):
 
         track_id = job.item.get("track_id")
         track = db.get_library_track(str(track_id)) if track_id is not None else None
-        cat_id = req.get("catalog_track_id") if req else None
+        cat_id = (
+            db.get_request_catalog_link(str(req["id"]))[0]
+            if req and req.get("id") is not None
+            else None
+        )
         if track is None and cat_id is not None:
             track = db.get_library_track(str(cat_id))
 

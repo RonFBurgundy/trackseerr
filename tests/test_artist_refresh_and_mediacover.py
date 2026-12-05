@@ -1020,6 +1020,7 @@ def test_refresh_normal_artist_still_syncs(test_db: Database):
     assert albums[0]["title"] == "Normal Album"
 
 
+@pytest.mark.real_artist_art_fill
 def test_refresh_fills_artist_picture_for_musicbrainz_artist(test_db: Database):
     artist_id = "art-mb-pic"
     test_db.upsert_library_artist(
@@ -1064,6 +1065,7 @@ def test_refresh_fills_artist_picture_for_musicbrainz_artist(test_db: Database):
     assert updated["foreign_artist_id"] is None
 
 
+@pytest.mark.real_artist_art_fill
 def test_refresh_skips_picture_for_name_mismatch(test_db: Database):
     artist_id = "art-mb-mismatch"
     test_db.upsert_library_artist(

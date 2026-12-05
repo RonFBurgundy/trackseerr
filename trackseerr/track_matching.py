@@ -460,13 +460,14 @@ def resolve_download_expected_tracks(
         req_track = db.get_library_track(item["track_id"])
         if req_track:
             target_album = db.get_library_album(req_track["album_id"])
-    if not target_album and req:
-        if req.get("catalog_track_id"):
-            cat_track = db.get_library_track(str(req["catalog_track_id"]))
+    if not target_album and req and req.get("id") is not None:
+        cat_track_id, cat_album_id = db.get_request_catalog_link(str(req["id"]))
+        if cat_track_id:
+            cat_track = db.get_library_track(cat_track_id)
             if cat_track and cat_track.get("album_id"):
                 target_album = db.get_library_album(str(cat_track["album_id"]))
-        if not target_album and req.get("catalog_album_id"):
-            target_album = db.get_library_album(str(req["catalog_album_id"]))
+        if not target_album and cat_album_id:
+            target_album = db.get_library_album(cat_album_id)
 
     art_name_cand = item.get("artist") or (req.get("artist") if req else None)
     alb_title_cand = (

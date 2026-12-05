@@ -83,8 +83,7 @@ class RequestStoreMixin:
                        r.cover_url, r.preview_url, r.status, r.release_date, r.foreign_id,
                        r.quality_profile_id, r.current_quality, r.cutoff_met,
                        r.created_at, r.updated_at, r.batch_id, r.batch_kind, r.status_reason, r.status_message,
-                       r.next_attempt_at, r."trigger", r.trigger_ref, r.trigger_label,
-                       r.catalog_track_id, r.catalog_album_id, u.username
+                       r.next_attempt_at, r."trigger", r.trigger_ref, r.trigger_label, u.username
                 FROM music_requests r
                 LEFT JOIN users u ON r.user_id = u.id
                 WHERE r.id = ?
@@ -93,6 +92,21 @@ class RequestStoreMixin:
             )
             row = cur.fetchone()
             return dict(row) if row else None
+
+    def get_request_catalog_link(self, request_id: str) -> tuple[Optional[str], Optional[str]]:
+        """Return (catalog_track_id, catalog_album_id) for a request, or (None, None) if missing."""
+        with self.reader() as conn:
+            cur = conn.execute(
+                "SELECT catalog_track_id, catalog_album_id FROM music_requests WHERE id = ?",
+                (str(request_id),),
+            )
+            row = cur.fetchone()
+            if row is None:
+                return (None, None)
+            return (
+                str(row["catalog_track_id"]) if row["catalog_track_id"] is not None else None,
+                str(row["catalog_album_id"]) if row["catalog_album_id"] is not None else None,
+            )
 
     _REQUEST_STATUS_ALIASES: dict[str, tuple[str, ...]] = {
         "pending": ("pending",),
