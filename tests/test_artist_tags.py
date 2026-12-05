@@ -565,7 +565,7 @@ def test_library_scanner_evaluates_with_artist_tags_once_per_artist(db, tmp_path
     from trackseerr import quality
 
     with patch("trackseerr.library_scanner.inspect_audio_file", side_effect=lambda p: meta[str(Path(p).resolve())]), \
-         patch("trackseerr.library_scanner.evaluate_release", wraps=quality.evaluate_release) as ev, \
+         patch("trackseerr.quality_cutoff.evaluate_release", wraps=quality.evaluate_release) as ev, \
          patch("trackseerr.library_scanner.delay_gate.artist_tags", wraps=delay_gate.artist_tags) as lookup:
         res = LibraryScanner().scan(db, root_folder=str(tmp_path / "music"))
     assert res["status"] == "completed"

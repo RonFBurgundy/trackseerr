@@ -934,3 +934,71 @@ class TestTrackIdentity:
         assert (files["/m/z7/2.flac"]["disc"], files["/m/z7/2.flac"]["num"]) == (2, 8)
         assert files["/m/z7/2.flac"]["title"].endswith("dub)")
         assert (files["/m/z7/3.flac"]["num"], files["/m/z7/4.flac"]["num"]) == (90, 91)
+
+    def test_import_scores_cutoff_against_default_profile(self, db: Database):
+        default_prof = db.get_default_quality_profile()
+        assert default_prof["cutoff"] == "FLAC 16bit"
+
+        payload: dict[str, list[dict[str, Any]]] = {
+            "artists": [
+                {"id": 101, "artistName": "Zero 7", "foreignArtistId": "mbid-art-z7", "monitored": True},
+            ],
+            "albums": [
+                {"id": 201, "artistId": 101, "title": "Simple Things", "monitored": True},
+            ],
+            "tracks": [
+                {
+                    "id": 1,
+                    "artistId": 101,
+                    "albumId": 201,
+                    "trackFileId": 1001,
+                    "title": "I Have Seen",
+                    "trackNumber": 1,
+                    "mediumNumber": 1,
+                    "foreignTrackId": "mbid-trk-1",
+                },
+                {
+                    "id": 2,
+                    "artistId": 101,
+                    "albumId": 201,
+                    "trackFileId": 1002,
+                    "title": "Polaris",
+                    "trackNumber": 2,
+                    "mediumNumber": 1,
+                    "foreignTrackId": "mbid-trk-2",
+                },
+            ],
+            "track_files": [
+                {
+                    "id": 1001,
+                    "albumId": 201,
+                    "artistId": 101,
+                    "path": "/m/z7/01.mp3",
+                    "relativePath": "01.mp3",
+                    "size": 5_000_000,
+                    "quality": {"quality": {"name": "MP3-320"}},
+                    "mediaInfo": {"audioCodec": "MP3", "audioBitrate": 320},
+                },
+                {
+                    "id": 1002,
+                    "albumId": 201,
+                    "artistId": 101,
+                    "path": "/m/z7/02.flac",
+                    "relativePath": "02.flac",
+                    "size": 25_000_000,
+                    "quality": {"quality": {"name": "FLAC"}},
+                    "mediaInfo": {"audioCodec": "FLAC", "audioBitrate": 900},
+                },
+            ],
+        }
+
+        _run_import(db, payload)
+
+        mp3_row = db.get_library_file_by_path("/m/z7/01.mp3")
+        flac_row = db.get_library_file_by_path("/m/z7/02.flac")
+        assert mp3_row is not None
+        assert mp3_row["quality_name"] == "MP3-320"
+        assert mp3_row["cutoff_met"] is False
+        assert flac_row is not None
+        assert flac_row["quality_name"] == "FLAC"
+        assert flac_row["cutoff_met"] is True
