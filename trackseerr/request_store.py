@@ -464,6 +464,35 @@ class RequestStoreMixin:
             row = cur.fetchone()
             return str(row["catalog_track_id"]) if row is not None else None
 
+    def get_request_monitor_lookup(self) -> tuple[set[tuple[str, str]], set[tuple[str, str]]]:
+        """Return (newest_monitored_keys, open_request_keys) keyed by (casefolded artist, casefolded title)."""
+        with self.reader() as conn:
+            rows = conn.execute(
+                """
+                SELECT r.artist, r.title, r.status, COALESCE(lt.monitored, 0) AS catalog_monitored
+                FROM music_requests r
+                LEFT JOIN library_tracks lt ON lt.id = r.catalog_track_id
+                ORDER BY r.created_at DESC, r.rowid DESC
+                """
+            ).fetchall()
+        seen_newest: set[tuple[str, str]] = set()
+        monitored_linked: set[tuple[str, str]] = set()
+        open_requests: set[tuple[str, str]] = set()
+        for row in rows:
+            key = (
+                str(row["artist"] or "").strip().casefold(),
+                str(row["title"] or "").strip().casefold(),
+            )
+            if not key[0] or not key[1]:
+                continue
+            if key not in seen_newest:
+                seen_newest.add(key)
+                if int(row["catalog_monitored"] or 0) == 1:
+                    monitored_linked.add(key)
+            if str(row["status"] or "").strip().lower() in ("pending", "approved", "processing"):
+                open_requests.add(key)
+        return monitored_linked, open_requests
+
     def delete_request(self, request_id: str) -> bool:
         """Deletes a request by ID."""
         with self._lock:

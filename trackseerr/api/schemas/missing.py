@@ -16,6 +16,8 @@ class MissingTrack(ApiModel):
     album: str = ""
     url: str = ""
     lidarr_status: str
+    monitor_state: Optional[Literal["monitored", "grabbed", "requested", "not_monitored"]] = None
+    """Effective monitoring state in the active library manager (native or Lidarr)."""
     list_applied_at: Optional[str] = None
     artist_added_by_item: int = 0
     attempts: int = 0

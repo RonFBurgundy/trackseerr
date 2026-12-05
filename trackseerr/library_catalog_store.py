@@ -9,7 +9,7 @@ import json
 import logging
 import sqlite3
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import Any, Optional, Union
 
@@ -581,6 +581,31 @@ class LibraryCatalogStoreMixin:
         for r in rows:
             out.setdefault(str(r[0]), []).append(self._credit_row(r))
         return out
+
+    def get_monitored_track_titles_by_artists(self, clean_names: Iterable[str]) -> dict[str, list[str]]:
+        """Return monitored library_tracks titles grouped by library_artists.clean_name."""
+        names = sorted({n for n in clean_names if n})
+        if not names:
+            return {}
+        grouped: dict[str, list[str]] = {}
+        chunk_size = 500
+        with self.reader() as conn:
+            for i in range(0, len(names), chunk_size):
+                chunk = names[i : i + chunk_size]
+                marks = ",".join("?" for _ in chunk)
+                rows = conn.execute(
+                    f"""
+                    SELECT la.clean_name, lt.title
+                    FROM library_tracks lt
+                    JOIN library_artists la ON la.id = lt.artist_id
+                    WHERE lt.monitored = 1
+                      AND la.clean_name IN ({marks})
+                    """,
+                    tuple(chunk),
+                ).fetchall()
+                for row in rows:
+                    grouped.setdefault(str(row["clean_name"]), []).append(str(row["title"]))
+        return grouped
 
     def get_library_track(self, track_id: str) -> Optional[dict[str, Any]]:
         """Retrieves a single library track by ID."""
