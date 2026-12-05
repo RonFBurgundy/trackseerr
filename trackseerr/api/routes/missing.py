@@ -37,6 +37,7 @@ from trackseerr.library_search import search_library
 from trackseerr.media_servers import MediaServer, as_media_server, registry
 from trackseerr.models import IssueStatus
 from trackseerr.library_manager import MODE_NATIVE, ModeChanged, work_guard
+from trackseerr.missing_state import annotate_monitor_state
 from trackseerr.storage import Database
 
 logger = logging.getLogger(__name__)
@@ -118,11 +119,11 @@ def get_missing_tracks(
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail="Access denied to requested playlist missing tracks",
                 )
-            return db.get_missing_tracks(playlist_id=playlist_id)
+            return annotate_monitor_state(db, db.get_missing_tracks(playlist_id=playlist_id))
         all_tracks = db.get_missing_tracks()
-        return [t for t in all_tracks if t["playlist_id"] in user_playlists]
+        return annotate_monitor_state(db, [t for t in all_tracks if t["playlist_id"] in user_playlists])
 
-    return db.get_missing_tracks(playlist_id=playlist_id)
+    return annotate_monitor_state(db, db.get_missing_tracks(playlist_id=playlist_id))
 
 
 @router.get("/csv")

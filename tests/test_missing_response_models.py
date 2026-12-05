@@ -24,6 +24,7 @@ def seeded(db):
 def test_list_missing_tracks(client, seeded, admin, alice):
     rows = ok(client.get(M, headers=admin))
     assert {r["title"] for r in rows} == {"Airbag", "Lucky"} and rows[0]["playlist_id"] == "pl-1"
+    assert all(r["monitor_state"] in {"monitored", "grabbed", "requested", "not_monitored"} for r in rows)
     assert len(ok(client.get(f"{M}?playlist_id=pl-1", headers=admin))) == 2
     assert client.get(M, headers=alice).status_code == 403
 
