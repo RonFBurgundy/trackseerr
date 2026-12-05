@@ -134,6 +134,68 @@ def test_open_request_is_requested(db: Database) -> None:
     assert all(r["monitor_state"] == "requested" for r in annotated)
 
 
+def test_alias_target_request_is_requested(db: Database) -> None:
+    db.upsert_track_alias(
+        "Song (Remastered)",
+        "Band",
+        "alias",
+        "pending",
+        target_title="Song",
+        target_artist="Band",
+    )
+    _create_req(db, req_id="req-alias-p", artist="Band", title="Song", status=RequestStatus.PENDING)
+    rows = _seed_missing(db, [{"title": "Song (Remastered)", "artist": "Band"}])
+    annotated = annotate_monitor_state(db, rows)
+    assert annotated[0]["monitor_state"] == "requested"
+    assert annotated[0]["title"] == "Song (Remastered)"
+
+
+def test_approved_alias_target_request_is_requested(db: Database) -> None:
+    db.upsert_track_alias(
+        "Song (Remastered)",
+        "Band",
+        "alias",
+        "approved",
+        target_title="Song",
+        target_artist="Band",
+    )
+    _create_req(db, req_id="req-alias-a", artist="Band", title="Song", status=RequestStatus.PENDING)
+    rows = _seed_missing(db, [{"title": "Song (Remastered)", "artist": "Band"}])
+    annotated = annotate_monitor_state(db, rows)
+    assert annotated[0]["monitor_state"] == "requested"
+    assert annotated[0]["title"] == "Song (Remastered)"
+
+
+def test_ignore_alias_does_not_redirect(db: Database) -> None:
+    db.upsert_track_alias(
+        "Song (Remastered)",
+        "Band",
+        "ignore",
+        "approved",
+        target_title="Song",
+        target_artist="Band",
+    )
+    _create_req(db, req_id="req-alias-i", artist="Band", title="Song", status=RequestStatus.PENDING)
+    rows = _seed_missing(db, [{"title": "Song (Remastered)", "artist": "Band"}])
+    annotated = annotate_monitor_state(db, rows)
+    assert annotated[0]["monitor_state"] == "not_monitored"
+
+
+def test_rejected_alias_does_not_redirect(db: Database) -> None:
+    db.upsert_track_alias(
+        "Song (Remastered)",
+        "Band",
+        "alias",
+        "rejected",
+        target_title="Song",
+        target_artist="Band",
+    )
+    _create_req(db, req_id="req-alias-r", artist="Band", title="Song", status=RequestStatus.PENDING)
+    rows = _seed_missing(db, [{"title": "Song (Remastered)", "artist": "Band"}])
+    annotated = annotate_monitor_state(db, rows)
+    assert annotated[0]["monitor_state"] == "not_monitored"
+
+
 def test_available_request_without_catalog_is_not_monitored(db: Database) -> None:
     _create_req(db, req_id="req-1", artist="Artist A", title="Done Song", status=RequestStatus.AVAILABLE)
     rows = _seed_missing(db, [{"title": "Done Song", "artist": "Artist A"}])
