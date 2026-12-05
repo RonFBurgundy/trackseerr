@@ -22,6 +22,11 @@
   --text-scale: 1;
 }
 
+/* Text size is for large screens; phone layouts are single-row by design and would overflow. */
+@media (max-width: 639.98px) {
+  :root { --text-scale: 1 !important; }
+}
+
 input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color: var(--accent-amber); }
 
 /* House scrollbar: one rule for every scroll container (html, body, main, panels, modals). */

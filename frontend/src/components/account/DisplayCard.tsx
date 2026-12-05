@@ -42,7 +42,7 @@ export const DisplayCard: React.FC = () => {
           onChange={handleChange}
         />
         <p className="text-tiny text-neutral-400">
-          Makes text bigger in this browser only; the layout stays the same. Auto picks 110% on very wide or high-resolution screens. Your browser&apos;s zoom (Ctrl +) makes everything bigger instead.
+          Makes text bigger in this browser only; the layout stays the same. Auto picks 110% on very wide or high-resolution screens. Your browser&apos;s zoom (Ctrl +) makes everything bigger instead. Phones always use 100%.
         </p>
       </div>
     </MachinedCard>
