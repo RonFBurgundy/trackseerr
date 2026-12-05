@@ -643,6 +643,73 @@ def _request_as_owner(db: Database, config: Any, playlist: dict[str, Any]) -> di
     return request_missing_tracks(db, config, playlist, owner)
 
 
+def _apply_playlist_row(
+    db: Database,
+    config: Any,
+    playlist: dict[str, Any],
+    row: dict[str, Any],
+    mode: str,
+    actor: Optional[dict[str, Any]],
+    enricher: Optional[MbidEnricherClient],
+    counts: dict[str, int],
+) -> None:
+    """Applies one missing playlist row in album/artist mode, falling back to a track request when unresolved."""
+    playlist_id = str(playlist["id"])
+    track_id = int(row["id"])
+    item = ListItem(
+        kind="track",
+        artist_name=str(row.get("artist") or ""),
+        album_title=str(row.get("album") or ""),
+        track_title=str(row.get("title") or ""),
+    )
+    trigger = GrabTrigger(
+        TRIGGER_PLAYLIST,
+        ref=playlist_id,
+        label=playlist.get("name"),
+        actor_user_id=str(actor["id"]) if actor else None,
+    )
+    try:
+        result = apply_list_item(
+            db,
+            config,
+            item,
+            mode,
+            requested_by=actor,
+            enricher=enricher,
+            artist_added=bool(row.get("artist_added_by_item")),
+            on_artist_added=lambda tid=track_id: db.mark_missing_track_artist_added(tid),
+            trigger=trigger,
+        )
+        if result.status == STATUS_UNRESOLVED and item.track_title.strip() and actor is not None:
+            fallback = apply_list_item(db, config, item, "track", requested_by=actor, trigger=trigger)
+            if fallback.status == STATUS_APPLIED:
+                counts[STATUS_APPLIED] += 1
+                db.mark_missing_tracks_list_applied([track_id])
+                logger.info(
+                    "Playlist %s: '%s – %s' has no MusicBrainz album; requested the song itself instead",
+                    playlist_id,
+                    item.artist_name,
+                    item.track_title,
+                )
+                return
+    except Exception:  # one bad track must not abort the rest; the cause is logged with its traceback
+        logger.exception("Playlist %s: applying missing track %s failed", playlist_id, track_id)
+        counts["failed"] += 1
+        return
+    counts[result.status if result.status in counts else "failed"] += 1
+    if result.status == STATUS_APPLIED:
+        db.mark_missing_tracks_list_applied([track_id])
+        return
+    reason = f"{result.status} ({result.error})" if result.error else result.status
+    logger.info(
+        "Playlist %s: '%s – %s' not applied: %s",
+        playlist_id,
+        item.artist_name,
+        item.track_title,
+        reason,
+    )
+
+
 def apply_playlist_missing(
     db: Database, config: Any, playlist_id: str, *, enricher: Optional[MbidEnricherClient] = None
 ) -> dict[str, int]:
@@ -694,43 +761,7 @@ def apply_playlist_missing(
         mode,
     )
     for row in todo:
-        track_id = int(row["id"])
-        try:
-            result = apply_list_item(
-                db,
-                config,
-                ListItem(
-                    kind="track",
-                    artist_name=str(row.get("artist") or ""),
-                    album_title=str(row.get("album") or ""),
-                    track_title=str(row.get("title") or ""),
-                ),
-                mode,
-                requested_by=actor,
-                enricher=enricher,
-                artist_added=bool(row.get("artist_added_by_item")),
-                on_artist_added=lambda tid=track_id: db.mark_missing_track_artist_added(tid),
-                trigger=GrabTrigger(
-                    TRIGGER_PLAYLIST, ref=playlist_id, label=playlist.get("name"),
-                    actor_user_id=str(actor["id"]) if actor else None,
-                ),
-            )
-        except Exception:  # one bad track must not abort the rest; the cause is logged with its traceback
-            logger.exception("Playlist %s: applying missing track %s failed", playlist_id, track_id)
-            counts["failed"] += 1
-            continue
-        counts[result.status if result.status in counts else "failed"] += 1
-        if result.status == STATUS_APPLIED:
-            db.mark_missing_tracks_list_applied([track_id])
-        else:
-            reason = f"{result.status} ({result.error})" if result.error else result.status
-            logger.info(
-                "Playlist %s: '%s – %s' not applied: %s",
-                playlist_id,
-                str(row.get("artist") or ""),
-                str(row.get("title") or ""),
-                reason,
-            )
+        _apply_playlist_row(db, config, playlist, row, mode, actor, enricher, counts)
     logger.info("Playlist %s (%s): %s", playlist_id, playlist_name, counts)
     return counts
 
