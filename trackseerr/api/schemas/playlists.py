@@ -125,6 +125,8 @@ class PlaylistTrackItem(ApiModel):
     album: str = ""
     status: Literal["pending", "matched", "missing", "ignored"]
     missing_track_id: Optional[int] = None
+    # Set only on missing rows.
+    monitor_state: Optional[Literal["monitored", "grabbed", "requested", "not_monitored"]] = None
     suggestion: Optional[Literal["pending", "approved"]] = None
 
 

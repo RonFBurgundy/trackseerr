@@ -27,6 +27,7 @@ from trackseerr.api.dependencies import (
     require_permission,
 )
 from trackseerr.api.routes.issues import _Stripped, _is_admin, _reject_control_chars, file_issue
+from trackseerr.missing_state import annotate_monitor_state
 from trackseerr.api.routes.sync import (
     _dispatch_server_push,
     _playlist_servers,
@@ -831,7 +832,7 @@ def get_playlist_tracks_status(
     playlist = _require_visible_playlist(db, playlist_id, current_user)
 
     synced = playlist.get("last_synced_at") is not None
-    missing_rows = db.get_missing_tracks(playlist_id=playlist_id)
+    missing_rows = annotate_monitor_state(db, db.get_missing_tracks(playlist_id=playlist_id))
     missing_by_key: dict[tuple[str, str], dict[str, Any]] = {}
     for row in missing_rows:
         missing_by_key.setdefault(_track_key(row["artist"], row["title"]), row)
@@ -854,30 +855,33 @@ def get_playlist_tracks_status(
             state, missing_id = "missing", int(row["id"])
         else:
             state, missing_id = ("matched" if synced else "pending"), None
-        items.append(
-            PlaylistTrackItem(
-                position=len(items) + 1,
-                title=title,
-                artist=artist,
-                album=str(entry.get("album") or ""),
-                status=state,
-                missing_track_id=missing_id,
-                suggestion=_alias_suggestion(alias),
-            )
-        )
+        monitor = row.get("monitor_state") if state == "missing" and row is not None else None
+        item_kwargs: dict[str, Any] = {
+            "position": len(items) + 1,
+            "title": title,
+            "artist": artist,
+            "album": str(entry.get("album") or ""),
+            "status": state,
+            "missing_track_id": missing_id,
+            "suggestion": _alias_suggestion(alias),
+        }
+        if monitor is not None:
+            item_kwargs["monitor_state"] = monitor
+        items.append(PlaylistTrackItem(**item_kwargs))
     for row in missing_rows:
         if int(row["id"]) in used:
             continue
-        items.append(
-            PlaylistTrackItem(
-                position=len(items) + 1,
-                title=str(row["title"] or ""),
-                artist=str(row["artist"] or ""),
-                album=str(row["album"] or ""),
-                status="missing",
-                missing_track_id=int(row["id"]),
-            )
-        )
+        trailing_kwargs: dict[str, Any] = {
+            "position": len(items) + 1,
+            "title": str(row["title"] or ""),
+            "artist": str(row["artist"] or ""),
+            "album": str(row["album"] or ""),
+            "status": "missing",
+            "missing_track_id": int(row["id"]),
+        }
+        if row.get("monitor_state") is not None:
+            trailing_kwargs["monitor_state"] = row["monitor_state"]
+        items.append(PlaylistTrackItem(**trailing_kwargs))
     return {
         "tracks": items,
         "total": len(items),
