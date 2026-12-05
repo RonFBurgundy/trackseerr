@@ -33,7 +33,8 @@ from trackseerr.clients.mbid_enricher import MbidEnricherClient
 from trackseerr.exclusions import find_exclusion
 from trackseerr.mb_metadata_store import get_shared_enricher
 from trackseerr.item_history import TRIGGER_PLAYLIST, GrabTrigger, provenance
-from trackseerr.library_manager import MODE_LIDARR, ModeChanged, build_lidarr_client, run_for_mode
+from trackseerr.library_manager import MODE_LIDARR, ModeChanged, build_lidarr_client, get_library_mode, run_for_mode
+from trackseerr.lidarr_release import titles_match
 from trackseerr.library_monitoring import (
     LIST_MONITOR_MODES,
     NATIVE_MONITOR_OPTIONS,
@@ -47,6 +48,7 @@ from trackseerr.redaction import safe_exc
 from trackseerr.request_submission import RequestRejected, submit_track_request
 from trackseerr.storage import Database, clean_library_name
 from trackseerr.track_credits import store_track_credits
+from trackseerr.track_matching import _title_qualifiers
 
 logger = logging.getLogger(__name__)
 
@@ -643,6 +645,31 @@ def _request_as_owner(db: Database, config: Any, playlist: dict[str, Any]) -> di
     return request_missing_tracks(db, config, playlist, owner)
 
 
+def _ensure_song_requested_if_absent(
+    db: Database,
+    config: Any,
+    playlist_id: str,
+    item: ListItem,
+    actor: Optional[dict[str, Any]],
+    trigger: GrabTrigger,
+) -> None:
+    """In native mode, request the song itself if the matched album/artist lacks it in the catalog."""
+    if actor is None or not item.track_title.strip() or get_library_mode(db) == MODE_LIDARR:
+        return
+    song = item.track_title
+    want_qualifiers = _title_qualifiers(song)
+    titles = db.list_track_titles_by_artist_name(item.artist_name)
+    if any(titles_match(t, song) and _title_qualifiers(t) == want_qualifiers for t in titles):
+        return
+    apply_list_item(db, config, item, "track", requested_by=actor, trigger=trigger)
+    logger.info(
+        "Playlist %s: '%s – %s' is not on the album MusicBrainz matched; requested the song itself too",
+        playlist_id,
+        item.artist_name,
+        item.track_title,
+    )
+
+
 def _apply_playlist_row(
     db: Database,
     config: Any,
@@ -698,6 +725,7 @@ def _apply_playlist_row(
         return
     counts[result.status if result.status in counts else "failed"] += 1
     if result.status == STATUS_APPLIED:
+        _ensure_song_requested_if_absent(db, config, playlist_id, item, actor, trigger)
         db.mark_missing_tracks_list_applied([track_id])
         return
     reason = f"{result.status} ({result.error})" if result.error else result.status

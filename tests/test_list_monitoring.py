@@ -464,14 +464,47 @@ def test_playlist_album_mode_monitors_album_stamps_track_once_and_survives_resyn
     enr2.lookup_track_mbids.assert_not_called()
 
 
+def test_album_mode_song_missing_from_resolved_album_is_requested(db):
+    _playlist(db, "album", [{"title": "#Monkeybars", "artist": "Radiohead", "album": "OK Computer"}])
+    enr = make_enricher()
+    with patch("trackseerr.list_monitoring.submit_track_request") as submit:
+        counts = apply_playlist_missing(db, None, "pl-1", enricher=enr)
+    assert counts["applied"] == 1
+    assert submit.call_count == 1
+    assert "#Monkeybars" in str(submit.call_args)
+    assert db.get_missing_tracks("pl-1")[0]["list_applied_at"]
+
+
+def test_album_mode_song_on_resolved_album_not_requested(db):
+    _playlist(db, "album", [{"title": "Airbag", "artist": "Radiohead", "album": "OK Computer"}])
+    enr = make_enricher()
+    with patch(SUBMIT) as submit:
+        counts = apply_playlist_missing(db, None, "pl-1", enricher=enr)
+    assert counts["applied"] == 1
+    submit.assert_not_called()
+    assert db.get_missing_tracks("pl-1")[0]["list_applied_at"]
+
+
+def test_album_mode_lidarr_no_song_check(db):
+    _playlist(db, "album", [{"title": "#Monkeybars", "artist": "Radiohead", "album": "OK Computer"}])
+    with (
+        patch("trackseerr.list_monitoring.get_library_mode", return_value="lidarr"),
+        patch("trackseerr.list_monitoring.apply_list_item", return_value=MagicMock(status="applied")),
+        patch(SUBMIT) as submit,
+    ):
+        counts = apply_playlist_missing(db, None, "pl-1")
+    assert counts["applied"] == 1
+    submit.assert_not_called()
+
+
 def test_playlist_artist_mode_applies_artist_level_with_creator_attribution(db):
     _playlist(db, "artist")
     with patch("trackseerr.list_monitoring.apply_list_item") as apply:
         apply.return_value = MagicMock(status="applied")
         apply_playlist_missing(db, None, "pl-1")
-    assert apply.call_args.args[3] == "artist"
-    assert apply.call_args.kwargs["requested_by"]["id"] == "admin-1"
-    assert apply.call_args.args[2].kind == "track"
+    assert apply.call_args_list[0].args[3] == "artist"
+    assert apply.call_args_list[0].kwargs["requested_by"]["id"] == "admin-1"
+    assert apply.call_args_list[0].args[2].kind == "track"
 
 
 def test_playlist_none_mode_applies_nothing(db):
@@ -830,7 +863,8 @@ def test_playlist_stamps_each_track_immediately_and_survives_unexpected_error(db
     seen: list[str] = []
 
     def fake_apply(db_, cfg, item, mode, **kw):
-        seen.append(item.track_title)
+        if mode == "album":
+            seen.append(item.track_title)
         if item.track_title == "Two":
             raise KeyError("boom")
         return MagicMock(status="applied")

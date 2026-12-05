@@ -754,6 +754,21 @@ class LibraryCatalogStoreMixin:
             rows = conn.execute(query, (clean,)).fetchall()
             return [str(row["title"]) for row in rows if row["title"]]
 
+    def list_track_titles_by_artist_name(self, artist: str) -> list[str]:
+        """Titles of all library tracks (monitored or not) whose artist matches ``artist`` by clean_name."""
+        clean = clean_library_name(artist or "")
+        if not clean:
+            return []
+        query = (
+            "SELECT t.title FROM library_tracks t "
+            "JOIN library_artists a ON a.id = t.artist_id "
+            "WHERE a.clean_name = ? "
+            "ORDER BY t.id"
+        )
+        with self.reader() as conn:
+            rows = conn.execute(query, (clean,)).fetchall()
+            return [str(row["title"]) for row in rows if row["title"]]
+
     def list_fileless_tracks_for_artist(
         self, artist_id: str, limit: int = 5000
     ) -> list[dict[str, Any]]:
