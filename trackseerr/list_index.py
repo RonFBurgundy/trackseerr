@@ -20,6 +20,8 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Optional, Sequence
 
+from trackseerr.text_fold import LETTER_FOLD
+
 logger = logging.getLogger(__name__)
 
 NULL_LABEL = "—"  # em dash: the group for rows with no value
@@ -48,8 +50,6 @@ def parse_utc_offset(raw: Optional[str]) -> int:
 
 
 _ARTICLE_RE = re.compile(r"^(?:THE|AN|A)\s+")
-# Letters NFKD does not decompose; folded so "Ørsted" files under O and "Æon" under A.
-_FOLD = str.maketrans({"Ø": "O", "Æ": "AE", "Œ": "OE", "Đ": "D", "Ð": "D", "Ł": "L", "Þ": "TH"})
 
 
 def library_sort_key(text: Any) -> str:
@@ -59,7 +59,7 @@ def library_sort_key(text: Any) -> str:
     (BINARY collation) into one contiguous block ahead of the letters. The empty name becomes ``#``.
     """
     decomposed = unicodedata.normalize("NFKD", str(text or ""))
-    folded = "".join(ch for ch in decomposed if not unicodedata.combining(ch)).upper().translate(_FOLD).strip()
+    folded = "".join(ch for ch in decomposed if not unicodedata.combining(ch)).upper().translate(LETTER_FOLD).strip()
     without_article = _ARTICLE_RE.sub("", folded, count=1).lstrip()
     key = without_article or folded
     if not key or not ("A" <= key[0] <= "Z"):
@@ -75,7 +75,7 @@ def fold_search_text(text: Any) -> str:
     """
     decomposed = unicodedata.normalize("NFKD", str(text or ""))
     stripped = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
-    return stripped.upper().translate(_FOLD).casefold()
+    return stripped.upper().translate(LETTER_FOLD).casefold()
 
 
 def group_label_for_key(key: Optional[str]) -> str:
