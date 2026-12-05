@@ -30,6 +30,7 @@ from trackseerr.exclusions import find_exclusion
 from trackseerr.indexer_status import indexer_status
 from trackseerr.item_history import GrabTrigger, emit, emit_named, trigger_kwargs
 from trackseerr.library_manager import MODE_NATIVE, ModeChanged, work_guard
+from trackseerr.read_only import ReadOnlyBlocked, is_read_only, log_blocked
 from trackseerr.redaction import redact_text
 from trackseerr.search_terms import (
     banned_term_queries,
@@ -985,6 +986,10 @@ class AcquisitionCoordinator:
         failure is also appended to it as ``{"source", "error"}`` (redacted). Blocklisted releases are dropped unless
         ``include_blocklisted`` is set, in which case they are kept with ``extra["blocklisted"] = True``.
         """
+        if is_read_only():
+            log_blocked("indexer search")
+            return []
+
         if db is None:
             logger.warning("No database supplied to search_all_indexers")
             return []
@@ -1311,6 +1316,10 @@ class AcquisitionCoordinator:
         ``NoClientAvailable`` is raised when no client serves the protocol. ``driver_factory`` builds a client's driver
         (default ``get_acquisition_driver``).
         """
+        if is_read_only():
+            log_blocked("download dispatch")
+            raise ReadOnlyBlocked()
+
         make_driver = driver_factory or get_acquisition_driver
         clients = self.clients_for_protocol(candidate.protocol, db)
         if candidate.extra and candidate.extra.get("file_indices"):
@@ -1696,6 +1705,10 @@ class AcquisitionCoordinator:
         trigger: GrabTrigger,
     ) -> dict[str, Any]:
         """Dispatches a chosen candidate to its protocol's client and records the download (no delay gate)."""
+        if is_read_only():
+            log_blocked("candidate grab")
+            raise ReadOnlyBlocked()
+
         whole_release = self._choose_track_file(
             db, top_candidate, item_type, artist, request_id, track_id
         )

@@ -12,6 +12,8 @@ from urllib.parse import quote_plus
 
 import requests
 
+from trackseerr.read_only import is_read_only, log_blocked
+
 logger = logging.getLogger(__name__)
 
 LASTFM_AUTH_URL = "https://www.last.fm/api/auth/"
@@ -155,6 +157,10 @@ class LastFmClient:
         session_key: str,
         album: Optional[str] = None,
     ) -> dict[str, Any]:
+        if is_read_only():
+            log_blocked("lastfm scrobble")
+            return {}
+
         return self._call(
             "track.scrobble",
             {"artist": artist, "track": track, "timestamp": int(timestamp), "album": album, "sk": session_key},
@@ -228,6 +234,10 @@ class ListenBrainzClient:
         release: Optional[str] = None,
         timestamp: Optional[int] = None,
     ) -> None:
+        if is_read_only():
+            log_blocked("listenbrainz scrobble")
+            return
+
         metadata: dict[str, Any] = {"artist_name": artist, "track_name": track}
         if release:
             metadata["release_name"] = release

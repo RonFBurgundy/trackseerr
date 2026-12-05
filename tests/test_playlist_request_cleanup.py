@@ -310,3 +310,57 @@ def test_repair_skipped_in_lidarr_mode(test_db: Database) -> None:
 
 def test_not_started_at_boot() -> None:
     assert "playlist_request" not in inspect.getsource(cli._start_core_workers)
+
+
+def test_unstamps_album_mode_song_missing_from_catalog(test_db: Database) -> None:
+    _seed_playlist_missing(
+        test_db,
+        playlist_id="pl-album",
+        mode="album",
+        artist="Eazy Mac",
+        title="#Monkeybars",
+        album="Some Album",
+    )
+
+    assert unstamp_orphaned_playlist_tracks(test_db) == 1
+    assert test_db.get_missing_tracks("pl-album")[0]["list_applied_at"] is None
+
+
+def test_album_mode_song_in_catalog_not_unstamped(test_db: Database) -> None:
+    test_db.upsert_library_artist({"id": "art-eazy", "name": "Eazy Mac"})
+    test_db.upsert_library_album({"id": "alb-eazy", "artist_id": "art-eazy", "title": "Some Album"})
+    test_db.upsert_library_track(
+        {
+            "id": "trk-monkey",
+            "album_id": "alb-eazy",
+            "artist_id": "art-eazy",
+            "title": "#Monkeybars",
+            "track_number": 1,
+            "disc_number": 1,
+            "duration_seconds": 180.0,
+        }
+    )
+    _seed_playlist_missing(
+        test_db,
+        playlist_id="pl-album",
+        mode="album",
+        artist="Eazy Mac",
+        title="#Monkeybars",
+        album="Some Album",
+    )
+
+    assert unstamp_orphaned_playlist_tracks(test_db) == 0
+    assert test_db.get_missing_tracks("pl-album")[0]["list_applied_at"] is not None
+
+
+def test_none_mode_playlist_ignored(test_db: Database) -> None:
+    _seed_playlist_missing(
+        test_db,
+        playlist_id="pl-none",
+        mode="none",
+        artist="Kanye West",
+        title="Runaway",
+    )
+
+    assert unstamp_orphaned_playlist_tracks(test_db) == 0
+    assert test_db.get_missing_tracks("pl-none")[0]["list_applied_at"] is not None

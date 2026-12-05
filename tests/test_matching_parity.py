@@ -925,6 +925,90 @@ def test_request_link_ignored_when_track_has_no_file(tmp_path: Path) -> None:
         db.close()
 
 
+def test_native_match_credited_artist_owned(tmp_path: Path) -> None:
+    """An owned track whose credits include the playlist artist matches."""
+    from trackseerr.native_match import resolve_playlist_library_hits
+
+    db = Database(str(tmp_path / "native.db"))
+    try:
+        _seed_library_track(
+            db,
+            track_id="trk-1",
+            title="Runaway",
+            artist="Ye",
+            album="My Beautiful Dark Twisted Fantasy",
+            file_path="/music/Ye/My Beautiful Dark Twisted Fantasy/09 - Runaway.flac",
+        )
+        db.replace_track_artists(
+            "trk-1",
+            [{"artist_name": "Kanye West", "role": "primary", "source": "musicbrainz"}],
+        )
+        hits, missing = resolve_playlist_library_hits(db, [Track("Runaway", "Kanye West", "")])
+        assert missing == set()
+        assert hits[0].track_id == "trk-1"
+    finally:
+        db.close()
+
+
+def test_native_match_credited_artist_needs_file(tmp_path: Path) -> None:
+    """A credited track without an owned file stays missing."""
+    from trackseerr.native_match import resolve_playlist_library_hits
+
+    db = Database(str(tmp_path / "native.db"))
+    try:
+        db.upsert_library_artist({"id": "art-trk-1", "name": "Ye"})
+        db.upsert_library_album(
+            {"id": "alb-trk-1", "artist_id": "art-trk-1", "title": "My Beautiful Dark Twisted Fantasy"}
+        )
+        db.upsert_library_track(
+            {
+                "id": "trk-1",
+                "album_id": "alb-trk-1",
+                "artist_id": "art-trk-1",
+                "title": "Runaway",
+                "track_number": 9,
+                "disc_number": 1,
+                "duration_seconds": 180.0,
+            }
+        )
+        db.replace_track_artists(
+            "trk-1",
+            [{"artist_name": "Kanye West", "role": "primary", "source": "musicbrainz"}],
+        )
+        hits, missing = resolve_playlist_library_hits(db, [Track("Runaway", "Kanye West", "")])
+        assert hits == {}
+        assert missing == {0}
+    finally:
+        db.close()
+
+
+def test_native_match_credited_artist_other_version_missing(tmp_path: Path) -> None:
+    """A playlist track with different version qualifiers does not match via credited artist."""
+    from trackseerr.native_match import resolve_playlist_library_hits
+
+    db = Database(str(tmp_path / "native.db"))
+    try:
+        _seed_library_track(
+            db,
+            track_id="trk-1",
+            title="Runaway",
+            artist="Ye",
+            album="My Beautiful Dark Twisted Fantasy",
+            file_path="/music/Ye/My Beautiful Dark Twisted Fantasy/09 - Runaway.flac",
+        )
+        db.replace_track_artists(
+            "trk-1",
+            [{"artist_name": "Kanye West", "role": "primary", "source": "musicbrainz"}],
+        )
+        hits, missing = resolve_playlist_library_hits(
+            db, [Track("Runaway (Remix)", "Kanye West", "")]
+        )
+        assert hits == {}
+        assert missing == {0}
+    finally:
+        db.close()
+
+
 def test_request_link_requires_same_artist(tmp_path: Path) -> None:
     """A request by another artist with the same title must not match."""
     from trackseerr.native_match import match_playlist_tracks_native
@@ -954,5 +1038,4 @@ def test_request_link_requires_same_artist(tmp_path: Path) -> None:
         assert [t.title for t in missing] == ["The Same Situation"]
     finally:
         db.close()
-
 

@@ -12374,6 +12374,8 @@ export interface components {
             lidarr_status: string;
             /** List Applied At */
             list_applied_at?: string | null;
+            /** Monitor State */
+            monitor_state?: ("monitored" | "grabbed" | "requested" | "not_monitored") | null;
             /** Next Attempt At */
             next_attempt_at?: string | null;
             /** Playlist Id */

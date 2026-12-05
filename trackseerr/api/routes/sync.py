@@ -42,6 +42,7 @@ from trackseerr.smart_collections import SmartCollectionError, refresh_tracks
 from trackseerr.models import Playlist, RequestStatus, SyncResult, Track
 from trackseerr.native_match import match_playlist_tracks_native, resolve_playlist_library_hits
 from trackseerr.playlist_identity import LibraryHit
+from trackseerr.read_only import is_read_only, log_blocked
 from trackseerr.storage import Database
 from trackseerr.track_aliases import apply_track_aliases, restore_missing
 from trackseerr.redaction import redact_text, safe_exc
@@ -820,6 +821,10 @@ class SyncState:
         Unless ``force``, a playlist whose inputs, targets and library are unchanged since its last
         successful sync (under 24 h ago) is skipped; any library import since then forces a rematch.
         """
+        if is_read_only():
+            log_blocked("playlist sync")
+            return {"status": "read_only"}
+
         if self.is_syncing:
             return {"status": "already_running"}
 

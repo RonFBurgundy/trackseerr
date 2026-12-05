@@ -7,8 +7,10 @@ from collections.abc import Callable
 from typing import Any
 
 from trackseerr.library_manager import get_library_mode
+from trackseerr.lidarr_release import titles_match
 from trackseerr.models import RequestStatus, Track
 from trackseerr.native_match import resolve_playlist_library_hits
+from trackseerr.playlist_policy import is_listening_playlist
 from trackseerr.request_catalog import _base_title_key
 from trackseerr.track_matching import _title_qualifiers
 
@@ -90,19 +92,42 @@ def reopen_wrong_version_requests(db: Any) -> int:
     return reopened
 
 
+def _in_artist_catalog(
+    db: Any,
+    artist: str,
+    title: str,
+    catalog_cache: dict[str, list[str]],
+) -> bool:
+    """Return True if ``title`` matches any library_tracks entry for ``artist``."""
+    artist_key = artist.lower()
+    if artist_key not in catalog_cache:
+        catalog_cache[artist_key] = db.list_track_titles_by_artist_name(artist)
+    req_quals = _title_qualifiers(title)
+    return any(
+        titles_match(title, cat_title) and _title_qualifiers(cat_title) == req_quals
+        for cat_title in catalog_cache[artist_key]
+    )
+
+
 def _collect_orphaned_ids_for_playlist(
     db: Any,
     playlist_id: str,
     requested_keys: set[tuple[str, str]],
+    *,
+    check_catalog: bool = False,
+    catalog_cache: dict[str, list[str]] | None = None,
 ) -> list[int]:
     """Return missing_tracks IDs in ``playlist_id`` that are stamped but neither requested nor owned."""
     orphan_ids: list[int] = []
+    cache = catalog_cache if catalog_cache is not None else {}
     for row in db.get_missing_tracks(playlist_id):
         if not row.get("list_applied_at"):
             continue
         artist = str(row.get("artist") or "")
         title = str(row.get("title") or "")
         if (artist.lower(), title.lower()) in requested_keys:
+            continue
+        if check_catalog and _in_artist_catalog(db, artist, title, cache):
             continue
         hits, _ = resolve_playlist_library_hits(
             db, [Track(title=title, artist=artist, album=str(row.get("album") or ""))]
@@ -113,16 +138,28 @@ def _collect_orphaned_ids_for_playlist(
 
 
 def unstamp_orphaned_playlist_tracks(db: Any) -> int:
-    """Clear list_applied_at on track-mode playlist missing rows that have no request and no library hit."""
+    """Clear list_applied_at on playlist missing rows that have no request and no library/catalog hit."""
     requested_keys = {
         (str(r.get("artist") or "").lower(), str(r.get("title") or "").lower())
         for r in db.list_requests()
     }
     orphan_ids: list[int] = []
+    catalog_cache: dict[str, list[str]] = {}
     for playlist in db.list_playlists():
-        if playlist.get("monitor_mode") not in ("track", None):
+        if is_listening_playlist(playlist):
             continue
-        orphan_ids.extend(_collect_orphaned_ids_for_playlist(db, str(playlist["id"]), requested_keys))
+        mode = playlist.get("monitor_mode")
+        if mode not in ("track", "album", "artist", None):
+            continue
+        orphan_ids.extend(
+            _collect_orphaned_ids_for_playlist(
+                db,
+                str(playlist["id"]),
+                requested_keys,
+                check_catalog=mode in ("album", "artist"),
+                catalog_cache=catalog_cache,
+            )
+        )
 
     cleared = db.clear_missing_tracks_list_applied(orphan_ids) if orphan_ids else 0
     logger.info("Unstamped %d orphaned playlist missing track(s)", cleared)

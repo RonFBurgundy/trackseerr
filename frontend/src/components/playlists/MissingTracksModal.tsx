@@ -38,6 +38,25 @@ function formatDuration(ms?: number | null): string {
   return `${minutes}:${seconds.toString().padStart(2, '0')}`;
 }
 
+const MONITOR_STATE_BADGES = {
+  monitored: {
+    label: 'Monitored',
+    title: "In your library's wanted list and searched automatically",
+  },
+  grabbed: {
+    label: 'Downloading',
+    title: 'Being downloaded',
+  },
+  requested: {
+    label: 'Requested',
+    title: 'Requested and being searched, but not in the music catalog yet',
+  },
+  not_monitored: {
+    label: 'Not monitored',
+    title: 'Not monitored or requested',
+  },
+} as const;
+
 export const MissingTracksModal: React.FC<MissingTracksModalProps> = ({
   isOpen,
   onClose,
@@ -402,10 +421,28 @@ export const MissingTracksModal: React.FC<MissingTracksModalProps> = ({
                           {track.artist}
                           {track.album ? ` • ${track.album}` : ''}
                         </p>
-                        {track.lidarr_status && (
-                          <span className="inline-block mt-0.5 text-[10px] font-mono uppercase px-1.5 py-0.2 bg-neutral-800 text-neutral-300 rounded-[2px]">
-                            {track.lidarr_status}
-                          </span>
+                        {track.monitor_state ? (
+                          (() => {
+                            const badge = MONITOR_STATE_BADGES[track.monitor_state];
+                            const colorClasses =
+                              track.monitor_state === 'monitored'
+                                ? 'bg-[var(--status-success)]/10 text-[var(--status-success)]'
+                                : 'bg-neutral-800 text-neutral-300';
+                            return (
+                              <span
+                                title={badge.title}
+                                className={`inline-block mt-0.5 text-[10px] font-mono uppercase px-1.5 py-0.2 ${colorClasses} rounded-[2px]`}
+                              >
+                                {badge.label}
+                              </span>
+                            );
+                          })()
+                        ) : (
+                          track.lidarr_status && (
+                            <span className="inline-block mt-0.5 text-[10px] font-mono uppercase px-1.5 py-0.2 bg-neutral-800 text-neutral-300 rounded-[2px]">
+                              {track.lidarr_status}
+                            </span>
+                          )
                         )}
                       </div>
 
