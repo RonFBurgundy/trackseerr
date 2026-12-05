@@ -137,7 +137,7 @@ export const ActivityBlocklistPanel: React.FC<ActivityPanelProps> = ({ onToast }
       description="Releases that will not be grabbed again."
       mode={list.mode}
       total={list.total}
-      toolbar={toolbar}
+      actions={toolbar}
     >
       <FlatList
         ariaLabel="Blocklist"
