@@ -138,14 +138,36 @@ interface RowProps<T> {
 
 const SEPARATOR = <span aria-hidden="true" className="shrink-0 text-neutral-700">&middot;</span>;
 
-function CardLine<T>({ cols, item, className }: { cols: ReadonlyArray<FlatListColumn<T>>; item: T; className: string }) {
+function CardLine<T>({
+  cols,
+  item,
+  className,
+  wrap = false,
+}: {
+  cols: ReadonlyArray<FlatListColumn<T>>;
+  item: T;
+  className: string;
+  wrap?: boolean;
+}) {
   if (cols.length === 0) return null;
   return (
-    <div className={`flex items-center gap-1.5 min-w-0 overflow-hidden whitespace-nowrap ${className}`}>
+    <div
+      data-clip
+      className={`flex gap-1.5 min-w-0 ${
+        wrap
+          ? 'flex-wrap items-baseline whitespace-normal break-words'
+          : 'items-center overflow-hidden whitespace-nowrap'
+      } ${className}`}
+    >
       {cols.map((c, i) => (
         <React.Fragment key={c.key}>
           {i > 0 && SEPARATOR}
-          <span className="min-w-0 truncate">{c.render(item)}</span>
+          <span
+            data-clip
+            className={`min-w-0 ${wrap ? 'whitespace-normal break-words' : 'truncate'}`}
+          >
+            {c.render(item)}
+          </span>
         </React.Fragment>
       ))}
     </div>
@@ -162,6 +184,15 @@ function CardInner<T>({
   rowActions,
   tone,
 }: RowProps<T> & { card: MobileCardLayout<T> }) {
+  const [textOpen, setTextOpen] = useState(false);
+  const handleTextClick = (e: React.MouseEvent<HTMLElement>) => {
+    if (e.target instanceof Element && e.target.closest('a,button,input,select,label')) return;
+    const el = e.currentTarget;
+    const clipped = Array.from(el.querySelectorAll<HTMLElement>('[data-clip]')).some(
+      (n) => n.scrollWidth > n.clientWidth + 1,
+    );
+    if (textOpen || clipped) setTextOpen(!textOpen);
+  };
   const actions = rowActions ? rowActions(item) : null;
   const hasEnd = card.end.length > 0 || actions !== null;
   return (
@@ -183,10 +214,15 @@ function CardInner<T>({
           />
         </div>
       )}
-      <div role="cell" className="min-w-0 flex-1 py-2 font-mono">
-        <div className="truncate text-sm leading-5 font-bold text-white">{card.title.render(item)}</div>
-        <CardLine cols={card.sub} item={item} className="text-xs leading-4 text-neutral-400" />
-        <CardLine cols={card.meta} item={item} className="text-micro leading-[14px] text-neutral-500" />
+      <div role="cell" className="min-w-0 flex-1 py-2 font-mono cursor-pointer" onClick={handleTextClick}>
+        <div
+          data-clip
+          className={`text-sm leading-5 font-bold text-white ${textOpen ? 'whitespace-normal break-words' : 'truncate'}`}
+        >
+          {card.title.render(item)}
+        </div>
+        <CardLine cols={card.sub} item={item} className="text-xs leading-4 text-neutral-400" wrap={textOpen} />
+        <CardLine cols={card.meta} item={item} className="text-micro leading-[14px] text-neutral-500" wrap={textOpen} />
       </div>
       {hasEnd && (
         <div role="cell" className="shrink-0 max-w-[55%] flex flex-wrap items-center justify-end gap-1.5 text-xs font-mono">

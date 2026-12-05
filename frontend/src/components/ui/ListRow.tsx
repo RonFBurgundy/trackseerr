@@ -69,8 +69,18 @@ export const ListRow: React.FC<ListRowProps> = React.memo(({
   const Tag = as;
   const detailsId = useId();
   const [internalExpanded, setInternalExpanded] = useState(defaultExpanded);
+  const [textOpen, setTextOpen] = useState(false);
   const isControlled = expanded !== undefined;
   const open = isControlled ? expanded : internalExpanded;
+
+  const handleTextClick = (e: React.MouseEvent<HTMLElement>) => {
+    if (e.target instanceof Element && e.target.closest('a,button,input,select,label')) return;
+    const el = e.currentTarget;
+    const clipped = Array.from(el.querySelectorAll<HTMLElement>('[data-clip]')).some(
+      (n) => n.scrollWidth > n.clientWidth + 1,
+    );
+    if (textOpen || clipped) setTextOpen(!textOpen);
+  };
 
   const toggleExpanded = () => {
     const next = !open;
@@ -118,16 +128,25 @@ export const ListRow: React.FC<ListRowProps> = React.memo(({
       <div className="flex items-center gap-2 sm:gap-3 px-2.5 py-1.5 min-w-0">
       {leading && <div className="shrink-0">{leading}</div>}
 
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 cursor-pointer" onClick={handleTextClick}>
         <div className="flex items-center gap-1.5 min-w-0">
-          <p className="text-sm text-white truncate min-w-0" title={titleText}>
+          <p
+            data-clip
+            className={`text-sm text-white min-w-0 ${textOpen ? 'whitespace-normal break-words' : 'truncate'}`}
+            title={titleText}
+          >
             {title}
           </p>
         </div>
         {(subtitle || chips) && (
           <div className="flex items-center gap-1.5 min-w-0">
             {subtitle && (
-              <span className="text-xs text-neutral-400 truncate min-w-0">{subtitle}</span>
+              <span
+                data-clip
+                className={`text-xs text-neutral-400 min-w-0 ${textOpen ? 'whitespace-normal break-words' : 'truncate'}`}
+              >
+                {subtitle}
+              </span>
             )}
             {chips && (
               <div className="sm:hidden flex shrink-0 gap-1 ml-auto">{chips}</div>
