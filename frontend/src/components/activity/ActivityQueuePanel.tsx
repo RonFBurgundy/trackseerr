@@ -387,7 +387,7 @@ export const ActivityQueuePanel: React.FC<ActivityPanelProps> = ({ onToast }) =>
       description="Active and pending downloads. Refreshes every 5 seconds."
       mode={list.mode}
       total={list.total}
-      toolbar={toolbar}
+      actions={toolbar}
     >
       <FlatList
         ariaLabel="Download queue"

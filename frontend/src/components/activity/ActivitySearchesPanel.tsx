@@ -162,7 +162,7 @@ export const ActivitySearchesPanel: React.FC<ActivityPanelProps> = () => {
       description="Every indexer and Soulseek search, with what triggered it."
       mode={list.mode}
       total={list.total}
-      toolbar={toolbar}
+      filters={toolbar}
     >
       <FlatList
         ariaLabel="Search log"

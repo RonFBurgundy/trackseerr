@@ -153,7 +153,7 @@ export const ActivityHistoryPanel: React.FC<ActivityPanelProps> = ({ onToast }) 
   );
 
   return (
-    <ListPanel title="History" description="Grabs, imports, failures and upgrades." mode={list.mode} total={list.total} toolbar={toolbar}>
+    <ListPanel title="History" description="Grabs, imports, failures and upgrades." mode={list.mode} total={list.total} filters={toolbar}>
       <FlatList
         ariaLabel="Download history"
         columns={columns}

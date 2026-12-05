@@ -181,7 +181,7 @@ export const ActivityExclusionsPanel: React.FC<ActivityPanelProps> = ({ onToast 
       description="Artists, albums and songs excluded from requests, lists and automatic searching."
       mode={list.mode}
       total={list.total}
-      toolbar={toolbar}
+      filters={toolbar}
     >
       <FlatList
         ariaLabel="Exclusions"
