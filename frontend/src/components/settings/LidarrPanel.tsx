@@ -107,7 +107,7 @@ export const LidarrPanel: React.FC<LidarrPanelProps> = ({
   const monitorLabel = (value: string): string => value.charAt(0).toUpperCase() + value.slice(1);
 
   return (
-    <div className="space-y-4 max-w-2xl">
+    <div className="space-y-4">
       {!isActive && (
         <InactiveBanner
           activeManager={activeManager}
@@ -138,8 +138,8 @@ export const LidarrPanel: React.FC<LidarrPanelProps> = ({
           </TapeDeckButton>
         </div>
 
-        <form onSubmit={handleSave} className="space-y-4">
-          <div>
+        <form onSubmit={handleSave} className="grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-3">
+          <div className="col-span-full">
             <label htmlFor="lidarr-lidarr-host-url" className={labelClass}>Lidarr Host URL</label>
             <input id="lidarr-lidarr-host-url" name="lidarr-host-url"
               type="text"
@@ -164,7 +164,7 @@ export const LidarrPanel: React.FC<LidarrPanelProps> = ({
 
           <fieldset
             disabled={!isActive}
-            className={`m-0 min-w-0 border-0 p-0 space-y-4 ${isActive ? '' : 'opacity-50 grayscale'}`}
+            className={`col-span-full m-0 min-w-0 border-0 p-0 space-y-4 ${isActive ? '' : 'opacity-50 grayscale'}`}
           >
             <div className="pt-2 border-t border-[#1f1f1f] space-y-4">
               <div className="flex items-center justify-between gap-3">
@@ -315,7 +315,7 @@ export const LidarrPanel: React.FC<LidarrPanelProps> = ({
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3 pt-2">
+              <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-3 pt-2">
                 <div>
                   <label htmlFor="lidarr-trickle-rate-seconds" className={compactLabelClass}>Trickle Rate (Seconds)</label>
                   <input id="lidarr-trickle-rate-seconds" name="trickle-rate-seconds"
@@ -341,7 +341,7 @@ export const LidarrPanel: React.FC<LidarrPanelProps> = ({
             </div>
           </fieldset>
 
-          <ActionBar align="end" className="pt-3">
+          <ActionBar align="end" className="pt-3 col-span-full">
             <TapeDeckButton
               type="submit"
               variant="amber"
