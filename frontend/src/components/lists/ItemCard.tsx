@@ -114,7 +114,7 @@ function ItemCardInner<T>({
 
       <div role="cell" className="min-w-0 flex-1 flex flex-col gap-1.5 font-mono">
         {/* Row 1: details (title · artist · album, truncating) + monitor + chevron + overflow menu */}
-        <div className="flex items-start sm:items-center justify-between gap-2 min-w-0">
+        <div className="flex items-start sm:items-baseline justify-between gap-2 min-w-0">
           <div
             ref={textBlockRef}
             role={clippable ? 'button' : undefined}
@@ -126,7 +126,7 @@ function ItemCardInner<T>({
           >
             {clippable && <span className="sr-only">{textOpen ? ', expanded' : ', tap to read in full'}</span>}
             {/* ≥sm (desktop): title and sub on ONE truncating line */}
-            <div className={`hidden sm:flex ${textOpen ? 'flex-wrap items-baseline' : 'items-center'} gap-1.5 min-w-0 text-sm leading-5`}>
+            <div className={`hidden sm:flex items-baseline ${textOpen ? 'flex-wrap' : ''} gap-1.5 min-w-0 text-sm leading-5`}>
               <div
                 data-clip
                 className={`font-bold text-white min-w-0 ${textOpen ? 'whitespace-normal break-words' : 'truncate'}`}
@@ -177,7 +177,7 @@ function ItemCardInner<T>({
             </div>
           </div>
 
-          <div className="flex items-center gap-1 shrink-0 -my-1">
+          <div className="flex items-center gap-1 shrink-0 -my-1 self-center">
             {monitor}
             {details != null && (
               <button
@@ -202,11 +202,14 @@ function ItemCardInner<T>({
           <div className="flex items-center gap-2 text-xs min-w-0">
             {split.meta.length > 0 && (
               <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1 text-neutral-400">
-                {split.meta.map((c) => (
-                  <span key={c.key} className="min-w-0">
-                    {c.render(item)}
-                  </span>
-                ))}
+                {split.meta.map((c) => {
+                  const rendered = c.render(item);
+                  return rendered != null && rendered !== false ? (
+                    <span key={c.key} className="min-w-0">
+                      {rendered}
+                    </span>
+                  ) : null;
+                })}
               </div>
             )}
             {split.end.length > 0 && (
