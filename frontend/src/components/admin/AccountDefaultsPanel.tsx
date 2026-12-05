@@ -57,32 +57,32 @@ export const AccountDefaultsPanel: React.FC<AccountDefaultsPanelProps> = ({ defa
   };
 
   return (
-    <MachinedCard className="p-3 sm:p-6 max-w-2xl">
-      <form onSubmit={handleSave} className="space-y-5">
-        <h3 className="text-sm font-bold uppercase tracking-wider">Account defaults</h3>
-        <TactileSwitch
-          label="Require MFA for local accounts"
-          checked={draft.require_mfa_local}
-          onChange={(v) => setDraft({ ...draft, require_mfa_local: v })}
-        />
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {FIELDS.map((f) => (
-            <FormField key={f.key} label={f.label} htmlFor={`def-${f.key}`}>
-              <input
-                id={`def-${f.key}`}
-                type="number"
-                min={f.key === 'default_quota_window_days' ? 1 : 0}
-                value={draft[f.key]}
-                onChange={(e) => {
-                  const n = Number.parseInt(e.target.value, 10);
-                  setDraft({ ...draft, [f.key]: Number.isNaN(n) ? 0 : n });
-                }}
-                className={inputClass}
-              />
-            </FormField>
-          ))}
+    <MachinedCard className="p-3 sm:p-6">
+      <form onSubmit={handleSave} className="grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-3">
+        <h3 className="col-span-full text-sm font-bold uppercase tracking-wider">Account defaults</h3>
+        <div className="col-span-full">
+          <TactileSwitch
+            label="Require MFA for local accounts"
+            checked={draft.require_mfa_local}
+            onChange={(v) => setDraft({ ...draft, require_mfa_local: v })}
+          />
         </div>
-        <fieldset>
+        {FIELDS.map((f) => (
+          <FormField key={f.key} label={f.label} htmlFor={`def-${f.key}`}>
+            <input
+              id={`def-${f.key}`}
+              type="number"
+              min={f.key === 'default_quota_window_days' ? 1 : 0}
+              value={draft[f.key]}
+              onChange={(e) => {
+                const n = Number.parseInt(e.target.value, 10);
+                setDraft({ ...draft, [f.key]: Number.isNaN(n) ? 0 : n });
+              }}
+              className={inputClass}
+            />
+          </FormField>
+        ))}
+        <fieldset className="col-span-full pt-2">
           <legend className="text-xs uppercase font-mono tracking-wider text-[var(--text-secondary)] mb-2">
             Default permissions for new users
           </legend>
@@ -97,16 +97,26 @@ export const AccountDefaultsPanel: React.FC<AccountDefaultsPanelProps> = ({ defa
             hideAdmin
           />
         </fieldset>
-        {error && <StatusMessage variant="error">{error}</StatusMessage>}
-        {saved && <StatusMessage variant="success">Defaults saved.</StatusMessage>}
-        <TapeDeckButton
-          type="submit"
-          variant="amber"
-          disabled={isSaving}
-          icon={isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-        >
-          Save defaults
-        </TapeDeckButton>
+        {error && (
+          <div className="col-span-full">
+            <StatusMessage variant="error">{error}</StatusMessage>
+          </div>
+        )}
+        {saved && (
+          <div className="col-span-full">
+            <StatusMessage variant="success">Defaults saved.</StatusMessage>
+          </div>
+        )}
+        <div className="col-span-full pt-1">
+          <TapeDeckButton
+            type="submit"
+            variant="amber"
+            disabled={isSaving}
+            icon={isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+          >
+            Save defaults
+          </TapeDeckButton>
+        </div>
       </form>
     </MachinedCard>
   );

@@ -20,7 +20,7 @@ export const UpdatesCard: React.FC<UpdatesCardProps> = ({ updateCheck }) => {
   const isEnabled = update ? update.enabled : true;
 
   return (
-    <MachinedCard className="p-3 sm:p-6 max-w-2xl space-y-4">
+    <MachinedCard className="p-3 sm:p-6 space-y-4">
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div>
           <h4 className="text-sm font-bold uppercase font-mono text-white">Software Updates</h4>

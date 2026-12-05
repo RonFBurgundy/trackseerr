@@ -115,7 +115,7 @@ export const ScrobbleAdminPanel: React.FC<ScrobbleAdminPanelProps> = ({
     <div className="space-y-6">
       <MachinedCard className="p-3 sm:p-6">
         <h3 className="text-sm font-bold uppercase tracking-wider text-white mb-4">Server Scrobbling</h3>
-        <form onSubmit={handleSaveServer} className="space-y-4 max-w-2xl">
+        <form onSubmit={handleSaveServer} className="grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-3">
           <div>
             <label htmlFor="scrobble-lastfm-api-key" className={labelClass}>Last.fm API Key</label>
             <input
@@ -145,7 +145,7 @@ export const ScrobbleAdminPanel: React.FC<ScrobbleAdminPanelProps> = ({
             />
           </div>
           {fromEnv && (
-            <p className="text-xs text-neutral-400 font-mono">
+            <p className="col-span-full max-w-prose text-xs text-neutral-400 font-mono">
               Set by LASTFM_API_KEY / LASTFM_API_SECRET environment variables; remove them from the container template to manage the key here.
             </p>
           )}
@@ -163,9 +163,11 @@ export const ScrobbleAdminPanel: React.FC<ScrobbleAdminPanelProps> = ({
               />
             </div>
           )}
-          <TapeDeckButton type="submit" variant="amber" disabled={isSaving}>
-            Save Server Settings
-          </TapeDeckButton>
+          <div className="col-span-full pt-1">
+            <TapeDeckButton type="submit" variant="amber" disabled={isSaving}>
+              Save Server Settings
+            </TapeDeckButton>
+          </div>
         </form>
       </MachinedCard>
 

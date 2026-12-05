@@ -64,11 +64,12 @@ export const SystemStatusPanel: React.FC<SystemStatusPanelProps> = ({ isCore, li
   const changelogHook = useChangelog();
 
   return (
-    <div className="space-y-6">
-      {isCore && <RequestPortalCard />}
-      {isCore && <SystemHealthCard />}
+    <>
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+        {isCore && <RequestPortalCard />}
+        {isCore && <SystemHealthCard />}
 
-      <MachinedCard className="p-3 sm:p-6 max-w-2xl space-y-4">
+        <MachinedCard className="p-3 sm:p-6 space-y-4">
         <h4 className="text-sm font-bold uppercase font-mono text-white">System Diagnostics</h4>
         {isLoading && !status && !statusError && (
           <div className="flex items-center gap-2 text-xs font-mono text-neutral-400">
@@ -198,7 +199,7 @@ export const SystemStatusPanel: React.FC<SystemStatusPanelProps> = ({ isCore, li
 
       <UpdatesCard updateCheck={updateHook} />
 
-      <MachinedCard className="p-3 sm:p-6 max-w-2xl space-y-4">
+      <MachinedCard className="p-3 sm:p-6 space-y-4">
         <div className="flex items-center justify-between gap-3">
           <div>
             <h4 className="text-sm font-bold uppercase font-mono text-white">
@@ -264,16 +265,8 @@ export const SystemStatusPanel: React.FC<SystemStatusPanelProps> = ({ isCore, li
         )}
       </MachinedCard>
 
-      <ChangelogModal
-        isOpen={showChangelogModal}
-        onClose={() => setShowChangelogModal(false)}
-        releases={changelogHook.releases}
-        currentVersion={changelogHook.version || status?.environment.version}
-        commit={changelogHook.commit}
-      />
-
       {libraryMode === 'lidarr' && (
-        <MachinedCard className="p-3 sm:p-6 max-w-2xl space-y-4">
+        <MachinedCard className="p-3 sm:p-6 space-y-4">
           <div className="flex items-center justify-between gap-3">
             <h4 className="text-sm font-bold uppercase font-mono text-white">Lidarr Health</h4>
             {lidarrHealth && (
@@ -329,6 +322,15 @@ export const SystemStatusPanel: React.FC<SystemStatusPanelProps> = ({ isCore, li
           )}
         </MachinedCard>
       )}
-    </div>
+      </div>
+
+      <ChangelogModal
+        isOpen={showChangelogModal}
+        onClose={() => setShowChangelogModal(false)}
+        releases={changelogHook.releases}
+        currentVersion={changelogHook.version || status?.environment.version}
+        commit={changelogHook.commit}
+      />
+    </>
   );
 };
