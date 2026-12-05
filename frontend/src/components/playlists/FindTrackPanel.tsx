@@ -76,6 +76,7 @@ export const FindTrackPanel: React.FC<FindTrackPanelProps> = ({
       await onRequest(item);
       setRequested((prev) => new Set([...prev, item.id]));
       onRequested?.();
+      await fix.suggest(item, '');
     } catch (err: unknown) {
       setRequestError(errorMessage(err, 'Request failed'));
     } finally {
