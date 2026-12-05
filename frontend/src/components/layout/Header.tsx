@@ -302,13 +302,10 @@ export const Header: React.FC<HeaderProps> = ({
                 size="sm"
                 variant="default"
                 onClick={onLogout}
-                title="Sign Out"
+                title="Sign out"
                 aria-label="Sign out"
-                collapseLabel="lg"
                 icon={<LogOut className="h-4 w-4 text-neutral-400" />}
-              >
-                Logout
-              </TapeDeckButton>
+              />
             </div>
           ) : (
             <TapeDeckButton
