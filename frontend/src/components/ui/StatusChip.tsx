@@ -60,7 +60,7 @@ export const StatusChip: React.FC<StatusChipProps> = React.memo(({
           e.stopPropagation();
           setOpen((prev) => !prev);
         }}
-        className={`inline-flex items-center gap-1 shrink rounded-[3px] border px-1.5 py-px text-micro font-mono font-bold uppercase tracking-wider leading-4 cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d] [&_svg]:h-3 [&_svg]:w-3 [&_svg]:shrink-0 ${open ? 'h-auto' : 'h-[18px] max-w-[11rem] sm:max-w-[18rem] whitespace-nowrap'} ${toneClasses} ${className}`}
+        className={`inline-flex items-center gap-1 shrink rounded-[3px] border px-1.5 py-0 text-micro font-mono font-bold uppercase tracking-wider leading-none cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d] [&_svg]:h-[1.2em] [&_svg]:w-[1.2em] [&_svg]:shrink-0 ${open ? 'h-auto py-[0.3em] leading-tight' : 'h-[1.8em] max-w-[11rem] sm:max-w-[18rem] whitespace-nowrap'} ${toneClasses} ${className}`}
       >
         <span className={open ? 'min-w-0 whitespace-normal break-words text-left' : 'inline-flex items-center gap-1 truncate min-w-0'}>
           {children}
@@ -72,7 +72,7 @@ export const StatusChip: React.FC<StatusChipProps> = React.memo(({
   return (
     <span
       title={title}
-      className={`inline-flex items-center h-[18px] gap-1 shrink-0 whitespace-nowrap rounded-[3px] border px-1.5 py-px text-micro font-mono font-bold uppercase tracking-wider leading-4 [&_svg]:h-3 [&_svg]:w-3 [&_svg]:shrink-0 ${toneClasses} ${className}`}
+      className={`inline-flex items-center h-[1.8em] gap-1 shrink-0 whitespace-nowrap rounded-[3px] border px-1.5 py-0 text-micro font-mono font-bold uppercase tracking-wider leading-none [&_svg]:h-[1.2em] [&_svg]:w-[1.2em] [&_svg]:shrink-0 ${toneClasses} ${className}`}
     >
       <span className="inline-flex items-center gap-1 truncate min-w-0">{children}</span>
     </span>

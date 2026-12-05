@@ -31,13 +31,12 @@ const STATUS_STYLES: Record<CalendarStatus, { label: string; tone: StatusTone; d
   },
 };
 
-export const CalendarStatusChip: React.FC<CalendarStatusChipProps> = ({ status, className = '', size = 'xs' }) => {
+export const CalendarStatusChip: React.FC<CalendarStatusChipProps> = ({ status, className = '' }) => {
   const meta = STATUS_STYLES[status] ?? STATUS_STYLES.upcoming;
-  const padding = size === 'sm' ? 'px-2 py-0.5 text-tiny' : 'px-1.5 py-0.2 text-micro';
 
   return (
-    <StatusChip tone={meta.tone} className={`${padding} ${className}`}>
-      <span aria-hidden="true" className={`inline-block h-1.5 w-1.5 rounded-full shrink-0 mr-1.5 ${meta.dotClass}`} />
+    <StatusChip tone={meta.tone} className={className}>
+      <span aria-hidden="true" className={`inline-block h-[0.6em] w-[0.6em] rounded-full shrink-0 mr-1.5 ${meta.dotClass}`} />
       <span>{meta.label}</span>
     </StatusChip>
   );
