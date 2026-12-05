@@ -13,6 +13,8 @@ heading becomes the version and date.
 
 ### Added
 
+- A playlist's song list shows **Requested**, **Downloading** or **Monitored** next to **Missing** when that song is already on its way.
+
 - **Repair Playlist Requests** on the Tasks page reopens playlist requests that were marked done with a different version of the song, and queues playlist songs that were never requested. It only runs when you start it.
 - `READ_ONLY=1` runs a look-only copy of TrackSeerr: no background jobs, and anything that would change data is refused. Use it with a copy of your database.
 - **Text size** setting under Account → Display makes text bigger (110%, 120% or 130%) on tablets and computers without changing the layout. Auto picks 110% on very wide screens. Find it by searching "text size" in the menu.
@@ -37,6 +39,8 @@ heading becomes the version and date.
 - On Activity and Wanted, filters sit on the left and action buttons on the right, like other pages.
 
 ### Fixed
+
+- **Fix** on a missing playlist song: **Request it** now shows a spinner and then a **Requested** badge, and it remembers what you requested. Requesting a song there also saves it as that track's match, so the playlist picks it up once it downloads (other users' choices go to an admin, like **This is it**).
 
 - Library artist tiles show the same picture as the artist page. Artists with no picture, including ones you don't monitor, now get one from Deezer the first time their tile loads.
 - Chart covers on the Featured tab (Add playlist) load again. They are fetched fresh from Spotify and Deezer, and a cover that still fails shows a placeholder instead of a broken image.
