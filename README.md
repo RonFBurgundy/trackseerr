@@ -129,6 +129,8 @@ services:
       # - ADMIN_PASSWORD=change-me-to-12-or-more-characters
 ```
 
+`:latest` is the stable release. `:dev` is the testing channel: it updates whenever a change passes the tests and can break; most people should stay on `:latest`. Each `:dev` build is also tagged `:dev-<commit>` so you can go back to an exact build.
+
 Start it with `docker compose up -d` and open `http://<server-ip>:5250`. Media servers (Plex, Jellyfin, Navidrome and other Subsonic servers, several at once), download clients, indexers, and Lidarr are set up in the web UI.
 
 ## Documentation
