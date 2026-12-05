@@ -6,7 +6,8 @@ import type { QualityDefinition } from '@/types/qualityDefinitions';
 import type { QualityProfile } from '@/types/qualityProfiles';
 import type { UseQualityProfilesReturn } from '@/hooks/useQualityProfiles';
 import { entryLabel } from '@/hooks/useQualityProfileDraft';
-import { Badge, EmptyNote, ProfileSection } from './ProfileSection';
+import { StatusChip } from '@/components/ui';
+import { EmptyNote, ProfileSection } from './ProfileSection';
 import { QualityProfileEditorModal, type QualityProfileTarget } from './QualityProfileEditorModal';
 
 export interface QualityProfilesSectionProps {
@@ -46,7 +47,7 @@ export const QualityProfilesSection: React.FC<QualityProfilesSectionProps> = ({ 
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="break-words text-sm font-bold text-white">{p.name}</span>
-                      {p.is_default && <Badge tone="amber">Default</Badge>}
+                      {p.is_default && <StatusChip tone="neutral">Default</StatusChip>}
                     </div>
                     <p className="mt-1 text-xs font-mono text-neutral-400">
                       Cutoff: {cutoffTitle} | Upgrades {p.upgrade_allowed ? 'on' : 'off'} | {p.items.filter((e) => e.allowed).length}/

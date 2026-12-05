@@ -1,6 +1,5 @@
 import type { ScheduledTaskItem } from '@/types/models';
-
-export type BadgeTone = 'amber' | 'green' | 'red' | 'yellow' | 'neutral';
+import type { StatusTone } from '@/components/ui';
 
 const EM_DASH = '—';
 
@@ -77,22 +76,22 @@ export function formatCount(value: number | null | undefined): string {
 }
 
 /** Map a task or run status string to a badge tone; unknown values stay neutral. */
-export function statusTone(status: string | null | undefined): BadgeTone {
+export function statusTone(status: string | null | undefined): StatusTone {
   switch ((status ?? '').toLowerCase()) {
     case 'running':
-      return 'amber';
+      return 'info';
     case 'success':
     case 'succeeded':
     case 'ok':
     case 'completed':
-      return 'green';
+      return 'success';
     case 'failed':
     case 'error':
-      return 'red';
+      return 'error';
     case 'paused':
     case 'cancelled':
     case 'canceled':
-      return 'yellow';
+      return 'off';
     default:
       return 'neutral';
   }

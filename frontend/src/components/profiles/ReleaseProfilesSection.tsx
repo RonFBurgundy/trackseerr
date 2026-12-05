@@ -5,7 +5,8 @@ import type { IndexerItem, LibraryManagerMode } from '@/types/models';
 import type { QualityProfile } from '@/types/qualityProfiles';
 import { SEEDED_RELEASE_PROFILE_NAME } from '@/types/releaseProfiles';
 import { useReleaseProfiles } from '@/hooks/useReleaseProfiles';
-import { Badge, EmptyNote, ProfileSection } from './ProfileSection';
+import { StatusChip } from '@/components/ui';
+import { EmptyNote, ProfileSection } from './ProfileSection';
 import { ReleaseProfileEditorModal, type ReleaseProfileTarget } from './ReleaseProfileEditorModal';
 
 export interface ReleaseProfilesSectionProps {
@@ -52,8 +53,8 @@ export const ReleaseProfilesSection: React.FC<ReleaseProfilesSectionProps> = ({ 
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="break-words text-sm font-bold text-white">{p.name}</span>
-                    {p.name === SEEDED_RELEASE_PROFILE_NAME && <Badge tone="amber">Suggested default</Badge>}
-                    {!p.enabled && <Badge>Disabled</Badge>}
+                    {p.name === SEEDED_RELEASE_PROFILE_NAME && <StatusChip tone="neutral">Suggested default</StatusChip>}
+                    {!p.enabled && <StatusChip tone="neutral">Disabled</StatusChip>}
                   </div>
                   <p className="mt-0.5 text-tiny font-mono text-neutral-500">
                     {p.indexer_ids.length === 0 ? 'All indexers' : `${p.indexer_ids.length} indexer(s)`} |{' '}
