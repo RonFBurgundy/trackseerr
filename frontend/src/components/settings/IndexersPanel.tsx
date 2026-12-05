@@ -1,6 +1,6 @@
 import React, { useId, useState } from 'react';
-import { Trash2, Plus, Save, X, ChevronDown } from 'lucide-react';
-import { TapeDeckButton, MachinedCard, TactileSwitch, ConfirmDangerButton, ActionBar } from '@/components/ui';
+import { Plus, Save, X, ChevronDown } from 'lucide-react';
+import { TapeDeckButton, MachinedCard, TactileSwitch, ActionBar, ListRow, StatusChip, ConfirmDialog } from '@/components/ui';
 import type { IndexerItem, MediaManagementSettings } from '@/types/models';
 import { useIndexerDraft, seedingDraftToPayload } from '@/hooks/useIndexerDraft';
 import { useProwlarrGuideOpen } from '@/hooks/useProwlarrGuideOpen';
@@ -22,6 +22,7 @@ export const IndexersPanel: React.FC<IndexersPanelProps> = ({ indexers, media, r
   const editing = indexers.find((i) => i.id === editingId) ?? null;
   const showSeeding = indexerType === 'torznab';
   const [isSaving, setIsSaving] = useState<boolean>(false);
+  const [confirmDelete, setConfirmDelete] = useState<IndexerItem | null>(null);
   const [guideOpen, setGuideOpen] = useProwlarrGuideOpen(indexers.length === 0);
   const guideId = useId();
 
@@ -146,49 +147,46 @@ export const IndexersPanel: React.FC<IndexersPanelProps> = ({ indexers, media, r
           No indexers yet. Sync them from Prowlarr (above) or add one by hand (below).
         </p>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 content-start">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-2 content-start">
           {indexers.map((idx) => (
-            <MachinedCard key={idx.id} className={`p-3 sm:p-4 flex items-center justify-between gap-3 ${idx.enabled ? '' : 'opacity-60'}`}>
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="font-bold text-sm text-white">{idx.name}</span>
-                  <span className="px-1.5 py-0.5 rounded-[2px] bg-[#1a1a1a] text-micro font-mono uppercase text-[#e5a00d]">
-                    {idx.indexer_type}
-                  </span>
-                  <span className="px-1.5 py-0.5 rounded-[2px] bg-[#1a1a1a] text-micro font-mono uppercase text-neutral-300">
-                    P{idx.priority}
-                  </span>
-                  {idx.pack_scan !== 'off' && (
-                    <span className="px-1.5 py-0.5 rounded-[2px] bg-[#1a1a1a] text-micro font-mono uppercase text-[#e5a00d]">
-                      Packs
-                    </span>
-                  )}
-                  {!idx.enabled && (
-                    <span className="px-1.5 py-0.5 rounded-[2px] bg-[#1a1a1a] text-micro font-mono uppercase text-neutral-500">
-                      Disabled
-                    </span>
-                  )}
-                </div>
-                <p className="text-xs text-neutral-400 font-mono mt-1 truncate max-w-xs">{idx.host_url}</p>
-              </div>
-              <div className="flex items-center gap-2">
-                <TapeDeckButton size="sm" onClick={() => draft.startEdit(idx)}>
-                  Edit
-                </TapeDeckButton>
-                <TapeDeckButton size="sm" onClick={() => void handleTest(idx)}>
-                  Test
-                </TapeDeckButton>
-                <ConfirmDangerButton
-                  onConfirm={() => void handleDelete(idx.id)}
-                  icon={<Trash2 className="h-3 w-3" />}
-                  ariaLabel="Delete indexer"
-                  confirmLabel="Confirm Delete"
-                />
-              </div>
-            </MachinedCard>
+            <ListRow
+              key={idx.id}
+              as="div"
+              title={idx.name}
+              titleText={idx.name}
+              subtitle={<span className="font-mono">{idx.host_url}</span>}
+              tone={idx.enabled ? 'default' : 'dim'}
+              chips={
+                <>
+                  <StatusChip tone="neutral">{idx.indexer_type}</StatusChip>
+                  <StatusChip tone="neutral">P{idx.priority}</StatusChip>
+                  {idx.pack_scan !== 'off' && <StatusChip tone="neutral">Packs</StatusChip>}
+                  {!idx.enabled && <StatusChip tone="off">Disabled</StatusChip>}
+                </>
+              }
+              primaryActionKey="edit"
+              actions={[
+                { key: 'edit', label: 'Edit', onSelect: () => draft.startEdit(idx) },
+                { key: 'test', label: 'Test', onSelect: () => void handleTest(idx) },
+                { key: 'delete', label: 'Delete', variant: 'danger', onSelect: () => setConfirmDelete(idx) },
+              ]}
+            />
           ))}
         </div>
       )}
+
+      <ConfirmDialog
+        isOpen={confirmDelete !== null}
+        title={confirmDelete ? `Delete ${confirmDelete.name}?` : 'Delete?'}
+        confirmLabel="Delete"
+        onConfirm={() => {
+          if (confirmDelete) void handleDelete(confirmDelete.id);
+          setConfirmDelete(null);
+        }}
+        onCancel={() => setConfirmDelete(null)}
+      >
+        This removes it from TrackSeerr.
+      </ConfirmDialog>
 
       <MachinedCard className="p-3 sm:p-5 max-w-xl">
         <h4 className="text-xs font-bold uppercase font-mono text-white mb-4">{editing ? `Edit Indexer (${editing.name})` : 'Add an indexer by hand (Torznab / Newznab)'}</h4>
