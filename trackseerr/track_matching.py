@@ -460,6 +460,13 @@ def resolve_download_expected_tracks(
         req_track = db.get_library_track(item["track_id"])
         if req_track:
             target_album = db.get_library_album(req_track["album_id"])
+    if not target_album and req:
+        if req.get("catalog_track_id"):
+            cat_track = db.get_library_track(str(req["catalog_track_id"]))
+            if cat_track and cat_track.get("album_id"):
+                target_album = db.get_library_album(str(cat_track["album_id"]))
+        if not target_album and req.get("catalog_album_id"):
+            target_album = db.get_library_album(str(req["catalog_album_id"]))
 
     art_name_cand = item.get("artist") or (req.get("artist") if req else None)
     alb_title_cand = (
@@ -568,28 +575,41 @@ def match_owned_equivalent(
     return None
 
 
+def _track_title_and_duration(track: Optional[dict[str, Any]]) -> Optional[tuple[str, Optional[float]]]:
+    """Extracts (title, duration_seconds) from a catalog track row when title is non-empty."""
+    if not track or not track.get("title"):
+        return None
+    dur = track.get("duration_seconds")
+    try:
+        dur_val = float(dur) if dur is not None else None
+    except (ValueError, TypeError):
+        dur_val = None
+    return (str(track["title"]), dur_val)
+
+
 def wanted_song(db: Database, item: dict[str, Any]) -> tuple[Optional[str], Optional[float]]:
     """Returns the song a download was for as (title, duration_seconds).
 
-    Resolves to (track["title"], track["duration_seconds"]) when item["track_id"]
-    resolves via db.get_library_track; else (request["title"], None) via
-    db.get_request(item["request_id"]) when set; else (None, None). Never uses item["title"].
+    Resolves to (track["title"], track["duration_seconds"]) when item["track_id"] or
+    request["catalog_track_id"] resolves via db.get_library_track; else (request["title"], None)
+    via db.get_request(item["request_id"]) when set; else (None, None). Never uses item["title"].
     """
     track_id = item.get("track_id")
     if track_id is not None:
-        track = db.get_library_track(str(track_id))
-        if track and track.get("title"):
-            dur = track.get("duration_seconds")
-            try:
-                dur_val = float(dur) if dur is not None else None
-            except (ValueError, TypeError):
-                dur_val = None
-            return (track["title"], dur_val)
+        resolved = _track_title_and_duration(db.get_library_track(str(track_id)))
+        if resolved is not None:
+            return resolved
     req_id = item.get("request_id")
     if req_id is not None:
         req = db.get_request(str(req_id))
-        if req and req.get("title"):
-            return (req["title"], None)
+        if req:
+            cat_track_id = req.get("catalog_track_id")
+            if cat_track_id is not None:
+                resolved = _track_title_and_duration(db.get_library_track(str(cat_track_id)))
+                if resolved is not None:
+                    return resolved
+            if req.get("title"):
+                return (req["title"], None)
     return (None, None)
 
 

@@ -83,7 +83,8 @@ class RequestStoreMixin:
                        r.cover_url, r.preview_url, r.status, r.release_date, r.foreign_id,
                        r.quality_profile_id, r.current_quality, r.cutoff_met,
                        r.created_at, r.updated_at, r.batch_id, r.batch_kind, r.status_reason, r.status_message,
-                       r.next_attempt_at, r."trigger", r.trigger_ref, r.trigger_label, u.username
+                       r.next_attempt_at, r."trigger", r.trigger_ref, r.trigger_label,
+                       r.catalog_track_id, r.catalog_album_id, u.username
                 FROM music_requests r
                 LEFT JOIN users u ON r.user_id = u.id
                 WHERE r.id = ?
