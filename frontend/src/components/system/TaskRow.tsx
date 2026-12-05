@@ -33,8 +33,8 @@ interface FieldProps {
 
 const Field: React.FC<FieldProps> = ({ label, children }) => (
   <div className="min-w-0">
-    <dt className="text-[10px] font-mono uppercase tracking-wider text-neutral-500">{label}</dt>
-    <dd className="mt-0.5 text-[13px] font-mono text-neutral-200 min-w-0">{children}</dd>
+    <dt className="text-micro font-mono uppercase tracking-wider text-neutral-500">{label}</dt>
+    <dd className="mt-0.5 text-compact font-mono text-neutral-200 min-w-0">{children}</dd>
   </div>
 );
 
@@ -99,7 +99,7 @@ export const TaskRow: React.FC<TaskRowProps> = React.memo(
 
             <div className="flex items-center gap-x-3 gap-y-1 text-xs font-mono text-neutral-400 shrink-0">
               <div className="flex items-center gap-1.5">
-                <span className="text-neutral-500 text-[10px] uppercase tracking-wider hidden md:inline">Last:</span>
+                <span className="text-neutral-500 text-micro uppercase tracking-wider hidden md:inline">Last:</span>
                 {task.last_run_at ? (
                   <span className="flex items-center gap-1">
                     <span>{relativeTime(task.last_run_at, now)}</span>
@@ -113,14 +113,14 @@ export const TaskRow: React.FC<TaskRowProps> = React.memo(
               {isRunning ? (
                 startedAt !== null && (
                   <div className="flex items-center gap-1 text-[#e5a00d]">
-                    <span className="text-neutral-500 text-[10px] uppercase tracking-wider hidden md:inline">Elapsed:</span>
+                    <span className="text-neutral-500 text-micro uppercase tracking-wider hidden md:inline">Elapsed:</span>
                     <span className="tabular-nums">{formatElapsed(now - startedAt)}</span>
                   </div>
                 )
               ) : (
                 countdown !== null && (
                   <div className="flex items-center gap-1">
-                    <span className="text-neutral-500 text-[10px] uppercase tracking-wider hidden md:inline">Next:</span>
+                    <span className="text-neutral-500 text-micro uppercase tracking-wider hidden md:inline">Next:</span>
                     <span className={countdown === 'Due' ? 'text-[#e5a00d]' : 'tabular-nums text-neutral-300'}>
                       {countdown}
                     </span>

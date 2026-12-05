@@ -19,7 +19,7 @@ export interface ServerPlaylistDetailModalProps {
 }
 
 const ADOPTED_BADGE =
-  'px-2 py-0.5 rounded-[2px] border text-[10px] font-mono uppercase tracking-wide bg-[#22c55e]/10 border-[#22c55e]/40 text-[#22c55e]';
+  'px-2 py-0.5 rounded-[2px] border text-micro font-mono uppercase tracking-wide bg-[#22c55e]/10 border-[#22c55e]/40 text-[#22c55e]';
 
 interface BodyProps extends Omit<ServerPlaylistDetailModalProps, 'playlist' | 'onClose' | 'serverName'> {
   playlist: ServerPlaylistSummary;
@@ -82,7 +82,7 @@ const DetailBody: React.FC<BodyProps> = ({
       {/* Tracks (read-only) */}
       <div className="space-y-2">
         <div className="flex items-center justify-between">
-          <span className="text-[10px] uppercase tracking-wider text-neutral-400 font-mono">Tracks</span>
+          <span className="text-micro uppercase tracking-wider text-neutral-400 font-mono">Tracks</span>
         </div>
         {isItemsLoading ? (
           <div className="flex justify-center py-8">
@@ -94,7 +94,7 @@ const DetailBody: React.FC<BodyProps> = ({
           <ul className="divide-y divide-[#1f1f1f] border border-[#222222] rounded-[3px] bg-[#0f0f0f]">
             {items.map((item, idx) => (
               <li key={`${idx}-${item.title}-${item.artist}`} className="flex items-center gap-2 px-3 py-2">
-                <span className="w-6 text-right text-[10px] font-mono text-neutral-600">{idx + 1}</span>
+                <span className="w-6 text-right text-micro font-mono text-neutral-600">{idx + 1}</span>
                 <div className="min-w-0 flex-1">
                   <p className="text-sm text-white truncate">{item.title}</p>
                   <p className="text-xs text-neutral-400 truncate">
@@ -119,7 +119,7 @@ const DetailBody: React.FC<BodyProps> = ({
           >
             Adopt into TrackSeerr
           </TapeDeckButton>
-          <p className="text-[11px] text-neutral-500 font-mono">
+          <p className="text-tiny text-neutral-500 font-mono">
             Track this playlist in TrackSeerr as a source to sync to other users.
           </p>
         </div>
@@ -131,9 +131,9 @@ const DetailBody: React.FC<BodyProps> = ({
       {/* Copy to users (after adopt) */}
       {playlist.adopted_playlist_id && (
         <div className="space-y-2 pt-3 border-t border-[#1f1f1f]">
-          <span className="text-[10px] uppercase tracking-wider text-neutral-400 font-mono">Copy to users</span>
+          <span className="text-micro uppercase tracking-wider text-neutral-400 font-mono">Copy to users</span>
           {copyCandidates.length === 0 ? (
-            <p className="text-[11px] text-neutral-500 font-mono">No other users available.</p>
+            <p className="text-tiny text-neutral-500 font-mono">No other users available.</p>
           ) : (
             <div className="flex flex-wrap gap-1.5">
               {copyCandidates.map((u) => {

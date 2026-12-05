@@ -55,9 +55,9 @@ function describeFile(f: DuplicateFileRef): string[] {
 
 const FileSide: React.FC<{ label: string; file: DuplicateFileRef }> = ({ label, file }) => (
   <div className="min-w-0 flex-1 flex flex-col gap-0.5">
-    <span className="text-[10px] uppercase tracking-wider text-neutral-500">{label}</span>
+    <span className="text-micro uppercase tracking-wider text-neutral-500">{label}</span>
     <span className="text-xs text-neutral-200 font-mono">{describeFile(file).join(' · ') || 'No details'}</span>
-    <span className="text-[11px] text-neutral-500 font-mono truncate" title={file.file_path}>
+    <span className="text-tiny text-neutral-500 font-mono truncate" title={file.file_path}>
       {folderOf(file.file_path)}
     </span>
   </div>
@@ -479,7 +479,7 @@ export const DuplicatesModal: React.FC<DuplicatesModalProps> = ({ isOpen, onClos
                             </div>
 
                             {item.pairs.length > 0 && !isExpanded && (
-                              <div className="flex flex-col gap-0.5 font-mono text-[11px] min-w-0">
+                              <div className="flex flex-col gap-0.5 font-mono text-tiny min-w-0">
                                 <span className="text-neutral-300">
                                   {item.pairs.length} {item.pairs.length === 1 ? 'track' : 'tracks'} in both
                                 </span>

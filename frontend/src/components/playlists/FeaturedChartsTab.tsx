@@ -97,7 +97,7 @@ export const FeaturedChartsTab: React.FC<FeaturedChartsTabProps> = ({ enabled, o
                         <span className="font-semibold text-sm text-white truncate" title={chart.name}>
                           {chart.name}
                         </span>
-                        <span className="shrink-0 px-1.5 py-0.5 text-[10px] uppercase font-mono tracking-wider bg-[#1f1f1f] border border-[#2a2a2a] text-neutral-300 rounded-[3px]">
+                        <span className="shrink-0 px-1.5 py-0.5 text-micro uppercase font-mono tracking-wider bg-[#1f1f1f] border border-[#2a2a2a] text-neutral-300 rounded-[3px]">
                           {chart.service}
                         </span>
                       </div>

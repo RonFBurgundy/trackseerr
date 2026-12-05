@@ -123,7 +123,7 @@ export const SystemHealthCard: React.FC = () => {
                     <div className="flex items-baseline gap-2 flex-wrap">
                       <span className="text-white font-medium">{check.label}</span>
                       {isFailing && check.failing_since && (
-                        <span className="text-[11px] text-neutral-400">
+                        <span className="text-tiny text-neutral-400">
                           since {formatRelativeTime(check.failing_since)}
                         </span>
                       )}
@@ -135,7 +135,7 @@ export const SystemHealthCard: React.FC = () => {
                     )}
                   </div>
                 </div>
-                <span className={`uppercase text-[11px] font-semibold shrink-0 ${stateColor}`}>
+                <span className={`uppercase text-tiny font-semibold shrink-0 ${stateColor}`}>
                   {check.state}
                 </span>
               </div>
@@ -150,7 +150,7 @@ export const SystemHealthCard: React.FC = () => {
           onClick={() => setThresholdsExpanded((v) => !v)}
           aria-expanded={thresholdsExpanded}
           aria-controls="system-health-thresholds"
-          className="inline-flex items-center gap-1.5 min-h-[28px] text-[11px] font-mono font-bold uppercase tracking-wider text-neutral-400 hover:text-white focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--accent-amber)]"
+          className="inline-flex items-center gap-1.5 min-h-[28px] text-tiny font-mono font-bold uppercase tracking-wider text-neutral-400 hover:text-white focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--accent-amber)]"
         >
           {thresholdsExpanded ? (
             <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />

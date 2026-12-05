@@ -186,7 +186,7 @@ function CardInner<T>({
       <div role="cell" className="min-w-0 flex-1 py-2 font-mono">
         <div className="truncate text-sm leading-5 font-bold text-white">{card.title.render(item)}</div>
         <CardLine cols={card.sub} item={item} className="text-xs leading-4 text-neutral-400" />
-        <CardLine cols={card.meta} item={item} className="text-[10px] leading-[14px] text-neutral-500" />
+        <CardLine cols={card.meta} item={item} className="text-micro leading-[14px] text-neutral-500" />
       </div>
       {hasEnd && (
         <div role="cell" className="shrink-0 max-w-[55%] flex flex-wrap items-center justify-end gap-1.5 text-xs font-mono">
@@ -250,7 +250,7 @@ function RowInner<T>(props: RowProps<T>) {
           }`}
         >
           {idx !== 0 && (
-            <span className="lg:hidden text-[10px] uppercase tracking-wider text-neutral-500 shrink-0">
+            <span className="lg:hidden text-micro uppercase tracking-wider text-neutral-500 shrink-0">
               {col.label}
             </span>
           )}
@@ -493,7 +493,7 @@ export function FlatList<T>({
               {layout !== 'card' && (
                 <div
                   role="row"
-                  className="hidden lg:grid lg:[grid-template-columns:var(--cols)] xl:[grid-template-columns:var(--cols-xl)] gap-3 items-center px-3 py-2 bg-[#121212] border-b border-[#2a2a2a] text-[10px] uppercase tracking-wider text-neutral-400 font-mono"
+                  className="hidden lg:grid lg:[grid-template-columns:var(--cols)] xl:[grid-template-columns:var(--cols-xl)] gap-3 items-center px-3 py-2 bg-[#121212] border-b border-[#2a2a2a] text-micro uppercase tracking-wider text-neutral-400 font-mono"
                 >
                   {selectable && (
                     <div role="columnheader">
@@ -540,7 +540,7 @@ export function FlatList<T>({
               {(!hideMobileSortBar || selectable) && (
               <div className={`${layout === 'card' ? 'flex' : 'lg:hidden flex'} items-center gap-1.5 overflow-x-auto px-2 py-1.5 bg-[#121212] border-b border-[#2a2a2a]`}>
                 {selectable && (
-                  <div className="flex items-center gap-1.5 text-[10px] uppercase font-mono text-neutral-400 shrink-0 min-h-[36px] pr-2">
+                  <div className="flex items-center gap-1.5 text-micro uppercase font-mono text-neutral-400 shrink-0 min-h-[36px] pr-2">
                     <SelectionCheckbox
                       inline
                       name="select-all-loaded"

@@ -92,7 +92,7 @@ const ProviderForm: React.FC<ProviderFormProps> = ({
         if (selected) onSubmit(selected, keepInSync, canAutoRequest && autoRequest);
       }}
     >
-      <p className="text-[11px] text-neutral-500 font-mono">
+      <p className="text-tiny text-neutral-500 font-mono">
         Linked as <span className="text-neutral-300">{info.username}</span>
       </p>
 
@@ -157,7 +157,7 @@ const ProviderForm: React.FC<ProviderFormProps> = ({
             ))}
           </select>
           {info.lists.length === 0 && (
-            <p className="text-[11px] text-neutral-500 font-mono mt-1">No playlists found on this account yet.</p>
+            <p className="text-tiny text-neutral-500 font-mono mt-1">No playlists found on this account yet.</p>
           )}
         </div>
       )}
@@ -171,7 +171,7 @@ const ProviderForm: React.FC<ProviderFormProps> = ({
             checked={keepInSync}
             onChange={setKeepInSync}
           />
-          <p className="text-[11px] text-neutral-500 font-mono mt-1">
+          <p className="text-tiny text-neutral-500 font-mono mt-1">
             Refresh the playlist on every sync. Off keeps a one-time snapshot.
           </p>
         </div>
@@ -185,7 +185,7 @@ const ProviderForm: React.FC<ProviderFormProps> = ({
             disabled={!canAutoRequest}
             title={canAutoRequest ? undefined : AUTO_REQUEST_DENIED_REASON}
           />
-          <p className="text-[11px] text-neutral-500 font-mono mt-1">
+          <p className="text-tiny text-neutral-500 font-mono mt-1">
             {canAutoRequest
               ? 'Requests count against your quota and follow normal approval. Off lists missing tracks only.'
               : AUTO_REQUEST_DENIED_REASON}

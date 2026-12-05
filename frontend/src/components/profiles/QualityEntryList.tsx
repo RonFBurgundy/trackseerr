@@ -64,10 +64,10 @@ const EntryRow: React.FC<RowProps> = ({ entry, state, titleOf, selected, onToggl
               }}
               className={compactInputClass}
             />
-            <p className="mt-0.5 truncate text-[11px] font-mono text-[var(--text-muted)]">{entry.items.map(titleOf).join(' + ')}</p>
+            <p className="mt-0.5 truncate text-tiny font-mono text-[var(--text-muted)]">{entry.items.map(titleOf).join(' + ')}</p>
           </>
         ) : (
-          <span className="text-[13px] text-white">{label}</span>
+          <span className="text-compact text-white">{label}</span>
         )}
       </div>
       <TactileSwitch
@@ -132,7 +132,7 @@ export const QualityEntryList: React.FC<QualityEntryListProps> = ({
       </div>
       <div className="flex flex-wrap items-end gap-2">
         <div className="min-w-0 flex-1 basis-40">
-          <label htmlFor={groupNameId} className="mb-1 block text-[11px] font-mono text-neutral-300">
+          <label htmlFor={groupNameId} className="mb-1 block text-tiny font-mono text-neutral-300">
             New group name
           </label>
           <input
@@ -158,7 +158,7 @@ export const QualityEntryList: React.FC<QualityEntryListProps> = ({
         </TapeDeckButton>
       </div>
       {groupError && (
-        <p role="alert" className="text-[11px] font-mono text-[var(--status-error)]">
+        <p role="alert" className="text-tiny font-mono text-[var(--status-error)]">
           {groupError}
         </p>
       )}

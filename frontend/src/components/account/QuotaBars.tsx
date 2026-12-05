@@ -32,7 +32,7 @@ export const QuotaBars: React.FC<QuotaBarsProps> = ({ account, isAdmin = false, 
               </span>
               <span className="flex items-center gap-2">
                 {autoApprove[kind] && (
-                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] border border-[var(--status-success)] text-[var(--status-success)] text-[10px]">
+                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] border border-[var(--status-success)] text-[var(--status-success)] text-micro">
                     <Check className="h-3 w-3" /> Auto-approve
                   </span>
                 )}
@@ -58,7 +58,7 @@ export const QuotaBars: React.FC<QuotaBarsProps> = ({ account, isAdmin = false, 
         );
       })}
       {!compact && !isAdmin && (
-        <p className="text-[11px] font-mono text-[var(--text-muted)]">
+        <p className="text-tiny font-mono text-[var(--text-muted)]">
           Rolling window: {quotas.window_days} days
         </p>
       )}

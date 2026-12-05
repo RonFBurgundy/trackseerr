@@ -57,12 +57,12 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({
                       {rel.unreleased ? 'Unreleased' : `v${rel.version}`}
                     </span>
                     {isCurrent && !rel.unreleased && (
-                      <span className="px-1.5 py-0.5 rounded-[2px] bg-[var(--accent-amber)]/20 border border-[var(--accent-amber)]/40 text-[10px] font-mono text-[var(--accent-amber)] font-semibold">
+                      <span className="px-1.5 py-0.5 rounded-[2px] bg-[var(--accent-amber)]/20 border border-[var(--accent-amber)]/40 text-micro font-mono text-[var(--accent-amber)] font-semibold">
                         CURRENT
                       </span>
                     )}
                     {rel.unreleased && (
-                      <span className="px-1.5 py-0.5 rounded-[2px] bg-neutral-800 border border-neutral-700 text-[10px] font-mono text-neutral-400">
+                      <span className="px-1.5 py-0.5 rounded-[2px] bg-neutral-800 border border-neutral-700 text-micro font-mono text-neutral-400">
                         DEVELOPMENT
                       </span>
                     )}
@@ -82,7 +82,7 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({
                   <div className="space-y-3 pl-1">
                     {rel.sections.map((sec, sIdx) => (
                       <div key={sIdx} className="space-y-1.5">
-                        <h5 className="text-[11px] font-mono font-bold uppercase tracking-wider text-[var(--accent-amber)]">
+                        <h5 className="text-tiny font-mono font-bold uppercase tracking-wider text-[var(--accent-amber)]">
                           {sec.title}
                         </h5>
                         <ul className="space-y-1 pl-1">

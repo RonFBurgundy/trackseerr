@@ -181,7 +181,7 @@ export const LidarrPanel: React.FC<LidarrPanelProps> = ({
               </div>
 
               {!hasSavedUrl && (
-                <p className="text-[11px] font-mono text-neutral-500">
+                <p className="text-tiny font-mono text-neutral-500">
                   Enter the Lidarr URL and API key, save, then reload to pick a root folder.
                 </p>
               )}
@@ -217,7 +217,7 @@ export const LidarrPanel: React.FC<LidarrPanelProps> = ({
                 <div className="border border-[#222222] bg-[#0d0d0d] rounded-[4px] p-3 space-y-2" aria-label="From your Lidarr">
                   <span className={compactLabelClass}>From your Lidarr</span>
                   {defaults.source === 'fallback' && (
-                    <p className="flex items-start gap-2 text-[11px] font-mono text-amber-300" role="alert">
+                    <p className="flex items-start gap-2 text-tiny font-mono text-amber-300" role="alert">
                       <AlertTriangle className="h-4 w-4 shrink-0" />
                       <span>
                         This Lidarr does not report root-folder defaults. Trackseerr is using its first quality and
@@ -254,7 +254,7 @@ export const LidarrPanel: React.FC<LidarrPanelProps> = ({
                       </dd>
                     </div>
                   </dl>
-                  <p className="text-[11px] font-mono text-neutral-400">
+                  <p className="text-tiny font-mono text-neutral-400">
                     Trackseerr adds artists with these root-folder defaults from Lidarr (Settings → Media Management →
                     Root Folders). Song and album requests add new artists unmonitored and monitor only the release
                     needed.
@@ -265,7 +265,7 @@ export const LidarrPanel: React.FC<LidarrPanelProps> = ({
               <div className="flex items-center justify-between gap-3">
                 <div>
                   <span className="text-xs font-mono font-medium text-white block">Search on Add</span>
-                  <span className="text-[11px] text-neutral-400 font-mono">
+                  <span className="text-tiny text-neutral-400 font-mono">
                     Trigger a search in Lidarr as soon as a release is requested
                   </span>
                 </div>
@@ -282,7 +282,7 @@ export const LidarrPanel: React.FC<LidarrPanelProps> = ({
                     <span className="text-xs font-mono font-medium text-white block">
                       Prefer singles for song requests
                     </span>
-                    <span className="text-[11px] text-neutral-400 font-mono">
+                    <span className="text-tiny text-neutral-400 font-mono">
                       When a song was released as a single, monitor the single instead of the album it appears on.
                     </span>
                   </div>
@@ -294,7 +294,7 @@ export const LidarrPanel: React.FC<LidarrPanelProps> = ({
                 </div>
               )}
               {defaults?.singles_enabled === false && (
-                <p className="text-[11px] text-neutral-400 font-mono">
+                <p className="text-tiny text-neutral-400 font-mono">
                   Your Lidarr metadata profile excludes singles, so song requests always use albums.
                 </p>
               )}
@@ -304,7 +304,7 @@ export const LidarrPanel: React.FC<LidarrPanelProps> = ({
               <div className="flex items-center justify-between gap-3">
                 <div>
                   <span className="text-xs font-mono font-medium text-white block">Auto Trickle Sync</span>
-                  <span className="text-[11px] text-neutral-400 font-mono">
+                  <span className="text-tiny text-neutral-400 font-mono">
                     Pace artist ingest calls to prevent Lidarr rate-limiting
                   </span>
                 </div>

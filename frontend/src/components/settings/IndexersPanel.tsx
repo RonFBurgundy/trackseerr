@@ -96,7 +96,7 @@ export const IndexersPanel: React.FC<IndexersPanelProps> = ({ indexers, media, r
           <span className="flex items-center gap-3 min-w-0">
             <h4 className="text-xs font-bold uppercase font-mono text-white">Sync from Prowlarr (recommended)</h4>
             {!guideOpen && (
-              <span className="text-[11px] text-neutral-500 hidden sm:inline truncate">
+              <span className="text-tiny text-neutral-500 hidden sm:inline truncate">
                 Set up in Prowlarr → Settings → Apps → Lidarr
               </span>
             )}
@@ -133,7 +133,7 @@ export const IndexersPanel: React.FC<IndexersPanelProps> = ({ indexers, media, r
                 <strong>Save</strong>, then <strong>Sync App Indexers</strong>.
               </li>
             </ol>
-            <p className="text-[11px] text-neutral-500">
+            <p className="text-tiny text-neutral-500">
               Synced indexers appear in the list below and stay up to date. Prowlarr only sends indexers with music
               categories.
             </p>
@@ -152,19 +152,19 @@ export const IndexersPanel: React.FC<IndexersPanelProps> = ({ indexers, media, r
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
                   <span className="font-bold text-sm text-white">{idx.name}</span>
-                  <span className="px-1.5 py-0.5 rounded-[2px] bg-[#1a1a1a] text-[10px] font-mono uppercase text-[#e5a00d]">
+                  <span className="px-1.5 py-0.5 rounded-[2px] bg-[#1a1a1a] text-micro font-mono uppercase text-[#e5a00d]">
                     {idx.indexer_type}
                   </span>
-                  <span className="px-1.5 py-0.5 rounded-[2px] bg-[#1a1a1a] text-[10px] font-mono uppercase text-neutral-300">
+                  <span className="px-1.5 py-0.5 rounded-[2px] bg-[#1a1a1a] text-micro font-mono uppercase text-neutral-300">
                     P{idx.priority}
                   </span>
                   {idx.pack_scan !== 'off' && (
-                    <span className="px-1.5 py-0.5 rounded-[2px] bg-[#1a1a1a] text-[10px] font-mono uppercase text-[#e5a00d]">
+                    <span className="px-1.5 py-0.5 rounded-[2px] bg-[#1a1a1a] text-micro font-mono uppercase text-[#e5a00d]">
                       Packs
                     </span>
                   )}
                   {!idx.enabled && (
-                    <span className="px-1.5 py-0.5 rounded-[2px] bg-[#1a1a1a] text-[10px] font-mono uppercase text-neutral-500">
+                    <span className="px-1.5 py-0.5 rounded-[2px] bg-[#1a1a1a] text-micro font-mono uppercase text-neutral-500">
                       Disabled
                     </span>
                   )}
@@ -214,7 +214,7 @@ export const IndexersPanel: React.FC<IndexersPanelProps> = ({ indexers, media, r
               placeholder="https://indexer.example.com/torznab"
               className={compactInputClass}
             />
-            <p className="text-[10px] font-mono text-neutral-500 mt-1">
+            <p className="text-micro font-mono text-neutral-500 mt-1">
               Only for indexers you don&apos;t manage in Prowlarr. Paste the indexer&apos;s Torznab or Newznab address, without /api.
             </p>
           </div>
@@ -236,7 +236,7 @@ export const IndexersPanel: React.FC<IndexersPanelProps> = ({ indexers, media, r
               onChange={(e) => draft.setPriority(Number(e.target.value))}
               className={compactInputClass}
             />
-            <p className="text-[10px] font-mono text-neutral-500 mt-1">
+            <p className="text-micro font-mono text-neutral-500 mt-1">
               1 = most preferred. Only breaks ties between otherwise equal releases; a better release from a
               lower-priority indexer still wins.
             </p>
@@ -263,7 +263,7 @@ export const IndexersPanel: React.FC<IndexersPanelProps> = ({ indexers, media, r
                   <option value="auto">Packs only (recommended)</option>
                   <option value="all">Every torrent</option>
                 </select>
-                <p className="text-[10px] font-mono text-neutral-500 mt-1">
+                <p className="text-micro font-mono text-neutral-500 mt-1">
                   TrackSeerr reads the file list inside pack and pool torrents from this indexer, so songs buried in them can be found and downloaded on their own. Needs qBittorrent.
                 </p>
               </div>

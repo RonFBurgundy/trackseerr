@@ -9,7 +9,7 @@ export interface ServerLoginsCardProps {
 }
 
 const inputClass =
-  'w-full h-9 px-3 rounded-[3px] bg-[var(--bg-canvas)] border border-[var(--border-default)] text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-amber)]';
+  'w-full h-9 px-3 rounded-[3px] bg-[var(--bg-canvas)] border border-[var(--border-default)] text-compact text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-amber)]';
 
 interface ServerLoginAccordionProps {
   server: AccountMediaServer;
@@ -51,7 +51,7 @@ const ServerLoginAccordion: React.FC<ServerLoginAccordionProps> = ({
       >
         <span className="truncate">{server.name}</span>
         <span className="flex items-center gap-3 shrink-0">
-          <span className="text-[11px] normal-case tracking-normal text-[var(--text-muted)]">
+          <span className="text-tiny normal-case tracking-normal text-[var(--text-muted)]">
             {server.saved ? `Saved as ${server.username}` : 'Not set'}
           </span>
           <span className="text-[#e5a00d]">{isOpen ? '−' : '+'}</span>
@@ -82,7 +82,7 @@ const ServerLoginAccordion: React.FC<ServerLoginAccordionProps> = ({
               <div className="space-y-1">
                 <label
                   htmlFor={usernameId}
-                  className="block text-[11px] font-mono uppercase tracking-wider text-[var(--text-secondary)]"
+                  className="block text-tiny font-mono uppercase tracking-wider text-[var(--text-secondary)]"
                 >
                   Username
                 </label>
@@ -100,7 +100,7 @@ const ServerLoginAccordion: React.FC<ServerLoginAccordionProps> = ({
               <div className="space-y-1">
                 <label
                   htmlFor={passwordId}
-                  className="block text-[11px] font-mono uppercase tracking-wider text-[var(--text-secondary)]"
+                  className="block text-tiny font-mono uppercase tracking-wider text-[var(--text-secondary)]"
                 >
                   Password
                 </label>

@@ -11,7 +11,7 @@ export interface ProfileStatusBadgeProps {
   className?: string;
 }
 
-const BASE = 'inline-flex items-center gap-1 rounded-[2px] px-1.5 py-0.5 text-[10px] font-mono font-bold whitespace-nowrap';
+const BASE = 'inline-flex items-center gap-1 rounded-[2px] px-1.5 py-0.5 text-micro font-mono font-bold whitespace-nowrap';
 
 /** Small status chip; renders nothing for statuses with nothing to say (`none`, `missing`). */
 export const ProfileStatusBadge: React.FC<ProfileStatusBadgeProps> = React.memo(({ status, have, total, className = '' }) => {

@@ -66,7 +66,7 @@ export const CalendarAlbumChip: React.FC<CalendarAlbumChipProps> = ({ item, onCl
       {/* Info */}
       <div className="flex-1 min-w-0 flex items-center gap-1">
         <span className="font-semibold text-white truncate max-w-[120px]">{item.title}</span>
-        <span className="text-[10px] text-[var(--text-muted)] truncate max-w-[80px]">— {item.artist_name}</span>
+        <span className="text-micro text-[var(--text-muted)] truncate max-w-[80px]">— {item.artist_name}</span>
       </div>
 
       {/* Status indicator jewel */}

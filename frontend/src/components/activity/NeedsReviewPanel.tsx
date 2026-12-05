@@ -128,9 +128,9 @@ export const NeedsReviewPanel: React.FC<NeedsReviewPanelProps> = ({ onToast, onC
               {run ? ` · last check ${formatDateTime(run.finished_at ?? run.started_at)}` : ' · never checked'}
             </p>
           )}
-          {run && supported && <p className="text-[11px] text-neutral-400 font-mono">{statsLine(run, serverName)}</p>}
+          {run && supported && <p className="text-tiny text-neutral-400 font-mono">{statsLine(run, serverName)}</p>}
           {run?.error && (
-            <p role="alert" className="text-[11px] font-mono text-[var(--status-error)]">
+            <p role="alert" className="text-tiny font-mono text-[var(--status-error)]">
               Last run failed: {run.error}
             </p>
           )}

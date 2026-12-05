@@ -15,7 +15,7 @@ import { IssueStatusChip } from './IssueStatusChip';
 import { relativeTime } from './issueFormat';
 
 const selectClass =
-  'min-h-[36px] px-2 rounded-[3px] bg-[var(--bg-surface-elevated)] border border-[var(--border-default)] text-[13px] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-amber)] min-w-0';
+  'min-h-[36px] px-2 rounded-[3px] bg-[var(--bg-surface-elevated)] border border-[var(--border-default)] text-compact text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-amber)] min-w-0';
 
 const STATUS_FILTERS: readonly IssueStatus[] = ['open', 'in_progress', 'resolved', 'wont_fix'];
 const TYPE_FILTERS: readonly IssueType[] = [
@@ -153,7 +153,7 @@ export const AdminIssuesPanel: React.FC<AdminIssuesPanelProps> = ({ issueId, onO
                 className="w-full text-left p-3 rounded-[4px] hover:bg-[var(--bg-card-hover)] focus:outline-none focus-visible:border-[var(--accent-amber)] grid grid-cols-[1fr_auto] gap-x-3 gap-y-1"
               >
                 <div className="min-w-0">
-                  <p className="text-[10px] font-mono uppercase tracking-wider text-[var(--accent-amber)]">{ISSUE_TYPE_LABELS[issue.issue_type]}</p>
+                  <p className="text-micro font-mono uppercase tracking-wider text-[var(--accent-amber)]">{ISSUE_TYPE_LABELS[issue.issue_type]}</p>
                   <h5 className="font-bold text-sm text-[var(--text-primary)] truncate" title={issue.media_title}>
                     {issue.media_title}
                   </h5>
@@ -161,7 +161,7 @@ export const AdminIssuesPanel: React.FC<AdminIssuesPanelProps> = ({ issueId, onO
                 </div>
                 <div className="flex flex-col items-end gap-1">
                   <IssueStatusChip status={issue.status} />
-                  <span className="text-[11px] font-mono text-[var(--text-muted)] inline-flex items-center gap-1">
+                  <span className="text-tiny font-mono text-[var(--text-muted)] inline-flex items-center gap-1">
                     {(issue.comment_count ?? 0) > 0 && (
                       <>
                         <MessageSquare className="h-3 w-3" aria-hidden="true" /> {issue.comment_count}
@@ -169,7 +169,7 @@ export const AdminIssuesPanel: React.FC<AdminIssuesPanelProps> = ({ issueId, onO
                     )}
                   </span>
                 </div>
-                <p className="col-span-2 text-[11px] font-mono text-[var(--text-muted)] truncate">
+                <p className="col-span-2 text-tiny font-mono text-[var(--text-muted)] truncate">
                   {issue.username || 'Unknown user'} - {relativeTime(issue.created_at)}
                 </p>
               </button>

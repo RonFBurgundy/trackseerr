@@ -98,7 +98,7 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
             <h4 className="text-xs sm:text-sm font-bold text-white truncate">
               {currentTrack.title}
             </h4>
-            <p className="text-[11px] sm:text-xs text-neutral-400 truncate">
+            <p className="text-tiny sm:text-xs text-neutral-400 truncate">
               {currentTrack.artist}
             </p>
           </div>

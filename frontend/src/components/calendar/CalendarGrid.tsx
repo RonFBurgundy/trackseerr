@@ -70,7 +70,7 @@ export const CalendarGrid: React.FC<CalendarGridProps> = ({
               {/* Day header row */}
               <div className="flex items-center justify-between px-1">
                 {isToday ? (
-                  <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[var(--accent-amber)] bg-[var(--accent-amber)]/10 px-1 rounded-[2px]">
+                  <span className="text-micro font-mono font-bold uppercase tracking-wider text-[var(--accent-amber)] bg-[var(--accent-amber)]/10 px-1 rounded-[2px]">
                     Today
                   </span>
                 ) : (

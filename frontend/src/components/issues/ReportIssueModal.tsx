@@ -180,13 +180,13 @@ export const ReportIssueModal: React.FC<ReportIssueModalProps> = ({
         <div className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <span className="block text-[10px] uppercase tracking-widest font-mono text-[var(--text-muted)] mb-1">
+              <span className="block text-micro uppercase tracking-widest font-mono text-[var(--text-muted)] mb-1">
                 Title
               </span>
               <p className="text-sm text-[var(--text-primary)] break-words">{mediaTitle}</p>
             </div>
             <div>
-              <span className="block text-[10px] uppercase tracking-widest font-mono text-[var(--text-muted)] mb-1">
+              <span className="block text-micro uppercase tracking-widest font-mono text-[var(--text-muted)] mb-1">
                 Artist
               </span>
               <p className="text-sm text-[var(--text-primary)] break-words">{artist}</p>
@@ -223,7 +223,7 @@ export const ReportIssueModal: React.FC<ReportIssueModalProps> = ({
               />
             </FormField>
             <div
-              className={`mt-1 text-right text-[11px] font-mono ${
+              className={`mt-1 text-right text-tiny font-mono ${
                 overLimit ? 'text-[var(--status-error)]' : 'text-[var(--text-muted)]'
               }`}
               aria-live="polite"

@@ -80,7 +80,7 @@ export const AlbumTile: React.FC<AlbumTileProps> = React.memo(({ album, monitore
       >
         {album.title}
       </h4>
-      <p className="text-[10px] leading-[14px] text-neutral-400 font-mono truncate" title={album.artist_name ?? undefined}>
+      <p className="text-micro leading-[14px] text-neutral-400 font-mono truncate" title={album.artist_name ?? undefined}>
         {album.artist_name || 'Unknown artist'}
         {album.release_date ? ` (${album.release_date.slice(0, 4)})` : ''}
       </p>

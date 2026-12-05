@@ -44,12 +44,12 @@ const StatusCell: React.FC<{ record: ActivityQueueRecord }> = ({ record }) => {
   const reason = record.stalled_reason || record.messages.join(' | ') || 'Stalled';
   return (
     <span className="inline-flex flex-wrap items-center gap-1.5">
-      <span className="uppercase text-[10px] font-bold text-neutral-300">{record.status}</span>
+      <span className="uppercase text-micro font-bold text-neutral-300">{record.status}</span>
       {record.stalled && (
         <span
           title={reason}
           aria-label={`Stalled: ${reason}`}
-          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] border border-[#e5a00d]/50 bg-[#e5a00d]/10 text-[#e5a00d] text-[10px] font-bold uppercase cursor-help"
+          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] border border-[#e5a00d]/50 bg-[#e5a00d]/10 text-[#e5a00d] text-micro font-bold uppercase cursor-help"
         >
           <AlertTriangle className="h-3 w-3" /> Stalled
         </span>
@@ -359,7 +359,7 @@ export const ActivityQueuePanel: React.FC<ActivityPanelProps> = ({ onToast }) =>
   const toolbar =
     selected.size > 0 ? (
       <>
-        <span className="self-center text-[11px] font-mono text-neutral-400">{selected.size} selected</span>
+        <span className="self-center text-tiny font-mono text-neutral-400">{selected.size} selected</span>
         <ConfirmDangerButton
           icon={<RotateCcw className="h-3.5 w-3.5" />}
           idleLabel="Retry selected"

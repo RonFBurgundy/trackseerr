@@ -191,7 +191,7 @@ export const PlaylistTracksModal: React.FC<PlaylistTracksModalProps> = ({
                   key={`${t.position}-${idx}`}
                   as="li"
                   leading={
-                    <span className="inline-block w-8 text-right text-[11px] font-mono text-neutral-500">
+                    <span className="inline-block w-8 text-right text-tiny font-mono text-neutral-500">
                       {t.position}
                     </span>
                   }

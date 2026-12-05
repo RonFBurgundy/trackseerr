@@ -209,7 +209,7 @@ export const SmartCollectionDetail: React.FC<SmartCollectionDetailProps> = ({
               <div className="space-y-4">
                 <div className="flex flex-col sm:flex-row items-start justify-between gap-4">
                   <div className="space-y-1.5 flex-1 min-w-0">
-                    <span className="text-[10px] font-mono uppercase tracking-widest text-[#e5a00d]">
+                    <span className="text-micro font-mono uppercase tracking-widest text-[#e5a00d]">
                       Smart Collection Drilldown
                     </span>
                     <h2 className="text-2xl sm:text-3xl font-black text-white font-mono tracking-tight truncate">

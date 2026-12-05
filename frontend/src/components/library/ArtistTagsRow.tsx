@@ -42,12 +42,12 @@ export const ArtistTagsRow: React.FC<ArtistTagsRowProps> = ({ artistId, artistNa
         className="flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         {tagIds.length === 0 ? (
-          <li className="text-[11px] font-mono text-[var(--text-muted)]">No tags</li>
+          <li className="text-tiny font-mono text-[var(--text-muted)]">No tags</li>
         ) : (
           tagIds.map((id) => (
             <li
               key={id}
-              className="inline-flex h-[22px] shrink-0 items-center whitespace-nowrap rounded-[2px] border border-[var(--border-default)] bg-[var(--bg-surface-elevated)] px-1.5 text-[11px] font-mono text-[var(--text-secondary)]"
+              className="inline-flex h-[22px] shrink-0 items-center whitespace-nowrap rounded-[2px] border border-[var(--border-default)] bg-[var(--bg-surface-elevated)] px-1.5 text-tiny font-mono text-[var(--text-secondary)]"
             >
               {labelOf(id)}
             </li>

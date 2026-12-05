@@ -243,11 +243,11 @@ export const BackupPanel: React.FC<BackupPanelProps> = ({ onToast }) => {
                     <tr key={b.name} className="hover:bg-[#161616] transition-colors">
                       <td className="py-3 px-3">
                         <div className="text-white font-medium">{formatDate(b.created_at)}</div>
-                        <div className="text-[10px] text-neutral-400 truncate max-w-xs sm:max-w-md">
+                        <div className="text-micro text-neutral-400 truncate max-w-xs sm:max-w-md">
                           {b.name}
                         </div>
                         {b.error && (
-                          <div className="text-red-400 text-[10px] flex items-center gap-1 mt-1">
+                          <div className="text-red-400 text-micro flex items-center gap-1 mt-1">
                             <AlertTriangle className="h-3 w-3 shrink-0" />
                             {b.error}
                           </div>
@@ -255,13 +255,13 @@ export const BackupPanel: React.FC<BackupPanelProps> = ({ onToast }) => {
                       </td>
                       <td className="py-3 px-3">
                         <span
-                          className={`inline-block px-2 py-0.5 text-[10px] font-semibold border rounded-[3px] uppercase ${kindMeta.className}`}
+                          className={`inline-block px-2 py-0.5 text-micro font-semibold border rounded-[3px] uppercase ${kindMeta.className}`}
                         >
                           {kindMeta.label}
                         </span>
                       </td>
                       <td className="py-3 px-3 text-neutral-300">{formatBytes(b.size)}</td>
-                      <td className="py-3 px-3 text-neutral-400 text-[11px]">
+                      <td className="py-3 px-3 text-neutral-400 text-tiny">
                         {b.app_version ? `v${b.app_version}` : 'Unknown'}
                         {b.schema_version !== null && b.schema_version !== undefined && (
                           <span className="text-neutral-400 ml-1">
@@ -405,7 +405,7 @@ export const BackupPanel: React.FC<BackupPanelProps> = ({ onToast }) => {
             You are about to restore database backup{' '}
             <span className="text-white font-bold">{restoreCandidate?.name}</span>.
           </p>
-          <div className="p-3 bg-amber-950/30 border border-amber-800/40 rounded-[3px] text-amber-300 text-[11px] leading-relaxed">
+          <div className="p-3 bg-amber-950/30 border border-amber-800/40 rounded-[3px] text-amber-300 text-tiny leading-relaxed">
             <strong>Important:</strong> Restoring replaces all current database records.
             TrackSeerr will automatically capture a safety snapshot (<span className="text-white">pre_restore</span>)
             of the live database before replacing it. TrackSeerr will restart immediately after staging.
@@ -492,21 +492,21 @@ export const BackupPanel: React.FC<BackupPanelProps> = ({ onToast }) => {
             {selectedUploadFile ? (
               <div>
                 <p className="text-white font-bold">{selectedUploadFile.name}</p>
-                <p className="text-neutral-400 text-[11px] mt-0.5">
+                <p className="text-neutral-400 text-tiny mt-0.5">
                   {formatBytes(selectedUploadFile.size)}
                 </p>
               </div>
             ) : (
               <div>
                 <p className="text-white font-medium">Click to select backup zip file</p>
-                <p className="text-neutral-400 text-[10px] mt-1">
+                <p className="text-neutral-400 text-micro mt-1">
                   Must be a valid TrackSeerr backup containing sync_db.sqlite and manifest.json
                 </p>
               </div>
             )}
           </div>
 
-          <div className="p-3 bg-amber-950/30 border border-amber-800/40 rounded-[3px] text-amber-300 text-[11px] leading-relaxed">
+          <div className="p-3 bg-amber-950/30 border border-amber-800/40 rounded-[3px] text-amber-300 text-tiny leading-relaxed">
             <strong>Warning:</strong> Uploading and restoring will replace the current database after validation.
             A safety pre-restore backup will be created automatically. TrackSeerr will restart immediately.
           </div>

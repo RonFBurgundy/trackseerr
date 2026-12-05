@@ -89,7 +89,7 @@ function pathBasename(path: string): string {
 }
 
 const BADGE =
-  'px-1 py-px rounded-[2px] text-[10px] uppercase border flex-shrink-0 font-mono';
+  'px-1 py-px rounded-[2px] text-micro uppercase border flex-shrink-0 font-mono';
 
 const ReleaseBadges: React.FC<{ release: SearchRelease }> = ({ release }) => {
   const note = blocklistNote(release);
@@ -206,7 +206,7 @@ const ReleaseRow = React.memo<ReleaseRowProps>(({ release: r, expanded, busy, gr
         </div>
         <div className="flex items-center gap-1.5 min-w-0 text-xs font-mono text-neutral-400 truncate">
           <span className="truncate">{r.indexer_name}</span>
-          <span className="px-1 py-px rounded-[2px] text-[10px] uppercase bg-[#1a1a1a] border border-[#2a2a2a] text-neutral-300 flex-shrink-0">
+          <span className="px-1 py-px rounded-[2px] text-micro uppercase bg-[#1a1a1a] border border-[#2a2a2a] text-neutral-300 flex-shrink-0">
             {r.protocol}
           </span>
           {packMeta && (
@@ -252,7 +252,7 @@ const ReleaseRow = React.memo<ReleaseRowProps>(({ release: r, expanded, busy, gr
             <p className="text-neutral-400">Indexer priority: {r.indexer_priority}</p>
           )}
           <div>
-            <div className="text-neutral-500 uppercase tracking-wider text-[10px] mb-1">Rejection reasons</div>
+            <div className="text-neutral-500 uppercase tracking-wider text-micro mb-1">Rejection reasons</div>
             {r.rejection_reasons.length > 0 ? (
               <ul className="list-disc pl-4 text-[#ef4444]/90 space-y-0.5">
                 {r.rejection_reasons.map((reason) => (
@@ -265,7 +265,7 @@ const ReleaseRow = React.memo<ReleaseRowProps>(({ release: r, expanded, busy, gr
           </div>
           {breakdown.length > 0 && (
             <div>
-              <div className="text-neutral-500 uppercase tracking-wider text-[10px] mb-1">Score breakdown</div>
+              <div className="text-neutral-500 uppercase tracking-wider text-micro mb-1">Score breakdown</div>
               <dl className="grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-3 gap-y-0.5">
                 {breakdown.map(([k, v]) => (
                   <React.Fragment key={k}>
@@ -418,7 +418,7 @@ export const ManualSearchModal: React.FC<ManualSearchModalProps> = ({ target, on
                 name="manual-search-sort"
                 value={search.sort}
                 onChange={(e) => search.setSort(e.target.value as ManualSearchSort)}
-                className="h-9 sm:h-8 px-2 text-[13px] font-mono bg-[#0d0d0d] border border-[#2a2a2a] rounded-[3px] text-neutral-200"
+                className="h-9 sm:h-8 px-2 text-compact font-mono bg-[#0d0d0d] border border-[#2a2a2a] rounded-[3px] text-neutral-200"
               >
                 {SORTS.map((s) => (
                   <option key={s.value} value={s.value}>
@@ -471,7 +471,7 @@ export const ManualSearchModal: React.FC<ManualSearchModalProps> = ({ target, on
             ) : (
               <div className="border border-[#1f1f1f] rounded-[3px] bg-[#0a0a0a]">
                 <div
-                  className={`hidden ${ROW_GRID} px-2.5 py-1.5 border-b border-[#1f1f1f] text-[10px] font-mono uppercase tracking-wider text-neutral-500`}
+                  className={`hidden ${ROW_GRID} px-2.5 py-1.5 border-b border-[#1f1f1f] text-micro font-mono uppercase tracking-wider text-neutral-500`}
                 >
                   <span />
                   <span>Release</span>

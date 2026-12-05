@@ -35,7 +35,7 @@ export const StatusChip: React.FC<StatusChipProps> = React.memo(({
 }) => (
   <span
     title={title}
-    className={`inline-flex items-center shrink-0 whitespace-nowrap rounded-[3px] border px-1.5 py-px text-[10px] font-mono font-bold uppercase tracking-wider leading-4 ${TONE_CLASSES[tone]} ${className}`}
+    className={`inline-flex items-center shrink-0 whitespace-nowrap rounded-[3px] border px-1.5 py-px text-micro font-mono font-bold uppercase tracking-wider leading-4 ${TONE_CLASSES[tone]} ${className}`}
   >
     <span className="truncate min-w-0">{children}</span>
   </span>

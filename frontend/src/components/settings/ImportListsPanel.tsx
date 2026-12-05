@@ -75,7 +75,7 @@ export const ImportListsPanel: React.FC<ImportListsPanelProps> = ({ libraryMode,
                 <h4 className="font-bold text-sm sm:text-base text-white truncate" title={l.name}>
                   {l.name}
                 </h4>
-                <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono text-neutral-400">
+                <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-tiny font-mono text-neutral-400">
                   <span className="px-2 py-0.5 rounded-[2px] bg-[#1a1a1a] border border-[#2a2a2a] uppercase text-neutral-300">
                     {providerLabel(l.provider)}
                   </span>
@@ -90,7 +90,7 @@ export const ImportListsPanel: React.FC<ImportListsPanelProps> = ({ libraryMode,
               />
             </div>
 
-            <div className="text-[11px] font-mono space-y-1">
+            <div className="text-tiny font-mono space-y-1">
               <div className="flex flex-wrap items-center gap-2 text-neutral-400">
                 <span>{l.last_synced_at ? `Last sync: ${new Date(l.last_synced_at).toLocaleString()}` : 'Never synced'}</span>
                 {l.last_status && (

@@ -425,7 +425,7 @@ const MainApp: React.FC = () => {
                           <Loader2 className="h-4 w-4 animate-spin" />
                           <span>Connecting to Plex...</span>
                         </div>
-                        <p className="text-[11px] text-neutral-400 font-mono">
+                        <p className="text-tiny text-neutral-400 font-mono">
                           {auth.plexAuthPhase === 'popup' &&
                             'Popup window opened. Complete sign-in in the Plex window.'}
                           {auth.plexAuthPhase === 'redirecting' &&
@@ -464,7 +464,7 @@ const MainApp: React.FC = () => {
                         >
                           Sign In with Plex
                         </TapeDeckButton>
-                        <div className="flex items-center gap-3 text-[10px] font-mono uppercase text-[var(--text-muted)]">
+                        <div className="flex items-center gap-3 text-micro font-mono uppercase text-[var(--text-muted)]">
                           <span className="h-px flex-1 bg-[var(--border-default)]" />
                           or
                           <span className="h-px flex-1 bg-[var(--border-default)]" />
@@ -619,7 +619,7 @@ const MainApp: React.FC = () => {
               )}
             </Suspense>
             {identity.isGateway && (
-              <p className="shrink-0 pt-2 text-center text-[10px] font-mono text-[var(--text-muted)]">
+              <p className="shrink-0 pt-2 text-center text-micro font-mono text-[var(--text-muted)]">
                 Settings are managed in TrackSeerr Core
               </p>
             )}
@@ -698,7 +698,7 @@ const MainApp: React.FC = () => {
             </TapeDeckButton>
 
             {auth.isAuthenticating && (
-              <p className="text-[11px] text-neutral-500 font-mono animate-pulse">
+              <p className="text-tiny text-neutral-500 font-mono animate-pulse">
                 Popup open. Complete the sign-in prompt in the Plex window.
               </p>
             )}

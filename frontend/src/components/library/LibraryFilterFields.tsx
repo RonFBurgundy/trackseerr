@@ -153,7 +153,7 @@ export const LibraryFilterFields: React.FC<LibraryFilterFieldsProps> = ({
                   className={`relative inline-flex h-7 items-center gap-1 rounded-[3px] border px-2 text-xs font-mono transition-colors focus-visible:outline-none focus-visible:border-[var(--accent-amber)] ${chipClass}`}
                 >
                   <span className="truncate">{g.value}</span>
-                  <span className="text-[10px] opacity-60">({g.count})</span>
+                  <span className="text-micro opacity-60">({g.count})</span>
                 </button>
               );
             })}
@@ -218,7 +218,7 @@ export const LibraryFilterFields: React.FC<LibraryFilterFieldsProps> = ({
                     }`}
                   >
                     <span>{`${d.value}s`}</span>
-                    <span className="text-[10px] opacity-60">({d.count})</span>
+                    <span className="text-micro opacity-60">({d.count})</span>
                   </button>
                 );
               })}
@@ -306,7 +306,7 @@ export const LibraryFilterFields: React.FC<LibraryFilterFieldsProps> = ({
                   }`}
                 >
                   <span>{getCountryLabel(c.value)}</span>
-                  <span className="text-[10px] opacity-60">({c.count})</span>
+                  <span className="text-micro opacity-60">({c.count})</span>
                 </button>
               );
             })}
@@ -343,7 +343,7 @@ export const LibraryFilterFields: React.FC<LibraryFilterFieldsProps> = ({
                   }`}
                 >
                   <span>{getAlbumTypeLabel(t.value)}</span>
-                  <span className="text-[10px] opacity-60">({t.count})</span>
+                  <span className="text-micro opacity-60">({t.count})</span>
                 </button>
               );
             })}
@@ -381,7 +381,7 @@ export const LibraryFilterFields: React.FC<LibraryFilterFieldsProps> = ({
                     }`}
                   >
                     <span>{getArtistTypeLabel(t.value)}</span>
-                    <span className="text-[10px] opacity-60">({t.count})</span>
+                    <span className="text-micro opacity-60">({t.count})</span>
                   </button>
                 );
               })}

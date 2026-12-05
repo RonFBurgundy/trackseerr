@@ -86,7 +86,7 @@ export const SystemStatusPanel: React.FC<SystemStatusPanelProps> = ({ isCore, li
               <span className="text-white">
                 {changelogHook.version || status.environment.version}
                 {changelogHook.commit ? (
-                  <span className="text-neutral-400 font-mono text-[11px] ml-1.5">
+                  <span className="text-neutral-400 font-mono text-tiny ml-1.5">
                     ({changelogHook.commit})
                   </span>
                 ) : null}
@@ -131,7 +131,7 @@ export const SystemStatusPanel: React.FC<SystemStatusPanelProps> = ({ isCore, li
               </StatusRow>
             )}
             {plexWarning && (
-              <div className={`my-2 border rounded-[3px] px-3 py-2 text-[11px] font-mono break-words space-y-1 ${HEALTH_STYLE.warning}`}>
+              <div className={`my-2 border rounded-[3px] px-3 py-2 text-tiny font-mono break-words space-y-1 ${HEALTH_STYLE.warning}`}>
                 <p>{plexWarning}</p>
                 {!plexSignedIn && (
                   <p>Use Sign in with Plex under Settings &gt; Media Management &gt; Media Server.</p>
@@ -227,7 +227,7 @@ export const SystemStatusPanel: React.FC<SystemStatusPanelProps> = ({ isCore, li
               onClick={() => setWhatsNewExpanded((v) => !v)}
               aria-expanded={whatsNewExpanded}
               aria-controls="system-whats-new-items"
-              className="inline-flex items-center gap-1.5 min-h-[28px] text-[11px] font-mono font-bold uppercase tracking-wider text-neutral-400 hover:text-white focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--accent-amber)]"
+              className="inline-flex items-center gap-1.5 min-h-[28px] text-tiny font-mono font-bold uppercase tracking-wider text-neutral-400 hover:text-white focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--accent-amber)]"
             >
               {whatsNewExpanded ? (
                 <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
@@ -241,7 +241,7 @@ export const SystemStatusPanel: React.FC<SystemStatusPanelProps> = ({ isCore, li
                 <div className="mt-3 pt-3 border-t border-[#1f1f1f] space-y-3">
                   {changelogHook.latestRelease.sections.map((section, sIdx) => (
                     <div key={sIdx} className="space-y-1">
-                      <h5 className="text-[11px] font-mono font-bold uppercase tracking-wider text-[var(--accent-amber)]">
+                      <h5 className="text-tiny font-mono font-bold uppercase tracking-wider text-[var(--accent-amber)]">
                         {section.title}
                       </h5>
                       <ul className="space-y-1 pl-1">
@@ -278,7 +278,7 @@ export const SystemStatusPanel: React.FC<SystemStatusPanelProps> = ({ isCore, li
             <h4 className="text-sm font-bold uppercase font-mono text-white">Lidarr Health</h4>
             {lidarrHealth && (
               <span
-                className={`px-2 py-0.5 rounded-[2px] border text-[10px] font-mono uppercase ${
+                className={`px-2 py-0.5 rounded-[2px] border text-micro font-mono uppercase ${
                   lidarrHealth.reachable
                     ? 'text-green-400 border-green-800/40 bg-green-950/30'
                     : 'text-red-300 border-red-800/50 bg-red-950/40'
@@ -314,7 +314,7 @@ export const SystemStatusPanel: React.FC<SystemStatusPanelProps> = ({ isCore, li
                   className={`border rounded-[3px] px-3 py-2 text-xs font-mono ${HEALTH_STYLE[h.type]}`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="uppercase text-[10px] font-bold">
+                    <span className="uppercase text-micro font-bold">
                       {h.type} &middot; {h.source}
                     </span>
                     {h.wiki_url && (
@@ -322,7 +322,7 @@ export const SystemStatusPanel: React.FC<SystemStatusPanelProps> = ({ isCore, li
                         href={h.wiki_url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-[10px] hover:underline"
+                        className="inline-flex items-center gap-1 text-micro hover:underline"
                       >
                         Wiki <ExternalLink className="h-3 w-3" />
                       </a>

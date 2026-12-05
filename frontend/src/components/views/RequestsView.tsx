@@ -164,27 +164,27 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
       case 'approved':
       case 'processing':
         return (
-          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[2px] bg-info-950/60 border border-info-800 text-info-300 text-[11px] font-mono uppercase whitespace-nowrap">
+          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[2px] bg-info-950/60 border border-info-800 text-info-300 text-tiny font-mono uppercase whitespace-nowrap">
             <CheckCircle2 className="h-3 w-3" /> Approved
           </span>
         );
       case 'fulfilled':
       case 'available':
         return (
-          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[2px] bg-green-950/60 border border-green-800 text-green-300 text-[11px] font-mono uppercase whitespace-nowrap">
+          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[2px] bg-green-950/60 border border-green-800 text-green-300 text-tiny font-mono uppercase whitespace-nowrap">
             <Check className="h-3 w-3" /> Available
           </span>
         );
       case 'rejected':
         return (
-          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[2px] bg-red-950/60 border border-red-800 text-red-300 text-[11px] font-mono uppercase whitespace-nowrap">
+          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[2px] bg-red-950/60 border border-red-800 text-red-300 text-tiny font-mono uppercase whitespace-nowrap">
             <X className="h-3 w-3" /> Rejected
           </span>
         );
       case 'pending':
       default:
         return (
-          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[2px] bg-amber-950/60 border border-[#e5a00d]/60 text-[#e5a00d] text-[11px] font-mono uppercase whitespace-nowrap">
+          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[2px] bg-amber-950/60 border border-[#e5a00d]/60 text-[#e5a00d] text-tiny font-mono uppercase whitespace-nowrap">
             <Clock className="h-3 w-3" /> Pending
           </span>
         );
@@ -242,7 +242,7 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
         mobile: 'end',
         render: (r) => (
           <span
-            className="inline-block max-w-full truncate align-middle px-1.5 py-0.5 rounded-[2px] bg-[#181818] border border-[#2a2a2a] text-neutral-300 text-[10px] font-mono uppercase tracking-wide whitespace-nowrap"
+            className="inline-block max-w-full truncate align-middle px-1.5 py-0.5 rounded-[2px] bg-[#181818] border border-[#2a2a2a] text-neutral-300 text-micro font-mono uppercase tracking-wide whitespace-nowrap"
             title={formatRequestSourceBadge(r)}
           >
             {formatRequestSourceBadge(r)}
@@ -260,7 +260,7 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
         label: 'Date',
         mobile: 'meta',
         render: (r) => (
-          <span className="text-[10px] text-neutral-500 font-mono">
+          <span className="text-micro text-neutral-500 font-mono">
             {r.created_at ? new Date(r.created_at).toLocaleDateString() : ''}
           </span>
         ),
@@ -271,7 +271,7 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
         mobile: 'meta',
         render: (r) =>
           r.username ? (
-            <span className="text-[10px] text-neutral-500 font-mono">
+            <span className="text-micro text-neutral-500 font-mono">
               By: {r.username}
             </span>
           ) : null,
@@ -283,7 +283,7 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
         render: (r) =>
           r.status_message ? (
             <span
-              className={`inline-flex items-center gap-1 text-[11px] font-mono ${
+              className={`inline-flex items-center gap-1 text-tiny font-mono ${
                 isInfoNote(r) ? 'text-neutral-400' : 'text-amber-300'
               }`}
               role="status"
@@ -481,7 +481,7 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
         ))}
         {r.status_message && (
           <p
-            className={`flex items-start gap-1.5 text-[11px] font-mono mt-0.5 ${
+            className={`flex items-start gap-1.5 text-tiny font-mono mt-0.5 ${
               isInfoNote(r) ? 'text-neutral-400' : 'text-amber-300'
             }`}
             role="status"
@@ -530,7 +530,7 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
             {isAdmin
               ? issuesOpenCount > 0 && (
                   <span
-                    className="ml-1.5 px-1 rounded-[3px] bg-[var(--accent-amber)] text-[10px] font-mono font-bold text-black"
+                    className="ml-1.5 px-1 rounded-[3px] bg-[var(--accent-amber)] text-micro font-mono font-bold text-black"
                     aria-label={`${issuesOpenCount} open issues`}
                   >
                     {issuesOpenCount}
@@ -538,7 +538,7 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
                 )
               : issuesUnreadCount > 0 && (
                   <span
-                    className="ml-1.5 px-1 rounded-[3px] bg-[var(--accent-amber)] text-[10px] font-mono font-bold text-black"
+                    className="ml-1.5 px-1 rounded-[3px] bg-[var(--accent-amber)] text-micro font-mono font-bold text-black"
                     aria-label={`${issuesUnreadCount} with new activity`}
                   >
                     {issuesUnreadCount}
@@ -577,7 +577,7 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
                   onClick={() => setSource(s.source)}
                 >
                   {formatSourceLabel(s.source)}{' '}
-                  <span className="text-[10px] font-mono opacity-70">({s.count})</span>
+                  <span className="text-micro font-mono opacity-70">({s.count})</span>
                 </TapeDeckButton>
               ))}
             </TabStrip>
@@ -591,7 +591,7 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
       {account && (
         <MachinedCard className="p-3 sm:p-4">
           <QuotaBars account={account} isAdmin={isAdmin} compact />
-          <p className="mt-2 text-[11px] font-mono text-[var(--text-muted)]">
+          <p className="mt-2 text-tiny font-mono text-[var(--text-muted)]">
             Remaining requests per type over a rolling {account.quotas.window_days} days.
           </p>
         </MachinedCard>

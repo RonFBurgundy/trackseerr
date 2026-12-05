@@ -486,7 +486,7 @@ export const RenameModal: React.FC<RenameModalProps> = ({ scope, onClose, onRena
                       title="Off: ask each time the right track already has a file (skipped conflicts are reported in batch relink)"
                       checked={preferQuality}
                       onChange={setPreferQuality}
-                      className="max-w-[18rem] text-[11px] leading-tight"
+                      className="max-w-[18rem] text-tiny leading-tight"
                     />
                     <span>
                       <strong className="text-white">{selectedIds.size}</strong> of {items.length} files selected
@@ -649,16 +649,16 @@ export const RenameModal: React.FC<RenameModalProps> = ({ scope, onClose, onRena
                               tabIndex={0}
                               role="group"
                               aria-label="Current and proposed path (scrolls horizontally)"
-                              className="overflow-x-auto pb-1 font-mono text-[11px] leading-tight"
+                              className="overflow-x-auto pb-1 font-mono text-tiny leading-tight"
                             >
                               <div className="w-max min-w-full space-y-1 whitespace-nowrap">
                                 <div className="flex items-center gap-1.5 text-neutral-400">
-                                  <span className="shrink-0 text-[10px] uppercase text-neutral-500 font-bold">From:</span>
+                                  <span className="shrink-0 text-micro uppercase text-neutral-500 font-bold">From:</span>
                                   <span title={item.current_path}>{item.current_path}</span>
                                 </div>
                                 <div className="flex items-center gap-1.5 text-[#e5a00d]/80">
                                   <ArrowRight className="h-3 w-3 shrink-0 text-[#e5a00d]/70" />
-                                  <span className="shrink-0 text-[10px] uppercase text-[#e5a00d]/80 font-bold">To:</span>
+                                  <span className="shrink-0 text-micro uppercase text-[#e5a00d]/80 font-bold">To:</span>
                                   <span title={item.proposed_path}>
                                     {diff.prefix}
                                     <mark className="rounded-[2px] bg-[#e5a00d]/25 px-0.5 font-semibold text-[#ffc94d]">
@@ -671,7 +671,7 @@ export const RenameModal: React.FC<RenameModalProps> = ({ scope, onClose, onRena
                             </div>
                             {mismatch && item.verification && (
                               <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
-                                <p className="flex items-start gap-1.5 break-words font-mono text-[11px] text-[var(--status-error)]">
+                                <p className="flex items-start gap-1.5 break-words font-mono text-tiny text-[var(--status-error)]">
                                   <TriangleAlert className="mt-0.5 h-3 w-3 shrink-0" />
                                   <span>
                                     Audio is actually: {item.verification.actual_title ?? 'unknown track'}
@@ -698,7 +698,7 @@ export const RenameModal: React.FC<RenameModalProps> = ({ scope, onClose, onRena
                                     Relink to this track
                                   </TapeDeckButton>
                                 ) : (
-                                  <span className="font-mono text-[11px] text-[var(--text-muted)]">
+                                  <span className="font-mono text-tiny text-[var(--text-muted)]">
                                     Not in your library — no track to relink to
                                   </span>
                                 )}

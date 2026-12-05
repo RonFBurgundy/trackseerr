@@ -13,7 +13,7 @@ export interface ManualImportModalProps {
   onImported: () => void;
 }
 
-const labelClass = 'block text-[10px] uppercase tracking-widest font-mono text-[var(--text-muted)] mb-1';
+const labelClass = 'block text-micro uppercase tracking-widest font-mono text-[var(--text-muted)] mb-1';
 
 function subtitleFor(scope: ManualImportScope | null): string | undefined {
   if (!scope) return undefined;
@@ -68,7 +68,7 @@ export const ManualImportModal: React.FC<ManualImportModalProps> = ({ scope, onC
                 }}
                 disabled={mi.scanning || mi.committing}
                 placeholder="/downloads/complete/album"
-                className="w-full min-h-[36px] px-2.5 rounded-[3px] bg-[var(--bg-surface-elevated)] border border-[var(--border-default)] text-[13px] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-amber)] disabled:opacity-50"
+                className="w-full min-h-[36px] px-2.5 rounded-[3px] bg-[var(--bg-surface-elevated)] border border-[var(--border-default)] text-compact text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-amber)] disabled:opacity-50"
               />
               <TapeDeckButton
                 variant="amber"
@@ -108,7 +108,7 @@ export const ManualImportModal: React.FC<ManualImportModalProps> = ({ scope, onC
               <TapeDeckButton size="sm" disabled={busy} onClick={() => mi.selectAll(false)}>
                 Select none
               </TapeDeckButton>
-              <span className="ml-auto text-[11px] font-mono text-[var(--text-muted)]">{mi.rows.length} files</span>
+              <span className="ml-auto text-tiny font-mono text-[var(--text-muted)]">{mi.rows.length} files</span>
             </div>
             <ul className="space-y-2">
               {mi.rows.map((row) => (

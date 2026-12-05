@@ -32,7 +32,7 @@ interface CheckListProps {
 const CheckList: React.FC<CheckListProps> = ({ legend, hint, prefix, options, selected, onToggle }) => (
   <fieldset className="space-y-1">
     <legend className="mb-0.5 block text-xs font-mono uppercase tracking-wider text-neutral-300">{legend}</legend>
-    <p className="text-[11px] font-mono text-[var(--text-muted)]">{hint}</p>
+    <p className="text-tiny font-mono text-[var(--text-muted)]">{hint}</p>
     {options.length === 0 ? (
       <p className="text-xs font-mono text-neutral-500">None configured.</p>
     ) : (
@@ -109,7 +109,7 @@ const EditorBody: React.FC<Omit<ReleaseProfileEditorModalProps, 'target'> & { ta
     >
       <form id={formId} onSubmit={(e) => void submit(e)} className="space-y-5">
         {existing?.name === SEEDED_RELEASE_PROFILE_NAME && (
-          <p className="rounded-[4px] border border-[var(--border-default)] bg-[var(--bg-surface)] p-2 text-[11px] font-mono text-neutral-400">
+          <p className="rounded-[4px] border border-[var(--border-default)] bg-[var(--bg-surface)] p-2 text-tiny font-mono text-neutral-400">
             Suggested default: this profile ships with TrackSeerr as our suggestion for dropping transcodes and fake lossless. It is not a community standard; edit or disable it freely.
           </p>
         )}

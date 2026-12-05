@@ -66,7 +66,7 @@ export const LibraryStatsBar: React.FC<LibraryStatsBarProps> = ({ stats, showLeg
       <dl className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
         {items.map((it) => (
           <div key={it.key} className="flex items-baseline gap-1.5">
-            <dt className="text-[9px] uppercase tracking-widest text-[var(--text-muted)]">{it.label}</dt>
+            <dt className="text-micro uppercase tracking-widest text-[var(--text-muted)]">{it.label}</dt>
             <dd
               className={`text-xs font-bold tabular-nums ${it.accent ? 'text-[var(--accent-amber)]' : 'text-[var(--text-primary)]'}`}
             >
@@ -77,7 +77,7 @@ export const LibraryStatsBar: React.FC<LibraryStatsBarProps> = ({ stats, showLeg
         <SourceBadge mode={stats.source ?? null} />
       </dl>
       {showLegend && (
-        <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[9px] uppercase tracking-wider text-[var(--text-muted)]">
+        <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-micro uppercase tracking-wider text-[var(--text-muted)]">
           <span>Status</span>
           {LEGEND.map((l) => (
             <span key={l.key} className="inline-flex items-center gap-1">

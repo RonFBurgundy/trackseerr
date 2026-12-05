@@ -126,14 +126,14 @@ export const ClientsPanel: React.FC<ClientsPanelProps> = ({ clients, reload, onT
               <div>
                 <div className="flex items-center gap-2">
                   <span className="font-bold text-sm text-white">{c.name}</span>
-                  <span className="px-1.5 py-0.5 rounded-[2px] bg-[#1a1a1a] text-[10px] font-mono uppercase text-[#e5a00d]">
+                  <span className="px-1.5 py-0.5 rounded-[2px] bg-[#1a1a1a] text-micro font-mono uppercase text-[#e5a00d]">
                     {c.driver_type}
                   </span>
-                  <span className="px-1.5 py-0.5 rounded-[2px] bg-[#1a1a1a] text-[10px] font-mono uppercase text-neutral-300">
+                  <span className="px-1.5 py-0.5 rounded-[2px] bg-[#1a1a1a] text-micro font-mono uppercase text-neutral-300">
                     P{c.priority}
                   </span>
                   {!c.enabled && (
-                    <span className="px-1.5 py-0.5 rounded-[2px] bg-[#1a1a1a] text-[10px] font-mono uppercase text-neutral-500">
+                    <span className="px-1.5 py-0.5 rounded-[2px] bg-[#1a1a1a] text-micro font-mono uppercase text-neutral-500">
                       Disabled
                     </span>
                   )}
@@ -247,7 +247,7 @@ export const ClientsPanel: React.FC<ClientsPanelProps> = ({ clients, reload, onT
                 className={compactInputClass}
               />
               {type === 'slskd' && (
-                <p className="text-[10px] font-mono text-neutral-500 mt-1">
+                <p className="text-micro font-mono text-neutral-500 mt-1">
                   slskd → Options → web.authentication.api_keys (role readwrite)
                 </p>
               )}
@@ -256,7 +256,7 @@ export const ClientsPanel: React.FC<ClientsPanelProps> = ({ clients, reload, onT
 
           {type === 'slskd' && (
             <fieldset className="space-y-2 border border-[#2a2a2a] rounded-[4px] p-2.5 sm:col-span-2">
-              <legend className="px-1 text-[10px] font-mono uppercase tracking-wider text-neutral-400">Soulseek tuning</legend>
+              <legend className="px-1 text-micro font-mono uppercase tracking-wider text-neutral-400">Soulseek tuning</legend>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {SLSKD_NUMERIC_FIELDS.map((f) => (
                   <div key={f.key}>
@@ -272,7 +272,7 @@ export const ClientsPanel: React.FC<ClientsPanelProps> = ({ clients, reload, onT
                       onChange={(e) => draft.setSlskdField(f.key, e.target.value)}
                       className={compactInputClass}
                     />
-                    <p className="text-[10px] font-mono text-neutral-500 mt-1">{f.hint}</p>
+                    <p className="text-micro font-mono text-neutral-500 mt-1">{f.hint}</p>
                   </div>
                 ))}
               </div>
@@ -288,7 +288,7 @@ export const ClientsPanel: React.FC<ClientsPanelProps> = ({ clients, reload, onT
                   autoComplete="off"
                   className={compactInputClass}
                 />
-                <p className="text-[10px] font-mono text-neutral-500 mt-1">Comma-separated Soulseek usernames never downloaded from. Default none.</p>
+                <p className="text-micro font-mono text-neutral-500 mt-1">Comma-separated Soulseek usernames never downloaded from. Default none.</p>
               </div>
             </fieldset>
           )}
@@ -358,8 +358,8 @@ export const ClientsPanel: React.FC<ClientsPanelProps> = ({ clients, reload, onT
           )}
 
           <fieldset className="space-y-2 border border-[#2a2a2a] rounded-[4px] p-2.5 sm:col-span-2">
-            <legend className="px-1 text-[10px] font-mono uppercase tracking-wider text-neutral-400">Remote path mappings</legend>
-            <p className="text-[10px] font-mono text-neutral-500">
+            <legend className="px-1 text-micro font-mono uppercase tracking-wider text-neutral-400">Remote path mappings</legend>
+            <p className="text-micro font-mono text-neutral-500">
               Only needed when the download client sees a different folder than TrackSeerr, for example a seedbox or another
               container. The client&apos;s path is replaced with TrackSeerr&apos;s path.
             </p>
@@ -420,7 +420,7 @@ export const ClientsPanel: React.FC<ClientsPanelProps> = ({ clients, reload, onT
               onChange={(e) => draft.setPriority(Number(e.target.value))}
               className={compactInputClass}
             />
-            <p className="text-[10px] font-mono text-neutral-500 mt-1">
+            <p className="text-micro font-mono text-neutral-500 mt-1">
               1 = most preferred. Grabs go to the highest-priority enabled client for their protocol; equal
               priorities take turns, and if one fails the next is tried.
             </p>

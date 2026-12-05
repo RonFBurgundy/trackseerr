@@ -1,7 +1,7 @@
 import React from 'react';
 import type { PlexPlaylistKind, PlexPlaylistOwner } from '@/types/models';
 
-const BADGE = 'px-2 py-0.5 rounded-[2px] border text-[10px] font-mono uppercase tracking-wide';
+const BADGE = 'px-2 py-0.5 rounded-[2px] border text-micro font-mono uppercase tracking-wide';
 
 export const PlexKindBadge: React.FC<{ kind: PlexPlaylistKind }> = ({ kind }) => (
   <span

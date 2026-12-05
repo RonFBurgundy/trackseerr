@@ -30,7 +30,7 @@ const ChallengeCard: React.FC<ChallengeCardProps> = ({ item, busy, onReply, onDi
         {item.download_title && <span className="text-[var(--text-secondary)]"> · {item.download_title}</span>}
       </p>
       <p className="whitespace-pre-wrap break-words select-text text-sm font-mono text-[var(--text-primary)]">{item.message}</p>
-      <p className="text-[11px] font-mono text-[var(--text-muted)]">
+      <p className="text-tiny font-mono text-[var(--text-muted)]">
         Received {formatDateTime(item.received_at)}
         {item.expires_at ? ` · Expires ${formatDateTime(item.expires_at)}` : ''}
       </p>
@@ -62,11 +62,11 @@ const ChallengeCard: React.FC<ChallengeCardProps> = ({ item, busy, onReply, onDi
 export const ReviewSlskdChallenges: React.FC<ReviewSlskdChallengesProps> = React.memo(
   ({ items, busyId, onReply, onDismiss }) => (
     <section aria-label="Sharers asking for a reply" className="space-y-2">
-      <h5 className="text-[11px] font-bold uppercase tracking-widest font-mono text-[var(--text-secondary)]">
+      <h5 className="text-tiny font-bold uppercase tracking-widest font-mono text-[var(--text-secondary)]">
         Sharers asking for a reply
         <span className="ml-2 font-normal text-[var(--text-muted)]">{items.length}</span>
       </h5>
-      <p className="text-[11px] font-mono text-[var(--text-muted)]">
+      <p className="text-tiny font-mono text-[var(--text-muted)]">
         Trackseerr already tried another source. Reply to unlock this sharer for later downloads.
       </p>
       <div className="rounded-[4px] border border-[#222222] overflow-hidden">

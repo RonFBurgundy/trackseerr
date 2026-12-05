@@ -57,8 +57,8 @@ export const QuotaBadge: React.FC<QuotaBadgeProps> = ({ quota, className = '' })
       <span className={`font-bold ${isLow ? 'text-red-400' : 'text-neutral-200'}`}>
         {worst.remaining} left
       </span>
-      <span className="text-neutral-500 text-[10px]">of {worst.limit}</span>
-      <span className="text-neutral-500 text-[10px]">({quota.period_days}d)</span>
+      <span className="text-neutral-500 text-micro">of {worst.limit}</span>
+      <span className="text-neutral-500 text-micro">({quota.period_days}d)</span>
     </div>
   );
 };

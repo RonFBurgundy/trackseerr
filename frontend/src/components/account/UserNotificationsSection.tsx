@@ -166,7 +166,7 @@ export const UserNotificationsSection: React.FC<UserNotificationsSectionProps> =
         ) : (
           <div className="space-y-6">
             <div className="divide-y divide-[#1f1f1f] border-t border-b border-[#1f1f1f]">
-              <div className="grid grid-cols-[1fr_80px_80px] sm:grid-cols-[1fr_100px_100px] gap-2 py-2 text-[11px] font-mono uppercase text-neutral-400 font-bold">
+              <div className="grid grid-cols-[1fr_80px_80px] sm:grid-cols-[1fr_100px_100px] gap-2 py-2 text-tiny font-mono uppercase text-neutral-400 font-bold">
                 <span>Event</span>
                 <span className="text-center">Inbox</span>
                 <span className="text-center">Push</span>
@@ -232,11 +232,11 @@ export const UserNotificationsSection: React.FC<UserNotificationsSectionProps> =
 
                   return (
                     <div key={group.title} className="space-y-2">
-                      <h5 className="text-[11px] font-mono uppercase tracking-wider text-[var(--accent-amber)] font-bold">
+                      <h5 className="text-tiny font-mono uppercase tracking-wider text-[var(--accent-amber)] font-bold">
                         {group.title}
                       </h5>
                       <div className="divide-y divide-[#1f1f1f] border-t border-b border-[#1f1f1f]">
-                        <div className="grid grid-cols-[1fr_80px_80px] sm:grid-cols-[1fr_100px_100px] gap-2 py-2 text-[11px] font-mono uppercase text-neutral-400 font-bold">
+                        <div className="grid grid-cols-[1fr_80px_80px] sm:grid-cols-[1fr_100px_100px] gap-2 py-2 text-tiny font-mono uppercase text-neutral-400 font-bold">
                           <span>Event</span>
                           <span className="text-center">Inbox</span>
                           <span className="text-center">Push</span>
@@ -339,7 +339,7 @@ export const UserNotificationsSection: React.FC<UserNotificationsSectionProps> =
                     <h4 className="font-bold text-xs sm:text-sm text-white truncate" title={c.name}>
                       {c.name}
                     </h4>
-                    <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] font-mono text-neutral-400">
+                    <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-micro font-mono text-neutral-400">
                       <span className="px-1.5 py-0.5 rounded-[2px] bg-[#121212] border border-[#2a2a2a] uppercase text-neutral-300">
                         {NOTIFICATION_CHANNEL_TYPE_LABELS[c.channel_type as keyof typeof NOTIFICATION_CHANNEL_TYPE_LABELS] || c.channel_type}
                       </span>
@@ -359,7 +359,7 @@ export const UserNotificationsSection: React.FC<UserNotificationsSectionProps> =
                   />
                 </div>
 
-                <div className="text-[11px] font-mono text-neutral-500 break-words">
+                <div className="text-tiny font-mono text-neutral-500 break-words">
                   {events.length > 0
                     ? events.map((e) => NOTIFICATION_EVENT_LABELS[e] ?? e).join(', ')
                     : 'No events selected'}

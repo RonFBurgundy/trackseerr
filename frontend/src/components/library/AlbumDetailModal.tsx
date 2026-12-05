@@ -264,7 +264,7 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
                 {genres && (
                   <>
                     <span>&bull;</span>
-                    <span className="px-1.5 py-0.5 rounded-[2px] text-[10px] bg-[#e5a00d]/10 text-[#e5a00d] border border-[#e5a00d]/30">
+                    <span className="px-1.5 py-0.5 rounded-[2px] text-micro bg-[#e5a00d]/10 text-[#e5a00d] border border-[#e5a00d]/30">
                       {genres}
                     </span>
                   </>

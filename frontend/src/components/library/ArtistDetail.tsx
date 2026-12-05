@@ -421,10 +421,10 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
           <div className="min-w-0 flex flex-col justify-between gap-1.5 sm:gap-2">
             <div className="flex items-start gap-1.5 min-w-0">
               <div className="min-w-0 flex-1">
-                <span className="hidden sm:block text-[10px] font-mono uppercase tracking-widest text-[#e5a00d]">
+                <span className="hidden sm:block text-micro font-mono uppercase tracking-widest text-[#e5a00d]">
                   Artist Catalog
                 </span>
-                <h2 className="text-[17px] sm:text-3xl font-black text-white font-mono tracking-tight leading-tight line-clamp-2 sm:line-clamp-1 break-words text-left">
+                <h2 className="text-[length:calc(17px*var(--text-scale,1))] sm:text-3xl font-black text-white font-mono tracking-tight leading-tight line-clamp-2 sm:line-clamp-1 break-words text-left">
                   {artist?.name}
                 </h2>
                 {artist && <ItemOriginCaption entity="artist" entityId={artist.id} title={artist.name} />}
@@ -460,7 +460,7 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
               aria-label="Genres"
             >
               {artist?.country && (
-                <span className="snap-start shrink-0 inline-flex h-[22px] items-center gap-1 px-1.5 rounded-[2px] text-[11px] font-mono font-bold bg-neutral-800 text-neutral-200 border border-neutral-700">
+                <span className="snap-start shrink-0 inline-flex h-[22px] items-center gap-1 px-1.5 rounded-[2px] text-tiny font-mono font-bold bg-neutral-800 text-neutral-200 border border-neutral-700">
                   <Globe className="h-3 w-3 text-[#e5a00d]" />
                   {artist.country}
                 </span>
@@ -468,7 +468,7 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
               {genreList.map((g) => (
                 <span
                   key={g}
-                  className="snap-start shrink-0 whitespace-nowrap inline-flex h-[22px] items-center px-1.5 rounded-[2px] text-[11px] font-mono bg-[#e5a00d]/10 text-[#e5a00d] border border-[#e5a00d]/30"
+                  className="snap-start shrink-0 whitespace-nowrap inline-flex h-[22px] items-center px-1.5 rounded-[2px] text-tiny font-mono bg-[#e5a00d]/10 text-[#e5a00d] border border-[#e5a00d]/30"
                 >
                   {g}
                 </span>
@@ -586,7 +586,7 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
           </div>
         </div>
 
-        <div className="relative z-10 flex items-center justify-start gap-2 sm:gap-3 border-t border-[#1f1f1f] bg-black/30 px-2 sm:px-4 py-0.5 sm:py-1 text-[11px] leading-4 whitespace-nowrap overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden font-mono text-neutral-400">
+        <div className="relative z-10 flex items-center justify-start gap-2 sm:gap-3 border-t border-[#1f1f1f] bg-black/30 px-2 sm:px-4 py-0.5 sm:py-1 text-tiny leading-4 whitespace-nowrap overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden font-mono text-neutral-400">
           <span>{artist?.albums?.length || artist?.album_count || 0} Releases</span>
           <span aria-hidden="true">&bull;</span>
           <span>{artist?.track_file_count ?? 0} Tracks in Library</span>

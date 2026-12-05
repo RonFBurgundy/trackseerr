@@ -8,7 +8,7 @@ export const SoulseekQueueDetail: React.FC<{ record: ActivityQueueRecord }> = ({
     record.remote_state ? ` \u00b7 ${record.remote_state}` : ''
   }`;
   return (
-    <span className="truncate text-[10px] font-mono text-neutral-500" title={text}>
+    <span className="truncate text-micro font-mono text-neutral-500" title={text}>
       {text}
     </span>
   );

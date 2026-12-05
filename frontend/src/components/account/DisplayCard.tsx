@@ -11,7 +11,8 @@ import {
 const UI_SCALE_OPTIONS: ReadonlyArray<SegmentedChoiceOption> = [
   { id: 'auto', label: 'Auto' },
   { id: '100', label: '100%' },
-  { id: '115', label: '115%' },
+  { id: '110', label: '110%' },
+  { id: '120', label: '120%' },
   { id: '130', label: '130%' },
 ];
 
@@ -31,17 +32,17 @@ export const DisplayCard: React.FC = () => {
       <h3 className="text-sm font-bold uppercase tracking-wider">Display</h3>
       <div className="space-y-2">
         <p id={labelId} className="text-xs font-mono uppercase text-[var(--text-secondary)]">
-          Interface size
+          Text size
         </p>
         <SegmentedChoice
           name="ui-scale"
-          ariaLabel="Interface size"
+          ariaLabel="Text size"
           options={UI_SCALE_OPTIONS}
           value={choice}
           onChange={handleChange}
         />
-        <p className="text-[11px] text-neutral-400">
-          Makes all text and controls bigger in this browser only. Auto picks 115% on very wide or high-resolution screens. Your browser&apos;s zoom (Ctrl +) also works.
+        <p className="text-tiny text-neutral-400">
+          Makes text bigger in this browser only; the layout stays the same. Auto picks 110% on very wide or high-resolution screens. Your browser&apos;s zoom (Ctrl +) makes everything bigger instead.
         </p>
       </div>
     </MachinedCard>

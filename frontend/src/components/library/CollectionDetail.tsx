@@ -54,7 +54,7 @@ export const CollectionDetail: React.FC<CollectionDetailProps> = ({
             {col && <CollectionArt collection={col} iconClass="h-16 w-16 text-neutral-600" gridBg="bg-[#1f1f1f]" />}
           </div>
           <div className="flex-1 text-center sm:text-left space-y-2 min-w-0">
-            <span className="text-[10px] font-mono uppercase tracking-widest text-[#e5a00d]">Collection Drilldown</span>
+            <span className="text-micro font-mono uppercase tracking-widest text-[#e5a00d]">Collection Drilldown</span>
             <h2 className="text-2xl sm:text-3xl font-black text-white font-mono tracking-tight truncate">{col?.name}</h2>
             {col?.summary && <p className="text-xs text-neutral-300 font-mono">{col.summary}</p>}
             <div className="flex items-center justify-center sm:justify-start gap-3 pt-1">

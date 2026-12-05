@@ -136,13 +136,13 @@ const ProfileHero: React.FC<HeroProps> = React.memo(({ profile, isAdmin, missing
         </div>
         <div className="flex min-w-0 flex-col justify-between gap-2">
           <div className="min-w-0">
-            <span className="hidden font-mono text-[10px] uppercase tracking-widest text-[#e5a00d] sm:block">Artist</span>
-            <h2 className="line-clamp-2 break-words font-mono text-[17px] font-black leading-tight tracking-tight text-white sm:text-3xl">{artist.name}</h2>
+            <span className="hidden font-mono text-micro uppercase tracking-widest text-[#e5a00d] sm:block">Artist</span>
+            <h2 className="line-clamp-2 break-words font-mono text-[length:calc(17px*var(--text-scale,1))] font-black leading-tight tracking-tight text-white sm:text-3xl">{artist.name}</h2>
             {showLibrary && <ItemOriginCaption entity="artist" entityId={artist.library_artist_id} title={artist.name} />}
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
             {showLibrary && library && (
-              <span className="inline-flex h-[22px] items-center rounded-[2px] border border-emerald-500/40 bg-emerald-950/30 px-1.5 font-mono text-[11px] font-bold text-emerald-300">
+              <span className="inline-flex h-[22px] items-center rounded-[2px] border border-emerald-500/40 bg-emerald-950/30 px-1.5 font-mono text-tiny font-bold text-emerald-300">
                 In Library · {library.album_count} {library.album_count === 1 ? 'album' : 'albums'}
                 {library.monitored ? ' · monitored' : ''}
               </span>

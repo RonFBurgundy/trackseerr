@@ -76,16 +76,16 @@ const NodeRow: React.FC<NodeRowProps> = ({ node, depth, route, expanded, onToggl
       )}
       <div className="flex-1 min-w-0">
         <span
-          className={`text-[13px] md:text-xs font-bold uppercase tracking-wider font-mono ${here ? 'text-[#e5a00d]' : 'text-neutral-200'}`}
+          className={`text-compact md:text-xs font-bold uppercase tracking-wider font-mono ${here ? 'text-[#e5a00d]' : 'text-neutral-200'}`}
         >
           {node.label}
         </span>
         {depth === 0 && node.description && (
-          <p className="hidden md:block text-[11px] text-neutral-400 font-mono truncate">{node.description}</p>
+          <p className="hidden md:block text-tiny text-neutral-400 font-mono truncate">{node.description}</p>
         )}
       </div>
       {node.badge !== undefined && node.badge > 0 && (
-        <span className="px-1.5 rounded-[3px] bg-[var(--accent-amber)] text-[10px] font-mono font-bold text-black" aria-label={`${node.badge} needing attention`}>
+        <span className="px-1.5 rounded-[3px] bg-[var(--accent-amber)] text-micro font-mono font-bold text-black" aria-label={`${node.badge} needing attention`}>
           {node.badge}
         </span>
       )}
@@ -271,12 +271,12 @@ const HubPanel: React.FC<NavHubProps> = ({
                 Track<span className="text-[#e5a00d]">Seerr</span>
                 {tier === 'gateway' && ' Requests'}
                 {tier === 'core' && (
-                  <span className="ml-2 px-1.5 py-0.5 text-[9px] font-mono font-bold uppercase border border-[var(--border-default)] rounded-[3px] text-[var(--accent-amber)] align-middle">
+                  <span className="ml-2 px-1.5 py-0.5 text-micro font-mono font-bold uppercase border border-[var(--border-default)] rounded-[3px] text-[var(--accent-amber)] align-middle">
                     Core
                   </span>
                 )}
               </span>
-              <p className="hidden md:block text-[10px] text-neutral-400 font-mono tracking-tight uppercase">Deck Controls</p>
+              <p className="hidden md:block text-micro text-neutral-400 font-mono tracking-tight uppercase">Deck Controls</p>
             </div>
           </div>
           <TapeDeckButton size="sm" onClick={onClose} aria-label="Close menu" icon={<X className="h-4 w-4" />} />
@@ -294,7 +294,7 @@ const HubPanel: React.FC<NavHubProps> = ({
                     <span className="text-xs font-mono font-semibold text-white truncate">{user.username}</span>
                     {user.is_admin && <Shield className="h-3 w-3 text-[#e5a00d] flex-shrink-0" />}
                   </div>
-                  <span className="text-[10px] font-mono text-neutral-400">
+                  <span className="text-micro font-mono text-neutral-400">
                     {user.is_admin ? 'Deck Administrator' : 'Plex Member'}
                   </span>
                 </div>
@@ -314,7 +314,7 @@ const HubPanel: React.FC<NavHubProps> = ({
                 >
                   {unreadNotificationsCount > 0 && (
                     <span
-                      className="absolute -top-1 -right-1 min-w-[14px] px-0.5 rounded-[3px] bg-[var(--accent-amber)] text-[9px] leading-[14px] font-mono font-bold text-black text-center"
+                      className="absolute -top-1 -right-1 min-w-[14px] px-0.5 rounded-[3px] bg-[var(--accent-amber)] text-micro leading-[14px] font-mono font-bold text-black text-center"
                       aria-hidden="true"
                     >
                       {unreadNotificationsCount}
@@ -331,7 +331,7 @@ const HubPanel: React.FC<NavHubProps> = ({
           <NavSearch access={{ isAdmin, mfaEnrollmentRequired }} onSelect={selectResult} onActiveChange={setSearching} />
           {!searching && (
             <>
-              <div className="text-[10px] uppercase tracking-widest text-neutral-500 font-mono px-1 pt-0.5 pb-1">Navigation Deck</div>
+              <div className="text-micro uppercase tracking-widest text-neutral-500 font-mono px-1 pt-0.5 pb-1">Navigation Deck</div>
               <ul className="flex flex-col gap-1">
                 {tree.map((node) => (
                   <NodeRow key={node.key} node={node} depth={0} route={route} expanded={expanded} onToggle={toggle} onGo={go} />
@@ -357,7 +357,7 @@ const HubPanel: React.FC<NavHubProps> = ({
             </TapeDeckButton>
           )}
           <div className="text-center">
-            <span className="text-[9px] leading-none uppercase tracking-widest text-neutral-600 font-mono">TrackSeerr Analog Deck v1.0</span>
+            <span className="text-micro leading-none uppercase tracking-widest text-neutral-600 font-mono">TrackSeerr Analog Deck v1.0</span>
           </div>
         </div>
       </div>

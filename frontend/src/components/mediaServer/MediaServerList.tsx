@@ -166,21 +166,21 @@ export const MediaServerList: React.FC<MediaServerListProps> = ({ onToast, onSer
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-bold text-sm text-white">{srv.name}</span>
-                  <span className="px-1.5 py-0.5 rounded-[2px] bg-[#1a1a1a] text-[10px] font-mono uppercase text-[#e5a00d]">
+                  <span className="px-1.5 py-0.5 rounded-[2px] bg-[#1a1a1a] text-micro font-mono uppercase text-[#e5a00d]">
                     {srv.kind}
                   </span>
                   {srv.is_login && (
-                    <span className="px-1.5 py-0.5 rounded-[2px] bg-[#1a1a1a] text-[10px] font-mono uppercase text-[#e5a00d]">
+                    <span className="px-1.5 py-0.5 rounded-[2px] bg-[#1a1a1a] text-micro font-mono uppercase text-[#e5a00d]">
                       Sign-in
                     </span>
                   )}
                   {srv.locked && (
-                    <span className="px-1.5 py-0.5 rounded-[2px] bg-[#1a1a1a] text-[10px] font-mono uppercase text-neutral-300">
+                    <span className="px-1.5 py-0.5 rounded-[2px] bg-[#1a1a1a] text-micro font-mono uppercase text-neutral-300">
                       Env
                     </span>
                   )}
                   {!srv.enabled && (
-                    <span className="px-1.5 py-0.5 rounded-[2px] bg-[#1a1a1a] text-[10px] font-mono uppercase text-neutral-500">
+                    <span className="px-1.5 py-0.5 rounded-[2px] bg-[#1a1a1a] text-micro font-mono uppercase text-neutral-500">
                       Disabled
                     </span>
                   )}
@@ -371,7 +371,7 @@ export const MediaServerList: React.FC<MediaServerListProps> = ({ onToast, onSer
                     autoComplete="new-password"
                   />
                 </div>
-                <p className="text-[11px] font-mono text-neutral-500">
+                <p className="text-tiny font-mono text-neutral-500">
                   Each user can save their own login on the Account page so their playlists go to their own account. Navidrome sends plays to Last.fm and ListenBrainz itself.
                 </p>
               </>
@@ -409,7 +409,7 @@ export const MediaServerList: React.FC<MediaServerListProps> = ({ onToast, onSer
                     autoComplete="off"
                   />
                 </div>
-                <p className="text-[11px] font-mono text-neutral-500">
+                <p className="text-tiny font-mono text-neutral-500">
                   Playlists are created per Jellyfin user: pick sync targets on each playlist. Changing the URL requires
                   entering the API key again.
                 </p>

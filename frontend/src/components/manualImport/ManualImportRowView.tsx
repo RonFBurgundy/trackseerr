@@ -13,9 +13,9 @@ const STRENGTH_CLASS: Record<MatchStrength, string> = {
 };
 
 const SEARCH_DEBOUNCE_MS = 300;
-const labelClass = 'block text-[10px] uppercase tracking-widest font-mono text-[var(--text-muted)] mb-1';
+const labelClass = 'block text-micro uppercase tracking-widest font-mono text-[var(--text-muted)] mb-1';
 const controlClass =
-  'w-full min-h-[36px] px-2.5 rounded-[3px] bg-[var(--bg-surface-elevated)] border border-[var(--border-default)] text-[13px] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-amber)] disabled:opacity-50';
+  'w-full min-h-[36px] px-2.5 rounded-[3px] bg-[var(--bg-surface-elevated)] border border-[var(--border-default)] text-compact text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-amber)] disabled:opacity-50';
 
 interface AlbumSearchProps {
   onPick: (albumId: string) => void;
@@ -74,13 +74,13 @@ const AlbumSearch: React.FC<AlbumSearchProps> = ({ onPick, onCancel }) => {
         </TapeDeckButton>
       </div>
       {loading && (
-        <p className="mt-1.5 flex items-center gap-1.5 text-[11px] font-mono text-[var(--text-muted)]">
+        <p className="mt-1.5 flex items-center gap-1.5 text-tiny font-mono text-[var(--text-muted)]">
           <Loader2 className="h-3 w-3 animate-spin" /> Searching
         </p>
       )}
-      {error && <p className="mt-1.5 text-[11px] font-mono text-[var(--status-error)]">{error}</p>}
+      {error && <p className="mt-1.5 text-tiny font-mono text-[var(--status-error)]">{error}</p>}
       {!loading && !error && debounced.length >= 2 && hits.length === 0 && (
-        <p className="mt-1.5 text-[11px] font-mono text-[var(--text-muted)]">No albums found</p>
+        <p className="mt-1.5 text-tiny font-mono text-[var(--text-muted)]">No albums found</p>
       )}
       {hits.length > 0 && (
         <ul className="mt-1.5 max-h-40 overflow-y-auto divide-y divide-[var(--border-subtle)]">
@@ -89,7 +89,7 @@ const AlbumSearch: React.FC<AlbumSearchProps> = ({ onPick, onCancel }) => {
               <button
                 type="button"
                 onClick={() => onPick(h.id)}
-                className="w-full min-h-[36px] px-2 text-left text-[12px] text-[var(--text-primary)] hover:bg-[var(--bg-card-hover)]"
+                className="w-full min-h-[36px] px-2 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-card-hover)]"
               >
                 {h.title} <span className="text-[var(--text-muted)]">&mdash; {h.artist_name}{h.year ? ` (${h.year})` : ''}</span>
               </button>
@@ -146,16 +146,16 @@ export const ManualImportRowView = React.memo<ManualImportRowViewProps>(function
         />
         <div className="min-w-0 flex-1">
           <div className="flex items-start justify-between gap-2">
-            <p className="min-w-0 break-all text-[13px] font-mono text-[var(--text-primary)]" title={key}>
+            <p className="min-w-0 break-all text-compact font-mono text-[var(--text-primary)]" title={key}>
               {row.item.filename}
             </p>
             <span
-              className={`shrink-0 px-1.5 py-0.5 rounded-[2px] border text-[10px] font-bold uppercase tracking-wider ${STRENGTH_CLASS[row.item.match_strength]}`}
+              className={`shrink-0 px-1.5 py-0.5 rounded-[2px] border text-micro font-bold uppercase tracking-wider ${STRENGTH_CLASS[row.item.match_strength]}`}
             >
               {row.item.match_strength}
             </span>
           </div>
-          <p className="mt-0.5 text-[11px] text-[var(--text-secondary)] break-words">{tagSummary(row)}</p>
+          <p className="mt-0.5 text-tiny text-[var(--text-secondary)] break-words">{tagSummary(row)}</p>
 
           <div className="mt-2">
             <label htmlFor={`${baseId}-track`} className={labelClass}>
@@ -193,7 +193,7 @@ export const ManualImportRowView = React.memo<ManualImportRowViewProps>(function
               Identify
             </TapeDeckButton>
             {row.loadingTracks && (
-              <span className="flex items-center gap-1 text-[11px] font-mono text-[var(--text-muted)]">
+              <span className="flex items-center gap-1 text-tiny font-mono text-[var(--text-muted)]">
                 <Search className="h-3 w-3" /> Loading tracks
               </span>
             )}
@@ -211,7 +211,7 @@ export const ManualImportRowView = React.memo<ManualImportRowViewProps>(function
 
           {(row.identify.phase === 'done' || row.identify.phase === 'failed') && (
             <p
-              className={`mt-1.5 text-[11px] font-mono break-words ${
+              className={`mt-1.5 text-tiny font-mono break-words ${
                 row.identify.phase === 'done' ? 'text-[var(--text-secondary)]' : 'text-[var(--status-error)]'
               }`}
             >
@@ -219,13 +219,13 @@ export const ManualImportRowView = React.memo<ManualImportRowViewProps>(function
             </p>
           )}
           {duplicate && (
-            <p role="alert" className="mt-1.5 text-[11px] font-mono text-[var(--status-error)]">
+            <p role="alert" className="mt-1.5 text-tiny font-mono text-[var(--status-error)]">
               Another selected file already uses this track. Pick a different track or untick one file.
             </p>
           )}
           {row.result && (
             <p
-              className={`mt-1.5 text-[11px] font-mono break-words ${
+              className={`mt-1.5 text-tiny font-mono break-words ${
                 imported ? 'text-[var(--status-success)]' : 'text-[var(--status-error)]'
               }`}
             >

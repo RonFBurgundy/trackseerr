@@ -21,7 +21,7 @@ export const TaskStatusBadge: React.FC<TaskStatusBadgeProps> = React.memo(({ sta
   const running = tone === 'amber';
   return (
     <span
-      className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[3px] border font-mono font-bold text-[10px] uppercase tracking-wide ${TONE_CLASS[tone]} ${running ? 'motion-safe:animate-pulse' : ''} ${className}`}
+      className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[3px] border font-mono font-bold text-micro uppercase tracking-wide ${TONE_CLASS[tone]} ${running ? 'motion-safe:animate-pulse' : ''} ${className}`}
     >
       {running && <Loader2 className="h-3 w-3 motion-safe:animate-spin" aria-hidden="true" />}
       {statusLabel(status)}

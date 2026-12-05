@@ -24,8 +24,8 @@ const Summary: React.FC<{ p: DelayProfile }> = ({ p }) => (
         </Badge>
       ))}
     </div>
-    <p className="mt-1 text-[11px] font-mono text-neutral-400">{describe(p)}</p>
-    <p className="text-[11px] font-mono text-neutral-500">
+    <p className="mt-1 text-tiny font-mono text-neutral-400">{describe(p)}</p>
+    <p className="text-tiny font-mono text-neutral-500">
       {p.bypass_if_highest_quality ? 'Bypass at highest quality' : 'No quality bypass'}
       {p.bypass_if_above_score !== null ? ` | bypass above score ${p.bypass_if_above_score}` : ''}
     </p>

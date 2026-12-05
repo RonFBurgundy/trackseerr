@@ -32,7 +32,7 @@ const STATUS_STYLES: Record<CalendarStatus, { label: string; dotClass: string; b
 
 export const CalendarStatusChip: React.FC<CalendarStatusChipProps> = ({ status, className = '', size = 'xs' }) => {
   const meta = STATUS_STYLES[status] ?? STATUS_STYLES.upcoming;
-  const padding = size === 'sm' ? 'px-2 py-0.5 text-[11px]' : 'px-1.5 py-0.2 text-[10px]';
+  const padding = size === 'sm' ? 'px-2 py-0.5 text-tiny' : 'px-1.5 py-0.2 text-micro';
 
   return (
     <span

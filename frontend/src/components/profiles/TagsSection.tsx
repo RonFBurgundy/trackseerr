@@ -50,7 +50,7 @@ export const TagsSection: React.FC<TagsSectionProps> = ({ enabled, onToast }) =>
               <MachinedCard className="flex items-center justify-between gap-2 p-2.5">
                 <div className="min-w-0">
                   <Badge tone="amber">{t.label}</Badge>
-                  <p className="mt-1 text-[11px] font-mono text-neutral-400">{usageSummary(t)}</p>
+                  <p className="mt-1 text-tiny font-mono text-neutral-400">{usageSummary(t)}</p>
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">
                   <TapeDeckButton size="sm" aria-label={`Rename ${t.label}`} onClick={() => m.openRename(t)} icon={<Pencil className="h-3.5 w-3.5" />} />
@@ -79,7 +79,7 @@ export const TagsSection: React.FC<TagsSectionProps> = ({ enabled, onToast }) =>
         {del && (
           <>
             <p className="font-mono text-xs text-white">{`Delete "${del.label}"?`}</p>
-            <p className="mt-2 font-mono text-[11px] text-amber-300">
+            <p className="mt-2 font-mono text-tiny text-amber-300">
               {`Removes it from ${plural(del.artist_count, 'artist')} and ${plural(
                 del.delay_profile_count + del.release_profile_count,
                 'profile'

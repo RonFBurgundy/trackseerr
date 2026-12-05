@@ -172,7 +172,7 @@ function ItemCardInner<T>({
 
         {/* Expanded details */}
         {expanded && details != null && (
-          <div id={detailsId} className="pt-1 text-[11px] font-mono text-neutral-400">
+          <div id={detailsId} className="pt-1 text-tiny font-mono text-neutral-400">
             {details}
           </div>
         )}

@@ -44,7 +44,7 @@ interface MetaCellProps {
 
 const MetaCell: React.FC<MetaCellProps> = ({ label, children }) => (
   <div className="min-w-0 rounded-[3px] border border-[#1f1f1f] bg-[#0d0d0d] px-2.5 py-2">
-    <dt className="font-mono text-[10px] uppercase tracking-wider text-neutral-500">{label}</dt>
+    <dt className="font-mono text-micro uppercase tracking-wider text-neutral-500">{label}</dt>
     <dd className="mt-0.5 break-words text-xs text-neutral-200">{children}</dd>
   </div>
 );
@@ -173,7 +173,7 @@ export const DiscoveryTrackModal: React.FC<DiscoveryTrackModalProps> = ({
             <div className="flex flex-wrap items-center gap-2 pt-1">
               <ProfileStatusBadge status={status} />
               {detail?.explicit && (
-                <span className="rounded-[2px] border border-neutral-600 px-1.5 py-0.5 font-mono text-[10px] font-bold text-neutral-300" title="Explicit">
+                <span className="rounded-[2px] border border-neutral-600 px-1.5 py-0.5 font-mono text-micro font-bold text-neutral-300" title="Explicit">
                   E
                 </span>
               )}

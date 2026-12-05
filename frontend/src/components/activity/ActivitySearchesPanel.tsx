@@ -79,7 +79,7 @@ export const ActivitySearchesPanel: React.FC<ActivityPanelProps> = () => {
           <span className="inline-flex items-center gap-1.5 min-w-0">
             <span className="truncate">{orDash(r.source_name)}</span>
             {r.source_type && (
-              <span className="shrink-0 px-1 rounded-[2px] border border-[#2a2a2a] text-[9px] font-mono uppercase text-neutral-400">
+              <span className="shrink-0 px-1 rounded-[2px] border border-[#2a2a2a] text-micro font-mono uppercase text-neutral-400">
                 {r.source_type}
               </span>
             )}
@@ -96,7 +96,7 @@ export const ActivitySearchesPanel: React.FC<ActivityPanelProps> = () => {
           <span className="inline-flex items-center gap-1.5 min-w-0">
             <span className="truncate">{orDash(queryText(r))}</span>
             {r.rung != null && r.rung > 1 && (
-              <span className="shrink-0 px-1 rounded-[2px] border border-[#e5a00d]/50 text-[9px] font-mono uppercase text-[#e5a00d]">
+              <span className="shrink-0 px-1 rounded-[2px] border border-[#e5a00d]/50 text-micro font-mono uppercase text-[#e5a00d]">
                 retry {r.rung}
               </span>
             )}

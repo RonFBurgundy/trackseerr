@@ -27,7 +27,7 @@ export const TaskScheduleSelect: React.FC<TaskScheduleSelectProps> = React.memo(
 
   return (
     <div className="min-w-0">
-      <label htmlFor={id} className="block text-[10px] font-mono uppercase tracking-wider text-neutral-500">
+      <label htmlFor={id} className="block text-micro font-mono uppercase tracking-wider text-neutral-500">
         Schedule
       </label>
       <select
@@ -36,7 +36,7 @@ export const TaskScheduleSelect: React.FC<TaskScheduleSelectProps> = React.memo(
         value={value}
         onChange={handle}
         disabled={disabled}
-        className="mt-0.5 h-9 w-full max-w-[11rem] rounded-[3px] border border-[#2a2a2a] bg-[#0d0d0d] px-2 text-[13px] font-mono text-white focus:border-[var(--accent-amber)] focus:outline-none disabled:opacity-50"
+        className="mt-0.5 h-9 w-full max-w-[11rem] rounded-[3px] border border-[#2a2a2a] bg-[#0d0d0d] px-2 text-compact font-mono text-white focus:border-[var(--accent-amber)] focus:outline-none disabled:opacity-50"
       >
         {defaultSeconds !== null && (
           <option value={DEFAULT_VALUE}>{`Default (${formatIntervalSeconds(defaultSeconds)})`}</option>

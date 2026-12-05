@@ -111,7 +111,7 @@ export const ArtistRestOfDiscography: React.FC<ArtistRestOfDiscographyProps> = (
             Rest of discography
             {!isLoading && profile && <span className="ml-2 text-neutral-500">{releases.length}</span>}
           </h3>
-          <p className="text-[11px] text-neutral-500">Releases your metadata profile filters out.</p>
+          <p className="text-tiny text-neutral-500">Releases your metadata profile filters out.</p>
         </div>
         {(discoveryId || requestable.length > 1) && (
           <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
@@ -169,7 +169,7 @@ export const ArtistRestOfDiscography: React.FC<ArtistRestOfDiscographyProps> = (
                       <p className="truncate text-sm text-neutral-200" title={a.title}>
                         {a.title}
                       </p>
-                      {meta && <p className="truncate font-mono text-[11px] text-neutral-500">{meta}</p>}
+                      {meta && <p className="truncate font-mono text-tiny text-neutral-500">{meta}</p>}
                     </div>
                   </button>
                   <ProfileStatusBadge status={a.status} className="hidden sm:inline-flex" />

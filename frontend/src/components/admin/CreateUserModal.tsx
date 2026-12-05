@@ -152,7 +152,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({ isOpen, onClos
               onChange={setPermissions}
             />
           </fieldset>
-          <p className="text-[11px] font-mono text-[var(--text-muted)]">
+          <p className="text-tiny font-mono text-[var(--text-muted)]">
             Quotas can be changed after creating the user.
           </p>
           {error && <StatusMessage variant="error">{error}</StatusMessage>}

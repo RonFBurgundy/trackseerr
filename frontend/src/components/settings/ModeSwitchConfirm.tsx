@@ -48,14 +48,14 @@ export const ModeSwitchConfirm: React.FC<ModeSwitchConfirmProps> = ({
       <p className="text-xs font-mono text-white">
         Switch library manager from {MODE_LABEL[mode]} to {MODE_LABEL[pendingMode]}?
       </p>
-      <p className="text-[11px] font-mono text-neutral-400">{CONSEQUENCE[pendingMode]}</p>
+      <p className="text-tiny font-mono text-neutral-400">{CONSEQUENCE[pendingMode]}</p>
       {showImportOption && (
-        <p className="text-[11px] font-mono text-neutral-400">
+        <p className="text-tiny font-mono text-neutral-400">
           Import from Lidarr copies your Lidarr artists, albums, tracks, files, monitoring and MusicBrainz IDs into TrackSeerr, then switches. Your files are not moved. Stop Lidarr afterwards; do not let both manage the same folder.
         </p>
       )}
       {blocked && state?.blocking_reason && (
-        <p className="text-[11px] font-mono text-amber-300">Currently blocked: {state.blocking_reason}</p>
+        <p className="text-tiny font-mono text-amber-300">Currently blocked: {state.blocking_reason}</p>
       )}
       <ActionBar align="end" stackOnMobile className="max-sm:[&>*:last-child]:order-first">
         <TapeDeckButton size="sm" onClick={onCancel} disabled={isSwitching || isImporting}>

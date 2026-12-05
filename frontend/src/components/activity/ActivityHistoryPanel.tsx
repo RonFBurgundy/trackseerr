@@ -39,7 +39,7 @@ const EventBadge: React.FC<{ event: string | null | undefined; message: string |
   return (
     <span
       title={message ?? undefined}
-      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] border text-[10px] font-bold uppercase ${style.cls}`}
+      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] border text-micro font-bold uppercase ${style.cls}`}
     >
       {style.icon}
       {label}

@@ -26,7 +26,7 @@ export const ReleaseTester: React.FC<{ profileId: string | null }> = ({ profileI
 
   return (
     <div className="space-y-2">
-      <p className="text-[11px] font-mono text-[var(--text-muted)]">Runs against the last saved version of this profile.</p>
+      <p className="text-tiny font-mono text-[var(--text-muted)]">Runs against the last saved version of this profile.</p>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-6">
         <div className="col-span-2 sm:col-span-6">
           <label htmlFor={`${uid}-title`} className={compactLabelClass}>
@@ -89,7 +89,7 @@ export const ReleaseTester: React.FC<{ profileId: string | null }> = ({ profileI
         Evaluate
       </TapeDeckButton>
       {error && (
-        <p role="alert" className="text-[11px] font-mono text-[var(--status-error)]">
+        <p role="alert" className="text-tiny font-mono text-[var(--status-error)]">
           {error}
         </p>
       )}

@@ -96,7 +96,7 @@ const ImportBody: React.FC<CustomFormatImportModalProps> = ({ onClose, importTex
                     #{e.index + 1} {e.name ?? '(unnamed)'}
                   </span>
                 </p>
-                <ul className="ml-4 list-disc text-[11px]">
+                <ul className="ml-4 list-disc text-tiny">
                   {e.errors.map((m) => (
                     <li key={m}>{m}</li>
                   ))}

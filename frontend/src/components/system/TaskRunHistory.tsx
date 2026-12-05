@@ -16,7 +16,7 @@ export const TaskRunHistory: React.FC<TaskRunHistoryProps> = ({ taskId }) => {
   return (
     <div className="mt-3 border-t border-[#1c1c1c] pt-3">
       <div className="flex items-center justify-between gap-2">
-        <h5 className="text-[11px] font-mono font-bold uppercase tracking-wider text-neutral-400">
+        <h5 className="text-tiny font-mono font-bold uppercase tracking-wider text-neutral-400">
           Run history · last {TASK_RUN_HISTORY_DAYS} days
         </h5>
         <TapeDeckButton

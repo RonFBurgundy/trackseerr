@@ -105,7 +105,7 @@ export const GeneralPanel: React.FC<GeneralPanelProps> = ({
               placeholder="https://trackseerr.example.com"
               className={inputClass}
             />
-            <p className="mt-1 text-[11px] font-mono text-neutral-500">
+            <p className="mt-1 text-tiny font-mono text-neutral-500">
               External address used in invite links, Plex sign-in redirects and notifications.
             </p>
           </div>
@@ -127,7 +127,7 @@ export const GeneralPanel: React.FC<GeneralPanelProps> = ({
         <MachinedCard className="p-3 sm:p-6 max-w-2xl space-y-4">
           <div>
             <h3 className="text-sm font-bold text-white uppercase tracking-wider mb-1">API Key</h3>
-            <p className="text-[11px] font-mono text-neutral-400">
+            <p className="text-tiny font-mono text-neutral-400">
               Machine key for external integrations and scripts to authenticate with TrackSeerr.
             </p>
           </div>
@@ -201,7 +201,7 @@ export const GeneralPanel: React.FC<GeneralPanelProps> = ({
                 <AlertTriangle className="h-4 w-4 text-red-400 shrink-0" />
                 <span>Existing scripts will stop working</span>
               </div>
-              <p className="text-red-200/80 font-mono text-[11px]">
+              <p className="text-red-200/80 font-mono text-tiny">
                 Regenerating will immediately revoke this API key. Any external scripts, automations, or tools configured with this key will stop working until updated.
               </p>
               <div className="flex items-center gap-2 pt-1">

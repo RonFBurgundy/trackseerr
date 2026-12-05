@@ -270,15 +270,15 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
 
                   {/* Top-left Status Badges */}
                   {isInLibrary ? (
-                    <span className="absolute top-2 left-2 px-2 py-0.5 rounded-[2px] text-[10px] font-mono font-bold bg-emerald-500/90 text-black flex items-center gap-1 shadow-md z-10">
+                    <span className="absolute top-2 left-2 px-2 py-0.5 rounded-[2px] text-micro font-mono font-bold bg-emerald-500/90 text-black flex items-center gap-1 shadow-md z-10">
                       <Check className="h-3 w-3" /> In Library
                     </span>
                   ) : isRequested ? (
-                    <span className="absolute top-2 left-2 px-2 py-0.5 rounded-[2px] text-[10px] font-mono font-bold bg-[#e5a00d]/90 text-black shadow-md z-10">
+                    <span className="absolute top-2 left-2 px-2 py-0.5 rounded-[2px] text-micro font-mono font-bold bg-[#e5a00d]/90 text-black shadow-md z-10">
                       Requested
                     </span>
                   ) : isProcessing ? (
-                    <span className="absolute top-2 left-2 px-2 py-0.5 rounded-[2px] text-[10px] font-mono font-bold bg-info-500/90 text-white flex items-center gap-1 shadow-md z-10">
+                    <span className="absolute top-2 left-2 px-2 py-0.5 rounded-[2px] text-micro font-mono font-bold bg-info-500/90 text-white flex items-center gap-1 shadow-md z-10">
                       <span className="w-1.5 h-1.5 rounded-full bg-white animate-ping" /> Processing
                     </span>
                   ) : null}
@@ -315,7 +315,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                     <h3 className="font-bold text-xs sm:text-sm text-white truncate" title={item.title}>
                       {item.title}
                     </h3>
-                    <p className="flex min-w-0 text-[11px] sm:text-xs text-neutral-400">
+                    <p className="flex min-w-0 text-tiny sm:text-xs text-neutral-400">
                       <ArtistNameLink name={item.artist} discoveryId={item.artist_discovery_id} onOpen={openArtist} />
                     </p>
                   </div>

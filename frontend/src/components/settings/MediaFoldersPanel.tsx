@@ -93,42 +93,42 @@ export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({ settings, 
               icon={<RefreshCw className={`h-4 w-4 ${roots.loading ? 'animate-spin' : ''}`} />}
             />
           </div>
-          <p className="text-[11px] text-neutral-500 font-mono">
+          <p className="text-tiny text-neutral-500 font-mono">
             Finished downloads are imported from the folders each download client reports. If a client sees a different path than TrackSeerr, add a remote path mapping to that client.
           </p>
           {roots.error && (
-            <p role="alert" className="text-[11px] font-mono text-[#ef4444]">{roots.error}</p>
+            <p role="alert" className="text-tiny font-mono text-[#ef4444]">{roots.error}</p>
           )}
           {!roots.error && !roots.loading && roots.clients.length === 0 && (
-            <p className="text-[11px] font-mono text-neutral-500">No download clients configured.</p>
+            <p className="text-tiny font-mono text-neutral-500">No download clients configured.</p>
           )}
           <ul className="space-y-1.5">
             {roots.clients.map((c) => (
               <li key={c.client_id} className="px-2 py-1.5 rounded-[3px] border border-[#222222] bg-[#0d0d0d]">
-                <div className="text-[11px] font-mono font-bold text-neutral-300">{c.name}</div>
+                <div className="text-tiny font-mono font-bold text-neutral-300">{c.name}</div>
                 {c.folders && c.folders.length > 0
                   ? c.folders.map((f) => (
                       <div key={`${f.client_path}|${f.local_path}`}>
                         {f.client_path !== f.local_path ? (
                           <>
-                            <div className="text-[11px] font-mono text-white break-all">{f.client_path}</div>
-                            <div className="text-[11px] font-mono text-neutral-400 break-all">{`→ ${f.local_path}`}</div>
+                            <div className="text-tiny font-mono text-white break-all">{f.client_path}</div>
+                            <div className="text-tiny font-mono text-neutral-400 break-all">{`→ ${f.local_path}`}</div>
                           </>
                         ) : (
-                          <div className="text-[11px] font-mono text-white break-all">{f.local_path}</div>
+                          <div className="text-tiny font-mono text-white break-all">{f.local_path}</div>
                         )}
                         {!f.found && (
-                          <div className="text-[11px] font-mono text-[#e5a00d] break-words">
+                          <div className="text-tiny font-mono text-[#e5a00d] break-words">
                             TrackSeerr can&apos;t see this folder. If the client runs elsewhere, add a remote path mapping in Clients.
                           </div>
                         )}
                       </div>
                     ))
                   : c.roots.map((r) => (
-                      <div key={r} className="text-[11px] font-mono text-white break-all">{r}</div>
+                      <div key={r} className="text-tiny font-mono text-white break-all">{r}</div>
                     ))}
                 {c.error && (
-                  <div className="text-[11px] font-mono text-[#e5a00d] break-words">
+                  <div className="text-tiny font-mono text-[#e5a00d] break-words">
                     Could not read download folder: {c.error}
                   </div>
                 )}
@@ -148,7 +148,7 @@ export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({ settings, 
             placeholder="Optional"
             className={`${inputClass} font-mono`}
           />
-          <p className="mt-1.5 text-[11px] font-mono text-neutral-500">
+          <p className="mt-1.5 text-tiny font-mono text-neutral-500">
             Optional. Download folders are read from each download client automatically; set this only to also allow
             imports from another folder. It can never be inside your library.
           </p>
@@ -191,13 +191,13 @@ export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({ settings, 
               <option value="hardlink">Hardlink</option>
               <option value="copy">Copy</option>
             </select>
-            <p className="mt-1.5 text-[11px] font-mono text-neutral-500">
+            <p className="mt-1.5 text-tiny font-mono text-neutral-500">
               Usenet and Soulseek downloads are always moved &mdash; nothing seeds from them.
             </p>
             {settings?.seed_rule_conflict && (settings?.import_mode ?? 'move') === 'move' && (
               <p
                 role="alert"
-                className="mt-1.5 px-2 py-1.5 rounded-[3px] border border-[#e5a00d]/50 bg-[#e5a00d]/10 text-[11px] font-mono text-[#e5a00d]"
+                className="mt-1.5 px-2 py-1.5 rounded-[3px] border border-[#e5a00d]/50 bg-[#e5a00d]/10 text-tiny font-mono text-[#e5a00d]"
               >
                 Move breaks seeding for indexers with seed rules &mdash; use Hardlink or Copy.
               </p>
@@ -223,7 +223,7 @@ export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({ settings, 
                 <option value="copy_and_tag">Write tags (temporary copy while seeding)</option>
                 <option value="keep_hardlink">Keep hardlink (don&apos;t write tags)</option>
               </select>
-              <p className="mt-1.5 text-[11px] font-mono text-neutral-500">
+              <p className="mt-1.5 text-tiny font-mono text-neutral-500">
                 Writing tags into a hardlink would change the torrent&apos;s data and break seeding, so TrackSeerr writes tags
                 to a separate copy. The copy&apos;s extra space is freed once seeding cleanup removes the torrent.
               </p>
@@ -247,14 +247,14 @@ export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({ settings, 
               <option value="remove">Remove torrent (keep files)</option>
               <option value="remove_and_delete">Remove torrent and its files</option>
             </select>
-            <p className="mt-1.5 text-[11px] font-mono text-neutral-500">
+            <p className="mt-1.5 text-tiny font-mono text-neutral-500">
               Files are only deleted once the seed goal is met and your library has its own copy. Never in Move mode, and never
               while files wait for manual import.
             </p>
             {settings?.seed_complete_action === 'remove_and_delete' && (settings.import_mode ?? 'move') === 'move' && (
               <p
                 role="alert"
-                className="mt-1.5 px-2 py-1.5 rounded-[3px] border border-[#e5a00d]/50 bg-[#e5a00d]/10 text-[11px] font-mono text-[#e5a00d]"
+                className="mt-1.5 px-2 py-1.5 rounded-[3px] border border-[#e5a00d]/50 bg-[#e5a00d]/10 text-tiny font-mono text-[#e5a00d]"
               >
                 In Move mode the library holds the only copy, so files are never deleted &mdash; the torrent is removed only.
               </p>
@@ -292,7 +292,7 @@ export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({ settings, 
                 label="Keep compilations together"
               />
             </div>
-            <p className="text-[11px] font-mono text-neutral-500">
+            <p className="text-tiny font-mono text-neutral-500">
               Off: each song is filed under its own artist unless you monitor the compilation yourself.
             </p>
           </div>
@@ -310,7 +310,7 @@ export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({ settings, 
                 label="Name compilations by series or label"
               />
             </div>
-            <p className="text-[11px] font-mono text-neutral-500">
+            <p className="text-tiny font-mono text-neutral-500">
               On: compilations get their series, film or game, or label as album artist (UKF Drum &amp; Bass, Rocky IV, OWSLA) instead of Various Artists. Each song keeps its own artist. Run Retag to apply.
             </p>
           </div>
@@ -321,7 +321,7 @@ export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({ settings, 
         <div className="pt-2 border-t border-[#1f1f1f] space-y-3">
           <div>
             <h5 className="text-xs font-bold uppercase font-mono text-white">Monitoring</h5>
-            <p className="text-[11px] text-neutral-400 font-mono mt-0.5">
+            <p className="text-tiny text-neutral-400 font-mono mt-0.5">
               &ldquo;Existing tracks&rdquo; monitors exactly the tracks you have files for; every other track and album stays unmonitored until you choose it.
             </p>
           </div>
@@ -352,7 +352,7 @@ export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({ settings, 
                 label="Keep the same song from more than one release"
               />
             </div>
-            <p className="text-[11px] text-neutral-400 font-mono">
+            <p className="text-tiny text-neutral-400 font-mono">
               Off: a song you already own on one release is not downloaded again for another.
             </p>
           </div>

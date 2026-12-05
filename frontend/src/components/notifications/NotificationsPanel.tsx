@@ -61,7 +61,7 @@ export const NotificationsPanel: React.FC<NotificationsPanelProps> = ({ onToast 
                   <h4 className="font-bold text-sm sm:text-base text-white truncate" title={c.name}>
                     {c.name}
                   </h4>
-                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono text-neutral-400">
+                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-tiny font-mono text-neutral-400">
                     <span className="px-2 py-0.5 rounded-[2px] bg-[#1a1a1a] border border-[#2a2a2a] uppercase text-neutral-300">
                       {isNotificationChannelType(c.channel_type) ? NOTIFICATION_CHANNEL_TYPE_LABELS[c.channel_type] : c.channel_type}
                     </span>
@@ -76,7 +76,7 @@ export const NotificationsPanel: React.FC<NotificationsPanelProps> = ({ onToast 
                 />
               </div>
 
-              <div className="text-[11px] font-mono text-neutral-500 break-words">
+              <div className="text-tiny font-mono text-neutral-500 break-words">
                 {events.length > 0 ? events.map((e) => NOTIFICATION_EVENT_LABELS[e] ?? e).join(', ') : 'No events selected'}
               </div>
 

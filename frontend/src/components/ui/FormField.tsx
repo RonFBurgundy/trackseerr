@@ -1,7 +1,7 @@
 import React, { useId } from 'react';
 
 export const inputClass =
-  'w-full bg-[var(--bg-canvas)] border border-[var(--border-default)] rounded-[3px] px-2.5 sm:px-3 py-1.5 sm:py-2 text-[13px] sm:text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-amber)] min-h-[36px] sm:min-h-[38px] disabled:opacity-50';
+  'w-full bg-[var(--bg-canvas)] border border-[var(--border-default)] rounded-[3px] px-2.5 sm:px-3 py-1.5 sm:py-2 text-compact sm:text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-amber)] min-h-[36px] sm:min-h-[38px] disabled:opacity-50';
 
 export const labelClass =
   'block text-xs uppercase font-mono tracking-wider text-[var(--text-secondary)] mb-1 sm:mb-1.5';
@@ -63,7 +63,7 @@ export const FormField: React.FC<FormFieldProps> = ({
       </label>
       {content}
       {hint && (
-        <div id={hintId} className="mt-1 text-[11px] font-mono text-[var(--text-muted)]">
+        <div id={hintId} className="mt-1 text-tiny font-mono text-[var(--text-muted)]">
           {hint}
         </div>
       )}

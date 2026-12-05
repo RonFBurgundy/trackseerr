@@ -21,7 +21,7 @@ export const ProgressMeter: React.FC<ProgressMeterProps> = ({ value, tone = 'def
       >
         <div className={`h-full ${fill}`} style={{ width: `${pct}%` }} />
       </div>
-      <span className="text-[10px] font-mono text-neutral-400 w-8 text-right tabular-nums">{pct}%</span>
+      <span className="text-micro font-mono text-neutral-400 w-8 text-right tabular-nums">{pct}%</span>
     </div>
   );
 };

@@ -29,13 +29,13 @@ export const PendingReleasesList: React.FC<{ manager: UsePendingReleasesReturn }
             <li key={p.id}>
               <MachinedCard className="flex items-center justify-between gap-2 p-2.5">
                 <div className="min-w-0">
-                  <p className="truncate text-[13px] text-white" title={p.title}>
+                  <p className="truncate text-compact text-white" title={p.title}>
                     {p.title}
                   </p>
-                  <p className="truncate text-[11px] font-mono text-neutral-400">
+                  <p className="truncate text-tiny font-mono text-neutral-400">
                     {[p.artist_name, p.protocol, p.quality, p.format_score !== null ? `score ${p.format_score}` : null].filter(Boolean).join(' | ')}
                   </p>
-                  <p className="text-[11px] font-mono text-neutral-500">
+                  <p className="text-tiny font-mono text-neutral-500">
                     Grabs {releasesIn(p.release_at)}
                     {p.reason ? ` - ${p.reason}` : ''}
                   </p>

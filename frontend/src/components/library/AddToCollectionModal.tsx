@@ -35,7 +35,7 @@ export const AddToCollectionModal: React.FC<AddToCollectionModalProps> = ({ pick
                   {col.summary && <p className="text-xs text-neutral-400 truncate">{col.summary}</p>}
                 </div>
               </div>
-              <span className="text-[10px] font-mono text-neutral-400 bg-neutral-800 px-2 py-0.5 rounded-[2px] flex-shrink-0">
+              <span className="text-micro font-mono text-neutral-400 bg-neutral-800 px-2 py-0.5 rounded-[2px] flex-shrink-0">
                 {col.album_count || 0} Albums
               </span>
             </button>

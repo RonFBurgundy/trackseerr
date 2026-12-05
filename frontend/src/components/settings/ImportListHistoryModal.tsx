@@ -82,7 +82,7 @@ export const ImportListHistoryModal: React.FC<ImportListHistoryModalProps> = ({ 
         {!h.loading && h.items.length > 0 && (
           <div className="overflow-x-auto border border-[#222222] rounded-[4px]">
             <table className="w-full text-xs font-mono">
-              <thead className="bg-[#181818] text-neutral-400 uppercase text-[10px] tracking-wider">
+              <thead className="bg-[#181818] text-neutral-400 uppercase text-micro tracking-wider">
                 <tr>
                   <th className="text-left px-3 py-2">Kind</th>
                   <th className="text-left px-3 py-2">Artist</th>

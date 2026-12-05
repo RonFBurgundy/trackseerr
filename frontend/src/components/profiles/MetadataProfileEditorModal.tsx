@@ -42,7 +42,7 @@ function CheckGroup<T extends string>({
   return (
     <fieldset className="space-y-1.5">
       <legend className="block text-xs uppercase font-mono tracking-wider text-neutral-300 mb-0.5">{legend}</legend>
-      <p className="text-[11px] font-mono text-neutral-500">{hint}</p>
+      <p className="text-tiny font-mono text-neutral-500">{hint}</p>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4">
         {options.map((o) => {
           const id = `${prefix}-${o.replace(/[^a-z0-9]+/g, '-')}`;

@@ -266,16 +266,16 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
             )}
           </div>
           <div className="min-w-0 flex-1">
-            <h4 className="font-bold text-[13px] sm:text-sm leading-tight text-white truncate" title={album.title ?? undefined}>
+            <h4 className="font-bold text-compact sm:text-sm leading-tight text-white truncate" title={album.title ?? undefined}>
               {album.title}
             </h4>
-            <p className="text-[11px] sm:text-xs text-neutral-400 font-mono mt-0.5">
+            <p className="text-tiny sm:text-xs text-neutral-400 font-mono mt-0.5">
               {album.release_date ? album.release_date.substring(0, 4) : (album.year ?? 'Unknown Year')} &bull;{' '}
               {album.track_count ?? tracks.length} {(album.track_count ?? tracks.length) === 1 ? 'track' : 'tracks'}
               {(album.track_file_count ?? 0) > 0 && <> &bull; {album.track_file_count} in library</>}
               {album.in_profile === false && (
                 <span
-                  className="ml-2 inline-block align-middle px-1.5 py-px rounded-[2px] border border-[#2a2a2a] bg-[#161616] text-[10px] uppercase text-neutral-500"
+                  className="ml-2 inline-block align-middle px-1.5 py-px rounded-[2px] border border-[#2a2a2a] bg-[#161616] text-micro uppercase text-neutral-500"
                   title="Outside metadata profile — not auto-monitored"
                   aria-label={`${album.album_type ?? 'album'}: outside metadata profile, not auto-monitored`}
                 >

@@ -35,13 +35,13 @@ const FormatPreviewSamples: React.FC<FormatPreviewSamplesProps> = ({ preview }) 
   return (
     <div className="rounded-[3px] border border-[#1f1f1f] bg-[#0a0a0a] p-2.5 space-y-1.5">
       {preview.warnings.map((w) => (
-        <div key={w} className="flex items-start gap-1.5 text-[11px] text-amber-400 font-mono">
+        <div key={w} className="flex items-start gap-1.5 text-tiny text-amber-400 font-mono">
           <AlertTriangle className="h-3 w-3 mt-0.5 shrink-0" />
           <span>{w}</span>
         </div>
       ))}
       {preview.samples.map((s) => (
-        <div key={s.sample_id} className="text-[11px] font-mono leading-snug">
+        <div key={s.sample_id} className="text-tiny font-mono leading-snug">
           <span className="text-neutral-500">{s.sample_name}</span>
           <div className="text-emerald-300 break-all">{s.output || '(empty)'}</div>
         </div>
@@ -253,7 +253,7 @@ export const NamingFormatsEditor: React.FC<NamingFormatsEditorProps> = ({ value,
             onClick={() => setHelpOpen(true)}
             aria-label="Naming token help"
             title="Show accepted tokens and what they produce"
-            className="ml-auto flex items-center gap-1 text-[11px] font-mono text-neutral-400 hover:text-[#e5a00d]"
+            className="ml-auto flex items-center gap-1 text-tiny font-mono text-neutral-400 hover:text-[#e5a00d]"
           >
             <HelpCircle className="h-4 w-4" />
             Tokens
@@ -266,7 +266,7 @@ export const NamingFormatsEditor: React.FC<NamingFormatsEditorProps> = ({ value,
               type="button"
               title={catalog.descriptions[name]}
               onClick={() => onChange(presetPatch(preset))}
-              className={`text-[11px] font-mono px-2.5 py-1 rounded-[3px] border transition-colors ${
+              className={`text-tiny font-mono px-2.5 py-1 rounded-[3px] border transition-colors ${
                 activePreset === name
                   ? 'border-[#e5a00d] text-[#e5a00d] bg-[#e5a00d]/10'
                   : 'border-[#2a2a2a] text-neutral-300 hover:border-[#e5a00d]/60'
@@ -277,7 +277,7 @@ export const NamingFormatsEditor: React.FC<NamingFormatsEditorProps> = ({ value,
           ))}
         </div>
         {activePreset && catalog.descriptions[activePreset] && (
-          <p className="text-[11px] text-neutral-500 font-mono mt-1.5">{catalog.descriptions[activePreset]}</p>
+          <p className="text-tiny text-neutral-500 font-mono mt-1.5">{catalog.descriptions[activePreset]}</p>
         )}
       </div>
 
@@ -302,14 +302,14 @@ export const NamingFormatsEditor: React.FC<NamingFormatsEditorProps> = ({ value,
                 placeholder={field.placeholder}
                 className={INPUT_CLASS}
               />
-              <p className="text-[11px] text-neutral-500 font-mono mt-1">{field.hint}</p>
+              <p className="text-tiny text-neutral-500 font-mono mt-1">{field.hint}</p>
               <div className="flex flex-wrap gap-1 mt-1.5">
                 {field.tokens.map((token) => (
                   <button
                     key={token}
                     type="button"
                     onClick={() => insertToken(field.key, token)}
-                    className="text-[10px] font-mono px-1.5 py-0.5 rounded-[3px] bg-[#161616] border border-[#2a2a2a] text-neutral-400 hover:text-white hover:border-[#e5a00d]/60"
+                    className="text-micro font-mono px-1.5 py-0.5 rounded-[3px] bg-[#161616] border border-[#2a2a2a] text-neutral-400 hover:text-white hover:border-[#e5a00d]/60"
                   >
                     {token}
                   </button>
@@ -337,7 +337,7 @@ export const NamingFormatsEditor: React.FC<NamingFormatsEditorProps> = ({ value,
             placeholder="{track:00} - {Track ArtistName} - {Track Title}"
             className={INPUT_CLASS}
           />
-          <p className="text-[11px] text-neutral-500 font-mono mt-1">
+          <p className="text-tiny text-neutral-500 font-mono mt-1">
             File name for Various Artists / compilation releases; &#123;Track ArtistName&#125; is each track's own artist. Leave empty to use the track formats above.
           </p>
         </div>
@@ -358,7 +358,7 @@ export const NamingFormatsEditor: React.FC<NamingFormatsEditorProps> = ({ value,
           onChange={(e) => onChange({ compilation_artist_folder: e.target.value })}
           className={INPUT_CLASS}
         />
-        <p className="text-[11px] text-neutral-500 font-mono mt-1">
+        <p className="text-tiny text-neutral-500 font-mono mt-1">
           Folder that holds Various Artists albums, e.g. Various Artists, VA or Compilations.
         </p>
       </div>
@@ -383,7 +383,7 @@ export const NamingFormatsEditor: React.FC<NamingFormatsEditorProps> = ({ value,
           <option value="remixer">Remixer</option>
           <option value="as_credited">As credited on MusicBrainz</option>
         </select>
-        <p className="text-[11px] text-neutral-500 font-mono mt-1">
+        <p className="text-tiny text-neutral-500 font-mono mt-1">
           Who a remix is filed under in file names and the ARTIST tag.
         </p>
       </div>
@@ -408,7 +408,7 @@ export const NamingFormatsEditor: React.FC<NamingFormatsEditorProps> = ({ value,
           <option value="in_artist">Add to the artist (A feat. B)</option>
           <option value="drop">Leave out</option>
         </select>
-        <p className="text-[11px] text-neutral-500 font-mono mt-1">
+        <p className="text-tiny text-neutral-500 font-mono mt-1">
           Where feat. credits go in file names and the ARTIST tag.
         </p>
       </div>
@@ -416,7 +416,7 @@ export const NamingFormatsEditor: React.FC<NamingFormatsEditorProps> = ({ value,
       <div className="flex items-start justify-between gap-4">
         <div>
           <span className={LABEL_CLASS}>Replace illegal characters</span>
-          <p className="text-[11px] text-neutral-500 font-mono">
+          <p className="text-tiny text-neutral-500 font-mono">
             On: ? becomes !, * becomes -, / and \ become +. Off: they're removed. Matches Lidarr's option of the same
             name.
           </p>
@@ -432,7 +432,7 @@ export const NamingFormatsEditor: React.FC<NamingFormatsEditorProps> = ({ value,
       <div className="flex items-start justify-between gap-4">
         <div>
           <span className={LABEL_CLASS}>Rename artist folders</span>
-          <p className="text-[11px] text-neutral-500 font-mono">
+          <p className="text-tiny text-neutral-500 font-mono">
             Off (recommended): existing artist folders are kept, as Lidarr does; only album folders and file names are
             tidied. New artists use the format above. On: artist folders are renamed to match the format too.
           </p>
@@ -452,7 +452,7 @@ export const NamingFormatsEditor: React.FC<NamingFormatsEditorProps> = ({ value,
         syntaxHelp={catalog.syntaxHelp}
       />
 
-      <div className="flex items-center gap-2 text-[11px] font-mono min-h-[1rem]">
+      <div className="flex items-center gap-2 text-tiny font-mono min-h-[1rem]">
         {isPreviewing && <Loader2 className="h-3 w-3 animate-spin text-neutral-500" />}
         {previewError && <span className="text-red-400">{previewError}</span>}
       </div>

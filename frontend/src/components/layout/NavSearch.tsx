@@ -49,7 +49,7 @@ export const NavSearch: React.FC<NavSearchProps> = ({ access, onSelect, onActive
             onKeyDown(e);
             if (e.key === 'Escape' && query.length > 0) onActiveChange?.(false);
           }}
-          className="min-w-0 flex-1 bg-transparent text-[13px] font-mono text-white placeholder:text-[var(--text-muted)] outline-none"
+          className="min-w-0 flex-1 bg-transparent text-compact font-mono text-white placeholder:text-[var(--text-muted)] outline-none"
         />
         {query.length > 0 && (
           <button
@@ -65,7 +65,7 @@ export const NavSearch: React.FC<NavSearchProps> = ({ access, onSelect, onActive
       {active && (
         <ul id={listId} role="listbox" aria-label="Search results" className="mt-1.5 flex flex-col gap-0.5">
           {results.length === 0 && (
-            <li className="px-2.5 py-2 text-[12px] font-mono text-[var(--text-muted)]">No matching page or setting</li>
+            <li className="px-2.5 py-2 text-xs font-mono text-[var(--text-muted)]">No matching page or setting</li>
           )}
           {results.map((entry, i) => (
             <li
@@ -80,8 +80,8 @@ export const NavSearch: React.FC<NavSearchProps> = ({ access, onSelect, onActive
               }`}
             >
               <div className="min-w-0 flex-1">
-                <div className="truncate text-[13px] font-mono font-bold text-white">{entry.label}</div>
-                <div className="flex min-w-0 items-center gap-0.5 text-[10px] font-mono text-[var(--text-secondary)]">
+                <div className="truncate text-compact font-mono font-bold text-white">{entry.label}</div>
+                <div className="flex min-w-0 items-center gap-0.5 text-micro font-mono text-[var(--text-secondary)]">
                   {entry.breadcrumb.slice(0, -1).map((crumb, n) => (
                     <React.Fragment key={`${crumb}-${n}`}>
                       {n > 0 && <ChevronRight className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />}

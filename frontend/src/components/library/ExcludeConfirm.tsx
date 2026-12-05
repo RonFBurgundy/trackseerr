@@ -81,7 +81,7 @@ export const ExcludeConfirm: React.FC<ExcludeConfirmProps> = ({
             onChange={(e) => setReason(e.target.value)}
             disabled={busy}
             placeholder="e.g. Disliked artist, low quality release"
-            className="w-full h-9 sm:h-8 px-2.5 text-[13px] font-mono bg-[#0d0d0d] border border-[#2a2a2a] rounded-[3px] text-neutral-200 placeholder:text-neutral-600 focus:border-[#e5a00d] focus:outline-none transition-colors"
+            className="w-full h-9 sm:h-8 px-2.5 text-compact font-mono bg-[#0d0d0d] border border-[#2a2a2a] rounded-[3px] text-neutral-200 placeholder:text-neutral-600 focus:border-[#e5a00d] focus:outline-none transition-colors"
           />
         </div>
       </div>

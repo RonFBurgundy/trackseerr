@@ -18,7 +18,7 @@ export interface ReleaseProfilesSectionProps {
 
 const Terms: React.FC<{ label: string; terms: readonly string[] }> = ({ label, terms }) =>
   terms.length === 0 ? null : (
-    <p className="line-clamp-2 break-words text-[11px] font-mono text-neutral-400">
+    <p className="line-clamp-2 break-words text-tiny font-mono text-neutral-400">
       <span className="text-neutral-500">{label}: </span>
       {terms.map((t, i) => (
         <span key={t} className={isRegexTerm(t) ? 'text-[var(--accent-amber)]' : ''}>
@@ -55,7 +55,7 @@ export const ReleaseProfilesSection: React.FC<ReleaseProfilesSectionProps> = ({ 
                     {p.name === SEEDED_RELEASE_PROFILE_NAME && <Badge tone="amber">Suggested default</Badge>}
                     {!p.enabled && <Badge>Disabled</Badge>}
                   </div>
-                  <p className="mt-0.5 text-[11px] font-mono text-neutral-500">
+                  <p className="mt-0.5 text-tiny font-mono text-neutral-500">
                     {p.indexer_ids.length === 0 ? 'All indexers' : `${p.indexer_ids.length} indexer(s)`} |{' '}
                     {p.quality_profile_ids.length === 0 ? 'all quality profiles' : `${p.quality_profile_ids.length} quality profile(s)`}
                   </p>

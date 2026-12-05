@@ -172,10 +172,10 @@ const DetailBody: React.FC<BodyProps> = ({
       {/* Tracks */}
       <div className="space-y-2">
         <div className="flex items-center justify-between">
-          <span className="text-[10px] uppercase tracking-wider text-neutral-400 font-mono">Tracks</span>
+          <span className="text-micro uppercase tracking-wider text-neutral-400 font-mono">Tracks</span>
         </div>
         {isSmart && (
-          <p className="text-[11px] text-neutral-500 font-mono" role="note">
+          <p className="text-tiny text-neutral-500 font-mono" role="note">
             {SMART_HINT}
           </p>
         )}
@@ -189,7 +189,7 @@ const DetailBody: React.FC<BodyProps> = ({
           <ul className="divide-y divide-[#1f1f1f] border border-[#222222] rounded-[3px] bg-[#0f0f0f]">
             {items.map((item, idx) => (
               <li key={item.playlist_item_id} className="flex items-center gap-2 px-3 py-2">
-                <span className="w-6 text-right text-[10px] font-mono text-neutral-600">{idx + 1}</span>
+                <span className="w-6 text-right text-micro font-mono text-neutral-600">{idx + 1}</span>
                 <div className="min-w-0 flex-1">
                   <p className="text-sm text-white truncate">{item.title}</p>
                   <p className="text-xs text-neutral-400 truncate">
@@ -197,7 +197,7 @@ const DetailBody: React.FC<BodyProps> = ({
                     {item.album ? ` · ${item.album}` : ''}
                   </p>
                 </div>
-                <span className="hidden sm:inline text-[10px] font-mono text-neutral-500">
+                <span className="hidden sm:inline text-micro font-mono text-neutral-500">
                   {formatDuration(item.duration_ms)}
                 </span>
                 <div className="flex items-center gap-1">
@@ -244,7 +244,7 @@ const DetailBody: React.FC<BodyProps> = ({
           >
             Adopt into TrackSeerr
           </TapeDeckButton>
-          <p className="text-[11px] text-neutral-500 font-mono">
+          <p className="text-tiny text-neutral-500 font-mono">
             Track this playlist in TrackSeerr as a source to sync to other users.
           </p>
         </div>
@@ -256,9 +256,9 @@ const DetailBody: React.FC<BodyProps> = ({
       {/* Copy to users (admin) */}
       {isAdmin && (
         <div className="space-y-2 pt-3 border-t border-[#1f1f1f]">
-          <span className="text-[10px] uppercase tracking-wider text-neutral-400 font-mono">Copy to users</span>
+          <span className="text-micro uppercase tracking-wider text-neutral-400 font-mono">Copy to users</span>
           {copyCandidates.length === 0 ? (
-            <p className="text-[11px] text-neutral-500 font-mono">No other Plex users available.</p>
+            <p className="text-tiny text-neutral-500 font-mono">No other Plex users available.</p>
           ) : (
             <div className="flex flex-wrap gap-1.5">
               {copyCandidates.map((u) => {

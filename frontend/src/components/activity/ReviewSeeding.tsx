@@ -36,11 +36,11 @@ export const ReviewSeeding: React.FC<ReviewSeedingProps> = React.memo(({ items }
 
   return (
     <section aria-label="Still seeding" className="space-y-2">
-      <h5 className="text-[11px] font-bold uppercase tracking-widest font-mono text-[var(--text-secondary)]">
+      <h5 className="text-tiny font-bold uppercase tracking-widest font-mono text-[var(--text-secondary)]">
         Still seeding
         <span className="ml-2 font-normal text-[var(--text-muted)]">{items.length}</span>
       </h5>
-      <p className="text-[11px] font-mono text-[var(--text-muted)]">
+      <p className="text-tiny font-mono text-[var(--text-muted)]">
         Removed from the queue but still seeding. Seed cleanup removes each one when its seed goal is met.
       </p>
       <div className="rounded-[4px] border border-[#222222] overflow-hidden">

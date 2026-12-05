@@ -38,7 +38,7 @@ export const EditorModalShell: React.FC<EditorModalShellProps> = ({
     footer={
       <>
         {error && (
-          <p role="alert" className="col-span-full mr-auto self-center text-[11px] font-mono text-[var(--status-error)]">
+          <p role="alert" className="col-span-full mr-auto self-center text-tiny font-mono text-[var(--status-error)]">
             {error}
           </p>
         )}

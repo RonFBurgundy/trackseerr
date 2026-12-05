@@ -72,7 +72,7 @@ export const QualityProfilesSection: React.FC<QualityProfilesSectionProps> = ({ 
                     />
                   </div>
                 </div>
-                <p className="line-clamp-2 text-[11px] font-mono text-[var(--text-muted)]" title={p.items.map(entryLabel).join(', ')}>
+                <p className="line-clamp-2 text-tiny font-mono text-[var(--text-muted)]" title={p.items.map(entryLabel).join(', ')}>
                   {summary(p, titleOf)}
                 </p>
               </MachinedCard>

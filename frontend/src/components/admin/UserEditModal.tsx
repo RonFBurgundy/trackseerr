@@ -69,7 +69,7 @@ const QuotaOverrideField: React.FC<QuotaOverrideFieldProps> = ({
         }}
         className={inputClass}
       />
-      <div className="flex items-center min-h-[36px] sm:min-h-0 text-[11px] font-mono">
+      <div className="flex items-center min-h-[36px] sm:min-h-0 text-tiny font-mono">
         <TactileSwitch
           id={`${fieldId}-default`}
           name={`quota-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-use-default`}
@@ -335,7 +335,7 @@ export const UserEditModal: React.FC<UserEditModalProps> = ({
               }
             />
             {userIsAdmin && (
-              <p className="text-[11px] font-mono text-[var(--text-muted)] mt-1">
+              <p className="text-tiny font-mono text-[var(--text-muted)] mt-1">
                 Administrators hold every permission.
               </p>
             )}
@@ -363,7 +363,7 @@ export const UserEditModal: React.FC<UserEditModalProps> = ({
               />
             </div>
             {user.usage && (
-              <p className="text-[11px] font-mono text-[var(--text-muted)] mt-2">
+              <p className="text-tiny font-mono text-[var(--text-muted)] mt-2">
                 Used in window: {user.usage.tracks} tracks, {user.usage.albums} albums,{' '}
                 {user.usage.discographies} discographies
               </p>
@@ -423,7 +423,7 @@ export const UserEditModal: React.FC<UserEditModalProps> = ({
                     })}
                   </div>
                 ) : (
-                  <p className="text-[11px] font-mono text-[var(--text-muted)]">
+                  <p className="text-tiny font-mono text-[var(--text-muted)]">
                     No media server links.
                   </p>
                 )}

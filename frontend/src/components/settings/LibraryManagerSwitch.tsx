@@ -70,7 +70,7 @@ export const LibraryManagerSwitch: React.FC<LibraryManagerSwitchProps> = ({
               <Download className="h-3.5 w-3.5" />
             </a>
           </div>
-          <p className="text-[11px] font-mono text-neutral-500">
+          <p className="text-tiny font-mono text-neutral-500">
             Compares Lidarr&apos;s counts with what was imported, per artist, and lists anything skipped.
           </p>
         </div>
@@ -91,13 +91,13 @@ export const LibraryManagerSwitch: React.FC<LibraryManagerSwitchProps> = ({
       )}
 
       {state && !state.lidarr_configured && !state.native_configured && (
-        <p className="text-[11px] font-mono text-neutral-400">
+        <p className="text-tiny font-mono text-neutral-400">
           Set up download clients + indexers, or connect Lidarr, to start fulfilling requests.
         </p>
       )}
 
       {state && !state.lidarr_configured && state.native_configured && mode === 'native' && (
-        <p className="text-[11px] font-mono text-neutral-500">
+        <p className="text-tiny font-mono text-neutral-500">
           Lidarr is not configured yet. Set it up under Lidarr before switching.
         </p>
       )}

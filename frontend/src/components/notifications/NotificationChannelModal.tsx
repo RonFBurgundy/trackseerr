@@ -149,7 +149,7 @@ export const NotificationChannelModal: React.FC<NotificationChannelModalProps> =
                   <span className="block text-xs uppercase font-mono tracking-wider text-neutral-300">
                     {group.title}
                   </span>
-                  <div className="flex items-center gap-2 text-[11px] font-mono">
+                  <div className="flex items-center gap-2 text-tiny font-mono">
                     <button
                       type="button"
                       onClick={selectAll}

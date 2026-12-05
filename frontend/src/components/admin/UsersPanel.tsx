@@ -34,7 +34,7 @@ const Badge: React.FC<{ tone: 'ok' | 'warn' | 'muted' | 'amber'; children: React
     amber: 'border-[var(--accent-amber)] text-[var(--accent-amber)]',
   }[tone];
   return (
-    <span className={`inline-block px-1.5 py-0.5 rounded-[2px] border text-[10px] font-mono uppercase ${cls}`}>
+    <span className={`inline-block px-1.5 py-0.5 rounded-[2px] border text-micro font-mono uppercase ${cls}`}>
       {children}
     </span>
   );

@@ -86,7 +86,7 @@ export const AccountDefaultsPanel: React.FC<AccountDefaultsPanelProps> = ({ defa
           <legend className="text-xs uppercase font-mono tracking-wider text-[var(--text-secondary)] mb-2">
             Default permissions for new users
           </legend>
-          <p className="text-[11px] font-mono text-[var(--text-muted)] mb-2">
+          <p className="text-tiny font-mono text-[var(--text-muted)] mb-2">
             Given to people the first time they sign in with Plex or are added from your media server.
             Existing users don't change.
           </p>

@@ -88,17 +88,17 @@ export const SmartCollectionsSection: React.FC<SmartCollectionsSectionProps> = (
 
                 <div className="pt-2 border-t border-[#1f1f1f] space-y-1.5 text-xs font-mono">
                   <div className="flex items-center justify-between">
-                    <span className="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-[2px] bg-[#1a1a1a] border border-[#2a2a2a] text-neutral-300">
+                    <span className="text-micro uppercase tracking-wider px-2 py-0.5 rounded-[2px] bg-[#1a1a1a] border border-[#2a2a2a] text-neutral-300">
                       {col.enabled ? 'Auto-update' : 'One-time'}
                     </span>
                     {trackCount !== null && (
-                      <span className="text-[10px] text-[#e5a00d] bg-[#e5a00d]/10 px-2 py-0.5 rounded-[2px] border border-[#e5a00d]/20">
+                      <span className="text-micro text-[#e5a00d] bg-[#e5a00d]/10 px-2 py-0.5 rounded-[2px] border border-[#e5a00d]/20">
                         {trackCount} tracks
                       </span>
                     )}
                   </div>
                   {col.last_synced_at && (
-                    <div className="text-[11px] text-neutral-500 truncate" title={col.last_synced_at}>
+                    <div className="text-tiny text-neutral-500 truncate" title={col.last_synced_at}>
                       Last synced: {new Date(col.last_synced_at).toLocaleString()}
                     </div>
                   )}

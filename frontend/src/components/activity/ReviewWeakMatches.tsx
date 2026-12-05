@@ -29,7 +29,7 @@ export const ReviewWeakMatches: React.FC<ReviewWeakMatchesProps> = React.memo(({
 
   return (
     <section aria-label={causeLabel('weak_tag_match')} className="space-y-2">
-      <h5 className="text-[11px] font-bold uppercase tracking-widest font-mono text-[var(--text-secondary)]">
+      <h5 className="text-tiny font-bold uppercase tracking-widest font-mono text-[var(--text-secondary)]">
         {causeLabel('weak_tag_match')}
         <span className="ml-2 font-normal text-[var(--text-muted)]">{findings.length}</span>
       </h5>

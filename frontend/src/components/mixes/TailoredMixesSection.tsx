@@ -28,7 +28,7 @@ export const TailoredMixesSection: React.FC<TailoredMixesSectionProps> = ({ isAd
             aria-label="Select user"
             value={m.selectedUserId ?? ''}
             onChange={(e) => m.setSelectedUserId(e.target.value || undefined)}
-            className="bg-[#0d0d0d] border border-[#2a2a2a] rounded-[3px] px-2.5 py-1.5 min-h-[36px] sm:min-h-0 text-[13px] sm:text-sm text-white focus:outline-none focus:border-[#e5a00d]"
+            className="bg-[#0d0d0d] border border-[#2a2a2a] rounded-[3px] px-2.5 py-1.5 min-h-[36px] sm:min-h-0 text-compact sm:text-sm text-white focus:outline-none focus:border-[#e5a00d]"
           >
             <option value="">My mixes</option>
             {m.users.map((u) => (

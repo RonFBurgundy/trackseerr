@@ -153,7 +153,7 @@ export const MetadataSourcesPanel: React.FC<MetadataSourcesPanelProps> = ({ sett
         <div className="space-y-3">
           <div>
             <h5 className="text-xs font-bold uppercase font-mono text-white">MusicBrainz server</h5>
-            <p className="text-[11px] text-neutral-400 font-mono mt-0.5">
+            <p className="text-tiny text-neutral-400 font-mono mt-0.5">
               Where TrackSeerr looks up artists, albums and tracks. Leave the default, or point it at your own mirror.
             </p>
           </div>
@@ -201,11 +201,11 @@ export const MetadataSourcesPanel: React.FC<MetadataSourcesPanelProps> = ({ sett
               </TapeDeckButton>
             </div>
             {mbFromEnv ? (
-              <p className="text-[11px] text-neutral-500 font-mono mt-1">
+              <p className="text-tiny text-neutral-500 font-mono mt-1">
                 Set by the MUSICBRAINZ_URL environment variable. Remove it from your container settings to change the server here.
               </p>
             ) : (
-              <p className="text-[11px] text-neutral-500 font-mono mt-1">
+              <p className="text-tiny text-neutral-500 font-mono mt-1">
                 Example: http://192.168.1.10:5000 — adding /ws/2 is fine.
               </p>
             )}
@@ -215,7 +215,7 @@ export const MetadataSourcesPanel: React.FC<MetadataSourcesPanelProps> = ({ sett
         <div className="pt-2 border-t border-[#1f1f1f] space-y-3">
           <div>
             <h5 className="text-xs font-bold uppercase font-mono text-white">Audio fingerprinting</h5>
-            <p className="text-[11px] text-neutral-400 font-mono mt-0.5">
+            <p className="text-tiny text-neutral-400 font-mono mt-0.5">
               Identify downloads by their audio via AcoustID when tags are not enough.
             </p>
           </div>
@@ -262,7 +262,7 @@ export const MetadataSourcesPanel: React.FC<MetadataSourcesPanelProps> = ({ sett
                 </TapeDeckButton>
               )}
             </div>
-            <p className="text-[11px] text-neutral-500 font-mono mt-1">
+            <p className="text-tiny text-neutral-500 font-mono mt-1">
               {keyMasked ? 'A key is configured; click the field to replace it. ' : ''}
               Get a free application key at acoustid.org/new-application
             </p>
@@ -310,7 +310,7 @@ export const MetadataSourcesPanel: React.FC<MetadataSourcesPanelProps> = ({ sett
                 </TapeDeckButton>
               )}
             </div>
-            <p className="text-[11px] text-neutral-500 font-mono mt-1">
+            <p className="text-tiny text-neutral-500 font-mono mt-1">
               {userKeyMasked ? 'A key is configured; click the field to replace it. ' : ''}
               Lets TrackSeerr submit fingerprints of files that have MusicBrainz IDs to AcoustID, credited to you. Get yours at{' '}
               <a
@@ -325,7 +325,7 @@ export const MetadataSourcesPanel: React.FC<MetadataSourcesPanelProps> = ({ sett
               .
             </p>
             {userKeyConfigured && (
-              <div className="mt-2 text-[11px] font-mono text-neutral-400 flex flex-wrap items-center gap-2">
+              <div className="mt-2 text-tiny font-mono text-neutral-400 flex flex-wrap items-center gap-2">
                 <span>
                   {loadingContributions
                     ? 'Loading contributions\u2026'
@@ -353,7 +353,7 @@ export const MetadataSourcesPanel: React.FC<MetadataSourcesPanelProps> = ({ sett
                 name="fingerprint_on_weak_match"
               />
             </div>
-            <p className="text-[11px] text-neutral-500 font-mono mt-1">
+            <p className="text-tiny text-neutral-500 font-mono mt-1">
               When a downloaded file&apos;s tags don&apos;t confidently match a track, look it up by audio fingerprint
               (AcoustID, ~3 lookups/sec). Off by default.
               {!keyConfigured ? ' Add an AcoustID API key to enable this.' : ''}

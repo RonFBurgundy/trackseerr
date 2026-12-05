@@ -16,7 +16,7 @@ export interface IssueStatusChipProps {
 
 export const IssueStatusChip: React.FC<IssueStatusChipProps> = ({ status, prefix }) => (
   <span
-    className={`inline-flex items-center px-2 py-0.5 rounded-[2px] border bg-[var(--bg-surface-elevated)] text-[11px] font-mono uppercase ${STATUS_CLASS[status]}`}
+    className={`inline-flex items-center px-2 py-0.5 rounded-[2px] border bg-[var(--bg-surface-elevated)] text-tiny font-mono uppercase ${STATUS_CLASS[status]}`}
   >
     {prefix ? `${prefix} (${ISSUE_STATUS_LABELS[status]})` : ISSUE_STATUS_LABELS[status]}
   </span>

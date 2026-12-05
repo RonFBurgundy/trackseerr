@@ -282,7 +282,7 @@ export const MbUnlinkedModal: React.FC<MbUnlinkedModalProps> = ({
         <div className="min-w-0 flex-1 space-y-1">
           <p className="text-sm font-medium text-white truncate">{r.album_title}</p>
           <p className="text-xs text-neutral-400 truncate">{r.artist_name || 'Unknown Artist'}</p>
-          <p className="font-mono text-[11px] text-[#e5a00d]/80 truncate">
+          <p className="font-mono text-tiny text-[#e5a00d]/80 truncate">
             &rarr; {r.candidate.title}
             {detail ? ` (${detail})` : ''}
           </p>

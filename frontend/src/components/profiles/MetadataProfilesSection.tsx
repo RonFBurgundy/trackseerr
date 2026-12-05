@@ -97,7 +97,7 @@ export const MetadataProfilesSection: React.FC<MetadataProfilesSectionProps> = (
               <div className="min-w-0">
                 <span className="break-words text-sm font-bold text-white">{p.name}</span>
                 <p className="mt-1 break-words text-xs font-mono text-neutral-400">{summarize(p)}</p>
-                <p className="mt-1 text-[11px] font-mono text-neutral-500">
+                <p className="mt-1 text-tiny font-mono text-neutral-500">
                   {p.artist_count} {p.artist_count === 1 ? 'artist' : 'artists'}
                 </p>
               </div>

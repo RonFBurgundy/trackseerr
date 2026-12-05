@@ -23,7 +23,7 @@ const STATUS_COLOR: Record<MixTrackStatus, string> = {
 
 const OriginBadge: React.FC<{ origin: MixTrack['origin'] }> = ({ origin }) => (
   <span
-    className={`text-[10px] font-mono uppercase px-1.5 py-0.5 rounded-[3px] border ${
+    className={`text-micro font-mono uppercase px-1.5 py-0.5 rounded-[3px] border ${
       origin === 'discovery' ? 'border-[#e5a00d]/50 text-[#e5a00d]' : 'border-[#2a2a2a] text-neutral-400'
     }`}
   >
@@ -62,7 +62,7 @@ export const MixCard: React.FC<MixCardProps> = ({
     <MachinedCard className="p-3 sm:p-4 space-y-4 w-full">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <div className="text-[10px] font-mono uppercase tracking-wider text-[#e5a00d]">
+          <div className="text-micro font-mono uppercase tracking-wider text-[#e5a00d]">
             {TYPE_LABEL[mix.mix_type]}
           </div>
           <div className="text-sm sm:text-base font-bold text-white truncate">{mix.name}</div>
@@ -242,7 +242,7 @@ export const MixCard: React.FC<MixCardProps> = ({
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   <OriginBadge origin={t.origin} />
-                  <span className={`text-[10px] font-mono uppercase ${STATUS_COLOR[t.status]}`}>{t.status}</span>
+                  <span className={`text-micro font-mono uppercase ${STATUS_COLOR[t.status]}`}>{t.status}</span>
                 </div>
               </li>
             ))}

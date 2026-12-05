@@ -13,7 +13,7 @@ const StatusDot: React.FC<{ label: string; status: ListenForwardStatus }> = ({ l
   <span
     title={`${label}: ${status}`}
     aria-label={`${label}: ${status}`}
-    className="inline-flex items-center gap-1 text-[10px] font-mono uppercase text-neutral-400"
+    className="inline-flex items-center gap-1 text-micro font-mono uppercase text-neutral-400"
   >
     <span className={`h-2 w-2 rounded-full ${STATUS_STYLE[status]}`} />
     {label}
@@ -43,7 +43,7 @@ export const RecentListens: React.FC<RecentListensProps> = ({ listens }) => (
             <div className="flex items-center gap-3 shrink-0">
               <StatusDot label="LFM" status={l.lastfm_status} />
               <StatusDot label="LB" status={l.listenbrainz_status} />
-              <span className="text-[10px] font-mono text-neutral-500">
+              <span className="text-micro font-mono text-neutral-500">
                 {new Date(l.played_at).toLocaleString()}
               </span>
             </div>

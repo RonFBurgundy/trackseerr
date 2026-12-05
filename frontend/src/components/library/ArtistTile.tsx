@@ -76,7 +76,7 @@ export const ArtistTile: React.FC<ArtistTileProps> = React.memo(({ artist, monit
       >
         {artist.name}
       </h4>
-      <p className="text-[10px] leading-[14px] text-neutral-400 font-mono truncate">
+      <p className="text-micro leading-[14px] text-neutral-400 font-mono truncate">
         {artist.album_count || 0} albums &bull; {artist.track_count || 0} tracks
       </p>
     </div>

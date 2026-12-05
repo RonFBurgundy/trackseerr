@@ -1,9 +1,9 @@
-export type UiScaleChoice = 'auto' | '100' | '115' | '130';
+export type UiScaleChoice = 'auto' | '100' | '110' | '120' | '130';
 
 const STORAGE_KEY = 'trackseerr.uiScale';
 
 export function isUiScaleChoice(value: string): value is UiScaleChoice {
-  return value === 'auto' || value === '100' || value === '115' || value === '130';
+  return value === 'auto' || value === '100' || value === '110' || value === '120' || value === '130';
 }
 
 export function readUiScaleChoice(): UiScaleChoice {
@@ -36,12 +36,14 @@ export function resolveUiScale(choice: UiScaleChoice): number {
   switch (choice) {
     case '100':
       return 1;
-    case '115':
-      return 1.15;
+    case '110':
+      return 1.1;
+    case '120':
+      return 1.2;
     case '130':
       return 1.3;
     case 'auto':
-      return typeof window !== 'undefined' && window.screen.width >= 2560 ? 1.15 : 1;
+      return typeof window !== 'undefined' && window.screen.width >= 2560 ? 1.1 : 1;
   }
 }
 
@@ -50,14 +52,9 @@ export function applyUiScale(choice?: UiScaleChoice): void {
   const resolvedChoice = choice ?? readUiScaleChoice();
   const scale = resolveUiScale(resolvedChoice);
   if (scale === 1) {
-    document.documentElement.style.removeProperty('zoom');
+    document.documentElement.style.removeProperty('--text-scale');
   } else {
-    document.documentElement.style.zoom = String(scale);
+    document.documentElement.style.setProperty('--text-scale', String(scale));
   }
   window.dispatchEvent(new Event('resize'));
-}
-
-export function getUiScale(): number {
-  if (typeof document === 'undefined') return 1;
-  return parseFloat(document.documentElement.style.zoom) || 1;
 }

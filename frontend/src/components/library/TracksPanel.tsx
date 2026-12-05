@@ -228,7 +228,7 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
       return (
         <div className="flex items-center justify-end gap-2">
           <span
-            className={`hidden lg:inline text-[10px] font-mono uppercase tracking-wider ${
+            className={`hidden lg:inline text-micro font-mono uppercase tracking-wider ${
               isExcluded
                 ? 'text-red-400'
                 : monitored

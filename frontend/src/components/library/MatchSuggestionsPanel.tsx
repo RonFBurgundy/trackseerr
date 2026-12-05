@@ -67,7 +67,7 @@ const CandidateRow: React.FC<{
         </TapeDeckButton>
       </div>
       {open && (
-        <div className="border-t border-[#222222] pt-2 font-mono text-[11px] flex flex-col gap-2">
+        <div className="border-t border-[#222222] pt-2 font-mono text-tiny flex flex-col gap-2">
           {candidate.reasons.length > 0 && (
             <ul className="text-neutral-400 list-disc pl-4 space-y-0.5">
               {candidate.reasons.map((r) => (

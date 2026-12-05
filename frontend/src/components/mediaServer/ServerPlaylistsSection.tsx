@@ -14,7 +14,7 @@ export interface ServerPlaylistsSectionProps {
 }
 
 const ADOPTED_BADGE =
-  'px-2 py-0.5 rounded-[2px] border text-[10px] font-mono uppercase tracking-wide bg-[#22c55e]/10 border-[#22c55e]/40 text-[#22c55e]';
+  'px-2 py-0.5 rounded-[2px] border text-micro font-mono uppercase tracking-wide bg-[#22c55e]/10 border-[#22c55e]/40 text-[#22c55e]';
 
 export const ServerPlaylistsSection: React.FC<ServerPlaylistsSectionProps> = ({
   serverId,
@@ -40,7 +40,7 @@ export const ServerPlaylistsSection: React.FC<ServerPlaylistsSectionProps> = ({
               value={state.selectedUser ?? ''}
               onChange={(e) => state.setSelectedUser(e.target.value)}
               aria-label={`${serverName} user`}
-              className="bg-[#0d0d0d] border border-[#2a2a2a] rounded-[3px] px-2.5 py-1.5 min-h-[36px] sm:min-h-0 text-[13px] sm:text-sm text-white font-mono focus:outline-none focus:border-[#e5a00d]"
+              className="bg-[#0d0d0d] border border-[#2a2a2a] rounded-[3px] px-2.5 py-1.5 min-h-[36px] sm:min-h-0 text-compact sm:text-sm text-white font-mono focus:outline-none focus:border-[#e5a00d]"
             >
               <option value="">Default account</option>
               {users.map((u) => (

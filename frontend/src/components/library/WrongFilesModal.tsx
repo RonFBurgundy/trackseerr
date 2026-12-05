@@ -603,7 +603,7 @@ export const WrongFilesModal: React.FC<WrongFilesModalProps> = ({ isOpen, onClos
                         title="Off: ask each time the right track already has a file (skipped conflicts are reported in batch relink)"
                         checked={preferQuality}
                         onChange={setPreferQuality}
-                        className="max-w-[18rem] text-[11px] leading-tight"
+                        className="max-w-[18rem] text-tiny leading-tight"
                       />
                       <span>
                         <strong className="text-white">{selectedInView}</strong> of {filteredItems.length} files selected
@@ -713,17 +713,17 @@ export const WrongFilesModal: React.FC<WrongFilesModalProps> = ({ isOpen, onClos
                                 tabIndex={0}
                                 role="group"
                                 aria-label="File path and filed track (scrolls horizontally)"
-                                className="overflow-x-auto pb-1 font-mono text-[11px] leading-tight"
+                                className="overflow-x-auto pb-1 font-mono text-tiny leading-tight"
                               >
                                 <div className="w-max min-w-full space-y-1 whitespace-nowrap">
                                   <div className="flex items-center gap-1.5 text-neutral-400">
-                                    <span className="shrink-0 text-[10px] uppercase text-neutral-500 font-bold">
+                                    <span className="shrink-0 text-micro uppercase text-neutral-500 font-bold">
                                       File:
                                     </span>
                                     <span title={filePath}>{filePath}</span>
                                   </div>
                                   <div className="flex items-center gap-1.5 text-neutral-300">
-                                    <span className="shrink-0 text-[10px] uppercase text-neutral-500 font-bold">
+                                    <span className="shrink-0 text-micro uppercase text-neutral-500 font-bold">
                                       Filed as:
                                     </span>
                                     <span>
@@ -734,7 +734,7 @@ export const WrongFilesModal: React.FC<WrongFilesModalProps> = ({ isOpen, onClos
                               </div>
 
                               <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
-                                <p className="flex items-start gap-1.5 break-words font-mono text-[11px] text-[var(--status-error)]">
+                                <p className="flex items-start gap-1.5 break-words font-mono text-tiny text-[var(--status-error)]">
                                   <TriangleAlert className="mt-0.5 h-3 w-3 shrink-0" />
                                   <span>
                                     Audio is actually: {item.actual_title ?? 'unknown track'}
@@ -758,7 +758,7 @@ export const WrongFilesModal: React.FC<WrongFilesModalProps> = ({ isOpen, onClos
                                     Relink to this track
                                   </TapeDeckButton>
                                 ) : (
-                                  <span className="font-mono text-[11px] text-[var(--text-muted)]">
+                                  <span className="font-mono text-tiny text-[var(--text-muted)]">
                                     Not in your library — no track to relink to
                                   </span>
                                 )}

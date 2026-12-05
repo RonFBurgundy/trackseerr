@@ -69,7 +69,7 @@ const ProviderFieldInput: React.FC<{
         />
       )}
       {field.type === 'secret' && v === SECRET_MASK && (
-        <div className="mt-1 text-[11px] font-mono text-neutral-500">Stored secret kept unless you type a new one.</div>
+        <div className="mt-1 text-tiny font-mono text-neutral-500">Stored secret kept unless you type a new one.</div>
       )}
     </FormField>
   );
@@ -151,7 +151,7 @@ export const ImportListEditorModal: React.FC<ImportListEditorModalProps> = ({ ed
         )}
 
         {draft.monitor_mode === 'artist' && libraryMode === 'lidarr' && (
-          <p className="text-[11px] font-mono text-neutral-400">
+          <p className="text-tiny font-mono text-neutral-400">
             New artists are added with the defaults of your Lidarr root folder.
           </p>
         )}
@@ -217,7 +217,7 @@ export const ImportListEditorModal: React.FC<ImportListEditorModalProps> = ({ ed
               <ul className="border border-[#222222] rounded-[4px] divide-y divide-[#1f1f1f] bg-[#0d0d0d]">
                 {testResult.sample.map((it) => (
                   <li key={it.id} className="px-3 py-2 text-xs font-mono text-neutral-300 flex items-center gap-2 min-w-0">
-                    <span className="shrink-0 uppercase text-[10px] text-neutral-500">{it.kind}</span>
+                    <span className="shrink-0 uppercase text-micro text-neutral-500">{it.kind}</span>
                     <span className="truncate">{describeItem(it)}</span>
                   </li>
                 ))}

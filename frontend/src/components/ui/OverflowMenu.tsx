@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { MoreVertical } from 'lucide-react';
-import { getUiScale } from '@/lib';
 
 export interface OverflowMenuItem {
   key: string;
@@ -56,8 +55,7 @@ export const OverflowMenu: React.FC<OverflowMenuProps> = ({ items, label, attent
     const above = rect.top - GAP - height;
     let top = fitsBelow || above < GUTTER ? below : above;
     top = Math.max(GUTTER, Math.min(top, window.innerHeight - GUTTER - height));
-    const s = getUiScale();
-    setPos({ top: top / s, right: right / s });
+    setPos({ top, right });
   }, []);
 
   // Measure after the menu mounts, before paint, so it never flashes at the wrong spot.

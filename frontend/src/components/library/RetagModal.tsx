@@ -241,16 +241,16 @@ export const RetagModal: React.FC<RetagModalProps> = ({ scope, onClose, onRetagg
               <div className="border border-[#222222] rounded-[4px] bg-[#0d0d0d] overflow-hidden max-h-60 overflow-y-auto divide-y divide-[#1c1c1c] text-xs font-mono">
                 {(result.results ?? []).map((res) => (
                   <div key={res.file_id} className="p-2.5 flex items-center justify-between gap-3">
-                    <span className="text-neutral-300 truncate font-mono text-[11px]">{res.file_id}</span>
+                    <span className="text-neutral-300 truncate font-mono text-tiny">{res.file_id}</span>
                     <div className="flex items-center gap-2 shrink-0">
                       {res.status === 'ok' && (
-                        <span className="px-1.5 py-0.5 rounded-[2px] bg-green-950/80 border border-green-800/60 text-green-400 text-[10px] font-bold uppercase">
+                        <span className="px-1.5 py-0.5 rounded-[2px] bg-green-950/80 border border-green-800/60 text-green-400 text-micro font-bold uppercase">
                           OK
                         </span>
                       )}
                       {res.status === 'skipped' && (
                         <span
-                          className="px-1.5 py-0.5 rounded-[2px] bg-amber-950/80 border border-amber-800/60 text-amber-400 text-[10px] font-bold uppercase"
+                          className="px-1.5 py-0.5 rounded-[2px] bg-amber-950/80 border border-amber-800/60 text-amber-400 text-micro font-bold uppercase"
                           title={res.reason || undefined}
                         >
                           Skipped: {res.reason || 'Protected'}
@@ -258,7 +258,7 @@ export const RetagModal: React.FC<RetagModalProps> = ({ scope, onClose, onRetagg
                       )}
                       {res.status === 'error' && (
                         <span
-                          className="px-1.5 py-0.5 rounded-[2px] bg-red-950/80 border border-red-800/60 text-red-400 text-[10px] font-bold uppercase"
+                          className="px-1.5 py-0.5 rounded-[2px] bg-red-950/80 border border-red-800/60 text-red-400 text-micro font-bold uppercase"
                           title={res.reason || undefined}
                         >
                           Error: {res.reason || 'Failed'}
@@ -410,7 +410,7 @@ export const RetagModal: React.FC<RetagModalProps> = ({ scope, onClose, onRetagg
                             />
                           </div>
 
-                          <div className="min-w-0 flex-1 space-y-1.5 font-mono text-[11px] leading-tight">
+                          <div className="min-w-0 flex-1 space-y-1.5 font-mono text-tiny leading-tight">
                             <div className="flex items-center justify-between gap-2">
                               <div
                                 tabIndex={0}
@@ -423,7 +423,7 @@ export const RetagModal: React.FC<RetagModalProps> = ({ scope, onClose, onRetagg
                                 </div>
                               </div>
                               {isSkipped && (
-                                <span className="px-1.5 py-0.5 rounded-[2px] bg-amber-950/80 border border-amber-800/60 text-amber-400 text-[10px] font-bold uppercase shrink-0">
+                                <span className="px-1.5 py-0.5 rounded-[2px] bg-amber-950/80 border border-amber-800/60 text-amber-400 text-micro font-bold uppercase shrink-0">
                                   {item.skipped_reason}
                                 </span>
                               )}
@@ -437,7 +437,7 @@ export const RetagModal: React.FC<RetagModalProps> = ({ scope, onClose, onRetagg
                                 aria-label="Tag changes (scrolls horizontally)"
                                 className="border border-[#262626] rounded-[3px] bg-[#0a0a0a] overflow-x-auto"
                               >
-                                <table className="w-max min-w-full text-left text-[10px]">
+                                <table className="w-max min-w-full text-left text-micro">
                                   <thead className="bg-[#141414] text-neutral-400 border-b border-[#222222]">
                                     <tr>
                                       <th className="py-1 px-2 font-semibold">Field</th>

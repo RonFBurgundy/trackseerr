@@ -337,7 +337,7 @@ export const MissingTracksModal: React.FC<MissingTracksModalProps> = ({
               </div>
             ) : (
               <div className="space-y-2">
-                <p className="text-[11px] font-mono uppercase tracking-wider text-neutral-400">
+                <p className="text-tiny font-mono uppercase tracking-wider text-neutral-400">
                   Select matching track ({results.length} hit{results.length === 1 ? '' : 's'}):
                 </p>
                 <div
@@ -361,7 +361,7 @@ export const MissingTracksModal: React.FC<MissingTracksModalProps> = ({
                             {hit.album ? ` • ${hit.album}` : ''}
                           </p>
                           {durationStr && (
-                            <span className="text-[10px] font-mono text-neutral-500">{durationStr}</span>
+                            <span className="text-micro font-mono text-neutral-500">{durationStr}</span>
                           )}
                         </div>
 
