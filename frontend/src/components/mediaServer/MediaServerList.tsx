@@ -227,7 +227,7 @@ export const MediaServerList: React.FC<MediaServerListProps> = ({ onToast, onSer
         This removes it from TrackSeerr.
       </ConfirmDialog>
 
-      <MachinedCard className="p-3 sm:p-5 max-w-xl">
+      <MachinedCard className="p-3 sm:p-5">
         <h4 className="text-xs font-bold uppercase font-mono text-white mb-4">
           {editing ? `Edit media server (${editing.name})` : 'Add media server'}
         </h4>
@@ -241,7 +241,7 @@ export const MediaServerList: React.FC<MediaServerListProps> = ({ onToast, onSer
           </p>
         )}
 
-        <form onSubmit={(e) => void handleSave(e)} className="space-y-4">
+        <form onSubmit={(e) => void handleSave(e)} className="grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-3">
           <div>
             <label htmlFor="ms-kind" className={compactLabelClass}>
               Server type
@@ -277,8 +277,8 @@ export const MediaServerList: React.FC<MediaServerListProps> = ({ onToast, onSer
             />
           </div>
 
-          <fieldset disabled={isLocked} className="m-0 min-w-0 border-0 p-0 space-y-4">
-            <div>
+          <fieldset disabled={isLocked} className="col-span-full m-0 min-w-0 border-0 p-0 grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-3">
+            <div className="col-span-full">
               <label htmlFor="ms-url" className={compactLabelClass}>
                 Server URL
               </label>
@@ -375,7 +375,7 @@ export const MediaServerList: React.FC<MediaServerListProps> = ({ onToast, onSer
                     autoComplete="new-password"
                   />
                 </div>
-                <p className="text-tiny font-mono text-neutral-500">
+                <p className="col-span-full text-tiny font-mono text-neutral-500 max-w-prose">
                   Each user can save their own login on the Account page so their playlists go to their own account. Navidrome sends plays to Last.fm and ListenBrainz itself.
                 </p>
               </>
@@ -413,7 +413,7 @@ export const MediaServerList: React.FC<MediaServerListProps> = ({ onToast, onSer
                     autoComplete="off"
                   />
                 </div>
-                <p className="text-tiny font-mono text-neutral-500">
+                <p className="col-span-full text-tiny font-mono text-neutral-500 max-w-prose">
                   Playlists are created per Jellyfin user: pick sync targets on each playlist. Changing the URL requires
                   entering the API key again.
                 </p>
@@ -421,7 +421,7 @@ export const MediaServerList: React.FC<MediaServerListProps> = ({ onToast, onSer
             )}
           </fieldset>
 
-          <div className="space-y-3 pt-1">
+          <div className="col-span-full grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-3 pt-1">
             <TactileSwitch id="ms-enabled" name="enabled" label="Enabled" checked={enabled} onChange={draft.setEnabled} />
             <TactileSwitch
               id="ms-use-refresh"
@@ -457,7 +457,7 @@ export const MediaServerList: React.FC<MediaServerListProps> = ({ onToast, onSer
             )}
           </div>
 
-          <ActionBar align="end" className="pt-2">
+          <ActionBar align="end" className="col-span-full pt-2">
             {editing && (
               <TapeDeckButton type="button" size="sm" onClick={draft.reset} icon={<X className="h-3.5 w-3.5" />}>
                 Cancel

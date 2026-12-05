@@ -161,47 +161,45 @@ export const ClientsPanel: React.FC<ClientsPanelProps> = ({ clients, reload, onT
         This removes it from TrackSeerr.
       </ConfirmDialog>
 
-      <MachinedCard className="p-3 sm:p-5 max-w-xl">
+      <MachinedCard className="p-3 sm:p-5">
         <h4 className="text-xs font-bold uppercase font-mono text-white mb-4">
           {draft.editingId ? `Edit Download Client (${editing?.name ?? draft.name})` : 'Add Download Client'}
         </h4>
-        <form onSubmit={handleSave} className="space-y-4">
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label htmlFor="client-name" className={compactLabelClass}>Name</label>
-              <input
-                id="client-name"
-                name="name"
-                type="text"
-                required
-                value={draft.name}
-                onChange={(e) => draft.setName(e.target.value)}
-                placeholder="e.g. Local BitTorrent"
-                className={compactInputClass}
-              />
-            </div>
-            <div>
-              <label htmlFor="client-type" className={compactLabelClass}>Type</label>
-              <select
-                id="client-type"
-                name="type"
-                value={type}
-                disabled={draft.editingId !== null}
-                onChange={(e) => draft.setType(toDriverType(e.target.value))}
-                className={compactInputClass}
-              >
-                <option value="slskd">slskd</option>
-                <option value="sabnzbd">SABnzbd</option>
-                <option value="qbittorrent">qBittorrent</option>
-                <option value="transmission">Transmission</option>
-                <option value="deluge">Deluge</option>
-                <option value="rtorrent">rTorrent / ruTorrent</option>
-                <option value="nzbget">NZBGet</option>
-              </select>
-            </div>
+        <form onSubmit={handleSave} className="grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-3">
+          <div>
+            <label htmlFor="client-name" className={compactLabelClass}>Name</label>
+            <input
+              id="client-name"
+              name="name"
+              type="text"
+              required
+              value={draft.name}
+              onChange={(e) => draft.setName(e.target.value)}
+              placeholder="e.g. Local BitTorrent"
+              className={compactInputClass}
+            />
+          </div>
+          <div>
+            <label htmlFor="client-type" className={compactLabelClass}>Type</label>
+            <select
+              id="client-type"
+              name="type"
+              value={type}
+              disabled={draft.editingId !== null}
+              onChange={(e) => draft.setType(toDriverType(e.target.value))}
+              className={compactInputClass}
+            >
+              <option value="slskd">slskd</option>
+              <option value="sabnzbd">SABnzbd</option>
+              <option value="qbittorrent">qBittorrent</option>
+              <option value="transmission">Transmission</option>
+              <option value="deluge">Deluge</option>
+              <option value="rtorrent">rTorrent / ruTorrent</option>
+              <option value="nzbget">NZBGet</option>
+            </select>
           </div>
 
-          <div>
+          <div className="col-span-full">
             <label htmlFor="client-host" className={compactLabelClass}>Host URL</label>
             <input
               id="client-host"
@@ -216,7 +214,7 @@ export const ClientsPanel: React.FC<ClientsPanelProps> = ({ clients, reload, onT
           </div>
 
           {(type === 'transmission' || type === 'rtorrent') && (
-            <div>
+            <div className="col-span-full">
               <label htmlFor="client-rpc-path" className={compactLabelClass}>RPC Path</label>
               <input
                 id="client-rpc-path"
@@ -255,7 +253,7 @@ export const ClientsPanel: React.FC<ClientsPanelProps> = ({ clients, reload, onT
           )}
 
           {type === 'slskd' && (
-            <fieldset className="space-y-2 border border-[#2a2a2a] rounded-[4px] p-2.5 sm:col-span-2">
+            <fieldset className="col-span-full space-y-2 border border-[#2a2a2a] rounded-[4px] p-2.5">
               <legend className="px-1 text-micro font-mono uppercase tracking-wider text-neutral-400">Soulseek tuning</legend>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {SLSKD_NUMERIC_FIELDS.map((f) => (
@@ -427,7 +425,7 @@ export const ClientsPanel: React.FC<ClientsPanelProps> = ({ clients, reload, onT
           </div>
           <TactileSwitch id="client-enabled" name="enabled" label="Enabled" checked={draft.enabled} onChange={draft.setEnabled} />
 
-          <ActionBar align="end" className="pt-2">
+          <ActionBar align="end" className="col-span-full pt-2">
             {draft.editingId && (
               <TapeDeckButton type="button" size="sm" onClick={resetForm} icon={<X className="h-3.5 w-3.5" />}>
                 Cancel
@@ -449,7 +447,7 @@ export const ClientsPanel: React.FC<ClientsPanelProps> = ({ clients, reload, onT
           {status && (!status.ok || testPassed) && (
             <p
               role="status"
-              className={`text-xs font-mono ${status.ok ? 'text-[#22c55e]' : 'text-[#ef4444]'}`}
+              className={`col-span-full text-xs font-mono ${status.ok ? 'text-[#22c55e]' : 'text-[#ef4444]'}`}
             >
               {status.message}
             </p>

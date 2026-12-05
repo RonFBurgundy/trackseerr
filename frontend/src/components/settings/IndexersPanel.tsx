@@ -188,9 +188,9 @@ export const IndexersPanel: React.FC<IndexersPanelProps> = ({ indexers, media, r
         This removes it from TrackSeerr.
       </ConfirmDialog>
 
-      <MachinedCard className="p-3 sm:p-5 max-w-xl">
+      <MachinedCard className="p-3 sm:p-5">
         <h4 className="text-xs font-bold uppercase font-mono text-white mb-4">{editing ? `Edit Indexer (${editing.name})` : 'Add an indexer by hand (Torznab / Newznab)'}</h4>
-        <form onSubmit={handleAdd} className="space-y-4">
+        <form onSubmit={handleAdd} className="grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-3">
           <div>
             <label htmlFor="indexer-name" className={compactLabelClass}>Name</label>
             <input id="indexer-name" name="name"
@@ -202,7 +202,7 @@ export const IndexersPanel: React.FC<IndexersPanelProps> = ({ indexers, media, r
               className={compactInputClass}
             />
           </div>
-          <div>
+          <div className="col-span-full">
             <label htmlFor="indexer-url" className={compactLabelClass}>URL</label>
             <input id="indexer-url" name="url"
               type="url"
@@ -242,12 +242,14 @@ export const IndexersPanel: React.FC<IndexersPanelProps> = ({ indexers, media, r
           <TactileSwitch id="indexer-enabled" name="enabled" label="Enabled" checked={enabled} onChange={draft.setEnabled} />
           {showSeeding && (
             <>
-              <IndexerSeedingFields
-                value={seeding}
-                onChange={draft.setSeedingField}
-                globalSeedRatio={media?.seed_ratio_limit}
-                globalSeedTimeMinutes={media?.seed_time_limit_minutes}
-              />
+              <div className="col-span-full">
+                <IndexerSeedingFields
+                  value={seeding}
+                  onChange={draft.setSeedingField}
+                  globalSeedRatio={media?.seed_ratio_limit}
+                  globalSeedTimeMinutes={media?.seed_time_limit_minutes}
+                />
+              </div>
               <div>
                 <label htmlFor="indexer-pack-scan" className={compactLabelClass}>Index packs</label>
                 <select
@@ -267,7 +269,7 @@ export const IndexersPanel: React.FC<IndexersPanelProps> = ({ indexers, media, r
               </div>
             </>
           )}
-          <ActionBar align="end" className="pt-2">
+          <ActionBar align="end" className="col-span-full pt-2">
             {editing && (
               <TapeDeckButton type="button" size="sm" onClick={draft.reset} icon={<X className="h-3.5 w-3.5" />}>
                 Cancel
