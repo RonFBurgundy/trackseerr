@@ -582,6 +582,7 @@ const MainApp: React.FC = () => {
                   canTargetUsers={mediaServer.allCapabilities.users || mediaServer.kinds.includes('subsonic')}
                   mixesEnabled={mediaServer.hasMediaServer}
                   onRequestItem={handleRequestItem}
+                  requestedIds={requestedIds}
                 />
               )}
 

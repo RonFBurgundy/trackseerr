@@ -109,6 +109,8 @@ export interface PlaylistsViewProps {
   mixesEnabled?: boolean;
   /** Request a catalog song found through a playlist's Fix panel. */
   onRequestItem?: (item: DiscoveryItem) => Promise<void>;
+  /** IDs of discovery items requested during this session. */
+  requestedIds?: ReadonlySet<string>;
 }
 
 interface TargetPillsProps {
@@ -431,6 +433,7 @@ const SyncPlaylistsPanel: React.FC<PlaylistsViewProps> = ({
   serverLabel = 'Plex',
   canTargetUsers = true,
   onRequestItem,
+  requestedIds,
 }) => {
   const { toast, showToast } = useToast();
   const [isSmartModalOpen, setIsSmartModalOpen] = useState<boolean>(false);
@@ -1140,6 +1143,7 @@ const SyncPlaylistsPanel: React.FC<PlaylistsViewProps> = ({
         playlistId={tracksModalPlaylist?.id ?? null}
         playlistName={tracksModalPlaylist?.name ?? ''}
         isAdmin={isAdmin}
+        requestedIds={requestedIds}
         onRequest={
           onRequestItem ??
           (async () => {
