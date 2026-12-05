@@ -17,12 +17,14 @@ import { useRenameRelink } from '@/hooks/useRenameRelink';
 import { useWrongFiles, type WrongFileKind } from '@/hooks/useWrongFiles';
 import {
   ConfirmDialog,
+  FoldAway,
   ListRow,
   ObsidianModal,
   SelectionCheckbox,
   StatusChip,
   TactileSwitch,
   TapeDeckButton,
+  useFoldOnScroll,
   type ListRowAction,
 } from '@/components/ui';
 import { CHIP_BASE, CHIP_RISKY, CHIP_SAFE } from './libraryChips';
@@ -287,6 +289,7 @@ export const WrongFilesModal: React.FC<WrongFilesModalProps> = ({ isOpen, onClos
   } | null>(null);
 
   const parentRef = useRef<HTMLDivElement | null>(null);
+  const { folded, reveal } = useFoldOnScroll(parentRef);
 
   const rowVirtualizer = useVirtualizer({
     count: filteredItems.length,
@@ -652,146 +655,163 @@ export const WrongFilesModal: React.FC<WrongFilesModalProps> = ({ isOpen, onClos
                 </div>
               ) : (
                 <div className="flex flex-col min-h-0 flex-1 gap-3 sm:block sm:flex-none sm:space-y-3">
-                  <p className="shrink-0 text-xs font-mono text-neutral-400">
-                    Showing <strong className="text-white">{filteredItems.length}</strong> of{' '}
-                    <strong className="text-white">{total}</strong> wrong files
-                  </p>
-
-                  {/* Kind filter bar */}
-                  <div
-                    role="group"
-                    aria-label="Filter by kind"
-                    className="shrink-0 tab-strip overflow-x-auto pb-0.5"
-                  >
-                    {KIND_ORDER.map((kind) => {
-                      const info = KIND_META[kind];
-                      const active = activeKinds.has(kind);
-                      return (
-                        <button
-                          key={kind}
-                          type="button"
-                          aria-pressed={active}
-                          title={info.help}
-                          onClick={() => toggleKind(kind)}
-                          className={`${CHIP_BASE} cursor-pointer transition-colors ${
-                            active
-                              ? 'border-[#e5a00d] bg-[#e5a00d] text-black font-bold'
-                              : info.risky
-                                ? `${CHIP_RISKY} hover:border-[#e5a00d]`
-                                : `${CHIP_SAFE} hover:text-white hover:border-[#3a3a3a]`
-                          }`}
-                        >
-                          {info.label} · {kindCounts[kind]}
-                        </button>
-                      );
-                    })}
-                    {activeKinds.size > 0 && (
-                      <button
-                        type="button"
-                        onClick={clearKinds}
-                        className={`${CHIP_BASE} cursor-pointer border-transparent text-neutral-400 hover:text-white underline`}
-                      >
-                        Clear filter
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Header Toolbar */}
-                  <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 border-b border-[#222222] pb-2 text-xs font-mono">
-                    <div className="flex items-center gap-2">
-                      <SelectionCheckbox
-                        name="wrong-files-select-all"
-                        checked={allSelected}
-                        onChange={() => {
-                          if (allSelected) selectNone();
-                          else selectAll();
-                        }}
-                        label="Select all"
-                        inline
-                      />
-                      <span className="text-neutral-300">Select all</span>
-                      <span className="text-neutral-500">•</span>
-                      <button
-                        type="button"
-                        onClick={selectSafe}
-                        title="Select only safe files"
-                        className="text-neutral-400 hover:text-white transition-colors"
-                      >
-                        Select safe only ({safeCount})
-                      </button>
-                      <span className="text-neutral-500">•</span>
-                      <button
-                        type="button"
-                        onClick={selectAll}
-                        className="text-neutral-400 hover:text-white transition-colors"
-                      >
-                        All
-                      </button>
-                      <span className="text-neutral-500">•</span>
-                      <button
-                        type="button"
-                        onClick={selectNone}
-                        className="text-neutral-400 hover:text-white transition-colors"
-                      >
-                        None
-                      </button>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2 text-neutral-400">
-                      <TactileSwitch
-                        name="wrong-files-relink-prefer-quality"
-                        label="Keep the higher-quality file when the right track already has one"
-                        title="Off: ask each time the right track already has a file (skipped conflicts are reported in batch relink)"
-                        checked={preferQuality}
-                        onChange={setPreferQuality}
-                        className="max-w-[18rem] text-tiny leading-tight"
-                      />
-                      <span>
-                        <strong className="text-white">{selectedInView}</strong> of {filteredItems.length} files selected
-                      </span>
-                      <TapeDeckButton
-                        size="sm"
-                        disabled={checkDisabled}
-                        title={checkTitle}
-                        onClick={() => void startCheck()}
-                        icon={
-                          checkRunning || starting ? (
-                            <Loader2 className="h-3 w-3 animate-spin" />
-                          ) : (
-                            <AudioLines className="h-3 w-3" />
-                          )
-                        }
-                      >
-                        Check all files
-                      </TapeDeckButton>
-                      <TapeDeckButton
-                        size="sm"
-                        onClick={handleReload}
-                        icon={<RefreshCw className="h-3 w-3" />}
-                        title="Reload wrong files"
-                      >
-                        Refresh
-                      </TapeDeckButton>
-                    </div>
-                  </div>
-
-                  {/* Collapsible timing note directly under the header toolbar */}
-                  <div className="shrink-0 space-y-1.5">
-                    <TapeDeckButton
-                      size="sm"
-                      onClick={() => setNoteExpanded((prev) => !prev)}
-                      aria-expanded={noteExpanded}
-                      icon={
-                        <ChevronDown
-                          className={`h-3 w-3 transition-transform ${noteExpanded ? 'rotate-180' : ''}`}
-                        />
-                      }
-                    >
-                      How long does this take?
-                    </TapeDeckButton>
-                    {noteExpanded && (
-                      <p className="text-xs text-neutral-400 font-mono">
-                        The first check listens to every file, about 100 a minute, so a large library takes several hours. You can close this window while it runs. Later checks only look at new or changed files.
+                  <FoldAway folded={folded}>
+                    <div className="space-y-3">
+                      <p className="text-xs font-mono text-neutral-400">
+                        Showing <strong className="text-white">{filteredItems.length}</strong> of{' '}
+                        <strong className="text-white">{total}</strong> wrong files
                       </p>
+
+                      {/* Kind filter bar */}
+                      <div
+                        role="group"
+                        aria-label="Filter by kind"
+                        className="tab-strip overflow-x-auto pb-0.5"
+                      >
+                        {KIND_ORDER.map((kind) => {
+                          const info = KIND_META[kind];
+                          const active = activeKinds.has(kind);
+                          return (
+                            <button
+                              key={kind}
+                              type="button"
+                              aria-pressed={active}
+                              title={info.help}
+                              onClick={() => toggleKind(kind)}
+                              className={`${CHIP_BASE} cursor-pointer transition-colors ${
+                                active
+                                  ? 'border-[#e5a00d] bg-[#e5a00d] text-black font-bold'
+                                  : info.risky
+                                    ? `${CHIP_RISKY} hover:border-[#e5a00d]`
+                                    : `${CHIP_SAFE} hover:text-white hover:border-[#3a3a3a]`
+                              }`}
+                            >
+                              {info.label} · {kindCounts[kind]}
+                            </button>
+                          );
+                        })}
+                        {activeKinds.size > 0 && (
+                          <button
+                            type="button"
+                            onClick={clearKinds}
+                            className={`${CHIP_BASE} cursor-pointer border-transparent text-neutral-400 hover:text-white underline`}
+                          >
+                            Clear filter
+                          </button>
+                        )}
+                      </div>
+
+                      {/* Toolbar Options */}
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={selectSafe}
+                            title="Select only safe files"
+                            className="text-neutral-400 hover:text-white transition-colors"
+                          >
+                            Select safe only ({safeCount})
+                          </button>
+                          <span className="text-neutral-500">•</span>
+                          <button
+                            type="button"
+                            onClick={selectAll}
+                            className="text-neutral-400 hover:text-white transition-colors"
+                          >
+                            All
+                          </button>
+                          <span className="text-neutral-500">•</span>
+                          <button
+                            type="button"
+                            onClick={selectNone}
+                            className="text-neutral-400 hover:text-white transition-colors"
+                          >
+                            None
+                          </button>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 text-neutral-400">
+                          <TactileSwitch
+                            name="wrong-files-relink-prefer-quality"
+                            label="Keep the higher-quality file when the right track already has one"
+                            title="Off: ask each time the right track already has a file (skipped conflicts are reported in batch relink)"
+                            checked={preferQuality}
+                            onChange={setPreferQuality}
+                            className="max-w-[18rem] text-tiny leading-tight"
+                          />
+                          <TapeDeckButton
+                            size="sm"
+                            disabled={checkDisabled}
+                            title={checkTitle}
+                            onClick={() => void startCheck()}
+                            icon={
+                              checkRunning || starting ? (
+                                <Loader2 className="h-3 w-3 animate-spin" />
+                              ) : (
+                                <AudioLines className="h-3 w-3" />
+                              )
+                            }
+                          >
+                            Check all files
+                          </TapeDeckButton>
+                          <TapeDeckButton
+                            size="sm"
+                            onClick={handleReload}
+                            icon={<RefreshCw className="h-3 w-3" />}
+                            title="Reload wrong files"
+                          >
+                            Refresh
+                          </TapeDeckButton>
+                        </div>
+                      </div>
+
+                      {/* Collapsible timing note */}
+                      <div className="space-y-1.5">
+                        <TapeDeckButton
+                          size="sm"
+                          onClick={() => setNoteExpanded((prev) => !prev)}
+                          aria-expanded={noteExpanded}
+                          icon={
+                            <ChevronDown
+                              className={`h-3 w-3 transition-transform ${noteExpanded ? 'rotate-180' : ''}`}
+                            />
+                          }
+                        >
+                          How long does this take?
+                        </TapeDeckButton>
+                        {noteExpanded && (
+                          <p className="text-xs text-neutral-400 font-mono">
+                            The first check listens to every file, about 100 a minute, so a large library takes several hours. You can close this window while it runs. Later checks only look at new or changed files.
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  </FoldAway>
+
+                  {/* Pinned Slim Toolbar */}
+                  <div className="shrink-0 flex items-center gap-2 flex-nowrap overflow-x-auto py-1.5 border-b border-[#222222] text-xs font-mono">
+                    <SelectionCheckbox
+                      name="wrong-files-select-all"
+                      checked={allSelected}
+                      onChange={() => {
+                        if (allSelected) selectNone();
+                        else selectAll();
+                      }}
+                      label="Select all"
+                      inline
+                    />
+                    <span className="text-neutral-300 whitespace-nowrap">Select all</span>
+                    <span className="text-neutral-400 whitespace-nowrap">
+                      <strong className="text-white">{selectedInView}</strong> of {filteredItems.length} files selected
+                    </span>
+                    {folded && (
+                      <TapeDeckButton
+                        size="xs"
+                        onClick={reveal}
+                        icon={<ChevronDown className="h-3 w-3" />}
+                        className="ml-auto shrink-0"
+                      >
+                        Filters
+                      </TapeDeckButton>
                     )}
                   </div>
 
