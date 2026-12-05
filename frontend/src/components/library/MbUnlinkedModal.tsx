@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ExternalLink, FileCheck, Link as LinkIcon, Loader2, RefreshCw, Search } from 'lucide-react';
+import { ChevronDown, ExternalLink, FileCheck, Link as LinkIcon, Loader2, RefreshCw, Search } from 'lucide-react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import type { MbUnlinkedAlbum, MbUnlinkedKind, StoredMatchSuggestion } from '@/types/models';
 import { getMbUnlinked, getStoredSuggestions } from '@/services/libraryService';
@@ -7,9 +7,225 @@ import { errorMessage } from '@/services/apiClient';
 import { type FetchPage, useVirtualPagedList } from '@/hooks/useVirtualPagedList';
 import { useMbSubmit } from '@/hooks/useMbSubmit';
 import { SURE_CONFIDENCE, summarizeApply, useStoredSuggestions } from '@/hooks/useStoredSuggestions';
-import { ObsidianModal, SelectionCheckbox, TapeDeckButton } from '@/components/ui';
-import { CHIP_BASE, CHIP_RISKY, CHIP_SAFE } from './libraryChips';
+import {
+  FoldAway,
+  ListRow,
+  ObsidianModal,
+  SelectionCheckbox,
+  StatusChip,
+  TapeDeckButton,
+  useFoldOnScroll,
+  type ListRowAction,
+} from '@/components/ui';
+import { CHIP_BASE, CHIP_SAFE } from './libraryChips';
 import { MatchSuggestionsPanel } from './MatchSuggestionsPanel';
+
+interface SuggestedRowProps {
+  item: StoredMatchSuggestion;
+  isSelected: boolean;
+  onToggleSelect: (albumId: string) => void;
+  onFindMatch: (albumId: string, albumTitle: string) => void;
+}
+
+const SuggestedRow: React.FC<SuggestedRowProps> = React.memo(({
+  item,
+  isSelected,
+  onToggleSelect,
+  onFindMatch,
+}) => {
+  const year = item.candidate.first_release_date ? item.candidate.first_release_date.slice(0, 4) : '';
+  const detail = [item.candidate.target_artist, [item.candidate.primary_type, year].filter(Boolean).join(' ')]
+    .filter(Boolean)
+    .join(', ');
+
+  const chips = (
+    <>
+      <StatusChip tone={item.confidence >= SURE_CONFIDENCE ? 'success' : 'attention'}>
+        {Math.round(item.confidence)}% sure
+      </StatusChip>
+      <StatusChip tone="neutral">
+        {item.files_found} of {item.file_count} files
+      </StatusChip>
+    </>
+  );
+
+  const actions: ListRowAction[] = [
+    {
+      key: 'find',
+      label: 'Find match',
+      icon: <Search className="h-3.5 w-3.5" />,
+      variant: 'amber',
+      title: 'Look at the other possible matches for this album',
+      onSelect: () => onFindMatch(item.album_id, item.album_title),
+    },
+  ];
+
+  const details = (
+    <p className="font-mono text-tiny text-[#e5a00d]/80 whitespace-normal break-words">
+      &rarr; {item.candidate.title}
+      {detail ? ` (${detail})` : ''}
+    </p>
+  );
+
+  return (
+    <ListRow
+      as="div"
+      className={`mb-1${isSelected ? ' ring-1 ring-[#e5a00d]/40' : ''}`}
+      leading={
+        <SelectionCheckbox
+          name={`mb-suggest-${item.album_id}`}
+          checked={isSelected}
+          onChange={() => onToggleSelect(item.album_id)}
+          label={`Select ${item.album_title}`}
+          inline
+        />
+      }
+      title={item.album_title}
+      titleText={item.album_title}
+      subtitle={`${item.artist_name || 'Unknown Artist'} → ${item.candidate.title}`}
+      chips={chips}
+      actions={actions}
+      primaryActionKey="find"
+      details={details}
+    />
+  );
+});
+
+SuggestedRow.displayName = 'SuggestedRow';
+
+interface UnlinkedRowProps {
+  item: MbUnlinkedAlbum;
+  isLinkingThis: boolean;
+  isSubmittingThis: boolean;
+  isSavingLink: boolean;
+  linkInput: string;
+  onLinkInputChange: (value: string) => void;
+  onSaveLink: (albumId: string) => void;
+  onCancelLink: () => void;
+  onFindMatch: (albumId: string, title: string) => void;
+  onSubmit: (albumId: string) => void;
+  onStartLink: (albumId: string) => void;
+  onOpenAlbum: (albumId: string) => void;
+}
+
+const UnlinkedRow: React.FC<UnlinkedRowProps> = React.memo(({
+  item,
+  isLinkingThis,
+  isSubmittingThis,
+  isSavingLink,
+  linkInput,
+  onLinkInputChange,
+  onSaveLink,
+  onCancelLink,
+  onFindMatch,
+  onSubmit,
+  onStartLink,
+  onOpenAlbum,
+}) => {
+  const inputId = `mb-link-input-${item.id}`;
+  const artist = item.artist_name || 'Unknown Artist';
+  const subtitle = item.year ? `${artist} · ${item.year}` : artist;
+
+  const chips = (
+    <>
+      <StatusChip tone="neutral">{item.track_count} tracks</StatusChip>
+      <StatusChip tone="neutral">{item.file_count} files</StatusChip>
+    </>
+  );
+
+  const actions: ListRowAction[] = [
+    {
+      key: 'find',
+      label: 'Find match',
+      icon: <Search className="h-3.5 w-3.5" />,
+      variant: 'amber',
+      title: 'Look for this album on MusicBrainz',
+      onSelect: () => onFindMatch(item.id, item.title),
+    },
+    {
+      key: 'submit',
+      label: 'Submit to MusicBrainz',
+      icon: isSubmittingThis ? (
+        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+      ) : (
+        <ExternalLink className="h-3.5 w-3.5" />
+      ),
+      disabled: isSubmittingThis,
+      title: 'Opens MusicBrainz with this album prefilled',
+      onSelect: () => onSubmit(item.id),
+    },
+    {
+      key: 'link',
+      label: 'Link\u2026',
+      icon: <LinkIcon className="h-3.5 w-3.5" />,
+      title: 'Link to an existing MusicBrainz release',
+      onSelect: () => onStartLink(item.id),
+    },
+    {
+      key: 'open',
+      label: 'Open',
+      title: 'Open album details',
+      onSelect: () => onOpenAlbum(item.id),
+    },
+  ];
+
+  const details = isLinkingThis ? (
+    <div className="flex items-center gap-1.5 flex-wrap">
+      <label htmlFor={inputId} className="sr-only">
+        MusicBrainz Release MBID or URL
+      </label>
+      <input
+        id={inputId}
+        name={`release_mbid_${item.id}`}
+        type="text"
+        placeholder="MBID or URL"
+        value={linkInput}
+        onChange={(e) => onLinkInputChange(e.target.value)}
+        disabled={isSavingLink}
+        autoFocus
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') onSaveLink(item.id);
+          if (e.key === 'Escape') onCancelLink();
+        }}
+        className="h-8 px-2 text-xs bg-[#0a0a0a] border border-[#2a2a2a] focus:border-[#e5a00d] focus:outline-none rounded-[3px] text-white font-mono w-44 sm:w-56"
+      />
+      <TapeDeckButton
+        size="sm"
+        variant="amber"
+        disabled={isSavingLink || !linkInput.trim()}
+        onClick={() => onSaveLink(item.id)}
+        title="Save MusicBrainz release link"
+      >
+        {isSavingLink ? <Loader2 className="h-3 w-3 animate-spin" /> : 'Save'}
+      </TapeDeckButton>
+      <TapeDeckButton
+        size="sm"
+        disabled={isSavingLink}
+        onClick={onCancelLink}
+        title="Cancel linking"
+      >
+        Cancel
+      </TapeDeckButton>
+    </div>
+  ) : undefined;
+
+  return (
+    <ListRow
+      as="div"
+      className="mb-1"
+      title={item.title}
+      titleText={item.title}
+      subtitle={subtitle}
+      chips={chips}
+      actions={actions}
+      primaryActionKey="find"
+      details={details}
+      expanded={isLinkingThis ? true : undefined}
+    />
+  );
+});
+
+UnlinkedRow.displayName = 'UnlinkedRow';
 
 export interface MbUnlinkedModalProps {
   isOpen: boolean;
@@ -49,7 +265,7 @@ export const MbUnlinkedModal: React.FC<MbUnlinkedModalProps> = ({
 
   const fetchPage: FetchPage<MbUnlinkedAlbum> = useCallback(
     async ({ page, pageSize, filters, signal }) => {
-      const k = (filters.kind as MbUnlinkedKind) || 'no_release_group';
+      const k: MbUnlinkedKind = filters.kind === 'no_release' ? 'no_release' : 'no_release_group';
       const res = await getMbUnlinked({ page, pageSize, kind: k, signal });
       return { items: res.items, total: res.total };
     },
@@ -200,6 +416,7 @@ export const MbUnlinkedModal: React.FC<MbUnlinkedModalProps> = ({
 
   const activeList = suggestedTab ? suggestedList : list;
   const parentRef = useRef<HTMLDivElement | null>(null);
+  const { folded, reveal } = useFoldOnScroll(parentRef);
 
   const rowVirtualizer = useVirtualizer({
     count: activeList.total,
@@ -256,178 +473,32 @@ export const MbUnlinkedModal: React.FC<MbUnlinkedModalProps> = ({
     </>
   );
 
-  const renderSuggestedRow = (r: StoredMatchSuggestion) => {
-    const isSelected = suggestions.selected.has(r.album_id);
-    const year = r.candidate.first_release_date ? r.candidate.first_release_date.slice(0, 4) : '';
-    const detail = [r.candidate.target_artist, [r.candidate.primary_type, year].filter(Boolean).join(' ')]
-      .filter(Boolean)
-      .join(', ');
+  const toggleSuggestedSelect = useCallback(
+    (albumId: string) => {
+      const next = new Set(suggestions.selected);
+      if (next.has(albumId)) next.delete(albumId);
+      else next.add(albumId);
+      suggestions.setSelected(next);
+    },
+    [suggestions]
+  );
 
-    return (
-      <>
-        <div className="pt-0.5 shrink-0">
-          <SelectionCheckbox
-            name={`mb-suggest-${r.album_id}`}
-            checked={isSelected}
-            onChange={() => {
-              const next = new Set(suggestions.selected);
-              if (isSelected) next.delete(r.album_id);
-              else next.add(r.album_id);
-              suggestions.setSelected(next);
-            }}
-            label={`Select ${r.album_title}`}
-            inline
-          />
-        </div>
-        <div className="min-w-0 flex-1 space-y-1">
-          <p className="text-sm font-medium text-white truncate">{r.album_title}</p>
-          <p className="text-xs text-neutral-400 truncate">{r.artist_name || 'Unknown Artist'}</p>
-          <p className="font-mono text-tiny text-[#e5a00d]/80 truncate">
-            &rarr; {r.candidate.title}
-            {detail ? ` (${detail})` : ''}
-          </p>
-          <div className="flex flex-wrap gap-1.5 pt-0.5">
-            <TapeDeckButton
-              size="sm"
-              variant="amber"
-              onClick={() => setMatchAlbum({ id: r.album_id, title: r.album_title })}
-              icon={<Search className="h-3.5 w-3.5" />}
-              title="Look at the other possible matches for this album"
-            >
-              Find match
-            </TapeDeckButton>
-          </div>
-          <div className="tab-strip mt-1 h-4 overflow-x-auto">
-            <span className={`${CHIP_BASE} ${r.confidence >= SURE_CONFIDENCE ? CHIP_SAFE : CHIP_RISKY}`}>
-              {Math.round(r.confidence)}% sure
-            </span>
-            <span className={`${CHIP_BASE} ${CHIP_SAFE}`}>
-              {r.files_found} of {r.file_count} files found
-            </span>
-          </div>
-        </div>
-      </>
-    );
-  };
+  const handleFindMatch = useCallback((albumId: string, title: string) => {
+    setMatchAlbum({ id: albumId, title });
+  }, []);
 
-  const renderUnlinkedRow = (r: MbUnlinkedAlbum) => {
-    const isThisLinking = linkingId === r.id;
-    const isThisSubmitting = submittingId === r.id;
-    const inputId = `mb-link-input-${r.id}`;
+  const handleStartLink = useCallback((albumId: string) => {
+    setLinkingId(albumId);
+    setLinkInput('');
+  }, []);
 
-    return (
-      <div className="min-w-0 flex-1 space-y-1">
-        <div className="flex items-center gap-1.5 flex-wrap min-w-0">
-          <button
-            type="button"
-            onClick={() => {
-              onClose();
-              onOpenAlbum(r.id);
-            }}
-            className="text-sm text-white hover:text-[var(--accent-amber)] font-medium text-left block truncate max-w-full transition-colors underline-offset-2 hover:underline"
-            title="Open album details"
-          >
-            {r.title}
-          </button>
-          {r.year ? <span className="text-xs text-neutral-400 font-mono">({r.year})</span> : null}
-        </div>
-        <p className="text-xs text-neutral-400 truncate">{r.artist_name || 'Unknown Artist'}</p>
-        <div className="tab-strip mt-1 h-4 overflow-x-auto">
-          <span className={`${CHIP_BASE} ${CHIP_SAFE}`}>{r.track_count} tracks</span>
-          <span className={`${CHIP_BASE} ${CHIP_SAFE}`}>{r.file_count} files</span>
-        </div>
-        <div className="flex flex-wrap gap-1.5 pt-0.5">
-          {isThisLinking ? (
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <label htmlFor={inputId} className="sr-only">
-                MusicBrainz Release MBID or URL
-              </label>
-              <input
-                id={inputId}
-                name={`release_mbid_${r.id}`}
-                type="text"
-                placeholder="MBID or URL"
-                value={linkInput}
-                onChange={(e) => setLinkInput(e.target.value)}
-                disabled={isLinking}
-                autoFocus
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') void handleSaveLink(r.id);
-                  if (e.key === 'Escape') handleCancelLink();
-                }}
-                className="h-8 px-2 text-xs bg-[#0a0a0a] border border-[#2a2a2a] focus:border-[#e5a00d] focus:outline-none rounded-[3px] text-white font-mono w-44 sm:w-56"
-              />
-              <TapeDeckButton
-                size="sm"
-                variant="amber"
-                disabled={isLinking || !linkInput.trim()}
-                onClick={() => void handleSaveLink(r.id)}
-                title="Save MusicBrainz release link"
-              >
-                {isLinking ? <Loader2 className="h-3 w-3 animate-spin" /> : 'Save'}
-              </TapeDeckButton>
-              <TapeDeckButton
-                size="sm"
-                disabled={isLinking}
-                onClick={handleCancelLink}
-                title="Cancel linking"
-              >
-                Cancel
-              </TapeDeckButton>
-            </div>
-          ) : (
-            <>
-              <TapeDeckButton
-                size="sm"
-                variant="amber"
-                onClick={() => setMatchAlbum({ id: r.id, title: r.title })}
-                icon={<Search className="h-3.5 w-3.5" />}
-                title="Look for this album on MusicBrainz"
-              >
-                Find match
-              </TapeDeckButton>
-              <TapeDeckButton
-                size="sm"
-                disabled={isThisSubmitting}
-                onClick={() => void handleSubmit(r.id)}
-                icon={
-                  isThisSubmitting ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <ExternalLink className="h-3.5 w-3.5" />
-                  )
-                }
-                title="Opens MusicBrainz with this album prefilled"
-              >
-                Submit to MusicBrainz
-              </TapeDeckButton>
-              <TapeDeckButton
-                size="sm"
-                onClick={() => {
-                  setLinkingId(r.id);
-                  setLinkInput('');
-                }}
-                icon={<LinkIcon className="h-3.5 w-3.5" />}
-                title="Link to an existing MusicBrainz release"
-              >
-                Link&hellip;
-              </TapeDeckButton>
-              <TapeDeckButton
-                size="sm"
-                onClick={() => {
-                  onClose();
-                  onOpenAlbum(r.id);
-                }}
-                title="Open album details"
-              >
-                Open
-              </TapeDeckButton>
-            </>
-          )}
-        </div>
-      </div>
-    );
-  };
+  const handleOpenAlbumRow = useCallback(
+    (albumId: string) => {
+      onClose();
+      onOpenAlbum(albumId);
+    },
+    [onClose, onOpenAlbum]
+  );
 
   return (
     <ObsidianModal
@@ -452,145 +523,154 @@ export const MbUnlinkedModal: React.FC<MbUnlinkedModalProps> = ({
         />
       ) : (
         <div className="flex flex-col min-h-0 flex-1 h-full gap-3 sm:block sm:h-auto sm:flex-none sm:space-y-3">
-          <p className="text-xs font-mono text-neutral-400 shrink-0">
-            {suggestedTab
-              ? 'Matches Library Self-Heal found. Sure matches (70% or more) start ticked.'
-              : "Opens MusicBrainz with this album prefilled. Log in there, check it, and submit; you'll come back here and the album gets linked."}
-          </p>
+          <FoldAway folded={folded}>
+            <div className="space-y-3">
+              <p className="text-xs font-mono text-neutral-400">
+                {suggestedTab
+                  ? 'Matches Library Self-Heal found. Sure matches (70% or more) start ticked.'
+                  : "Opens MusicBrainz with this album prefilled. Log in there, check it, and submit; you'll come back here and the album gets linked."}
+              </p>
 
-          {/* View filter bar */}
-          <div
-            role="group"
-            aria-label="MusicBrainz unlinked categories"
-            className="tab-strip overflow-x-auto pb-0.5 shrink-0"
-          >
-            <button
-              type="button"
-              aria-pressed={suggestedTab}
-              onClick={() => {
-                setSuggestedTab(true);
-                setLinkingId(null);
-                setLinkInput('');
-              }}
-              className={`${CHIP_BASE} cursor-pointer transition-colors ${
-                suggestedTab
-                  ? 'border-[#e5a00d] bg-[#e5a00d] text-black font-bold'
-                  : `${CHIP_SAFE} hover:text-white hover:border-[#3a3a3a]`
-              }`}
-            >
-              Suggested{totals.suggested !== null ? ` · ${totals.suggested}` : ''}
-            </button>
-            <button
-              type="button"
-              aria-pressed={!suggestedTab && kind === 'no_release_group'}
-              onClick={() => {
-                setSuggestedTab(false);
-                setKind('no_release_group');
-                setLinkingId(null);
-                setLinkInput('');
-              }}
-              className={`${CHIP_BASE} cursor-pointer transition-colors ${
-                !suggestedTab && kind === 'no_release_group'
-                  ? 'border-[#e5a00d] bg-[#e5a00d] text-black font-bold'
-                  : `${CHIP_SAFE} hover:text-white hover:border-[#3a3a3a]`
-              }`}
-            >
-              Not on MusicBrainz{totals.no_release_group !== null ? ` · ${totals.no_release_group}` : ''}
-            </button>
-            <button
-              type="button"
-              aria-pressed={!suggestedTab && kind === 'no_release'}
-              onClick={() => {
-                setSuggestedTab(false);
-                setKind('no_release');
-                setLinkingId(null);
-                setLinkInput('');
-              }}
-              className={`${CHIP_BASE} cursor-pointer transition-colors ${
-                !suggestedTab && kind === 'no_release'
-                  ? 'border-[#e5a00d] bg-[#e5a00d] text-black font-bold'
-                  : `${CHIP_SAFE} hover:text-white hover:border-[#3a3a3a]`
-              }`}
-            >
-              Missing edition{totals.no_release !== null ? ` · ${totals.no_release}` : ''}
-            </button>
-          </div>
+              {/* View filter bar */}
+              <div
+                role="group"
+                aria-label="MusicBrainz unlinked categories"
+                className="tab-strip overflow-x-auto pb-0.5"
+              >
+                <button
+                  type="button"
+                  aria-pressed={suggestedTab}
+                  onClick={() => {
+                    setSuggestedTab(true);
+                    setLinkingId(null);
+                    setLinkInput('');
+                  }}
+                  className={`${CHIP_BASE} cursor-pointer transition-colors ${
+                    suggestedTab
+                      ? 'border-[#e5a00d] bg-[#e5a00d] text-black font-bold'
+                      : `${CHIP_SAFE} hover:text-white hover:border-[#3a3a3a]`
+                  }`}
+                >
+                  Suggested{totals.suggested !== null ? ` · ${totals.suggested}` : ''}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={!suggestedTab && kind === 'no_release_group'}
+                  onClick={() => {
+                    setSuggestedTab(false);
+                    setKind('no_release_group');
+                    setLinkingId(null);
+                    setLinkInput('');
+                  }}
+                  className={`${CHIP_BASE} cursor-pointer transition-colors ${
+                    !suggestedTab && kind === 'no_release_group'
+                      ? 'border-[#e5a00d] bg-[#e5a00d] text-black font-bold'
+                      : `${CHIP_SAFE} hover:text-white hover:border-[#3a3a3a]`
+                  }`}
+                >
+                  Not on MusicBrainz{totals.no_release_group !== null ? ` · ${totals.no_release_group}` : ''}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={!suggestedTab && kind === 'no_release'}
+                  onClick={() => {
+                    setSuggestedTab(false);
+                    setKind('no_release');
+                    setLinkingId(null);
+                    setLinkInput('');
+                  }}
+                  className={`${CHIP_BASE} cursor-pointer transition-colors ${
+                    !suggestedTab && kind === 'no_release'
+                      ? 'border-[#e5a00d] bg-[#e5a00d] text-black font-bold'
+                      : `${CHIP_SAFE} hover:text-white hover:border-[#3a3a3a]`
+                  }`}
+                >
+                  Missing edition{totals.no_release !== null ? ` · ${totals.no_release}` : ''}
+                </button>
+              </div>
 
-          {/* Header Toolbar */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#222222] pb-2 text-xs font-mono shrink-0">
-            {suggestedTab ? (
-              <>
-                <div className="flex items-center gap-2">
-                  <SelectionCheckbox
-                    name="mb-suggested-select-all"
-                    checked={allSuggestedSelected}
-                    onChange={() => {
-                      if (allSuggestedSelected) suggestions.selectNone();
-                      else void suggestions.selectAll();
-                    }}
-                    label="Select all"
-                    inline
-                  />
-                  <span className="text-neutral-300">Select all</span>
-                  <span className="text-neutral-500">•</span>
-                  <button
-                    type="button"
-                    onClick={() => void suggestions.selectSure()}
-                    title="Select only sure matches (70% or more)"
-                    className="text-neutral-400 hover:text-white transition-colors"
-                  >
-                    Select sure only
-                  </button>
-                  <span className="text-neutral-500">•</span>
-                  <button
-                    type="button"
-                    onClick={() => void suggestions.selectAll()}
-                    className="text-neutral-400 hover:text-white transition-colors"
-                  >
-                    All
-                  </button>
-                  <span className="text-neutral-500">•</span>
-                  <button
-                    type="button"
-                    onClick={suggestions.selectNone}
-                    className="text-neutral-400 hover:text-white transition-colors"
-                  >
-                    None
-                  </button>
-                </div>
-                <div className="flex flex-wrap items-center gap-2 text-neutral-400">
-                  <span className="inline-flex items-center gap-1.5">
-                    {suggestions.isSelectingAll && (
-                      <Loader2 className="h-3 w-3 animate-spin text-[var(--accent-amber)]" />
-                    )}
-                    <span>
-                      <strong className="text-white">{suggestions.selected.size}</strong> of {suggestedList.total} selected
-                    </span>
-                  </span>
-                  <TapeDeckButton
-                    size="sm"
-                    onClick={() => void reloadAll()}
-                    icon={<RefreshCw className="h-3 w-3" />}
-                    title="Reload suggestions"
-                  >
-                    Refresh
-                  </TapeDeckButton>
-                </div>
-              </>
-            ) : (
-              <div className="ml-auto flex flex-wrap items-center gap-2 text-neutral-400">
-                <span>
-                  <strong className="text-white">{list.total}</strong> albums
-                </span>
+              {/* Toolbar Options */}
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+                {suggestedTab ? (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void suggestions.selectSure()}
+                      title="Select only sure matches (70% or more)"
+                      className="text-neutral-400 hover:text-white transition-colors"
+                    >
+                      Select sure only
+                    </button>
+                    <span className="text-neutral-500">•</span>
+                    <button
+                      type="button"
+                      onClick={() => void suggestions.selectAll()}
+                      className="text-neutral-400 hover:text-white transition-colors"
+                    >
+                      All
+                    </button>
+                    <span className="text-neutral-500">•</span>
+                    <button
+                      type="button"
+                      onClick={suggestions.selectNone}
+                      className="text-neutral-400 hover:text-white transition-colors"
+                    >
+                      None
+                    </button>
+                  </div>
+                ) : (
+                  <div />
+                )}
                 <TapeDeckButton
                   size="sm"
                   onClick={() => void reloadAll()}
                   icon={<RefreshCw className="h-3 w-3" />}
-                  title="Reload albums"
+                  title={suggestedTab ? 'Reload suggestions' : 'Reload albums'}
                 >
                   Refresh
                 </TapeDeckButton>
               </div>
+            </div>
+          </FoldAway>
+
+          {/* Pinned Slim Toolbar */}
+          <div className="shrink-0 flex items-center gap-2 flex-nowrap overflow-x-auto py-1.5 border-b border-[#222222] text-xs font-mono">
+            {suggestedTab ? (
+              <>
+                <SelectionCheckbox
+                  name="mb-suggested-select-all"
+                  checked={allSuggestedSelected}
+                  onChange={() => {
+                    if (allSuggestedSelected) suggestions.selectNone();
+                    else void suggestions.selectAll();
+                  }}
+                  label="Select all"
+                  inline
+                />
+                <span className="text-neutral-300 whitespace-nowrap">Select all</span>
+                <span className="inline-flex items-center gap-1.5 text-neutral-400 whitespace-nowrap">
+                  {suggestions.isSelectingAll && (
+                    <Loader2 className="h-3 w-3 animate-spin text-[var(--accent-amber)]" />
+                  )}
+                  <span>
+                    <strong className="text-white">{suggestions.selected.size}</strong> of {suggestedList.total} selected
+                  </span>
+                </span>
+              </>
+            ) : (
+              <span className="text-neutral-400 whitespace-nowrap">
+                <strong className="text-white">{list.total}</strong> albums
+              </span>
+            )}
+            {folded && (
+              <TapeDeckButton
+                size="xs"
+                onClick={reveal}
+                icon={<ChevronDown className="h-3 w-3" />}
+                className="ml-auto shrink-0"
+              >
+                Filters
+              </TapeDeckButton>
             )}
           </div>
 
@@ -639,7 +719,7 @@ export const MbUnlinkedModal: React.FC<MbUnlinkedModalProps> = ({
               tabIndex={0}
               role="region"
               aria-label={suggestedTab ? 'Suggested MusicBrainz matches (scrollable)' : 'MusicBrainz unlinked albums (scrollable)'}
-              className="virtual-scroll overflow-y-auto border border-[#222222] rounded-[4px] bg-[#0d0d0d] divide-y divide-[#1c1c1c] flex-1 min-h-[16rem] sm:flex-none sm:max-h-[min(450px,55vh)]"
+              className="virtual-scroll overflow-y-auto border border-[#222222] rounded-[4px] bg-[#0d0d0d] p-1 flex-1 min-h-[16rem] sm:flex-none sm:max-h-[min(450px,55vh)]"
             >
               <div
                 style={{
@@ -651,13 +731,9 @@ export const MbUnlinkedModal: React.FC<MbUnlinkedModalProps> = ({
                 {virtualItems.map((virtualRow) => {
                   const suggestedItem = suggestedTab ? suggestedList.getItem(virtualRow.index) : undefined;
                   const unlinkedItem = suggestedTab ? undefined : list.getItem(virtualRow.index);
-                  const isSelected = suggestedItem !== undefined && suggestions.selected.has(suggestedItem.album_id);
                   const rowKey = suggestedTab
                     ? (suggestedItem ? suggestedItem.album_id : `placeholder-${virtualRow.index}`)
                     : (unlinkedItem ? unlinkedItem.id : `placeholder-${virtualRow.index}`);
-                  const rowContent = suggestedTab
-                    ? (suggestedItem ? renderSuggestedRow(suggestedItem) : <div className="text-xs font-mono text-neutral-500">Loading&hellip;</div>)
-                    : (unlinkedItem ? renderUnlinkedRow(unlinkedItem) : <div className="text-xs font-mono text-neutral-500">Loading&hellip;</div>);
 
                   return (
                     <div
@@ -671,11 +747,36 @@ export const MbUnlinkedModal: React.FC<MbUnlinkedModalProps> = ({
                         width: '100%',
                         transform: `translateY(${virtualRow.start}px)`,
                       }}
-                      className={`p-2.5 transition-colors flex items-start gap-2.5 ${
-                        isSelected ? 'bg-[#181818]' : 'hover:bg-[#141414]'
-                      }`}
                     >
-                      {rowContent}
+                      {suggestedTab ? (
+                        suggestedItem ? (
+                          <SuggestedRow
+                            item={suggestedItem}
+                            isSelected={suggestions.selected.has(suggestedItem.album_id)}
+                            onToggleSelect={toggleSuggestedSelect}
+                            onFindMatch={handleFindMatch}
+                          />
+                        ) : (
+                          <div className="p-2.5 text-xs font-mono text-neutral-500">Loading&hellip;</div>
+                        )
+                      ) : unlinkedItem ? (
+                        <UnlinkedRow
+                          item={unlinkedItem}
+                          isLinkingThis={linkingId === unlinkedItem.id}
+                          isSubmittingThis={submittingId === unlinkedItem.id}
+                          isSavingLink={isLinking}
+                          linkInput={linkInput}
+                          onLinkInputChange={setLinkInput}
+                          onSaveLink={(id) => void handleSaveLink(id)}
+                          onCancelLink={handleCancelLink}
+                          onFindMatch={handleFindMatch}
+                          onSubmit={(id) => void handleSubmit(id)}
+                          onStartLink={handleStartLink}
+                          onOpenAlbum={handleOpenAlbumRow}
+                        />
+                      ) : (
+                        <div className="p-2.5 text-xs font-mono text-neutral-500">Loading&hellip;</div>
+                      )}
                     </div>
                   );
                 })}
