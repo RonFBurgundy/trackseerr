@@ -1,4 +1,4 @@
-import React, { useId } from 'react';
+import React, { useId, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { OverflowMenu, SelectionCheckbox, type OverflowMenuItem } from '@/components/ui';
 import type { FlatListColumn, MobileCardLayout, RowTone } from './FlatList';
@@ -46,6 +46,16 @@ function ItemCardInner<T>({
   className = '',
 }: ItemCardProps<T>): React.ReactElement | null {
   const detailsId = useId();
+  const [textOpen, setTextOpen] = useState(false);
+
+  const handleTextClick = (e: React.MouseEvent<HTMLElement>) => {
+    if (e.target instanceof Element && e.target.closest('a,button,input,select,label')) return;
+    const el = e.currentTarget;
+    const clipped = Array.from(el.querySelectorAll<HTMLElement>('[data-clip]')).some(
+      (n) => n.scrollWidth > n.clientWidth + 1,
+    );
+    if (textOpen || clipped) setTextOpen(!textOpen);
+  };
 
   const split: MobileCardLayout<T> | null = columns ?? (title ? {
     title,
@@ -78,19 +88,27 @@ function ItemCardInner<T>({
       <div role="cell" className="min-w-0 flex-1 flex flex-col gap-1.5 font-mono">
         {/* Row 1: details (title · artist · album, truncating) + monitor + chevron + overflow menu */}
         <div className="flex items-start sm:items-center justify-between gap-2 min-w-0">
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-1 cursor-pointer" onClick={handleTextClick}>
             {/* ≥sm (desktop): title and sub on ONE truncating line */}
-            <div className="hidden sm:flex items-center gap-1.5 min-w-0 text-sm leading-5">
-              <div className="font-bold text-white truncate min-w-0">
+            <div className={`hidden sm:flex ${textOpen ? 'flex-wrap items-baseline' : 'items-center'} gap-1.5 min-w-0 text-sm leading-5`}>
+              <div
+                data-clip
+                className={`font-bold text-white min-w-0 ${textOpen ? 'whitespace-normal break-words' : 'truncate'}`}
+              >
                 {split.title.render(item)}
               </div>
               {split.sub.length > 0 && (
-                <div className="flex items-center gap-1.5 min-w-0 text-xs text-neutral-400 truncate">
+                <div className={`flex ${textOpen ? 'flex-wrap items-baseline' : 'items-center truncate'} gap-1.5 min-w-0 text-xs text-neutral-400`}>
                   <span aria-hidden="true" className="shrink-0 text-neutral-600">&middot;</span>
                   {split.sub.map((col, idx) => (
                     <React.Fragment key={col.key}>
                       {idx > 0 && <span aria-hidden="true" className="shrink-0 text-neutral-600">&middot;</span>}
-                      <span className="truncate">{col.render(item)}</span>
+                      <span
+                        data-clip
+                        className={textOpen ? 'whitespace-normal break-words' : 'truncate'}
+                      >
+                        {col.render(item)}
+                      </span>
                     </React.Fragment>
                   ))}
                 </div>
@@ -99,15 +117,23 @@ function ItemCardInner<T>({
 
             {/* <sm (mobile): title bold, wrapped to a second muted line for sub */}
             <div className="sm:hidden min-w-0">
-              <div className="font-bold text-white truncate text-sm leading-5">
+              <div
+                data-clip
+                className={`font-bold text-white text-sm leading-5 ${textOpen ? 'whitespace-normal break-words' : 'truncate'}`}
+              >
                 {split.title.render(item)}
               </div>
               {split.sub.length > 0 && (
-                <div className="flex items-center gap-1.5 min-w-0 text-xs leading-4 text-neutral-400 truncate mt-0.5">
+                <div className={`flex ${textOpen ? 'flex-wrap items-baseline' : 'items-center truncate'} gap-1.5 min-w-0 text-xs leading-4 text-neutral-400 mt-0.5`}>
                   {split.sub.map((col, idx) => (
                     <React.Fragment key={col.key}>
                       {idx > 0 && <span aria-hidden="true" className="shrink-0 text-neutral-600">&middot;</span>}
-                      <span className="truncate">{col.render(item)}</span>
+                      <span
+                        data-clip
+                        className={textOpen ? 'whitespace-normal break-words' : 'truncate'}
+                      >
+                        {col.render(item)}
+                      </span>
                     </React.Fragment>
                   ))}
                 </div>

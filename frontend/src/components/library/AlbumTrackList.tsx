@@ -19,7 +19,7 @@ export interface AlbumTrackListProps {
   rowChips?: (track: TrackItem) => React.ReactNode;
   /** Tailwind max-height class that makes the list scroll internally. */
   scrollClass?: string;
-  /** Default true: a track's title is a text link that opens that track's history. */
+  /** Default true: adds a History action to each track's overflow menu. */
   trackHistory?: boolean;
   /** The album's monitored flag; file-less tracks on an unmonitored album read "Unmonitored". */
   albumMonitored?: boolean;
@@ -171,20 +171,7 @@ export const AlbumTrackList: React.FC<AlbumTrackListProps> = ({
                 {t.track_number || 1}
               </span>
             }
-            title={
-              trackHistory ? (
-                <button
-                  type="button"
-                  onClick={() => setHistoryTrack(t)}
-                  className="max-w-full truncate text-left hover:text-white hover:underline"
-                  title={`${t.title} \u2014 view history`}
-                >
-                  {t.title}
-                </button>
-              ) : (
-                t.title
-              )
-            }
+            title={t.title}
             titleText={t.title ?? ''}
             subtitle={formatTrackDuration(trackSeconds(t))}
             chips={chips}
