@@ -12,7 +12,7 @@ from trackseerr.media_servers.song_scoring import clean_title
 from trackseerr.models import Track
 from trackseerr.playlist_identity import LibraryHit, hit_from_track
 from trackseerr.storage import Database
-from trackseerr.track_matching import find_owned_for_item
+from trackseerr.track_matching import _title_qualifiers, find_owned_for_item
 
 
 def _match_owned_fallback(
@@ -39,6 +39,27 @@ def _match_request_link(db: Database, track: Track) -> tuple[str, str] | None:
     track_id = db.get_request_linked_owned_track(track.artist, track.title)
     if track_id is not None:
         return (track_id, "request_link")
+    return None
+
+
+def _match_credited_artist(
+    db: Database, track: Track, first_artist: str
+) -> tuple[str, str] | None:
+    """Match an owned file whose track credits the playlist's artist."""
+    if not track.title or not hasattr(db, "find_library_tracks_by_clean_title"):
+        return None
+    wanted_qualifiers = _title_qualifiers(track.title)
+    titles = list(dict.fromkeys([track.title, clean_title(track.title) or track.title]))
+    for artist in dict.fromkeys([track.artist, first_artist]):
+        if not artist:
+            continue
+        for title in titles:
+            if not title:
+                continue
+            rows = db.find_library_tracks_by_clean_title(title, credited_artist=artist)
+            for row in rows:
+                if row.get("has_file") and _title_qualifiers(row["title"]) == wanted_qualifiers:
+                    return (str(row["id"]), "credited_artist")
     return None
 
 
@@ -69,7 +90,10 @@ def _match_with_fallbacks(db: Database, matcher: TrackMatcher, track: Track) -> 
     matched = _match_owned_fallback(db, track, first_artist)
     if matched is not None:
         return matched
-    return _match_request_link(db, track)
+    matched = _match_request_link(db, track)
+    if matched is not None:
+        return matched
+    return _match_credited_artist(db, track, first_artist)
 
 
 def resolve_playlist_library_hits(
