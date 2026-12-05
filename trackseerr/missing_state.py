@@ -7,6 +7,7 @@ from typing import Any, Literal
 from trackseerr.library_manager import MODE_LIDARR, get_library_mode
 from trackseerr.lidarr_release import titles_match
 from trackseerr.storage import Database, clean_library_name
+from trackseerr.track_alias_store import track_alias_key
 from trackseerr.track_matching import _title_qualifiers
 
 MonitorState = Literal["monitored", "grabbed", "requested", "not_monitored"]
@@ -56,11 +57,36 @@ def _resolve_row_state(
     return "not_monitored"
 
 
+def _effective_rows(db: Database, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    targets: dict[str, tuple[str, str]] = {}
+    for alias in db.list_track_aliases():
+        if alias.get("kind") != "alias" or alias.get("status") not in ("pending", "approved"):
+            continue
+        t_artist = str(alias.get("target_artist") or "").strip()
+        t_title = str(alias.get("target_title") or "").strip()
+        if t_artist and t_title:
+            targets[str(alias["source_key"])] = (t_artist, t_title)
+
+    if not targets:
+        return rows
+
+    effective: list[dict[str, Any]] = []
+    for row in rows:
+        key = track_alias_key(str(row.get("artist") or ""), str(row.get("title") or ""))
+        if key in targets:
+            t_artist, t_title = targets[key]
+            effective.append({**row, "artist": t_artist, "title": t_title})
+        else:
+            effective.append(row)
+    return effective
+
+
 def annotate_monitor_state(db: Database, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Annotate each missing_tracks row with its effective ``monitor_state`` in batches."""
     if not rows:
         return rows
 
+    effective_rows = _effective_rows(db, rows)
     is_lidarr = get_library_mode(db) == MODE_LIDARR
     monitored_linked, open_requests = db.get_request_monitor_lookup()
 
@@ -68,15 +94,15 @@ def annotate_monitor_state(db: Database, rows: list[dict[str, Any]]) -> list[dic
     if not is_lidarr:
         artist_names = {
             clean_library_name(str(row.get("artist") or ""))
-            for row in rows
+            for row in effective_rows
             if str(row.get("lidarr_status") or "").strip().lower() != "grabbed"
             and _row_key(row) not in monitored_linked
         }
         monitored_by_artist = db.get_monitored_track_titles_by_artists(artist_names)
 
-    for row in rows:
+    for row, eff_row in zip(rows, effective_rows):
         row["monitor_state"] = _resolve_row_state(
-            row,
+            eff_row,
             is_lidarr=is_lidarr,
             monitored_linked=monitored_linked,
             open_requests=open_requests,
