@@ -27,6 +27,13 @@ heading becomes the version and date.
 - Monitoring shows as a small amber light on rows and album cards. On phones you switch it from the ⋮ menu; on computers the switch stays on the row. The bookmark icon is gone.
 - Dim grey text is brighter and easier to read.
 - The sign-out button in the header is now an icon.
+- Every list in the app now uses the same compact row: title first, badges on the right, actions in the ⋮ menu (one main button stays on the row on computers). This covers Requests, Activity, Wanted, Playlists, settings lists (indexers, download clients, media servers, import lists, notifications, profiles, users, backups, scrobbling) and the library tools.
+- Info-heavy rows (manual search results, Rename, Retag, Wrong files, Duplicates, Manual import, Not on MusicBrainz) show the key facts on the row and the rest behind a chevron. File paths wrap instead of scrolling sideways.
+- Tool windows like Wrong files and Rename fold their header away while you scroll the list, and bring it back when you scroll up or tap **Filters**. The select and batch bar stays put.
+- Tap a cut-off title to read it in full. Long badges, like a playlist name on a request, are capped and open on tap.
+- All badges are one height and use the same colors on every page, including task status, calendar, issues, history events and quality profiles. They grow with the Text size setting.
+- Deleting from a list now asks in a pop-up window instead of an inline confirm button.
+- On Activity and Wanted, filters sit on the left and action buttons on the right, like other pages.
 
 ### Fixed
 
@@ -39,6 +46,9 @@ heading becomes the version and date.
 - A playlist song whose request is already linked to a file you own now shows as owned, even when the playlist spells the title a little differently.
 - ⋮ menus inside pop-up windows now open. They used to open behind the window.
 - Badges no longer show a white outline.
+- Tapping a status badge on Activity → Queue no longer opens Manual import by surprise. Manual import is in the row's ⋮ menu.
+- Artist and album on Activity → Queue line up with the title again for Soulseek downloads.
+- Tables that had to be scrolled sideways on phones (users, backups, scrobbling users, import list history) are now normal lists.
 
 ## [0.7.7] - 2026-12-04
 
