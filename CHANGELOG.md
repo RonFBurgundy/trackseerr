@@ -15,6 +15,18 @@ heading becomes the version and date.
 
 - **Repair Playlist Requests** on the Tasks page reopens playlist requests that were marked done with a different version of the song, and queues playlist songs that were never requested. It only runs when you start it.
 - `READ_ONLY=1` runs a look-only copy of TrackSeerr: no background jobs, and anything that would change data is refused. Use it with a copy of your database.
+- **Text size** setting under Account → Display makes text bigger (110%, 120% or 130%) on tablets and computers without changing the layout. Auto picks 110% on very wide screens. Find it by searching "text size" in the menu.
+- The Indexers page explains how to sync indexers from Prowlarr (add TrackSeerr as a Lidarr app in Prowlarr). The guide folds away once you have indexers.
+- Tab rows with more tabs than fit now fade at the edge, and on computers get rewind and fast-forward keys to scroll them.
+
+### Changed
+
+- Song lists on the playlist, missing-songs and album pages are tidier on phones: the title gets the whole line and actions moved into the ⋮ menu. Computers keep one main button on the row.
+- Status badges use one set of colors everywhere: orange needs you, green is done, blue is in progress, red went wrong, grey is a plain fact.
+- Quality badges are green only when a file meets your quality profile. Files still waiting for an upgrade show orange.
+- Monitoring shows as a small amber light on rows and album cards. On phones you switch it from the ⋮ menu; on computers the switch stays on the row. The bookmark icon is gone.
+- Dim grey text is brighter and easier to read.
+- The sign-out button in the header is now an icon.
 
 ### Fixed
 
@@ -25,6 +37,8 @@ heading becomes the version and date.
 - Playlists set to album or artist mode now request a song by itself when MusicBrainz can't find its album, or when the album it found doesn't contain the song. This works in Lidarr mode too.
 - Songs credited to several artists, such as "Angèle & Justice", now match a request for one of them, and labels like "(from GTAVI: The Album)" no longer count as a different version.
 - A playlist song whose request is already linked to a file you own now shows as owned, even when the playlist spells the title a little differently.
+- ⋮ menus inside pop-up windows now open. They used to open behind the window.
+- Badges no longer show a white outline.
 
 ## [0.7.7] - 2026-12-04
 
