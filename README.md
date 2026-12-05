@@ -50,7 +50,7 @@ TrackSeerr is in active development. 0.7.7 is the first tagged release; features
 - **Discover.** Search artists, albums, and tracks. Browse charts and new releases. Play 30-second previews. No API keys needed.
 - **Request.** Users request a track, an album, or a whole discography. You set quotas and approve requests, or let trusted users skip approval.
 - **Playlists.** Import playlists from Spotify, Deezer, YouTube Music, Last.fm, ListenBrainz, or plain text. TrackSeerr matches them to your library, keeps them in sync, and pushes them to your media server for each user.
-- **Get the music.** Search Usenet and torrent indexers, or Soulseek, and download through SABnzbd, qBittorrent, or slskd. Or send requests to Lidarr.
+- **Get the music.** Search Usenet and torrent indexers, or Soulseek, and download through SABnzbd, NZBGet, qBittorrent, Deluge, Transmission, rTorrent, or slskd. Or send requests to Lidarr.
 - **Manage the library.** Scan and import files. Track quality and upgrade it over time. Find files your media server missed.
 - **Tags and file names.** Write MusicBrainz tags and album art to your files, and rename files and folders to your own naming format. You see every change side by side before anything happens. AcoustID listens to the audio, so a file linked to the wrong song is flagged before it gets renamed. Files that are still seeding as torrents are protected.
 - **Keeps itself tidy.** A weekly Library Self-Heal links albums to MusicBrainz, joins artists listed twice under different spellings, fills in missing IDs from AcoustID, and applies only the renames it is sure about. It never rewrites tags on its own.
@@ -63,29 +63,49 @@ TrackSeerr is in active development. 0.7.7 is the first tagged release; features
 ## How it works
 
 ```
-   Users (web, mobile)
-          |
-          v
- +-----------------------+
- |      TrackSeerr       |   discover, request, playlists, users
- |                       |
- |   library manager:    |
- |   TrackSeerr or Lidarr|
- +-----------------------+
-     |              |
-     v              v
- Indexers and    Your music folder
- download clients      |
-                       v
-                 Media server
-          (Plex, Jellyfin, Navidrome...)
+         You and your users (web app or phone)
+                          |
+                          | 1. request music or follow a playlist
+                          v
+ +--------------------------------------+      Spotify, Deezer, YouTube Music,
+ |              TrackSeerr              | <--  Last.fm, ListenBrainz: playlists
+ |                                      |
+ |  2. checks what you already own and  | <--  MusicBrainz, Deezer, AcoustID:
+ |     picks the best release           |      artist, album and song details
+ +--------------------------------------+
+     |                   |         ^
+     |                   | 3.      | 4. finished
+     | 5. check, tag,    | search  |    download
+     |    rename, move   | + send  |
+     |                   v         |
+     |              +-------------------------------+
+     |              | Indexers and download clients |
+     |              | Usenet: SABnzbd, NZBGet       |
+     |              | Torrents: qBittorrent, Deluge |
+     |              | Soulseek: slskd               |
+     |              +-------------------------------+
+     v
+ +------------------------------+
+ |      Your music folder       |
+ +------------------------------+
+     |
+     | 6. new songs show up, playlists are updated
+     v
+ +------------------------------+
+ |    Media server (optional)   |
+ |  Plex, Jellyfin, Navidrome   |
+ |  or another Subsonic server  |
+ +------------------------------+
 ```
 
-1. A user requests music or imports a playlist.
-2. TrackSeerr checks what is already in your library.
-3. For anything missing, the library manager searches your indexers and sends the release to a download client.
-4. When the download finishes, TrackSeerr checks the files, tags them, renames them, and moves them into your music folder.
-5. Your media server picks up the new files. TrackSeerr adds the tracks to the right playlists and notifies the user.
+1. A user requests a song, album or artist, or follows a playlist.
+2. TrackSeerr checks your library. Anything you already own at the quality you want is skipped. For the rest it looks up the right album and song details.
+3. It searches your indexers (or Soulseek), picks the best release for your quality profile, and sends it to a download client.
+4. The download client tells TrackSeerr when the download is finished.
+5. TrackSeerr checks the files (is it the right song, the right version, a safe file?), tags them, renames them to your naming format and moves them into your music folder. A wrong version is blocklisted and searched again.
+6. Your media server picks up the new songs. TrackSeerr updates the playlists on it for each user and lets the user know.
+
+With Lidarr as the library manager, Lidarr does steps 3 to 5 and TrackSeerr is the request and playlist front end.
 
 ## Why it is built this way
 
