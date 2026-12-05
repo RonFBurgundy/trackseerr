@@ -1,7 +1,7 @@
 import React, { useId, useRef, useState } from 'react';
-import { ArrowRight, Check, Image, Loader2, RefreshCw, Tag } from 'lucide-react';
+import { Check, Image, Loader2, RefreshCw, Tag } from 'lucide-react';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { ObsidianModal, SelectionCheckbox, TactileSwitch, TapeDeckButton } from '@/components/ui';
+import { ListRow, ObsidianModal, SelectionCheckbox, StatusChip, TactileSwitch, TapeDeckButton } from '@/components/ui';
 import { useRetagPreview } from '@/hooks/useRetagPreview';
 import { ApiError, errorMessage } from '@/services/apiClient';
 import { startLibraryRetag, type RetagPreviewItem, type RetagFieldDiff } from '@/services/retagService';
@@ -56,6 +56,96 @@ function formatFieldName(field: string): string {
   }
 }
 
+function fileName(filePath: string): string {
+  const sep = Math.max(filePath.lastIndexOf('/'), filePath.lastIndexOf('\\'));
+  return sep === -1 ? filePath : filePath.slice(sep + 1);
+}
+
+interface RetagRowProps {
+  item: RetagPreviewItem;
+  isSelected: boolean;
+  onToggleSelect: (fileId: string) => void;
+}
+
+const RetagRow: React.FC<RetagRowProps> = React.memo(({
+  item,
+  isSelected,
+  onToggleSelect,
+}) => {
+  const isSkipped = Boolean(item.skipped_reason);
+  const diffList: RetagFieldDiff[] = item.changes ?? item.diffs ?? [];
+
+  const subtitle = diffList.length > 0
+    ? diffList.map((d) => formatFieldName(d.field)).join(', ')
+    : 'No tag changes';
+
+  const chips = isSkipped ? (
+    <StatusChip tone="off" title={item.skipped_reason ?? undefined}>
+      Skipped
+    </StatusChip>
+  ) : (
+    <StatusChip tone="info">
+      {diffList.length} change{diffList.length === 1 ? '' : 's'}
+    </StatusChip>
+  );
+
+  const details = (
+    <div className="space-y-2 font-mono text-tiny leading-tight">
+      <div className="break-all whitespace-normal text-neutral-400">
+        {item.path}
+      </div>
+      {item.skipped_reason && (
+        <div className="break-words whitespace-normal text-neutral-400">
+          Skipped: {item.skipped_reason}
+        </div>
+      )}
+      {diffList.length > 0 && (
+        <div className="space-y-1.5">
+          {diffList.map((diff, dIdx) => (
+            <div key={`${diff.field}-${dIdx}`} className="break-words whitespace-normal">
+              <span className="font-medium text-neutral-400">
+                {formatFieldName(diff.field)}:
+              </span>{' '}
+              <span className={diff.current ? 'text-neutral-500' : 'text-neutral-500 italic'}>
+                {diff.current || '(empty)'}
+              </span>{' '}
+              <span className="text-[#e5a00d]/70">→</span>{' '}
+              <span className="font-medium text-[#e5a00d]">
+                {diff.proposed || '(empty)'}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+
+  return (
+    <ListRow
+      as="div"
+      className={`mb-1${isSelected ? ' ring-1 ring-[#e5a00d]/40' : ''}`}
+      tone={isSkipped ? 'dim' : 'default'}
+      leading={
+        <SelectionCheckbox
+          name={`retag-file-${item.file_id}`}
+          checked={isSelected}
+          disabled={isSkipped}
+          onChange={() => onToggleSelect(item.file_id)}
+          label={`Select retag for ${item.path}`}
+          inline
+        />
+      }
+      title={fileName(item.path)}
+      titleText={item.path}
+      subtitle={subtitle}
+      chips={chips}
+      details={details}
+    />
+  );
+});
+
+RetagRow.displayName = 'RetagRow';
+
 export const RetagModal: React.FC<RetagModalProps> = ({ scope, onClose, onRetagged }) => {
   const embedArtId = useId();
   const isOpen = scope !== null;
@@ -92,7 +182,7 @@ export const RetagModal: React.FC<RetagModalProps> = ({ scope, onClose, onRetagg
   const rowVirtualizer = useVirtualizer({
     count: items.length,
     getScrollElement: () => parentRef.current,
-    estimateSize: () => 110,
+    estimateSize: () => 56,
     overscan: 6,
   });
 
@@ -368,7 +458,7 @@ export const RetagModal: React.FC<RetagModalProps> = ({ scope, onClose, onRetagg
                   tabIndex={0}
                   role="region"
                   aria-label="Retag preview files (scrollable)"
-                  className="virtual-scroll flex-1 min-h-[16rem] sm:flex-none sm:max-h-[min(500px,60vh)] overflow-y-auto border border-[#222222] rounded-[4px] bg-[#0d0d0d] divide-y divide-[#1c1c1c]"
+                  className="virtual-scroll flex-1 min-h-[16rem] sm:flex-none sm:max-h-[min(500px,60vh)] overflow-y-auto border border-[#222222] rounded-[4px] bg-[#0d0d0d] p-1"
                 >
                   <div
                     style={{
@@ -379,10 +469,6 @@ export const RetagModal: React.FC<RetagModalProps> = ({ scope, onClose, onRetagg
                   >
                     {rowVirtualizer.getVirtualItems().map((virtualRow) => {
                       const item: RetagPreviewItem = items[virtualRow.index];
-                      const isSelected = selectedIds.has(item.file_id);
-                      const isSkipped = Boolean(item.skipped_reason);
-                      const diffList: RetagFieldDiff[] = item.changes ?? item.diffs ?? [];
-
                       return (
                         <div
                           key={item.file_id}
@@ -395,78 +481,12 @@ export const RetagModal: React.FC<RetagModalProps> = ({ scope, onClose, onRetagg
                             width: '100%',
                             transform: `translateY(${virtualRow.start}px)`,
                           }}
-                          className={`p-2.5 transition-colors flex items-start gap-2.5 ${
-                            isSelected ? 'bg-[#181818]' : 'hover:bg-[#141414]'
-                          }`}
                         >
-                          <div className="pt-0.5 shrink-0">
-                            <SelectionCheckbox
-                              name={`retag-file-${item.file_id}`}
-                              checked={isSelected}
-                              disabled={isSkipped}
-                              onChange={() => toggleSelect(item.file_id)}
-                              label={`Select retag for ${item.path}`}
-                              inline
-                            />
-                          </div>
-
-                          <div className="min-w-0 flex-1 space-y-1.5 font-mono text-tiny leading-tight">
-                            <div className="flex items-center justify-between gap-2">
-                              <div
-                                tabIndex={0}
-                                role="group"
-                                aria-label="File path (scrolls horizontally)"
-                                className="min-w-0 flex-1 overflow-x-auto pb-1"
-                              >
-                                <div className="w-max min-w-full whitespace-nowrap font-semibold text-neutral-200" title={item.path}>
-                                  {item.path}
-                                </div>
-                              </div>
-                              {isSkipped && (
-                                <span className="px-1.5 py-0.5 rounded-[2px] bg-amber-950/80 border border-amber-800/60 text-amber-400 text-micro font-bold uppercase shrink-0">
-                                  {item.skipped_reason}
-                                </span>
-                              )}
-                            </div>
-
-                            {/* Diff Table */}
-                            {diffList.length > 0 && (
-                              <div
-                                tabIndex={0}
-                                role="group"
-                                aria-label="Tag changes (scrolls horizontally)"
-                                className="border border-[#262626] rounded-[3px] bg-[#0a0a0a] overflow-x-auto"
-                              >
-                                <table className="w-max min-w-full text-left text-micro">
-                                  <thead className="bg-[#141414] text-neutral-400 border-b border-[#222222]">
-                                    <tr>
-                                      <th className="py-1 px-2 font-semibold">Field</th>
-                                      <th className="py-1 px-2 font-semibold">Current</th>
-                                      <th className="py-1 px-2 font-semibold">Proposed</th>
-                                    </tr>
-                                  </thead>
-                                  <tbody className="divide-y divide-[#1a1a1a]">
-                                    {diffList.map((diff, dIdx) => (
-                                      <tr key={dIdx} className="hover:bg-[#121212]/60">
-                                        <td className="py-1 px-2 font-medium text-neutral-400 whitespace-nowrap">
-                                          {formatFieldName(diff.field)}
-                                        </td>
-                                        <td className="py-1 px-2 text-neutral-400 whitespace-nowrap" title={diff.current || undefined}>
-                                          {diff.current ? diff.current : <span className="text-neutral-600 italic">(empty)</span>}
-                                        </td>
-                                        <td className="py-1 px-2 text-[#e5a00d] font-medium whitespace-nowrap" title={diff.proposed || undefined}>
-                                          <div className="flex items-center gap-1">
-                                            <ArrowRight className="h-2.5 w-2.5 text-[#e5a00d]/70 shrink-0" />
-                                            <span>{diff.proposed || <span className="italic opacity-60">(empty)</span>}</span>
-                                          </div>
-                                        </td>
-                                      </tr>
-                                    ))}
-                                  </tbody>
-                                </table>
-                              </div>
-                            )}
-                          </div>
+                          <RetagRow
+                            item={item}
+                            isSelected={selectedIds.has(item.file_id)}
+                            onToggleSelect={toggleSelect}
+                          />
                         </div>
                       );
                     })}
