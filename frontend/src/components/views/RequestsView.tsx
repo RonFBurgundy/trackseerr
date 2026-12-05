@@ -250,7 +250,7 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
       {
         key: 'source',
         label: 'Source',
-        mobile: 'meta',
+        mobile: 'end',
         render: (r) => (
           <StatusChip tone="neutral" title={formatRequestSourceBadge(r)} className="max-w-full">
             {formatRequestSourceBadge(r)}

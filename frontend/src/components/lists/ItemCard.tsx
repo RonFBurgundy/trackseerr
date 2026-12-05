@@ -135,38 +135,44 @@ function ItemCardInner<T>({
           </div>
         </div>
 
-        {/* Row 2: end + meta columns in a wrapping flex row */}
+        {/* Row 2: meta columns on left, end columns (badges) on right */}
         {(split.end.length > 0 || split.meta.length > 0) && (
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            {split.end.length > 0 && (
-              attention ? (
-                <button
-                  type="button"
-                  onClick={attention.onSelect}
-                  aria-label={attention.label}
-                  className="inline-flex items-center gap-1.5 rounded-[3px] text-left focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d] hover:opacity-90"
-                >
-                  {split.end.map((c) => (
-                    <span key={c.key} className="min-w-0">
-                      {c.render(item)}
-                    </span>
-                  ))}
-                </button>
-              ) : (
-                <div className="inline-flex items-center gap-1.5 min-w-0">
-                  {split.end.map((c) => (
-                    <span key={c.key} className="min-w-0">
-                      {c.render(item)}
-                    </span>
-                  ))}
-                </div>
-              )
+          <div className="flex items-center gap-2 text-xs min-w-0">
+            {split.meta.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1 text-neutral-400">
+                {split.meta.map((c) => (
+                  <span key={c.key} className="min-w-0">
+                    {c.render(item)}
+                  </span>
+                ))}
+              </div>
             )}
-            {split.meta.map((c) => (
-              <span key={c.key} className="min-w-0 text-neutral-400">
-                {c.render(item)}
-              </span>
-            ))}
+            {split.end.length > 0 && (
+              <div className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+                {attention ? (
+                  <button
+                    type="button"
+                    onClick={attention.onSelect}
+                    aria-label={attention.label}
+                    className="inline-flex items-center gap-1.5 rounded-[3px] text-left focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d] hover:opacity-90"
+                  >
+                    {split.end.map((c) => (
+                      <span key={c.key} className="min-w-0">
+                        {c.render(item)}
+                      </span>
+                    ))}
+                  </button>
+                ) : (
+                  <div className="inline-flex items-center gap-1.5 min-w-0">
+                    {split.end.map((c) => (
+                      <span key={c.key} className="min-w-0">
+                        {c.render(item)}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
 
