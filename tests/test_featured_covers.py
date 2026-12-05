@@ -19,6 +19,7 @@ def clear_featured_cover_cache():
         playlists_routes._FEATURED_COVER_CACHE.clear()
 
 
+@pytest.mark.real_featured_covers
 def test_featured_uses_live_cover(api_test_env):
     client = api_test_env["client"]
     original_posters = {c["id"]: c["poster_url"] for c in playlists_routes.FEATURED_CHARTS}
@@ -41,6 +42,7 @@ def test_featured_uses_live_cover(api_test_env):
         assert chart["poster_url"] == original_posters[chart["id"]]
 
 
+@pytest.mark.real_featured_covers
 def test_featured_keeps_static_cover_on_failure(api_test_env):
     client = api_test_env["client"]
     expected_posters = {c["id"]: c["poster_url"] for c in playlists_routes.FEATURED_CHARTS}
@@ -66,6 +68,7 @@ def test_featured_keeps_static_cover_on_failure(api_test_env):
         assert chart["poster_url"] == expected_posters[chart["id"]]
 
 
+@pytest.mark.real_featured_covers
 def test_featured_cover_cached(api_test_env):
     client = api_test_env["client"]
     new_url = "https://i.scdn.co/image/cached"

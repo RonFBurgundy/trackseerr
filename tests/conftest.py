@@ -33,6 +33,10 @@ def pytest_configure(config):
     )
     config.addinivalue_line(
         "markers",
+        "real_featured_covers: run real _fetch_playlist_metadata during GET /api/playlists/featured (stubbed by default in tests)",
+    )
+    config.addinivalue_line(
+        "markers",
         "real_art_pipeline: keep the real art pre-cache / thumbnail pre-generate / startup-backfill schedulers "
         "instead of the autouse recording stubs",
     )
@@ -346,6 +350,27 @@ def _stub_artist_art_fill_by_default(request, monkeypatch):
         import trackseerr.artist_refresh as ar
 
         monkeypatch.setattr(ar, "_fill_missing_artist_art", lambda _st: None)
+
+
+@pytest.fixture(autouse=True)
+def _stub_featured_covers_by_default(request, monkeypatch):
+    """GET /api/playlists/featured calls _fetch_playlist_metadata, which hits Deezer/Spotify when unstubbed.
+    Opt out with ``@pytest.mark.real_featured_covers``."""
+    if not request.node.get_closest_marker("real_featured_covers"):
+        import trackseerr.api.routes.playlists as playlists_routes
+
+        with playlists_routes._FEATURED_COVER_LOCK:
+            playlists_routes._FEATURED_COVER_CACHE.clear()
+        monkeypatch.setattr(
+            playlists_routes,
+            "_fetch_playlist_metadata",
+            lambda *_args, **_kwargs: ("", "", ""),
+        )
+        yield
+        with playlists_routes._FEATURED_COVER_LOCK:
+            playlists_routes._FEATURED_COVER_CACHE.clear()
+    else:
+        yield
 
 
 _BANNED_HOSTS = ("musicbrainz.org", "brainzmash.cc", "api.deezer.com", "deezer.com", "coverartarchive.org", "itunes.apple.com")
