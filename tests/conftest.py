@@ -29,6 +29,10 @@ def pytest_configure(config):
     )
     config.addinivalue_line(
         "markers",
+        "real_artist_art_fill: run real _fill_missing_artist_art during artist refresh (patched to a no-op by default in tests)",
+    )
+    config.addinivalue_line(
+        "markers",
         "real_art_pipeline: keep the real art pre-cache / thumbnail pre-generate / startup-backfill schedulers "
         "instead of the autouse recording stubs",
     )
@@ -333,6 +337,17 @@ def _isolated_mediacover_service(request, monkeypatch):
     _reset()
 
 
+@pytest.fixture(autouse=True)
+def _stub_artist_art_fill_by_default(request, monkeypatch):
+    """_fill_missing_artist_art calls discovery_client.search_artist on every refresh of an artist without a
+    picture, which hits api.deezer.com when DiscoveryClient is unstubbed. Opt in with
+    ``@pytest.mark.real_artist_art_fill``."""
+    if not request.node.get_closest_marker("real_artist_art_fill"):
+        import trackseerr.artist_refresh as ar
+
+        monkeypatch.setattr(ar, "_fill_missing_artist_art", lambda _st: None)
+
+
 _BANNED_HOSTS = ("musicbrainz.org", "brainzmash.cc", "api.deezer.com", "deezer.com", "coverartarchive.org", "itunes.apple.com")
 _real_getaddrinfo = socket.getaddrinfo
 _network_violations: list[str] = []
@@ -458,15 +473,16 @@ class _ArtSchedulerCalls:
 
 @pytest.fixture(autouse=True)
 def art_scheduler_calls(request, monkeypatch):
-    """Art pre-cache, thumbnail pre-generation and the startup backfill start threads/pools that outlive a test, so
-    every test gets recording no-ops. Opt back in to the real ones with ``@pytest.mark.real_art_pipeline`` (or the
-    ``real_art_pipeline`` fixture); the recorder is still returned but stays empty."""
-    from trackseerr import art_pipeline, art_thumbs
+    """Art pre-cache, thumbnail pre-generation, startup backfill and cover fallback start threads/pools that outlive
+    a test, so every test gets recording no-ops. Opt back in to the real ones with ``@pytest.mark.real_art_pipeline``
+    (or the ``real_art_pipeline`` fixture); the recorder is still returned but stays empty."""
+    from trackseerr import art_fallback, art_pipeline, art_thumbs
 
     calls = _ArtSchedulerCalls()
     if request.node.get_closest_marker("real_art_pipeline") or "real_art_pipeline" in request.fixturenames:
         yield calls
         art_pipeline.stop_startup_backfill()
+        art_fallback.shutdown()
         return
     monkeypatch.setattr(
         art_pipeline, "schedule_precache", lambda *a, **kw: calls.precache.append((a, kw)) or None
@@ -484,6 +500,7 @@ def art_scheduler_calls(request, monkeypatch):
     monkeypatch.setattr(
         art_pipeline.art_backfill_scheduler, "start", lambda *a, **kw: calls.scheduler_start.append((a, kw)) or False
     )
+    monkeypatch.setattr(art_fallback, "request_album_cover_fallback", lambda *a, **kw: False)
     yield calls
 
 

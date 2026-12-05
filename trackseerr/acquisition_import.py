@@ -1453,7 +1453,11 @@ class ImportPipelineMixin(ImportCatalogMixin):
 
         track_id = job.item.get("track_id")
         track = db.get_library_track(str(track_id)) if track_id is not None else None
-        cat_id = req.get("catalog_track_id") if req else None
+        cat_id = (
+            db.get_request_catalog_link(str(req["id"]))[0]
+            if req and req.get("id") is not None
+            else None
+        )
         if track is None and cat_id is not None:
             track = db.get_library_track(str(cat_id))
 
@@ -1511,6 +1515,13 @@ class ImportPipelineMixin(ImportCatalogMixin):
             return None, False
         trk = db.get_library_track(str(owned["id"]))
         if not trk:
+            return None, False
+        album_id = trk.get("album_id") or owned.get("album_id")
+        owned_album = db.get_library_album(str(album_id)) if album_id is not None else None
+        owned_album_title = str((owned_album.get("title") if owned_album else None) or "")
+        file_title = str(metadata.get("title") or "")
+        file_album = str(metadata.get("album") or "")
+        if version_words(f"{file_title} {file_album}") != version_words(f"{owned_title} {owned_album_title}"):
             return None, False
         if self._existing_file_blocks_placement(db, job, af, metadata, trk):
             return None, True
