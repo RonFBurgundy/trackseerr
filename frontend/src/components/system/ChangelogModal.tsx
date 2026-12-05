@@ -57,7 +57,7 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({
                       {rel.unreleased ? 'Unreleased' : `v${rel.version}`}
                     </span>
                     {isCurrent && !rel.unreleased && (
-                      <span className="px-1.5 py-0.5 rounded-[2px] bg-[var(--accent-amber)]/20 border border-[var(--accent-amber)]/40 text-micro font-mono text-[var(--accent-amber)] font-semibold">
+                      <span className="px-1.5 py-0.5 rounded-[2px] bg-amber/20 border border-amber/40 text-micro font-mono text-[var(--accent-amber)] font-semibold">
                         CURRENT
                       </span>
                     )}

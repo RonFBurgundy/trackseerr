@@ -87,7 +87,7 @@ export const ManualImportModal: React.FC<ManualImportModalProps> = ({ scope, onC
         )}
 
         {mi.scanError && (
-          <div role="alert" className="p-3 rounded-[4px] border border-[var(--status-error)]/50 bg-[var(--status-error)]/10 text-xs font-mono text-[var(--status-error)]">
+          <div role="alert" className="p-3 rounded-[4px] border border-status-error/50 bg-status-error/10 text-xs font-mono text-[var(--status-error)]">
             {mi.scanError}
           </div>
         )}
@@ -128,7 +128,7 @@ export const ManualImportModal: React.FC<ManualImportModalProps> = ({ scope, onC
         )}
 
         {mi.commitError && (
-          <div role="alert" className="p-3 rounded-[4px] border border-[var(--status-error)]/50 bg-[var(--status-error)]/10 text-xs font-mono text-[var(--status-error)]">
+          <div role="alert" className="p-3 rounded-[4px] border border-status-error/50 bg-status-error/10 text-xs font-mono text-[var(--status-error)]">
             {mi.commitError}
           </div>
         )}

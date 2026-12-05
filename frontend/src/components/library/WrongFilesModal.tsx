@@ -444,7 +444,7 @@ export const WrongFilesModal: React.FC<WrongFilesModalProps> = ({ isOpen, onClos
           {error && (
             <div
               role="alert"
-              className="p-3 rounded-[3px] border border-[var(--status-error)]/50 bg-[var(--status-error)]/10 text-xs font-mono text-[var(--status-error)]"
+              className="p-3 rounded-[3px] border border-status-error/50 bg-status-error/10 text-xs font-mono text-[var(--status-error)]"
             >
               {error}
             </div>

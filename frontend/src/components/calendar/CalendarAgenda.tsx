@@ -72,7 +72,7 @@ export const CalendarAgenda: React.FC<CalendarAgendaProps> = ({ items, onNavigat
               <span className="text-xs font-mono font-bold uppercase tracking-wider text-[var(--text-primary)] flex items-center gap-2">
                 {dayLabel}
                 {isToday && (
-                  <span className="text-micro font-bold text-[var(--accent-amber)] bg-[var(--accent-amber)]/10 px-1.5 py-0.2 rounded-[2px]">
+                  <span className="text-micro font-bold text-[var(--accent-amber)] bg-amber/10 px-1.5 py-0.2 rounded-[2px]">
                     Today
                   </span>
                 )}

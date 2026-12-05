@@ -7,8 +7,8 @@ import { SelectionCheckbox, TapeDeckButton } from '@/components/ui';
 import type { ManualImportAlbumHit, ManualImportRow, MatchStrength } from '@/types/manualImport';
 
 const STRENGTH_CLASS: Record<MatchStrength, string> = {
-  strong: 'border-[var(--status-success)]/50 text-[var(--status-success)] bg-[var(--status-success)]/10',
-  weak: 'border-[var(--accent-amber)]/50 text-[var(--accent-amber)] bg-[var(--accent-amber)]/10',
+  strong: 'border-status-success/50 text-[var(--status-success)] bg-status-success/10',
+  weak: 'border-amber/50 text-[var(--accent-amber)] bg-amber/10',
   none: 'border-[var(--border-default)] text-[var(--text-muted)] bg-[var(--bg-surface-elevated)]',
 };
 
@@ -133,7 +133,7 @@ export const ManualImportRowView = React.memo<ManualImportRowViewProps>(function
   const identifyBusy = row.identify.phase === 'running';
 
   return (
-    <li className={`p-2.5 sm:p-3 rounded-[4px] border bg-[var(--bg-card)] ${duplicate ? 'border-[var(--status-error)]/60' : 'border-[var(--border-default)]'}`}>
+    <li className={`p-2.5 sm:p-3 rounded-[4px] border bg-[var(--bg-card)] ${duplicate ? 'border-status-error/60' : 'border-[var(--border-default)]'}`}>
       <div className="flex items-start gap-2.5">
         <SelectionCheckbox
           inline

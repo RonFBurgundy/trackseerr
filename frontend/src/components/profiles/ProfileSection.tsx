@@ -40,9 +40,9 @@ export const EmptyNote: React.FC<{ children: React.ReactNode }> = ({ children })
 
 export const Badge: React.FC<{ children: React.ReactNode; tone?: 'amber' | 'muted' | 'error' }> = ({ children, tone = 'muted' }) => {
   const toneClass = {
-    amber: 'border-[var(--accent-amber)]/50 text-[var(--accent-amber)]',
+    amber: 'border-amber/50 text-[var(--accent-amber)]',
     muted: 'border-[var(--border-default)] text-[var(--text-secondary)]',
-    error: 'border-[var(--status-error)]/60 text-[var(--status-error)]',
+    error: 'border-status-error/60 text-[var(--status-error)]',
   }[tone];
   return <span className={`inline-block rounded-[2px] border px-1.5 py-px text-micro font-mono uppercase tracking-wider ${toneClass}`}>{children}</span>;
 };

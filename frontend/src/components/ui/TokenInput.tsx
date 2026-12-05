@@ -79,7 +79,7 @@ export const TokenInput = forwardRef<TokenInputHandle, TokenInputProps>(function
             >
               <span className={`truncate ${isRegexTerm(t) ? 'font-mono text-[var(--accent-amber)]' : 'text-[var(--text-primary)]'}`}>{t}</span>
               {isRegexTerm(t) && (
-                <span className="rounded-[2px] border border-[var(--accent-amber)]/40 px-1 text-micro font-mono uppercase text-[var(--accent-amber)]">regex</span>
+                <span className="rounded-[2px] border border-amber/40 px-1 text-micro font-mono uppercase text-[var(--accent-amber)]">regex</span>
               )}
               <button
                 type="button"
