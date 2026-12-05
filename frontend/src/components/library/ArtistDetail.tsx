@@ -28,7 +28,7 @@ import { useBulkSelection } from '@/hooks/useBulkSelection';
 import { useAlbumBulkEdit } from '@/hooks/useAlbumBulkEdit';
 import { errorMessage } from '@/services/apiClient';
 import { deleteExclusion } from '@/services/exclusionsService';
-import { ConfirmDialog, MachinedCard, TactileSwitch, TapeDeckButton, TabStrip, CassetteLoader, OverflowMenu, type OverflowMenuItem } from '@/components/ui';
+import { ConfirmDialog, MachinedCard, MonitorLed, TactileSwitch, TapeDeckButton, TabStrip, CassetteLoader, OverflowMenu, type OverflowMenuItem } from '@/components/ui';
 import { DetailHeaderBar, PageFrame } from '@/components/layout';
 
 import { ArtistAlbumCard } from './ArtistAlbumCard';
@@ -550,30 +550,33 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
                       </select>
                     </>
                   )}
-                  <TactileSwitch
-                    checked={!artist.excluded && artist.monitored === true}
-                    disabled={artist.excluded === true}
-                    variant={artist.excluded ? 'danger' : 'default'}
-                    title={
-                      artist.excluded
-                        ? `${artist.exclusion_reason || 'Excluded'}. Remove the exclusion to monitor it.`
-                        : undefined
-                    }
-                    onChange={(val) => void toggleArtist(val)}
-                    label={
-                      artist.excluded
-                        ? 'Excluded'
-                        : artist.monitored
-                        ? 'Monitored'
-                        : 'Unmonitored'
-                    }
-                    ariaLabel={
-                      artist.excluded
-                        ? `Excluded: ${artist.name}`
-                        : `Monitor ${artist.name}`
-                    }
-                    className="shrink-0 max-sm:-mx-1 max-sm:[&>span]:sr-only"
-                  />
+                  <span className="inline-flex items-center gap-2 shrink-0">
+                    <MonitorLed state={artist.excluded ? 'excluded' : artist.monitored ? 'monitored' : 'unmonitored'} />
+                    <TactileSwitch
+                      checked={!artist.excluded && artist.monitored === true}
+                      disabled={artist.excluded === true}
+                      variant={artist.excluded ? 'danger' : 'default'}
+                      title={
+                        artist.excluded
+                          ? `${artist.exclusion_reason || 'Excluded'}. Remove the exclusion to monitor it.`
+                          : undefined
+                      }
+                      onChange={(val) => void toggleArtist(val)}
+                      label={
+                        artist.excluded
+                          ? 'Excluded'
+                          : artist.monitored
+                          ? 'Monitored'
+                          : 'Unmonitored'
+                      }
+                      ariaLabel={
+                        artist.excluded
+                          ? `Excluded: ${artist.name}`
+                          : `Monitor ${artist.name}`
+                      }
+                      className="shrink-0 max-sm:-mx-1 [&>span]:sr-only"
+                    />
+                  </span>
                 </>
               )}
             </div>
