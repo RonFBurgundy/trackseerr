@@ -99,13 +99,9 @@ export const ListRow: React.FC<ListRowProps> = React.memo(({
 
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5 min-w-0">
-          {monitor && <MonitorLed state={monitor.state} className="sm:hidden" />}
           <p className="text-sm text-white truncate min-w-0" title={titleText}>
             {title}
           </p>
-          {chips && (
-            <div className="hidden sm:inline-flex items-center gap-1 shrink-0">{chips}</div>
-          )}
         </div>
         {(subtitle || chips) && (
           <div className="flex items-center gap-1.5 min-w-0">
@@ -118,6 +114,10 @@ export const ListRow: React.FC<ListRowProps> = React.memo(({
           </div>
         )}
       </div>
+
+      {chips && (
+        <div className="hidden sm:flex items-center justify-end gap-1 shrink-0">{chips}</div>
+      )}
 
       {hasActions && (
         <div className="hidden sm:flex items-center gap-1.5 shrink-0">
@@ -153,16 +153,19 @@ export const ListRow: React.FC<ListRowProps> = React.memo(({
       )}
 
       {monitor && (
-        <div className="hidden sm:inline-flex shrink-0">
-          <TactileSwitch
-            checked={monitor.state === 'monitored'}
-            disabled={monitor.disabled || monitor.state === 'excluded' || !monitor.onToggle}
-            variant={monitor.state === 'excluded' ? 'danger' : 'default'}
-            title={monitor.disabledReason}
-            ariaLabel={monitor.label}
-            onChange={() => monitor.onToggle?.()}
-          />
-        </div>
+        <span className="inline-flex items-center gap-2 shrink-0">
+          <MonitorLed state={monitor.state} />
+          <span className="hidden sm:inline-flex">
+            <TactileSwitch
+              checked={monitor.state === 'monitored'}
+              disabled={monitor.disabled || monitor.state === 'excluded' || !monitor.onToggle}
+              variant={monitor.state === 'excluded' ? 'danger' : 'default'}
+              title={monitor.disabledReason}
+              ariaLabel={monitor.label}
+              onChange={() => monitor.onToggle?.()}
+            />
+          </span>
+        </span>
       )}
 
       {trailing && <div className="shrink-0">{trailing}</div>}

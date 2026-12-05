@@ -266,16 +266,9 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
             )}
           </div>
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
-              {isAdmin && (
-                <span className="sm:hidden inline-flex shrink-0">
-                  <MonitorLed state={album.excluded ? 'excluded' : album.monitored ? 'monitored' : 'unmonitored'} />
-                </span>
-              )}
-              <h4 className="font-bold text-[13px] sm:text-sm leading-tight text-white truncate" title={album.title ?? undefined}>
-                {album.title}
-              </h4>
-            </div>
+            <h4 className="font-bold text-[13px] sm:text-sm leading-tight text-white truncate" title={album.title ?? undefined}>
+              {album.title}
+            </h4>
             <p className="text-[11px] sm:text-xs text-neutral-400 font-mono mt-0.5">
               {album.release_date ? album.release_date.substring(0, 4) : (album.year ?? 'Unknown Year')} &bull;{' '}
               {album.track_count ?? tracks.length} {(album.track_count ?? tracks.length) === 1 ? 'track' : 'tracks'}
@@ -296,19 +289,22 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
 
         <div className="flex items-center flex-shrink-0 -my-1.5">
           {isAdmin && (
-            <span className="hidden sm:inline-flex">
-              <TactileSwitch
-                checked={album.monitored === true}
-                disabled={album.excluded === true}
-                variant={album.excluded ? 'danger' : 'default'}
-                title={
-                  album.excluded
-                    ? `${album.exclusion_reason || 'Excluded'}. Remove the exclusion to monitor it.`
-                    : undefined
-                }
-                ariaLabel={album.excluded ? `Excluded: ${album.title ?? ''}` : `Monitor ${album.title ?? ''}`}
-                onChange={() => onToggleAlbumMonitored(album.id, album.monitored === true)}
-              />
+            <span className="inline-flex items-center gap-2">
+              <MonitorLed state={album.excluded ? 'excluded' : album.monitored ? 'monitored' : 'unmonitored'} />
+              <span className="hidden sm:inline-flex">
+                <TactileSwitch
+                  checked={album.monitored === true}
+                  disabled={album.excluded === true}
+                  variant={album.excluded ? 'danger' : 'default'}
+                  title={
+                    album.excluded
+                      ? `${album.exclusion_reason || 'Excluded'}. Remove the exclusion to monitor it.`
+                      : undefined
+                  }
+                  ariaLabel={album.excluded ? `Excluded: ${album.title ?? ''}` : `Monitor ${album.title ?? ''}`}
+                  onChange={() => onToggleAlbumMonitored(album.id, album.monitored === true)}
+                />
+              </span>
             </span>
           )}
           <button
