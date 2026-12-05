@@ -38,6 +38,8 @@ heading becomes the version and date.
 
 ### Fixed
 
+- Finished downloads that were the wrong version of a song (a live or unplugged take, a remix) are now blocklisted and searched again automatically instead of waiting for manual import. It gives up after three wrong grabs for the same song and leaves it for you.
+- A download of a song you already own below your quality cutoff now imports as an upgrade instead of waiting for manual import, and playlist downloads keep their link to the song in your library.
 - Song and artist names now match when they differ only by accents, fractions or dotted initials ("Beyoncé" and "Beyonce", "33⅓" and "33 1/3", "B.S." and "BS") everywhere names are compared, including imports and library search.
 - Albums with no cover on Cover Art Archive now get their cover from Deezer, and artists linked to MusicBrainz now get an artist picture.
 - Playlist tracks with a version label from Spotify, such as "Single Version", "Edit", "Bonus Track" or "2006 Remaster", now show as owned when your library has that song, instead of staying missing forever.
