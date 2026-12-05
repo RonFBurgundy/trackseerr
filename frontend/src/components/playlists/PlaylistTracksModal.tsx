@@ -7,6 +7,7 @@ import { errorMessage } from '@/services/apiClient';
 import type { Schema } from '@/types/apiSchema';
 import type { DiscoveryItem } from '@/types/models';
 import { FindTrackPanel } from './FindTrackPanel';
+import { MONITOR_STATE_BADGES, MONITOR_STATE_TONE } from './monitorStateBadges';
 
 export interface PlaylistTracksModalProps {
   isOpen: boolean;
@@ -19,6 +20,8 @@ export interface PlaylistTracksModalProps {
   isAdmin: boolean;
   /** Request a catalog song that is not in the library yet (from the Fix panel). */
   onRequest: (item: DiscoveryItem) => Promise<void>;
+  /** IDs of discovery items requested during this session. */
+  requestedIds?: ReadonlySet<string>;
 }
 
 type TrackFilter = 'all' | 'missing';
@@ -31,16 +34,19 @@ export const PlaylistTracksModal: React.FC<PlaylistTracksModalProps> = ({
   onOpenMissing,
   isAdmin,
   onRequest,
+  requestedIds,
 }) => {
   const { data, loading, error, reload } = usePlaylistTracks(isOpen ? playlistId : null);
   const [filter, setFilter] = useState<TrackFilter>('all');
   const [fixing, setFixing] = useState<Schema<'PlaylistTrackItem'> | null>(null);
+  const [requestedSinceOpen, setRequestedSinceOpen] = useState<boolean>(false);
   const [confirmIgnore, setConfirmIgnore] = useState<number | null>(null);
   const [ignoring, setIgnoring] = useState<boolean>(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const close = (): void => {
     setFixing(null);
+    setRequestedSinceOpen(false);
     setConfirmIgnore(null);
     setActionError(null);
     onClose();
@@ -99,10 +105,19 @@ export const PlaylistTracksModal: React.FC<PlaylistTracksModalProps> = ({
           playlistId={playlistId}
           playlistName={playlistName}
           track={{ title: fixing.title, artist: fixing.artist }}
-          onBack={() => setFixing(null)}
+          requestedIds={requestedIds}
+          onRequested={() => setRequestedSinceOpen(true)}
+          onBack={() => {
+            setFixing(null);
+            if (requestedSinceOpen) {
+              setRequestedSinceOpen(false);
+              void reload();
+            }
+          }}
           onRequest={onRequest}
           onDone={() => {
             setFixing(null);
+            setRequestedSinceOpen(false);
             void reload();
           }}
         />
@@ -154,6 +169,14 @@ export const PlaylistTracksModal: React.FC<PlaylistTracksModalProps> = ({
               const chips = hasChips ? (
                 <>
                   {t.status === 'missing' && <StatusChip tone="attention">Missing</StatusChip>}
+                  {t.status === 'missing' && t.monitor_state && t.monitor_state !== 'not_monitored' && (
+                    <StatusChip
+                      tone={MONITOR_STATE_TONE[t.monitor_state]}
+                      title={MONITOR_STATE_BADGES[t.monitor_state].title}
+                    >
+                      {MONITOR_STATE_BADGES[t.monitor_state].label}
+                    </StatusChip>
+                  )}
                   {t.status === 'ignored' && <StatusChip tone="off">Ignored</StatusChip>}
                   {t.suggestion === 'approved' && (
                     <StatusChip tone="success" title="Fixed - applies next sync">

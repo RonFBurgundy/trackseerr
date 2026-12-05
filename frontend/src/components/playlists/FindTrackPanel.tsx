@@ -1,7 +1,7 @@
-import React, { useId, useState } from 'react';
+import React, { useId, useMemo, useState } from 'react';
 import { ArrowLeft, Check, Loader2, Search } from 'lucide-react';
 import { TapeDeckButton } from '@/components/ui';
-import { isOwnedStatus } from '@/components/discovery/profileItems';
+import { ProfileRequestButton, effectiveStatus, isOwnedStatus } from '@/components/discovery';
 import { useFindTrack } from '@/hooks/useFindTrack';
 import { errorMessage } from '@/services/apiClient';
 import type { DiscoveryItem } from '@/types/models';
@@ -17,6 +17,10 @@ export interface FindTrackPanelProps {
   onRequest: (item: DiscoveryItem) => Promise<void>;
   /** A suggestion or report went through: the modal reloads its tracks. */
   onDone: () => void;
+  /** IDs of discovery items requested during this session. */
+  requestedIds?: ReadonlySet<string>;
+  /** Called after a request succeeds so the parent modal can refresh on Back. */
+  onRequested?: () => void;
 }
 
 const fieldClass =
@@ -29,7 +33,16 @@ export function searchPrefill(artist: string, title: string): string {
 }
 
 /** Inline panel of the tracks modal: find the right catalog song for a missing track, or report it. */
-export const FindTrackPanel: React.FC<FindTrackPanelProps> = ({ playlistId, playlistName, track, onBack, onRequest, onDone }) => {
+export const FindTrackPanel: React.FC<FindTrackPanelProps> = ({
+  playlistId,
+  playlistName,
+  track,
+  onBack,
+  onRequest,
+  onDone,
+  requestedIds,
+  onRequested,
+}) => {
   const ids = useId();
   const [query, setQuery] = useState<string>(() => searchPrefill(track.artist, track.title));
   const [confirmId, setConfirmId] = useState<string | null>(null);
@@ -37,8 +50,14 @@ export const FindTrackPanel: React.FC<FindTrackPanelProps> = ({ playlistId, play
   const [reporting, setReporting] = useState<boolean>(false);
   const [reportNote, setReportNote] = useState<string>('');
   const [requested, setRequested] = useState<ReadonlySet<string>>(new Set());
+  const [busyId, setBusyId] = useState<string | null>(null);
   const [requestError, setRequestError] = useState<string | null>(null);
   const fix = useFindTrack(playlistId, playlistName, track);
+
+  const allRequested = useMemo(
+    () => new Set([...(requestedIds ?? []), ...requested]),
+    [requestedIds, requested]
+  );
 
   const submitSearch = (e: React.FormEvent): void => {
     e.preventDefault();
@@ -52,11 +71,15 @@ export const FindTrackPanel: React.FC<FindTrackPanelProps> = ({ playlistId, play
 
   const request = async (item: DiscoveryItem): Promise<void> => {
     setRequestError(null);
+    setBusyId(item.id);
     try {
       await onRequest(item);
       setRequested((prev) => new Set([...prev, item.id]));
+      onRequested?.();
     } catch (err: unknown) {
       setRequestError(errorMessage(err, 'Request failed'));
+    } finally {
+      setBusyId(null);
     }
   };
 
@@ -116,7 +139,7 @@ export const FindTrackPanel: React.FC<FindTrackPanelProps> = ({ playlistId, play
             <ul className="flex flex-col gap-1">
               {fix.results.map((item) => {
                 const owned = isDiscoveryStatus(item.status) && isOwnedStatus(item.status);
-                const isRequested = requested.has(item.id);
+                const status = effectiveStatus(item.status, item.id, allRequested);
                 return (
                   <li key={item.id} className="rounded-[3px] border border-[#222222] bg-[#141414] px-2.5 py-2">
                     <div className="flex items-center gap-3">
@@ -136,9 +159,12 @@ export const FindTrackPanel: React.FC<FindTrackPanelProps> = ({ playlistId, play
                           This is it
                         </TapeDeckButton>
                       ) : (
-                        <TapeDeckButton size="sm" disabled={isRequested} onClick={() => void request(item)}>
-                          {isRequested ? 'Requested' : 'Request it'}
-                        </TapeDeckButton>
+                        <ProfileRequestButton
+                          status={status}
+                          busy={busyId === item.id}
+                          onRequest={() => void request(item)}
+                          label="Request it"
+                        />
                       )}
                     </div>
                     {owned && confirmId === item.id && (

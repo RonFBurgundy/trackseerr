@@ -13072,6 +13072,8 @@ export interface components {
             artist: string;
             /** Missing Track Id */
             missing_track_id?: number | null;
+            /** Monitor State */
+            monitor_state?: ("monitored" | "grabbed" | "requested" | "not_monitored") | null;
             /** Position */
             position: number;
             /**

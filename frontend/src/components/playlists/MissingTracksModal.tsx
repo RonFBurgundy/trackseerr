@@ -14,6 +14,7 @@ import { compactInputClass, compactLabelClass } from '@/components/settings/form
 import { usePlaylistServers } from '@/hooks';
 import type { MatchSource, MissingTrack, MediaTrackHit } from '@/services/missingService';
 import { errorMessage } from '@/services/apiClient';
+import { MONITOR_STATE_BADGES, MONITOR_STATE_TONE } from './monitorStateBadges';
 
 export interface MissingTracksModalProps {
   isOpen: boolean;
@@ -37,25 +38,6 @@ function formatDuration(ms?: number | null): string {
   const seconds = totalSeconds % 60;
   return `${minutes}:${seconds.toString().padStart(2, '0')}`;
 }
-
-const MONITOR_STATE_BADGES = {
-  monitored: {
-    label: 'Monitored',
-    title: "In your library's wanted list and searched automatically",
-  },
-  grabbed: {
-    label: 'Downloading',
-    title: 'Being downloaded',
-  },
-  requested: {
-    label: 'Requested',
-    title: 'Requested and being searched, but not in the music catalog yet',
-  },
-  not_monitored: {
-    label: 'Not monitored',
-    title: 'Not monitored or requested',
-  },
-} as const;
 
 export const MissingTracksModal: React.FC<MissingTracksModalProps> = ({
   isOpen,
@@ -413,7 +395,7 @@ export const MissingTracksModal: React.FC<MissingTracksModalProps> = ({
                   {tracks.map((track) => {
                     const chips = track.monitor_state ? (
                       <StatusChip
-                        tone={track.monitor_state === 'monitored' ? 'info' : 'neutral'}
+                        tone={MONITOR_STATE_TONE[track.monitor_state]}
                         title={MONITOR_STATE_BADGES[track.monitor_state].title}
                       >
                         {MONITOR_STATE_BADGES[track.monitor_state].label}
