@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
-import { Trash2, Plus, Save, X } from 'lucide-react';
+import React, { useId, useState } from 'react';
+import { Trash2, Plus, Save, X, ChevronDown } from 'lucide-react';
 import { TapeDeckButton, MachinedCard, TactileSwitch, ConfirmDangerButton, ActionBar } from '@/components/ui';
 import type { IndexerItem, MediaManagementSettings } from '@/types/models';
 import { useIndexerDraft, seedingDraftToPayload } from '@/hooks/useIndexerDraft';
+import { useProwlarrGuideOpen } from '@/hooks/useProwlarrGuideOpen';
 import { IndexerSeedingFields } from './IndexerSeedingFields';
 import { saveIndexer, deleteIndexer, testIndexer } from '@/services/settingsService';
 import { compactInputClass, compactLabelClass } from './formClasses';
@@ -21,6 +22,8 @@ export const IndexersPanel: React.FC<IndexersPanelProps> = ({ indexers, media, r
   const editing = indexers.find((i) => i.id === editingId) ?? null;
   const showSeeding = indexerType === 'torznab';
   const [isSaving, setIsSaving] = useState<boolean>(false);
+  const [guideOpen, setGuideOpen] = useProwlarrGuideOpen(indexers.length === 0);
+  const guideId = useId();
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -82,40 +85,60 @@ export const IndexersPanel: React.FC<IndexersPanelProps> = ({ indexers, media, r
 
   return (
     <div className="space-y-6">
-      <MachinedCard className="p-3 sm:p-5 max-w-xl">
-        <h4 className="text-xs font-bold uppercase font-mono text-white mb-4">Sync from Prowlarr (recommended)</h4>
-        <div className="space-y-2 text-xs text-neutral-300">
-          <p>Prowlarr sends its music indexers to TrackSeerr for you. You set this up in Prowlarr, not here.</p>
-          <ol className="list-decimal pl-5 space-y-1">
-            <li>
-              In Prowlarr, open <strong>Settings → Apps</strong> and click <strong>+</strong>.
-            </li>
-            <li>
-              Choose <strong>Lidarr</strong> (TrackSeerr speaks the Lidarr language).
-            </li>
-            <li>
-              <strong>Prowlarr Server</strong>: the address TrackSeerr uses to reach Prowlarr, e.g.{' '}
-              <code className="font-mono text-[#e5a00d]">http://prowlarr:9696</code>.
-            </li>
-            <li>
-              <strong>Lidarr Server</strong>: your TrackSeerr core address, e.g.{' '}
-              <code className="font-mono text-[#e5a00d]">http://trackseerr:5250</code> (two-container setup:{' '}
-              <code className="font-mono text-[#e5a00d]">http://trackseerr-core:5251</code>; the public Requests
-              container won&apos;t work).
-            </li>
-            <li>
-              <strong>API Key</strong>: your TrackSeerr API key from <strong>Settings → General → Security</strong>.
-            </li>
-            <li>
-              Leave <strong>Sync Level</strong> on <strong>Full Sync</strong>, click <strong>Test</strong>,{' '}
-              <strong>Save</strong>, then <strong>Sync App Indexers</strong>.
-            </li>
-          </ol>
-          <p className="text-[11px] text-neutral-500">
-            Synced indexers appear in the list below and stay up to date. Prowlarr only sends indexers with music
-            categories.
-          </p>
-        </div>
+      <MachinedCard className="w-full p-3 sm:p-4">
+        <button
+          type="button"
+          aria-expanded={guideOpen}
+          aria-controls={guideId}
+          onClick={() => setGuideOpen(!guideOpen)}
+          className="w-full flex items-center justify-between gap-3 text-left"
+        >
+          <span className="flex items-center gap-3 min-w-0">
+            <h4 className="text-xs font-bold uppercase font-mono text-white">Sync from Prowlarr (recommended)</h4>
+            {!guideOpen && (
+              <span className="text-[11px] text-neutral-500 hidden sm:inline truncate">
+                Set up in Prowlarr → Settings → Apps → Lidarr
+              </span>
+            )}
+          </span>
+          <ChevronDown
+            className={`h-4 w-4 shrink-0 text-neutral-400 transition-transform ${guideOpen ? 'rotate-180' : ''}`}
+          />
+        </button>
+        {guideOpen && (
+          <div id={guideId} className="mt-3 space-y-2 text-xs text-neutral-300">
+            <p>Prowlarr sends its music indexers to TrackSeerr for you. You set this up in Prowlarr, not here.</p>
+            <ol className="list-decimal pl-5 space-y-1 sm:columns-2 sm:gap-6">
+              <li className="break-inside-avoid">
+                In Prowlarr, open <strong>Settings → Apps</strong> and click <strong>+</strong>.
+              </li>
+              <li className="break-inside-avoid">
+                Choose <strong>Lidarr</strong> (TrackSeerr speaks the Lidarr language).
+              </li>
+              <li className="break-inside-avoid">
+                <strong>Prowlarr Server</strong>: the address TrackSeerr uses to reach Prowlarr, e.g.{' '}
+                <code className="font-mono text-[#e5a00d]">http://prowlarr:9696</code>.
+              </li>
+              <li className="break-inside-avoid">
+                <strong>Lidarr Server</strong>: your TrackSeerr core address, e.g.{' '}
+                <code className="font-mono text-[#e5a00d]">http://trackseerr:5250</code> (two-container setup:{' '}
+                <code className="font-mono text-[#e5a00d]">http://trackseerr-core:5251</code>; the public Requests
+                container won&apos;t work).
+              </li>
+              <li className="break-inside-avoid">
+                <strong>API Key</strong>: your TrackSeerr API key from <strong>Settings → General → Security</strong>.
+              </li>
+              <li className="break-inside-avoid">
+                Leave <strong>Sync Level</strong> on <strong>Full Sync</strong>, click <strong>Test</strong>,{' '}
+                <strong>Save</strong>, then <strong>Sync App Indexers</strong>.
+              </li>
+            </ol>
+            <p className="text-[11px] text-neutral-500">
+              Synced indexers appear in the list below and stay up to date. Prowlarr only sends indexers with music
+              categories.
+            </p>
+          </div>
+        )}
       </MachinedCard>
 
       {indexers.length === 0 ? (
