@@ -482,7 +482,11 @@ def api_test_env(tmp_path):
 class TestEndpointsExpansion:
     """Validates new REST endpoints for the 5 features."""
 
-    def test_get_featured_charts(self, api_test_env):
+    def test_get_featured_charts(self, api_test_env, monkeypatch):
+        monkeypatch.setattr(
+            "trackseerr.api.routes.playlists._fetch_playlist_metadata",
+            lambda *_args, **_kwargs: ("x", "", ""),
+        )
         client = api_test_env["client"]
         resp = client.get("/api/playlists/featured")
         assert resp.status_code == 200
