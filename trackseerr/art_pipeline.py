@@ -185,6 +185,12 @@ def serve_art(db: Database, kind: str, row: dict[str, Any], settings: Optional[d
         served = resolve_served_art(kind, row, settings, db)
     if served is not None:
         register_served_art(db, kind, row, settings)
+    elif kind == "album":
+        url = _row_url(kind, row)
+        if not _is_remote(url) or mediacover_service.is_known_bad(url):
+            from trackseerr.art_fallback import request_album_cover_fallback
+
+            request_album_cover_fallback(db, row)
     return served
 
 
@@ -268,6 +274,9 @@ def shutdown() -> None:
         _precache_pending.clear()
     if executor is not None:
         executor.shutdown(wait=False, cancel_futures=True)
+    from trackseerr import art_fallback
+
+    art_fallback.shutdown()
     art_thumbs.shutdown()
 
 
