@@ -38,6 +38,8 @@ heading becomes the version and date.
 
 ### Fixed
 
+- Song and artist names now match when they differ only by accents, fractions or dotted initials ("Beyoncé" and "Beyonce", "33⅓" and "33 1/3", "B.S." and "BS") everywhere names are compared, including imports and library search.
+- Albums with no cover on Cover Art Archive now get their cover from Deezer, and artists linked to MusicBrainz now get an artist picture.
 - Playlist tracks with a version label from Spotify, such as "Single Version", "Edit", "Bonus Track" or "2006 Remaster", now show as owned when your library has that song, instead of staying missing forever.
 - Requested playlist songs with a version label are now found in the music catalog and show up in Wanted as monitored.
 - Requested songs that are only on a deluxe or soundtrack edition, or whose title uses a fraction like "33⅓", are now placed on the right album and show up in Wanted.
