@@ -1,7 +1,7 @@
 import React, { useId, useRef, useState } from 'react';
-import { Check, Image, Loader2, RefreshCw, Tag } from 'lucide-react';
+import { Check, ChevronDown, Image, Loader2, RefreshCw, Tag } from 'lucide-react';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { ListRow, ObsidianModal, SelectionCheckbox, StatusChip, TactileSwitch, TapeDeckButton } from '@/components/ui';
+import { FoldAway, ListRow, ObsidianModal, SelectionCheckbox, StatusChip, TactileSwitch, TapeDeckButton, useFoldOnScroll } from '@/components/ui';
 import { useRetagPreview } from '@/hooks/useRetagPreview';
 import { ApiError, errorMessage } from '@/services/apiClient';
 import { startLibraryRetag, type RetagPreviewItem, type RetagFieldDiff } from '@/services/retagService';
@@ -178,6 +178,7 @@ export const RetagModal: React.FC<RetagModalProps> = ({ scope, onClose, onRetagg
   });
 
   const parentRef = useRef<HTMLDivElement | null>(null);
+  const { folded, reveal } = useFoldOnScroll(parentRef);
 
   const rowVirtualizer = useVirtualizer({
     count: items.length,
@@ -384,56 +385,38 @@ export const RetagModal: React.FC<RetagModalProps> = ({ scope, onClose, onRetagg
               </div>
             ) : (
               <div className="flex flex-col min-h-0 flex-1 gap-3 sm:block sm:flex-none sm:space-y-3">
-                {/* Header Toolbar */}
-                <div className="shrink-0 flex flex-wrap items-center justify-between gap-3 border-b border-[#222222] pb-2 text-xs font-mono">
-                  <div className="flex items-center gap-2">
-                    <SelectionCheckbox
-                      name="retag-select-all"
-                      checked={allSelected}
-                      onChange={() => {
-                        if (allSelected) selectNone();
-                        else selectAll();
-                      }}
-                      label="Select all"
-                      inline
-                    />
-                    <span className="text-neutral-300">Select all</span>
-                    <span className="text-neutral-500">•</span>
-                    <button
-                      type="button"
-                      onClick={selectAll}
-                      className="text-neutral-400 hover:text-white transition-colors"
-                    >
-                      All
-                    </button>
-                    <span className="text-neutral-500">•</span>
-                    <button
-                      type="button"
-                      onClick={selectNone}
-                      className="text-neutral-400 hover:text-white transition-colors"
-                    >
-                      None
-                    </button>
-                  </div>
-
-                  <div className="flex items-center gap-3">
-                    <div className="flex items-center gap-1.5 text-neutral-300">
-                      <Image className="h-3.5 w-3.5 text-neutral-400 shrink-0" />
-                      <TactileSwitch
-                        id={embedArtId}
-                        name="retag-embed-art"
-                        label="Embed artwork"
-                        checked={embedArt}
-                        onChange={setEmbedArt}
-                      />
+                <FoldAway folded={folded}>
+                  <div className="shrink-0 flex flex-wrap items-center justify-between gap-3 pb-2 text-xs font-mono">
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={selectAll}
+                        className="text-neutral-400 hover:text-white transition-colors"
+                      >
+                        All
+                      </button>
+                      <span className="text-neutral-500">•</span>
+                      <button
+                        type="button"
+                        onClick={selectNone}
+                        className="text-neutral-400 hover:text-white transition-colors"
+                      >
+                        None
+                      </button>
                     </div>
 
-                    <span className="text-neutral-500">•</span>
+                    <div className="flex items-center gap-3">
+                      <div className="flex items-center gap-1.5 text-neutral-300">
+                        <Image className="h-3.5 w-3.5 text-neutral-400 shrink-0" />
+                        <TactileSwitch
+                          id={embedArtId}
+                          name="retag-embed-art"
+                          label="Embed artwork"
+                          checked={embedArt}
+                          onChange={setEmbedArt}
+                        />
+                      </div>
 
-                    <div className="flex items-center gap-2 text-neutral-400">
-                      <span>
-                        <strong className="text-white">{selectedIds.size}</strong> of {items.length} files selected
-                      </span>
                       <TapeDeckButton
                         size="sm"
                         onClick={() => void reload()}
@@ -444,6 +427,34 @@ export const RetagModal: React.FC<RetagModalProps> = ({ scope, onClose, onRetagg
                       </TapeDeckButton>
                     </div>
                   </div>
+                </FoldAway>
+
+                {/* Pinned Slim Toolbar */}
+                <div className="shrink-0 flex items-center gap-2 flex-nowrap overflow-x-auto py-1.5 border-b border-[#222222] text-xs font-mono">
+                  <SelectionCheckbox
+                    name="retag-select-all"
+                    checked={allSelected}
+                    onChange={() => {
+                      if (allSelected) selectNone();
+                      else selectAll();
+                    }}
+                    label="Select all"
+                    inline
+                  />
+                  <span className="text-neutral-300 whitespace-nowrap">Select all</span>
+                  <span className="text-neutral-400 whitespace-nowrap">
+                    <strong className="text-white">{selectedIds.size}</strong> of {items.length} files selected
+                  </span>
+                  {folded && (
+                    <TapeDeckButton
+                      size="xs"
+                      onClick={reveal}
+                      icon={<ChevronDown className="h-3 w-3" />}
+                      className="ml-auto shrink-0"
+                    >
+                      Filters
+                    </TapeDeckButton>
+                  )}
                 </div>
 
                 {/* Virtualized List Container */}
