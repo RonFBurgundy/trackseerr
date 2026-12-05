@@ -841,10 +841,15 @@ class TestCollectionsStorageAndAPI:
         data = res.json()
         assert data["mbid"] == "mbid-art-123"
         assert data["banner_url"] == "https://example.com/banner.jpg"
-        assert data["image_url"] == "https://example.com/image.jpg"
+        assert data["image_url"] == f"/api/library/artists/{art['id']}/image"
         assert data["bio"] == "Artist biography"
         assert data["genres"] == "Electronic, Synthpop"
         assert data["country"] == "FR"
+
+        with patch("trackseerr.art_pipeline.serve_art", return_value=None):
+            img_res = client.get(data["image_url"], headers=headers, follow_redirects=False)
+        assert img_res.status_code == 307
+        assert img_res.headers["location"] == "https://example.com/image.jpg"
 
     def test_collections_with_preview_covers(self, test_db: Database):
         # 1. Create collection
