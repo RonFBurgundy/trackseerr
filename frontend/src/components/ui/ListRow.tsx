@@ -1,4 +1,4 @@
-import React, { useId, useState } from 'react';
+import React, { useId, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { MonitorLed, type MonitorLedState } from './MonitorLed';
 import { OverflowMenu, type OverflowMenuItem } from './OverflowMenu';
@@ -70,8 +70,27 @@ export const ListRow: React.FC<ListRowProps> = React.memo(({
   const detailsId = useId();
   const [internalExpanded, setInternalExpanded] = useState(defaultExpanded);
   const [textOpen, setTextOpen] = useState(false);
+  const [clippable, setClippable] = useState(false);
+  const textBlockRef = useRef<HTMLDivElement>(null);
   const isControlled = expanded !== undefined;
   const open = isControlled ? expanded : internalExpanded;
+
+  useLayoutEffect(() => {
+    const el = textBlockRef.current;
+    if (!el) return;
+    const measure = () => {
+      const clipped =
+        textOpen ||
+        Array.from(el.querySelectorAll<HTMLElement>('[data-clip]')).some(
+          (n) => n.scrollWidth > n.clientWidth + 1,
+        );
+      setClippable((prev) => (prev === clipped ? prev : clipped));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [textOpen]);
 
   const handleTextClick = (e: React.MouseEvent<HTMLElement>) => {
     if (e.target instanceof Element && e.target.closest('a,button,input,select,label')) return;
@@ -80,6 +99,14 @@ export const ListRow: React.FC<ListRowProps> = React.memo(({
       (n) => n.scrollWidth > n.clientWidth + 1,
     );
     if (textOpen || clipped) setTextOpen(!textOpen);
+  };
+
+  const handleTextKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
+    if (e.target instanceof Element && e.target.closest('a,button,input,select,label')) return;
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      setTextOpen(!textOpen);
+    }
   };
 
   const toggleExpanded = () => {
@@ -128,7 +155,16 @@ export const ListRow: React.FC<ListRowProps> = React.memo(({
       <div className="flex items-center gap-2 sm:gap-3 px-2.5 py-1.5 min-w-0">
       {leading && <div className="shrink-0">{leading}</div>}
 
-      <div className="min-w-0 flex-1 cursor-pointer" onClick={handleTextClick}>
+      <div
+        ref={textBlockRef}
+        role={clippable ? 'button' : undefined}
+        tabIndex={clippable ? 0 : undefined}
+        aria-expanded={clippable ? textOpen : undefined}
+        className={`min-w-0 flex-1 cursor-pointer ${clippable ? 'focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d] rounded-[2px]' : ''}`}
+        onClick={handleTextClick}
+        onKeyDown={clippable ? handleTextKeyDown : undefined}
+      >
+        {clippable && <span className="sr-only">{textOpen ? ', expanded' : ', tap to read in full'}</span>}
         <div className="flex items-center gap-1.5 min-w-0">
           <p
             data-clip

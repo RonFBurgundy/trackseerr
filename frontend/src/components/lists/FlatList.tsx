@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import type { ListSortDir } from '@/types/activity';
@@ -185,6 +185,26 @@ function CardInner<T>({
   tone,
 }: RowProps<T> & { card: MobileCardLayout<T> }) {
   const [textOpen, setTextOpen] = useState(false);
+  const [clippable, setClippable] = useState(false);
+  const textBlockRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const el = textBlockRef.current;
+    if (!el) return;
+    const measure = () => {
+      const clipped =
+        textOpen ||
+        Array.from(el.querySelectorAll<HTMLElement>('[data-clip]')).some(
+          (n) => n.scrollWidth > n.clientWidth + 1,
+        );
+      setClippable((prev) => (prev === clipped ? prev : clipped));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [textOpen]);
+
   const handleTextClick = (e: React.MouseEvent<HTMLElement>) => {
     if (e.target instanceof Element && e.target.closest('a,button,input,select,label')) return;
     const el = e.currentTarget;
@@ -192,6 +212,14 @@ function CardInner<T>({
       (n) => n.scrollWidth > n.clientWidth + 1,
     );
     if (textOpen || clipped) setTextOpen(!textOpen);
+  };
+
+  const handleTextKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
+    if (e.target instanceof Element && e.target.closest('a,button,input,select,label')) return;
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      setTextOpen(!textOpen);
+    }
   };
   const actions = rowActions ? rowActions(item) : null;
   const hasEnd = card.end.length > 0 || actions !== null;
@@ -214,7 +242,16 @@ function CardInner<T>({
           />
         </div>
       )}
-      <div role="cell" className="min-w-0 flex-1 py-2 font-mono cursor-pointer" onClick={handleTextClick}>
+      <div
+        ref={textBlockRef}
+        role={clippable ? 'button' : 'cell'}
+        tabIndex={clippable ? 0 : undefined}
+        aria-expanded={clippable ? textOpen : undefined}
+        className={`min-w-0 flex-1 py-2 font-mono cursor-pointer ${clippable ? 'focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d] rounded-[2px]' : ''}`}
+        onClick={handleTextClick}
+        onKeyDown={clippable ? handleTextKeyDown : undefined}
+      >
+        {clippable && <span className="sr-only">{textOpen ? ', expanded' : ', tap to read in full'}</span>}
         <div
           data-clip
           className={`text-sm leading-5 font-bold text-white ${textOpen ? 'whitespace-normal break-words' : 'truncate'}`}
