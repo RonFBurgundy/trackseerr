@@ -185,12 +185,12 @@ def serve_art(db: Database, kind: str, row: dict[str, Any], settings: Optional[d
         served = resolve_served_art(kind, row, settings, db)
     if served is not None:
         register_served_art(db, kind, row, settings)
-    elif kind == "album":
+    elif kind in ("album", "artist"):
         url = _row_url(kind, row)
         if not _is_remote(url) or mediacover_service.is_known_bad(url):
-            from trackseerr.art_fallback import request_album_cover_fallback
+            from trackseerr.art_fallback import request_album_cover_fallback, request_artist_image_fallback
 
-            request_album_cover_fallback(db, row)
+            (request_album_cover_fallback if kind == "album" else request_artist_image_fallback)(db, row)
     return served
 
 
