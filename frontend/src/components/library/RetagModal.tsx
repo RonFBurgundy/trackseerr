@@ -174,7 +174,7 @@ export const RetagModal: React.FC<RetagModalProps> = ({ scope, onClose, onRetagg
         {libraryRetagStatus && (
           <div
             role="status"
-            className="p-3 rounded-[3px] border border-[var(--status-success)]/50 bg-[var(--status-success)]/10 text-xs font-mono text-[var(--status-success)] flex items-center gap-2"
+            className="p-3 rounded-[3px] border border-status-success/50 bg-status-success/10 text-xs font-mono text-[var(--status-success)] flex items-center gap-2"
           >
             <Check className="h-4 w-4 shrink-0" />
             <span>{libraryRetagStatus}</span>
@@ -184,7 +184,7 @@ export const RetagModal: React.FC<RetagModalProps> = ({ scope, onClose, onRetagg
         {displayError && (
           <div
             role="alert"
-            className="p-3 rounded-[3px] border border-[var(--status-error)]/50 bg-[var(--status-error)]/10 text-xs font-mono text-[var(--status-error)]"
+            className="p-3 rounded-[3px] border border-status-error/50 bg-status-error/10 text-xs font-mono text-[var(--status-error)]"
           >
             {displayError}
           </div>
@@ -193,7 +193,7 @@ export const RetagModal: React.FC<RetagModalProps> = ({ scope, onClose, onRetagg
         {isLibraryWide && !loading && !result && (
           <div
             role="note"
-            className="p-3 rounded-[3px] border border-[var(--accent-amber)]/50 bg-[var(--accent-amber)]/10 text-xs font-mono text-[var(--accent-amber)] space-y-2.5"
+            className="p-3 rounded-[3px] border border-amber/50 bg-amber/10 text-xs font-mono text-[var(--accent-amber)] space-y-2.5"
           >
             <p className="leading-relaxed">
               Retag the whole library in the background — every file whose tags differ from the catalog. Run &quot;MusicBrainz Release Match&quot; on the Tasks page first so release IDs are written.
@@ -271,7 +271,7 @@ export const RetagModal: React.FC<RetagModalProps> = ({ scope, onClose, onRetagg
             )}
 
             {(result.errors ?? []).length > 0 && (
-              <div className="p-3 rounded-[3px] border border-[var(--status-error)]/40 bg-[var(--status-error)]/10 space-y-1.5">
+              <div className="p-3 rounded-[3px] border border-status-error/40 bg-status-error/10 space-y-1.5">
                 <p className="text-xs font-bold text-[var(--status-error)] uppercase font-mono">
                   Errors ({(result.errors ?? []).length}):
                 </p>

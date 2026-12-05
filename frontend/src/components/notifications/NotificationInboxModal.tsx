@@ -131,7 +131,7 @@ export const NotificationInboxModal: React.FC<NotificationInboxModalProps> = ({
                   key={item.id}
                   className={`group relative flex items-start gap-3 p-3 rounded-[3px] border transition-colors ${
                     isUnread
-                      ? 'bg-[#181818] border-[var(--border-default)] hover:border-[var(--accent-amber)]/60'
+                      ? 'bg-[#181818] border-[var(--border-default)] hover:border-amber/60'
                       : 'bg-[#121212] border-[#222222] hover:border-[#333333]'
                   }`}
                 >

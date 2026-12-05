@@ -76,7 +76,7 @@ export const NavSearch: React.FC<NavSearchProps> = ({ access, onSelect, onActive
               onMouseEnter={() => setActiveIndex(i)}
               onClick={() => onSelect(entry)}
               className={`flex min-h-[40px] cursor-pointer items-center gap-2 rounded-[3px] border px-2.5 py-1 ${
-                i === activeIndex ? 'border-[var(--accent-amber)]/50 bg-[#151515]' : 'border-[#1e1e1e] bg-[#121212]'
+                i === activeIndex ? 'border-amber/50 bg-[#151515]' : 'border-[#1e1e1e] bg-[#121212]'
               }`}
             >
               <div className="min-w-0 flex-1">

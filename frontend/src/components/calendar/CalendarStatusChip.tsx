@@ -11,17 +11,17 @@ const STATUS_STYLES: Record<CalendarStatus, { label: string; dotClass: string; b
   downloaded: {
     label: 'Downloaded',
     dotClass: 'bg-[var(--status-success)] shadow-[0_0_5px_var(--status-success)]',
-    badgeClass: 'border-[var(--status-success)]/40 bg-[var(--status-success)]/10 text-[var(--status-success)]',
+    badgeClass: 'border-status-success/40 bg-status-success/10 text-[var(--status-success)]',
   },
   partial: {
     label: 'Partial',
     dotClass: 'bg-[var(--accent-amber)] shadow-[0_0_5px_var(--accent-amber)]',
-    badgeClass: 'border-[var(--accent-amber)]/40 bg-[var(--accent-amber)]/10 text-[var(--accent-amber)]',
+    badgeClass: 'border-amber/40 bg-amber/10 text-[var(--accent-amber)]',
   },
   missing: {
     label: 'Missing',
     dotClass: 'bg-[var(--status-error)] shadow-[0_0_5px_var(--status-error)]',
-    badgeClass: 'border-[var(--status-error)]/40 bg-[var(--status-error)]/10 text-[var(--status-error)]',
+    badgeClass: 'border-status-error/40 bg-status-error/10 text-[var(--status-error)]',
   },
   upcoming: {
     label: 'Upcoming',

@@ -31,7 +31,7 @@ export type TagPickerProps = TagPickerCommon &
 const chipBase =
   "relative inline-flex h-7 max-w-full items-center gap-1 rounded-[3px] border px-2 text-xs font-mono transition-colors after:absolute after:-inset-0.5 after:content-[''] focus-visible:outline-none focus-visible:border-[var(--accent-amber)] disabled:opacity-50";
 const chipOff = 'border-[var(--border-default)] bg-[var(--bg-surface-elevated)] text-[var(--text-secondary)] hover:text-white';
-const chipOn = 'border-[var(--accent-amber)]/60 bg-[var(--accent-amber)]/10 text-[var(--accent-amber)]';
+const chipOn = 'border-amber/60 bg-amber/10 text-[var(--accent-amber)]';
 
 /**
  * Multi-select of existing tags as toggle chips, plus inline create. Type to filter; Enter toggles the single or
@@ -182,7 +182,7 @@ export const TagPicker: React.FC<TagPickerProps> = (props) => {
             type="button"
             disabled={disabled || creating}
             onClick={() => void create()}
-            className={`${chipBase} border-dashed border-[var(--accent-amber)]/50 text-[var(--accent-amber)] hover:bg-[var(--accent-amber)]/10`}
+            className={`${chipBase} border-dashed border-amber/50 text-[var(--accent-amber)] hover:bg-amber/10`}
           >
             <Plus className="h-3 w-3 shrink-0" aria-hidden="true" />
             <span className="truncate">{`Create "${query}"`}</span>

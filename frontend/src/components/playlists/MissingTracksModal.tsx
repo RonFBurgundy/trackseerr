@@ -237,14 +237,14 @@ export const MissingTracksModal: React.FC<MissingTracksModalProps> = ({
         {errorMessageText && (
           <div
             role="alert"
-            className="p-3 rounded-[3px] border border-[var(--status-error)]/50 bg-[var(--status-error)]/10 text-xs font-mono text-[var(--status-error)]"
+            className="p-3 rounded-[3px] border border-status-error/50 bg-status-error/10 text-xs font-mono text-[var(--status-error)]"
           >
             {errorMessageText}
           </div>
         )}
 
         {statusMessage && (
-          <div className="p-3 rounded-[3px] border border-[var(--status-success)]/40 bg-[var(--status-success)]/10 text-xs font-mono text-[var(--status-success)] flex items-center gap-2">
+          <div className="p-3 rounded-[3px] border border-status-success/40 bg-status-success/10 text-xs font-mono text-[var(--status-success)] flex items-center gap-2">
             <Check className="h-4 w-4" />
             <span>{statusMessage}</span>
           </div>

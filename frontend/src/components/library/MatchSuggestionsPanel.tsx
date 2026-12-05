@@ -136,7 +136,7 @@ export const MatchSuggestionsPanel: React.FC<MatchSuggestionsPanelProps> = ({
     body = (
       <div
         role="alert"
-        className="p-3 rounded-[3px] border border-[var(--status-error)]/50 bg-[var(--status-error)]/10 text-xs font-mono text-[var(--status-error)] flex flex-wrap items-center justify-between gap-2"
+        className="p-3 rounded-[3px] border border-status-error/50 bg-status-error/10 text-xs font-mono text-[var(--status-error)] flex flex-wrap items-center justify-between gap-2"
       >
         <span>{error}</span>
         <TapeDeckButton size="sm" onClick={reload}>
@@ -148,7 +148,7 @@ export const MatchSuggestionsPanel: React.FC<MatchSuggestionsPanelProps> = ({
     body = (
       <div
         role="alert"
-        className="p-3 rounded-[3px] border border-[var(--status-error)]/50 bg-[var(--status-error)]/10 text-xs font-mono text-[var(--status-error)] flex flex-wrap items-center justify-between gap-2"
+        className="p-3 rounded-[3px] border border-status-error/50 bg-status-error/10 text-xs font-mono text-[var(--status-error)] flex flex-wrap items-center justify-between gap-2"
       >
         <span>MusicBrainz is not answering, try again later.</span>
         <TapeDeckButton size="sm" onClick={reload}>

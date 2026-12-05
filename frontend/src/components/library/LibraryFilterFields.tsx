@@ -121,7 +121,7 @@ export const LibraryFilterFields: React.FC<LibraryFilterFieldsProps> = ({
               const isIncluded = filters.genres.includes(g.value);
               const isExcluded = filters.excludeGenres.includes(g.value);
               const chipClass = isIncluded
-                ? 'border-[var(--accent-amber)]/60 bg-[var(--accent-amber)]/10 text-[var(--accent-amber)]'
+                ? 'border-amber/60 bg-amber/10 text-[var(--accent-amber)]'
                 : isExcluded
                 ? 'line-through border-red-500/40 bg-red-950/20 text-red-400'
                 : 'border-[var(--border-default)] bg-[var(--bg-surface-elevated)] text-[var(--text-secondary)] hover:text-white';
@@ -213,7 +213,7 @@ export const LibraryFilterFields: React.FC<LibraryFilterFieldsProps> = ({
                     }}
                     className={`relative inline-flex h-7 items-center gap-1 rounded-[3px] border px-2 text-xs font-mono transition-colors focus-visible:outline-none focus-visible:border-[var(--accent-amber)] ${
                       selected
-                        ? 'border-[var(--accent-amber)]/60 bg-[var(--accent-amber)]/10 text-[var(--accent-amber)]'
+                        ? 'border-amber/60 bg-amber/10 text-[var(--accent-amber)]'
                         : 'border-[var(--border-default)] bg-[var(--bg-surface-elevated)] text-[var(--text-secondary)] hover:text-white'
                     }`}
                   >
@@ -301,7 +301,7 @@ export const LibraryFilterFields: React.FC<LibraryFilterFieldsProps> = ({
                   }}
                   className={`relative inline-flex h-7 items-center gap-1 rounded-[3px] border px-2 text-xs font-mono transition-colors focus-visible:outline-none focus-visible:border-[var(--accent-amber)] ${
                     selected
-                      ? 'border-[var(--accent-amber)]/60 bg-[var(--accent-amber)]/10 text-[var(--accent-amber)]'
+                      ? 'border-amber/60 bg-amber/10 text-[var(--accent-amber)]'
                       : 'border-[var(--border-default)] bg-[var(--bg-surface-elevated)] text-[var(--text-secondary)] hover:text-white'
                   }`}
                 >
@@ -338,7 +338,7 @@ export const LibraryFilterFields: React.FC<LibraryFilterFieldsProps> = ({
                   }}
                   className={`relative inline-flex h-7 items-center gap-1 rounded-[3px] border px-2 text-xs font-mono transition-colors focus-visible:outline-none focus-visible:border-[var(--accent-amber)] ${
                     selected
-                      ? 'border-[var(--accent-amber)]/60 bg-[var(--accent-amber)]/10 text-[var(--accent-amber)]'
+                      ? 'border-amber/60 bg-amber/10 text-[var(--accent-amber)]'
                       : 'border-[var(--border-default)] bg-[var(--bg-surface-elevated)] text-[var(--text-secondary)] hover:text-white'
                   }`}
                 >
@@ -376,7 +376,7 @@ export const LibraryFilterFields: React.FC<LibraryFilterFieldsProps> = ({
                     }}
                     className={`relative inline-flex h-7 items-center gap-1 rounded-[3px] border px-2 text-xs font-mono transition-colors focus-visible:outline-none focus-visible:border-[var(--accent-amber)] ${
                       selected
-                        ? 'border-[var(--accent-amber)]/60 bg-[var(--accent-amber)]/10 text-[var(--accent-amber)]'
+                        ? 'border-amber/60 bg-amber/10 text-[var(--accent-amber)]'
                         : 'border-[var(--border-default)] bg-[var(--bg-surface-elevated)] text-[var(--text-secondary)] hover:text-white'
                     }`}
                   >

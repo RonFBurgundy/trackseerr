@@ -28,7 +28,7 @@ export const IssueThread: React.FC<IssueThreadProps> = ({ comments }) => {
           <li
             key={c.id}
             className={`px-3 py-2 rounded-[4px] border bg-[var(--bg-card)] ${
-              c.is_admin ? 'border-[var(--accent-amber)]/40' : 'border-[var(--border-default)]'
+              c.is_admin ? 'border-amber/40' : 'border-[var(--border-default)]'
             }`}
           >
             <div className="flex items-center justify-between gap-2 text-micro font-mono uppercase tracking-wider text-[var(--text-muted)]">

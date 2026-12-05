@@ -58,7 +58,7 @@ export const AdminIssueControls: React.FC<AdminIssueControlsProps> = ({ issue, b
       </FormField>
 
       {alias && (
-        <div className="space-y-2 p-2.5 rounded-[3px] border border-[var(--accent-amber)]/40 bg-[var(--accent-amber)]/10" role="group" aria-label="Suggested track match">
+        <div className="space-y-2 p-2.5 rounded-[3px] border border-amber/40 bg-amber/10" role="group" aria-label="Suggested track match">
           <p className="text-xs font-mono text-[var(--text-primary)] break-words">
             Spotify: {alias.source_artist} - {alias.source_title}
             {' \u2192 '}

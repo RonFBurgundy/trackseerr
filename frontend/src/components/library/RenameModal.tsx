@@ -308,7 +308,7 @@ export const RenameModal: React.FC<RenameModalProps> = ({ scope, onClose, onRena
         {error && (
           <div
             role="alert"
-            className="p-3 rounded-[3px] border border-[var(--status-error)]/50 bg-[var(--status-error)]/10 text-xs font-mono text-[var(--status-error)]"
+            className="p-3 rounded-[3px] border border-status-error/50 bg-status-error/10 text-xs font-mono text-[var(--status-error)]"
           >
             {error}
           </div>
@@ -336,7 +336,7 @@ export const RenameModal: React.FC<RenameModalProps> = ({ scope, onClose, onRena
             )}
 
             {result.errors.length > 0 && (
-              <div className="p-3 rounded-[3px] border border-[var(--status-error)]/40 bg-[var(--status-error)]/10 space-y-1.5">
+              <div className="p-3 rounded-[3px] border border-status-error/40 bg-status-error/10 space-y-1.5">
                 <p className="text-xs font-bold text-[var(--status-error)] uppercase font-mono">
                   Errors ({result.errors.length}):
                 </p>
@@ -370,7 +370,7 @@ export const RenameModal: React.FC<RenameModalProps> = ({ scope, onClose, onRena
                 {safetyWarnings.length > 0 && (
                   <div
                     role="note"
-                    className="shrink-0 p-3 rounded-[3px] border border-[var(--accent-amber)]/50 bg-[var(--accent-amber)]/10 text-xs font-mono text-[var(--accent-amber)] space-y-1"
+                    className="shrink-0 p-3 rounded-[3px] border border-amber/50 bg-amber/10 text-xs font-mono text-[var(--accent-amber)] space-y-1"
                   >
                     <div className="flex items-start gap-2">
                       <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />

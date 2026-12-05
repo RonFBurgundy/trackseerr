@@ -65,12 +65,12 @@ export const CalendarGrid: React.FC<CalendarGridProps> = ({
               key={dateKey}
               className={`min-h-[110px] p-1.5 flex flex-col gap-1 transition-colors duration-150 ${
                 isCurrentMonth ? 'bg-[#0f0f0f]' : 'bg-[#0a0a0a]/60 opacity-40'
-              } ${isToday ? 'ring-1 ring-inset ring-[var(--accent-amber)]/60 bg-[#16130d]' : ''}`}
+              } ${isToday ? 'ring-1 ring-inset ring-amber/60 bg-[#16130d]' : ''}`}
             >
               {/* Day header row */}
               <div className="flex items-center justify-between px-1">
                 {isToday ? (
-                  <span className="text-micro font-mono font-bold uppercase tracking-wider text-[var(--accent-amber)] bg-[var(--accent-amber)]/10 px-1 rounded-[2px]">
+                  <span className="text-micro font-mono font-bold uppercase tracking-wider text-[var(--accent-amber)] bg-amber/10 px-1 rounded-[2px]">
                     Today
                   </span>
                 ) : (

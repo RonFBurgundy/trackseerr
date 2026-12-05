@@ -67,7 +67,7 @@ export const KbpsSlider: React.FC<KbpsSliderProps> = ({ label, name, scale: base
     <div className="kbps-slider relative h-8" data-handle-top={top}>
       <div className="absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 rounded-[2px] border border-[var(--border-subtle)] bg-[var(--bg-canvas)]" aria-hidden="true">
         <div
-          className="absolute inset-y-0 rounded-[1px] bg-[var(--accent-amber)]/60"
+          className="absolute inset-y-0 rounded-[1px] bg-amber/60"
           style={{ left: `${pct(pos.min)}%`, width: `${Math.max(0.5, pct(pos.max) - pct(pos.min))}%` }}
         />
         {defaultTicks.map((v) => (
