@@ -13,6 +13,7 @@ heading becomes the version and date.
 
 ### Added
 
+- The library stats line shows **Below cutoff**: how many songs you have that are still waiting for a better-quality copy.
 - A playlist's song list shows **Requested**, **Downloading** or **Monitored** next to **Missing** when that song is already on its way.
 
 - **Repair Playlist Requests** on the Tasks page reopens playlist requests that were marked done with a different version of the song, and queues playlist songs that were never requested. It only runs when you start it.
