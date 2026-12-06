@@ -72,8 +72,8 @@ def test_system_trigger_rejects_duplicate_active_request_for_admin(db: Database,
         assert mock_grab.call_count == 1
 
 
-def test_admin_manual_request_without_trigger_unchanged(db: Database, cfg: Config):
-    """Admin user without trigger: duplicate active requests are allowed (current behaviour)."""
+def test_admin_manual_duplicate_request_rejected(db: Database, cfg: Config):
+    """Admin user without trigger: second identical active request is rejected with 409 duplicate."""
     admin = db.get_user("admin-1")
 
     with patch("trackseerr.request_submission.native_is_configured", return_value=True), patch(
@@ -90,17 +90,54 @@ def test_admin_manual_request_without_trigger_unchanged(db: Database, cfg: Confi
         )
         assert sub1.request["status"] == RequestStatus.PROCESSING
 
-        sub2 = submit_track_request(
+        with pytest.raises(RequestRejected) as exc_info:
+            submit_track_request(
+                db,
+                cfg,
+                admin,
+                title="Song A",
+                artist="Artist X",
+                source="api",
+                trigger=None,
+            )
+        assert exc_info.value.code == "duplicate"
+        assert exc_info.value.status_code == 409
+        assert mock_grab.call_count == 1
+
+
+def test_admin_duplicate_by_foreign_id_rejected(db: Database, cfg: Config):
+    """Admin user: second request with same foreign_id but different title/casing is rejected with 409 duplicate."""
+    admin = db.get_user("admin-1")
+
+    with patch("trackseerr.request_submission.native_is_configured", return_value=True), patch(
+        "trackseerr.request_submission.acquisition_coordinator.search_and_grab"
+    ) as mock_grab:
+        sub1 = submit_track_request(
             db,
             cfg,
             admin,
             title="Song A",
             artist="Artist X",
+            foreign_id="deezer:track:1",
             source="api",
             trigger=None,
         )
-        assert sub2.request["status"] == RequestStatus.PROCESSING
-        assert mock_grab.call_count == 2
+        assert sub1.request["status"] == RequestStatus.PROCESSING
+
+        with pytest.raises(RequestRejected) as exc_info:
+            submit_track_request(
+                db,
+                cfg,
+                admin,
+                title="song a (remastered)",
+                artist="artist x",
+                foreign_id="deezer:track:1",
+                source="api",
+                trigger=None,
+            )
+        assert exc_info.value.code == "duplicate"
+        assert exc_info.value.status_code == 409
+        assert mock_grab.call_count == 1
 
 
 def test_duplicate_allowed_after_first_request_available(db: Database, cfg: Config):

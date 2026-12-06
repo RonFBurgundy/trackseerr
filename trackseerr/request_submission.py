@@ -244,22 +244,21 @@ def submit_track_request(
     with user_request_lock(user["id"]):
         if not is_admin:
             _enforce_quota(db, user, {kind: 1})
-        if not is_admin or trigger is not None:
-            for r in db.list_requests(user_id=user["id"]):
-                if r.get("status") in ("pending", "processing", "approved"):
-                    match_title = (
-                        r.get("artist", "").lower() == clean_artist.lower()
-                        and r.get("title", "").lower() == clean_title.lower()
+        for r in db.list_requests(user_id=user["id"]):
+            if r.get("status") in ("pending", "processing", "approved"):
+                match_title = (
+                    r.get("artist", "").lower() == clean_artist.lower()
+                    and r.get("title", "").lower() == clean_title.lower()
+                )
+                match_fid = (
+                    bool(foreign_id)
+                    and bool(r.get("foreign_id"))
+                    and r.get("foreign_id") == foreign_id
+                )
+                if match_title or match_fid:
+                    raise RequestRejected(
+                        "duplicate", 409, "You have already submitted an active request for this item"
                     )
-                    match_fid = (
-                        bool(foreign_id)
-                        and bool(r.get("foreign_id"))
-                        and r.get("foreign_id") == foreign_id
-                    )
-                    if match_title or match_fid:
-                        raise RequestRejected(
-                            "duplicate", 409, "You have already submitted an active request for this item"
-                        )
 
         initial_status = RequestStatus.PROCESSING if is_auto_approved(user, config, kind) else RequestStatus.PENDING
 
