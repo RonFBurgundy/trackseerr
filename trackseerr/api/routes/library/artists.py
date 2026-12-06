@@ -15,6 +15,7 @@ from fastapi.responses import RedirectResponse
 
 from trackseerr import art_pipeline
 from trackseerr import lidarr_library
+from trackseerr.library_activity import annotate_in_progress, in_progress_ids
 from trackseerr.api.dependencies import (
     get_db,
     get_discovery_client,
@@ -227,6 +228,9 @@ def get_artist(
         albums,
         artist_name_by_id={artist["id"]: artist["name"]} if artist.get("id") and artist.get("name") else None,
     )
+    ids = in_progress_ids(db)
+    annotate_in_progress(db, "artist", [result], ids)
+    annotate_in_progress(db, "album", albums, ids)
     return _with_discovery_ids(db, [result])[0]
 
 @router.get("/artists/{artist_id}/image", dependencies=[Depends(require_core_tier)])

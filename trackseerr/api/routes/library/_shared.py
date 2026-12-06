@@ -37,6 +37,7 @@ from trackseerr.clients.lidarr import (
     MediaCover,
     _exc_text,
 )
+from trackseerr.library_activity import annotate_in_progress
 from trackseerr.library_manager import MODE_LIDARR, ModeChanged, get_library_mode, work_guard
 from trackseerr.mediacover import mediacover_service
 from trackseerr.storage import Database
@@ -582,6 +583,7 @@ def _enrich_artists(db: Database, artists: list[dict[str, Any]]) -> list[dict[st
         a_dict["track_file_count"] = tfc
         a_dict["image_url"] = artist_tile_image_url(a_dict)
         results.append(a_dict)
+    annotate_in_progress(db, "artist", results)
     return _with_discovery_ids(db, results)
 
 def _unlink_library_file(db: Database, file_row: dict[str, Any]) -> None:
@@ -660,6 +662,7 @@ def _enrich_albums(db: Database, albums: list[dict[str, Any]]) -> list[dict[str,
         a_dict["track_count"] = track_counts.get(album["id"], 0)
         a_dict["cover_url"] = _versioned_art_url("album", album["id"], a_dict.get("art_version"), a_dict.get("cover_url"))
         results.append(a_dict)
+    annotate_in_progress(db, "album", results)
     return results
 
 def _batch_load_track_enrichment(
@@ -765,6 +768,7 @@ def _enrich_tracks(db: Database, tracks: list[dict[str, Any]]) -> list[dict[str,
                     "album_id": eq_alb_id,
                     "album_title": eq_alb_title,
                 }
+    annotate_in_progress(db, "track", tracks)
     return tracks
 
 def _album_total_discs(db: Database, album_id: str, *extra: Any) -> int:

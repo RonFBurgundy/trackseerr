@@ -73,6 +73,7 @@ class LibraryTrackRecord(ApiModel):
     excluded: Optional[bool] = None
     exclusion_id: Optional[str] = None
     exclusion_reason: Optional[str] = None
+    in_progress: Optional[bool] = None  # native only: a download for it is queued, downloading or importing
 
 
 class MbUnlinkedAlbum(ApiModel):
@@ -260,6 +261,7 @@ class LibraryAlbumRecord(ApiModel):
     excluded: Optional[bool] = None
     exclusion_id: Optional[str] = None
     exclusion_reason: Optional[str] = None
+    in_progress: Optional[bool] = None  # native only: a download for it is queued, downloading or importing
 
 
 class LibraryArtistFields(ApiModel):
@@ -289,6 +291,7 @@ class LibraryArtistFields(ApiModel):
     excluded: Optional[bool] = None
     exclusion_id: Optional[str] = None
     exclusion_reason: Optional[str] = None
+    in_progress: Optional[bool] = None  # native only: a download for it is queued, downloading or importing
     created_at: Optional[str] = None
     updated_at: Optional[str] = None
     sort_name: Optional[str] = None
@@ -305,6 +308,7 @@ class LibraryArtistFields(ApiModel):
     size_bytes: Optional[int] = None  # Lidarr mode
     status: Optional[str] = None  # Lidarr mode: continuing / ended
     source: Optional[str] = None  # "lidarr" in Lidarr mode
+    in_progress: Optional[bool] = None  # native only: a download for it is queued, downloading or importing
 
 
 class LibraryArtistRecord(LibraryArtistFields):

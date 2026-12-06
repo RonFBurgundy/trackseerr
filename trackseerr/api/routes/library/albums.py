@@ -10,6 +10,7 @@ from fastapi.responses import RedirectResponse
 
 from trackseerr import art_pipeline
 from trackseerr import lidarr_library
+from trackseerr.library_activity import annotate_in_progress, in_progress_ids
 from trackseerr.match_suggestions import MIN_SUGGEST_CONFIDENCE
 from trackseerr.api.dependencies import (
     get_db,
@@ -126,6 +127,9 @@ def get_album(
         tracks,
         artist_name_by_id={result["artist_id"]: artist_name} if result.get("artist_id") and artist_name else None,
     )
+    ids = in_progress_ids(db)
+    annotate_in_progress(db, "album", [result], ids)
+    annotate_in_progress(db, "track", tracks, ids)
     result["tracks"] = tracks
     return result
 
