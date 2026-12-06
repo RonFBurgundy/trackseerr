@@ -134,6 +134,9 @@ def test_page_library_runs_while_writer_lock_held(db: Database) -> None:
     db.upsert_library_artist({"id": "A1", "name": "Artist 1", "monitored": True})
     db.upsert_library_artist({"id": "A2", "name": "Artist 2", "monitored": False})
     db.upsert_library_artist({"id": "A3", "name": "Artist 3", "monitored": True})
+    db.upsert_library_album({"id": "AL1", "artist_id": "A1", "title": "Album 1"})
+    db.upsert_library_album({"id": "AL2", "artist_id": "A2", "title": "Album 2"})
+    db.upsert_library_album({"id": "AL3", "artist_id": "A3", "title": "Album 3"})
 
     stats_result = None
     page_result = None

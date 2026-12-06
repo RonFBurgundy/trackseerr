@@ -1,7 +1,7 @@
 """Browse and statistics endpoints for artists, albums, and tracks."""
 
 import logging
-from typing import Any, Optional
+from typing import Annotated, Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status as http_status
 
@@ -105,7 +105,6 @@ def search_library_route(
     return search_library(db, q, limit)
 
 _STATUS_QUERY = Query(
-    None,
     description="Status-light filter: monitored, unmonitored, missing, upgrade, done, active, upcoming; artists also ended",
 )
 
@@ -118,7 +117,7 @@ def paged_artists(
     sort_dir: str = Query("asc", pattern=_SORT_DIR),
     q: Optional[str] = Query(None, max_length=200),
     monitored_only: bool = False,
-    status: Optional[str] = _STATUS_QUERY,
+    status: Annotated[Optional[str], _STATUS_QUERY] = None,
     facets: LibraryFacetFilter = Depends(facet_query),
     db: Database = Depends(get_db),
     client: Optional[LidarrClient] = Depends(get_lidarr_client),
@@ -142,7 +141,7 @@ def artists_index(
     sort_dir: str = Query("asc", pattern=_SORT_DIR),
     q: Optional[str] = Query(None, max_length=200),
     monitored_only: bool = False,
-    status: Optional[str] = _STATUS_QUERY,
+    status: Annotated[Optional[str], _STATUS_QUERY] = None,
     facets: LibraryFacetFilter = Depends(facet_query),
     db: Database = Depends(get_db),
     client: Optional[LidarrClient] = Depends(get_lidarr_client),
@@ -164,8 +163,8 @@ def paged_albums(
     q: Optional[str] = Query(None, max_length=200),
     monitored_only: bool = False,
     artist_id: Optional[str] = None,
-    has_file: Optional[bool] = Query(None, description="true: only albums with at least one library file; false: only albums without"),
-    status: Optional[str] = _STATUS_QUERY,
+    has_file: Annotated[Optional[bool], Query(description="true: only albums with at least one library file; false: only albums without")] = None,
+    status: Annotated[Optional[str], _STATUS_QUERY] = None,
     facets: LibraryFacetFilter = Depends(facet_query),
     db: Database = Depends(get_db),
     client: Optional[LidarrClient] = Depends(get_lidarr_client),
@@ -190,8 +189,8 @@ def albums_index(
     q: Optional[str] = Query(None, max_length=200),
     monitored_only: bool = False,
     artist_id: Optional[str] = None,
-    has_file: Optional[bool] = Query(None, description="true: only albums with at least one library file; false: only albums without"),
-    status: Optional[str] = _STATUS_QUERY,
+    has_file: Annotated[Optional[bool], Query(description="true: only albums with at least one library file; false: only albums without")] = None,
+    status: Annotated[Optional[str], _STATUS_QUERY] = None,
     facets: LibraryFacetFilter = Depends(facet_query),
     db: Database = Depends(get_db),
     client: Optional[LidarrClient] = Depends(get_lidarr_client),
@@ -214,8 +213,8 @@ def paged_tracks(
     monitored_only: bool = False,
     artist_id: Optional[str] = None,
     album_id: Optional[str] = None,
-    has_file: Optional[bool] = Query(None, description="true: only tracks with a library file; false: only tracks without"),
-    status: Optional[str] = _STATUS_QUERY,
+    has_file: Annotated[Optional[bool], Query(description="true: only tracks with a library file; false: only tracks without")] = None,
+    status: Annotated[Optional[str], _STATUS_QUERY] = None,
     facets: LibraryFacetFilter = Depends(facet_query),
     db: Database = Depends(get_db),
     client: Optional[LidarrClient] = Depends(get_lidarr_client),
@@ -251,8 +250,8 @@ def tracks_index(
     monitored_only: bool = False,
     artist_id: Optional[str] = None,
     album_id: Optional[str] = None,
-    has_file: Optional[bool] = Query(None, description="true: only tracks with a library file; false: only tracks without"),
-    status: Optional[str] = _STATUS_QUERY,
+    has_file: Annotated[Optional[bool], Query(description="true: only tracks with a library file; false: only tracks without")] = None,
+    status: Annotated[Optional[str], _STATUS_QUERY] = None,
     facets: LibraryFacetFilter = Depends(facet_query),
     db: Database = Depends(get_db),
     client: Optional[LidarrClient] = Depends(get_lidarr_client),
