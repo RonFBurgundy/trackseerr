@@ -250,6 +250,7 @@ class LibraryAlbumRecord(ApiModel):
     artist_name: Optional[str] = None
     track_count: Optional[int] = None
     track_file_count: Optional[int] = None
+    cutoff_unmet_track_count: Optional[int] = None  # native only: tracks whose file is below the quality cutoff
     in_profile: Optional[bool] = None  # artist detail: inside the artist's metadata profile (informational)
     order_index: Optional[int] = None  # collection detail only
     tracks: Optional[list[LibraryTrackRecord]] = None  # album detail only
@@ -302,6 +303,7 @@ class LibraryArtistFields(ApiModel):
     added_at: Optional[str] = None  # Lidarr mode
     total_track_count: Optional[int] = None  # Lidarr mode
     track_file_count: Optional[int] = None  # Lidarr mode
+    cutoff_unmet_track_count: Optional[int] = None  # native only: tracks whose file is below the quality cutoff
     size_bytes: Optional[int] = None  # Lidarr mode
     status: Optional[str] = None  # Lidarr mode: continuing / ended
     source: Optional[str] = None  # "lidarr" in Lidarr mode
@@ -383,6 +385,15 @@ class AlbumsPage(_PageBase):
 
 class TracksPage(_PageBase):
     records: list[LibraryTrackRecord]
+
+
+class LibraryInProgress(ApiModel):
+    """IDs of library items with an in-flight download, polled by the UI."""
+
+    track_ids: list[str]
+    album_ids: list[str]
+    album_download_ids: list[str]  # albums with a whole-album download; their tracks are all in progress
+    artist_ids: list[str]
 
 
 class LibrarySearchArtist(ApiModel):

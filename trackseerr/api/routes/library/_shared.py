@@ -5,7 +5,7 @@ import logging
 import os
 from pathlib import Path
 from collections.abc import Iterator, Sequence
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Literal, Optional
 
 from fastapi import Depends, HTTPException, Query, status
 from fastapi.responses import FileResponse, RedirectResponse, Response
@@ -553,6 +553,38 @@ def _artist_track_counts(db: Database, artist_ids: list[str]) -> dict[str, tuple
                 results[r[0]] = (int(r[1] or 0), int(r[2] or 0), int(r[3] or 0))
     return results
 
+
+_CUTOFF_COLUMNS: dict[str, str] = {
+    "album_id": "t.album_id",
+    "artist_id": "t.artist_id",
+}
+
+
+def _cutoff_unmet_counts(
+    db: Database, column: Literal["album_id", "artist_id"], ids: list[str]
+) -> dict[str, int]:
+    """Per-id count of distinct tracks whose library_files row has cutoff_met = 0."""
+    col_expr = _CUTOFF_COLUMNS.get(column)
+    if col_expr is None:
+        raise ValueError(f"Unsupported cutoff count column: {column!r}")
+    if not ids:
+        return {}
+    results: dict[str, int] = {}
+    with db.reader() as conn:
+        for chunk in _chunked(ids, 500):
+            placeholders = ",".join("?" for _ in chunk)
+            query = (
+                f"SELECT {col_expr}, COUNT(DISTINCT t.id) "
+                "FROM library_tracks t "
+                "JOIN library_files f ON f.track_id = t.id "
+                f"WHERE f.cutoff_met = 0 AND {col_expr} IN ({placeholders}) "
+                f"GROUP BY {col_expr}"
+            )
+            for row in conn.execute(query, list(chunk)).fetchall():
+                if row[0] is not None:
+                    results[str(row[0])] = int(row[1] or 0)
+    return results
+
 def _enrich_artists(db: Database, artists: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Attaches album/track counts and a resolved image URL to library artists."""
     if not artists:
@@ -569,6 +601,7 @@ def _enrich_artists(db: Database, artists: list[dict[str, Any]]) -> list[dict[st
                 )
                 album_counts.update(dict(album_cur.fetchall()))
     track_counts = _artist_track_counts(db, artist_ids)
+    cutoff_counts = _cutoff_unmet_counts(db, "artist_id", [str(aid) for aid in artist_ids])
     tag_ids = db.get_artist_tags_map(artist_ids)
 
     results: list[dict[str, Any]] = []
@@ -580,6 +613,7 @@ def _enrich_artists(db: Database, artists: list[dict[str, Any]]) -> list[dict[st
         a_dict["track_count"] = tc
         a_dict["total_track_count"] = ttc
         a_dict["track_file_count"] = tfc
+        a_dict["cutoff_unmet_track_count"] = cutoff_counts.get(str(artist["id"]), 0)
         a_dict["image_url"] = artist_tile_image_url(a_dict)
         results.append(a_dict)
     return _with_discovery_ids(db, results)
@@ -649,6 +683,8 @@ def _enrich_albums(db: Database, albums: list[dict[str, Any]]) -> list[dict[str,
                     artist_names[r[0]] = val
                     artist_names[str(r[0])] = val
 
+    cutoff_counts = _cutoff_unmet_counts(db, "album_id", [str(aid) for aid in album_ids])
+
     results: list[dict[str, Any]] = []
     for album in albums:
         a_dict = dict(album)
@@ -658,6 +694,7 @@ def _enrich_albums(db: Database, albums: list[dict[str, Any]]) -> list[dict[str,
         else:
             a_dict["artist_name"] = "Unknown Artist"
         a_dict["track_count"] = track_counts.get(album["id"], 0)
+        a_dict["cutoff_unmet_track_count"] = cutoff_counts.get(str(album["id"]), 0)
         a_dict["cover_url"] = _versioned_art_url("album", album["id"], a_dict.get("art_version"), a_dict.get("cover_url"))
         results.append(a_dict)
     return results
