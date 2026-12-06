@@ -24,6 +24,7 @@ heading becomes the version and date.
 
 ### Changed
 
+- On phones, the artist page's Monitor and Profile menus sit in their own full-width row under the artist picture, so their names no longer get cut off.
 - Song lists on the playlist, missing-songs and album pages are tidier on phones: the title gets the whole line and actions moved into the ⋮ menu. Computers keep one main button on the row.
 - Status badges use one set of colors everywhere: orange needs you, green is done, blue is in progress, red went wrong, grey is a plain fact.
 - Quality badges are green only when a file meets your quality profile. Files still waiting for an upgrade show orange.
