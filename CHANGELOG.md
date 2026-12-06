@@ -24,6 +24,8 @@ heading becomes the version and date.
 
 ### Changed
 
+- The album window only offers **Submit to MusicBrainz** for albums MusicBrainz doesn't know at all. Albums already linked to MusicBrainz just show the button that opens them there.
+- On phones and tablets, the Library **Tracks** list uses the same rows as Missing and Requests: tap a row to read the full name, expand it for album, artist, length, size, file and date added, and use ⋮ to open the album or artist or to change monitoring.
 - On phones, the artist page's Monitor and Profile menus sit in their own full-width row under the artist picture, so their names no longer get cut off.
 - Song lists on the playlist, missing-songs and album pages are tidier on phones: the title gets the whole line and actions moved into the ⋮ menu. Computers keep one main button on the row.
 - Status badges use one set of colors everywhere: orange needs you, green is done, blue is in progress, red went wrong, grey is a plain fact.
