@@ -2767,6 +2767,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/library/in-progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Library In Progress
+         * @description IDs of library artists, albums, and tracks with an active download. Meant to be polled, so it is one cheap read.
+         */
+        get: operations["library_in_progress_api_library_in_progress_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/library/manual-import/album-tracks": {
         parameters: {
             query?: never;
@@ -9588,6 +9608,8 @@ export interface components {
             country?: string | null;
             /** Created At */
             created_at?: string | null;
+            /** Cutoff Unmet Track Count */
+            cutoff_unmet_track_count?: number | null;
             /** Discovery Id */
             discovery_id?: string | null;
             /** End Year */
@@ -10114,6 +10136,8 @@ export interface components {
             cover_url?: string | null;
             /** Created At */
             created_at?: string | null;
+            /** Cutoff Unmet Track Count */
+            cutoff_unmet_track_count?: number | null;
             /** Excluded */
             excluded?: boolean | null;
             /** Exclusion Id */
@@ -10194,6 +10218,8 @@ export interface components {
             country?: string | null;
             /** Created At */
             created_at?: string | null;
+            /** Cutoff Unmet Track Count */
+            cutoff_unmet_track_count?: number | null;
             /** Discovery Id */
             discovery_id?: string | null;
             /** End Year */
@@ -10498,6 +10524,20 @@ export interface components {
         LibraryHealthWeekly: {
             /** Weekly */
             weekly: boolean;
+        };
+        /**
+         * LibraryInProgress
+         * @description IDs of library items with an in-flight download, polled by the UI.
+         */
+        LibraryInProgress: {
+            /** Album Download Ids */
+            album_download_ids: string[];
+            /** Album Ids */
+            album_ids: string[];
+            /** Artist Ids */
+            artist_ids: string[];
+            /** Track Ids */
+            track_ids: string[];
         };
         /**
          * LibraryIndexResponse
@@ -21223,6 +21263,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    library_in_progress_api_library_in_progress_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryInProgress"];
                 };
             };
         };
