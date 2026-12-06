@@ -43,6 +43,9 @@ function buildStats(s: LibraryStats): Stat[] {
   if (typeof s.missing_track_count === 'number') {
     out.push({ key: 'missing', label: 'Missing', value: fmt(s.missing_track_count), accent: s.missing_track_count > 0 });
   }
+  if (typeof s.cutoff_unmet_track_count === 'number') {
+    out.push({ key: 'cutoff', label: 'Below cutoff', value: fmt(s.cutoff_unmet_track_count), accent: s.cutoff_unmet_track_count > 0 });
+  }
   if (typeof s.total_size_bytes === 'number') out.push({ key: 'size', label: 'On disk', value: formatBytes(s.total_size_bytes) });
   return out;
 }
