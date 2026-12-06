@@ -1,7 +1,6 @@
 """In-flight download activity flags for native library records."""
 
 from dataclasses import dataclass
-from typing import Any, Literal
 
 from trackseerr.models import DownloadStatus
 from trackseerr.storage import Database
@@ -73,29 +72,3 @@ def in_progress_ids(db: Database) -> InProgressIds:
         artist_ids=artist_ids,
         direct_album_ids=direct_album_ids,
     )
-
-
-def annotate_in_progress(
-    db: Database,
-    kind: Literal["artist", "album", "track"],
-    rows: list[dict[str, Any]],
-    ids: InProgressIds | None = None,
-) -> None:
-    """Sets row['in_progress'] in place on native library artist, album, or track dicts."""
-    if not rows:
-        return
-    resolved = ids if ids is not None else in_progress_ids(db)
-    for row in rows:
-        row_id = row.get("id")
-        if kind == "track":
-            alb_id = row.get("album_id")
-            row["in_progress"] = (
-                (row_id is not None and str(row_id) in resolved.track_ids)
-                or (alb_id is not None and str(alb_id) in resolved.direct_album_ids)
-            )
-        elif kind == "album":
-            row["in_progress"] = row_id is not None and str(row_id) in resolved.album_ids
-        elif kind == "artist":
-            row["in_progress"] = row_id is not None and str(row_id) in resolved.artist_ids
-        else:
-            raise ValueError(f"Unknown library kind: {kind!r}")

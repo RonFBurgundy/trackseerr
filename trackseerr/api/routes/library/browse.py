@@ -19,6 +19,7 @@ from trackseerr.api.schemas.library import (
     AlbumsPage,
     ArtistsPage,
     LibraryFacetsResponse,
+    LibraryInProgress,
     LibraryIndexResponse,
     LibrarySearchResponse,
     LibraryStats,
@@ -35,6 +36,7 @@ from trackseerr.clients.lidarr import (
 from trackseerr.album_track_hydration import hydrate_album_tracks
 from trackseerr.clients.mbid_enricher import MbidEnricherClient
 from trackseerr.exclusions import annotate_exclusions
+from trackseerr.library_activity import in_progress_ids
 from trackseerr.library_search import search_library
 from trackseerr.library_filters import LibraryFacetFilter, library_facets
 from trackseerr.storage import Database
@@ -242,4 +244,21 @@ def tracks_index(
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=NATIVE_ONLY_DETAIL)
         return _lidarr_tracks_index(sort_key, sort_dir, album_id, client)
     return _index("tracks", sort_key, sort_dir, q, monitored_only, artist_id, album_id, db, facets=facets, has_file=has_file)
+
+
+@router.get("/in-progress", dependencies=[Depends(require_core_tier)], response_model=LibraryInProgress)
+def library_in_progress(
+    db: Database = Depends(get_db),
+    _admin: dict[str, Any] = Depends(require_admin),
+) -> LibraryInProgress:
+    """IDs of library artists, albums, and tracks with an active download. Meant to be polled, so it is one cheap read."""
+    if _is_lidarr(db):
+        return LibraryInProgress(track_ids=[], album_ids=[], album_download_ids=[], artist_ids=[])
+    ids = in_progress_ids(db)
+    return LibraryInProgress(
+        track_ids=sorted(ids.track_ids),
+        album_ids=sorted(ids.album_ids),
+        album_download_ids=sorted(ids.direct_album_ids),
+        artist_ids=sorted(ids.artist_ids),
+    )
 

@@ -10,7 +10,7 @@ from trackseerr.api.app import create_app
 from trackseerr.api.dependencies import get_config, get_db
 from trackseerr.auth import create_session_token, get_or_create_secret_key
 from trackseerr.config import Config
-from trackseerr.library_activity import annotate_in_progress, in_progress_ids
+from trackseerr.library_activity import in_progress_ids
 from trackseerr.models import DownloadClientConfig, DownloadDriverType, DownloadStatus
 from trackseerr.storage import Database
 
@@ -82,17 +82,10 @@ def test_track_download_lights_track_album_artist(test_db: Database) -> None:
     )
 
     ids = in_progress_ids(test_db)
-    tracks = [{"id": "T1", "album_id": "A1"}, {"id": "T2", "album_id": "A1"}, {"id": "T3", "album_id": "A2"}]
-    albums = [{"id": "A1"}, {"id": "A2"}]
-    artists = [{"id": "R1"}, {"id": "R2"}]
-
-    annotate_in_progress(test_db, "track", tracks, ids)
-    annotate_in_progress(test_db, "album", albums, ids)
-    annotate_in_progress(test_db, "artist", artists, ids)
-
-    assert [t["in_progress"] for t in tracks] == [True, False, False]
-    assert [a["in_progress"] for a in albums] == [True, False]
-    assert [r["in_progress"] for r in artists] == [True, False]
+    assert ids.track_ids == {"T1"}
+    assert ids.album_ids == {"A1"}
+    assert ids.artist_ids == {"R1"}
+    assert ids.direct_album_ids == set()
 
 
 def test_album_download_lights_all_its_tracks(test_db: Database) -> None:
@@ -112,17 +105,10 @@ def test_album_download_lights_all_its_tracks(test_db: Database) -> None:
     )
 
     ids = in_progress_ids(test_db)
-    tracks = [{"id": "T1", "album_id": "A1"}, {"id": "T2", "album_id": "A1"}, {"id": "T3", "album_id": "A2"}]
-    albums = [{"id": "A1"}, {"id": "A2"}]
-    artists = [{"id": "R1"}, {"id": "R2"}]
-
-    annotate_in_progress(test_db, "track", tracks, ids)
-    annotate_in_progress(test_db, "album", albums, ids)
-    annotate_in_progress(test_db, "artist", artists, ids)
-
-    assert [t["in_progress"] for t in tracks] == [True, True, False]
-    assert [a["in_progress"] for a in albums] == [True, False]
-    assert [r["in_progress"] for r in artists] == [True, False]
+    assert ids.track_ids == set()
+    assert ids.album_ids == {"A1"}
+    assert ids.artist_ids == {"R1"}
+    assert ids.direct_album_ids == {"A1"}
 
 
 def test_finished_states_do_not_light(test_db: Database) -> None:
@@ -164,12 +150,19 @@ def test_finished_states_do_not_light(test_db: Database) -> None:
     assert ids.direct_album_ids == set()
 
 
-def test_routes_expose_in_progress(test_db: Database, test_config: Config) -> None:
-    """Paged and detail library routes return in_progress=True on active items and False elsewhere."""
+def _client_and_headers(test_db: Database, test_config: Config) -> tuple[TestClient, dict[str, str]]:
+    app = create_app(db=test_db, config=test_config)
+    app.dependency_overrides[get_db] = lambda: test_db
+    app.dependency_overrides[get_config] = lambda: test_config
+    return TestClient(app), _admin_headers(test_db, test_config)
+
+
+def test_in_progress_endpoint(test_db: Database, test_config: Config) -> None:
+    """GET /api/library/in-progress returns sorted IDs for a track download and an album download."""
     _seed_catalog(test_db)
     test_db.create_active_download(
         {
-            "id": "dl-route-1",
+            "id": "dl-track-1",
             "client_id": "client-1",
             "title": "Track One",
             "artist": "Artist One",
@@ -179,39 +172,84 @@ def test_routes_expose_in_progress(test_db: Database, test_config: Config) -> No
             "album_id": "A1",
         }
     )
+    test_db.create_active_download(
+        {
+            "id": "dl-album-2",
+            "client_id": "client-1",
+            "title": "Album Two",
+            "artist": "Artist Two",
+            "item_type": "album",
+            "status": DownloadStatus.DOWNLOADING.value,
+            "track_id": None,
+            "album_id": "A2",
+        }
+    )
 
-    app = create_app(db=test_db, config=test_config)
-    app.dependency_overrides[get_db] = lambda: test_db
-    app.dependency_overrides[get_config] = lambda: test_config
-    client = TestClient(app)
-    headers = _admin_headers(test_db, test_config)
+    client, headers = _client_and_headers(test_db, test_config)
+    resp = client.get("/api/library/in-progress", headers=headers)
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "track_ids": ["T1"],
+        "album_ids": ["A1", "A2"],
+        "album_download_ids": ["A2"],
+        "artist_ids": ["R1", "R2"],
+    }
 
-    albums_resp = client.get("/api/library/albums/paged", headers=headers)
-    assert albums_resp.status_code == 200
-    albums_by_id: dict[str, Any] = {item["id"]: item for item in albums_resp.json()["records"]}
-    assert albums_by_id["A1"]["in_progress"] is True
-    assert albums_by_id["A2"]["in_progress"] is False
 
-    tracks_resp = client.get("/api/library/tracks/paged", params={"album_id": "A1"}, headers=headers)
-    assert tracks_resp.status_code == 200
-    tracks_by_id: dict[str, Any] = {item["id"]: item for item in tracks_resp.json()["records"]}
-    assert tracks_by_id["T1"]["in_progress"] is True
-    assert tracks_by_id["T2"]["in_progress"] is False
+def test_in_progress_endpoint_empty(test_db: Database, test_config: Config) -> None:
+    """GET /api/library/in-progress returns four empty lists when no live downloads exist."""
+    _seed_catalog(test_db)
+    client, headers = _client_and_headers(test_db, test_config)
+    resp = client.get("/api/library/in-progress", headers=headers)
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "track_ids": [],
+        "album_ids": [],
+        "album_download_ids": [],
+        "artist_ids": [],
+    }
 
-    artists_resp = client.get("/api/library/artists/paged", headers=headers)
-    assert artists_resp.status_code == 200
-    artists_by_id: dict[str, Any] = {item["id"]: item for item in artists_resp.json()["records"]}
-    assert artists_by_id["R1"]["in_progress"] is True
-    assert artists_by_id["R2"]["in_progress"] is False
+
+def test_cutoff_unmet_counts(test_db: Database, test_config: Config) -> None:
+    """cutoff_unmet_track_count counts distinct tracks with cutoff_met=0 on artists and albums."""
+    test_db.upsert_library_artist({"id": "R1", "name": "Artist One", "clean_name": "artist one"})
+    test_db.upsert_library_album({"id": "A1", "artist_id": "R1", "title": "Album One", "clean_name": "album one"})
+    test_db.upsert_library_album({"id": "A2", "artist_id": "R1", "title": "Album Two", "clean_name": "album two"})
+
+    test_db.upsert_library_track({"id": "T1", "artist_id": "R1", "album_id": "A1", "title": "Unmet", "track_number": 1})
+    test_db.upsert_library_track({"id": "T2", "artist_id": "R1", "album_id": "A1", "title": "Met", "track_number": 2})
+    test_db.upsert_library_track({"id": "T3", "artist_id": "R1", "album_id": "A1", "title": "No File", "track_number": 3})
+    test_db.upsert_library_track({"id": "T4", "artist_id": "R1", "album_id": "A2", "title": "A2 Met", "track_number": 1})
+
+    test_db.upsert_library_file({
+        "id": "F1", "track_id": "T1", "file_path": "/music/t1.mp3",
+        "relative_path": "t1.mp3", "codec": "MP3", "quality_name": "MP3-320", "cutoff_met": 0,
+    })
+    test_db.upsert_library_file({
+        "id": "F2", "track_id": "T2", "file_path": "/music/t2.flac",
+        "relative_path": "t2.flac", "codec": "FLAC", "quality_name": "FLAC", "cutoff_met": 1,
+    })
+    test_db.upsert_library_file({
+        "id": "F4", "track_id": "T4", "file_path": "/music/t4.flac",
+        "relative_path": "t4.flac", "codec": "FLAC", "quality_name": "FLAC", "cutoff_met": 1,
+    })
+
+    client, headers = _client_and_headers(test_db, test_config)
+
+    artists_paged = client.get("/api/library/artists/paged", headers=headers)
+    assert artists_paged.status_code == 200
+    assert artists_paged.json()["records"][0]["cutoff_unmet_track_count"] == 1
 
     artist_detail = client.get("/api/library/artists/R1", headers=headers)
     assert artist_detail.status_code == 200
     artist_json = artist_detail.json()
-    assert artist_json["in_progress"] is True
-    assert {a["id"]: a["in_progress"] for a in artist_json["albums"]} == {"A1": True}
+    assert artist_json["cutoff_unmet_track_count"] == 1
+    assert {a["id"]: a["cutoff_unmet_track_count"] for a in artist_json["albums"]} == {"A1": 1, "A2": 0}
+
+    albums_paged = client.get("/api/library/albums/paged", headers=headers)
+    assert albums_paged.status_code == 200
+    assert {a["id"]: a["cutoff_unmet_track_count"] for a in albums_paged.json()["records"]} == {"A1": 1, "A2": 0}
 
     album_detail = client.get("/api/library/albums/A1", headers=headers)
     assert album_detail.status_code == 200
-    album_json = album_detail.json()
-    assert album_json["in_progress"] is True
-    assert {t["id"]: t["in_progress"] for t in album_json["tracks"]} == {"T1": True, "T2": False}
+    assert album_detail.json()["cutoff_unmet_track_count"] == 1

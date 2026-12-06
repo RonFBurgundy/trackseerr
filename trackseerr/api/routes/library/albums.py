@@ -10,7 +10,6 @@ from fastapi.responses import RedirectResponse
 
 from trackseerr import art_pipeline
 from trackseerr import lidarr_library
-from trackseerr.library_activity import annotate_in_progress, in_progress_ids
 from trackseerr.match_suggestions import MIN_SUGGEST_CONFIDENCE
 from trackseerr.api.dependencies import (
     get_db,
@@ -58,7 +57,7 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
-from ._shared import (_is_lidarr, native_only, _lidarr_fetch, _lidarr_mutation, _lidarr_image, _versioned_art_url, _art_media_type, _native_art, _unlink_library_file, _enrich_albums)
+from ._shared import (_is_lidarr, native_only, _lidarr_fetch, _lidarr_mutation, _lidarr_image, _versioned_art_url, _art_media_type, _native_art, _unlink_library_file, _enrich_albums, _cutoff_unmet_counts)
 from .models import (AlbumMonitoredRequest, AlbumBulkEditRequest)
 
 # Most albums whose tracklists one bulk "monitor" request will fetch on demand.
@@ -127,9 +126,7 @@ def get_album(
         tracks,
         artist_name_by_id={result["artist_id"]: artist_name} if result.get("artist_id") and artist_name else None,
     )
-    ids = in_progress_ids(db)
-    annotate_in_progress(db, "album", [result], ids)
-    annotate_in_progress(db, "track", tracks, ids)
+    result["cutoff_unmet_track_count"] = _cutoff_unmet_counts(db, "album_id", [album_id]).get(str(album_id), 0)
     result["tracks"] = tracks
     return result
 
