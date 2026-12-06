@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { CheckSquare, Disc, Eye, FileText, FileWarning, Copy, FolderInput, Layers, Loader2, Music, RefreshCw, SlidersHorizontal, Tag, User, UserPlus, X } from 'lucide-react';
+import { CheckSquare, Disc, Eye, FileText, FileWarning, Copy, FolderInput, HardDrive, Layers, Loader2, Music, RefreshCw, SlidersHorizontal, Tag, User, UserPlus, X } from 'lucide-react';
 import type { UseLibraryReturn, LibraryTab } from '@/hooks/useLibrary';
 import type { AppRoute, LibraryRoute, NavigateOptions } from '@/hooks/useAppRoute';
 import { useLibraryDrilldown } from '@/hooks/useLibraryDrilldown';
@@ -10,6 +10,7 @@ import { useLibraryManager } from '@/hooks/useLibraryManager';
 import { useLibrarySearch, type LibrarySearchItem } from '@/hooks/useLibrarySearch';
 import { useLibraryFacets } from '@/hooks/useLibraryFacets';
 import { useLibraryFilters } from '@/hooks/useLibraryFilters';
+import { useLibraryOwnedOnly } from '@/hooks/useLibraryOwnedOnly';
 import { useSmartCollections } from '@/hooks/useSmartCollections';
 import { useTags } from '@/hooks/useTags';
 import { useToast } from '@/hooks/useToast';
@@ -138,6 +139,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   const [searchInput, setSearchInput] = useState<string>('');
   const query = useDebouncedValue(searchInput, SEARCH_DEBOUNCE_MS);
   const [monitoredOnly, setMonitoredOnly] = useState<boolean>(false);
+  const { ownedOnly, setOwnedOnly } = useLibraryOwnedOnly();
   const [importScope, setImportScope] = useState<ManualImportScope | null>(null);
   const [renameScope, setRenameScope] = useState<RenameScope | null>(null);
   const [retagScope, setRetagScope] = useState<RetagScope | null>(null);
@@ -541,6 +543,15 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       onSelect: () => setMonitoredOnly((v: boolean) => !v),
     });
   }
+  if ((activeTab === 'albums' || activeTab === 'tracks') && !lidarrMode) {
+    toolItems.push({
+      key: 'owned',
+      label: 'Owned only',
+      icon: <HardDrive className="h-3.5 w-3.5" />,
+      checked: ownedOnly,
+      onSelect: () => setOwnedOnly(!ownedOnly),
+    });
+  }
   if (selectAction) {
     toolItems.push({
       key: 'select',
@@ -723,6 +734,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
         <AlbumsPanel
           query={query}
           monitoredOnly={monitoredOnly}
+          ownedOnly={ownedOnly && !lidarrMode}
           facets={filtersQuery}
           isAdmin={isAdmin}
           reloadToken={catalogVersion}
@@ -744,6 +756,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
           <TracksPanel
             query={query}
             monitoredOnly={monitoredOnly}
+            ownedOnly={ownedOnly && !lidarrMode}
             facets={filtersQuery}
             isAdmin={isAdmin}
             reloadToken={catalogVersion}

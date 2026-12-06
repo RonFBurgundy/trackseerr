@@ -135,7 +135,7 @@ export * from './useTrackAliasForIssue';
 export * from './useFindTrack';
 export * from './useManualSearch';
 export * from './useRenameRelink';
-export * from './useTracksOwnedOnly';
+export * from './useLibraryOwnedOnly';
 export * from './useAddArtist';
 export * from './useMbSubmit';
 export * from './useMatchSuggestions';

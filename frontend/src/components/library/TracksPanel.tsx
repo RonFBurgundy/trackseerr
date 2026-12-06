@@ -9,7 +9,6 @@ import { useMonitoredOverrides } from '@/hooks/useMonitoredOverrides';
 import { useBulkSelection } from '@/hooks/useBulkSelection';
 import { useTrackBulkEdit } from '@/hooks/useTrackBulkEdit';
 import { useSelectAllMatching } from '@/hooks/useSelectAllMatching';
-import { useTracksOwnedOnly } from '@/hooks/useTracksOwnedOnly';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import {
   FlatList,
@@ -67,6 +66,8 @@ const getKey = (t: TrackItem): string | number => t.id;
 export interface TracksPanelProps {
   query: string;
   monitoredOnly: boolean;
+  /** When true, filter to tracks that have a file on disk. */
+  ownedOnly: boolean;
   isAdmin: boolean;
   reloadToken: number;
   onToggleMonitored: (trackId: number | string, monitored: boolean) => Promise<void>;
@@ -85,6 +86,7 @@ export interface TracksPanelProps {
 export const TracksPanel: React.FC<TracksPanelProps> = ({
   query,
   monitoredOnly,
+  ownedOnly,
   isAdmin,
   reloadToken,
   onToggleMonitored,
@@ -96,7 +98,6 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
   onOpenArtist,
   onOpenAlbum,
 }) => {
-  const { ownedOnly, setOwnedOnly } = useTracksOwnedOnly();
   const isDesktop = useMediaQuery('(min-width: 1024px)');
   const catalogFilters = useMemo<Readonly<Record<string, string | readonly string[]>>>(
     () => ({ ...(facets ?? {}), ...(ownedOnly ? { has_file: 'true' } : {}) }),
@@ -375,14 +376,6 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
   return (
     <section className="flex min-h-0 flex-col gap-2" aria-label="Tracks">
       <LibraryToolbarPortal slot={toolbarSlot}>
-        <TactileSwitch
-          id="library-tracks-owned-only"
-          name="tracks-owned-only"
-          label="Owned only"
-          checked={ownedOnly}
-          onChange={setOwnedOnly}
-          title="Show only tracks that have a file"
-        />
         <LibrarySortControl options={SORT_OPTIONS} sortKey={sortKey} sortDir={sortDir} onChange={changeSort} />
       </LibraryToolbarPortal>
       {canBulkEdit && selecting && (
@@ -428,7 +421,7 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
             : query
             ? 'No tracks match your search.'
             : ownedOnly
-            ? 'No owned tracks match \u2014 turn off Owned only to include missing tracks'
+            ? 'No owned tracks match \u2014 turn off Owned only in the \u22ef menu to include missing tracks'
             : 'No tracks found in library.'
         }
         rail={<ScrubberRail groups={index.groups} pending={index.pending} ariaLabel="Jump to group" />}
