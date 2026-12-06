@@ -2010,6 +2010,24 @@ class LibraryCatalogStoreMixin:
             )
             missing_track_count = int(cur.fetchone()[0] or 0)
 
+            # IN subquery restricts grouping to albums with at least one file, avoiding a full-table GROUP BY.
+            cur.execute(
+                "SELECT COALESCE(SUM(files >= n), 0), COALESCE(SUM(files < n), 0) "
+                "FROM (SELECT t.album_id, COUNT(*) n, SUM(t.has_file) files "
+                "FROM library_tracks t "
+                "WHERE t.album_id IN (SELECT album_id FROM library_tracks WHERE has_file = 1 AND album_id IS NOT NULL) "
+                "GROUP BY t.album_id)"
+            )
+            album_stats_row = cur.fetchone()
+            complete_album_count = int(album_stats_row[0] or 0) if album_stats_row else 0
+            partial_album_count = int(album_stats_row[1] or 0) if album_stats_row else 0
+
+            cur.execute(
+                "SELECT COUNT(DISTINCT t.album_id) FROM library_files f "
+                "JOIN library_tracks t ON t.id = f.track_id WHERE f.cutoff_met = 0"
+            )
+            cutoff_unmet_album_count = int(cur.fetchone()[0] or 0)
+
             return {
                 "source": "native",
                 "unmonitored_artist_count": artist_count - monitored_artist_count,
@@ -2027,6 +2045,9 @@ class LibraryCatalogStoreMixin:
                 "monitored_artist_count": monitored_artist_count,
                 "monitored_track_count": monitored_track_count,
                 "cutoff_unmet_track_count": cutoff_unmet_track_count,
+                "complete_album_count": complete_album_count,
+                "partial_album_count": partial_album_count,
+                "cutoff_unmet_album_count": cutoff_unmet_album_count,
             }
 
     # -------------------------------------------------------------------------

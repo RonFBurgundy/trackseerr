@@ -504,6 +504,9 @@ class TestLibraryStorageMigrationAndCRUD:
             "monitored_artist_count": 0,
             "monitored_track_count": 0,
             "cutoff_unmet_track_count": 0,
+            "complete_album_count": 0,
+            "partial_album_count": 0,
+            "cutoff_unmet_album_count": 0,
         }
 
         # Create library hierarchy
@@ -601,6 +604,32 @@ class TestLibraryStorageMigrationAndCRUD:
         assert stats_after_delete["file_count"] == 1
         assert stats_after_delete["total_size_bytes"] == 35000000
         assert stats_after_delete["cutoff_unmet_track_count"] == 0
+
+    def test_stats_album_counts(self, db: Database):
+        """Tests complete, partial, and cutoff_unmet album counts in library stats."""
+        artist = db.upsert_library_artist({"name": "Test Artist", "monitored": True})
+        album_a = db.upsert_library_album({"artist_id": artist["id"], "title": "Album A", "year": 2020})
+        album_b = db.upsert_library_album({"artist_id": artist["id"], "title": "Album B", "year": 2021})
+        album_c = db.upsert_library_album({"artist_id": artist["id"], "title": "Album C", "year": 2022})
+
+        # Album A: 2 tracks, both with files, one cutoff_met=0
+        a1 = db.upsert_library_track({"album_id": album_a["id"], "artist_id": artist["id"], "title": "A1"})
+        a2 = db.upsert_library_track({"album_id": album_a["id"], "artist_id": artist["id"], "title": "A2"})
+        db.upsert_library_file({"track_id": a1["id"], "file_path": "/music/a1.flac", "size_bytes": 100, "cutoff_met": True})
+        db.upsert_library_file({"track_id": a2["id"], "file_path": "/music/a2.mp3", "size_bytes": 50, "cutoff_met": False})
+
+        # Album B: 2 tracks, one with a file
+        b1 = db.upsert_library_track({"album_id": album_b["id"], "artist_id": artist["id"], "title": "B1"})
+        db.upsert_library_track({"album_id": album_b["id"], "artist_id": artist["id"], "title": "B2"})
+        db.upsert_library_file({"track_id": b1["id"], "file_path": "/music/b1.flac", "size_bytes": 100, "cutoff_met": True})
+
+        # Album C: no files
+        db.upsert_library_track({"album_id": album_c["id"], "artist_id": artist["id"], "title": "C1"})
+
+        stats = db.get_library_stats()
+        assert stats["complete_album_count"] == 1
+        assert stats["partial_album_count"] == 1
+        assert stats["cutoff_unmet_album_count"] == 1
 
     def test_library_mode_settings_persistence(self, db: Database):
         """Tests reading/updating library_mode between 'native' and 'lidarr'."""
