@@ -55,7 +55,7 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
 }) => {
   const { tracks, loading, error, patchMonitored, patchAllMonitored, reload } = useAlbumTracks(album ? album.id : null);
   const { settledVersion } = useLibraryInProgressView();
-  const lastSettledRef = useRef<number>(0);
+  const lastSettledRef = useRef<number>(settledVersion);
   useEffect(() => {
     if (settledVersion > lastSettledRef.current) {
       lastSettledRef.current = settledVersion;

@@ -165,7 +165,7 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
   const detail = useArtistDetail(artistId, onToast, onChanged);
   const { artist, loading, refreshing, patchAlbumMonitored, patchArtistMonitored, patchArtistTags, reloadArtist } = detail;
   const { isArtistActive, settledVersion } = useLibraryInProgressView();
-  const lastSettledRef = useRef<number>(0);
+  const lastSettledRef = useRef<number>(settledVersion);
   useEffect(() => {
     if (settledVersion > lastSettledRef.current) {
       lastSettledRef.current = settledVersion;
