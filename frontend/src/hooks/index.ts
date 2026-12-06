@@ -37,6 +37,7 @@ export * from './useLogFiles';
 export * from './useLogSettings';
 export * from './useStoredSuggestions';
 export * from './useVirtualPagedList';
+export * from './useStickyFits';
 export * from './useGroupIndex';
 export * from './useMediaQuery';
 export * from './usePolling';
