@@ -10,6 +10,7 @@ import { useLibraryManager } from '@/hooks/useLibraryManager';
 import { useLibrarySearch, type LibrarySearchItem } from '@/hooks/useLibrarySearch';
 import { useLibraryFacets } from '@/hooks/useLibraryFacets';
 import { useLibraryFilters } from '@/hooks/useLibraryFilters';
+import { useLibraryInProgress } from '@/hooks/useLibraryInProgress';
 import { useLibraryOwnedOnly } from '@/hooks/useLibraryOwnedOnly';
 import { useSmartCollections } from '@/hooks/useSmartCollections';
 import { useTags } from '@/hooks/useTags';
@@ -155,6 +156,12 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   const [listMode, setListMode] = useState<string | null>(null);
 
   const lidarrMode = (manager.state?.mode ?? listMode) === 'lidarr';
+  const { settledVersion } = useLibraryInProgress(Boolean(isAdmin && !lidarrMode));
+  useEffect(() => {
+    if (settledVersion > 0) {
+      void reloadCatalog();
+    }
+  }, [settledVersion, reloadCatalog]);
   useEffect(() => {
     if (!isAdmin || lidarrMode) return;
     const controller = new AbortController();

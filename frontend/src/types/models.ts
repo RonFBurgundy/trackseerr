@@ -76,6 +76,8 @@ export type TrackItem = Schema<'LibraryTrackRecord'>;
 
 export type LibraryStats = Schema<'LibraryStats'>;
 
+export type LibraryInProgress = Schema<'LibraryInProgress'>;
+
 export type QueueItem = Schema<'QueueItemResponse'>;
 
 /** Drivers `DownloadDriverType` accepts on the backend. */
