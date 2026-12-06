@@ -38,14 +38,22 @@ _ALBUM_UPGRADE_SUBQUERY = (
     "SELECT x.album_id FROM library_files f JOIN library_tracks x ON x.id = f.track_id "
     "WHERE f.cutoff_met = 0 AND x.album_id IS NOT NULL"
 )
+# Unary `+t.has_file = 0` disables the has_file index so SQLite drives the lookup from
+# monitored/owned albums instead of scanning ~300k unowned tracks (2.3-4.4s -> 0.05-0.24s).
 _ALBUM_STATUS_CLAUSES: dict[str, str] = {
     "monitored": "al.monitored = 1",
     "unmonitored": "al.monitored = 0",
-    "missing": "al.monitored = 1 AND al.id IN (SELECT album_id FROM library_tracks WHERE has_file = 0 AND album_id IS NOT NULL)",
+    "missing": (
+        "al.monitored = 1 AND al.id IN ("
+        "SELECT t.album_id FROM library_albums y JOIN library_tracks t ON t.album_id = y.id "
+        "WHERE y.monitored = 1 AND +t.has_file = 0)"
+    ),
     "upgrade": f"al.id IN ({_ALBUM_UPGRADE_SUBQUERY})",
     "done": (
         "al.id IN (SELECT album_id FROM library_tracks WHERE has_file = 1 AND album_id IS NOT NULL) "
-        "AND al.id NOT IN (SELECT album_id FROM library_tracks WHERE has_file = 0 AND album_id IS NOT NULL) "
+        "AND al.id NOT IN (SELECT t.album_id FROM library_tracks t "
+        "WHERE t.album_id IN (SELECT album_id FROM library_tracks WHERE has_file = 1 AND album_id IS NOT NULL) "
+        "AND +t.has_file = 0) "
         f"AND al.id NOT IN ({_ALBUM_UPGRADE_SUBQUERY})"
     ),
     "active": (
@@ -56,8 +64,8 @@ _ALBUM_STATUS_CLAUSES: dict[str, str] = {
 }
 
 _ARTIST_MISSING_SUBQUERY = (
-    "SELECT x.artist_id FROM library_tracks x JOIN library_albums y ON y.id = x.album_id "
-    "WHERE y.monitored = 1 AND x.has_file = 0 AND x.artist_id IS NOT NULL"
+    "SELECT t.artist_id FROM library_albums y JOIN library_tracks t ON t.album_id = y.id "
+    "WHERE y.monitored = 1 AND +t.has_file = 0 AND t.artist_id IS NOT NULL"
 )
 _ARTIST_UPGRADE_SUBQUERY = (
     "SELECT x.artist_id FROM library_files f JOIN library_tracks x ON x.id = f.track_id "
