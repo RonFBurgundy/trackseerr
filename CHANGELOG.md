@@ -25,6 +25,7 @@ heading becomes the version and date.
 
 ### Changed
 
+- **Owned only** moved into the Library ⋯ menu, next to Monitored only, and now filters the Albums tab as well as Tracks. It's one setting for both tabs and starts on.
 - The album window only offers **Submit to MusicBrainz** for albums MusicBrainz doesn't know at all. Albums already linked to MusicBrainz just show the button that opens them there.
 - On phones and tablets, the Library **Tracks** list uses the same rows as Missing and Requests: tap a row to read the full name, expand it for album, artist, length, size, file and date added, and use ⋮ to open the album or artist or to change monitoring.
 - On phones, the artist page's Monitor and Profile menus sit in their own full-width row under the artist picture, so their names no longer get cut off.
