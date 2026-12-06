@@ -52,15 +52,20 @@ const PILL_CLASS: Record<LibraryStatus, string> = {
   unmonitored: 'bg-neutral-700 text-white',
 };
 
+function formatBadgeCount(n: number): string {
+  if (n <= 999) return String(n);
+  if (n < 10_000) return `${(n / 1000).toFixed(1).replace(/\.0$/, '')}k`;
+  return `${Math.floor(n / 1000)}k`;
+}
+
 function renderTriggerBadge(value: LibraryStatus | null, count?: number | null): React.ReactNode {
   if (!value) return undefined;
   if (typeof count === 'number') {
-    const text = count > 99 ? '99+' : String(count);
     return (
       <span
-        className={`min-w-4 h-4 px-1 rounded-full text-[10px] leading-4 font-mono font-bold text-center ${PILL_CLASS[value]}`}
+        className={`min-w-4 h-4 px-1 rounded-full text-[10px] leading-4 font-mono font-bold text-center whitespace-nowrap ${PILL_CLASS[value]}`}
       >
-        {text}
+        {formatBadgeCount(count)}
       </span>
     );
   }
