@@ -184,7 +184,7 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
                 <ExternalLink className="h-4 w-4" />
               </a>
             )}
-            {isAdmin && !lidarrMode && album && !album.mb_release_id && (
+            {isAdmin && !lidarrMode && album && !mbAlbumUrl && (
               <TapeDeckButton
                 size="sm"
                 disabled={mbSubmit.isSubmitting}
