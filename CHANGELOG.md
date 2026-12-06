@@ -25,6 +25,7 @@ heading becomes the version and date.
 
 ### Changed
 
+- The stats line under each Library tab now leads with that tab's numbers (Albums: complete, partly owned, not owned, below cutoff; Tracks: files, missing, below cutoff), and the status-light legend shows on Albums and Tracks too. Album tiles now use the same status lights as everywhere else.
 - Library status lights now say more at a glance: green means you have it, yellow-green means you have it but a better-quality copy is wanted, amber means monitored songs are missing, and a slowly pulsing blue light means something is downloading or importing right now. The lights update by themselves while the page is open.
 - **Needs review → weak tag matches** now explain why each match was weak (for example, a different track number or a close-but-not-exact title) and show the file next to the album song.
 - **Owned only** moved into the Library ⋯ menu, next to Monitored only, and now filters the Albums tab as well as Tracks. It's one setting for both tabs and starts on.
