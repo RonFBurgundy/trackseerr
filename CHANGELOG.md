@@ -25,6 +25,8 @@ heading becomes the version and date.
 
 ### Changed
 
+- Library status lights now say more at a glance: green means you have it, yellow-green means you have it but a better-quality copy is wanted, amber means monitored songs are missing, and a slowly pulsing blue light means something is downloading or importing right now. The lights update by themselves while the page is open.
+- **Needs review → weak tag matches** now explain why each match was weak (for example, a different track number or a close-but-not-exact title) and show the file next to the album song.
 - **Owned only** moved into the Library ⋯ menu, next to Monitored only, and now filters the Albums tab as well as Tracks. It's one setting for both tabs and starts on.
 - The album window only offers **Submit to MusicBrainz** for albums MusicBrainz doesn't know at all. Albums already linked to MusicBrainz just show the button that opens them there.
 - On phones and tablets, the Library **Tracks** list uses the same rows as Missing and Requests: tap a row to read the full name, expand it for album, artist, length, size, file and date added, and use ⋮ to open the album or artist or to change monitoring.
