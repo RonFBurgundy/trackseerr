@@ -58,16 +58,119 @@ function str(value: unknown): string | null {
   return typeof value === 'string' && value.length > 0 ? value : null;
 }
 
+function num(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
 export interface WeakMatchInfo {
   title: string | null;
   sourceName: string | null;
   strength: string | null;
+  reason: string | null;
+  fileTitle: string | null;
+  fileTrack: number | null;
+  fileDisc: number | null;
+  fileDuration: number | null;
+  trackNumber: number | null;
+  discNumber: number | null;
+  trackDuration: number | null;
 }
 
 /** Narrows a weak_match finding's free-form `detail` to the fields the panel shows. */
 export function weakMatchInfo(finding: LibraryHealthFinding): WeakMatchInfo {
   const d = finding.detail;
-  return { title: str(d?.title), sourceName: str(d?.source_name), strength: str(d?.strength) };
+  return {
+    title: str(d?.title),
+    sourceName: str(d?.source_name),
+    strength: str(d?.strength),
+    reason: str(d?.reason),
+    fileTitle: str(d?.file_title),
+    fileTrack: num(d?.file_track_number),
+    fileDisc: num(d?.file_disc_number),
+    fileDuration: num(d?.file_duration),
+    trackNumber: num(d?.track_number),
+    discNumber: num(d?.disc_number),
+    trackDuration: num(d?.track_duration),
+  };
+}
+
+const WEAK_MATCH_REASONS: Readonly<Record<string, string>> = {
+  title_close: 'Matched on a close title, not an exact one.',
+  title_close_tie_duration: 'Several songs had a close title, so it picked the one closest in length.',
+  title_close_tie_first: 'Several songs had a close title, so it picked the first.',
+  title_duplicate: 'The album has more than one song with this title.',
+  title_tie_duration: 'Several songs share this title, so it picked the one closest in length.',
+  title_tie_first: 'Several songs share this title, so it picked the first.',
+  number_tie_duration: 'Several songs share this track number, so it picked the one closest in length.',
+  number_tie_first: 'Several songs share this track number, so it picked the first.',
+  wanted_preferred: 'It picked the song you asked for over the closest tag match.',
+};
+
+/** Plain-English explanation of why a weak match was flagged, or null for old findings lacking `reason`. */
+export function weakMatchExplanation(info: WeakMatchInfo): string | null {
+  if (info.reason === null) return null;
+  let fact = '';
+  if (info.fileTrack !== null && info.trackNumber !== null && info.fileTrack !== info.trackNumber) {
+    fact = `Track number differs: the file says ${info.fileTrack}, the album has ${info.trackNumber}. `;
+  } else if (info.fileDisc !== null && info.discNumber !== null && info.fileDisc !== info.discNumber) {
+    fact = `Disc differs: the file says ${info.fileDisc}, the album has ${info.discNumber}. `;
+  }
+  const reasonText = WEAK_MATCH_REASONS[info.reason] ?? "The tags didn't match one song exactly.";
+  return `${fact}${reasonText}`;
+}
+
+export interface WeakMatchCompareRow {
+  label: 'File' | 'Album';
+  number: string;
+  title: string;
+  length: string;
+}
+
+export interface WeakMatchCompare {
+  rows: [WeakMatchCompareRow, WeakMatchCompareRow];
+  differs: { number: boolean; title: boolean; length: boolean };
+}
+
+function formatTrackNumber(disc: number | null, track: number | null, showDisc: boolean): string {
+  if (track === null) return '—';
+  return showDisc && disc !== null ? `${disc}-${track}` : String(track);
+}
+
+function formatDuration(seconds: number | null): string {
+  if (seconds === null || seconds < 0) return '—';
+  const total = Math.round(seconds);
+  const mins = Math.floor(total / 60);
+  const secs = total % 60;
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
+}
+
+/** Builds a File-vs-Album comparison for a weak match, or null for old findings lacking `reason`. */
+export function weakMatchCompare(info: WeakMatchInfo): WeakMatchCompare | null {
+  if (info.reason === null) return null;
+  const showDisc = (info.fileDisc !== null && info.fileDisc > 1) || (info.discNumber !== null && info.discNumber > 1);
+  const trackDiffers = info.fileTrack !== null && info.trackNumber !== null && info.fileTrack !== info.trackNumber;
+  const discDiffers = info.fileDisc !== null && info.discNumber !== null && info.fileDisc !== info.discNumber;
+  return {
+    rows: [
+      {
+        label: 'File',
+        number: formatTrackNumber(info.fileDisc, info.fileTrack, showDisc),
+        title: info.fileTitle ?? '—',
+        length: formatDuration(info.fileDuration),
+      },
+      {
+        label: 'Album',
+        number: formatTrackNumber(info.discNumber, info.trackNumber, showDisc),
+        title: info.title ?? '—',
+        length: formatDuration(info.trackDuration),
+      },
+    ],
+    differs: {
+      number: trackDiffers || discDiffers,
+      title: info.fileTitle !== null && info.title !== null && info.fileTitle.trim() !== info.title.trim(),
+      length: info.fileDuration !== null && info.trackDuration !== null && Math.abs(info.fileDuration - info.trackDuration) > 5,
+    },
+  };
 }
 
 export function fileName(path: string): string {
