@@ -82,6 +82,7 @@ def seeded(db: Database, tmp_path: Path) -> dict[str, Any]:
         "metadata_json": '{"image_url": "https://example.com/a.jpg"}',
     })
     db.upsert_library_artist({"id": "art-2", "name": "Blur", "clean_name": "blur", "monitored": False})
+    db.upsert_library_album({"id": "alb-2", "artist_id": "art-2", "title": "Parklife", "clean_title": "parklife", "monitored": False})
     db.upsert_library_album({
         "id": "alb-1", "artist_id": "art-1", "title": "OK Computer", "clean_title": "ok computer", "year": 1997,
         "release_date": "1997-05-21", "cover_url": "https://example.com/c.jpg", "monitored": True,
