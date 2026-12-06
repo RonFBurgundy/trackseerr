@@ -254,3 +254,46 @@ def test_artists_without_albums_or_tracks_are_hidden(test_db):
     assert stats["artist_count"] == 2
     assert stats["monitored_artist_count"] == 1
     assert stats["unmonitored_artist_count"] == 1
+
+
+def test_unmonitored_missing_track_is_done_not_missing(test_db):
+    """An album whose only missing track is unmonitored is done, not missing (and same for its artist)."""
+    test_db.upsert_library_artist({"id": "R-UNMON", "name": "Unmonitored Missing Artist", "monitored": True})
+    test_db.upsert_library_album(
+        {
+            "id": "A-UNMON",
+            "artist_id": "R-UNMON",
+            "title": "Album With Unmonitored Bonus",
+            "release_date": "2020-01-01",
+            "year": 2020,
+            "monitored": True,
+        }
+    )
+    test_db.upsert_library_track(
+        {"id": "T-FILED", "album_id": "A-UNMON", "artist_id": "R-UNMON", "title": "Main Track", "track_number": 1, "monitored": True}
+    )
+    test_db.upsert_library_track(
+        {"id": "T-UNMON", "album_id": "A-UNMON", "artist_id": "R-UNMON", "title": "Bonus Track", "track_number": 2, "monitored": False}
+    )
+    test_db.upsert_library_file(
+        {
+            "id": "F-FILED",
+            "track_id": "T-FILED",
+            "file_path": "/music/main.flac",
+            "relative_path": "main.flac",
+            "codec": "FLAC",
+            "quality_name": "FLAC",
+            "size_bytes": 10_000_000,
+            "cutoff_met": 1,
+        }
+    )
+
+    alb_missing, _ = library_paging.page_library(test_db, "albums", 1, 50, "title", "asc", status="missing")
+    alb_done, _ = library_paging.page_library(test_db, "albums", 1, 50, "title", "asc", status="done")
+    assert {r["id"] for r in alb_missing} == set()
+    assert {r["id"] for r in alb_done} == {"A-UNMON"}
+
+    art_missing, _ = library_paging.page_library(test_db, "artists", 1, 50, "name", "asc", status="missing")
+    art_done, _ = library_paging.page_library(test_db, "artists", 1, 50, "name", "asc", status="done")
+    assert {r["id"] for r in art_missing} == set()
+    assert {r["id"] for r in art_done} == {"R-UNMON"}

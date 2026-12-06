@@ -57,7 +57,7 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
-from ._shared import (_is_lidarr, native_only, _lidarr_fetch, _lidarr_mutation, _lidarr_image, _versioned_art_url, _art_media_type, _native_art, _unlink_library_file, _enrich_albums, _cutoff_unmet_counts)
+from ._shared import (_is_lidarr, native_only, _lidarr_fetch, _lidarr_mutation, _lidarr_image, _versioned_art_url, _art_media_type, _native_art, _unlink_library_file, _enrich_albums, _cutoff_unmet_counts, _missing_monitored_counts)
 from .models import (AlbumMonitoredRequest, AlbumBulkEditRequest)
 
 # Most albums whose tracklists one bulk "monitor" request will fetch on demand.
@@ -127,6 +127,7 @@ def get_album(
         artist_name_by_id={result["artist_id"]: artist_name} if result.get("artist_id") and artist_name else None,
     )
     result["cutoff_unmet_track_count"] = _cutoff_unmet_counts(db, "album_id", [album_id]).get(str(album_id), 0)
+    result["missing_track_count"] = _missing_monitored_counts(db, "album_id", [album_id]).get(str(album_id), 0)
     result["tracks"] = tracks
     return result
 

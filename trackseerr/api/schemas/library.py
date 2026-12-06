@@ -251,6 +251,7 @@ class LibraryAlbumRecord(ApiModel):
     track_count: Optional[int] = None
     track_file_count: Optional[int] = None
     cutoff_unmet_track_count: Optional[int] = None  # native only: tracks whose file is below the quality cutoff
+    missing_track_count: Optional[int] = None  # native: monitored tracks on monitored albums without a file
     in_profile: Optional[bool] = None  # artist detail: inside the artist's metadata profile (informational)
     order_index: Optional[int] = None  # collection detail only
     tracks: Optional[list[LibraryTrackRecord]] = None  # album detail only
@@ -304,6 +305,7 @@ class LibraryArtistFields(ApiModel):
     total_track_count: Optional[int] = None  # Lidarr mode
     track_file_count: Optional[int] = None  # Lidarr mode
     cutoff_unmet_track_count: Optional[int] = None  # native only: tracks whose file is below the quality cutoff
+    missing_track_count: Optional[int] = None  # native: monitored tracks on monitored albums without a file
     size_bytes: Optional[int] = None  # Lidarr mode
     status: Optional[str] = None  # Lidarr mode: continuing / ended
     source: Optional[str] = None  # "lidarr" in Lidarr mode

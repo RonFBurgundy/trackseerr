@@ -253,3 +253,40 @@ def test_cutoff_unmet_counts(test_db: Database, test_config: Config) -> None:
     album_detail = client.get("/api/library/albums/A1", headers=headers)
     assert album_detail.status_code == 200
     assert album_detail.json()["cutoff_unmet_track_count"] == 1
+
+
+def test_missing_monitored_track_counts_endpoints(test_db: Database, test_config: Config) -> None:
+    """missing_track_count on paged and detail endpoints counts only monitored tracks on monitored albums."""
+    test_db.upsert_library_artist({"id": "R1", "name": "Artist One", "clean_name": "artist one", "monitored": True})
+    test_db.upsert_library_album({"id": "A1", "artist_id": "R1", "title": "Monitored Album", "clean_name": "monitored album", "monitored": True})
+    test_db.upsert_library_album({"id": "A2", "artist_id": "R1", "title": "Unmonitored Album", "clean_name": "unmonitored album", "monitored": False})
+
+    test_db.upsert_library_track({"id": "T1", "artist_id": "R1", "album_id": "A1", "title": "Filed", "track_number": 1, "monitored": True})
+    test_db.upsert_library_track({"id": "T2", "artist_id": "R1", "album_id": "A1", "title": "Missing Mon", "track_number": 2, "monitored": True})
+    test_db.upsert_library_track({"id": "T3", "artist_id": "R1", "album_id": "A1", "title": "Missing Unmon", "track_number": 3, "monitored": False})
+    test_db.upsert_library_track({"id": "T4", "artist_id": "R1", "album_id": "A2", "title": "Unmon Album Track", "track_number": 1, "monitored": True})
+
+    test_db.upsert_library_file({
+        "id": "F1", "track_id": "T1", "file_path": "/music/t1.flac",
+        "relative_path": "t1.flac", "codec": "FLAC", "quality_name": "FLAC", "cutoff_met": 1,
+    })
+
+    client, headers = _client_and_headers(test_db, test_config)
+
+    artists_paged = client.get("/api/library/artists/paged", headers=headers)
+    assert artists_paged.status_code == 200
+    assert artists_paged.json()["records"][0]["missing_track_count"] == 1
+
+    artist_detail = client.get("/api/library/artists/R1", headers=headers)
+    assert artist_detail.status_code == 200
+    artist_json = artist_detail.json()
+    assert artist_json["missing_track_count"] == 1
+    assert {a["id"]: a["missing_track_count"] for a in artist_json["albums"]} == {"A1": 1, "A2": 0}
+
+    albums_paged = client.get("/api/library/albums/paged", headers=headers)
+    assert albums_paged.status_code == 200
+    assert {a["id"]: a["missing_track_count"] for a in albums_paged.json()["records"]} == {"A1": 1, "A2": 0}
+
+    album_detail = client.get("/api/library/albums/A1", headers=headers)
+    assert album_detail.status_code == 200
+    assert album_detail.json()["missing_track_count"] == 1

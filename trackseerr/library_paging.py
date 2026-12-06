@@ -46,14 +46,14 @@ _ALBUM_STATUS_CLAUSES: dict[str, str] = {
     "missing": (
         "al.monitored = 1 AND al.id IN ("
         "SELECT t.album_id FROM library_albums y JOIN library_tracks t ON t.album_id = y.id "
-        "WHERE y.monitored = 1 AND +t.has_file = 0)"
+        "WHERE y.monitored = 1 AND t.monitored = 1 AND +t.has_file = 0)"
     ),
     "upgrade": f"al.id IN ({_ALBUM_UPGRADE_SUBQUERY})",
     "done": (
         "al.id IN (SELECT album_id FROM library_tracks WHERE has_file = 1 AND album_id IS NOT NULL) "
         "AND al.id NOT IN (SELECT t.album_id FROM library_tracks t "
         "WHERE t.album_id IN (SELECT album_id FROM library_tracks WHERE has_file = 1 AND album_id IS NOT NULL) "
-        "AND +t.has_file = 0) "
+        "AND t.monitored = 1 AND +t.has_file = 0) "
         f"AND al.id NOT IN ({_ALBUM_UPGRADE_SUBQUERY})"
     ),
     "active": (
@@ -65,7 +65,7 @@ _ALBUM_STATUS_CLAUSES: dict[str, str] = {
 
 _ARTIST_MISSING_SUBQUERY = (
     "SELECT t.artist_id FROM library_albums y JOIN library_tracks t ON t.album_id = y.id "
-    "WHERE y.monitored = 1 AND +t.has_file = 0 AND t.artist_id IS NOT NULL"
+    "WHERE y.monitored = 1 AND t.monitored = 1 AND +t.has_file = 0 AND t.artist_id IS NOT NULL"
 )
 _ARTIST_UPGRADE_SUBQUERY = (
     "SELECT x.artist_id FROM library_files f JOIN library_tracks x ON x.id = f.track_id "
