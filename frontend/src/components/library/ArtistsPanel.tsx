@@ -138,7 +138,7 @@ export const ArtistsPanel: React.FC<ArtistsPanelProps> = ({
   return (
     <section className="flex min-h-0 flex-col gap-2" aria-label="Artists">
       <LibraryToolbarPortal slot={toolbarSlot}>
-        <LibraryStatusControl tab="artists" value={status} onChange={onStatusChange} lidarrMode={lidarrMode} />
+        <LibraryStatusControl tab="artists" value={status} onChange={onStatusChange} lidarrMode={lidarrMode} count={list.total} />
         <LibrarySortControl options={SORT_OPTIONS} sortKey={sortKey} sortDir={sortDir} onChange={changeSort} />
       </LibraryToolbarPortal>
       {canBulkEdit && selecting && (
