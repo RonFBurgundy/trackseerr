@@ -49,6 +49,8 @@ heading becomes the version and date.
 
 ### Fixed
 
+- The Artists tab no longer lists artists that only appear as song credits (no albums or songs of their own). They still show up in song credits.
+- The Tasks page keeps Refresh in its own header with the running count, which stops the list from jumping while you scroll on a phone.
 - Pressing **Request** again on a song you already requested no longer makes a second request, for admins too. The button just shows **Requested**.
 - **Fix** on a missing playlist song: **Request it** now shows a spinner and then a **Requested** badge, and it remembers what you requested. Requesting a song there also saves it as that track's match, so the playlist picks it up once it downloads (other users' choices go to an admin, like **This is it**).
 
