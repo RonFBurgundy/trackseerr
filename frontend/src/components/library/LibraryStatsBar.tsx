@@ -1,7 +1,7 @@
 import React from 'react';
 import type { LibraryStats } from '@/types/models';
 import { SourceBadge, formatBytes } from '@/components/lists';
-import { LedJewel } from './ArtistStatusBadge';
+import { LedJewel, type ArtistLedKind } from './ArtistStatusBadge';
 
 export interface LibraryStatsBarProps {
   stats: LibraryStats | null;
@@ -50,9 +50,11 @@ function buildStats(s: LibraryStats): Stat[] {
   return out;
 }
 
-const LEGEND: ReadonlyArray<{ key: string; kind: 'complete' | 'missing' | 'unmonitored'; ended: boolean; text: string }> = [
-  { key: 'c', kind: 'complete', ended: false, text: 'all tracks' },
+const LEGEND: ReadonlyArray<{ key: string; kind: ArtistLedKind; ended: boolean; text: string }> = [
+  { key: 'c', kind: 'complete', ended: false, text: 'done' },
+  { key: 'g', kind: 'upgrade', ended: false, text: 'upgrade wanted' },
   { key: 'm', kind: 'missing', ended: false, text: 'missing, monitored' },
+  { key: 'a', kind: 'active', ended: false, text: 'downloading' },
   { key: 'u', kind: 'unmonitored', ended: false, text: 'unmonitored' },
   { key: 'e', kind: 'complete', ended: true, text: 'square = ended' },
 ];

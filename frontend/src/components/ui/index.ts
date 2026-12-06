@@ -28,5 +28,6 @@ export * from './SegmentedChoice';
 export * from './StatusChip';
 export * from './ListRow';
 export * from './MonitorLed';
+export * from './statusLed';
 export * from './FoldAway';
 export * from './useFoldOnScroll';
