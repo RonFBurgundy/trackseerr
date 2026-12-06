@@ -227,6 +227,32 @@ def test_enrich_albums_batches_artist_names(test_db):
     assert len(statements) <= 5
 
 
+def test_enrich_albums_sets_track_file_count(test_db):
+    """Album with 3 tracks where 2 have library files -> track_count == 3, track_file_count == 2."""
+    ar1 = test_db.upsert_library_artist({"id": "ar-1", "name": "Artist One"})
+    al1 = test_db.upsert_library_album({"id": "al-1", "artist_id": ar1["id"], "title": "Album 1"})
+
+    t1 = test_db.upsert_library_track({"id": "tr-1", "artist_id": ar1["id"], "album_id": al1["id"], "title": "T1"})
+    t2 = test_db.upsert_library_track({"id": "tr-2", "artist_id": ar1["id"], "album_id": al1["id"], "title": "T2"})
+    test_db.upsert_library_track({"id": "tr-3", "artist_id": ar1["id"], "album_id": al1["id"], "title": "T3"})
+
+    test_db.upsert_library_file({
+        "id": "f-1", "track_id": t1["id"], "file_path": "/music/t1.flac",
+        "relative_path": "t1.flac", "codec": "FLAC", "quality_name": "FLAC",
+    })
+    test_db.upsert_library_file({
+        "id": "f-2", "track_id": t2["id"], "file_path": "/music/t2.flac",
+        "relative_path": "t2.flac", "codec": "FLAC", "quality_name": "FLAC",
+    })
+
+    album = test_db.get_library_album(al1["id"])
+    enriched = _enrich_albums(test_db, [copy.deepcopy(album)])
+
+    assert len(enriched) == 1
+    assert enriched[0]["track_count"] == 3
+    assert enriched[0]["track_file_count"] == 2
+
+
 def test_enrich_handles_empty_page(test_db):
     """Empty lists return [] without error and without executing queries."""
     statements: list[str] = []

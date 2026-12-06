@@ -659,6 +659,7 @@ def _enrich_albums(db: Database, albums: list[dict[str, Any]]) -> list[dict[str,
     distinct_artist_ids = [aid for aid in {a.get("artist_id") for a in albums} if aid]
 
     track_counts: dict[Any, int] = {}
+    track_file_counts: dict[Any, int] = {}
     artist_names: dict[Any, str] = {}
 
     with db.reader() as conn:
@@ -666,10 +667,13 @@ def _enrich_albums(db: Database, albums: list[dict[str, Any]]) -> list[dict[str,
             for chunk in _chunked(album_ids, 500):
                 placeholders = ",".join("?" for _ in chunk)
                 cur = conn.execute(
-                    f"SELECT album_id, COUNT(*) FROM library_tracks WHERE album_id IN ({placeholders}) GROUP BY album_id",
+                    f"SELECT album_id, COUNT(*), COALESCE(SUM(CASE WHEN has_file = 1 THEN 1 ELSE 0 END), 0) "
+                    f"FROM library_tracks WHERE album_id IN ({placeholders}) GROUP BY album_id",
                     list(chunk),
                 )
-                track_counts.update(dict(cur.fetchall()))
+                for r in cur.fetchall():
+                    track_counts[r[0]] = r[1]
+                    track_file_counts[r[0]] = r[2] or 0
 
         if distinct_artist_ids:
             for chunk in _chunked(distinct_artist_ids, 500):
@@ -694,6 +698,7 @@ def _enrich_albums(db: Database, albums: list[dict[str, Any]]) -> list[dict[str,
         else:
             a_dict["artist_name"] = "Unknown Artist"
         a_dict["track_count"] = track_counts.get(album["id"], 0)
+        a_dict["track_file_count"] = track_file_counts.get(album["id"], 0)
         a_dict["cutoff_unmet_track_count"] = cutoff_counts.get(str(album["id"]), 0)
         a_dict["cover_url"] = _versioned_art_url("album", album["id"], a_dict.get("art_version"), a_dict.get("cover_url"))
         results.append(a_dict)
