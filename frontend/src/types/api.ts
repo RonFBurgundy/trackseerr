@@ -20042,6 +20042,8 @@ export interface operations {
                 artist_id?: string | null;
                 /** @description true: only albums with at least one library file; false: only albums without */
                 has_file?: boolean | null;
+                /** @description Status-light filter: monitored, unmonitored, missing, upgrade, done, active, upcoming; artists also ended */
+                status?: string | null;
                 genre?: string[];
                 exclude_genre?: string[];
                 country?: string[];
@@ -20095,6 +20097,8 @@ export interface operations {
                 artist_id?: string | null;
                 /** @description true: only albums with at least one library file; false: only albums without */
                 has_file?: boolean | null;
+                /** @description Status-light filter: monitored, unmonitored, missing, upgrade, done, active, upcoming; artists also ended */
+                status?: string | null;
                 genre?: string[];
                 exclude_genre?: string[];
                 country?: string[];
@@ -20479,6 +20483,8 @@ export interface operations {
                 sort_dir?: string;
                 q?: string | null;
                 monitored_only?: boolean;
+                /** @description Status-light filter: monitored, unmonitored, missing, upgrade, done, active, upcoming; artists also ended */
+                status?: string | null;
                 genre?: string[];
                 exclude_genre?: string[];
                 country?: string[];
@@ -20562,6 +20568,8 @@ export interface operations {
                 sort_dir?: string;
                 q?: string | null;
                 monitored_only?: boolean;
+                /** @description Status-light filter: monitored, unmonitored, missing, upgrade, done, active, upcoming; artists also ended */
+                status?: string | null;
                 genre?: string[];
                 exclude_genre?: string[];
                 country?: string[];
@@ -22423,6 +22431,8 @@ export interface operations {
                 album_id?: string | null;
                 /** @description true: only tracks with a library file; false: only tracks without */
                 has_file?: boolean | null;
+                /** @description Status-light filter: monitored, unmonitored, missing, upgrade, done, active, upcoming; artists also ended */
+                status?: string | null;
                 genre?: string[];
                 exclude_genre?: string[];
                 country?: string[];
@@ -22477,6 +22487,8 @@ export interface operations {
                 album_id?: string | null;
                 /** @description true: only tracks with a library file; false: only tracks without */
                 has_file?: boolean | null;
+                /** @description Status-light filter: monitored, unmonitored, missing, upgrade, done, active, upcoming; artists also ended */
+                status?: string | null;
                 genre?: string[];
                 exclude_genre?: string[];
                 country?: string[];
