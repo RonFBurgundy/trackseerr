@@ -10635,8 +10635,12 @@ export interface components {
             album_count: number;
             /** Artist Count */
             artist_count: number;
+            /** Complete Album Count */
+            complete_album_count?: number | null;
             /** Continuing Artist Count */
             continuing_artist_count?: number | null;
+            /** Cutoff Unmet Album Count */
+            cutoff_unmet_album_count?: number | null;
             /** Cutoff Unmet Track Count */
             cutoff_unmet_track_count?: number | null;
             /** Ended Artist Count */
@@ -10649,6 +10653,8 @@ export interface components {
             monitored_artist_count?: number | null;
             /** Monitored Track Count */
             monitored_track_count?: number | null;
+            /** Partial Album Count */
+            partial_album_count?: number | null;
             /** Source */
             source: string;
             /** Total Size Bytes */
