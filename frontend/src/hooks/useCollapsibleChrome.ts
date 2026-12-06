@@ -6,8 +6,8 @@ export const CHROME_BUDGET_RATIO = 0.25;
 const HIDE_AFTER_DOWN_PX = 24;
 /** Upward scroll (px) that reveals it again. */
 const REVEAL_AFTER_UP_PX = 8;
-/** Scroll events inside this window after a toggle are layout fallout (the body grows or shrinks), not user intent. */
-const SETTLE_MS = 200;
+/** Scroll events inside this window after a toggle are layout fallout (150ms row transition plus iOS momentum events), not user intent. */
+const SETTLE_MS = 400;
 
 export interface CollapsibleChromeRefs {
   /** Frame root: its top edge already includes the app header and main padding. */
@@ -124,12 +124,14 @@ export function useCollapsibleChrome(
       if (delta > 0) {
         down += delta;
         up = 0;
-        // Only hide when the target will still scroll after it grows by the row's height (no flicker at the end),
+        // Only hide when the target still has remaining scroll distance after it grows by the row's height (no flicker at the end),
         // and never while focus sits inside the row.
-        const spare = target.scrollHeight - target.clientHeight;
+        const remaining = target.scrollHeight - target.clientHeight - top;
         const focusInRow = actionsWrap.current?.contains(document.activeElement) ?? false;
-        if (down > HIDE_AFTER_DOWN_PX && spare > actionsH + 48 && !focusInRow) apply(true);
+        if (down > HIDE_AFTER_DOWN_PX && remaining > actionsH + 48 && !focusInRow) apply(true);
       } else {
+        // Ignore upward deltas caused by clamping when pinned at the bottom.
+        if (top >= target.scrollHeight - target.clientHeight - 1) return;
         up -= delta;
         down = 0;
         if (up >= REVEAL_AFTER_UP_PX) apply(false);
