@@ -67,6 +67,14 @@ def _seed_status_library(db: Database) -> None:
     db.upsert_library_album(
         {"id": "A5", "artist_id": "R3", "title": "Ended Complete", "release_date": "2010-01-01", "year": 2010, "monitored": True}
     )
+    # A6: future-dated album of monitored artist R1
+    db.upsert_library_album(
+        {"id": "A6", "artist_id": "R1", "title": "Monitored Future", "release_date": "2099-01-01", "year": 2099, "monitored": True}
+    )
+    # A7: unmonitored owned album (with below-cutoff file) of unmonitored artist R2
+    db.upsert_library_album(
+        {"id": "A7", "artist_id": "R2", "title": "Unmonitored Owned", "release_date": "2019-01-01", "year": 2019, "monitored": False}
+    )
 
     tracks = [
         ("T1", "A1", "R1", "Track 1", 1, True),
@@ -77,6 +85,8 @@ def _seed_status_library(db: Database) -> None:
         ("T6", "A3", "R1", "Track 6", 2, True),
         ("T7", "A4", "R2", "Track 7", 1, False),
         ("T8", "A5", "R3", "Track 8", 1, True),
+        ("T9", "A6", "R1", "Track 9", 1, True),
+        ("T10", "A7", "R2", "Track 10", 1, False),
     ]
     for tid, aid, arid, title, num, mon in tracks:
         db.upsert_library_track(
@@ -90,6 +100,7 @@ def _seed_status_library(db: Database) -> None:
         ("F4", "T4", 1),
         ("F5", "T5", 1),
         ("F8", "T8", 1),
+        ("F10", "T10", 0),  # unmonitored owned, below cutoff
     ]
     for fid, tid, cutoff_met in files:
         db.upsert_library_file(
@@ -137,7 +148,7 @@ def status_db(test_db):
         ("upgrade", {"R1"}),
         ("done", {"R3"}),
         ("active", {"R1"}),
-        ("upcoming", {"R2"}),
+        ("upcoming", {"R1", "R2"}),
         ("ended", {"R3"}),
     ],
 )
@@ -152,13 +163,13 @@ def test_page_library_artists_status(status_db, status_val, expected_ids):
 @pytest.mark.parametrize(
     ("status_val", "expected_ids"),
     [
-        ("monitored", {"A1", "A2", "A3", "A5"}),
-        ("unmonitored", {"A4"}),
-        ("missing", {"A3"}),
+        ("monitored", {"A1", "A2", "A3", "A5", "A6"}),
+        ("unmonitored", {"A7"}),
+        ("missing", {"A3", "A6"}),
         ("upgrade", {"A2"}),
         ("done", {"A1", "A5"}),
         ("active", {"A3"}),
-        ("upcoming", {"A4"}),
+        ("upcoming", {"A6"}),
     ],
 )
 def test_page_library_albums_status(status_db, status_val, expected_ids):
@@ -172,13 +183,13 @@ def test_page_library_albums_status(status_db, status_val, expected_ids):
 @pytest.mark.parametrize(
     ("status_val", "expected_ids"),
     [
-        ("monitored", {"T1", "T2", "T3", "T4", "T5", "T6", "T8"}),
-        ("unmonitored", {"T7"}),
-        ("missing", {"T6"}),
+        ("monitored", {"T1", "T2", "T3", "T4", "T5", "T6", "T8", "T9"}),
+        ("unmonitored", {"T10"}),
+        ("missing", {"T6", "T9"}),
         ("upgrade", {"T3"}),
         ("done", {"T1", "T2", "T4", "T5", "T8"}),
         ("active", {"T6"}),
-        ("upcoming", {"T7"}),
+        ("upcoming", {"T9"}),
     ],
 )
 def test_page_library_tracks_status(status_db, status_val, expected_ids):
@@ -200,7 +211,7 @@ def test_status_routes_and_422(api, status_db, admin_h):
 
     res_tracks = api.get("/api/library/tracks/paged", headers=admin_h, params={"status": "missing"})
     assert res_tracks.status_code == 200, res_tracks.text
-    assert [r["id"] for r in res_tracks.json()["records"]] == ["T6"]
+    assert [r["id"] for r in res_tracks.json()["records"]] == ["T6", "T9"]
 
     res_index = api.get("/api/library/artists/index", headers=admin_h, params={"status": "done"})
     assert res_index.status_code == 200, res_index.text

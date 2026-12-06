@@ -20,18 +20,26 @@ from trackseerr.storage import Database, clean_library_name
 _ALBUM_DATE = "COALESCE(NULLIF(al.release_date, ''), CAST(al.year AS TEXT))"
 _IP_SQL = "(" + ", ".join(f"'{s}'" for s in IN_PROGRESS_STATUSES) + ")"
 
+# Status bucket semantics:
+# - monitored / unmonitored: tracks & albums require has_file = 1 for unmonitored (owned unmonitored
+#   items, not the entire unowned catalog); artists stay a.monitored = 0.
+# - missing: monitored items with missing files (unchanged).
+# - upgrade / done: monitored items only (unmonitored items are never searched for upgrades).
+# - active: items with in-progress downloads (unchanged).
+# - upcoming: for albums & tracks, future-dated releases of monitored artists only.
+# - ended: artists with end_year set (unchanged).
 _TRACK_UPGRADE_SUBQUERY = "SELECT track_id FROM library_files WHERE cutoff_met = 0 AND track_id IS NOT NULL"
 _TRACK_STATUS_CLAUSES: dict[str, str] = {
     "monitored": "t.monitored = 1",
-    "unmonitored": "t.monitored = 0",
+    "unmonitored": "t.monitored = 0 AND t.has_file = 1",
     "missing": "t.monitored = 1 AND t.has_file = 0",
-    "upgrade": f"t.id IN ({_TRACK_UPGRADE_SUBQUERY})",
-    "done": f"t.has_file = 1 AND t.id NOT IN ({_TRACK_UPGRADE_SUBQUERY})",
+    "upgrade": f"t.monitored = 1 AND t.id IN ({_TRACK_UPGRADE_SUBQUERY})",
+    "done": f"t.monitored = 1 AND t.has_file = 1 AND t.id NOT IN ({_TRACK_UPGRADE_SUBQUERY})",
     "active": (
         f"(t.id IN (SELECT track_id FROM active_downloads WHERE status IN {_IP_SQL} AND track_id IS NOT NULL) "
         f"OR t.album_id IN (SELECT album_id FROM active_downloads WHERE status IN {_IP_SQL} AND track_id IS NULL AND album_id IS NOT NULL))"
     ),
-    "upcoming": "t.album_date > date('now')",
+    "upcoming": "t.album_date > date('now') AND t.artist_id IN (SELECT id FROM library_artists WHERE monitored = 1)",
 }
 
 _ALBUM_UPGRADE_SUBQUERY = (
@@ -42,15 +50,19 @@ _ALBUM_UPGRADE_SUBQUERY = (
 # monitored/owned albums instead of scanning ~300k unowned tracks (2.3-4.4s -> 0.05-0.24s).
 _ALBUM_STATUS_CLAUSES: dict[str, str] = {
     "monitored": "al.monitored = 1",
-    "unmonitored": "al.monitored = 0",
+    "unmonitored": (
+        "al.monitored = 0 AND al.id IN ("
+        "SELECT album_id FROM library_tracks WHERE has_file = 1 AND album_id IS NOT NULL)"
+    ),
     "missing": (
         "al.monitored = 1 AND al.id IN ("
         "SELECT t.album_id FROM library_albums y JOIN library_tracks t ON t.album_id = y.id "
         "WHERE y.monitored = 1 AND t.monitored = 1 AND +t.has_file = 0)"
     ),
-    "upgrade": f"al.id IN ({_ALBUM_UPGRADE_SUBQUERY})",
+    "upgrade": f"al.monitored = 1 AND al.id IN ({_ALBUM_UPGRADE_SUBQUERY})",
     "done": (
-        "al.id IN (SELECT album_id FROM library_tracks WHERE has_file = 1 AND album_id IS NOT NULL) "
+        "al.monitored = 1 "
+        "AND al.id IN (SELECT album_id FROM library_tracks WHERE has_file = 1 AND album_id IS NOT NULL) "
         "AND al.id NOT IN (SELECT t.album_id FROM library_tracks t "
         "WHERE t.album_id IN (SELECT album_id FROM library_tracks WHERE has_file = 1 AND album_id IS NOT NULL) "
         "AND t.monitored = 1 AND +t.has_file = 0) "
@@ -60,7 +72,7 @@ _ALBUM_STATUS_CLAUSES: dict[str, str] = {
         "al.id IN (SELECT COALESCE(x.album_id, d.album_id) FROM active_downloads d "
         f"LEFT JOIN library_tracks x ON x.id = d.track_id WHERE d.status IN {_IP_SQL})"
     ),
-    "upcoming": f"{_ALBUM_DATE} > date('now')",
+    "upcoming": f"{_ALBUM_DATE} > date('now') AND al.artist_id IN (SELECT id FROM library_artists WHERE monitored = 1)",
 }
 
 _ARTIST_MISSING_SUBQUERY = (
@@ -75,9 +87,10 @@ _ARTIST_STATUS_CLAUSES: dict[str, str] = {
     "monitored": "a.monitored = 1",
     "unmonitored": "a.monitored = 0",
     "missing": f"a.monitored = 1 AND a.id IN ({_ARTIST_MISSING_SUBQUERY})",
-    "upgrade": f"a.id IN ({_ARTIST_UPGRADE_SUBQUERY})",
+    "upgrade": f"a.monitored = 1 AND a.id IN ({_ARTIST_UPGRADE_SUBQUERY})",
     "done": (
-        "a.id IN (SELECT artist_id FROM library_tracks WHERE has_file = 1 AND artist_id IS NOT NULL) "
+        "a.monitored = 1 "
+        "AND a.id IN (SELECT artist_id FROM library_tracks WHERE has_file = 1 AND artist_id IS NOT NULL) "
         f"AND a.id NOT IN ({_ARTIST_MISSING_SUBQUERY}) "
         f"AND a.id NOT IN ({_ARTIST_UPGRADE_SUBQUERY})"
     ),
