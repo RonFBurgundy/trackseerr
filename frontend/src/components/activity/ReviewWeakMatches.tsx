@@ -1,9 +1,17 @@
-import React, { useState } from 'react';
-import { EyeOff, RefreshCw } from 'lucide-react';
-import type { OverflowMenuItem } from '@/components/ui';
-import { ItemCard, type FlatListColumn } from '@/components/lists';
+import React from 'react';
+import { ArrowRight, EyeOff, RefreshCw } from 'lucide-react';
+import { ListRow, StatusChip, type ListRowAction } from '@/components/ui';
+import { DIFF_MARK_CLASS, DiffMark, diffPaths } from '@/components/library';
 import type { LibraryHealthFinding } from '@/types/libraryHealth';
-import { causeLabel, fileName, weakMatchCompare, weakMatchExplanation, weakMatchInfo } from './reviewCauses';
+import {
+  causeLabel,
+  fileName,
+  parentDir,
+  weakMatchCompare,
+  weakMatchExplanation,
+  weakMatchInfo,
+  weakMatchShortLabel,
+} from './reviewCauses';
 
 export interface ReviewWeakMatchesProps {
   findings: readonly LibraryHealthFinding[];
@@ -12,133 +20,151 @@ export interface ReviewWeakMatchesProps {
   onDismiss: (path: string, scope: 'file' | 'folder') => Promise<void>;
 }
 
+interface WeakMatchRowProps {
+  finding: LibraryHealthFinding;
+  busy: boolean;
+  onRematch: (finding: LibraryHealthFinding) => void;
+  onDismiss: (path: string, scope: 'file' | 'folder') => Promise<void>;
+}
+
+const WeakMatchRow: React.FC<WeakMatchRowProps> = React.memo(({ finding, busy, onRematch, onDismiss }) => {
+  const info = weakMatchInfo(finding);
+  const compare = weakMatchCompare(info);
+  const explanation = weakMatchExplanation(info);
+  const shortLabel = weakMatchShortLabel(info.reason);
+
+  let titleNode: React.ReactNode;
+  let titleText: string;
+  let albumNumberNode: React.ReactNode = null;
+  let albumTitleNode: React.ReactNode = null;
+  let albumLengthNode: React.ReactNode = null;
+
+  if (compare) {
+    const [fileRow, albumRow] = compare.rows;
+    titleText = `${albumRow.number} · ${albumRow.title}`;
+    albumNumberNode = compare.differs.number
+      ? <span className={DIFF_MARK_CLASS}>{albumRow.number}</span>
+      : albumRow.number;
+    albumTitleNode = compare.differs.title
+      ? <DiffMark diff={diffPaths(fileRow.title, albumRow.title)} />
+      : albumRow.title;
+    albumLengthNode = compare.differs.length
+      ? <span className={DIFF_MARK_CLASS}>{albumRow.length}</span>
+      : albumRow.length;
+    titleNode = (
+      <>
+        {albumNumberNode} · {albumTitleNode}
+      </>
+    );
+  } else {
+    titleText = info.title ?? fileName(finding.path);
+    titleNode = titleText;
+  }
+
+  const chips = compare ? (
+    <>
+      {shortLabel && (
+        <StatusChip tone="attention" title={explanation ?? undefined}>
+          {shortLabel}
+        </StatusChip>
+      )}
+      {compare.differs.number && (
+        <StatusChip tone="neutral">Track number</StatusChip>
+      )}
+    </>
+  ) : (
+    <StatusChip tone="neutral">Weak match</StatusChip>
+  );
+
+  const sourceAndPath = (
+    <div className="space-y-1 font-mono text-tiny leading-tight">
+      {info.sourceName && (
+        <div className="flex items-start gap-1.5 text-neutral-400">
+          <span className="shrink-0 text-micro uppercase text-neutral-500 font-bold">From:</span>
+          <span className="break-all whitespace-normal">{info.sourceName}</span>
+        </div>
+      )}
+      <div className="break-all whitespace-normal text-neutral-400">{finding.path}</div>
+    </div>
+  );
+
+  const details = compare ? (
+    <div className="space-y-2">
+      <div className="space-y-1 font-mono text-tiny leading-tight">
+        <div className="flex items-start gap-1.5 text-neutral-400">
+          <span className="shrink-0 text-micro uppercase text-neutral-500 font-bold">File:</span>
+          <span className="min-w-0 break-words whitespace-normal">
+            {compare.rows[0].number} · {compare.rows[0].title}, {compare.rows[0].length}
+          </span>
+        </div>
+        <div className="flex items-start gap-1.5 text-[#e5a00d]/80">
+          <ArrowRight className="mt-0.5 h-3 w-3 shrink-0 text-[#e5a00d]/70" />
+          <span className="shrink-0 text-micro uppercase text-[#e5a00d]/80 font-bold">Album:</span>
+          <span className="min-w-0 break-words whitespace-normal">
+            {albumNumberNode} · {albumTitleNode}, {albumLengthNode}
+          </span>
+        </div>
+      </div>
+      {explanation && (
+        <p className="text-xs text-[var(--text-secondary)]">{explanation}</p>
+      )}
+      {sourceAndPath}
+    </div>
+  ) : sourceAndPath;
+
+  const actions: ListRowAction[] = [
+    {
+      key: 'rematch',
+      label: 'Re-match',
+      icon: <RefreshCw className="h-3 w-3" />,
+      variant: 'amber',
+      disabled: busy,
+      onSelect: () => onRematch(finding),
+    },
+    {
+      key: 'dismiss',
+      label: 'Dismiss',
+      icon: <EyeOff className="h-3 w-3" />,
+      disabled: busy,
+      onSelect: () => void onDismiss(finding.path, 'file'),
+    },
+  ];
+
+  return (
+    <ListRow
+      as="div"
+      title={titleNode}
+      titleText={titleText}
+      subtitle={parentDir(finding.path)}
+      chips={chips}
+      actions={actions}
+      primaryActionKey="rematch"
+      details={details}
+    />
+  );
+});
+
+WeakMatchRow.displayName = 'WeakMatchRow';
+
 export const ReviewWeakMatches: React.FC<ReviewWeakMatchesProps> = React.memo(({ findings, busy, onRematch, onDismiss }) => {
-  const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(() => new Set());
-
-  const toggleExpand = (id: string): void => {
-    setExpandedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) {
-        next.delete(id);
-      } else {
-        next.add(id);
-      }
-      return next;
-    });
-  };
-
   return (
     <section aria-label={causeLabel('weak_tag_match')} className="space-y-2">
       <h5 className="text-tiny font-bold uppercase tracking-widest font-mono text-[var(--text-secondary)]">
         {causeLabel('weak_tag_match')}
         <span className="ml-2 font-normal text-[var(--text-muted)]">{findings.length}</span>
       </h5>
-      <div className="rounded-[4px] border border-[#222222] overflow-hidden">
-        {findings.map((f) => {
-          const info = weakMatchInfo(f);
-          const titleText = info.title ?? fileName(f.path);
-
-          const titleCol: FlatListColumn<LibraryHealthFinding> = {
-            key: 'title',
-            label: 'Title',
-            render: () => titleText,
-          };
-
-          const subCols: FlatListColumn<LibraryHealthFinding>[] = info.sourceName
-            ? [
-                {
-                  key: 'source',
-                  label: 'Source',
-                  render: () => `From: ${info.sourceName}`,
-                },
-              ]
-            : [];
-
-          const explanation = weakMatchExplanation(info);
-          const metaCols: FlatListColumn<LibraryHealthFinding>[] = explanation
-            ? [
-                {
-                  key: 'explanation',
-                  label: 'Reason',
-                  render: () => explanation,
-                },
-              ]
-            : info.strength
-              ? [
-                  {
-                    key: 'strength',
-                    label: 'Strength',
-                    render: () => `(${info.strength})`,
-                  },
-                ]
-              : [];
-
-          const compare = weakMatchCompare(info);
-          const detailsContent = compare ? (
-            <div className="space-y-1.5">
-              <div className="grid grid-cols-[auto_auto_minmax(0,1fr)_auto] gap-x-3 gap-y-0.5 font-mono text-tiny">
-                {compare.rows.map((row) => (
-                  <React.Fragment key={row.label}>
-                    <span className="text-[var(--text-muted)]">{row.label}</span>
-                    <span className={compare.differs.number ? 'text-[var(--accent-amber)]' : 'text-neutral-300'}>
-                      {row.number}
-                    </span>
-                    <span
-                      className={`truncate ${compare.differs.title ? 'text-[var(--accent-amber)]' : 'text-neutral-300'}`}
-                      title={row.title}
-                    >
-                      {row.title}
-                    </span>
-                    <span
-                      className={`text-right tabular-nums ${compare.differs.length ? 'text-[var(--accent-amber)]' : 'text-neutral-300'}`}
-                    >
-                      {row.length}
-                    </span>
-                  </React.Fragment>
-                ))}
-              </div>
-              <div className="break-all">{f.path}</div>
-            </div>
-          ) : (
-            <span className="break-all">{f.path}</span>
-          );
-
-          const menu: OverflowMenuItem[] = [
-            {
-              key: 'rematch',
-              label: 'Re-match',
-              icon: <RefreshCw className="h-3.5 w-3.5" />,
-              highlight: true,
-              disabled: busy,
-              onSelect: () => onRematch(f),
-            },
-            {
-              key: 'dismiss',
-              label: 'Dismiss',
-              icon: <EyeOff className="h-3.5 w-3.5" />,
-              disabled: busy,
-              onSelect: () => void onDismiss(f.path, 'file'),
-            },
-          ];
-
-          return (
-            <ItemCard
-              key={f.id}
-              item={f}
-              title={titleCol}
-              sub={subCols}
-              meta={metaCols}
-              details={detailsContent}
-              expanded={expandedIds.has(f.id)}
-              onToggleExpand={() => toggleExpand(f.id)}
-              menu={menu}
-              menuLabel={`Actions for ${titleText}`}
-            />
-          );
-        })}
+      <div className="space-y-1">
+        {findings.map((f) => (
+          <WeakMatchRow
+            key={f.id}
+            finding={f}
+            busy={busy}
+            onRematch={onRematch}
+            onDismiss={onDismiss}
+          />
+        ))}
       </div>
     </section>
   );
 });
 ReviewWeakMatches.displayName = 'ReviewWeakMatches';
-
