@@ -7,6 +7,8 @@ import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useSelectAllMatching } from '@/hooks/useSelectAllMatching';
 import { useBulkSelection } from '@/hooks/useBulkSelection';
 import { useAlbumBulkEdit } from '@/hooks/useAlbumBulkEdit';
+import { useLibraryInProgressView } from '@/hooks/useLibraryInProgress';
+import { deriveStatusLed } from '@/components/ui/statusLed';
 import { ScrubberRail, VirtualGrid } from '@/components/lists';
 import { LibrarySortControl } from './LibrarySortControl';
 import { LibraryToolbarPortal, type LibrarySelectAction } from './LibraryToolbarPortal';
@@ -126,18 +128,27 @@ export const AlbumsPanel: React.FC<AlbumsPanelProps> = ({
     if (reloadToken > 0) reload();
   }, [reloadToken, reload]);
 
+  const { isAlbumActive } = useLibraryInProgressView();
+
   const renderItem = useCallback(
     (album: AlbumItem): React.ReactNode => (
       <AlbumTile
         album={album}
-        monitored={album.monitored === true}
+        ledState={deriveStatusLed({
+          monitored: album.monitored ?? null,
+          excluded: album.excluded === true,
+          total: album.track_count,
+          files: album.track_file_count,
+          cutoffUnmet: album.cutoff_unmet_track_count,
+          inProgress: isAlbumActive(album.id),
+        })}
         onOpen={onOpenAlbum}
         selection={
           selecting ? { checked: isSelected(album.id), locked: false, onToggle: () => toggleSelected(album.id) } : undefined
         }
       />
     ),
-    [onOpenAlbum, selecting, isSelected, toggleSelected]
+    [onOpenAlbum, selecting, isSelected, toggleSelected, isAlbumActive]
   );
 
   return (
