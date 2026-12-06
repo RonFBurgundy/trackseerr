@@ -3,6 +3,7 @@ import { Ban, BookmarkPlus, ChevronDown, Disc, FolderInput, History, Info, ListF
 import type { AlbumItem } from '@/types/models';
 import type { ManualSearchTarget } from '@/types/manualSearch';
 import { useAlbumTracks } from '@/hooks/useAlbumTracks';
+import { useLibraryInProgressView } from '@/hooks/useLibraryInProgress';
 import { textMatches } from '@/hooks/useDiscographyFilter';
 import { useLidarrSearch } from '@/hooks/useLidarrSearch';
 import { errorMessage } from '@/services/apiClient';
@@ -15,6 +16,7 @@ import {
   SelectionCheckbox,
   StatusChip,
   TactileSwitch,
+  deriveStatusLed,
   type OverflowMenuItem,
 } from '@/components/ui';
 import { ManualSearchModal } from '@/components/manualSearch';
@@ -62,6 +64,7 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
   artistExcluded = false,
   onRefresh,
 }) => {
+  const { isAlbumActive } = useLibraryInProgressView();
   const [expanded, setExpanded] = useState<boolean>(false);
   // An album that matched the discography filter through its tracks opens itself to show them.
   useEffect(() => {
@@ -292,7 +295,16 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
         <div className="flex items-center flex-shrink-0 -my-1.5">
           {isAdmin && (
             <span className="inline-flex items-center gap-2">
-              <MonitorLed state={album.excluded ? 'excluded' : album.monitored ? 'monitored' : 'unmonitored'} />
+              <MonitorLed
+                state={deriveStatusLed({
+                  monitored: album.monitored ?? null,
+                  excluded: album.excluded === true,
+                  total: album.track_count,
+                  files: album.track_file_count,
+                  cutoffUnmet: album.cutoff_unmet_track_count,
+                  inProgress: isAlbumActive(album.id),
+                })}
+              />
               <span className="hidden sm:inline-flex">
                 <TactileSwitch
                   checked={album.monitored === true}

@@ -2,6 +2,7 @@ import React from 'react';
 import { tileArtSources } from './artSrc';
 import { User } from 'lucide-react';
 import type { ArtistItem } from '@/types/models';
+import { useLibraryInProgressView } from '@/hooks/useLibraryInProgress';
 import { MachinedCard, SelectionCheckbox } from '@/components/ui';
 import { ArtistStatusBadge } from './ArtistStatusBadge';
 
@@ -26,7 +27,9 @@ function hideBrokenImage(e: React.SyntheticEvent<HTMLImageElement>): void {
 }
 
 /** Compact artwork tile for the artists grid: art, name, counts and the status LED. Monitoring lives in the detail view. */
-export const ArtistTile: React.FC<ArtistTileProps> = React.memo(({ artist, monitored, onOpen, selection }) => (
+export const ArtistTile: React.FC<ArtistTileProps> = React.memo(({ artist, monitored, onOpen, selection }) => {
+  const { isArtistActive } = useLibraryInProgressView();
+  return (
   <MachinedCard
     interactive
     role="button"
@@ -52,7 +55,12 @@ export const ArtistTile: React.FC<ArtistTileProps> = React.memo(({ artist, monit
         onChange={selection.onToggle}
       />
     )}
-    <ArtistStatusBadge artist={artist} monitored={monitored} />
+    <ArtistStatusBadge
+      artist={artist}
+      monitored={monitored}
+      cutoffUnmet={artist.cutoff_unmet_track_count}
+      inProgress={isArtistActive(artist.id)}
+    />
     <div className="aspect-square w-full bg-[var(--bg-surface-elevated)] flex items-center justify-center overflow-hidden">
       {artist.image_url ? (
         <img
@@ -81,5 +89,6 @@ export const ArtistTile: React.FC<ArtistTileProps> = React.memo(({ artist, monit
       </p>
     </div>
   </MachinedCard>
-));
+  );
+});
 ArtistTile.displayName = 'ArtistTile';

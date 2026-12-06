@@ -157,8 +157,10 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
 
   const lidarrMode = (manager.state?.mode ?? listMode) === 'lidarr';
   const { settledVersion } = useLibraryInProgress(Boolean(isAdmin && !lidarrMode));
+  const lastSettledRef = useRef<number>(0);
   useEffect(() => {
-    if (settledVersion > 0) {
+    if (settledVersion > lastSettledRef.current) {
+      lastSettledRef.current = settledVersion;
       void reloadCatalog();
     }
   }, [settledVersion, reloadCatalog]);

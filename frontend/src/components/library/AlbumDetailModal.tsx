@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { BookmarkPlus, Disc, ExternalLink, FileText, Flag, FolderInput, ListFilter, Loader2, Search, Tag, User } from 'lucide-react';
 import type { AlbumItem, TrackItem } from '@/types/models';
 import { useAlbumTracks } from '@/hooks/useAlbumTracks';
+import { useLibraryInProgressView } from '@/hooks/useLibraryInProgress';
 import { useLidarrSearch } from '@/hooks/useLidarrSearch';
 import { useMbSubmit } from '@/hooks/useMbSubmit';
 import { errorMessage } from '@/services/apiClient';
@@ -53,6 +54,16 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
   onOpenAlbum,
 }) => {
   const { tracks, loading, error, patchMonitored, patchAllMonitored, reload } = useAlbumTracks(album ? album.id : null);
+  const { settledVersion } = useLibraryInProgressView();
+  const lastSettledRef = useRef<number>(0);
+  useEffect(() => {
+    if (settledVersion > lastSettledRef.current) {
+      lastSettledRef.current = settledVersion;
+      if (album !== null) {
+        void reload();
+      }
+    }
+  }, [settledVersion, album, reload]);
   const prevAlbumMonitoredRef = useRef<boolean | undefined | null>(null);
   useEffect(() => {
     if (prevAlbumMonitoredRef.current === null) {
