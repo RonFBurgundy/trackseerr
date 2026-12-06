@@ -110,8 +110,20 @@ def test_weak_match_import_records_finding_at_placed_path(db, tmp_path):
     f = findings[0]
     assert f["path"] == placed["file_path"] and Path(f["path"]).is_relative_to(music)
     assert f["cause"] == "weak_tag_match"
-    assert f["detail"] == {"track_id": "trk-1", "title": "One More Time", "source_name": "Daft.Punk.Discovery.FLAC",
-                           "strength": "weak"}
+    assert f["detail"] == {
+        "track_id": "trk-1",
+        "title": "One More Time",
+        "source_name": "Daft.Punk.Discovery.FLAC",
+        "strength": "weak",
+        "reason": "title_close",
+        "file_title": "One More Tim",
+        "file_track_number": None,
+        "file_disc_number": 1,
+        "file_duration": None,
+        "track_number": 1,
+        "disc_number": 1,
+        "track_duration": None,
+    }
 
 
 def test_strong_match_import_records_nothing(db, tmp_path):

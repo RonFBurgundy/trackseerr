@@ -86,7 +86,7 @@ from trackseerr.track_matching import (
     find_fileless_equivalent,
     find_owned_equivalent,
     find_owned_for_item,
-    reconcile_audio_file_to_track_scored,
+    reconcile_audio_file_to_track_explained,
     resolve_download_expected_tracks,
     same_song_title,
     wanted_song,
@@ -1794,13 +1794,16 @@ class ImportPipelineMixin(ImportCatalogMixin):
         # Reconcile against expected catalog tracks if present
         matched_expected_track = None
         file_weak_strength: Optional[str] = None
+        weak_match_detail: Optional[dict[str, Any]] = None
         if job.remaining_expected_tracks:
-            matched_expected_track, match_strength = reconcile_audio_file_to_track_scored(
+            reconciled_track, match_strength, match_reason = reconcile_audio_file_to_track_explained(
                 metadata, job.remaining_expected_tracks
             )
             matched_expected_track, match_strength = self._prefer_wanted_track(
-                job, metadata, matched_expected_track, match_strength
+                job, metadata, reconciled_track, match_strength
             )
+            if matched_expected_track is not reconciled_track:
+                match_reason = "wanted_preferred"
             tag_track = matched_expected_track
             matched_expected_track = _fingerprint_fallback_match(
                 af,
@@ -1812,6 +1815,13 @@ class ImportPipelineMixin(ImportCatalogMixin):
             )
             if matched_expected_track is not None and matched_expected_track is tag_track and match_strength != MATCH_STRONG:
                 file_weak_strength = match_strength
+                weak_match_detail = {
+                    "reason": match_reason,
+                    "file_title": metadata.get("title"),
+                    "file_track_number": metadata.get("track_number"),
+                    "file_disc_number": metadata.get("disc_number"),
+                    "file_duration": metadata.get("duration") or metadata.get("duration_seconds"),
+                }
             if matched_expected_track and self._existing_file_blocks_placement(
                 db, job, af, metadata, matched_expected_track
             ):
@@ -1978,6 +1988,10 @@ class ImportPipelineMixin(ImportCatalogMixin):
                     title=str(matched_expected_track.get("title") or ""),
                     source_name=str(job.item.get("title") or ""),
                     strength=file_weak_strength,
+                    **(weak_match_detail or {}),
+                    track_number=matched_expected_track.get("track_number"),
+                    disc_number=matched_expected_track.get("disc_number"),
+                    track_duration=matched_expected_track.get("duration_seconds"),
                 )
         logger.info("Successfully imported '%s' -> '%s'", af.name, placed_path)
         try:

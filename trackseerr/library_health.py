@@ -906,8 +906,40 @@ def start_check_async(db: Any, server: Optional[Any], *, music_root: Path | str)
 # ---------------------------------------------------------------------------
 
 
+def _opt_int(val: Any) -> Optional[int]:
+    if val is None or isinstance(val, bool):
+        return None
+    try:
+        return int(val)
+    except (TypeError, ValueError):
+        return None
+
+
+def _opt_float(val: Any) -> Optional[float]:
+    if val is None or isinstance(val, bool):
+        return None
+    try:
+        return float(val)
+    except (TypeError, ValueError):
+        return None
+
+
 def record_weak_match(
-    db: Any, path: str, *, track_id: str, title: str, source_name: str, strength: str
+    db: Any,
+    path: str,
+    *,
+    track_id: str,
+    title: str,
+    source_name: str,
+    strength: str,
+    reason: Optional[str] = None,
+    file_title: Optional[str] = None,
+    file_track_number: Optional[int] = None,
+    file_disc_number: Optional[int] = None,
+    file_duration: Optional[float] = None,
+    track_number: Optional[int] = None,
+    disc_number: Optional[int] = None,
+    track_duration: Optional[float] = None,
 ) -> bool:
     """Records a weak-match finding for an imported file. Never raises: a failure is logged and False returned."""
     try:
@@ -919,7 +951,20 @@ def record_weak_match(
                     "cause": CAUSE_WEAK,
                     "group_key": os.path.dirname(path),
                     "path": path,
-                    "detail": {"track_id": track_id, "title": title, "source_name": source_name, "strength": strength},
+                    "detail": {
+                        "track_id": track_id,
+                        "title": title,
+                        "source_name": source_name,
+                        "strength": strength,
+                        "reason": reason,
+                        "file_title": file_title,
+                        "file_track_number": _opt_int(file_track_number),
+                        "file_disc_number": _opt_int(file_disc_number),
+                        "file_duration": _opt_float(file_duration),
+                        "track_number": _opt_int(track_number),
+                        "disc_number": _opt_int(disc_number),
+                        "track_duration": _opt_float(track_duration),
+                    },
                 }
             ],
             _now().isoformat(),
