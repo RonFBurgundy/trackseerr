@@ -448,6 +448,18 @@ select option:disabled {
   .setting-pulse { animation: none; outline-color: var(--accent-amber); }
 }
 
+/* Status LED: active download/import pulse. */
+@keyframes led-pulse {
+  0%, 100% { opacity: 1; box-shadow: 0 0 6px var(--status-info); }
+  50% { opacity: .45; box-shadow: 0 0 1px var(--status-info); }
+}
+.led-pulse {
+  animation: led-pulse 1.8s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .led-pulse { animation: none; }
+}
+
 /* Task manager: indeterminate progress sweep (transform only). */
 @keyframes task-progress-sweep {
   0% { transform: translateX(-100%); }

@@ -1,7 +1,7 @@
 import React from 'react';
 import type { ArtistItem } from '@/types/models';
 
-export type ArtistLedKind = 'complete' | 'missing' | 'unmonitored' | 'monitored';
+export type ArtistLedKind = 'complete' | 'upgrade' | 'active' | 'missing' | 'unmonitored' | 'monitored';
 
 export interface ArtistLedState {
   kind: ArtistLedKind;
@@ -13,14 +13,19 @@ export interface ArtistLedState {
 type StatusInput = Pick<ArtistItem, 'status' | 'track_count' | 'track_file_count'>;
 
 /**
- * Derives the status LED from fields the artist record carries. There is no downloading or error signal on the
- * artist item, so neither a pulse nor a red state exists here.
- * - complete: tracks known, and files cover every track (green, regardless of monitoring, like Lidarr)
+ * Derives the status LED from fields the artist record carries plus optional queue/cutoff signals.
+ * - active: inProgress is true (blue pulsing)
+ * - complete: tracks known, files cover every track, and no cutoff-unmet files (green, regardless of monitoring)
+ * - upgrade: tracks known, files cover every track, and cutoffUnmet > 0 (yellow-green bi-colour lens)
  * - missing: files known and fewer than tracks, artist monitored (amber)
  * - unmonitored: not complete and not monitored (hollow grey ring)
  * - monitored: monitored but counts unknown or no tracks yet (dim grey jewel)
  */
-export function deriveArtistLed(artist: StatusInput, monitored: boolean): ArtistLedState {
+export function deriveArtistLed(
+  artist: StatusInput,
+  monitored: boolean,
+  extras?: { cutoffUnmet?: number | null; inProgress?: boolean },
+): ArtistLedState {
   const ended = (artist.status ?? '').toLowerCase() === 'ended';
   const tracks = artist.track_count;
   const files = artist.track_file_count;
@@ -29,7 +34,16 @@ export function deriveArtistLed(artist: StatusInput, monitored: boolean): Artist
   const missingCount = known ? tracks - files : 0;
   const lifecycle = ended ? 'ended' : 'continuing';
 
-  if (complete) return { kind: 'complete', ended, label: `${lifecycle}, all tracks downloaded` };
+  if (extras?.inProgress) {
+    return { kind: 'active', ended, label: `${lifecycle}, downloading now` };
+  }
+  if (complete) {
+    const cutoffUnmet = extras?.cutoffUnmet;
+    if (typeof cutoffUnmet === 'number' && cutoffUnmet > 0) {
+      return { kind: 'upgrade', ended, label: `${lifecycle}, ${cutoffUnmet} below quality cutoff` };
+    }
+    return { kind: 'complete', ended, label: `${lifecycle}, all tracks downloaded` };
+  }
   if (!monitored) {
     const detail = missingCount > 0 ? `${missingCount} missing tracks, not monitored` : 'not monitored';
     return { kind: 'unmonitored', ended, label: `${lifecycle}, ${detail}` };
@@ -42,6 +56,8 @@ export function deriveArtistLed(artist: StatusInput, monitored: boolean): Artist
 
 const JEWEL_CLASS: Record<ArtistLedKind, string> = {
   complete: 'bg-[var(--status-success)] shadow-[0_0_5px_var(--status-success)]',
+  upgrade: 'bg-[radial-gradient(circle_at_35%_30%,#f7fee7_0,#bef264_25%,#84cc16_70%)] shadow-[0_0_5px_rgba(163,230,53,0.75)]',
+  active: 'bg-[var(--status-info)] led-pulse',
   missing: 'bg-[var(--accent-amber)] shadow-[0_0_5px_var(--accent-amber)]',
   monitored: 'bg-[var(--text-muted)]',
   unmonitored: 'border border-[var(--text-muted)] bg-transparent',
@@ -64,11 +80,13 @@ export const LedJewel: React.FC<LedJewelProps> = ({ kind, ended, className = '' 
 export interface ArtistStatusBadgeProps {
   artist: StatusInput;
   monitored: boolean;
+  cutoffUnmet?: number | null;
+  inProgress?: boolean;
 }
 
 /** Recessed corner chip holding the LED jewel. Overlays the top-right of the tile art (parent must be `relative`). */
-export const ArtistStatusBadge: React.FC<ArtistStatusBadgeProps> = React.memo(({ artist, monitored }) => {
-  const state = deriveArtistLed(artist, monitored);
+export const ArtistStatusBadge: React.FC<ArtistStatusBadgeProps> = React.memo(({ artist, monitored, cutoffUnmet, inProgress }) => {
+  const state = deriveArtistLed(artist, monitored, { cutoffUnmet, inProgress });
   return (
     <span
       role="img"
