@@ -106,6 +106,15 @@ const WEAK_MATCH_REASONS: Readonly<Record<string, string>> = {
   wanted_preferred: 'It picked the song you asked for over the closest tag match.',
 };
 
+export function weakMatchShortLabel(reason: string | null): string | null {
+  if (reason === null) return null;
+  if (reason.startsWith('title_close')) return 'Close title';
+  if (reason === 'title_duplicate' || reason.startsWith('title_tie_')) return 'Same title twice';
+  if (reason.startsWith('number_tie_')) return 'Same track number';
+  if (reason === 'wanted_preferred') return 'Picked your request';
+  return 'Weak match';
+}
+
 /** Plain-English explanation of why a weak match was flagged, or null for old findings lacking `reason`. */
 export function weakMatchExplanation(info: WeakMatchInfo): string | null {
   if (info.reason === null) return null;

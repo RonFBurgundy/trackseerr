@@ -12,6 +12,7 @@ import {
 } from '@/services/renameService';
 import { errorMessage } from '@/services/apiClient';
 import { reasonInfo } from './renameReasons';
+import { DiffMark, diffPaths, splitPath } from './pathDiff';
 import { CHIP_BASE, CHIP_RISKY, CHIP_SAFE } from './libraryChips';
 import { RelinkConflictModal } from './RelinkConflictModal';
 
@@ -42,40 +43,6 @@ function modalTitle(scope: RenameScope | null): string {
   return 'Rename Files';
 }
 
-interface PathDiff {
-  prefix: string;
-  changed: string;
-  suffix: string;
-}
-
-/** Split `proposed` into the part shared with `current` (prefix/suffix) and the differing middle. */
-function diffPaths(current: string, proposed: string): PathDiff {
-  const max = Math.min(current.length, proposed.length);
-  let start = 0;
-  while (start < max && current[start] === proposed[start]) start += 1;
-  let end = 0;
-  while (
-    end < max - start &&
-    current[current.length - 1 - end] === proposed[proposed.length - 1 - end]
-  ) {
-    end += 1;
-  }
-  return {
-    prefix: proposed.slice(0, start),
-    changed: proposed.slice(start, proposed.length - end),
-    suffix: proposed.slice(proposed.length - end),
-  };
-}
-
-function splitPath(filePath: string): { dir: string; name: string } {
-  const sep = Math.max(filePath.lastIndexOf('/'), filePath.lastIndexOf('\\'));
-  if (sep === -1) return { dir: '', name: filePath };
-  return {
-    dir: filePath.slice(0, sep),
-    name: filePath.slice(sep + 1),
-  };
-}
-
 interface RenameRowProps {
   item: RenamePreviewItem;
   isSelected: boolean;
@@ -100,15 +67,7 @@ const RenameRow: React.FC<RenameRowProps> = React.memo(({
   if (currentParts.name !== proposedParts.name) {
     const nameDiff = diffPaths(currentParts.name, proposedParts.name);
     if (nameDiff.changed) {
-      titleNode = (
-        <>
-          {nameDiff.prefix}
-          <mark className="rounded-[2px] bg-[#e5a00d]/25 px-0.5 font-semibold text-[#ffc94d]">
-            {nameDiff.changed}
-          </mark>
-          {nameDiff.suffix}
-        </>
-      );
+      titleNode = <DiffMark diff={nameDiff} />;
     }
   }
 
@@ -159,13 +118,7 @@ const RenameRow: React.FC<RenameRowProps> = React.memo(({
           <ArrowRight className="mt-0.5 h-3 w-3 shrink-0 text-[#e5a00d]/70" />
           <span className="shrink-0 text-micro uppercase text-[#e5a00d]/80 font-bold">To:</span>
           <span className="break-all whitespace-normal">
-            {fullDiff.prefix}
-            {fullDiff.changed && (
-              <mark className="rounded-[2px] bg-[#e5a00d]/25 px-0.5 font-semibold text-[#ffc94d]">
-                {fullDiff.changed}
-              </mark>
-            )}
-            {fullDiff.suffix}
+            <DiffMark diff={fullDiff} />
           </span>
         </div>
       </div>
