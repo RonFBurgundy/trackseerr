@@ -10,7 +10,7 @@ export interface ArtistLedState {
   label: string;
 }
 
-type StatusInput = Pick<ArtistItem, 'status' | 'track_count' | 'track_file_count'>;
+type StatusInput = Pick<ArtistItem, 'status' | 'end_year' | 'track_count' | 'track_file_count'>;
 
 /**
  * Derives the status LED from fields the artist record carries plus optional queue/cutoff signals.
@@ -26,7 +26,7 @@ export function deriveArtistLed(
   monitored: boolean,
   extras?: { cutoffUnmet?: number | null; inProgress?: boolean },
 ): ArtistLedState {
-  const ended = (artist.status ?? '').toLowerCase() === 'ended';
+  const ended = (artist.status ?? '').toLowerCase() === 'ended' || typeof artist.end_year === 'number';
   const tracks = artist.track_count;
   const files = artist.track_file_count;
   const known = typeof tracks === 'number' && typeof files === 'number' && tracks > 0;

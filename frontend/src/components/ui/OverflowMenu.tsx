@@ -27,11 +27,20 @@ export interface OverflowMenuProps {
   /** Accessible name of the trigger button. */
   label: string;
   attention?: boolean;
+  triggerIcon?: React.ReactNode;
+  triggerBadge?: React.ReactNode;
   className?: string;
 }
 
 /** Three-dot trigger with a small popup menu. Escape and outside click close it. */
-export const OverflowMenu: React.FC<OverflowMenuProps> = ({ items, label, attention = false, className = '' }) => {
+export const OverflowMenu: React.FC<OverflowMenuProps> = ({
+  items,
+  label,
+  attention = false,
+  triggerIcon,
+  triggerBadge,
+  className = '',
+}) => {
   const [open, setOpen] = useState<boolean>(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -150,13 +159,17 @@ export const OverflowMenu: React.FC<OverflowMenuProps> = ({ items, label, attent
         onClick={() => setOpen((v) => !v)}
         className="relative inline-flex h-9 w-9 items-center justify-center rounded-[3px] text-neutral-400 hover:text-white hover:bg-[#1c1c1c] focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
       >
-        <MoreVertical className="h-5 w-5" />
-        {attention && (
+        {triggerIcon ?? <MoreVertical className="h-5 w-5" />}
+        {triggerBadge ? (
+          <span aria-hidden="true" className="pointer-events-none absolute top-1 right-1 flex items-center justify-center">
+            {triggerBadge}
+          </span>
+        ) : attention ? (
           <span
             aria-hidden="true"
             className="absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full bg-[#e5a00d]"
           />
-        )}
+        ) : null}
       </button>
       {open &&
         createPortal(

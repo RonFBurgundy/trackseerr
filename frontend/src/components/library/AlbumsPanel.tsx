@@ -11,6 +11,7 @@ import { useLibraryInProgressView } from '@/hooks/useLibraryInProgress';
 import { deriveStatusLed } from '@/components/ui/statusLed';
 import { ScrubberRail, VirtualGrid } from '@/components/lists';
 import { LibrarySortControl } from './LibrarySortControl';
+import { LibraryStatusControl, type LibraryStatus } from './LibraryStatusControl';
 import { LibraryToolbarPortal, type LibrarySelectAction } from './LibraryToolbarPortal';
 import { AlbumTile } from './AlbumTile';
 import { AlbumBulkBar } from './AlbumBulkBar';
@@ -32,6 +33,10 @@ const getKey = (a: AlbumItem): string | number => a.id;
 export interface AlbumsPanelProps {
   query: string;
   monitoredOnly: boolean;
+  status: LibraryStatus | null;
+  statusFilter: LibraryStatus | null;
+  onStatusChange: (status: LibraryStatus | null) => void;
+  lidarrMode: boolean;
   /** When true, filter to albums that have at least one file on disk. */
   ownedOnly: boolean;
   isAdmin: boolean;
@@ -51,6 +56,10 @@ export interface AlbumsPanelProps {
 export const AlbumsPanel: React.FC<AlbumsPanelProps> = ({
   query,
   monitoredOnly,
+  status,
+  statusFilter,
+  onStatusChange,
+  lidarrMode,
   ownedOnly,
   isAdmin,
   reloadToken,
@@ -63,8 +72,12 @@ export const AlbumsPanel: React.FC<AlbumsPanelProps> = ({
   facets,
 }) => {
   const catalogFilters = useMemo<Readonly<Record<string, string | readonly string[]>>>(
-    () => ({ ...(facets ?? {}), ...(ownedOnly ? { has_file: 'true' } : {}) }),
-    [facets, ownedOnly]
+    () => ({
+      ...(facets ?? {}),
+      ...(ownedOnly ? { has_file: 'true' } : {}),
+      ...(statusFilter ? { status: statusFilter } : {}),
+    }),
+    [facets, ownedOnly, statusFilter]
   );
   const { list, index, sortKey, sortDir, changeSort } = useLibraryCatalog<AlbumItem>({
     fetchPage: fetchAlbums,
@@ -103,7 +116,7 @@ export const AlbumsPanel: React.FC<AlbumsPanelProps> = ({
 
   useEffect(() => {
     exitSelection();
-  }, [query, monitoredOnly, ownedOnly, facetsJson, exitSelection]);
+  }, [query, monitoredOnly, ownedOnly, statusFilter, facetsJson, exitSelection]);
 
   useEffect(() => {
     onSelectActionChange(
@@ -154,6 +167,7 @@ export const AlbumsPanel: React.FC<AlbumsPanelProps> = ({
   return (
     <section className="flex min-h-0 flex-col gap-2" aria-label="Albums">
       <LibraryToolbarPortal slot={toolbarSlot}>
+        <LibraryStatusControl tab="albums" value={status} onChange={onStatusChange} lidarrMode={lidarrMode} />
         <LibrarySortControl options={SORT_OPTIONS} sortKey={sortKey} sortDir={sortDir} onChange={changeSort} />
       </LibraryToolbarPortal>
       {canBulkEdit && selecting && (
@@ -162,7 +176,7 @@ export const AlbumsPanel: React.FC<AlbumsPanelProps> = ({
           busy={bulk.busy}
           selectBusy={selectAll.busy}
           selectLabel={
-            hasActiveFacets || query || monitoredOnly || ownedOnly
+            hasActiveFacets || query || monitoredOnly || ownedOnly || statusFilter
               ? `All ${list.total.toLocaleString()} matching albums`
               : `All ${list.total.toLocaleString()} albums`
           }
@@ -185,6 +199,8 @@ export const AlbumsPanel: React.FC<AlbumsPanelProps> = ({
             ? 'Nothing in your library matches these filters.'
             : query
             ? 'No albums match your search.'
+            : status
+            ? 'Nothing matches this status filter.'
             : ownedOnly
             ? 'No owned albums match \u2014 turn off Owned only in the \u22ef menu to include albums you don\u2019t have'
             : 'No albums found in library.'

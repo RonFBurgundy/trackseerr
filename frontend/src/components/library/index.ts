@@ -1,5 +1,6 @@
 export * from './trackFormat';
 export * from './LibrarySortControl';
+export * from './LibraryStatusControl';
 export * from './LibraryToolbarPortal';
 export * from './LibraryStatsBar';
 export * from './LibraryScanBanner';
