@@ -9636,6 +9636,8 @@ export interface components {
             metadata_json?: string | null;
             /** Metadata Profile Id */
             metadata_profile_id?: number | null;
+            /** Missing Track Count */
+            missing_track_count?: number | null;
             /** Mode */
             mode?: string | null;
             /** Monitor Option */
@@ -10158,6 +10160,8 @@ export interface components {
             mb_release_id?: string | null;
             /** Mbid */
             mbid?: string | null;
+            /** Missing Track Count */
+            missing_track_count?: number | null;
             /** Monitored */
             monitored?: boolean | null;
             /**
@@ -10246,6 +10250,8 @@ export interface components {
             metadata_json?: string | null;
             /** Metadata Profile Id */
             metadata_profile_id?: number | null;
+            /** Missing Track Count */
+            missing_track_count?: number | null;
             /** Monitor Option */
             monitor_option?: string | null;
             /** Monitored */
