@@ -403,8 +403,8 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
             <div className="absolute inset-0 bg-gradient-to-t from-[#141414] via-[#141414]/85 to-transparent" />
           </div>
         )}
-        <div className="relative z-10 grid grid-cols-[7rem_minmax(0,1fr)] sm:grid-cols-[9rem_minmax(0,1fr)] gap-x-2 sm:gap-x-4 p-2 sm:p-4">
-          <div className="relative h-28 w-28 sm:h-36 sm:w-36 rounded-[4px] bg-[#1a1a1a] border-2 border-[#e5a00d]/70 overflow-hidden flex items-center justify-center shadow-xl">
+        <div className="relative z-10 grid grid-cols-[7rem_minmax(0,1fr)] sm:grid-cols-[9rem_minmax(0,1fr)] gap-x-2 gap-y-2 sm:gap-x-4 sm:gap-y-0 p-2 sm:p-4">
+          <div className="relative h-28 w-28 sm:h-36 sm:w-36 sm:row-span-2 rounded-[4px] bg-[#1a1a1a] border-2 border-[#e5a00d]/70 overflow-hidden flex items-center justify-center shadow-xl">
             {artist?.image_url ? (
               <img
                 src={artist.image_url}
@@ -418,7 +418,7 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
             )}
           </div>
 
-          <div className="min-w-0 flex flex-col justify-between gap-1.5 sm:gap-2">
+          <div className="min-w-0 flex flex-col gap-1.5 sm:gap-2 sm:self-start">
             <div className="flex items-start gap-1.5 min-w-0">
               <div className="min-w-0 flex-1">
                 <span className="hidden sm:block text-micro font-mono uppercase tracking-widest text-[#e5a00d]">
@@ -484,8 +484,11 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
                 onToast={onToast}
               />
             )}
+          </div>
 
-            <div className="flex items-center gap-1 sm:gap-2 min-w-0">
+          {(artist?.mbid || (isAdmin && artist) || artist?.bio) && (
+            <div className="col-span-2 sm:col-span-1 sm:col-start-2 min-w-0 flex flex-col gap-1.5 sm:gap-2 sm:self-end">
+              <div className="flex items-center gap-1 sm:gap-2 min-w-0">
               {artist?.mbid && (
                 <a
                   href={`https://musicbrainz.org/artist/${artist.mbid}`}
@@ -586,7 +589,8 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
                 {artist.bio}
               </p>
             )}
-          </div>
+            </div>
+          )}
         </div>
 
         <div className="relative z-10 flex items-center justify-start gap-2 sm:gap-3 border-t border-[#1f1f1f] bg-black/30 px-2 sm:px-4 py-0.5 sm:py-1 text-tiny leading-4 whitespace-nowrap overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden font-mono text-neutral-400">
