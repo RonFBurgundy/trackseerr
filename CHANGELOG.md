@@ -13,6 +13,7 @@ heading becomes the version and date.
 
 ### Added
 
+- An eye button next to Sort on the Library Artists, Albums and Tracks tabs filters by status: Monitored, Missing, Upgrade wanted, Done, Unmonitored, Downloading, Upcoming, and Ended for artists. It replaces **Monitored only** in the ⋯ menu.
 - The library stats line shows **Below cutoff**: how many songs you have that are still waiting for a better-quality copy.
 - A playlist's song list shows **Requested**, **Downloading** or **Monitored** next to **Missing** when that song is already on its way.
 
