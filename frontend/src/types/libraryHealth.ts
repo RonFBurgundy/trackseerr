@@ -38,6 +38,14 @@ export interface WeakMatchDetail {
   title: string | null;
   source_name: string | null;
   strength: string | null;
+  reason: string | null;
+  file_title: string | null;
+  file_track_number: number | null;
+  file_disc_number: number | null;
+  file_duration: number | null;
+  track_number: number | null;
+  disc_number: number | null;
+  track_duration: number | null;
 }
 
 export type LibraryHealthWeeklyResponse = Schema<'LibraryHealthWeekly'>;
