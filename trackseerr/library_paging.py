@@ -108,6 +108,16 @@ class LibraryListSpec:
     base_frm: Optional[str] = None  # ``frm`` without its joins; each join below is added only when the query reads it
     joins: tuple[tuple[str, str], ...] = ()  # (alias, LEFT JOIN clause), looked for in WHERE and ORDER BY
     status_clauses: dict[str, str] = field(default_factory=dict)
+    base_clause: Optional[str] = None
+
+
+# Credited-only/compilation artists (from library_track_artists) have no owned albums or tracks;
+# keep them in library_artists for song credits, but hide them from artist lists and stats.
+# Correlated EXISTS preserves idx_lib_artists_sort_name index scans (uncorrelated IN triggers TEMP B-TREE).
+ARTIST_HAS_CONTENT_CLAUSE = (
+    "(EXISTS (SELECT 1 FROM library_albums al WHERE al.artist_id = a.id)"
+    " OR EXISTS (SELECT 1 FROM library_tracks t WHERE t.artist_id = a.id))"
+)
 
 
 LIBRARY_LISTS: dict[str, LibraryListSpec] = {
@@ -131,6 +141,7 @@ LIBRARY_LISTS: dict[str, LibraryListSpec] = {
         filter_columns={},
         mapper=lambda db: db._map_library_artist,
         status_clauses=_ARTIST_STATUS_CLAUSES,
+        base_clause=ARTIST_HAS_CONTENT_CLAUSE,
     ),
     "albums": LibraryListSpec(
         select="SELECT al.*",
@@ -239,6 +250,8 @@ def _where(
 ) -> tuple[str, list[Any]]:
     clauses: list[str] = []
     params: list[Any] = []
+    if spec.base_clause is not None:
+        clauses.append(spec.base_clause)
     if monitored_only:
         clauses.append(f"{spec.monitored_column} = 1")
     if has_file is not None and spec.has_file_column is not None:

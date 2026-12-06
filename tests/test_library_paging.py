@@ -135,6 +135,17 @@ def _seed(db, *, wide_dates=True):
                         }
                     )
                 n_tracks += 1
+    # Give albumless artists (i % 5 == 0) a track on al-000 so they appear in Artists with album_count=0
+    for i in range(0, len(ARTIST_NAMES), 5):
+        tid = f"tr-{n_tracks:03d}"
+        db.upsert_library_track(
+            {
+                "id": tid, "album_id": "al-000", "artist_id": f"ar-{i:02d}",
+                "title": "Compilation Track", "track_number": n_tracks + 1, "monitored": True,
+                "created_at": "2022-01-21 09:00:00",
+            }
+        )
+        n_tracks += 1
     return n_albums, n_tracks
 
 
@@ -413,6 +424,7 @@ class TestSearchAndFilters:
     def test_q_is_server_side_and_escaped(self, api, test_db, admin_h):
         for i, name in enumerate(["100% Pure", "100 Proof", "a_b", "axb", "back\\slash", "Plain"]):
             test_db.upsert_library_artist({"id": f"x{i}", "name": name})
+            test_db.upsert_library_album({"id": f"xb{i}", "artist_id": f"x{i}", "title": f"Album {i}"})
         q = lambda text: [r["name"] for r in _get(api, admin_h, "/api/library/artists/paged", q=text)["records"]]  # noqa: E731
         assert q("100%") == ["100% Pure"]
         assert q("a_b") == ["a_b"]
@@ -562,8 +574,9 @@ class TestIndexProperty:
     def test_single_value_and_duplicate_values_do_not_split(self, api, test_db, admin_h):
         for i in range(12):
             test_db.upsert_library_artist({"id": f"s{i}", "name": f"Same {i}"})
+            test_db.upsert_library_album({"id": f"sb{i}", "artist_id": f"s{i}", "title": f"Album {i}"})
         body = _get(api, admin_h, "/api/library/artists/index", sort_key="album_count")
-        assert body["groups"] == [{"label": "0 albums", "offset": 0, "count": 12}]
+        assert body["groups"] == [{"label": "1 album", "offset": 0, "count": 12}]
 
 
 # ------------------------------------------------------------------------------------- wanted + history
@@ -1020,6 +1033,10 @@ class TestPerformance:
             "INSERT INTO library_artists (id, name, clean_name, sort_name, monitored) VALUES (?, ?, ?, ?, 1)",
             [(f"id-{i:06d}", n, n.lower(), library_sort_key(n)) for i, n in enumerate(names)],
         )
+        db.conn.executemany(
+            "INSERT INTO library_albums (id, artist_id, title, clean_title, sort_title, monitored) VALUES (?, ?, 'Album', 'album', 'album', 1)",
+            [(f"alb-{i:06d}", f"id-{i:06d}") for i in range(self.N)],
+        )
         db.conn.commit()
         yield db
         db.close()
@@ -1095,6 +1112,7 @@ class TestSearchFollowsRenames:
 
     def test_punctuation_widening_still_applies(self, test_db):
         test_db.upsert_library_artist({"id": "a1", "name": "AC/DC"})
+        test_db.upsert_library_album({"id": "b1", "artist_id": "a1", "title": "Back in Black"})
         hits = lambda q: library_paging.page_library(test_db, "artists", 1, 50, "name", "asc", q)[1]  # noqa: E731
         assert hits("ac/dc") == 1 and hits("acdc") == 1 and hits("AC-DC") == 1
 
