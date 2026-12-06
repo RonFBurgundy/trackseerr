@@ -40,6 +40,7 @@ heading becomes the version and date.
 
 ### Fixed
 
+- Pressing **Request** again on a song you already requested no longer makes a second request, for admins too. The button just shows **Requested**.
 - **Fix** on a missing playlist song: **Request it** now shows a spinner and then a **Requested** badge, and it remembers what you requested. Requesting a song there also saves it as that track's match, so the playlist picks it up once it downloads (other users' choices go to an admin, like **This is it**).
 
 - Library artist tiles show the same picture as the artist page. Artists with no picture, including ones you don't monitor, now get one from Deezer the first time their tile loads.
