@@ -75,7 +75,8 @@ LIBRARY_LISTS: dict[str, LibraryListSpec] = {
         monitored_column="al.monitored",
         filter_columns={"artist_id": "al.artist_id"},
         mapper=lambda db: db._map_library_album,
-        has_file_column="EXISTS (SELECT 1 FROM library_tracks hf WHERE hf.album_id = al.id AND hf.has_file = 1)",
+        # Uncorrelated IN is built once; correlated EXISTS gets planned on idx_lib_tracks_hf_size and scans every owned track per album. IS NOT NULL keeps NOT IN (= 0) semantics correct.
+        has_file_column="(al.id IN (SELECT hf.album_id FROM library_tracks hf WHERE hf.has_file = 1 AND hf.album_id IS NOT NULL))",
         base_frm="FROM library_albums al",
         joins=(
             ("ar", "LEFT JOIN library_artists ar ON ar.id = al.artist_id"),
