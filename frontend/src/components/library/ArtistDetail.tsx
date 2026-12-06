@@ -569,6 +569,7 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
                         excluded: artist.excluded === true,
                         total: artist.track_count,
                         files: artist.track_file_count,
+                        missing: artist.missing_track_count,
                         cutoffUnmet: artist.cutoff_unmet_track_count,
                         inProgress: isArtistActive(artist.id),
                       })}

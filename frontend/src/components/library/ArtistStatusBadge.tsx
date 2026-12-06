@@ -24,14 +24,17 @@ type StatusInput = Pick<ArtistItem, 'status' | 'end_year' | 'track_count' | 'tra
 export function deriveArtistLed(
   artist: StatusInput,
   monitored: boolean,
-  extras?: { cutoffUnmet?: number | null; inProgress?: boolean },
+  extras?: { cutoffUnmet?: number | null; inProgress?: boolean; missing?: number | null },
 ): ArtistLedState {
   const ended = (artist.status ?? '').toLowerCase() === 'ended' || typeof artist.end_year === 'number';
   const tracks = artist.track_count;
   const files = artist.track_file_count;
+  const hasMissing = typeof extras?.missing === 'number';
   const known = typeof tracks === 'number' && typeof files === 'number' && tracks > 0;
-  const complete = known && files >= tracks;
-  const missingCount = known ? tracks - files : 0;
+  const complete = hasMissing
+    ? typeof files === 'number' && files > 0 && extras.missing === 0
+    : known && files >= tracks;
+  const missingCount = hasMissing ? (extras.missing as number) : known ? tracks - files : 0;
   const lifecycle = ended ? 'ended' : 'continuing';
 
   if (extras?.inProgress) {
@@ -82,11 +85,12 @@ export interface ArtistStatusBadgeProps {
   monitored: boolean;
   cutoffUnmet?: number | null;
   inProgress?: boolean;
+  missing?: number | null;
 }
 
 /** Recessed corner chip holding the LED jewel. Overlays the top-right of the tile art (parent must be `relative`). */
-export const ArtistStatusBadge: React.FC<ArtistStatusBadgeProps> = React.memo(({ artist, monitored, cutoffUnmet, inProgress }) => {
-  const state = deriveArtistLed(artist, monitored, { cutoffUnmet, inProgress });
+export const ArtistStatusBadge: React.FC<ArtistStatusBadgeProps> = React.memo(({ artist, monitored, cutoffUnmet, inProgress, missing }) => {
+  const state = deriveArtistLed(artist, monitored, { cutoffUnmet, inProgress, missing });
   return (
     <span
       role="img"
