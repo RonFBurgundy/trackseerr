@@ -151,6 +151,7 @@ def paged_albums(
     q: Optional[str] = Query(None, max_length=200),
     monitored_only: bool = False,
     artist_id: Optional[str] = None,
+    has_file: Optional[bool] = Query(None, description="true: only albums with at least one library file; false: only albums without"),
     facets: LibraryFacetFilter = Depends(facet_query),
     db: Database = Depends(get_db),
     client: Optional[LidarrClient] = Depends(get_lidarr_client),
@@ -161,7 +162,7 @@ def paged_albums(
         if not facets.is_empty():
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=NATIVE_ONLY_DETAIL)
         return _lidarr_paged(db, "albums", page, page_size, sort_key, sort_dir, q, monitored_only, artist_id, client)
-    res = _paged("albums", page, page_size, sort_key, sort_dir, q, monitored_only, artist_id, None, db, _enrich_albums, facets=facets)
+    res = _paged("albums", page, page_size, sort_key, sort_dir, q, monitored_only, artist_id, None, db, _enrich_albums, facets=facets, has_file=has_file)
     annotate_exclusions(db, "album", res.get("records", []))
     return res
 
@@ -172,6 +173,7 @@ def albums_index(
     q: Optional[str] = Query(None, max_length=200),
     monitored_only: bool = False,
     artist_id: Optional[str] = None,
+    has_file: Optional[bool] = Query(None, description="true: only albums with at least one library file; false: only albums without"),
     facets: LibraryFacetFilter = Depends(facet_query),
     db: Database = Depends(get_db),
     client: Optional[LidarrClient] = Depends(get_lidarr_client),
@@ -182,7 +184,7 @@ def albums_index(
         if not facets.is_empty():
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=NATIVE_ONLY_DETAIL)
         return _lidarr_index("albums", sort_key, sort_dir, q, monitored_only, artist_id, client)
-    return _index("albums", sort_key, sort_dir, q, monitored_only, artist_id, None, db, facets=facets)
+    return _index("albums", sort_key, sort_dir, q, monitored_only, artist_id, None, db, facets=facets, has_file=has_file)
 
 @router.get("/tracks/paged", dependencies=[Depends(require_core_tier)], response_model=TracksPage, response_model_exclude_unset=True)
 def paged_tracks(

@@ -31,7 +31,7 @@ class LibraryListSpec:
     monitored_column: str
     filter_columns: dict[str, str]  # filter name -> column
     mapper: Callable[[Database], Callable[[Any], dict[str, Any]]]
-    has_file_column: Optional[str] = None  # persisted 0/1 flag behind the ``has_file`` filter (tracks only)
+    has_file_column: Optional[str] = None  # SQL 0/1 expression behind the ``has_file`` filter
     fts_table: Optional[str] = None  # trigram search table keyed by the list's rowid (tracks only)
     base_frm: Optional[str] = None  # ``frm`` without its joins; each join below is added only when the query reads it
     joins: tuple[tuple[str, str], ...] = ()  # (alias, LEFT JOIN clause), looked for in WHERE and ORDER BY
@@ -75,6 +75,7 @@ LIBRARY_LISTS: dict[str, LibraryListSpec] = {
         monitored_column="al.monitored",
         filter_columns={"artist_id": "al.artist_id"},
         mapper=lambda db: db._map_library_album,
+        has_file_column="EXISTS (SELECT 1 FROM library_tracks hf WHERE hf.album_id = al.id AND hf.has_file = 1)",
         base_frm="FROM library_albums al",
         joins=(
             ("ar", "LEFT JOIN library_artists ar ON ar.id = al.artist_id"),

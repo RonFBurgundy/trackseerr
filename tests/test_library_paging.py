@@ -1128,3 +1128,45 @@ class TestSearchPerformance:
             "EXPLAIN QUERY PLAN SELECT t.* FROM library_tracks t WHERE t.search_text LIKE '%x%'").fetchall())
         assert "fold_text" not in plan
         db.close()
+
+
+class TestAlbumsHasFileFilter:
+    def test_albums_has_file_filter(self, test_db):
+        test_db.upsert_library_artist({"id": "a1", "name": "Artist One"})
+        test_db.upsert_library_album({"id": "al1", "artist_id": "a1", "title": "Owned Album"})
+        test_db.upsert_library_album({"id": "al2", "artist_id": "a1", "title": "Missing Album"})
+        test_db.upsert_library_track({"id": "t1", "album_id": "al1", "artist_id": "a1", "title": "Track One"})
+        test_db.upsert_library_track({"id": "t2", "album_id": "al2", "artist_id": "a1", "title": "Track Two"})
+        test_db.upsert_library_file(
+            {"id": "f1", "track_id": "t1", "file_path": "/m/f1.flac", "relative_path": "f1.flac",
+             "codec": "FLAC", "quality_name": "FLAC", "size_bytes": 100}
+        )
+
+        owned_rows, owned_total = library_paging.page_library(test_db, "albums", 1, 50, "title", "asc", has_file=True)
+        assert owned_total == 1
+        assert [r["id"] for r in owned_rows] == ["al1"]
+
+        unowned_rows, unowned_total = library_paging.page_library(test_db, "albums", 1, 50, "title", "asc", has_file=False)
+        assert unowned_total == 1
+        assert [r["id"] for r in unowned_rows] == ["al2"]
+
+        all_rows, all_total = library_paging.page_library(test_db, "albums", 1, 50, "title", "asc")
+        assert all_total == 2
+        assert {r["id"] for r in all_rows} == {"al1", "al2"}
+
+    def test_albums_has_file_route(self, api, admin_h, test_db):
+        test_db.upsert_library_artist({"id": "a1", "name": "Artist One"})
+        test_db.upsert_library_album({"id": "al1", "artist_id": "a1", "title": "Owned Album"})
+        test_db.upsert_library_album({"id": "al2", "artist_id": "a1", "title": "Missing Album"})
+        test_db.upsert_library_track({"id": "t1", "album_id": "al1", "artist_id": "a1", "title": "Track One"})
+        test_db.upsert_library_file(
+            {"id": "f1", "track_id": "t1", "file_path": "/m/f1.flac", "relative_path": "f1.flac",
+             "codec": "FLAC", "quality_name": "FLAC", "size_bytes": 100}
+        )
+
+        paged = _get(api, admin_h, "/api/library/albums/paged", has_file="true")
+        assert paged["total"] == 1
+        assert [r["id"] for r in paged["records"]] == ["al1"]
+
+        idx = _get(api, admin_h, "/api/library/albums/index", has_file="true")
+        assert idx["total"] == 1
