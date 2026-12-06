@@ -19,13 +19,13 @@ function writeOwnedOnly(value: boolean): void {
   }
 }
 
-export interface UseTracksOwnedOnlyReturn {
+export interface UseLibraryOwnedOnlyReturn {
   ownedOnly: boolean;
   setOwnedOnly: (value: boolean) => void;
 }
 
-/** "Owned only" choice for the library Tracks tab, persisted per browser (default on). */
-export function useTracksOwnedOnly(): UseTracksOwnedOnlyReturn {
+/** "Owned only" choice for the library Albums and Tracks tabs, persisted per browser (default on). */
+export function useLibraryOwnedOnly(): UseLibraryOwnedOnlyReturn {
   const [ownedOnly, setOwnedOnlyState] = useState<boolean>(readOwnedOnly);
   const setOwnedOnly = useCallback((value: boolean): void => {
     setOwnedOnlyState(value);

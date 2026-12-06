@@ -30,6 +30,8 @@ const getKey = (a: AlbumItem): string | number => a.id;
 export interface AlbumsPanelProps {
   query: string;
   monitoredOnly: boolean;
+  /** When true, filter to albums that have at least one file on disk. */
+  ownedOnly: boolean;
   isAdmin: boolean;
   reloadToken: number;
   onOpenAlbum: (album: AlbumItem) => void;
@@ -47,6 +49,7 @@ export interface AlbumsPanelProps {
 export const AlbumsPanel: React.FC<AlbumsPanelProps> = ({
   query,
   monitoredOnly,
+  ownedOnly,
   isAdmin,
   reloadToken,
   onOpenAlbum,
@@ -57,6 +60,10 @@ export const AlbumsPanel: React.FC<AlbumsPanelProps> = ({
   onSelectActionChange,
   facets,
 }) => {
+  const catalogFilters = useMemo<Readonly<Record<string, string | readonly string[]>>>(
+    () => ({ ...(facets ?? {}), ...(ownedOnly ? { has_file: 'true' } : {}) }),
+    [facets, ownedOnly]
+  );
   const { list, index, sortKey, sortDir, changeSort } = useLibraryCatalog<AlbumItem>({
     fetchPage: fetchAlbums,
     fetchIndex: getAlbumsIndex,
@@ -64,7 +71,7 @@ export const AlbumsPanel: React.FC<AlbumsPanelProps> = ({
     sortOptions: SORT_OPTIONS,
     query,
     monitoredOnly,
-    extraFilters: facets,
+    extraFilters: catalogFilters,
   });
   const phone = useMediaQuery('(max-width: 639px)');
   const { reload, mode } = list;
@@ -78,11 +85,11 @@ export const AlbumsPanel: React.FC<AlbumsPanelProps> = ({
   const bulk = useAlbumBulkEdit(onToast);
   const filters = useMemo<Record<string, string | readonly string[]>>(
     () => ({
-      ...(facets ?? {}),
+      ...catalogFilters,
       q: query.trim(),
       monitored_only: monitoredOnly ? 'true' : '',
     }),
-    [query, monitoredOnly, facets]
+    [query, monitoredOnly, catalogFilters]
   );
   const selectAll = useSelectAllMatching<AlbumItem>(getAlbumsPaged, getKey, filters, 'title', onToast);
   const { collect: collectAllIds } = selectAll;
@@ -94,7 +101,7 @@ export const AlbumsPanel: React.FC<AlbumsPanelProps> = ({
 
   useEffect(() => {
     exitSelection();
-  }, [query, monitoredOnly, facetsJson, exitSelection]);
+  }, [query, monitoredOnly, ownedOnly, facetsJson, exitSelection]);
 
   useEffect(() => {
     onSelectActionChange(
@@ -144,7 +151,7 @@ export const AlbumsPanel: React.FC<AlbumsPanelProps> = ({
           busy={bulk.busy}
           selectBusy={selectAll.busy}
           selectLabel={
-            hasActiveFacets || query || monitoredOnly
+            hasActiveFacets || query || monitoredOnly || ownedOnly
               ? `All ${list.total.toLocaleString()} matching albums`
               : `All ${list.total.toLocaleString()} albums`
           }
@@ -167,6 +174,8 @@ export const AlbumsPanel: React.FC<AlbumsPanelProps> = ({
             ? 'Nothing in your library matches these filters.'
             : query
             ? 'No albums match your search.'
+            : ownedOnly
+            ? 'No owned albums match \u2014 turn off Owned only in the \u22ef menu to include albums you don\u2019t have'
             : 'No albums found in library.'
         }
         ariaLabel="Albums"
