@@ -22,6 +22,7 @@ import {
 import { formatDuration } from '@/components/system/formatters';
 import { MonitorLed, OverflowMenu, StatusChip, TactileSwitch, deriveStatusLed, type OverflowMenuItem } from '@/components/ui';
 import { LibrarySortControl } from './LibrarySortControl';
+import { LibraryStatusControl, type LibraryStatus } from './LibraryStatusControl';
 import { LibraryToolbarPortal, type LibrarySelectAction } from './LibraryToolbarPortal';
 import { AlbumBulkBar } from './AlbumBulkBar';
 import { getQualityBadge } from './trackFormat';
@@ -67,6 +68,10 @@ const getKey = (t: TrackItem): string | number => t.id;
 export interface TracksPanelProps {
   query: string;
   monitoredOnly: boolean;
+  status: LibraryStatus | null;
+  statusFilter: LibraryStatus | null;
+  onStatusChange: (status: LibraryStatus | null) => void;
+  lidarrMode: boolean;
   /** When true, filter to tracks that have a file on disk. */
   ownedOnly: boolean;
   isAdmin: boolean;
@@ -87,6 +92,10 @@ export interface TracksPanelProps {
 export const TracksPanel: React.FC<TracksPanelProps> = ({
   query,
   monitoredOnly,
+  status,
+  statusFilter,
+  onStatusChange,
+  lidarrMode,
   ownedOnly,
   isAdmin,
   reloadToken,
@@ -102,8 +111,12 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
   const isDesktop = useMediaQuery('(min-width: 1024px)');
   const { isTrackActive } = useLibraryInProgressView();
   const catalogFilters = useMemo<Readonly<Record<string, string | readonly string[]>>>(
-    () => ({ ...(facets ?? {}), ...(ownedOnly ? { has_file: 'true' } : {}) }),
-    [facets, ownedOnly]
+    () => ({
+      ...(facets ?? {}),
+      ...(ownedOnly ? { has_file: 'true' } : {}),
+      ...(statusFilter ? { status: statusFilter } : {}),
+    }),
+    [facets, ownedOnly, statusFilter]
   );
   const { list, index, sortKey, sortDir, changeSort } = useLibraryCatalog<TrackItem>({
     fetchPage: fetchTracks,
@@ -138,7 +151,7 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
 
   useEffect(() => {
     exitSelection();
-  }, [query, monitoredOnly, ownedOnly, facetsJson, exitSelection]);
+  }, [query, monitoredOnly, ownedOnly, statusFilter, facetsJson, exitSelection]);
 
   useEffect(() => {
     onSelectActionChange(
@@ -400,6 +413,7 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
   return (
     <section className="flex min-h-0 flex-col gap-2" aria-label="Tracks">
       <LibraryToolbarPortal slot={toolbarSlot}>
+        <LibraryStatusControl tab="tracks" value={status} onChange={onStatusChange} lidarrMode={lidarrMode} />
         <LibrarySortControl options={SORT_OPTIONS} sortKey={sortKey} sortDir={sortDir} onChange={changeSort} />
       </LibraryToolbarPortal>
       {canBulkEdit && selecting && (
@@ -409,7 +423,7 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
           busy={bulk.busy}
           selectBusy={selectAll.busy}
           selectLabel={
-            hasActiveFacets || query || monitoredOnly || ownedOnly
+            hasActiveFacets || query || monitoredOnly || ownedOnly || statusFilter
               ? `All ${list.total.toLocaleString()} matching tracks`
               : `All ${list.total.toLocaleString()} tracks`
           }
@@ -444,6 +458,8 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
             ? 'Nothing in your library matches these filters.'
             : query
             ? 'No tracks match your search.'
+            : status
+            ? 'Nothing matches this status filter.'
             : ownedOnly
             ? 'No owned tracks match \u2014 turn off Owned only in the \u22ef menu to include missing tracks'
             : 'No tracks found in library.'

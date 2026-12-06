@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect } from 'react';
+import React, { useCallback, useEffect, useMemo } from 'react';
 import { Plus } from 'lucide-react';
 import type { ArtistItem } from '@/types/models';
 import { getArtistsIndex, getArtistsPaged } from '@/services/libraryService';
@@ -12,6 +12,7 @@ import { useMetadataProfiles } from '@/hooks/useMetadataProfiles';
 import { ScrubberRail, VirtualGrid } from '@/components/lists';
 import { TapeDeckButton } from '@/components/ui';
 import { LibrarySortControl } from './LibrarySortControl';
+import { LibraryStatusControl, type LibraryStatus } from './LibraryStatusControl';
 import { LibraryToolbarPortal, type LibrarySelectAction } from './LibraryToolbarPortal';
 import { ArtistTile } from './ArtistTile';
 import { ArtistBulkBar } from './ArtistBulkBar';
@@ -33,6 +34,10 @@ const getKey = (a: ArtistItem): string | number => a.id;
 export interface ArtistsPanelProps {
   query: string;
   monitoredOnly: boolean;
+  status: LibraryStatus | null;
+  statusFilter: LibraryStatus | null;
+  onStatusChange: (status: LibraryStatus | null) => void;
+  lidarrMode: boolean;
   isAdmin: boolean;
   /** Changes when the catalog was rebuilt (scan finished); the list reloads. */
   reloadToken: number;
@@ -52,6 +57,10 @@ export interface ArtistsPanelProps {
 export const ArtistsPanel: React.FC<ArtistsPanelProps> = ({
   query,
   monitoredOnly,
+  status,
+  statusFilter,
+  onStatusChange,
+  lidarrMode,
   isAdmin,
   reloadToken,
   onOpenArtist,
@@ -63,6 +72,10 @@ export const ArtistsPanel: React.FC<ArtistsPanelProps> = ({
   facets,
   onAddArtist,
 }) => {
+  const catalogFilters = useMemo<Readonly<Record<string, string | readonly string[]>>>(
+    () => ({ ...(facets ?? {}), ...(statusFilter ? { status: statusFilter } : {}) }),
+    [facets, statusFilter]
+  );
   const { list, index, sortKey, sortDir, changeSort } = useLibraryCatalog<ArtistItem>({
     fetchPage: fetchArtists,
     fetchIndex: getArtistsIndex,
@@ -70,7 +83,7 @@ export const ArtistsPanel: React.FC<ArtistsPanelProps> = ({
     sortOptions: SORT_OPTIONS,
     query,
     monitoredOnly,
-    extraFilters: facets,
+    extraFilters: catalogFilters,
   });
   const phone = useMediaQuery('(max-width: 639px)');
   const { reload, mode } = list;
@@ -82,15 +95,15 @@ export const ArtistsPanel: React.FC<ArtistsPanelProps> = ({
   const canBulkEdit = isAdmin && mode !== 'lidarr';
   const selection = useBulkSelection();
   const { toggle: toggleSelected, isSelected, allMatching, active: selecting, exit: exitSelection } = selection;
-  const bulk = useArtistBulkEdit(selection, list.total, onToast, reload, JSON.stringify([query, monitoredOnly, facetsJson]));
+  const bulk = useArtistBulkEdit(selection, list.total, onToast, reload, JSON.stringify([query, monitoredOnly, statusFilter, facetsJson]));
   const profiles = useQualityProfiles(selecting, onToast);
   const metadataProfiles = useMetadataProfiles(selecting && canBulkEdit, onToast);
-  const unfiltered = !query && !monitoredOnly && !hasActiveFacets;
+  const unfiltered = !query && !monitoredOnly && !statusFilter && !hasActiveFacets;
 
   // Filters change what "all" would mean in the user's head; drop the selection rather than act on a stale view.
   useEffect(() => {
     exitSelection();
-  }, [query, monitoredOnly, facetsJson, exitSelection]);
+  }, [query, monitoredOnly, statusFilter, facetsJson, exitSelection]);
 
   useEffect(() => {
     onSelectActionChange(
@@ -125,6 +138,7 @@ export const ArtistsPanel: React.FC<ArtistsPanelProps> = ({
   return (
     <section className="flex min-h-0 flex-col gap-2" aria-label="Artists">
       <LibraryToolbarPortal slot={toolbarSlot}>
+        <LibraryStatusControl tab="artists" value={status} onChange={onStatusChange} lidarrMode={lidarrMode} />
         <LibrarySortControl options={SORT_OPTIONS} sortKey={sortKey} sortDir={sortDir} onChange={changeSort} />
       </LibraryToolbarPortal>
       {canBulkEdit && selecting && (
@@ -152,6 +166,8 @@ export const ArtistsPanel: React.FC<ArtistsPanelProps> = ({
             ? 'Nothing in your library matches these filters.'
             : query
             ? 'No artists match your search.'
+            : status
+            ? 'Nothing matches this status filter.'
             : 'No artists found in library.'
         }
         emptyAction={
