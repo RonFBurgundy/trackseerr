@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { ExternalLink, History } from 'lucide-react';
 import type { TrackItem } from '@/types/models';
-import { CassetteLoader, ListRow, StatusChip, type ListRowAction, type ListRowMonitor } from '@/components/ui';
+import { useLibraryInProgressView } from '@/hooks/useLibraryInProgress';
+import { CassetteLoader, ListRow, StatusChip, deriveStatusLed, type ListRowAction, type ListRowMonitor } from '@/components/ui';
 import { ItemHistoryModal } from './ItemHistoryModal';
 import { formatTrackDuration, getQualityBadge, trackSeconds } from './trackFormat';
 
@@ -54,6 +55,7 @@ export const AlbumTrackList: React.FC<AlbumTrackListProps> = ({
   onRefresh,
 }) => {
   const [historyTrack, setHistoryTrack] = useState<TrackItem | null>(null);
+  const { isTrackActive } = useLibraryInProgressView();
   if (loading) {
     return (
       <div className="flex justify-center py-6">
@@ -154,7 +156,14 @@ export const AlbumTrackList: React.FC<AlbumTrackListProps> = ({
 
         const monitor: ListRowMonitor | undefined = showSwitch
           ? {
-              state: isExcluded ? 'excluded' : isMonitored ? 'monitored' : 'unmonitored',
+              state: deriveStatusLed({
+                monitored: isMonitored,
+                excluded: isExcluded,
+                total: 1,
+                files: t.has_file || t.file ? 1 : 0,
+                cutoffUnmet: t.file?.cutoff_met === false ? 1 : 0,
+                inProgress: isTrackActive(t),
+              }),
               onToggle: () => onToggleMonitored(t.id, isMonitored),
               disabledReason: isExcluded
                 ? `${t.exclusion_reason || 'Excluded'}. Remove the exclusion to monitor it.`

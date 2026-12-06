@@ -5,6 +5,7 @@ import { getTracksIndex, getTracksPaged } from '@/services/libraryService';
 import { errorMessage } from '@/services/apiClient';
 import { pagedFetcher } from '@/hooks/useVirtualPagedList';
 import { useLibraryCatalog, type LibrarySortOption } from '@/hooks/useLibraryCatalog';
+import { useLibraryInProgressView } from '@/hooks/useLibraryInProgress';
 import { useMonitoredOverrides } from '@/hooks/useMonitoredOverrides';
 import { useBulkSelection } from '@/hooks/useBulkSelection';
 import { useTrackBulkEdit } from '@/hooks/useTrackBulkEdit';
@@ -19,7 +20,7 @@ import {
   type FlatListColumn,
 } from '@/components/lists';
 import { formatDuration } from '@/components/system/formatters';
-import { MonitorLed, OverflowMenu, StatusChip, TactileSwitch, type OverflowMenuItem } from '@/components/ui';
+import { MonitorLed, OverflowMenu, StatusChip, TactileSwitch, deriveStatusLed, type OverflowMenuItem } from '@/components/ui';
 import { LibrarySortControl } from './LibrarySortControl';
 import { LibraryToolbarPortal, type LibrarySelectAction } from './LibraryToolbarPortal';
 import { AlbumBulkBar } from './AlbumBulkBar';
@@ -99,6 +100,7 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
   onOpenAlbum,
 }) => {
   const isDesktop = useMediaQuery('(min-width: 1024px)');
+  const { isTrackActive } = useLibraryInProgressView();
   const catalogFilters = useMemo<Readonly<Record<string, string | readonly string[]>>>(
     () => ({ ...(facets ?? {}), ...(ownedOnly ? { has_file: 'true' } : {}) }),
     [facets, ownedOnly]
@@ -260,14 +262,25 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
     (t: TrackItem): React.ReactNode => {
       const isExcluded = t.excluded === true;
       const monitored = overrides.resolve(t.id, t.monitored ?? null);
+      const active = isTrackActive(t);
+      const hasFile = Boolean(t.has_file || t.file);
       // Unknown (Lidarr mode may not report it): no indicator at all rather than a false "Unmonitored".
-      if (monitored === null && !isExcluded) return null;
+      if (monitored === null && !isExcluded && !active && !hasFile) return null;
       const exclusionTooltip = isExcluded
         ? `${t.exclusion_reason || 'Excluded'}. Remove the exclusion to monitor it.`
         : undefined;
       return (
         <div className="flex items-center justify-end gap-2">
-          <MonitorLed state={isExcluded ? 'excluded' : monitored ? 'monitored' : 'unmonitored'} />
+          <MonitorLed
+            state={deriveStatusLed({
+              monitored,
+              excluded: isExcluded,
+              total: 1,
+              files: hasFile ? 1 : 0,
+              cutoffUnmet: t.file?.cutoff_met === false ? 1 : 0,
+              inProgress: active,
+            })}
+          />
           {isAdmin && (
             <>
               <span className="hidden sm:inline-flex">
@@ -291,7 +304,7 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
         </div>
       );
     },
-    [overrides, isAdmin, handleToggle, buildMonitorMenuItem]
+    [overrides, isTrackActive, isAdmin, handleToggle, buildMonitorMenuItem]
   );
 
   const rowMenu = useCallback(
@@ -336,14 +349,25 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
     (t: TrackItem): React.ReactNode => {
       const isExcluded = t.excluded === true;
       const monitored = overrides.resolve(t.id, t.monitored ?? null);
-      if (monitored === null && !isExcluded) return null;
+      const active = isTrackActive(t);
+      const hasFile = Boolean(t.has_file || t.file);
+      if (monitored === null && !isExcluded && !active && !hasFile) return null;
       return (
         <div className="flex items-center shrink-0">
-          <MonitorLed state={isExcluded ? 'excluded' : monitored ? 'monitored' : 'unmonitored'} />
+          <MonitorLed
+            state={deriveStatusLed({
+              monitored,
+              excluded: isExcluded,
+              total: 1,
+              files: hasFile ? 1 : 0,
+              cutoffUnmet: t.file?.cutoff_met === false ? 1 : 0,
+              inProgress: active,
+            })}
+          />
         </div>
       );
     },
-    [overrides]
+    [overrides, isTrackActive]
   );
 
   const rowDetails = useCallback((t: TrackItem): React.ReactNode | null => {

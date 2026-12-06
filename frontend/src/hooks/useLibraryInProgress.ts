@@ -25,6 +25,7 @@ const EMPTY_SNAPSHOT: LibraryInProgressSnapshot = {
 let currentSnapshot: LibraryInProgressSnapshot = EMPTY_SNAPSHOT;
 let currentSignature = '|||';
 const subscribers = new Set<() => void>();
+const passiveSubscribers = new Set<() => void>();
 let timer: number | null = null;
 let inFlight = false;
 let visibilityAttached = false;
@@ -88,6 +89,9 @@ async function pollOnce(): Promise<void> {
     for (const listener of subscribers) {
       listener();
     }
+    for (const listener of passiveSubscribers) {
+      listener();
+    }
   } catch {
     // Background poll: keep the last snapshot and skip this tick without toasting so transient errors don't spam.
   } finally {
@@ -144,6 +148,13 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
+function subscribePassive(listener: () => void): () => void {
+  passiveSubscribers.add(listener);
+  return () => {
+    passiveSubscribers.delete(listener);
+  };
+}
+
 function getSnapshot(): LibraryInProgressSnapshot {
   return currentSnapshot;
 }
@@ -163,16 +174,7 @@ export interface UseLibraryInProgressReturn {
   settledVersion: number;
 }
 
-/**
- * Subscribes to the shared 10s poll of `/api/library/in-progress` while `enabled` is true.
- * One module-level timer serves all callers and pauses when the tab is hidden.
- */
-export function useLibraryInProgress(enabled: boolean = true): UseLibraryInProgressReturn {
-  const snapshot = useSyncExternalStore(
-    enabled ? subscribe : noopSubscribe,
-    enabled ? getSnapshot : getEmptySnapshot
-  );
-
+function useInProgressResult(snapshot: LibraryInProgressSnapshot): UseLibraryInProgressReturn {
   return useMemo(
     () => ({
       isTrackActive: (track: { id: string | number; album_id?: string | null }): boolean =>
@@ -184,4 +186,26 @@ export function useLibraryInProgress(enabled: boolean = true): UseLibraryInProgr
     }),
     [snapshot]
   );
+}
+
+/**
+ * Subscribes to the shared 10s poll of `/api/library/in-progress` while `enabled` is true.
+ * One module-level timer serves all callers and pauses when the tab is hidden.
+ */
+export function useLibraryInProgress(enabled: boolean = true): UseLibraryInProgressReturn {
+  const snapshot = useSyncExternalStore(
+    enabled ? subscribe : noopSubscribe,
+    enabled ? getSnapshot : getEmptySnapshot
+  );
+
+  return useInProgressResult(snapshot);
+}
+
+/**
+ * Passive reader of the shared `/api/library/in-progress` store.
+ * Reads the latest snapshot without starting polling or incrementing the active subscriber count.
+ */
+export function useLibraryInProgressView(): UseLibraryInProgressReturn {
+  const snapshot = useSyncExternalStore(subscribePassive, getSnapshot);
+  return useInProgressResult(snapshot);
 }

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   Ban,
   CheckSquare,
@@ -21,6 +21,7 @@ import type { UseIssuesReturn } from '@/hooks/useIssues';
 import { MONITOR_OPTIONS } from '@/types/monitoring';
 import type { MetadataProfilePreview } from '@/types/metadataProfiles';
 import { useArtistDetail, type MonitorPreset } from '@/hooks/useArtistDetail';
+import { useLibraryInProgressView } from '@/hooks/useLibraryInProgress';
 import { useLidarrSearch } from '@/hooks/useLidarrSearch';
 import { useMetadataProfileDryRun, useMetadataProfilePreview, useMetadataProfiles } from '@/hooks/useMetadataProfiles';
 import { useDiscographyFilter } from '@/hooks/useDiscographyFilter';
@@ -28,7 +29,7 @@ import { useBulkSelection } from '@/hooks/useBulkSelection';
 import { useAlbumBulkEdit } from '@/hooks/useAlbumBulkEdit';
 import { errorMessage } from '@/services/apiClient';
 import { deleteExclusion } from '@/services/exclusionsService';
-import { ConfirmDialog, MachinedCard, MonitorLed, TactileSwitch, TapeDeckButton, TabStrip, CassetteLoader, OverflowMenu, type OverflowMenuItem } from '@/components/ui';
+import { ConfirmDialog, MachinedCard, MonitorLed, TactileSwitch, TapeDeckButton, TabStrip, CassetteLoader, OverflowMenu, deriveStatusLed, type OverflowMenuItem } from '@/components/ui';
 import { DetailHeaderBar, PageFrame } from '@/components/layout';
 
 import { ArtistAlbumCard } from './ArtistAlbumCard';
@@ -163,6 +164,14 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
 }) => {
   const detail = useArtistDetail(artistId, onToast, onChanged);
   const { artist, loading, refreshing, patchAlbumMonitored, patchArtistMonitored, patchArtistTags, reloadArtist } = detail;
+  const { isArtistActive, settledVersion } = useLibraryInProgressView();
+  const lastSettledRef = useRef<number>(0);
+  useEffect(() => {
+    if (settledVersion > lastSettledRef.current) {
+      lastSettledRef.current = settledVersion;
+      void reloadArtist();
+    }
+  }, [settledVersion, reloadArtist]);
   const [excludeOpen, setExcludeOpen] = useState<boolean>(false);
   const [removeArtistConfirmOpen, setRemoveArtistConfirmOpen] = useState<boolean>(false);
   const [removeArtistBusy, setRemoveArtistBusy] = useState<boolean>(false);
@@ -554,7 +563,16 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
                     </>
                   )}
                   <span className="inline-flex items-center gap-2 shrink-0">
-                    <MonitorLed state={artist.excluded ? 'excluded' : artist.monitored ? 'monitored' : 'unmonitored'} />
+                    <MonitorLed
+                      state={deriveStatusLed({
+                        monitored: artist.monitored ?? null,
+                        excluded: artist.excluded === true,
+                        total: artist.track_count,
+                        files: artist.track_file_count,
+                        cutoffUnmet: artist.cutoff_unmet_track_count,
+                        inProgress: isArtistActive(artist.id),
+                      })}
+                    />
                     <TactileSwitch
                       checked={!artist.excluded && artist.monitored === true}
                       disabled={artist.excluded === true}
