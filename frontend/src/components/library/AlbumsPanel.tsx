@@ -152,6 +152,7 @@ export const AlbumsPanel: React.FC<AlbumsPanelProps> = ({
           excluded: album.excluded === true,
           total: album.track_count,
           files: album.track_file_count,
+          missing: album.missing_track_count,
           cutoffUnmet: album.cutoff_unmet_track_count,
           inProgress: isAlbumActive(album.id),
         })}

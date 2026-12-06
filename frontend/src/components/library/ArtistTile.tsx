@@ -59,6 +59,7 @@ export const ArtistTile: React.FC<ArtistTileProps> = React.memo(({ artist, monit
       artist={artist}
       monitored={monitored}
       cutoffUnmet={artist.cutoff_unmet_track_count}
+      missing={artist.missing_track_count}
       inProgress={isArtistActive(artist.id)}
     />
     <div className="aspect-square w-full bg-[var(--bg-surface-elevated)] flex items-center justify-center overflow-hidden">
