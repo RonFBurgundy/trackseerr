@@ -8,15 +8,79 @@ whatever filters were applied. Sort keys come only from the whitelists below; ev
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
+from trackseerr.library_activity import IN_PROGRESS_STATUSES
 from trackseerr.library_filters import LibraryFacetFilter, facet_clauses
 from trackseerr.library_track_index import FTS_TABLE, fts_match_expression
 from trackseerr.list_index import SortDef, build_index, escape_like, fold_search_text, order_clause
 from trackseerr.storage import Database, clean_library_name
 
 _ALBUM_DATE = "COALESCE(NULLIF(al.release_date, ''), CAST(al.year AS TEXT))"
+_IP_SQL = "(" + ", ".join(f"'{s}'" for s in IN_PROGRESS_STATUSES) + ")"
+
+_TRACK_UPGRADE_SUBQUERY = "SELECT track_id FROM library_files WHERE cutoff_met = 0 AND track_id IS NOT NULL"
+_TRACK_STATUS_CLAUSES: dict[str, str] = {
+    "monitored": "t.monitored = 1",
+    "unmonitored": "t.monitored = 0",
+    "missing": "t.monitored = 1 AND t.has_file = 0",
+    "upgrade": f"t.id IN ({_TRACK_UPGRADE_SUBQUERY})",
+    "done": f"t.has_file = 1 AND t.id NOT IN ({_TRACK_UPGRADE_SUBQUERY})",
+    "active": (
+        f"(t.id IN (SELECT track_id FROM active_downloads WHERE status IN {_IP_SQL} AND track_id IS NOT NULL) "
+        f"OR t.album_id IN (SELECT album_id FROM active_downloads WHERE status IN {_IP_SQL} AND track_id IS NULL AND album_id IS NOT NULL))"
+    ),
+    "upcoming": "t.album_date > date('now')",
+}
+
+_ALBUM_UPGRADE_SUBQUERY = (
+    "SELECT x.album_id FROM library_files f JOIN library_tracks x ON x.id = f.track_id "
+    "WHERE f.cutoff_met = 0 AND x.album_id IS NOT NULL"
+)
+_ALBUM_STATUS_CLAUSES: dict[str, str] = {
+    "monitored": "al.monitored = 1",
+    "unmonitored": "al.monitored = 0",
+    "missing": "al.monitored = 1 AND al.id IN (SELECT album_id FROM library_tracks WHERE has_file = 0 AND album_id IS NOT NULL)",
+    "upgrade": f"al.id IN ({_ALBUM_UPGRADE_SUBQUERY})",
+    "done": (
+        "al.id IN (SELECT album_id FROM library_tracks WHERE has_file = 1 AND album_id IS NOT NULL) "
+        "AND al.id NOT IN (SELECT album_id FROM library_tracks WHERE has_file = 0 AND album_id IS NOT NULL) "
+        f"AND al.id NOT IN ({_ALBUM_UPGRADE_SUBQUERY})"
+    ),
+    "active": (
+        "al.id IN (SELECT COALESCE(x.album_id, d.album_id) FROM active_downloads d "
+        f"LEFT JOIN library_tracks x ON x.id = d.track_id WHERE d.status IN {_IP_SQL})"
+    ),
+    "upcoming": f"{_ALBUM_DATE} > date('now')",
+}
+
+_ARTIST_MISSING_SUBQUERY = (
+    "SELECT x.artist_id FROM library_tracks x JOIN library_albums y ON y.id = x.album_id "
+    "WHERE y.monitored = 1 AND x.has_file = 0 AND x.artist_id IS NOT NULL"
+)
+_ARTIST_UPGRADE_SUBQUERY = (
+    "SELECT x.artist_id FROM library_files f JOIN library_tracks x ON x.id = f.track_id "
+    "WHERE f.cutoff_met = 0 AND x.artist_id IS NOT NULL"
+)
+_ARTIST_STATUS_CLAUSES: dict[str, str] = {
+    "monitored": "a.monitored = 1",
+    "unmonitored": "a.monitored = 0",
+    "missing": f"a.monitored = 1 AND a.id IN ({_ARTIST_MISSING_SUBQUERY})",
+    "upgrade": f"a.id IN ({_ARTIST_UPGRADE_SUBQUERY})",
+    "done": (
+        "a.id IN (SELECT artist_id FROM library_tracks WHERE has_file = 1 AND artist_id IS NOT NULL) "
+        f"AND a.id NOT IN ({_ARTIST_MISSING_SUBQUERY}) "
+        f"AND a.id NOT IN ({_ARTIST_UPGRADE_SUBQUERY})"
+    ),
+    "active": (
+        "a.id IN (SELECT COALESCE(x.artist_id, y.artist_id) FROM active_downloads d "
+        "LEFT JOIN library_tracks x ON x.id = d.track_id "
+        f"LEFT JOIN library_albums y ON y.id = COALESCE(x.album_id, d.album_id) WHERE d.status IN {_IP_SQL})"
+    ),
+    "upcoming": "a.id IN (SELECT artist_id FROM library_albums WHERE COALESCE(NULLIF(release_date, ''), CAST(year AS TEXT)) > date('now'))",
+    "ended": "a.end_year IS NOT NULL",
+}
 
 
 @dataclass(frozen=True)
@@ -35,6 +99,7 @@ class LibraryListSpec:
     fts_table: Optional[str] = None  # trigram search table keyed by the list's rowid (tracks only)
     base_frm: Optional[str] = None  # ``frm`` without its joins; each join below is added only when the query reads it
     joins: tuple[tuple[str, str], ...] = ()  # (alias, LEFT JOIN clause), looked for in WHERE and ORDER BY
+    status_clauses: dict[str, str] = field(default_factory=dict)
 
 
 LIBRARY_LISTS: dict[str, LibraryListSpec] = {
@@ -57,6 +122,7 @@ LIBRARY_LISTS: dict[str, LibraryListSpec] = {
         monitored_column="a.monitored",
         filter_columns={},
         mapper=lambda db: db._map_library_artist,
+        status_clauses=_ARTIST_STATUS_CLAUSES,
     ),
     "albums": LibraryListSpec(
         select="SELECT al.*",
@@ -81,6 +147,7 @@ LIBRARY_LISTS: dict[str, LibraryListSpec] = {
         joins=(
             ("ar", "LEFT JOIN library_artists ar ON ar.id = al.artist_id"),
         ),
+        status_clauses=_ALBUM_STATUS_CLAUSES,
     ),
     "tracks": LibraryListSpec(
         select="SELECT t.*",
@@ -111,6 +178,7 @@ LIBRARY_LISTS: dict[str, LibraryListSpec] = {
             ("al", "LEFT JOIN library_albums al ON al.id = t.album_id"),
             ("ar", "LEFT JOIN library_artists ar ON ar.id = t.artist_id"),
         ),
+        status_clauses=_TRACK_STATUS_CLAUSES,
     ),
 }
 
@@ -159,6 +227,7 @@ def _where(
     facets: Optional[LibraryFacetFilter] = None,
     kind: Optional[str] = None,
     has_file: Optional[bool] = None,
+    status: Optional[str] = None,
 ) -> tuple[str, list[Any]]:
     clauses: list[str] = []
     params: list[Any] = []
@@ -167,6 +236,11 @@ def _where(
     if has_file is not None and spec.has_file_column is not None:
         # Inlined literal (not a bound parameter) so the planner can match the (has_file, <sort>, id) indexes.
         clauses.append(f"{spec.has_file_column} = {1 if has_file else 0}")
+    if status is not None:
+        status_clause = spec.status_clauses.get(status)
+        if status_clause is None:
+            raise ValueError(f"Unknown status filter {status!r} for {kind or 'library'}")
+        clauses.append(status_clause)
     for name, value in filters.items():
         column = spec.filter_columns.get(name)
         if column is not None and value:
@@ -208,12 +282,13 @@ def page_queries(
     filters: Optional[dict[str, Optional[str]]] = None,
     facets: Optional[LibraryFacetFilter] = None,
     has_file: Optional[bool] = None,
+    status: Optional[str] = None,
 ) -> tuple[tuple[str, list[Any]], tuple[str, list[Any]]]:
     """``((page_sql, params), (count_sql, params))`` for one page of ``kind``."""
     spec = LIBRARY_LISTS[kind]
     sort = spec.sorts[sort_key]  # KeyError for an unknown key: the route validates against the whitelist first
     where, params = _where(
-        spec, query, monitored_only, filters or {}, facets=facets, kind=kind, has_file=has_file
+        spec, query, monitored_only, filters or {}, facets=facets, kind=kind, has_file=has_file, status=status
     )
     order = order_clause(sort, sort_dir, spec.tiebreak)
     offset = (int(page) - 1) * int(page_size)
@@ -234,10 +309,21 @@ def page_library(
     filters: Optional[dict[str, Optional[str]]] = None,
     facets: Optional[LibraryFacetFilter] = None,
     has_file: Optional[bool] = None,
+    status: Optional[str] = None,
 ) -> tuple[list[dict[str, Any]], int]:
     """One page of ``kind`` (``artists``/``albums``/``tracks``) plus the filtered total."""
     (page_sql, page_params), (count_sql, count_params) = page_queries(
-        kind, page, page_size, sort_key, sort_dir, query, monitored_only, filters, facets=facets, has_file=has_file
+        kind,
+        page,
+        page_size,
+        sort_key,
+        sort_dir,
+        query,
+        monitored_only,
+        filters,
+        facets=facets,
+        has_file=has_file,
+        status=status,
     )
     mapper = LIBRARY_LISTS[kind].mapper(db)
     # The lock covers only the two statements; row mapping (and everything after) runs without blocking other users.
@@ -257,12 +343,13 @@ def index_library(
     filters: Optional[dict[str, Optional[str]]] = None,
     facets: Optional[LibraryFacetFilter] = None,
     has_file: Optional[bool] = None,
+    status: Optional[str] = None,
 ) -> tuple[int, list[dict[str, Any]]]:
     """``(total, groups)`` for the same ordering and filters ``page_library`` uses."""
     spec = LIBRARY_LISTS[kind]
     sort = spec.sorts[sort_key]
     where, params = _where(
-        spec, query, monitored_only, filters or {}, facets=facets, kind=kind, has_file=has_file
+        spec, query, monitored_only, filters or {}, facets=facets, kind=kind, has_file=has_file, status=status
     )
     with db.reader() as conn:
         return build_index(conn, f"{_from(spec, where, sort)}{where}", params, sort, sort_dir)

@@ -328,21 +328,26 @@ def _paged(
     enrich: Callable[[Database, list[dict[str, Any]]], list[dict[str, Any]]],
     facets: Optional[LibraryFacetFilter] = None,
     has_file: Optional[bool] = None,
+    status: Optional[str] = None,
 ) -> dict[str, Any]:
     key = _library_sort_key(kind, sort_key)
-    rows, total = paging.page_library(
-        db,
-        kind,
-        page,
-        page_size,
-        key,
-        sort_dir,
-        q,
-        monitored_only,
-        _library_filters(kind, artist_id, album_id),
-        facets=facets,
-        has_file=has_file,
-    )
+    try:
+        rows, total = paging.page_library(
+            db,
+            kind,
+            page,
+            page_size,
+            key,
+            sort_dir,
+            q,
+            monitored_only,
+            _library_filters(kind, artist_id, album_id),
+            facets=facets,
+            has_file=has_file,
+            status=status,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {
         "mode": "native",
         "page": page,
@@ -364,19 +369,24 @@ def _index(
     db: Database,
     facets: Optional[LibraryFacetFilter] = None,
     has_file: Optional[bool] = None,
+    status: Optional[str] = None,
 ) -> dict[str, Any]:
     key = _library_sort_key(kind, sort_key)
-    total, groups = paging.index_library(
-        db,
-        kind,
-        key,
-        sort_dir,
-        q,
-        monitored_only,
-        _library_filters(kind, artist_id, album_id),
-        facets=facets,
-        has_file=has_file,
-    )
+    try:
+        total, groups = paging.index_library(
+            db,
+            kind,
+            key,
+            sort_dir,
+            q,
+            monitored_only,
+            _library_filters(kind, artist_id, album_id),
+            facets=facets,
+            has_file=has_file,
+            status=status,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {"sort_key": key, "sort_dir": sort_dir, "total": total, "groups": groups}
 
 def facet_query(
