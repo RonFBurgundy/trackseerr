@@ -20,6 +20,7 @@ import type {
   TrackItem,
   CollectionItem,
   LibraryStats,
+  LibraryInProgress,
   ScanStatus,
   LidarrStatus,
   MbReleaseSeed,
@@ -40,6 +41,10 @@ import type {
 
 export async function getLibraryStats(): Promise<LibraryStats> {
   return apiRequest<LibraryStats>('/api/library/stats');
+}
+
+export async function getLibraryInProgress(): Promise<LibraryInProgress> {
+  return apiRequest<LibraryInProgress>('/api/library/in-progress');
 }
 
 export async function getArtists(query?: string, monitoredOnly: boolean = false): Promise<ArtistItem[]> {
