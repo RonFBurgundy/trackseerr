@@ -449,8 +449,8 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
             : 'No tracks found in library.'
         }
         rail={<ScrubberRail groups={index.groups} pending={index.pending} ariaLabel="Jump to group" />}
+        footer={footer}
       />
-      {footer}
     </section>
   );
 };
