@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo } from 'react';
+import { Disc, User } from 'lucide-react';
 import type { TrackItem } from '@/types/models';
 import { getTracksIndex, getTracksPaged } from '@/services/libraryService';
 import { errorMessage } from '@/services/apiClient';
@@ -9,6 +10,7 @@ import { useBulkSelection } from '@/hooks/useBulkSelection';
 import { useTrackBulkEdit } from '@/hooks/useTrackBulkEdit';
 import { useSelectAllMatching } from '@/hooks/useSelectAllMatching';
 import { useTracksOwnedOnly } from '@/hooks/useTracksOwnedOnly';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import {
   FlatList,
   ScrubberRail,
@@ -17,7 +19,8 @@ import {
   orDash,
   type FlatListColumn,
 } from '@/components/lists';
-import { MonitorLed, OverflowMenu, StatusChip, TactileSwitch } from '@/components/ui';
+import { formatDuration } from '@/components/system/formatters';
+import { MonitorLed, OverflowMenu, StatusChip, TactileSwitch, type OverflowMenuItem } from '@/components/ui';
 import { LibrarySortControl } from './LibrarySortControl';
 import { LibraryToolbarPortal, type LibrarySelectAction } from './LibraryToolbarPortal';
 import { AlbumBulkBar } from './AlbumBulkBar';
@@ -94,6 +97,7 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
   onOpenAlbum,
 }) => {
   const { ownedOnly, setOwnedOnly } = useTracksOwnedOnly();
+  const isDesktop = useMediaQuery('(min-width: 1024px)');
   const catalogFilters = useMemo<Readonly<Record<string, string | readonly string[]>>>(
     () => ({ ...(facets ?? {}), ...(ownedOnly ? { has_file: 'true' } : {}) }),
     [facets, ownedOnly]
@@ -182,9 +186,30 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
 
   const columns = useMemo<FlatListColumn<TrackItem>[]>(
     () => [
-      { key: 'title', label: 'Title', sortable: true, width: 'minmax(0,1.4fr)', mobile: 'title', render: (t) => linkCell(t.title, t.album_id, 'album', onOpenAlbum) },
-      { key: 'artist', label: 'Artist', sortable: true, width: 'minmax(0,1fr)', mobile: 'sub', render: (t) => linkCell(t.artist_name, t.artist_id, 'artist', onOpenArtist) },
-      { key: 'album', label: 'Album', sortable: true, width: 'minmax(0,1fr)', mobile: 'sub', render: (t) => linkCell(t.album_title, t.album_id, 'album', onOpenAlbum) },
+      {
+        key: 'title',
+        label: 'Title',
+        sortable: true,
+        width: 'minmax(0,1.4fr)',
+        mobile: 'title',
+        render: (t) => (isDesktop ? linkCell(t.title, t.album_id, 'album', onOpenAlbum) : orDash(t.title)),
+      },
+      {
+        key: 'artist',
+        label: 'Artist',
+        sortable: true,
+        width: 'minmax(0,1fr)',
+        mobile: 'sub',
+        render: (t) => (isDesktop ? linkCell(t.artist_name, t.artist_id, 'artist', onOpenArtist) : orDash(t.artist_name)),
+      },
+      {
+        key: 'album',
+        label: 'Album',
+        sortable: true,
+        width: 'minmax(0,1fr)',
+        mobile: 'sub',
+        render: (t) => (isDesktop ? linkCell(t.album_title, t.album_id, 'album', onOpenAlbum) : orDash(t.album_title)),
+      },
       {
         key: 'quality',
         label: 'Quality',
@@ -213,7 +238,21 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
         render: (t) => formatDateTime(t.created_at),
       },
     ],
-    [onOpenArtist, onOpenAlbum]
+    [isDesktop, onOpenArtist, onOpenAlbum]
+  );
+
+  const buildMonitorMenuItem = useCallback(
+    (t: TrackItem, monitored: boolean | null, isExcluded: boolean): OverflowMenuItem => ({
+      key: 'monitor',
+      label: isExcluded ? 'Excluded' : 'Monitored',
+      checked: !isExcluded && monitored === true,
+      disabled: isExcluded,
+      title: isExcluded
+        ? `${t.exclusion_reason || 'Excluded'}. Remove the exclusion to monitor it.`
+        : undefined,
+      onSelect: () => void handleToggle(t.id, !(monitored === true)),
+    }),
+    [handleToggle]
   );
 
   const rowActions = useCallback(
@@ -243,16 +282,7 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
               <span className="sm:hidden">
                 <OverflowMenu
                   label={`Actions for ${t.title ?? 'track'}`}
-                  items={[
-                    {
-                      key: 'monitor',
-                      label: isExcluded ? 'Excluded' : 'Monitored',
-                      checked: !isExcluded && monitored === true,
-                      disabled: isExcluded,
-                      title: exclusionTooltip,
-                      onSelect: () => void handleToggle(t.id, !(monitored === true)),
-                    },
-                  ]}
+                  items={[buildMonitorMenuItem(t, monitored, isExcluded)]}
                 />
               </span>
             </>
@@ -260,8 +290,87 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
         </div>
       );
     },
-    [overrides, isAdmin, handleToggle]
+    [overrides, isAdmin, handleToggle, buildMonitorMenuItem]
   );
+
+  const rowMenu = useCallback(
+    (t: TrackItem): OverflowMenuItem[] => {
+      const items: OverflowMenuItem[] = [];
+      if (t.album_id) {
+        const albumId = t.album_id;
+        items.push({
+          key: 'open-album',
+          label: 'Open album',
+          icon: <Disc className="h-3.5 w-3.5" />,
+          onSelect: () => onOpenAlbum(albumId),
+        });
+      }
+      if (t.artist_id) {
+        const artistId = t.artist_id;
+        items.push({
+          key: 'open-artist',
+          label: 'Open artist',
+          icon: <User className="h-3.5 w-3.5" />,
+          onSelect: () => onOpenArtist(artistId),
+        });
+      }
+      if (isAdmin) {
+        const isExcluded = t.excluded === true;
+        const monitored = overrides.resolve(t.id, t.monitored ?? null);
+        if (monitored !== null || isExcluded) {
+          items.push(buildMonitorMenuItem(t, monitored, isExcluded));
+        }
+      }
+      return items;
+    },
+    [isAdmin, overrides, buildMonitorMenuItem, onOpenAlbum, onOpenArtist]
+  );
+
+  const rowMenuLabel = useCallback(
+    (t: TrackItem): string => `Actions for ${t.title ?? 'track'}`,
+    []
+  );
+
+  const rowMonitor = useCallback(
+    (t: TrackItem): React.ReactNode => {
+      const isExcluded = t.excluded === true;
+      const monitored = overrides.resolve(t.id, t.monitored ?? null);
+      if (monitored === null && !isExcluded) return null;
+      return (
+        <div className="flex items-center shrink-0">
+          <MonitorLed state={isExcluded ? 'excluded' : monitored ? 'monitored' : 'unmonitored'} />
+        </div>
+      );
+    },
+    [overrides]
+  );
+
+  const rowDetails = useCallback((t: TrackItem): React.ReactNode | null => {
+    const details: { label: string; value: string; breakAll?: boolean }[] = [];
+    if (t.album_title) details.push({ label: 'Album', value: t.album_title });
+    if (t.artist_name) details.push({ label: 'Artist', value: t.artist_name });
+    if (t.track_number != null) {
+      const trackLabel = t.disc_number != null ? `${t.disc_number}-${t.track_number}` : String(t.track_number);
+      details.push({ label: 'Track', value: trackLabel });
+    }
+    if (t.duration_seconds != null && t.duration_seconds > 0) {
+      details.push({ label: 'Length', value: formatDuration(t.duration_seconds * 1000) });
+    }
+    if (t.file?.size_bytes) details.push({ label: 'Size', value: formatBytes(t.file.size_bytes) });
+    if (t.file?.file_path) details.push({ label: 'File path', value: t.file.file_path, breakAll: true });
+    if (t.created_at) details.push({ label: 'Added', value: formatDateTime(t.created_at) });
+
+    if (details.length === 0) return null;
+    return (
+      <div className="flex flex-col gap-0.5">
+        {details.map((d) => (
+          <div key={d.label} className={d.breakAll ? 'break-all' : undefined}>
+            <span className="text-neutral-500">{d.label}:</span> {d.value}
+          </div>
+        ))}
+      </div>
+    );
+  }, []);
 
   return (
     <section className="flex min-h-0 flex-col gap-2" aria-label="Tracks">
@@ -306,8 +415,13 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
         rowActions={rowActions}
         actionsLabel="Monitoring"
         actionsWidth="200px"
+        layout={isDesktop ? 'table' : 'card'}
         mobileLayout="compact"
         hideMobileSortBar
+        rowMenu={!isDesktop ? rowMenu : undefined}
+        rowMenuLabel={!isDesktop ? rowMenuLabel : undefined}
+        rowMonitor={!isDesktop ? rowMonitor : undefined}
+        rowDetails={!isDesktop ? rowDetails : undefined}
         emptyMessage={
           hasActiveFacets
             ? 'Nothing in your library matches these filters.'
