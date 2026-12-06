@@ -19994,6 +19994,8 @@ export interface operations {
                 q?: string | null;
                 monitored_only?: boolean;
                 artist_id?: string | null;
+                /** @description true: only albums with at least one library file; false: only albums without */
+                has_file?: boolean | null;
                 genre?: string[];
                 exclude_genre?: string[];
                 country?: string[];
@@ -20045,6 +20047,8 @@ export interface operations {
                 q?: string | null;
                 monitored_only?: boolean;
                 artist_id?: string | null;
+                /** @description true: only albums with at least one library file; false: only albums without */
+                has_file?: boolean | null;
                 genre?: string[];
                 exclude_genre?: string[];
                 country?: string[];
