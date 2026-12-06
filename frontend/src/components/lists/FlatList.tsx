@@ -4,6 +4,7 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import type { ListSortDir } from '@/types/activity';
 import type { ListKey, VirtualPagedList } from '@/hooks/useVirtualPagedList';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { useStickyFits } from '@/hooks/useStickyFits';
 import { useFillViewportHeight } from '@/hooks/useFillViewportHeight';
 import { SelectionCheckbox, TapeDeckButton, type OverflowMenuItem } from '@/components/ui';
 import { ListViewportContext, type ListViewport } from './ListViewportContext';
@@ -539,7 +540,7 @@ export function FlatList<T>({
   const viewportHeight = virtualizer.scrollRect?.height ?? 0;
   const scrollOffset = virtualizer.scrollOffset ?? 0;
   const contentHeight = virtualizer.getTotalSize() + headerH;
-  const fits = viewportHeight === 0 || contentHeight <= viewportHeight + 1;
+  const fits = useStickyFits(contentHeight, viewportHeight, estimate);
   const atEnd = !fits && scrollOffset + viewportHeight >= contentHeight - 2;
   // Row containing the first pixel below the sticky header (+1px): the row at, or just entering, the top edge.
   const topRow = virtualItems.find((vi) => vi.end > scrollOffset + headerH + 1);

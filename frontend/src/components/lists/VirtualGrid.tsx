@@ -3,6 +3,7 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import type { ListKey, VirtualPagedList } from '@/hooks/useVirtualPagedList';
 import { useFillViewportHeight } from '@/hooks/useFillViewportHeight';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { useStickyFits } from '@/hooks/useStickyFits';
 import { ListViewportContext, type ListViewport } from './ListViewportContext';
 import { ListErrorBar, ListStates } from './ListStates';
 import { cancelJumpsOnUserScroll, createScrollJumper } from './scrollJump';
@@ -149,7 +150,7 @@ export function VirtualGrid<T>({
 
   const viewportHeight = virtualizer.scrollRect?.height ?? 0;
   const scrollOffset = virtualizer.scrollOffset ?? 0;
-  const fits = viewportHeight === 0 || virtualizer.getTotalSize() <= viewportHeight + 1;
+  const fits = useStickyFits(virtualizer.getTotalSize(), viewportHeight, rowHeight);
   const atEnd = !fits && scrollOffset + viewportHeight >= virtualizer.getTotalSize() - 2;
   // First row whose bottom is below the viewport top (+1px): the row at, or just entering, the top edge.
   const topRow = virtualRows.find((vr) => vr.end > scrollOffset + 1);
