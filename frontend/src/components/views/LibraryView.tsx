@@ -603,7 +603,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
     });
   }
 
-  const statsFooter = <LibraryStatsBar stats={stats} showLegend={activeTab === 'artists'} />;
+  const statsFooter = <LibraryStatsBar stats={stats} tab={activeTab} />;
 
   return (
     <>
