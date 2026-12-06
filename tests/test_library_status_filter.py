@@ -225,3 +225,32 @@ def test_status_lidarr_returns_409(api, status_db, admin_h):
         ):
             res = api.get(path, headers=admin_h, params={"status": "missing"})
             assert res.status_code == 409, (path, res.text)
+
+
+def test_artists_without_albums_or_tracks_are_hidden(test_db):
+    test_db.upsert_library_artist({"id": "R-ALBUM", "name": "Album Artist", "monitored": True})
+    test_db.upsert_library_album(
+        {"id": "A1", "artist_id": "R-ALBUM", "title": "Owned Album", "release_date": "2020-01-01", "year": 2020, "monitored": True}
+    )
+
+    test_db.upsert_library_artist({"id": "R-TRACK", "name": "Track Only Artist", "monitored": False})
+    test_db.upsert_library_track(
+        {"id": "T1", "artist_id": "R-TRACK", "album_id": "A1", "title": "Standalone Track", "monitored": False}
+    )
+
+    test_db.upsert_library_artist({"id": "R-CREDIT", "name": "Credited Only Artist", "monitored": False})
+
+    rows, total = library_paging.page_library(test_db, "artists", 1, 50, "name", "asc")
+    assert {r["id"] for r in rows} == {"R-ALBUM", "R-TRACK"}
+    assert total == 2
+
+    unmon_rows, unmon_total = library_paging.page_library(
+        test_db, "artists", 1, 50, "name", "asc", status="unmonitored"
+    )
+    assert {r["id"] for r in unmon_rows} == {"R-TRACK"}
+    assert unmon_total == 1
+
+    stats = test_db.get_library_stats()
+    assert stats["artist_count"] == 2
+    assert stats["monitored_artist_count"] == 1
+    assert stats["unmonitored_artist_count"] == 1

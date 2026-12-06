@@ -1959,9 +1959,11 @@ class LibraryCatalogStoreMixin:
 
     def get_library_stats(self) -> dict[str, Any]:
         """Calculates aggregate statistics for the native library catalog."""
+        from trackseerr.library_paging import ARTIST_HAS_CONTENT_CLAUSE
+
         with self.reader() as conn:
             cur = conn.cursor()
-            cur.execute("SELECT COUNT(*) FROM library_artists")
+            cur.execute(f"SELECT COUNT(*) FROM library_artists a WHERE {ARTIST_HAS_CONTENT_CLAUSE}")
             artist_count = int(cur.fetchone()[0] or 0)
 
             cur.execute("SELECT COUNT(*) FROM library_albums")
@@ -1990,7 +1992,7 @@ class LibraryCatalogStoreMixin:
             file_count = int(row[0] or 0) if row else 0
             total_size_bytes = int(row[1] or 0) if row else 0
 
-            cur.execute("SELECT COUNT(*) FROM library_artists WHERE monitored = 1")
+            cur.execute(f"SELECT COUNT(*) FROM library_artists a WHERE a.monitored = 1 AND {ARTIST_HAS_CONTENT_CLAUSE}")
             monitored_artist_count = int(cur.fetchone()[0] or 0)
 
             cur.execute("SELECT COUNT(*) FROM library_tracks WHERE monitored = 1")
