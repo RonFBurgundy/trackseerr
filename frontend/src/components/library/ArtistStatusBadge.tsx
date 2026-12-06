@@ -15,10 +15,10 @@ type StatusInput = Pick<ArtistItem, 'status' | 'end_year' | 'track_count' | 'tra
 /**
  * Derives the status LED from fields the artist record carries plus optional queue/cutoff signals.
  * - active: inProgress is true (blue pulsing)
- * - complete: tracks known, files cover every track, and no cutoff-unmet files (green, regardless of monitoring)
- * - upgrade: tracks known, files cover every track, and cutoffUnmet > 0 (yellow-green bi-colour lens)
+ * - unmonitored: not monitored (hollow grey ring; wins over complete/upgrade)
+ * - complete: monitored, tracks known, files cover every track, and no cutoff-unmet files (green)
+ * - upgrade: monitored, tracks known, files cover every track, and cutoffUnmet > 0 (yellow-green bi-colour lens)
  * - missing: files known and fewer than tracks, artist monitored (amber)
- * - unmonitored: not complete and not monitored (hollow grey ring)
  * - monitored: monitored but counts unknown or no tracks yet (dim grey jewel)
  */
 export function deriveArtistLed(
@@ -40,16 +40,16 @@ export function deriveArtistLed(
   if (extras?.inProgress) {
     return { kind: 'active', ended, label: `${lifecycle}, downloading now` };
   }
+  if (!monitored) {
+    const detail = missingCount > 0 ? `${missingCount} missing tracks, not monitored` : 'not monitored';
+    return { kind: 'unmonitored', ended, label: `${lifecycle}, ${detail}` };
+  }
   if (complete) {
     const cutoffUnmet = extras?.cutoffUnmet;
     if (typeof cutoffUnmet === 'number' && cutoffUnmet > 0) {
       return { kind: 'upgrade', ended, label: `${lifecycle}, ${cutoffUnmet} below quality cutoff` };
     }
     return { kind: 'complete', ended, label: `${lifecycle}, all tracks downloaded` };
-  }
-  if (!monitored) {
-    const detail = missingCount > 0 ? `${missingCount} missing tracks, not monitored` : 'not monitored';
-    return { kind: 'unmonitored', ended, label: `${lifecycle}, ${detail}` };
   }
   if (missingCount > 0) {
     return { kind: 'missing', ended, label: `${lifecycle}, ${missingCount} missing ${missingCount === 1 ? 'track' : 'tracks'}, monitored` };

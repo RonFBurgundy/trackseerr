@@ -17,6 +17,7 @@ export interface LibraryStatusControlProps {
   value: LibraryStatus | null;
   onChange: (v: LibraryStatus | null) => void;
   lidarrMode: boolean;
+  count?: number | null;
 }
 
 interface StatusOption {
@@ -40,8 +41,29 @@ const STATUS_OPTIONS: ReadonlyArray<StatusOption> = [
   { value: 'ended', label: 'Ended', icon: <Square className="h-3.5 w-3.5 text-neutral-400" />, artistsOnly: true },
 ];
 
-function renderTriggerBadge(value: LibraryStatus | null): React.ReactNode {
+const PILL_CLASS: Record<LibraryStatus, string> = {
+  missing: 'bg-[#e5a00d] text-black',
+  monitored: 'bg-[#e5a00d] text-black',
+  upcoming: 'bg-[#e5a00d] text-black',
+  ended: 'bg-[#e5a00d] text-black',
+  upgrade: 'bg-[#bef264] text-black',
+  done: 'bg-[var(--status-success)] text-black',
+  active: 'bg-[var(--status-info)] text-black',
+  unmonitored: 'bg-neutral-700 text-white',
+};
+
+function renderTriggerBadge(value: LibraryStatus | null, count?: number | null): React.ReactNode {
   if (!value) return undefined;
+  if (typeof count === 'number') {
+    const text = count > 99 ? '99+' : String(count);
+    return (
+      <span
+        className={`min-w-4 h-4 px-1 rounded-full text-[10px] leading-4 font-mono font-bold text-center ${PILL_CLASS[value]}`}
+      >
+        {text}
+      </span>
+    );
+  }
   if (value === 'upcoming' || value === 'ended' || value === 'monitored') {
     return <span className="h-1.5 w-1.5 rounded-full bg-[#e5a00d]" />;
   }
@@ -54,6 +76,7 @@ export const LibraryStatusControl: React.FC<LibraryStatusControlProps> = ({
   value,
   onChange,
   lidarrMode,
+  count,
 }) => {
   const items = useMemo<OverflowMenuItem[]>(() => {
     return STATUS_OPTIONS.filter((opt) => {
@@ -71,12 +94,14 @@ export const LibraryStatusControl: React.FC<LibraryStatusControlProps> = ({
 
   const activeLabel = value ? STATUS_OPTIONS.find((opt) => opt.value === value)?.label : undefined;
 
+  const countLabel = activeLabel && typeof count === 'number' ? `, ${count} shown` : '';
+
   return (
     <OverflowMenu
       items={items}
-      label={`Status filter${activeLabel ? `: ${activeLabel}` : ''}`}
+      label={`Status filter${activeLabel ? `: ${activeLabel}` : ''}${countLabel}`}
       triggerIcon={<Eye className="h-4 w-4" />}
-      triggerBadge={renderTriggerBadge(value)}
+      triggerBadge={renderTriggerBadge(value, count)}
     />
   );
 };

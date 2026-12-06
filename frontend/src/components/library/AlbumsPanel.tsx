@@ -74,10 +74,10 @@ export const AlbumsPanel: React.FC<AlbumsPanelProps> = ({
   const catalogFilters = useMemo<Readonly<Record<string, string | readonly string[]>>>(
     () => ({
       ...(facets ?? {}),
-      ...(ownedOnly ? { has_file: 'true' } : {}),
+      ...(ownedOnly && !statusFilter && !monitoredOnly ? { has_file: 'true' } : {}),
       ...(statusFilter ? { status: statusFilter } : {}),
     }),
-    [facets, ownedOnly, statusFilter]
+    [facets, ownedOnly, statusFilter, monitoredOnly]
   );
   const { list, index, sortKey, sortDir, changeSort } = useLibraryCatalog<AlbumItem>({
     fetchPage: fetchAlbums,
@@ -168,7 +168,7 @@ export const AlbumsPanel: React.FC<AlbumsPanelProps> = ({
   return (
     <section className="flex min-h-0 flex-col gap-2" aria-label="Albums">
       <LibraryToolbarPortal slot={toolbarSlot}>
-        <LibraryStatusControl tab="albums" value={status} onChange={onStatusChange} lidarrMode={lidarrMode} />
+        <LibraryStatusControl tab="albums" value={status} onChange={onStatusChange} lidarrMode={lidarrMode} count={list.total} />
         <LibrarySortControl options={SORT_OPTIONS} sortKey={sortKey} sortDir={sortDir} onChange={changeSort} />
       </LibraryToolbarPortal>
       {canBulkEdit && selecting && (
