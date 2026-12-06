@@ -446,6 +446,9 @@ class LibraryStats(ApiModel):
     total_size_bytes: Optional[int] = None
     monitored_track_count: Optional[int] = None  # native only
     cutoff_unmet_track_count: Optional[int] = None  # native only
+    complete_album_count: Optional[int] = None  # native only
+    partial_album_count: Optional[int] = None  # native only
+    cutoff_unmet_album_count: Optional[int] = None  # native only
 
 
 # ------------------------------------------------------------------------------------------------ small results
