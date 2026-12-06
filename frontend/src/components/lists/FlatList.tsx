@@ -80,6 +80,8 @@ export interface FlatListProps<T> {
   rowMonitor?: (item: T) => React.ReactNode;
   rowDetails?: (item: T) => React.ReactNode | null;
   rowAttention?: (item: T) => { label: string; onSelect: () => void } | null;
+  /** Rendered after the last row inside the scroll area. */
+  footer?: React.ReactNode;
 }
 
 export interface MobileCardLayout<T> {
@@ -393,6 +395,7 @@ export function FlatList<T>({
   rowMonitor,
   rowDetails,
   rowAttention,
+  footer,
 }: FlatListProps<T>): React.ReactElement {
   const { total, loading, error, getItem, ensureRange, version, generation, reload, retry, bindScroller } = list;
   const selectable = selectedKeys !== undefined && onSelectedKeysChange !== undefined;
@@ -713,6 +716,7 @@ export function FlatList<T>({
                 })}
               </div>
             )}
+            {footer}
           </div>
           {error !== null && hasRows && <ListErrorBar error={error} onRetry={retry} />}
         </div>
