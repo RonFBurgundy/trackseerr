@@ -5,7 +5,7 @@ export interface UseFoldOnScrollOptions {
   hideAfterPx?: number;
   /**
    * Cumulative upward scroll (px) before revealing.
-   * Defaults to `Math.max(220, Math.round(el.clientHeight * 0.4))`.
+   * Defaults to `Math.max(360, Math.round(el.clientHeight * 0.7))`.
    */
   revealAfterPx?: number;
 }
@@ -104,7 +104,7 @@ export function useFoldOnScroll(
           apply(true);
         }
       } else {
-        const revealThreshold = revealAfterPx ?? Math.max(220, Math.round(el.clientHeight * 0.4));
+        const revealThreshold = revealAfterPx ?? Math.max(360, Math.round(el.clientHeight * 0.7));
         up -= delta;
         down = 0;
         if (up > revealThreshold) {
