@@ -8,6 +8,7 @@ import { textMatches } from '@/hooks/useDiscographyFilter';
 import { useLidarrSearch } from '@/hooks/useLidarrSearch';
 import { errorMessage } from '@/services/apiClient';
 import { deleteExclusion } from '@/services/exclusionsService';
+import { CoverImage } from './CoverImage';
 import {
   ConfirmDialog,
   MachinedCard,
@@ -263,11 +264,13 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
               album.in_profile === false ? 'opacity-60' : ''
             }`}
           >
-            {album.cover_url ? (
-              <img src={album.cover_url} alt={album.title ?? ''} className="w-full h-full object-cover" loading="lazy" />
-            ) : (
-              <Disc className="h-6 w-6 text-neutral-600" />
-            )}
+            <CoverImage
+              src={album.cover_url}
+              alt=""
+              className="w-full h-full object-cover"
+              loading="lazy"
+              fallback={<Disc className="h-6 w-6 text-neutral-600" />}
+            />
           </div>
           <div className="min-w-0 flex-1">
             <h4 className="font-bold text-compact sm:text-sm leading-tight text-white truncate" title={album.title ?? undefined}>

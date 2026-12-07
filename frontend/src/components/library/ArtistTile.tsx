@@ -5,6 +5,7 @@ import type { ArtistItem } from '@/types/models';
 import { useLibraryInProgressView } from '@/hooks/useLibraryInProgress';
 import { MachinedCard, SelectionCheckbox } from '@/components/ui';
 import { ArtistStatusBadge } from './ArtistStatusBadge';
+import { CoverImage } from './CoverImage';
 
 /** Selection-mode wiring for a tile: clicking selects instead of opening. */
 export interface TileSelection {
@@ -20,10 +21,6 @@ export interface ArtistTileProps {
   onOpen: (artistId: number | string) => void;
   /** Present while the bulk editor is active. */
   selection?: TileSelection;
-}
-
-function hideBrokenImage(e: React.SyntheticEvent<HTMLImageElement>): void {
-  e.currentTarget.style.display = 'none';
 }
 
 /** Compact artwork tile for the artists grid: art, name, counts and the status LED. Monitoring lives in the detail view. */
@@ -63,20 +60,17 @@ export const ArtistTile: React.FC<ArtistTileProps> = React.memo(({ artist, monit
       inProgress={isArtistActive(artist.id)}
     />
     <div className="aspect-square w-full bg-[var(--bg-surface-elevated)] flex items-center justify-center overflow-hidden">
-      {artist.image_url ? (
-        <img
-          {...tileArtSources(artist.image_url)}
-          alt=""
-          width={160}
-          height={160}
-          className="w-full h-full object-cover"
-          loading="lazy"
-          decoding="async"
-          onError={hideBrokenImage}
-        />
-      ) : (
-        <User className="h-1/3 w-1/3 text-neutral-700" />
-      )}
+      <CoverImage
+        src={artist.image_url ? tileArtSources(artist.image_url).src : null}
+        srcSet={artist.image_url ? tileArtSources(artist.image_url).srcSet : undefined}
+        alt=""
+        width={160}
+        height={160}
+        className="w-full h-full object-cover"
+        loading="lazy"
+        decoding="async"
+        fallback={<User className="h-1/3 w-1/3 text-neutral-700" />}
+      />
     </div>
     <div className="p-1.5 space-y-0.5">
       <h4

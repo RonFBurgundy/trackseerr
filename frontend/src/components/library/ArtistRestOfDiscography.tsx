@@ -1,6 +1,7 @@
 import React, { useCallback, useMemo } from 'react';
 import { Compass, Disc, Loader2, Plus } from 'lucide-react';
 import { MachinedCard, StatusMessage, TapeDeckButton } from '@/components/ui';
+import { CoverImage } from './CoverImage';
 import {
   DiscoveryAlbumModal,
   DiscoveryTrackModal,
@@ -158,13 +159,20 @@ export const ArtistRestOfDiscography: React.FC<ArtistRestOfDiscographyProps> = (
                     onClick={() => void openAlbum(profileAlbumToItem(a, a.status))}
                     className="flex min-w-0 flex-1 items-center gap-2 rounded-[3px] text-left hover:bg-[#141414] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#e5a00d] sm:gap-3"
                   >
-                    {a.cover_url ? (
-                      <img src={a.cover_url} alt="" width={40} height={40} loading="lazy" decoding="async" className="h-10 w-10 shrink-0 rounded-[3px] border border-[#222222] object-cover" />
-                    ) : (
-                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[3px] bg-[#141414]">
-                        <Disc className="h-5 w-5 text-neutral-600" />
-                      </div>
-                    )}
+                    <CoverImage
+                      src={a.cover_url}
+                      alt=""
+                      width={40}
+                      height={40}
+                      loading="lazy"
+                      decoding="async"
+                      className="h-10 w-10 shrink-0 rounded-[3px] border border-[#222222] object-cover"
+                      fallback={
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[3px] bg-[#141414]">
+                          <Disc className="h-5 w-5 text-neutral-600" />
+                        </div>
+                      }
+                    />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm text-neutral-200" title={a.title}>
                         {a.title}
