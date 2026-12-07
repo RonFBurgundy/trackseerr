@@ -16,9 +16,9 @@ import {
   ListPanel,
   ProgressMeter,
   ScrubberRail,
-  formatBytes,
   formatDateTime,
   formatEta,
+  formatTransferSize,
   orDash,
   type FlatListColumn,
   type RowTone,
@@ -237,8 +237,8 @@ export const ActivityQueuePanel: React.FC<ActivityPanelProps> = ({ onToast }) =>
         xlOnly: true,
         mobile: 'hide',
         render: (r) => (
-          <span title="size left / total">
-            {formatBytes(r.sizeleft_bytes)} / {formatBytes(r.size_bytes)}
+          <span title="downloaded / total">
+            {formatTransferSize(r.size_bytes, r.sizeleft_bytes)}
           </span>
         ),
       },
@@ -333,7 +333,7 @@ export const ActivityQueuePanel: React.FC<ActivityPanelProps> = ({ onToast }) =>
     if (r.size_bytes != null || r.sizeleft_bytes != null) {
       details.push({
         label: 'Size',
-        value: `${formatBytes(r.sizeleft_bytes)} / ${formatBytes(r.size_bytes)}`,
+        value: formatTransferSize(r.size_bytes, r.sizeleft_bytes),
       });
     }
     if (r.added_at) details.push({ label: 'Added', value: formatDateTime(r.added_at) });
