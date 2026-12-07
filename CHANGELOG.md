@@ -55,6 +55,8 @@ heading becomes the version and date.
 ### Fixed
 
 - The Tasks page no longer shows Acquisition Worker and Metadata Refresh as running all the time. They now show as running only while they are actually working, matching the activity drawer in the header.
+- The download queue now shows how much is downloaded ("40 MB / 71.8 MB", or just "71.8 MB" when finished) instead of how much is left, which made finished downloads look empty.
+- When the same song is on two releases, the Wanted search no longer grabs the same file twice in one pass. A download whose file was already imported by an identical download is now marked done instead of waiting forever, and any download whose files never show up turns into a warning after 6 hours.
 - Albums and artists with no cover art on Cover Art Archive now show the usual disc or person placeholder instead of a broken image (or an empty box in the grids).
 - Library Self-Heal now removes records for song files that are gone from disk, checking the whole library instead of only the first 10,000 files. It skips the cleanup if the music folder looks offline.
 - Lists no longer shake back and forth when their content is almost exactly one screen tall (for example, a search with a handful of results on a phone).
