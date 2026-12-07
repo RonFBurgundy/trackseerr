@@ -1106,3 +1106,24 @@ def test_refresh_skips_picture_for_name_mismatch(test_db: Database):
     updated = test_db.get_library_artist(artist_id)
     assert not updated.get("image_url")
     assert updated["foreign_artist_id"] is None
+
+
+def test_mediacover_sends_trackseerr_user_agent(tmp_path: Path):
+    """MediaCoverService sends the honest Trackseerr/<version> User-Agent header."""
+    service = MediaCoverService(base_dir=tmp_path)
+    valid_jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 50
+
+    mock_resp = MagicMock()
+    mock_resp.status_code = 200
+    mock_resp.iter_content.return_value = [valid_jpeg]
+
+    remote_url = "https://coverartarchive.org/release-group/rg-ua/front-500.jpg"
+    with patch("requests.get", return_value=mock_resp) as mock_get:
+        result_path = service.ensure_artwork("artist_poster", "artist-ua-1", remote_url, block=True)
+
+    assert result_path is not None
+    assert mock_get.call_count == 1
+    sent_ua = mock_get.call_args.kwargs["headers"]["User-Agent"]
+    assert sent_ua.startswith("Trackseerr/")
+    assert "TrackSeerr" not in sent_ua
+    assert "Lidarr" not in sent_ua

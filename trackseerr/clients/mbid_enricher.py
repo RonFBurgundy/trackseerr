@@ -13,6 +13,7 @@ import urllib.parse
 
 import requests
 
+from trackseerr import __version__
 from trackseerr.storage_common import clean_library_name
 from trackseerr.system_paths import is_system_folder_name
 from trackseerr.text_fold import fold_text
@@ -24,8 +25,11 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+# The BrainzMash mirror allowlist matches Trackseerr/<version> case-sensitively.
+MB_USER_AGENT = f"Trackseerr/{__version__} (+https://github.com/RonFBurgundy/trackseerr)"
+
 DEFAULT_HEADERS: dict[str, str] = {
-    "User-Agent": "Lidarr/2.0.0 (TrackSeerr; https://github.com/trackseerr)",
+    "User-Agent": MB_USER_AGENT,
     "Accept": "application/json",
 }
 
@@ -796,7 +800,6 @@ class MbidEnricherClient:
             TTL_ARTIST_DETAILS,
             TTL_DISCOGRAPHY,
             TTL_LOOKUP,
-            TTL_NEGATIVE,
             TTL_RG_LOOKUP,
             TTL_RG_TRACKS,
             ttl_with_jitter,
@@ -805,8 +808,9 @@ class MbidEnricherClient:
         self._set_cached(key, data)
         if self._store is not None:
             if data is None or data == []:
-                store_ttl = TTL_NEGATIVE
-            elif ttl is not None:
+                self._store.put_negative(key, kind, data)
+                return
+            if ttl is not None:
                 store_ttl = ttl_with_jitter(float(ttl))
             else:
                 default_ttls = {

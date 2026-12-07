@@ -16,6 +16,7 @@ import uuid
 
 import requests
 
+from trackseerr.clients.mbid_enricher import MB_USER_AGENT
 from trackseerr.security import is_safe_image_url
 
 logger = logging.getLogger(__name__)
@@ -241,7 +242,7 @@ class MediaCoverService:
 
         try:
             headers = {
-                "User-Agent": "Lidarr/2.0.0 (TrackSeerr; https://github.com/trackseerr)",
+                "User-Agent": MB_USER_AGENT,
                 "Accept": "image/webp,image/jpeg,image/png,image/*;q=0.8",
             }
             resp = requests.get(
