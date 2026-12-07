@@ -245,6 +245,7 @@ _SOURCE_WAIT_PREFIX = "Waiting for files to appear"
 _SYNC_WAIT_PREFIX = "Waiting for files to finish syncing"
 _SELECTED_GAVE_UP_PREFIX = "Selected file still missing"
 _SYNC_WAIT_TIMEOUT = timedelta(hours=6)
+_SOURCE_WAIT_TIMEOUT = _SYNC_WAIT_TIMEOUT
 _SYNC_SETTLE_SECONDS = 60.0
 _MIN_SELECTED_AUDIO_BYTES = 64 * 1024
 # In-progress sync/download file names (matched lowercased); a folder holding any of these is still arriving.
@@ -722,6 +723,27 @@ def _select_files_for_album(job: _ImportJob) -> list[Path]:
 from trackseerr.acquisition_catalog import ImportCatalogMixin
 
 
+def _find_importing_twin(db: Database, job: _ImportJob) -> Optional[str]:
+    """Return the ID of another active_downloads row that already imported the same client_id + source_path."""
+    client_id = job.item.get("client_id")
+    source_path = job.item.get("source_path")
+    if not client_id or not source_path:
+        return None
+    try:
+        rows = db.list_active_downloads()
+    except sqlite3.Error as err:
+        logger.warning("Could not query active_downloads for twin check on %s: %s", job.download_id, err)
+        return None
+    for row in rows:
+        if row.get("id") == job.download_id:
+            continue
+        if row.get("client_id") != client_id or row.get("source_path") != source_path:
+            continue
+        if row.get("status") == DownloadStatus.IMPORTED.value or row.get("placed_files"):
+            return str(row["id"])
+    return None
+
+
 class ImportPipelineMixin(ImportCatalogMixin):
     """Import pipeline mixin for AcquisitionWorker."""
 
@@ -975,6 +997,8 @@ class ImportPipelineMixin(ImportCatalogMixin):
         Remote clients report a download complete before a sync delivers the files, so a missing
         source folder is retried on the next poll instead of failing and blocklisting the release.
         """
+        self._ensure_sync_state()
+        key = str(job.download_id)
         try:
             arrived = Path(candidate_src).exists()
         except OSError as err:
@@ -983,8 +1007,32 @@ class ImportPipelineMixin(ImportCatalogMixin):
         if arrived:
             # Clear our own stale wait message so a retried download does not keep it after it arrives.
             if str(job.item.get("error_message") or "").startswith(_SOURCE_WAIT_PREFIX):
+                self._sync_wait_started.pop(key, None)
                 db.update_download_status(job.download_id, status=DownloadStatus.COMPLETED.value, error_message="")
             return False
+        twin_id = _find_importing_twin(db, job)
+        if twin_id is not None:
+            logger.info("Download %s: file already imported by twin download %s", job.download_id, twin_id)
+            db.update_download_status(
+                job.download_id,
+                status=DownloadStatus.IMPORTED.value,
+                error_message=f"Already imported by download {twin_id}",
+            )
+            self._set_request_wait_message(db, job, None)
+            self._sync_wait_started.pop(key, None)
+            return True
+        now = time.time()
+        started = self._sync_wait_started.setdefault(key, now)
+        if now - started >= _SOURCE_WAIT_TIMEOUT.total_seconds():
+            self._sync_wait_started.pop(key, None)
+            self._set_request_wait_message(db, job, None)
+            logger.warning("Download %s files never appeared at %s after 6 hours", job.download_id, candidate_src)
+            db.update_download_status(
+                job.download_id,
+                status=DownloadStatus.WARNING.value,
+                error_message=f"Files never appeared at {candidate_src} after 6 hours (check the remote path mapping or your sync)",
+            )
+            return True
         msg = f"{_SOURCE_WAIT_PREFIX} at {candidate_src} (check the remote path mapping or your sync)"
         logger.info("Download %s is complete but %s is not on disk yet; will retry", job.download_id, candidate_src)
         db.update_download_status(job.download_id, status=DownloadStatus.COMPLETED.value, error_message=msg)

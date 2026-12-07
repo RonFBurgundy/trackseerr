@@ -58,6 +58,15 @@ from trackseerr.library_manager import MODE_NATIVE, ModeChanged, work_guard
 from trackseerr.request_catalog import seed_pending_request_catalog
 from trackseerr.seed_rules import apply_seed_rules_at_grab
 from trackseerr.storage import Database
+
+
+def _pending_active_downloads(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Exclude completed downloads that have already been imported (still seeding)."""
+    return [
+        row
+        for row in rows
+        if not (row.get("status") == DownloadStatus.COMPLETED.value and row.get("placed_files"))
+    ]
 from trackseerr.track_matching import find_owned_for_item
 
 logger = logging.getLogger(__name__)
@@ -619,13 +628,22 @@ class WantedBacklogWorker:
     def _collect_active_downloads(self, ctx: _SweepCollect) -> None:
         """Query active downloads to populate deduplication sets."""
         try:
-            active_dls = ctx.db.list_active_downloads(statuses=["queued", "downloading", "importing", "warning"])
+            active_dls = ctx.db.list_active_downloads(
+                statuses=[
+                    DownloadStatus.QUEUED.value,
+                    DownloadStatus.DOWNLOADING.value,
+                    DownloadStatus.IMPORTING.value,
+                    DownloadStatus.COMPLETED.value,
+                    DownloadStatus.WARNING.value,
+                ]
+            )
         except Exception as e:
             logger.error("WantedBacklogWorker error querying active downloads: %s", e)
             active_dls = []
             if ctx.stats is not None:
                 ctx.stats["errors"] += 1
 
+        active_dls = _pending_active_downloads(active_dls)
         ctx.active_req_ids = {d["request_id"] for d in active_dls if d.get("request_id")}
         ctx.active_track_ids = {d["track_id"] for d in active_dls if d.get("track_id")}
         ctx.active_artist_titles = {
@@ -928,7 +946,25 @@ class WantedBacklogWorker:
             self._append_native_missing(ctx)
             if ctx.enable_upgrades:
                 self._append_native_cutoff_unmet(ctx)
-        return ctx.items_to_search
+        return self._dedupe_sweep_tracks(ctx.items_to_search)
+
+    @staticmethod
+    def _dedupe_sweep_tracks(items: list[tuple]) -> list[tuple]:
+        """Drop duplicate track items sharing (artist, title) in a single sweep, preserving order."""
+        seen_tracks: set[tuple[str, str]] = set()
+        deduped: list[tuple] = []
+        dropped = 0
+        for item in items:
+            if item[3] == "track":
+                key = ((item[0] or "").strip().lower(), (item[1] or "").strip().lower())
+                if key in seen_tracks:
+                    dropped += 1
+                    continue
+                seen_tracks.add(key)
+            deduped.append(item)
+        if dropped > 0:
+            logger.info("WantedBacklogWorker dropped %d duplicate track item(s) in sweep", dropped)
+        return deduped
 
     def _search_sweep_item(
         self, db: Database, item: tuple, stats: dict[str, int]
@@ -1174,13 +1210,22 @@ class RSSSyncWorker:
 
         # 2. Gather wanted requests without active transfers
         try:
-            active_dls = db.list_active_downloads(statuses=["queued", "downloading", "importing", "warning"])
+            active_dls = db.list_active_downloads(
+                statuses=[
+                    DownloadStatus.QUEUED.value,
+                    DownloadStatus.DOWNLOADING.value,
+                    DownloadStatus.IMPORTING.value,
+                    DownloadStatus.COMPLETED.value,
+                    DownloadStatus.WARNING.value,
+                ]
+            )
         except Exception as e:
             logger.error("RSSSyncWorker error querying active downloads: %s", e)
             active_dls = []
             if stats is not None:
                 stats["errors"] += 1
 
+        active_dls = _pending_active_downloads(active_dls)
         active_req_ids = {d["request_id"] for d in active_dls if d.get("request_id")}
         try:
             all_requests = db.list_requests()
