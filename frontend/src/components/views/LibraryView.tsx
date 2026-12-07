@@ -122,6 +122,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
     toggleAlbumMonitored,
     toggleTrackMonitored,
     refresh,
+    refreshStats,
     reloadCatalog,
   } = libraryHook;
 
@@ -160,13 +161,15 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   const lidarrMode = (manager.state?.mode ?? listMode) === 'lidarr';
   const statusFilter: LibraryStatus | null = !lidarrMode && status !== null && status !== 'monitored' ? status : null;
   const { settledVersion } = useLibraryInProgress(Boolean(isAdmin && !lidarrMode));
+  const [liveRefreshToken, setLiveRefreshToken] = useState<number>(0);
   const lastSettledRef = useRef<number>(settledVersion);
   useEffect(() => {
     if (settledVersion > lastSettledRef.current) {
       lastSettledRef.current = settledVersion;
-      void reloadCatalog();
+      void refreshStats();
+      setLiveRefreshToken((n) => n + 1);
     }
-  }, [settledVersion, reloadCatalog]);
+  }, [settledVersion, refreshStats]);
   useEffect(() => {
     if (!isAdmin || lidarrMode) return;
     const controller = new AbortController();
@@ -739,6 +742,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
           facets={filtersQuery}
           isAdmin={isAdmin}
           reloadToken={catalogVersion}
+          refreshToken={liveRefreshToken}
           onOpenArtist={drill.openArtist}
           toolbarSlot={toolbarSlot}
           footer={statsFooter}
@@ -761,6 +765,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
           facets={filtersQuery}
           isAdmin={isAdmin}
           reloadToken={catalogVersion}
+          refreshToken={liveRefreshToken}
           onOpenAlbum={drill.openAlbum}
           toolbarSlot={toolbarSlot}
           footer={statsFooter}
@@ -787,6 +792,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             facets={filtersQuery}
             isAdmin={isAdmin}
             reloadToken={catalogVersion}
+            refreshToken={liveRefreshToken}
             onToggleMonitored={toggleTrackMonitored}
             toolbarSlot={toolbarSlot}
             footer={statsFooter}

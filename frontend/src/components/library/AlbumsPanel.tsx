@@ -41,6 +41,8 @@ export interface AlbumsPanelProps {
   ownedOnly: boolean;
   isAdmin: boolean;
   reloadToken: number;
+  /** Bumps when background work settles; refreshes visible rows in place. */
+  refreshToken?: number;
   onOpenAlbum: (album: AlbumItem) => void;
   /** Toolbar slot in the page header row; select and sort render there. */
   toolbarSlot: HTMLElement | null;
@@ -63,6 +65,7 @@ export const AlbumsPanel: React.FC<AlbumsPanelProps> = ({
   ownedOnly,
   isAdmin,
   reloadToken,
+  refreshToken = 0,
   onOpenAlbum,
   toolbarSlot,
   footer,
@@ -89,7 +92,7 @@ export const AlbumsPanel: React.FC<AlbumsPanelProps> = ({
     extraFilters: catalogFilters,
   });
   const phone = useMediaQuery('(max-width: 639px)');
-  const { reload, mode } = list;
+  const { reload, refresh, mode } = list;
 
   const hasActiveFacets = Boolean(facets && Object.keys(facets).length > 0);
   const facetsJson = JSON.stringify(facets ?? {});
@@ -140,6 +143,9 @@ export const AlbumsPanel: React.FC<AlbumsPanelProps> = ({
   useEffect(() => {
     if (reloadToken > 0) reload();
   }, [reloadToken, reload]);
+  useEffect(() => {
+    if (refreshToken > 0) void refresh();
+  }, [refreshToken, refresh]);
 
   const { isAlbumActive } = useLibraryInProgressView();
 

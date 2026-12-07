@@ -76,6 +76,8 @@ export interface TracksPanelProps {
   ownedOnly: boolean;
   isAdmin: boolean;
   reloadToken: number;
+  /** Bumps when background work settles; refreshes visible rows in place. */
+  refreshToken?: number;
   onToggleMonitored: (trackId: number | string, monitored: boolean) => Promise<void>;
   /** Toolbar slot in the page header row; select and sort render there. */
   toolbarSlot: HTMLElement | null;
@@ -99,6 +101,7 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
   ownedOnly,
   isAdmin,
   reloadToken,
+  refreshToken = 0,
   onToggleMonitored,
   toolbarSlot,
   footer,
@@ -179,6 +182,9 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
   useEffect(() => {
     if (reloadToken > 0) reload();
   }, [reloadToken, reload]);
+  useEffect(() => {
+    if (refreshToken > 0) void refresh();
+  }, [refreshToken, refresh]);
 
   const handleToggle = useCallback(
     async (trackId: number | string, next: boolean): Promise<void> => {
