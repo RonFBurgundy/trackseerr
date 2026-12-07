@@ -54,6 +54,7 @@ heading becomes the version and date.
 
 ### Fixed
 
+- The Tasks page no longer shows Acquisition Worker and Metadata Refresh as running all the time. They now show as running only while they are actually working, matching the activity drawer in the header.
 - Albums and artists with no cover art on Cover Art Archive now show the usual disc or person placeholder instead of a broken image (or an empty box in the grids).
 - Library Self-Heal now removes records for song files that are gone from disk, checking the whole library instead of only the first 10,000 files. It skips the cleanup if the music folder looks offline.
 - Lists no longer shake back and forth when their content is almost exactly one screen tall (for example, a search with a handful of results on a phone).
