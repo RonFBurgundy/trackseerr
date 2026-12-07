@@ -51,6 +51,7 @@ heading becomes the version and date.
 
 ### Fixed
 
+- Library Self-Heal now removes records for song files that are gone from disk, checking the whole library instead of only the first 10,000 files. It skips the cleanup if the music folder looks offline.
 - Lists no longer shake back and forth when their content is almost exactly one screen tall (for example, a search with a handful of results on a phone).
 - Albums and artists only count as missing when a monitored song has no file. Songs you unmonitored (bonus tracks, other editions) no longer turn the light amber or show up under the Missing filter.
 - The Artists tab no longer lists artists that only appear as song credits (no albums or songs of their own). They still show up in song credits.
