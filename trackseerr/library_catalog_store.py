@@ -1949,6 +1949,41 @@ class LibraryCatalogStoreMixin:
             )
             return [self._map_library_file(row) for row in cur.fetchall()]
 
+    def iter_library_file_rows(
+        self, batch_size: int = 5000, *, full: bool = False
+    ) -> Iterator[dict[str, Any]]:
+        """Yields every ``library_files`` row using keyset pagination on ``id``.
+
+        Uses one ``self.reader()`` per batch. When ``full`` is False (default),
+        yields ``id, track_id, file_path, quality_name, codec``. When ``full`` is
+        True, yields all columns mapped via ``_map_library_file``.
+        """
+        step = max(1, int(batch_size))
+        cols = "*" if full else "id, track_id, file_path, quality_name, codec"
+        last_id: Any = None
+        while True:
+            with self.reader() as conn:
+                if last_id is None:
+                    rows = conn.execute(
+                        f"SELECT {cols} FROM library_files ORDER BY id LIMIT ?",
+                        (step,),
+                    ).fetchall()
+                else:
+                    rows = conn.execute(
+                        f"SELECT {cols} FROM library_files WHERE id > ? ORDER BY id LIMIT ?",
+                        (last_id, step),
+                    ).fetchall()
+                batch = [
+                    self._map_library_file(row) if full else dict(row)
+                    for row in rows
+                ]
+            if not batch:
+                break
+            last_id = batch[-1]["id"]
+            yield from batch
+            if len(batch) < step:
+                break
+
     def list_library_file_ids(self) -> list[str]:
         """Lists all library file ids ordered by date added."""
         with self.reader() as conn:
