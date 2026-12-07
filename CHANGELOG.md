@@ -26,6 +26,7 @@ heading becomes the version and date.
 
 ### Changed
 
+- **Wrong files** no longer re-checks songs that were only renamed or moved: their saved AcoustID result carries over, so a check after a big rename is much faster.
 - Status filters now give short, separate lists: Upgrade wanted and Done only cover monitored items, Unmonitored on Albums and Tracks shows the unmonitored things you own, Upcoming covers artists you follow, and picking a status ignores Owned only. The eye button shows how many items the filter found.
 - An unmonitored artist, album or song now always shows the hollow light, even when you have its files.
 - The stats line under each Library tab now leads with that tab's numbers (Albums: complete, partly owned, not owned, below cutoff; Tracks: files, missing, below cutoff), and the status-light legend shows on Albums and Tracks too. Album tiles now use the same status lights as everywhere else.
