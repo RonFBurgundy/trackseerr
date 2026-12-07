@@ -1,6 +1,6 @@
 """Comprehensive unit tests for persistent MusicBrainz metadata store, redirects, and enricher paging."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -8,7 +8,9 @@ from unittest.mock import MagicMock, patch
 import pytest
 import requests
 
+from trackseerr import __version__
 from trackseerr.clients.mbid_enricher import (
+    DEFAULT_HEADERS,
     MbidEnricherClient,
     _reset_governors,
 )
@@ -531,3 +533,170 @@ def test_no_direct_construction():
         if "MbidEnricherClient(" in text or "DiscoveryClient(" in text:
             offenders.append(str(path.relative_to(root)))
     assert offenders == []
+
+
+def _stored_ttl_seconds(test_db: Database, cache_key: str) -> float:
+    row = test_db.conn.execute(
+        "SELECT fetched_at, expires_at FROM mb_metadata_cache WHERE cache_key = ?",
+        (cache_key,),
+    ).fetchone()
+    assert row is not None
+    fetch = datetime.fromisoformat(row["fetched_at"])
+    exp = datetime.fromisoformat(row["expires_at"])
+    return (exp - fetch).total_seconds()
+
+
+def _expire_row_preserving_span(test_db: Database, cache_key: str) -> None:
+    row = test_db.conn.execute(
+        "SELECT fetched_at, expires_at FROM mb_metadata_cache WHERE cache_key = ?",
+        (cache_key,),
+    ).fetchone()
+    assert row is not None
+    span = datetime.fromisoformat(row["expires_at"]) - datetime.fromisoformat(row["fetched_at"])
+    new_exp = datetime.now(timezone.utc) - timedelta(days=1)
+    new_fetch = new_exp - span
+    test_db.conn.execute(
+        "UPDATE mb_metadata_cache SET fetched_at = ?, expires_at = ? WHERE cache_key = ?",
+        (new_fetch.isoformat(), new_exp.isoformat(), cache_key),
+    )
+    test_db.conn.commit()
+
+
+def test_negative_backoff_escalates(test_db: Database) -> None:
+    """Repeated 404 lookups escalate negative cache TTL: 1d -> 7d -> 30d -> 30d."""
+    store = MbMetadataStore(test_db)
+    client = MbidEnricherClient(base_url="https://api.brainzmash.cc", store=store)
+    r404 = MagicMock(status_code=404)
+
+    expected_days = [1, 7, 30, 30]
+    with patch.object(client._session, "get", return_value=r404):
+        for idx, days in enumerate(expected_days):
+            if idx > 0:
+                _expire_row_preserving_span(test_db, "artist:v2:backoff band")
+                client._cache.clear()
+            assert client.lookup_artist_mbid("Backoff Band") is None
+            span = _stored_ttl_seconds(test_db, "artist:v2:backoff band")
+            target = days * 86400.0
+            assert target - 100 <= span <= target + 100
+
+
+def test_positive_answer_resets_backoff(test_db: Database) -> None:
+    """A 200 response resets negative backoff history so a later 404 starts at 1 day again."""
+    store = MbMetadataStore(test_db)
+    client = MbidEnricherClient(base_url="https://api.brainzmash.cc", store=store)
+    r404 = MagicMock(status_code=404)
+    r200 = MagicMock(status_code=200)
+    r200.json.return_value = {"artists": [{"id": "art-reset", "name": "Reset Band"}]}
+
+    with patch.object(client._session, "get", return_value=r404):
+        assert client.lookup_artist_mbid("Reset Band") is None
+        _expire_row_preserving_span(test_db, "artist:v2:reset band")
+        client._cache.clear()
+        assert client.lookup_artist_mbid("Reset Band") is None
+    span_7d = _stored_ttl_seconds(test_db, "artist:v2:reset band")
+    assert 7 * 86400.0 - 100 <= span_7d <= 7 * 86400.0 + 100
+
+    _expire_row_preserving_span(test_db, "artist:v2:reset band")
+    client._cache.clear()
+    with patch.object(client._session, "get", return_value=r200):
+        assert client.lookup_artist_mbid("Reset Band") == "art-reset"
+
+    _expire_row_preserving_span(test_db, "artist:v2:reset band")
+    client._cache.clear()
+    with patch.object(client._session, "get", return_value=r404):
+        assert client.lookup_artist_mbid("Reset Band") is None
+    span_1d = _stored_ttl_seconds(test_db, "artist:v2:reset band")
+    assert 86400.0 - 100 <= span_1d <= 86400.0 + 100
+
+
+def test_prune_keeps_recent_negative_history(test_db: Database) -> None:
+    """prune_expired keeps negative rows expired <60 days, while removing >=60d negatives and expired positives."""
+    store = MbMetadataStore(test_db)
+    now = datetime.now(timezone.utc)
+    fetched = (now - timedelta(days=2)).isoformat()
+    exp_1d_ago = (now - timedelta(days=1)).isoformat()
+    exp_61d_ago = (now - timedelta(days=61)).isoformat()
+
+    test_db.conn.executemany(
+        """INSERT INTO mb_metadata_cache (cache_key, kind, payload_json, fetched_at, expires_at)
+           VALUES (?, ?, ?, ?, ?)""",
+        [
+            ("neg_recent", "artist_lookup", "null", fetched, exp_1d_ago),
+            ("neg_old", "artist_lookup", "[]", fetched, exp_61d_ago),
+            ("pos_expired", "artist_lookup", '{"id": "1"}', fetched, exp_1d_ago),
+        ],
+    )
+    test_db.conn.commit()
+
+    pruned = store.prune_expired()
+    assert pruned == 2
+
+    remaining = {
+        r["cache_key"]
+        for r in test_db.conn.execute("SELECT cache_key FROM mb_metadata_cache").fetchall()
+    }
+    assert remaining == {"neg_recent"}
+
+
+def test_discography_not_refetched_within_week(test_db: Database) -> None:
+    """Discography is cached for ~7 days and reused across client instances without HTTP calls."""
+    store = MbMetadataStore(test_db)
+    client1 = MbidEnricherClient(base_url="https://api.brainzmash.cc", store=store)
+
+    page = MagicMock(status_code=200)
+    page.json.return_value = {
+        "release-groups": [{"id": "rg-1", "title": "Album 1"}],
+        "release-group-count": 1,
+    }
+    with patch.object(client1._session, "get", return_value=page) as mock_get1:
+        items1, complete1 = client1.get_artist_discography_result("art-week")
+        items2, complete2 = client1.get_artist_discography_result("art-week")
+    assert complete1 is True and complete2 is True
+    assert len(items1) == 1 and len(items2) == 1
+    assert mock_get1.call_count == 1
+
+    client2 = MbidEnricherClient(base_url="https://api.brainzmash.cc", store=store)
+    with patch.object(client2._session, "get") as mock_get2:
+        items3, complete3 = client2.get_artist_discography_result("art-week")
+    assert complete3 is True
+    assert len(items3) == 1
+    assert mock_get2.call_count == 0
+
+    span = _stored_ttl_seconds(test_db, "discography:art-week")
+    assert 7 * 86400.0 - 100 <= span <= 7 * 86400.0 * 1.15 + 100
+
+
+def test_no_repeat_request_before_expiry(test_db: Database) -> None:
+    """Both 200 and 404 lookup_artist_mbid results are served from L2 on a new client with 0 HTTP calls."""
+    store = MbMetadataStore(test_db)
+    client1 = MbidEnricherClient(base_url="https://api.brainzmash.cc", store=store)
+
+    r200 = MagicMock(status_code=200)
+    r200.json.return_value = {"artists": [{"id": "art-found", "name": "Found Artist"}]}
+    r404 = MagicMock(status_code=404)
+
+    with patch.object(client1._session, "get", side_effect=[r200, r404]) as mock_get1:
+        assert client1.lookup_artist_mbid("Found Artist") == "art-found"
+        assert client1.lookup_artist_mbid("Missing Artist") is None
+        assert mock_get1.call_count == 2
+
+    client2 = MbidEnricherClient(base_url="https://api.brainzmash.cc", store=store)
+    with patch.object(client2._session, "get") as mock_get2:
+        assert client2.lookup_artist_mbid("Found Artist") == "art-found"
+        assert client2.lookup_artist_mbid("Missing Artist") is None
+        assert mock_get2.call_count == 0
+
+
+def test_user_agent_is_trackseerr_versioned(test_db: Database) -> None:
+    """DEFAULT_HEADERS and session User-Agent use exact case Trackseerr/<version>."""
+    expected_prefix = f"Trackseerr/{__version__}"
+    assert DEFAULT_HEADERS["User-Agent"].startswith(expected_prefix)
+    assert "TrackSeerr" not in DEFAULT_HEADERS["User-Agent"]
+    assert "Lidarr" not in DEFAULT_HEADERS["User-Agent"]
+
+    store = MbMetadataStore(test_db)
+    client = MbidEnricherClient(base_url="https://api.brainzmash.cc", store=store)
+    session_ua = str(client._session.headers.get("User-Agent", ""))
+    assert session_ua.startswith(expected_prefix)
+    assert "TrackSeerr" not in session_ua
+    assert "Lidarr" not in session_ua

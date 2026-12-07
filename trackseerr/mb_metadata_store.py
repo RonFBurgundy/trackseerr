@@ -19,10 +19,11 @@ logger = logging.getLogger(__name__)
 # TTL constants in seconds
 TTL_LOOKUP = 30 * 86400.0  # kinds: artist_lookup, url_lookup, track_lookup, album_lookup
 TTL_ARTIST_DETAILS = 7 * 86400.0
-TTL_DISCOGRAPHY = 20 * 3600.0
+TTL_DISCOGRAPHY = 7 * 86400.0  # weekly; the admin Refresh button (force=True) still fetches immediately
 TTL_RG_TRACKS = 30 * 86400.0
 TTL_RG_LOOKUP = 30 * 86400.0
-TTL_NEGATIVE = 1 * 86400.0
+NEGATIVE_BACKOFF_STEPS: tuple[float, ...] = (1 * 86400.0, 7 * 86400.0, 30 * 86400.0)
+TTL_NEGATIVE = NEGATIVE_BACKOFF_STEPS[0]
 
 TTL_DEEZER_ALBUM = 30 * 86400.0
 TTL_DEEZER_ARTIST = 7 * 86400.0
@@ -103,6 +104,35 @@ class MbMetadataStore:
         except (sqlite3.Error, ValueError, TypeError) as exc:
             logger.warning("MbMetadataStore: failed writing cache key %r: %s", key, exc)
 
+    def put_negative(self, cache_key: str, kind: str, payload: Any) -> float:
+        """Upserts a negative cache entry, escalating TTL along NEGATIVE_BACKOFF_STEPS."""
+        key = str(cache_key)
+        ttl_seconds = NEGATIVE_BACKOFF_STEPS[0]
+        try:
+            with self.db.reader() as conn:
+                row = conn.execute(
+                    "SELECT payload_json, fetched_at, expires_at FROM mb_metadata_cache WHERE cache_key = ?",
+                    (key,),
+                ).fetchone()
+            if row and row["payload_json"] in ("null", "[]"):
+                fetched_dt = datetime.fromisoformat(str(row["fetched_at"]))
+                expires_dt = datetime.fromisoformat(str(row["expires_at"]))
+                if fetched_dt.tzinfo is None:
+                    fetched_dt = fetched_dt.replace(tzinfo=timezone.utc)
+                if expires_dt.tzinfo is None:
+                    expires_dt = expires_dt.replace(tzinfo=timezone.utc)
+                prev_span = (expires_dt - fetched_dt).total_seconds()
+                threshold = prev_span + 3600.0
+                ttl_seconds = next(
+                    (step for step in NEGATIVE_BACKOFF_STEPS if step > threshold),
+                    NEGATIVE_BACKOFF_STEPS[-1],
+                )
+        except (sqlite3.Error, ValueError, TypeError) as exc:
+            logger.warning("MbMetadataStore: failed computing negative backoff for key %r: %s", key, exc)
+
+        self.put(key, kind, payload, ttl_seconds)
+        return ttl_seconds
+
     def record_redirect(self, old_id: str, new_id: str, entity_type: str) -> None:
         """Records an ID redirect (e.g. merged MusicBrainz entity). Ignored if old == new."""
         old = str(old_id).strip().lower()
@@ -162,13 +192,17 @@ class MbMetadataStore:
         return curr_id if found_any else mbid
 
     def prune_expired(self) -> int:
-        """Deletes expired entries and returns count of removed rows."""
-        now_str = _now_iso()
+        """Deletes expired entries (keeping negative backoff history for 60 days) and returns count of removed rows."""
+        now_dt = datetime.now(timezone.utc)
+        now_str = now_dt.isoformat()
+        neg_cutoff_str = (now_dt - timedelta(days=60)).isoformat()
         try:
             with self.db._lock:
                 cur = self.db.conn.execute(
-                    "DELETE FROM mb_metadata_cache WHERE expires_at <= ?",
-                    (now_str,),
+                    """DELETE FROM mb_metadata_cache
+                       WHERE (payload_json NOT IN ('null', '[]') AND expires_at <= ?)
+                          OR (payload_json IN ('null', '[]') AND expires_at <= ?)""",
+                    (now_str, neg_cutoff_str),
                 )
                 self.db.conn.commit()
                 return int(cur.rowcount or 0)
