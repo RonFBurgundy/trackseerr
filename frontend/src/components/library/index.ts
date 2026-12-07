@@ -7,6 +7,7 @@ export * from './LibraryScanBanner';
 export * from './ArtistStatusBadge';
 export * from './ArtistTile';
 export * from './AlbumTile';
+export * from './CoverImage';
 export * from './ArtistsPanel';
 export * from './AlbumsPanel';
 export * from './TracksPanel';

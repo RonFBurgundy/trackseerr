@@ -4,6 +4,7 @@ import { Disc } from 'lucide-react';
 import type { AlbumItem } from '@/types/models';
 import { MachinedCard, MonitorLed, SelectionCheckbox, type MonitorLedState } from '@/components/ui';
 import type { TileSelection } from './ArtistTile';
+import { CoverImage } from './CoverImage';
 
 export interface AlbumTileProps {
   album: AlbumItem;
@@ -11,10 +12,6 @@ export interface AlbumTileProps {
   onOpen: (album: AlbumItem) => void;
   /** Present while the bulk editor is active. */
   selection?: TileSelection;
-}
-
-function hideBrokenImage(e: React.SyntheticEvent<HTMLImageElement>): void {
-  e.currentTarget.style.display = 'none';
 }
 
 /** Compact cover tile for the albums grid. Monitoring and collections live in the album detail. */
@@ -48,20 +45,17 @@ export const AlbumTile: React.FC<AlbumTileProps> = React.memo(({ album, ledState
       <MonitorLed state={ledState} className="!h-[7px] !w-[7px]" />
     </span>
     <div className="aspect-square w-full bg-[var(--bg-surface-elevated)] flex items-center justify-center overflow-hidden">
-      {album.cover_url ? (
-        <img
-          {...tileArtSources(album.cover_url)}
-          alt=""
-          width={160}
-          height={160}
-          className="w-full h-full object-cover"
-          loading="lazy"
-          decoding="async"
-          onError={hideBrokenImage}
-        />
-      ) : (
-        <Disc className="h-1/3 w-1/3 text-neutral-700" />
-      )}
+      <CoverImage
+        src={album.cover_url ? tileArtSources(album.cover_url).src : null}
+        srcSet={album.cover_url ? tileArtSources(album.cover_url).srcSet : undefined}
+        alt=""
+        width={160}
+        height={160}
+        className="w-full h-full object-cover"
+        loading="lazy"
+        decoding="async"
+        fallback={<Disc className="h-1/3 w-1/3 text-neutral-700" />}
+      />
     </div>
     <div className="p-1.5 space-y-0.5">
       <h4

@@ -8,6 +8,7 @@ import { useMbSubmit } from '@/hooks/useMbSubmit';
 import { errorMessage } from '@/services/apiClient';
 import { ObsidianModal, TapeDeckButton, type ListRowAction } from '@/components/ui';
 import { IssueDetailModal, IssueReportButton, IssueStatusChip, ReportIssueModal } from '@/components/issues';
+import { CoverImage } from './CoverImage';
 import type { UseIssuesReturn } from '@/hooks/useIssues';
 import { MEDIA_ISSUE_TYPES } from '@/types/models';
 import { ManualSearchModal } from '@/components/manualSearch';
@@ -251,11 +252,13 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
         <div className="space-y-4">
           <div className="flex items-center gap-4 p-3 bg-[#181818] border border-[#262626] rounded-[4px]">
             <div className="h-16 w-16 sm:h-20 sm:w-20 rounded-[3px] bg-[#1a1a1a] border border-[#2a2a2a] overflow-hidden flex-shrink-0 flex items-center justify-center shadow-md">
-              {album.cover_url ? (
-                <img src={album.cover_url} alt={album.title ?? ''} className="w-full h-full object-cover" loading="lazy" />
-              ) : (
-                <Disc className="h-8 w-8 text-neutral-600" />
-              )}
+              <CoverImage
+                src={album.cover_url}
+                alt=""
+                className="w-full h-full object-cover"
+                loading="lazy"
+                fallback={<Disc className="h-8 w-8 text-neutral-600" />}
+              />
             </div>
             <div className="min-w-0 flex-1">
               <h3 className="text-sm sm:text-lg font-bold text-white truncate font-mono" title={album.title ?? undefined}>
