@@ -40,7 +40,8 @@ from trackseerr.task_manager import TRIGGER_MANUAL, record_task_run
 from trackseerr.library_manager import ModeChanged, run_guarded
 from trackseerr.media_servers import as_media_server
 from trackseerr.media_servers.refresh_scheduler import request_library_refresh
-from trackseerr.item_history import TRIGGER_SCAN, GrabTrigger, emit, provenance
+from trackseerr.item_history import TRIGGER_SCAN, GrabTrigger, provenance
+from trackseerr.missing_file_cleanup import prune_missing_file_records
 from trackseerr.recycle_bin import is_excluded_entry, library_excluded_paths, prune_excluded_dirs
 from trackseerr.redaction import redact_text, safe_exc
 from trackseerr.release_matching import album_for_recording
@@ -384,7 +385,7 @@ class LibraryScanner:
                 return None
 
         existing_files_map = {
-            f["file_path"]: f for f in db.list_library_files(limit=100000)
+            f["file_path"]: f for f in db.iter_library_file_rows(full=True)
         }
         return _ScanRun(
             db=db,
@@ -937,22 +938,14 @@ class LibraryScanner:
 
         # Step e: Prune missing files if enabled and scan was not cancelled
         if run.prune_missing and not self._stop_event.is_set():
-            all_files = run.db.list_library_files(limit=10000)
-            for row in all_files:
-                if self._stop_event.is_set():
-                    break
-                fpath = row.get("file_path")
-                if fpath and not Path(fpath).exists():
-                    if row.get("track_id"):
-                        emit(
-                            run.db, "file_missing", track_id=str(row["track_id"]), dedupe_last=True,
-                            message="Scanner found the file gone from disk",
-                            details={"path": str(fpath), "quality": row.get("quality_name"), "codec": row.get("codec")},
-                            trigger=TRIGGER_SCAN, trigger_label="Library scan",
-                        )
-                    run.db.delete_library_file(str(row["id"]))
-                    with self._lock:
-                        self._status["files_pruned"] += 1
+            prune_res = prune_missing_file_records(
+                run.db,
+                root=run.root,
+                trigger=TRIGGER_SCAN,
+                trigger_label="Library scan",
+            )
+            with self._lock:
+                self._status["files_pruned"] += int(prune_res.get("removed", 0))
 
         # Step f: Notify media servers if scan was not cancelled
         if not self._stop_event.is_set():
