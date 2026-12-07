@@ -199,6 +199,8 @@ It has since grown into its own project. It owes a lot to:
 - [Lidarr](https://github.com/Lidarr/Lidarr), [Sonarr](https://github.com/Sonarr/Sonarr), and the rest of the *arr projects, for naming templates, quality profiles, and the download lifecycle.
 - [Mutagen](https://github.com/quodlibet/mutagen) (Christoph Reiter and the Quod Libet team), for reading and writing audio tags.
 - [slskd](https://github.com/slskd/slskd), for a clean API to the Soulseek network.
+- [MusicBrainz](https://musicbrainz.org) and the MetaBrainz Foundation, for the open music database behind every match.
+- BrainzMash, the community-run MusicBrainz mirror at `api.brainzmash.cc`, for fast metadata lookups and for letting TrackSeerr use it.
 
 A lot of what TrackSeerr does rests on libraries and services built by independent developers, often one person in their spare time. Thank you:
 

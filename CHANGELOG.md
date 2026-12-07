@@ -26,6 +26,8 @@ heading becomes the version and date.
 
 ### Changed
 
+- TrackSeerr now identifies itself to the BrainzMash MusicBrainz mirror under its own name, with the mirror operators' approval.
+- TrackSeerr asks the MusicBrainz mirror for the same thing less often: an artist's album list is checked weekly instead of nightly, and a "not found" answer waits 1 day, then 7, then 30 days before it is asked again. The **Refresh** button on an artist page still checks straight away.
 - **Wrong files** no longer re-checks songs that were only renamed or moved: their saved AcoustID result carries over, so a check after a big rename is much faster.
 - Status filters now give short, separate lists: Upgrade wanted and Done only cover monitored items, Unmonitored on Albums and Tracks shows the unmonitored things you own, Upcoming covers artists you follow, and picking a status ignores Owned only. The eye button shows how many items the filter found.
 - An unmonitored artist, album or song now always shows the hollow light, even when you have its files.
