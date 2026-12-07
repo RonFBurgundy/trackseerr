@@ -3,7 +3,10 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObje
 export interface UseFoldOnScrollOptions {
   /** Cumulative downward scroll (px) before folding. Defaults to 48. */
   hideAfterPx?: number;
-  /** Cumulative upward scroll (px) before revealing. Defaults to 24. */
+  /**
+   * Cumulative upward scroll (px) before revealing.
+   * Defaults to `Math.max(220, Math.round(el.clientHeight * 0.4))`.
+   */
   revealAfterPx?: number;
 }
 
@@ -15,6 +18,15 @@ export interface UseFoldOnScrollResult {
 /** Scroll events within this window after a toggle are layout fallout, not user intent. */
 const SETTLE_MS = 250;
 
+/** Gap between scroll events after which accumulated gesture distance resets. */
+const GESTURE_GAP_MS = 400;
+
+function isBottomBounce(top: number, prevTop: number, maxTop: number): boolean {
+  if (top > maxTop - 2) return true;
+  const delta = top - prevTop;
+  return prevTop > maxTop - 2 && delta < 0 && -delta < 80;
+}
+
 /**
  * Tracks a scrollable container and folds header chrome away on downward scroll,
  * revealing it again on upward scroll or near the top.
@@ -24,7 +36,7 @@ export function useFoldOnScroll(
   opts?: UseFoldOnScrollOptions
 ): UseFoldOnScrollResult {
   const hideAfterPx = opts?.hideAfterPx ?? 48;
-  const revealAfterPx = opts?.revealAfterPx ?? 24;
+  const revealAfterPx = opts?.revealAfterPx;
 
   const [el, setEl] = useState<HTMLElement | null>(null);
   const [folded, setFolded] = useState<boolean>(false);
@@ -55,16 +67,28 @@ export function useFoldOnScroll(
     }
 
     let lastTop = el.scrollTop;
+    let lastEventAt = 0;
     let down = 0;
     let up = 0;
 
     const onScroll = (): void => {
       const top = el.scrollTop;
-      const delta = top - lastTop;
+      const prevTop = lastTop;
+      const delta = top - prevTop;
       lastTop = top;
 
-      if (performance.now() < settleUntil.current) return;
+      const now = performance.now();
+      if (now < settleUntil.current) return;
       if (delta === 0) return;
+
+      const maxTop = el.scrollHeight - el.clientHeight;
+      if (isBottomBounce(top, prevTop, maxTop)) return;
+
+      if (now - lastEventAt > GESTURE_GAP_MS) {
+        down = 0;
+        up = 0;
+      }
+      lastEventAt = now;
 
       if (top <= 4) {
         down = 0;
@@ -75,14 +99,15 @@ export function useFoldOnScroll(
 
       if (delta > 0) {
         down += delta;
-        up = 0;
+        if (delta > 8) up = 0;
         if (down > hideAfterPx && top > 24) {
           apply(true);
         }
       } else {
+        const revealThreshold = revealAfterPx ?? Math.max(220, Math.round(el.clientHeight * 0.4));
         up -= delta;
         down = 0;
-        if (up > revealAfterPx) {
+        if (up > revealThreshold) {
           apply(false);
         }
       }
