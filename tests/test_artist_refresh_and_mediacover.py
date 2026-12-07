@@ -594,6 +594,62 @@ def test_artist_refresh_worker_lifecycle_and_status(test_db: Database):
     assert stopped_status["running"] is False
 
 
+def test_artist_refresh_in_cycle_only_during_refresh(test_db: Database, monkeypatch):
+    import threading
+    import time
+
+    worker = ArtistRefreshWorker()
+    entered = threading.Event()
+    release = threading.Event()
+
+    def fake_refresh_once(**kwargs):
+        entered.set()
+        release.wait(timeout=5.0)
+        return {"artists_checked": 0, "network_requests": 0, "cache_hits": 0}
+
+    monkeypatch.setattr(worker, "refresh_once", fake_refresh_once)
+    worker.start(db=test_db, interval_seconds=3600, initial_delay=0)
+    try:
+        assert entered.wait(timeout=2.0)
+        assert worker.in_cycle() is True
+        assert worker.get_status()["in_cycle"] is True
+
+        release.set()
+        deadline = time.monotonic() + 2.0
+        while worker.in_cycle() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert worker.in_cycle() is False
+        assert worker.get_status()["in_cycle"] is False
+        assert worker.is_running() is True
+    finally:
+        release.set()
+        worker.stop()
+
+
+def test_artist_refresh_in_cycle_cleared_on_error(test_db: Database, monkeypatch):
+    import threading
+    import time
+
+    worker = ArtistRefreshWorker()
+    entered = threading.Event()
+
+    def failing_refresh_once(**kwargs):
+        entered.set()
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(worker, "refresh_once", failing_refresh_once)
+    worker.start(db=test_db, interval_seconds=3600, initial_delay=0)
+    try:
+        assert entered.wait(timeout=2.0)
+        deadline = time.monotonic() + 2.0
+        while worker.in_cycle() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert worker.in_cycle() is False
+        assert worker.is_running() is True
+    finally:
+        worker.stop()
+
+
 def test_refresh_once_warms_profile_cache(test_db: Database):
     art_id = "art-warm-1"
     test_db.upsert_library_artist(
