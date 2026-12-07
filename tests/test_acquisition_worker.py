@@ -1317,3 +1317,33 @@ def test_challenge_scan_throttled(test_db):
         worker._scan_slskd_challenges(test_db)
         worker._scan_slskd_challenges(test_db)
     assert scan.call_count == 1
+
+
+def test_acquisition_in_cycle_only_during_poll(test_db, monkeypatch):
+    import threading
+    import time
+
+    worker = AcquisitionWorker()
+    entered = threading.Event()
+    release = threading.Event()
+
+    def fake_poll_once(**kwargs):
+        entered.set()
+        release.wait(timeout=5.0)
+        return {"polled": False}
+
+    monkeypatch.setattr(worker, "poll_once", fake_poll_once)
+    worker.start(db=test_db, poll_interval=3600.0)
+    try:
+        assert entered.wait(timeout=2.0)
+        assert worker.in_cycle() is True
+
+        release.set()
+        deadline = time.monotonic() + 2.0
+        while worker.in_cycle() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert worker.in_cycle() is False
+        assert worker.is_running() is True
+    finally:
+        release.set()
+        worker.stop()

@@ -48,6 +48,7 @@ class ArtistRefreshWorker:
         self._thread: Optional[threading.Thread] = None
         self._stop_event = threading.Event()
         self._is_running: bool = False
+        self._in_cycle: bool = False
         self.interval_seconds: int = 86400  # Default 24 hours
         self.pace_delay: float = 1.5  # 1.5 seconds pacing between artists
         self.last_run_at: Optional[str] = None
@@ -61,11 +62,17 @@ class ArtistRefreshWorker:
         with self._lock:
             return self._is_running
 
+    def in_cycle(self) -> bool:
+        """Returns True if a refresh cycle is currently executing."""
+        with self._lock:
+            return self._in_cycle
+
     def get_status(self) -> dict[str, Any]:
         """Returns status snapshot for telemetry and scheduled task registries."""
         with self._lock:
             return {
                 "running": self._is_running,
+                "in_cycle": self._in_cycle,
                 "interval_seconds": self.interval_seconds,
                 "pace_delay": self.pace_delay,
                 "last_run_at": self.last_run_at,
@@ -110,6 +117,8 @@ class ArtistRefreshWorker:
                     return
                 cycle_interval = interval_fn or (lambda: float(self.interval_seconds))
                 while not self._stop_event.is_set():
+                    with self._lock:
+                        self._in_cycle = True
                     try:
                         with record_task_run(db, "artist_metadata_refresh", TRIGGER_SCHEDULED) as run:
                             res = self.refresh_once(
@@ -135,6 +144,9 @@ class ArtistRefreshWorker:
                         logger.exception("ArtistRefreshWorker: Error in refresh cycle: %s", exc)
                         with self._lock:
                             self.errors += 1
+                    finally:
+                        with self._lock:
+                            self._in_cycle = False
 
                     # Responsive sleep; the interval is re-read every second (schedule edits apply at once)
                     if wait_for_next_cycle(self._stop_event, cycle_interval):
@@ -162,6 +174,7 @@ class ArtistRefreshWorker:
             thread_to_join.join(timeout=5.0)
         with self._lock:
             self._is_running = False
+            self._in_cycle = False
 
     def _filter_stale(self, db: Database, artists: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Drops artists whose persisted last-refresh time is newer than the interval."""

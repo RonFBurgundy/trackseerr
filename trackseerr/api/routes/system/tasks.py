@@ -307,13 +307,13 @@ def get_all_scheduled_tasks(
         ),
         "download_queue_monitor": (
             "running"
-            if ("download_queue_monitor" in _running_tasks or (hasattr(acquisition_worker, "is_running") and acquisition_worker.is_running()))
+            if ("download_queue_monitor" in _running_tasks or acquisition_worker.in_cycle())
             else "idle",
             None,
             False,
         ),
         "artist_metadata_refresh": (
-            "running" if (ar_stat.get("running") or "artist_metadata_refresh" in _running_tasks) else "idle",
+            "running" if (ar_stat.get("in_cycle") or "artist_metadata_refresh" in _running_tasks) else "idle",
             ar_stat.get("last_run_at"),
             False,
         ),

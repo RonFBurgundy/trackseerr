@@ -563,6 +563,46 @@ def test_pause_route_sets_status_paused_and_resume_clears(app_and_client, seeded
     assert task_item["next_run_at"] is not None
 
 
+def test_tasks_idle_when_workers_loop_but_not_in_cycle(app_and_client, seeded_users, secret_key, test_db, monkeypatch):
+    from trackseerr.api.routes.system import tasks as tasks_route
+
+    _, client = app_and_client
+    admin = create_auth_cookies(test_db, seeded_users["admin"], secret_key)
+
+    in_cycle_flag = {"acq": False, "ar": False}
+    monkeypatch.setattr(tasks_route.acquisition_worker, "is_running", lambda: True)
+    monkeypatch.setattr(tasks_route.acquisition_worker, "in_cycle", lambda: in_cycle_flag["acq"])
+    monkeypatch.setattr(
+        tasks_route.artist_refresh_worker,
+        "get_status",
+        lambda: {
+            "running": True,
+            "in_cycle": in_cycle_flag["ar"],
+            "interval_seconds": 86400,
+            "pace_delay": 1.5,
+            "last_run_at": None,
+            "artists_checked": 0,
+            "albums_added": 0,
+            "tracks_added": 0,
+            "errors": 0,
+        },
+    )
+
+    resp = client.get("/api/system/tasks", cookies=admin)
+    assert resp.status_code == 200
+    by_id = {t["id"]: t for t in resp.json()}
+    assert by_id["download_queue_monitor"]["status"] == "idle"
+    assert by_id["artist_metadata_refresh"]["status"] == "idle"
+
+    in_cycle_flag["acq"] = True
+    in_cycle_flag["ar"] = True
+    resp = client.get("/api/system/tasks", cookies=admin)
+    assert resp.status_code == 200
+    by_id = {t["id"]: t for t in resp.json()}
+    assert by_id["download_queue_monitor"]["status"] == "running"
+    assert by_id["artist_metadata_refresh"]["status"] == "running"
+
+
 def test_pause_route_400_for_non_pausable_and_404_for_unknown(app_and_client, seeded_users, secret_key, test_db):
     _, client = app_and_client
     admin = create_auth_cookies(test_db, seeded_users["admin"], secret_key)
