@@ -58,6 +58,15 @@ from trackseerr.library_manager import MODE_NATIVE, ModeChanged, work_guard
 from trackseerr.request_catalog import seed_pending_request_catalog
 from trackseerr.seed_rules import apply_seed_rules_at_grab
 from trackseerr.storage import Database
+
+
+def _pending_active_downloads(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Exclude completed downloads that have already been imported (still seeding)."""
+    return [
+        row
+        for row in rows
+        if not (row.get("status") == DownloadStatus.COMPLETED.value and row.get("placed_files"))
+    ]
 from trackseerr.track_matching import find_owned_for_item
 
 logger = logging.getLogger(__name__)
@@ -634,6 +643,7 @@ class WantedBacklogWorker:
             if ctx.stats is not None:
                 ctx.stats["errors"] += 1
 
+        active_dls = _pending_active_downloads(active_dls)
         ctx.active_req_ids = {d["request_id"] for d in active_dls if d.get("request_id")}
         ctx.active_track_ids = {d["track_id"] for d in active_dls if d.get("track_id")}
         ctx.active_artist_titles = {
@@ -1215,6 +1225,7 @@ class RSSSyncWorker:
             if stats is not None:
                 stats["errors"] += 1
 
+        active_dls = _pending_active_downloads(active_dls)
         active_req_ids = {d["request_id"] for d in active_dls if d.get("request_id")}
         try:
             all_requests = db.list_requests()

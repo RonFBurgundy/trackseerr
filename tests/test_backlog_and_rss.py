@@ -721,6 +721,53 @@ class TestWantedBacklogWorker:
             for it in items
         )
 
+    def test_sweep_ignores_completed_download_already_imported(self, test_db, seeded_users):
+        """A completed download with placed_files (already imported, still seeding) does not block sweep."""
+        worker = WantedBacklogWorker()
+        worker.pace_delay = 0.01
+
+        test_db.create_download_client(
+            {
+                "id": "c-comp-2",
+                "name": "qBit",
+                "driver_type": "qbittorrent",
+                "host_url": "http://127.0.0.1:8080",
+                "enabled": True,
+            }
+        )
+        test_db.create_active_download(
+            ActiveDownload(
+                id="dl-comp-2",
+                client_id="c-comp-2",
+                download_hash="hash-comp-2",
+                title="Tame Impala - Currents",
+                artist="Tame Impala",
+                item_type="track",
+                status=DownloadStatus.COMPLETED.value,
+            )
+        )
+        test_db.set_download_placed_files("dl-comp-2", ["/music/Tame Impala/Currents.flac"], "copy")
+        test_db.upsert_playlist("pl-comp-2", "Indie Playlist", "spotify")
+        test_db.record_sync_result(
+            playlist_id="pl-comp-2",
+            status="success",
+            missing_tracks=[
+                {
+                    "title": "Tame Impala - Currents",
+                    "artist": "Tame Impala",
+                    "album": "Currents",
+                    "url": "http://spotify/track/comp-2",
+                }
+            ],
+        )
+
+        items = worker._collect_sweep_items(test_db)
+        assert items is not None
+        assert any(
+            (it[0].strip().lower(), it[1].strip().lower()) == ("tame impala", "tame impala - currents")
+            for it in items
+        )
+
     def test_sweep_dedupes_same_song_on_two_editions(self, test_db, seeded_users):
         """Two monitored missing catalog tracks with the same artist and title are deduped to one sweep item."""
         worker = WantedBacklogWorker()
