@@ -46,7 +46,7 @@ heading becomes the version and date.
 - The sign-out button in the header is now an icon.
 - Every list in the app now uses the same compact row: title first, badges on the right, actions in the ⋮ menu (one main button stays on the row on computers). This covers Requests, Activity, Wanted, Playlists, settings lists (indexers, download clients, media servers, import lists, notifications, profiles, users, backups, scrobbling) and the library tools.
 - Info-heavy rows (manual search results, Rename, Retag, Wrong files, Duplicates, Manual import, Not on MusicBrainz) show the key facts on the row and the rest behind a chevron. File paths wrap instead of scrolling sideways.
-- Tool windows like Wrong files and Rename fold their header away while you scroll the list, and bring it back when you scroll up or tap **Filters**. The select and batch bar stays put.
+- Tool windows like Wrong files and Rename fold their header away while you scroll the list, and bring it back when you scroll up firmly (a small nudge or the bounce at the end of the list does not), scroll to the top, or tap **Filters**. The select and batch bar stays put.
 - Tap a cut-off title to read it in full. Long badges, like a playlist name on a request, are capped and open on tap.
 - All badges are one height and use the same colors on every page, including task status, calendar, issues, history events and quality profiles. They grow with the Text size setting.
 - Deleting from a list now asks in a pop-up window instead of an inline confirm button.
