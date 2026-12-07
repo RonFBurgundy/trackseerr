@@ -19,7 +19,10 @@ export interface UseFoldOnScrollResult {
 const SETTLE_MS = 250;
 
 /** Gap between scroll events after which accumulated gesture distance resets. */
-const GESTURE_GAP_MS = 400;
+const GESTURE_GAP_MS = 700;
+
+/** Upward scrolling must continue this long (across chained flicks) before revealing. */
+const REVEAL_SUSTAIN_MS = 1500;
 
 function isBottomBounce(top: number, prevTop: number, maxTop: number): boolean {
   if (top > maxTop - 2) return true;
@@ -29,7 +32,7 @@ function isBottomBounce(top: number, prevTop: number, maxTop: number): boolean {
 
 /**
  * Tracks a scrollable container and folds header chrome away on downward scroll,
- * revealing it again on upward scroll or near the top.
+ * revealing it again after sustained upward scrolling (distance + ~1.5s) or immediately near the top.
  */
 export function useFoldOnScroll(
   scrollRef: RefObject<HTMLElement | null>,
@@ -70,6 +73,7 @@ export function useFoldOnScroll(
     let lastEventAt = 0;
     let down = 0;
     let up = 0;
+    let upStartedAt = 0;
 
     const onScroll = (): void => {
       const top = el.scrollTop;
@@ -87,27 +91,33 @@ export function useFoldOnScroll(
       if (now - lastEventAt > GESTURE_GAP_MS) {
         down = 0;
         up = 0;
+        upStartedAt = 0;
       }
       lastEventAt = now;
 
       if (top <= 4) {
         down = 0;
         up = 0;
+        upStartedAt = 0;
         apply(false);
         return;
       }
 
       if (delta > 0) {
         down += delta;
-        if (delta > 8) up = 0;
+        if (delta > 8) {
+          up = 0;
+          upStartedAt = 0;
+        }
         if (down > hideAfterPx && top > 24) {
           apply(true);
         }
       } else {
         const revealThreshold = revealAfterPx ?? Math.max(360, Math.round(el.clientHeight * 0.7));
+        if (up === 0) upStartedAt = now;
         up -= delta;
         down = 0;
-        if (up > revealThreshold) {
+        if (up > revealThreshold && now - upStartedAt >= REVEAL_SUSTAIN_MS) {
           apply(false);
         }
       }
