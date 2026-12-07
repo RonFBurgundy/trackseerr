@@ -223,13 +223,14 @@ def test_seed_cleanup_that_keeps_files_records_no_deletion(db):
 
 
 def test_scanner_prune_records_file_missing(db, tmp_path):
-    gone = tmp_path / "gone.flac"
+    root = tmp_path / "music"
+    root.mkdir()
+    (root / "keep.flac").write_bytes(b"fLaC")
+    gone = root / "gone.flac"
     db.upsert_library_file(
         {"id": "fil-gone", "track_id": "trk-1", "file_path": str(gone), "relative_path": "gone.flac", "codec": "FLAC",
          "quality_name": "FLAC", "size_bytes": 1, "cutoff_met": True}
     )
-    root = tmp_path / "music"
-    root.mkdir()
     LibraryScanner().scan(db=db, root_folder=str(root), prune_missing=True)
     assert db.get_library_file("fil-gone") is None
     (ev,) = events(db, "file_missing")
