@@ -675,6 +675,104 @@ class TestWantedBacklogWorker:
             assert stats["items_grabbed"] == 0
             mock_grab.assert_not_called()
 
+    def test_sweep_skips_track_with_completed_download(self, test_db, seeded_users):
+        """An active download in status 'completed' suppresses a duplicate sweep search for that artist/title."""
+        worker = WantedBacklogWorker()
+        worker.pace_delay = 0.01
+
+        test_db.create_download_client(
+            {
+                "id": "c-comp-1",
+                "name": "qBit",
+                "driver_type": "qbittorrent",
+                "host_url": "http://127.0.0.1:8080",
+                "enabled": True,
+            }
+        )
+        test_db.create_active_download(
+            ActiveDownload(
+                id="dl-comp-1",
+                client_id="c-comp-1",
+                download_hash="hash-comp-1",
+                title="Tame Impala - Currents",
+                artist="Tame Impala",
+                item_type="track",
+                status=DownloadStatus.COMPLETED.value,
+            )
+        )
+        test_db.upsert_playlist("pl-comp-1", "Indie Playlist", "spotify")
+        test_db.record_sync_result(
+            playlist_id="pl-comp-1",
+            status="success",
+            missing_tracks=[
+                {
+                    "title": "Tame Impala - Currents",
+                    "artist": "Tame Impala",
+                    "album": "Currents",
+                    "url": "http://spotify/track/comp-1",
+                }
+            ],
+        )
+
+        items = worker._collect_sweep_items(test_db)
+        assert items is not None
+        assert all(
+            (it[0].strip().lower(), it[1].strip().lower()) != ("tame impala", "tame impala - currents")
+            for it in items
+        )
+
+    def test_sweep_dedupes_same_song_on_two_editions(self, test_db, seeded_users):
+        """Two monitored missing catalog tracks with the same artist and title are deduped to one sweep item."""
+        worker = WantedBacklogWorker()
+        worker.pace_delay = 0.01
+
+        test_db.create_indexer(
+            {
+                "id": "idx-dedupe-1",
+                "name": "Prowlarr",
+                "indexer_type": "torznab",
+                "host_url": "http://127.0.0.1:9696/1",
+                "api_key": "key",
+                "enabled": True,
+            }
+        )
+        test_db.create_download_client(
+            {
+                "id": "c-dedupe-1",
+                "name": "qBit",
+                "driver_type": "qbittorrent",
+                "host_url": "http://127.0.0.1:8080",
+                "enabled": True,
+            }
+        )
+        test_db.upsert_library_artist({"id": "art-bj", "name": "Blank & Jones", "monitored": True})
+        test_db.upsert_library_album({"id": "alb-ed-1", "artist_id": "art-bj", "title": "Relax Edition 1", "monitored": True})
+        test_db.upsert_library_album({"id": "alb-ed-2", "artist_id": "art-bj", "title": "Relax Edition 2", "monitored": True})
+        test_db.upsert_library_track({
+            "id": "trk-ed-1",
+            "album_id": "alb-ed-1",
+            "artist_id": "art-bj",
+            "title": "All My Life (Blank & Jones Balearic ambient remix)",
+            "monitored": True,
+        })
+        test_db.upsert_library_track({
+            "id": "trk-ed-2",
+            "album_id": "alb-ed-2",
+            "artist_id": "art-bj",
+            "title": "All My Life (Blank & Jones Balearic ambient remix)",
+            "monitored": True,
+        })
+
+        items = worker._collect_sweep_items(test_db)
+        assert items is not None
+        matching = [
+            it for it in items
+            if it[0].strip().lower() == "blank & jones"
+            and it[1].strip().lower() == "all my life (blank & jones balearic ambient remix)"
+        ]
+        assert len(matching) == 1
+        assert matching[0][8] == "trk-ed-1"
+
     def test_sweep_skips_backed_off_item(self, test_db, seeded_users):
         worker = WantedBacklogWorker()
         worker.pace_delay = 0.0

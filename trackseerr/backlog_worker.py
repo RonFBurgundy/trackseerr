@@ -619,7 +619,15 @@ class WantedBacklogWorker:
     def _collect_active_downloads(self, ctx: _SweepCollect) -> None:
         """Query active downloads to populate deduplication sets."""
         try:
-            active_dls = ctx.db.list_active_downloads(statuses=["queued", "downloading", "importing", "warning"])
+            active_dls = ctx.db.list_active_downloads(
+                statuses=[
+                    DownloadStatus.QUEUED.value,
+                    DownloadStatus.DOWNLOADING.value,
+                    DownloadStatus.IMPORTING.value,
+                    DownloadStatus.COMPLETED.value,
+                    DownloadStatus.WARNING.value,
+                ]
+            )
         except Exception as e:
             logger.error("WantedBacklogWorker error querying active downloads: %s", e)
             active_dls = []
@@ -928,7 +936,25 @@ class WantedBacklogWorker:
             self._append_native_missing(ctx)
             if ctx.enable_upgrades:
                 self._append_native_cutoff_unmet(ctx)
-        return ctx.items_to_search
+        return self._dedupe_sweep_tracks(ctx.items_to_search)
+
+    @staticmethod
+    def _dedupe_sweep_tracks(items: list[tuple]) -> list[tuple]:
+        """Drop duplicate track items sharing (artist, title) in a single sweep, preserving order."""
+        seen_tracks: set[tuple[str, str]] = set()
+        deduped: list[tuple] = []
+        dropped = 0
+        for item in items:
+            if item[3] == "track":
+                key = ((item[0] or "").strip().lower(), (item[1] or "").strip().lower())
+                if key in seen_tracks:
+                    dropped += 1
+                    continue
+                seen_tracks.add(key)
+            deduped.append(item)
+        if dropped > 0:
+            logger.info("WantedBacklogWorker dropped %d duplicate track item(s) in sweep", dropped)
+        return deduped
 
     def _search_sweep_item(
         self, db: Database, item: tuple, stats: dict[str, int]
@@ -1174,7 +1200,15 @@ class RSSSyncWorker:
 
         # 2. Gather wanted requests without active transfers
         try:
-            active_dls = db.list_active_downloads(statuses=["queued", "downloading", "importing", "warning"])
+            active_dls = db.list_active_downloads(
+                statuses=[
+                    DownloadStatus.QUEUED.value,
+                    DownloadStatus.DOWNLOADING.value,
+                    DownloadStatus.IMPORTING.value,
+                    DownloadStatus.COMPLETED.value,
+                    DownloadStatus.WARNING.value,
+                ]
+            )
         except Exception as e:
             logger.error("RSSSyncWorker error querying active downloads: %s", e)
             active_dls = []

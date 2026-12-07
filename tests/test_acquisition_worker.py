@@ -2,6 +2,7 @@
 
 from tests.audio_fixtures import write_flac, write_mp3
 import os
+import time
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 import pytest
@@ -524,6 +525,55 @@ def test_worker_waits_when_source_not_on_disk_yet(test_db, workspace_dirs):
     updated = test_db.get_active_download("dl-wait-missing")
     assert updated["status"] == DownloadStatus.COMPLETED.value
     assert updated["error_message"].startswith("Waiting for files to appear")
+    assert test_db.list_blocklist() == []
+
+
+def test_worker_settles_twin_when_file_already_imported(test_db, workspace_dirs):
+    downloads_dir, _music_dir = workspace_dirs
+    missing_dir = downloads_dir / "Not Synced Yet"
+    mock_driver = _seed_completed_download_waiting_on_source(
+        test_db, "client-wait-twin", "dl-wait-missing", missing_dir
+    )
+    test_db.create_active_download(
+        ActiveDownload(
+            id="dl-twin-imported",
+            title="Not Synced Album",
+            artist="Remote Artist",
+            client_id="client-wait-twin",
+            download_hash="hash-dl-twin-imported",
+            status=DownloadStatus.IMPORTED.value,
+            source_path=str(missing_dir),
+        )
+    )
+    worker = AcquisitionWorker()
+
+    with patch("trackseerr.acquisition_worker.get_acquisition_driver", return_value=mock_driver):
+        stats = worker.poll_once(db=test_db, staging_dir=str(downloads_dir))
+
+    assert stats["failed"] == 0
+    updated = test_db.get_active_download("dl-wait-missing")
+    assert updated["status"] == DownloadStatus.IMPORTED.value
+    assert updated["error_message"].startswith("Already imported by download")
+    assert test_db.list_blocklist() == []
+
+
+def test_worker_source_wait_times_out_to_warning(test_db, workspace_dirs):
+    downloads_dir, _music_dir = workspace_dirs
+    missing_dir = downloads_dir / "Never Appeared"
+    mock_driver = _seed_completed_download_waiting_on_source(
+        test_db, "client-wait-timeout", "dl-wait-missing", missing_dir
+    )
+    worker = AcquisitionWorker()
+    worker._sync_wait_started["dl-wait-missing"] = time.time() - 6 * 3600 - 5
+
+    with patch("trackseerr.acquisition_worker.get_acquisition_driver", return_value=mock_driver):
+        stats = worker.poll_once(db=test_db, staging_dir=str(downloads_dir))
+
+    assert stats["failed"] == 0
+    assert stats["imported"] == 0
+    updated = test_db.get_active_download("dl-wait-missing")
+    assert updated["status"] == DownloadStatus.WARNING.value
+    assert updated["error_message"].startswith("Files never appeared")
     assert test_db.list_blocklist() == []
 
 
