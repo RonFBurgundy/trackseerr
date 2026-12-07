@@ -159,10 +159,9 @@ def verdict_for(db: Any, fp_row: Optional[dict[str, Any]], track: dict[str, Any]
     return _verdict(UNKNOWN, None)
 
 
-def _cache_valid(row: dict[str, Any], path: str, st: os.stat_result) -> bool:
+def _cache_valid(row: dict[str, Any], st: os.stat_result) -> bool:
     return (
-        row.get("file_path") == path
-        and row.get("size_bytes") == st.st_size
+        row.get("size_bytes") == st.st_size
         and row.get("mtime_ns") == st.st_mtime_ns
         and row.get("status") in ("ok", "no_result")
     )
@@ -181,7 +180,16 @@ def verify_file(db: Any, file_row: dict[str, Any], api_key: str) -> dict[str, An
         logger.warning("verify_file: cannot stat %s: %s", path, exc)
         return {"status": "error", "error": "file missing", "cached": False}
     stored = db.get_file_fingerprint(file_row["id"])
-    if stored and _cache_valid(stored, path, st):
+    if stored and _cache_valid(stored, st):
+        if stored.get("file_path") != path:
+            logger.debug(
+                "verify_file: refreshing cached path for %s: %s -> %s",
+                file_row["id"],
+                stored.get("file_path"),
+                path,
+            )
+            stored = {**stored, "file_path": path}
+            db.upsert_file_fingerprint(stored)
         return {**stored, "cached": True}
     result = fingerprint_and_lookup(path, api_key)
     row = {

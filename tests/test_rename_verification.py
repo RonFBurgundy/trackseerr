@@ -318,6 +318,35 @@ def test_verify_file_cache_hit_skips_network(lib: Database, tmp_path: Path) -> N
     assert second["status"] == "ok" and second["matches"][0]["recording_id"] == R1
 
 
+def test_verify_file_cache_survives_rename(lib: Database, tmp_path: Path) -> None:
+    f = _file(lib, tmp_path)
+    fake = _fake_acoustid([(0.9, R1, "T", "A")])
+    with patch.dict("sys.modules", {"acoustid": fake}):
+        rv.verify_file(lib, f, "k")
+    new_path = tmp_path / "renamed.flac"
+    os.rename(f["file_path"], new_path)
+    updated = lib.upsert_library_file(
+        {"id": f["id"], "track_id": f["track_id"], "file_path": str(new_path), "relative_path": new_path.name}
+    )
+    with patch.object(rv, "fingerprint_and_lookup", side_effect=AssertionError("network call should be skipped")):
+        res = rv.verify_file(lib, updated, "k")
+    assert res["cached"] is True
+    assert res["file_path"] == str(new_path)
+    stored = lib.get_file_fingerprint(f["id"])
+    assert stored is not None and stored["file_path"] == str(new_path)
+
+
+def test_verify_file_cache_misses_when_bytes_change(lib: Database, tmp_path: Path) -> None:
+    f = _file(lib, tmp_path)
+    fake = _fake_acoustid([(0.9, R1, "T", "A")])
+    with patch.dict("sys.modules", {"acoustid": fake}):
+        rv.verify_file(lib, f, "k")
+        Path(f["file_path"]).write_bytes(b"different-audio-bytes-longer")
+        again = rv.verify_file(lib, f, "k")
+    assert fake.lookup.call_count == 2
+    assert again["cached"] is False
+
+
 def test_verify_file_rescans_when_mtime_changes(lib: Database, tmp_path: Path) -> None:
     f = _file(lib, tmp_path)
     fake = _fake_acoustid([(0.9, R1, "T", "A")])
