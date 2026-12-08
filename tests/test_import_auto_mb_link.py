@@ -123,6 +123,7 @@ def test_auto_match_album_skips_already_linked(db: Database, tmp_path: Path) -> 
     enricher.get_recording_release_groups.assert_not_called()
 
 
+@pytest.mark.real_post_import_mb_link
 def test_link_imported_albums_only_unlinked_albums(
     db: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -160,6 +161,7 @@ def test_link_imported_albums_only_unlinked_albums(
     assert calls[0] == (db, fake_enricher, "alb-un")
 
 
+@pytest.mark.real_post_import_mb_link
 def test_link_imported_albums_noop_when_setting_off(
     db: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -180,6 +182,7 @@ def test_link_imported_albums_noop_when_setting_off(
     auto_mock.assert_not_called()
 
 
+@pytest.mark.real_post_import_mb_link
 def test_link_imported_albums_noop_in_read_only(
     db: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
