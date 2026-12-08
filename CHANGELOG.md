@@ -54,6 +54,7 @@ heading becomes the version and date.
 
 ### Fixed
 
+- Songs on a collaboration single (for example Mac Miller and Ariana Grande's "My Favorite Part") no longer swap between the two artists. Rename stopped offering to move them into the other artist's folder, Retag stopped flipping the album artist back and forth, and the weekly Library Self-Heal puts any songs filed under the wrong artist back with their album.
 - The Tasks page no longer shows Acquisition Worker and Metadata Refresh as running all the time. They now show as running only while they are actually working, matching the activity drawer in the header.
 - The download queue now shows how much is downloaded ("40 MB / 71.8 MB", or just "71.8 MB" when finished) instead of how much is left, which made finished downloads look empty.
 - When the same song is on two releases, the Wanted search no longer grabs the same file twice in one pass. A download whose file was already imported by an identical download is now marked done instead of waiting forever, and any download whose files never show up turns into a warning after 6 hours.
