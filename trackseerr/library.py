@@ -236,6 +236,7 @@ class _TagFields:
     musicbrainz_albumid: str | None = None
     musicbrainz_releasegroupid: str | None = None
     musicbrainz_trackid: str | None = None
+    acoustid_id: str | None = None
     isrc: str | None = None
 
 
@@ -260,6 +261,7 @@ def _read_flac_tags(audio: Any, tags: Any, f: _TagFields) -> None:
         f.musicbrainz_albumid = tags.get("musicbrainz_albumid", [None])[0]
         f.musicbrainz_releasegroupid = tags.get("musicbrainz_releasegroupid", [None])[0]
         f.musicbrainz_trackid = tags.get("musicbrainz_trackid", [None])[0]
+        f.acoustid_id = tags.get("acoustid_id", [None])[0]
         f.isrc = tags.get("isrc", [None])[0]
 
 
@@ -296,6 +298,7 @@ def _read_mp3_tags(audio: Any, tags: Any, f: _TagFields) -> None:
                 f.musicbrainz_trackid = str(ufid.data)
         if not f.musicbrainz_trackid:
             f.musicbrainz_trackid = id3_val("TXXX:MusicBrainz Track Id") or id3_val("TXXX:MusicBrainz Recording Id")
+        f.acoustid_id = id3_val("TXXX:Acoustid Id")
         f.isrc = id3_val("TSRC") or id3_val("TXXX:ISRC")
 
 
@@ -333,6 +336,7 @@ def _read_mp4_tags(audio: Any, tags: Any, f: _TagFields) -> None:
         f.musicbrainz_albumid = mp4_val("----:com.apple.iTunes:MusicBrainz Album Id")
         f.musicbrainz_releasegroupid = mp4_val("----:com.apple.iTunes:MusicBrainz Release Group Id")
         f.musicbrainz_trackid = mp4_val("----:com.apple.iTunes:MusicBrainz Track Id")
+        f.acoustid_id = mp4_val("----:com.apple.iTunes:Acoustid Id")
         f.isrc = mp4_val("----:com.apple.iTunes:ISRC")
 
 
@@ -353,6 +357,7 @@ def _read_ogg_tags(audio: Any, tags: Any, f: _TagFields) -> None:
         f.musicbrainz_albumid = tags.get("musicbrainz_albumid", [None])[0]
         f.musicbrainz_releasegroupid = tags.get("musicbrainz_releasegroupid", [None])[0]
         f.musicbrainz_trackid = tags.get("musicbrainz_trackid", [None])[0]
+        f.acoustid_id = tags.get("acoustid_id", [None])[0]
         f.isrc = tags.get("isrc", [None])[0]
 
 
@@ -385,6 +390,7 @@ def _read_fallback_tags(audio: Any, tags: Any, suffix: str, f: _TagFields) -> No
         f.musicbrainz_albumid = str(tags.get("musicbrainz_albumid", [""])[0]) or None
         f.musicbrainz_releasegroupid = str(tags.get("musicbrainz_releasegroupid", [""])[0]) or None
         f.musicbrainz_trackid = str(tags.get("musicbrainz_trackid", [""])[0]) or None
+        f.acoustid_id = str(tags.get("acoustid_id", [""])[0]) or None
         f.isrc = str(tags.get("isrc", [""])[0]) or None
 
 
@@ -461,6 +467,7 @@ def inspect_audio_file(file_path: str | Path) -> dict[str, Any]:
         "musicbrainz_albumid": f.musicbrainz_albumid,
         "musicbrainz_releasegroupid": f.musicbrainz_releasegroupid,
         "musicbrainz_trackid": f.musicbrainz_trackid,
+        "acoustid_id": f.acoustid_id,
         "isrc": f.isrc,
     }
 
@@ -537,6 +544,7 @@ def build_tags_to_write(
     musicbrainz_albumid: Optional[str] = None,
     musicbrainz_releasegroupid: Optional[str] = None,
     musicbrainz_trackid: Optional[str] = None,
+    acoustid_id: Optional[str] = None,
     isrc: Optional[str] = None,
 ) -> dict[str, Any]:
     """Constructs the canonical tag dictionary for writing audio tags.
@@ -566,6 +574,7 @@ def build_tags_to_write(
         ("musicbrainz_albumid", musicbrainz_albumid),
         ("musicbrainz_releasegroupid", musicbrainz_releasegroupid),
         ("musicbrainz_trackid", musicbrainz_trackid),
+        ("acoustid_id", acoustid_id),
         ("isrc", isrc),
     )
     for key, val in opt_fields:
@@ -593,6 +602,7 @@ class _TagValues:
     mb_album: Any = None
     mb_releasegroup: Any = None
     mb_track: Any = None
+    acoustid_id: Any = None
     isrc: Any = None
 
 
@@ -638,6 +648,8 @@ def _write_flac_tags(  # noqa: C901
         audio["musicbrainz_releasegroupid"] = [str(vals.mb_releasegroup)]
     if vals.mb_track is not None:
         audio["musicbrainz_trackid"] = [str(vals.mb_track)]
+    if vals.acoustid_id is not None:
+        audio["acoustid_id"] = [str(vals.acoustid_id)]
     if vals.isrc is not None:
         audio["isrc"] = [str(vals.isrc)]
 
@@ -683,6 +695,7 @@ def _write_mp3_tags(
         ("TXXX:MusicBrainz Album Artist Id", "MusicBrainz Album Artist Id", vals.mb_albumartist),
         ("TXXX:MusicBrainz Album Id", "MusicBrainz Album Id", vals.mb_album),
         ("TXXX:MusicBrainz Release Group Id", "MusicBrainz Release Group Id", vals.mb_releasegroup),
+        ("TXXX:Acoustid Id", "Acoustid Id", vals.acoustid_id),
     )
     for tag_id, desc, val in txxx_frames:
         if val == "":
@@ -757,6 +770,8 @@ def _write_mp4_tags(  # noqa: C901
         audio["----:com.apple.iTunes:MusicBrainz Release Group Id"] = [str(vals.mb_releasegroup).encode("utf-8")]
     if vals.mb_track is not None:
         audio["----:com.apple.iTunes:MusicBrainz Track Id"] = [str(vals.mb_track).encode("utf-8")]
+    if vals.acoustid_id is not None:
+        audio["----:com.apple.iTunes:Acoustid Id"] = [str(vals.acoustid_id).encode("utf-8")]
     if vals.isrc is not None:
         audio["----:com.apple.iTunes:ISRC"] = [str(vals.isrc).encode("utf-8")]
 
@@ -819,6 +834,8 @@ def _write_ogg_tags(  # noqa: C901
         audio["musicbrainz_releasegroupid"] = [str(vals.mb_releasegroup)]
     if vals.mb_track is not None:
         audio["musicbrainz_trackid"] = [str(vals.mb_track)]
+    if vals.acoustid_id is not None:
+        audio["acoustid_id"] = [str(vals.acoustid_id)]
     if vals.isrc is not None:
         audio["isrc"] = [str(vals.isrc)]
 
@@ -866,6 +883,7 @@ def write_audio_tags(
         mb_album = tags.get("musicbrainz_albumid")
         mb_releasegroup = tags.get("musicbrainz_releasegroupid")
         mb_track = tags.get("musicbrainz_trackid")
+        tag_acoustid_id = tags.get("acoustid_id")
         tag_isrc = tags.get("isrc")
 
         vals = _TagValues(
@@ -883,6 +901,7 @@ def write_audio_tags(
             mb_album=mb_album,
             mb_releasegroup=mb_releasegroup,
             mb_track=mb_track,
+            acoustid_id=tag_acoustid_id,
             isrc=tag_isrc,
         )
 
@@ -1095,20 +1114,56 @@ def _lookup_result(status: str, duration: Any, fp: Any, matches: list[dict[str, 
     return {"status": status, "duration": duration, "fingerprint": fp, "matches": matches, "error": error}
 
 
-def _collect_matches(acoustid: Any, response: Any) -> list[dict[str, Any]]:
+def _join_artists(artists: Any) -> str | None:
+    if not artists:
+        return None
+    parts: list[str] = []
+    for artist in artists:
+        name = artist.get("name")
+        if name:
+            parts.append(str(name))
+        joinphrase = artist.get("joinphrase")
+        if joinphrase:
+            parts.append(str(joinphrase))
+    return "".join(parts) or None
+
+
+def _collect_matches(response: Any) -> list[dict[str, Any]]:
     """Matches at or above VERIFY_MIN_SCORE, one per recording id (best score), sorted best first."""
+    if not isinstance(response, dict) or response.get("status") != "ok":
+        import acoustid
+
+        error_info = response.get("error") if isinstance(response, dict) else None
+        message = error_info.get("message") if isinstance(error_info, dict) else None
+        if not message:
+            status = response.get("status") if isinstance(response, dict) else type(response).__name__
+            message = f"status: {status}"
+        raise acoustid.WebServiceError(message)
     best: dict[str, dict[str, Any]] = {}
-    for score, recording_id, title, artist in acoustid.parse_lookup_result(response):
-        score = float(score)
-        rid = str(recording_id)
-        if score < VERIFY_MIN_SCORE or (rid in best and best[rid]["score"] >= score):
+    for result in response.get("results") or []:
+        aid_raw = result.get("id")
+        acoustid_id = str(aid_raw) if aid_raw else None
+        raw_score = result.get("score")
+        if raw_score is None:
             continue
-        best[rid] = {
-            "recording_id": rid,
-            "title": str(title) if title else None,
-            "artist": str(artist) if artist else None,
-            "score": score,
-        }
+        score = float(raw_score)
+        if score < VERIFY_MIN_SCORE:
+            continue
+        for recording in result.get("recordings") or []:
+            rid_raw = recording.get("id")
+            if not rid_raw:
+                continue
+            rid = str(rid_raw)
+            if rid in best and best[rid]["score"] >= score:
+                continue
+            title = recording.get("title")
+            best[rid] = {
+                "acoustid_id": acoustid_id,
+                "recording_id": rid,
+                "title": str(title) if title else None,
+                "artist": _join_artists(recording.get("artists")),
+                "score": score,
+            }
     return sorted(best.values(), key=lambda m: m["score"], reverse=True)
 
 
@@ -1139,7 +1194,7 @@ def fingerprint_and_lookup(file_path: str | Path, api_key: str) -> dict[str, Any
     _acoustid_rate_limit()
     try:
         response = acoustid.lookup(api_key, fp, duration)
-        matches = _collect_matches(acoustid, response)
+        matches = _collect_matches(response)
     except acoustid.WebServiceError as exc:
         logger.warning("fingerprint_and_lookup: AcoustID lookup failed for %s: %s", path, exc)
         return _lookup_result("error", duration, fp, [], str(exc)[:200] or "AcoustID lookup failed")
