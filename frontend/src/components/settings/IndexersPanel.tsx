@@ -243,7 +243,7 @@ export const IndexersPanel: React.FC<IndexersPanelProps> = ({
             <label htmlFor="indexer-api-key" className={compactLabelClass}>API Key</label>
             <input id="indexer-api-key" name="api-key" type="password" autoComplete="off" value={apiKey} onChange={(e) => draft.setApiKey(e.target.value)} className={compactInputClass} />
           </div>
-          <AdvancedSetting show={showAdvanced}>
+          <AdvancedSetting show={showAdvanced} className="col-span-full">
             <label htmlFor="indexer-priority" className={compactLabelClass}>Priority</label>
             <input
               id="indexer-priority"
@@ -261,7 +261,6 @@ export const IndexersPanel: React.FC<IndexersPanelProps> = ({
               1 = most preferred.
             </SettingHelp>
           </AdvancedSetting>
-          <TactileSwitch id="indexer-enabled" name="enabled" label="Enabled" checked={enabled} onChange={draft.setEnabled} />
           {showSeeding && (
             <>
               <AdvancedSetting show={showAdvanced} className="col-span-full">
@@ -272,7 +271,7 @@ export const IndexersPanel: React.FC<IndexersPanelProps> = ({
                   globalSeedTimeMinutes={media?.seed_time_limit_minutes}
                 />
               </AdvancedSetting>
-              <AdvancedSetting show={showAdvanced}>
+              <AdvancedSetting show={showAdvanced} className="col-span-full">
                 <label htmlFor="indexer-pack-scan" className={compactLabelClass}>Index packs</label>
                 <select
                   id="indexer-pack-scan"
@@ -291,6 +290,9 @@ export const IndexersPanel: React.FC<IndexersPanelProps> = ({
               </AdvancedSetting>
             </>
           )}
+          <div className="col-span-full pt-1">
+            <TactileSwitch id="indexer-enabled" name="enabled" label="Enabled" checked={enabled} onChange={draft.setEnabled} />
+          </div>
           <ActionBar align="end" className="col-span-full pt-2">
             {editing && (
               <TapeDeckButton type="button" size="sm" onClick={draft.reset} icon={<X className="h-3.5 w-3.5" />}>

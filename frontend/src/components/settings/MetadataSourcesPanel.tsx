@@ -238,8 +238,8 @@ export const MetadataSourcesPanel: React.FC<MetadataSourcesPanelProps> = ({
           </div>
         )}
 
-        <div className="col-span-full pt-2 border-t border-[#1f1f1f] grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-3">
-          <div className="col-span-full">
+        <div className="col-span-full pt-3 border-t border-[#1f1f1f] space-y-4">
+          <div>
             <h5 className="text-xs font-bold uppercase font-mono text-white">Audio fingerprinting</h5>
             <p className="text-tiny text-neutral-400 font-mono mt-0.5">
               Identify downloads by their audio via AcoustID when tags are not enough.
@@ -376,7 +376,7 @@ export const MetadataSourcesPanel: React.FC<MetadataSourcesPanelProps> = ({
               )}
             </div>
           </AdvancedSetting>
-          <div className="col-span-full space-y-4">
+          <div className="space-y-4">
             <div>
               <label htmlFor={importFingerprintId} className={labelClass}>Fingerprint on import</label>
               <select

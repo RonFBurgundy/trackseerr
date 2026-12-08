@@ -42,12 +42,22 @@ export const RecycleBinSection: React.FC<RecycleBinSectionProps> = React.memo(({
 
   return (
     <div className="pt-2 border-t border-[#1f1f1f] space-y-3">
-      <div>
-        <h5 className="text-xs font-bold uppercase font-mono text-white">Recycle bin &amp; quarantine</h5>
-        <p className="text-tiny text-neutral-400 font-mono mt-0.5">
-          When an upgrade replaces a file, the old one is moved here (never copied or deleted), so a hardlinked
-          seeding torrent keeps working. Both folders must be on the same filesystem as your library.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h5 className="text-xs font-bold uppercase font-mono text-white">Recycle bin &amp; quarantine</h5>
+          <p className="text-tiny text-neutral-400 font-mono mt-0.5 max-w-prose">
+            When an upgrade replaces a file, the old one is moved here (never copied or deleted), so a hardlinked
+            seeding torrent keeps working. Both folders must be on the same filesystem as your library.
+          </p>
+        </div>
+        <TapeDeckButton
+          type="button"
+          size="sm"
+          onClick={() => setConfirmEmpty(true)}
+          icon={<Trash2 className="h-4 w-4" />}
+        >
+          Empty recycle bin
+        </TapeDeckButton>
       </div>
 
       <div>
@@ -66,34 +76,22 @@ export const RecycleBinSection: React.FC<RecycleBinSectionProps> = React.memo(({
         </SettingHelp>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div>
-          <label htmlFor={daysId} className={labelClass}>Delete recycled files after (days)</label>
-          <input
-            id={daysId}
-            name="recycle_bin_cleanup_days"
-            type="number"
-            min={0}
-            step={1}
-            value={settings?.recycle_bin_cleanup_days ?? 30}
-            onChange={(e) => {
-              const n = Number.parseInt(e.target.value, 10);
-              onChange((prev) => (prev ? { ...prev, recycle_bin_cleanup_days: Number.isFinite(n) && n >= 0 ? n : 0 } : null));
-            }}
-            className={`${inputClass} font-mono`}
-          />
-          <SettingHelp>0 keeps recycled files until you empty the bin.</SettingHelp>
-        </div>
-        <div className="flex flex-col justify-end">
-          <TapeDeckButton
-            type="button"
-            size="sm"
-            onClick={() => setConfirmEmpty(true)}
-            icon={<Trash2 className="h-4 w-4" />}
-          >
-            Empty recycle bin
-          </TapeDeckButton>
-        </div>
+      <div>
+        <label htmlFor={daysId} className={labelClass}>Delete recycled files after (days)</label>
+        <input
+          id={daysId}
+          name="recycle_bin_cleanup_days"
+          type="number"
+          min={0}
+          step={1}
+          value={settings?.recycle_bin_cleanup_days ?? 30}
+          onChange={(e) => {
+            const n = Number.parseInt(e.target.value, 10);
+            onChange((prev) => (prev ? { ...prev, recycle_bin_cleanup_days: Number.isFinite(n) && n >= 0 ? n : 0 } : null));
+          }}
+          className={`${inputClass} font-mono`}
+        />
+        <SettingHelp>0 keeps recycled files until you empty the bin.</SettingHelp>
       </div>
 
       <div>

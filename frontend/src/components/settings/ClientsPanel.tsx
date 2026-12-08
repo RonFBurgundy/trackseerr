@@ -427,7 +427,7 @@ export const ClientsPanel: React.FC<ClientsPanelProps> = ({
             </fieldset>
           </AdvancedSetting>
 
-          <AdvancedSetting show={showAdvanced}>
+          <AdvancedSetting show={showAdvanced} className="col-span-full">
             <label htmlFor="client-priority" className={compactLabelClass}>Priority</label>
             <input
               id="client-priority"
@@ -445,7 +445,9 @@ export const ClientsPanel: React.FC<ClientsPanelProps> = ({
               1 = most preferred.
             </SettingHelp>
           </AdvancedSetting>
-          <TactileSwitch id="client-enabled" name="enabled" label="Enabled" checked={draft.enabled} onChange={draft.setEnabled} />
+          <div className="col-span-full pt-1">
+            <TactileSwitch id="client-enabled" name="enabled" label="Enabled" checked={draft.enabled} onChange={draft.setEnabled} />
+          </div>
 
           <ActionBar align="end" className="col-span-full pt-2">
             {draft.editingId && (

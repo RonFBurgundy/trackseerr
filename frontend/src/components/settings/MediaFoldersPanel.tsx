@@ -238,35 +238,67 @@ export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({
           />
         </div>
 
-        <div className="col-span-full grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-3 pt-2 border-t border-[#1f1f1f]">
-          <div>
-            <label htmlFor={importModeId} className={labelClass}>Import mode (torrents)</label>
-            <select
-              id={importModeId}
-              name="import_mode"
-              value={settings?.import_mode || 'move'}
-              onChange={(e) =>
-                onChange((prev) =>
-                  prev ? { ...prev, import_mode: e.target.value as 'move' | 'hardlink' | 'copy' } : null
-                )
-              }
-              className={inputClass}
-            >
-              <option value="move">Move</option>
-              <option value="hardlink">Hardlink</option>
-              <option value="copy">Copy</option>
-            </select>
-            <SettingHelp>
-              Usenet and Soulseek downloads are always moved &mdash; nothing seeds from them.
-            </SettingHelp>
-            {settings?.seed_rule_conflict && (settings?.import_mode ?? 'move') === 'move' && (
-              <p
-                role="alert"
-                className="mt-1.5 px-2 py-1.5 rounded-[3px] border border-[#e5a00d]/50 bg-[#e5a00d]/10 text-tiny font-mono text-[#e5a00d]"
+        <div className="col-span-full space-y-4 pt-3 border-t border-[#1f1f1f]">
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 items-start">
+            <div>
+              <label htmlFor={importModeId} className={labelClass}>Import mode (torrents)</label>
+              <select
+                id={importModeId}
+                name="import_mode"
+                value={settings?.import_mode || 'move'}
+                onChange={(e) =>
+                  onChange((prev) =>
+                    prev ? { ...prev, import_mode: e.target.value as 'move' | 'hardlink' | 'copy' } : null
+                  )
+                }
+                className={inputClass}
               >
-                Move breaks seeding for indexers with seed rules &mdash; use Hardlink or Copy.
-              </p>
-            )}
+                <option value="move">Move</option>
+                <option value="hardlink">Hardlink</option>
+                <option value="copy">Copy</option>
+              </select>
+              <SettingHelp>
+                Usenet and Soulseek downloads are always moved &mdash; nothing seeds from them.
+              </SettingHelp>
+              {settings?.seed_rule_conflict && (settings?.import_mode ?? 'move') === 'move' && (
+                <p
+                  role="alert"
+                  className="mt-1.5 px-2 py-1.5 rounded-[3px] border border-[#e5a00d]/50 bg-[#e5a00d]/10 text-tiny font-mono text-[#e5a00d]"
+                >
+                  Move breaks seeding for indexers with seed rules &mdash; use Hardlink or Copy.
+                </p>
+              )}
+            </div>
+
+            <div>
+              <label htmlFor={seedActionId} className={labelClass}>When seeding is done</label>
+              <select
+                id={seedActionId}
+                name="seed_complete_action"
+                value={settings?.seed_complete_action ?? 'keep'}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  const action: SeedCompleteAction = v === 'remove' || v === 'remove_and_delete' ? v : 'keep';
+                  onChange((prev) => (prev ? { ...prev, seed_complete_action: action } : null));
+                }}
+                className={inputClass}
+              >
+                <option value="keep">Keep seeding</option>
+                <option value="remove">Remove torrent (keep files)</option>
+                <option value="remove_and_delete">Remove torrent and its files</option>
+              </select>
+              <SettingHelp more="Never in Move mode, and never while files wait for manual import.">
+                Files are only deleted once the seed goal is met and your library has its own copy.
+              </SettingHelp>
+              {settings?.seed_complete_action === 'remove_and_delete' && (settings.import_mode ?? 'move') === 'move' && (
+                <p
+                  role="alert"
+                  className="mt-1.5 px-2 py-1.5 rounded-[3px] border border-[#e5a00d]/50 bg-[#e5a00d]/10 text-tiny font-mono text-[#e5a00d]"
+                >
+                  In Move mode the library holds the only copy, so files are never deleted &mdash; the torrent is removed only.
+                </p>
+              )}
+            </div>
           </div>
 
           {settings?.import_mode === 'hardlink' && (
@@ -296,55 +328,25 @@ export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({
             </AdvancedSetting>
           )}
 
-          <div>
-            <label htmlFor={seedActionId} className={labelClass}>When seeding is done</label>
-            <select
-              id={seedActionId}
-              name="seed_complete_action"
-              value={settings?.seed_complete_action ?? 'keep'}
-              onChange={(e) => {
-                const v = e.target.value;
-                const action: SeedCompleteAction = v === 'remove' || v === 'remove_and_delete' ? v : 'keep';
-                onChange((prev) => (prev ? { ...prev, seed_complete_action: action } : null));
-              }}
-              className={inputClass}
-            >
-              <option value="keep">Keep seeding</option>
-              <option value="remove">Remove torrent (keep files)</option>
-              <option value="remove_and_delete">Remove torrent and its files</option>
-            </select>
-            <SettingHelp more="Never in Move mode, and never while files wait for manual import.">
-              Files are only deleted once the seed goal is met and your library has its own copy.
-            </SettingHelp>
-            {settings?.seed_complete_action === 'remove_and_delete' && (settings.import_mode ?? 'move') === 'move' && (
-              <p
-                role="alert"
-                className="mt-1.5 px-2 py-1.5 rounded-[3px] border border-[#e5a00d]/50 bg-[#e5a00d]/10 text-tiny font-mono text-[#e5a00d]"
-              >
-                In Move mode the library holds the only copy, so files are never deleted &mdash; the torrent is removed only.
-              </p>
-            )}
-          </div>
-
-          <div className="flex flex-col justify-end">
-            <div className="flex items-center justify-between pb-2">
-              <span className="text-xs font-mono text-neutral-300">Normalize Audio Tags</span>
-              <TactileSwitch
-                checked={settings?.write_audio_tags ?? true}
-                onChange={(val) => onChange((prev) => (prev ? { ...prev, write_audio_tags: val } : null))}
-                label="Write Tags"
-              />
-            </div>
-          </div>
-
-          <div className="flex flex-col justify-end">
-            <div className="flex items-center justify-between pb-2">
-              <span className="text-xs font-mono text-neutral-300">Embed Artwork</span>
-              <TactileSwitch
-                checked={settings?.embed_artwork ?? true}
-                onChange={(val) => onChange((prev) => (prev ? { ...prev, embed_artwork: val } : null))}
-                label="Embed Artwork"
-              />
+          <div className="pt-3 border-t border-[#1f1f1f] space-y-3">
+            <h5 className="text-xs font-bold uppercase font-mono text-white">Audio Tagging</h5>
+            <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+              <div className="flex items-center justify-between gap-3 py-1">
+                <span className="text-xs font-mono text-neutral-300">Normalize Audio Tags</span>
+                <TactileSwitch
+                  checked={settings?.write_audio_tags ?? true}
+                  onChange={(val) => onChange((prev) => (prev ? { ...prev, write_audio_tags: val } : null))}
+                  label="Write Tags"
+                />
+              </div>
+              <div className="flex items-center justify-between gap-3 py-1">
+                <span className="text-xs font-mono text-neutral-300">Embed Artwork</span>
+                <TactileSwitch
+                  checked={settings?.embed_artwork ?? true}
+                  onChange={(val) => onChange((prev) => (prev ? { ...prev, embed_artwork: val } : null))}
+                  label="Embed Artwork"
+                />
+              </div>
             </div>
           </div>
         </div>
