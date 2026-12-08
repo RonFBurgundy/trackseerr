@@ -2021,6 +2021,8 @@ class ImportPipelineMixin(ImportCatalogMixin):
             if job.selected_track_match:
                 sel_path, sel_track = job.selected_track_match
                 if af.resolve() == sel_path.resolve():
+                    if self._reject_wrong_song(job, af, metadata, sel_track, ctx):
+                        return
                     matched_expected_track = sel_track
                     if self._existing_file_blocks_placement(
                         db, job, af, metadata, matched_expected_track
@@ -2046,6 +2048,8 @@ class ImportPipelineMixin(ImportCatalogMixin):
                     )
                     job.held_files.append(str(af))
                     job.held_meta[str(af)] = metadata
+                    return
+                if self._reject_wrong_song(job, af, metadata, matched_expected_track, ctx):
                     return
 
         # Disc 1 of a multi-disc release must use the multi-disc format only when owned files span multiple discs.

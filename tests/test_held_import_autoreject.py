@@ -1075,3 +1075,77 @@ def test_manual_interactive_grab_wrong_song_stays_held_for_user(db: Database, tm
     assert db.get_active_download("dl-manual-1") is not None
     assert not db.is_blocklisted(release_title="07 Traffic in the Sky [FLAC 24bit 192kHz]")
     mock_retry.assert_not_called()
+
+
+def test_cross_album_fallback_still_runs_fingerprint_rejection(db: Database, tmp_path: Path):
+    """A wrong song matched via cross-album/selected-track fallback must not bypass fingerprint rejection."""
+    music, staging = _init_env(db, tmp_path)
+    settings = db.get_media_management_settings()
+    settings["import_fingerprint"] = "all"
+    settings["acoustid_api_key"] = "test-key"
+    db.update_media_management_settings(settings)
+
+    db.upsert_library_artist(LibraryArtist(id="art-mm", name="Mac Miller", path=str(music / "Mac Miller")))
+    db.upsert_library_album(LibraryAlbum(id="alb-kids", artist_id="art-mm", title="K.I.D.S.", year=2010))
+    db.upsert_library_track(
+        LibraryTrack(
+            id="trk-traffic",
+            album_id="alb-kids",
+            artist_id="art-mm",
+            title="Traffic in the Sky",
+            duration_seconds=175.0,
+            track_number=7,
+            disc_number=1,
+            monitored=True,
+        )
+    )
+    db.create_active_download(
+        ActiveDownload(
+            id="dl-fallback-1",
+            client_id="c1",
+            request_id=None,
+            title="07 Traffic in the Sky (peer2) [FLAC]",
+            artist="Mac Miller",
+            item_type="track",
+            status=DownloadStatus.DOWNLOADING.value,
+            download_hash="h-fallback",
+            album_id="alb-kids",
+            track_id="trk-traffic",
+        )
+    )
+    db.set_kv("auto_reject:track:trk-traffic", "3")
+
+    dl = staging / "mm_fallback"
+    _flac(dl / "07 Traffic in the Sky (peer2).flac")
+    mock_retry = MagicMock()
+
+    with patch("trackseerr.acquisition_import.activity_service.native_retry_queue_item", mock_retry), \
+         patch(
+             "trackseerr.acquisition_import.fingerprint_verdict",
+             return_value={
+                 "wrong_song": {"title": "Don't Mind If I Do", "artist": "Mac Miller", "score": 0.97},
+                 "acoustid_id": None,
+             },
+         ):
+        _run_worker(
+            db,
+            dl,
+            staging,
+            {
+                "07 Traffic in the Sky (peer2).flac": {
+                    "title": "Traffic in the Sky",
+                    "album": "K.I.D.S.",
+                    "duration": 175.0,
+                    "track_number": 7,
+                }
+            },
+            artist="Mac Miller",
+            album="K.I.D.S.",
+        )
+
+    row = db.get_active_download("dl-fallback-1")
+    assert row is not None
+    assert row["status"] == DownloadStatus.WARNING.value
+    assert "three times" in (row["error_message"] or "").lower()
+    assert db.get_library_file_for_track("trk-traffic") is None
+    mock_retry.assert_not_called()
