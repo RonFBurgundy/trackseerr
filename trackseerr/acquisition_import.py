@@ -426,6 +426,21 @@ def _resolve_wanted_track(
     return None
 
 
+def _catalog_mbid_tags(
+    album: Optional[dict[str, Any]], track: Optional[dict[str, Any]]
+) -> dict[str, str]:
+    """Return MusicBrainz ID tags from catalog album and track rows, skipping empty values."""
+    tags: dict[str, str] = {}
+    if album:
+        if album.get("mb_release_id"):
+            tags["musicbrainz_albumid"] = str(album["mb_release_id"])
+        if album.get("mb_release_group_id"):
+            tags["musicbrainz_releasegroupid"] = str(album["mb_release_group_id"])
+    if track and track.get("mb_recording_id"):
+        tags["musicbrainz_trackid"] = str(track["mb_recording_id"])
+    return tags
+
+
 def _file_quality_key(
     path: Path, meta: dict[str, Any], profile: Optional[QualityProfile]
 ) -> tuple[int, int, int, int, str]:
@@ -2076,6 +2091,8 @@ class ImportPipelineMixin(ImportCatalogMixin):
             album_artist=metadata.get("album_artist") or None,
         )
 
+        tags_to_write.update(_catalog_mbid_tags(target_album_for_file, matched_expected_track))
+
         # Asynchronously enrich with MBIDs if enabled
         if ctx.media_settings.get("enrich_mbids", True):
             try:
@@ -2094,7 +2111,7 @@ class ImportPipelineMixin(ImportCatalogMixin):
                         "musicbrainz_releasegroupid",
                         "musicbrainz_trackid",
                     ):
-                        if resolved_mbids.get(mb_key):
+                        if resolved_mbids.get(mb_key) and not tags_to_write.get(mb_key):
                             tags_to_write[mb_key] = resolved_mbids[mb_key]
 
                 if not job.cover_bytes and (ctx.embed_art or ctx.save_cover):
