@@ -474,6 +474,8 @@ NON_TASK_THREADS: dict[str, str] = {
     "BootListenLog": "one-shot boot log line once the server socket is bound",
     "media-server-user-discovery": "one-shot user import when a media server connects, not a recurring job",
     "BackupRestartThread": "one-shot delay thread before sending SIGTERM after database restore, not a recurring job",
+    "ImportFingerprintThread": "per-import queue that fingerprints newly imported files; driven by imports, not a scheduled job",
+    "post-import-mb-link": "one-shot per import batch that links newly imported albums to MusicBrainz; not a scheduled job",
 }
 
 

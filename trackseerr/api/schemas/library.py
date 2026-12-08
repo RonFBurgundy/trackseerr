@@ -655,6 +655,7 @@ class ManualImportTags(ApiModel):
     musicbrainz_albumid: Optional[str] = None
     musicbrainz_releasegroupid: Optional[str] = None
     musicbrainz_trackid: Optional[str] = None
+    acoustid_id: Optional[str] = None
     isrc: Optional[str] = None
     quality_full: Optional[str] = None
 
