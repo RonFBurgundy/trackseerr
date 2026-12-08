@@ -135,12 +135,21 @@ def _seed(db, *, wide_dates=True):
                         }
                     )
                 n_tracks += 1
-    # Give albumless artists (i % 5 == 0) a track on al-000 so they appear in Artists with album_count=0
+    # Give albumless artists (i % 5 == 0) a track on a Various Artists compilation so they appear in Artists with album_count=0
+    from trackseerr.clients.mbid_enricher import VARIOUS_ARTISTS_MBID
+    db.upsert_library_artist({"id": "ar-va", "name": "Various Artists", "mbid": VARIOUS_ARTISTS_MBID, "monitored": False})
+    db.upsert_library_album(
+        {
+            "id": "al-va", "artist_id": "ar-va", "title": "VA Compilation",
+            "release_date": "2024-01-01", "year": 2024, "monitored": False,
+        }
+    )
+    n_albums += 1
     for i in range(0, len(ARTIST_NAMES), 5):
         tid = f"tr-{n_tracks:03d}"
         db.upsert_library_track(
             {
-                "id": tid, "album_id": "al-000", "artist_id": f"ar-{i:02d}",
+                "id": tid, "album_id": "al-va", "artist_id": f"ar-{i:02d}",
                 "title": "Compilation Track", "track_number": n_tracks + 1, "monitored": True,
                 "created_at": "2022-01-21 09:00:00",
             }
@@ -377,7 +386,7 @@ class TestPagedShape:
     def test_artists_shape_and_counts(self, api, admin_h, seeded):
         body = _get(api, admin_h, "/api/library/artists/paged", page_size=200)
         assert set(body) == {"mode", "page", "page_size", "total", "sort_key", "sort_dir", "records"}
-        assert body["mode"] == "native" and body["total"] == len(ARTIST_NAMES) == len(body["records"])
+        assert body["mode"] == "native" and body["total"] == len(ARTIST_NAMES) + 1 == len(body["records"])  # +1 for ar-va
         rec = next(r for r in body["records"] if r["id"] == "ar-04")
         assert rec["album_count"] == 4 and rec["track_count"] == 8 and "image_url" in rec
         assert body["sort_key"] == "name" and body["sort_dir"] == "asc"
@@ -395,7 +404,7 @@ class TestPagedShape:
         for page in range(1, 5):
             seen += [r["id"] for r in _get(api, admin_h, "/api/library/artists/paged", page=page, page_size=8,
                                            sort_key="album_count", sort_dir="desc")["records"]]
-        assert len(seen) == len(set(seen)) == len(ARTIST_NAMES)
+        assert len(seen) == len(set(seen)) == len(ARTIST_NAMES) + 1  # +1 for ar-va
 
     def test_name_order_ignores_articles_and_accents(self, api, admin_h, seeded):
         names = [r["name"] for r in _get(api, admin_h, "/api/library/artists/paged", page_size=200)["records"]]
@@ -453,7 +462,7 @@ class TestSearchAndFilters:
     def test_sql_injection_attempt_is_inert(self, api, seeded, admin_h):
         body = _get(api, admin_h, "/api/library/artists/paged", q="'; DROP TABLE library_artists; --")
         assert body["total"] == 0
-        assert _get(api, admin_h, "/api/library/artists/paged")["total"] == len(ARTIST_NAMES)
+        assert _get(api, admin_h, "/api/library/artists/paged")["total"] == len(ARTIST_NAMES) + 1  # +1 for ar-va
 
     def test_monitored_and_id_filters(self, api, admin_h, seeded):
         mon = _get(api, admin_h, "/api/library/artists/paged", monitored_only="true", page_size=200)
@@ -518,7 +527,7 @@ class TestIndexProperty:
         groups = _assert_index(api, admin_h, "/api/library/artists/paged",
                                {"sort_key": "album_count", "sort_dir": sort_dir}, lambda r: r["album_count"], "number")
         assert 1 <= len(groups) <= 10
-        assert sum(g["count"] for g in groups) == len(ARTIST_NAMES)
+        assert sum(g["count"] for g in groups) == len(ARTIST_NAMES) + 1  # +1 for ar-va
         assert all(re.search(r"albums?$", g["label"]) for g in groups)
         asc_labels = [g["label"] for g in groups][:: 1 if sort_dir == "asc" else -1]
         assert asc_labels[0].startswith("0")

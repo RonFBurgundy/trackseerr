@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Optional, Union
 
 from trackseerr.album_years import is_placeholder_date, plausible_year
+from trackseerr.clients.mbid_enricher import VARIOUS_ARTISTS_MBID
 from trackseerr.exclusions import find_exclusion
 from trackseerr.library_monitoring import (
     normalize_secondary_types,
@@ -388,11 +389,13 @@ class LibraryCatalogStoreMixin:
         created_at = d.get("created_at")
 
         with self._lock:
-            # The album owns its tracks.
+            # Normal albums own their tracks; Various Artists tracks keep their performer.
             album_row = self.conn.execute(
-                "SELECT artist_id FROM library_albums WHERE id = ?", (album_id,)
+                "SELECT a.artist_id, ar.mbid FROM library_albums a "
+                "LEFT JOIN library_artists ar ON ar.id = a.artist_id WHERE a.id = ?",
+                (album_id,),
             ).fetchone()
-            if album_row and album_row[0]:
+            if album_row and album_row[0] and str(album_row[1] or "").lower() != VARIOUS_ARTISTS_MBID:
                 artist_id = str(album_row[0])
             if self.conn.execute("SELECT 1 FROM library_tracks WHERE id = ?", (track_id,)).fetchone() is None:
                 # A new id for a track the album already holds is a duplicate, not a new track: reuse the row.

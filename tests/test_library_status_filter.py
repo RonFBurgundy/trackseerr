@@ -244,27 +244,33 @@ def test_artists_without_albums_or_tracks_are_hidden(test_db):
         {"id": "A1", "artist_id": "R-ALBUM", "title": "Owned Album", "release_date": "2020-01-01", "year": 2020, "monitored": True}
     )
 
+    from trackseerr.clients.mbid_enricher import VARIOUS_ARTISTS_MBID
+    test_db.upsert_library_artist({"id": "R-VA", "name": "Various Artists", "mbid": VARIOUS_ARTISTS_MBID, "monitored": False})
+    test_db.upsert_library_album(
+        {"id": "A-VA", "artist_id": "R-VA", "title": "VA Compilation", "release_date": "2020-01-01", "year": 2020, "monitored": False}
+    )
+
     test_db.upsert_library_artist({"id": "R-TRACK", "name": "Track Only Artist", "monitored": False})
     test_db.upsert_library_track(
-        {"id": "T1", "artist_id": "R-TRACK", "album_id": "A1", "title": "Standalone Track", "monitored": False}
+        {"id": "T1", "artist_id": "R-TRACK", "album_id": "A-VA", "title": "Standalone Track", "monitored": False}
     )
 
     test_db.upsert_library_artist({"id": "R-CREDIT", "name": "Credited Only Artist", "monitored": False})
 
     rows, total = library_paging.page_library(test_db, "artists", 1, 50, "name", "asc")
-    assert {r["id"] for r in rows} == {"R-ALBUM", "R-TRACK"}
-    assert total == 2
+    assert {r["id"] for r in rows} == {"R-ALBUM", "R-TRACK", "R-VA"}
+    assert total == 3
 
     unmon_rows, unmon_total = library_paging.page_library(
         test_db, "artists", 1, 50, "name", "asc", status="unmonitored"
     )
-    assert {r["id"] for r in unmon_rows} == {"R-TRACK"}
-    assert unmon_total == 1
+    assert {r["id"] for r in unmon_rows} == {"R-TRACK", "R-VA"}
+    assert unmon_total == 2
 
     stats = test_db.get_library_stats()
-    assert stats["artist_count"] == 2
+    assert stats["artist_count"] == 3
     assert stats["monitored_artist_count"] == 1
-    assert stats["unmonitored_artist_count"] == 1
+    assert stats["unmonitored_artist_count"] == 2
 
 
 def test_unmonitored_missing_track_is_done_not_missing(test_db):
