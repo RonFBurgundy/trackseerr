@@ -232,7 +232,7 @@ export const SmartCollectionModal: React.FC<SmartCollectionModalProps> = ({
               Auto-update
             </button>
           </div>
-          <p className="text-[11px] font-mono text-neutral-400">
+          <p className="text-tiny font-mono text-neutral-400">
             {editor.autoUpdate
               ? 'Rebuilt on every sync as your library changes.'
               : 'Pushed now; only changes when you press Sync now.'}
@@ -327,7 +327,7 @@ export const SmartCollectionModal: React.FC<SmartCollectionModalProps> = ({
                     <span className="text-white">{track.title}</span>
                   </span>
                   {track.year != null && (
-                    <span className="text-[11px] text-neutral-500 shrink-0 font-mono">
+                    <span className="text-tiny text-neutral-500 shrink-0 font-mono">
                       {track.year}
                     </span>
                   )}

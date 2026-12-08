@@ -23,8 +23,15 @@ def _fake_acoustid(results: list[tuple[float, str, str, str]] | None = None) -> 
     fake.NoBackendError = type("NBE", (fake.FingerprintGenerationError,), {})
     fake.WebServiceError = type("WSE", (Exception,), {})
     fake.fingerprint_file.return_value = (123.0, b"AQAA-fp")
-    fake.lookup.return_value = {"results": []}
-    fake.parse_lookup_result.side_effect = lambda resp: iter(results or [])
+    raw_results = [
+        {
+            "id": f"aid-{i}",
+            "score": score,
+            "recordings": [{"id": rid, "title": title, "artists": [{"name": artist}] if artist else []}],
+        }
+        for i, (score, rid, title, artist) in enumerate(results or [], start=1)
+    ]
+    fake.lookup.return_value = {"status": "ok", "results": raw_results}
     return fake
 
 
@@ -56,15 +63,15 @@ def test_fingerprint_and_lookup_filters_and_dedupes_matches(tmp_path: Path) -> N
     assert res["fingerprint"] == "AQAA-fp"
     assert res["duration"] == 123.0
     assert res["matches"] == [
-        {"recording_id": R1, "title": "One", "artist": "A", "score": 0.95},
-        {"recording_id": R2, "title": "Two", "artist": "B", "score": 0.85},
+        {"acoustid_id": "aid-1", "recording_id": R1, "title": "One", "artist": "A", "score": 0.95},
+        {"acoustid_id": "aid-3", "recording_id": R2, "title": "Two", "artist": "B", "score": 0.85},
     ]
     fake.fingerprint_file.assert_called_once_with(str(tmp_path / "a.flac"), force_fpcalc=True)
 
 
 def test_fingerprint_and_lookup_keeps_best_score_when_lower_comes_first(tmp_path: Path) -> None:
     res = _run_lookup(_fake_acoustid([(0.82, R1, "Low", "A"), (0.97, R1, "High", "A")]), tmp_path / "a.flac")
-    assert res["matches"] == [{"recording_id": R1, "title": "High", "artist": "A", "score": 0.97}]
+    assert res["matches"] == [{"acoustid_id": "aid-2", "recording_id": R1, "title": "High", "artist": "A", "score": 0.97}]
 
 
 def test_fingerprint_and_lookup_no_result(tmp_path: Path) -> None:
@@ -86,7 +93,7 @@ def test_fingerprint_and_lookup_webservice_error_keeps_fingerprint(tmp_path: Pat
 
 def test_fingerprint_and_lookup_parse_error_is_error_status(tmp_path: Path) -> None:
     fake = _fake_acoustid()
-    fake.parse_lookup_result.side_effect = fake.WebServiceError("status: error, message: invalid API key")
+    fake.lookup.side_effect = fake.WebServiceError("status: error, message: invalid API key")
     res = _run_lookup(fake, tmp_path / "a.flac")
     assert res["status"] == "error"
     assert res["fingerprint"] == "AQAA-fp"
@@ -318,6 +325,35 @@ def test_verify_file_cache_hit_skips_network(lib: Database, tmp_path: Path) -> N
     assert second["status"] == "ok" and second["matches"][0]["recording_id"] == R1
 
 
+def test_verify_file_cache_survives_rename(lib: Database, tmp_path: Path) -> None:
+    f = _file(lib, tmp_path)
+    fake = _fake_acoustid([(0.9, R1, "T", "A")])
+    with patch.dict("sys.modules", {"acoustid": fake}):
+        rv.verify_file(lib, f, "k")
+    new_path = tmp_path / "renamed.flac"
+    os.rename(f["file_path"], new_path)
+    updated = lib.upsert_library_file(
+        {"id": f["id"], "track_id": f["track_id"], "file_path": str(new_path), "relative_path": new_path.name}
+    )
+    with patch.object(rv, "fingerprint_and_lookup", side_effect=AssertionError("network call should be skipped")):
+        res = rv.verify_file(lib, updated, "k")
+    assert res["cached"] is True
+    assert res["file_path"] == str(new_path)
+    stored = lib.get_file_fingerprint(f["id"])
+    assert stored is not None and stored["file_path"] == str(new_path)
+
+
+def test_verify_file_cache_misses_when_bytes_change(lib: Database, tmp_path: Path) -> None:
+    f = _file(lib, tmp_path)
+    fake = _fake_acoustid([(0.9, R1, "T", "A")])
+    with patch.dict("sys.modules", {"acoustid": fake}):
+        rv.verify_file(lib, f, "k")
+        Path(f["file_path"]).write_bytes(b"different-audio-bytes-longer")
+        again = rv.verify_file(lib, f, "k")
+    assert fake.lookup.call_count == 2
+    assert again["cached"] is False
+
+
 def test_verify_file_rescans_when_mtime_changes(lib: Database, tmp_path: Path) -> None:
     f = _file(lib, tmp_path)
     fake = _fake_acoustid([(0.9, R1, "T", "A")])
@@ -333,7 +369,7 @@ def test_verify_file_rescans_when_mtime_changes(lib: Database, tmp_path: Path) -
 def test_verify_file_retries_error_rows(lib: Database, tmp_path: Path) -> None:
     f = _file(lib, tmp_path)
     fake = _fake_acoustid([(0.9, R1, "T", "A")])
-    fake.lookup.side_effect = [fake.WebServiceError("down"), {"results": []}]
+    fake.lookup.side_effect = [fake.WebServiceError("down"), fake.lookup.return_value]
     with patch.dict("sys.modules", {"acoustid": fake}):
         first = rv.verify_file(lib, f, "k")
         second = rv.verify_file(lib, f, "k")
@@ -371,7 +407,7 @@ def test_run_verification_stops_on_invalid_key(lib: Database, tmp_path: Path) ->
     first = _file(lib, tmp_path, "f1", "t1", R1)
     second = _file(lib, tmp_path, "f2", "t2", R2)
     fake = _fake_acoustid()
-    fake.parse_lookup_result.side_effect = fake.WebServiceError("status: error, message: invalid API key")
+    fake.lookup.side_effect = fake.WebServiceError("status: error, message: invalid API key")
     with patch.dict("sys.modules", {"acoustid": fake}):
         out = rv.run_verification(lib, [first["id"], second["id"]], "bad")
     assert out["message"] == "AcoustID rejected the API key"

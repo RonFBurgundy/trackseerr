@@ -15,6 +15,8 @@ import {
   TactileSwitch,
   ConfirmDangerButton,
   CassetteLoader,
+  ListRow,
+  StatusChip,
 } from '@/components/ui';
 import { DetailHeaderBar, PageFrame } from '@/components/layout';
 import { SmartCollectionModal } from '@/components/playlists/SmartCollectionModal';
@@ -209,7 +211,7 @@ export const SmartCollectionDetail: React.FC<SmartCollectionDetailProps> = ({
               <div className="space-y-4">
                 <div className="flex flex-col sm:flex-row items-start justify-between gap-4">
                   <div className="space-y-1.5 flex-1 min-w-0">
-                    <span className="text-[10px] font-mono uppercase tracking-widest text-[#e5a00d]">
+                    <span className="text-micro font-mono uppercase tracking-widest text-[#e5a00d]">
                       Smart Collection Drilldown
                     </span>
                     <h2 className="text-2xl sm:text-3xl font-black text-white font-mono tracking-tight truncate">
@@ -262,12 +264,9 @@ export const SmartCollectionDetail: React.FC<SmartCollectionDetailProps> = ({
                   className="flex flex-wrap items-center gap-1.5 pb-1 text-xs"
                 >
                   {chips.map((chip) => (
-                    <span
-                      key={chip.key}
-                      className="inline-flex items-center gap-1 rounded-[3px] border border-[#2a2a2a] bg-[#181818] px-2.5 py-1 text-xs font-mono text-[var(--text-secondary)]"
-                    >
+                    <StatusChip key={chip.key} tone="neutral">
                       {chip.label}
-                    </span>
+                    </StatusChip>
                   ))}
                 </div>
               ) : (
@@ -288,18 +287,19 @@ export const SmartCollectionDetail: React.FC<SmartCollectionDetailProps> = ({
               ) : matches.length > 0 ? (
                 <div className="space-y-1">
                   {matches.map((track, idx) => (
-                    <div
+                    <ListRow
                       key={`${track.artist}-${track.album}-${track.title}-${idx}`}
-                      className="flex items-center gap-3 p-2.5 rounded-[3px] bg-[#121212] border border-[#1f1f1f] text-xs font-mono"
-                    >
-                      <Music className="h-4 w-4 text-neutral-500 shrink-0" />
-                      <div className="min-w-0 flex-1 truncate">
-                        <span className="font-bold text-white">{track.artist}</span>
-                        <span className="text-neutral-400"> &mdash; {track.title}</span>
-                        <span className="text-neutral-500"> &middot; {track.album}</span>
-                        {track.year && <span className="text-neutral-500"> &middot; {track.year}</span>}
-                      </div>
-                    </div>
+                      as="div"
+                      leading={<Music className="h-4 w-4 text-neutral-500" />}
+                      title={track.title}
+                      titleText={track.title}
+                      subtitle={
+                        <>
+                          {track.artist} · {track.album}
+                          {track.year ? ` · ${track.year}` : ''}
+                        </>
+                      }
+                    />
                   ))}
                 </div>
               ) : (

@@ -342,7 +342,41 @@ def test_self_heal_records_stages_in_order(db: Database, monkeypatch: pytest.Mon
     run = _RecordingRun()
     run_self_heal(db, _cfg(), run)
 
-    expected_total = len(artist_repair.REPAIR_STAGES) + 1
+    expected_total = len(artist_repair.REPAIR_STAGES) + 2
     assert [s[0] for s in stages] == list(range(1, expected_total + 1))
     assert all(s[1] == expected_total for s in stages)
+    assert stages[-2][2] == "Removing missing file records"
     assert stages[-1][2] == "Renaming files"
+
+
+def test_self_heal_removes_missing_file_records(
+    db: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "music"
+    root.mkdir()
+    _settings(db, root)
+
+    present_id, present_path = _seed(db, root, 1, R1, number=1)
+    missing_id, missing_path = _seed(db, root, 2, R1, number=2)
+    missing_path.unlink()
+
+    monkeypatch.setattr(
+        artist_repair,
+        "run_repair_and_match",
+        lambda d, run, **kw: setattr(run, "message", "repair: ok"),
+    )
+    monkeypatch.setattr(lsh, "safe_rename_file_ids", lambda d: [])
+    monkeypatch.setattr(
+        lsh, "apply_renames", lambda d, ids, srv: {"renamed_count": 0, "blocked_count": 0, "errors": []}
+    )
+    monkeypatch.setattr(lsh, "get_media_server", lambda cfg: None)
+
+    run = RunHandle()
+    run_self_heal(db, _cfg(), run)
+
+    assert db.get_library_file_by_path(str(present_path)) is not None
+    assert db.get_library_file_by_path(str(missing_path)) is None
+    assert [row["id"] for row in db.iter_library_file_rows()] == [present_id]
+    assert missing_id not in {row["id"] for row in db.iter_library_file_rows()}
+    assert run.message is not None
+    assert "; missing files: removed=1" in run.message

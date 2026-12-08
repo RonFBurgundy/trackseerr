@@ -34,7 +34,7 @@ export const ListStates: React.FC<ListStatesProps> = ({ total, loading, error, e
     <div className="p-8 flex flex-col items-center gap-2 text-center">
       <Inbox className="h-6 w-6 text-neutral-600" />
       <p className="text-xs font-mono text-neutral-300">{emptyMessage}</p>
-      {emptyHint && <p className="text-[11px] font-mono text-neutral-500">{emptyHint}</p>}
+      {emptyHint && <p className="text-tiny font-mono text-neutral-500">{emptyHint}</p>}
       {emptyAction}
     </div>
   );
@@ -44,7 +44,7 @@ export const ListStates: React.FC<ListStatesProps> = ({ total, loading, error, e
 export const ListErrorBar: React.FC<{ error: string; onRetry: () => void }> = ({ error, onRetry }) => (
   <div
     role="alert"
-    className="flex flex-wrap items-center justify-center gap-2 px-3 py-1.5 bg-[#1a0e0e] border-t border-red-900/60 text-[11px] font-mono text-red-300"
+    className="flex flex-wrap items-center justify-center gap-2 px-3 py-1.5 bg-[#1a0e0e] border-t border-red-900/60 text-tiny font-mono text-red-300"
   >
     <AlertTriangle className="h-3.5 w-3.5" />
     <span className="break-words">{error}</span>

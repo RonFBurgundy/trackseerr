@@ -279,4 +279,35 @@ def test_title_qualifiers_from_label_is_noise() -> None:
     assert _title_qualifiers("Song (Live)") == frozenset({"live"})
 
 
+def test_get_request_omits_catalog_ids_and_resolves_via_catalog_link(tmp_path: Path) -> None:
+    from trackseerr.models import MusicRequest
+
+    db = Database(db_path=str(tmp_path / "catalog_link.db"))
+    db.upsert_user("u1", "user", "u@example.com", is_admin=True)
+    db.upsert_library_artist(LibraryArtist(id="art-1", name="Artist One"))
+    db.upsert_library_album(LibraryAlbum(id="alb-1", artist_id="art-1", title="Album One"))
+    db.upsert_library_track(
+        LibraryTrack(id="trk-1", album_id="alb-1", artist_id="art-1", title="Track One", track_number=1, disc_number=1)
+    )
+    req = db.create_request(
+        MusicRequest(id="req-1", user_id="u1", item_type="track", title="Track One", artist="Artist One")
+    )
+    assert "catalog_track_id" not in req
+    assert "catalog_album_id" not in req
+
+    db.set_request_catalog("req-1", status="matched", track_id="trk-1", album_id="alb-1")
+    fetched = db.get_request("req-1")
+    assert fetched is not None
+    assert "catalog_track_id" not in fetched
+    assert "catalog_album_id" not in fetched
+    assert db.get_request_catalog_link("req-1") == ("trk-1", "alb-1")
+    assert db.get_request_catalog_link("missing-id") == (None, None)
+
+    target, expected = resolve_download_expected_tracks(db, {"item_type": "track", "title": "Unmatched"}, fetched)
+    assert target is not None
+    assert target["id"] == "alb-1"
+    assert [t["id"] for t in expected] == ["trk-1"]
+    db.close()
+
+
 

@@ -8,14 +8,15 @@ import os
 import re
 import threading
 import time
-import unicodedata
 from typing import TYPE_CHECKING, Any, Optional
 import urllib.parse
 
 import requests
 
+from trackseerr import __version__
 from trackseerr.storage_common import clean_library_name
 from trackseerr.system_paths import is_system_folder_name
+from trackseerr.text_fold import fold_text
 
 VARIOUS_ARTISTS_MBID = "89ad4ac3-39f7-470e-963a-56509c546377"
 
@@ -24,8 +25,11 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+# The BrainzMash mirror allowlist matches Trackseerr/<version> case-sensitively.
+MB_USER_AGENT = f"Trackseerr/{__version__} (+https://github.com/RonFBurgundy/trackseerr)"
+
 DEFAULT_HEADERS: dict[str, str] = {
-    "User-Agent": "Lidarr/2.0.0 (TrackSeerr; https://github.com/trackseerr)",
+    "User-Agent": MB_USER_AGENT,
     "Accept": "application/json",
 }
 
@@ -243,8 +247,7 @@ def artist_name_key(name: str) -> str:
 
     'Jay Z', 'JAY-Z' and 'JA\u0178-Z' all give 'jayz'; 'Guns N\u2019 Roses' never equals 'guns'.
     """
-    text = unicodedata.normalize("NFKD", str(name or ""))
-    text = "".join(ch for ch in text if not unicodedata.combining(ch)).lower()
+    text = fold_text(str(name or "")).lower()
     text = re.sub("[\u2010\u2011\u2013\u2014\u2212]", "-", text)
     text = text.replace("&", " and ").replace("+", " and ").replace("\u2019", "'")
     text = _strip_article(text)
@@ -797,7 +800,6 @@ class MbidEnricherClient:
             TTL_ARTIST_DETAILS,
             TTL_DISCOGRAPHY,
             TTL_LOOKUP,
-            TTL_NEGATIVE,
             TTL_RG_LOOKUP,
             TTL_RG_TRACKS,
             ttl_with_jitter,
@@ -806,8 +808,9 @@ class MbidEnricherClient:
         self._set_cached(key, data)
         if self._store is not None:
             if data is None or data == []:
-                store_ttl = TTL_NEGATIVE
-            elif ttl is not None:
+                self._store.put_negative(key, kind, data)
+                return
+            if ttl is not None:
                 store_ttl = ttl_with_jitter(float(ttl))
             else:
                 default_ttls = {

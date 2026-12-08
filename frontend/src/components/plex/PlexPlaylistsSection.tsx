@@ -41,7 +41,7 @@ export const PlexPlaylistsSection: React.FC<PlexPlaylistsSectionProps> = ({ isAd
               value={plex.selectedUser ?? ''}
               onChange={(e) => plex.setSelectedUser(e.target.value)}
               aria-label="Plex user"
-              className="bg-[#0d0d0d] border border-[#2a2a2a] rounded-[3px] px-2.5 py-1.5 min-h-[36px] sm:min-h-0 text-[13px] sm:text-sm text-white font-mono focus:outline-none focus:border-[#e5a00d]"
+              className="bg-[#0d0d0d] border border-[#2a2a2a] rounded-[3px] px-2.5 py-1.5 min-h-[36px] sm:min-h-0 text-compact sm:text-sm text-white font-mono focus:outline-none focus:border-[#e5a00d]"
             >
               {plex.users.map((u) => (
                 <option key={u.username} value={u.username}>

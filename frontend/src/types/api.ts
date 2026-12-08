@@ -2767,6 +2767,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/library/in-progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Library In Progress
+         * @description IDs of library artists, albums, and tracks with an active download. Meant to be polled, so it is one cheap read.
+         */
+        get: operations["library_in_progress_api_library_in_progress_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/library/manual-import/album-tracks": {
         parameters: {
             query?: never;
@@ -9588,6 +9608,8 @@ export interface components {
             country?: string | null;
             /** Created At */
             created_at?: string | null;
+            /** Cutoff Unmet Track Count */
+            cutoff_unmet_track_count?: number | null;
             /** Discovery Id */
             discovery_id?: string | null;
             /** End Year */
@@ -9614,6 +9636,8 @@ export interface components {
             metadata_json?: string | null;
             /** Metadata Profile Id */
             metadata_profile_id?: number | null;
+            /** Missing Track Count */
+            missing_track_count?: number | null;
             /** Mode */
             mode?: string | null;
             /** Monitor Option */
@@ -10114,6 +10138,8 @@ export interface components {
             cover_url?: string | null;
             /** Created At */
             created_at?: string | null;
+            /** Cutoff Unmet Track Count */
+            cutoff_unmet_track_count?: number | null;
             /** Excluded */
             excluded?: boolean | null;
             /** Exclusion Id */
@@ -10134,6 +10160,8 @@ export interface components {
             mb_release_id?: string | null;
             /** Mbid */
             mbid?: string | null;
+            /** Missing Track Count */
+            missing_track_count?: number | null;
             /** Monitored */
             monitored?: boolean | null;
             /**
@@ -10194,6 +10222,8 @@ export interface components {
             country?: string | null;
             /** Created At */
             created_at?: string | null;
+            /** Cutoff Unmet Track Count */
+            cutoff_unmet_track_count?: number | null;
             /** Discovery Id */
             discovery_id?: string | null;
             /** End Year */
@@ -10220,6 +10250,8 @@ export interface components {
             metadata_json?: string | null;
             /** Metadata Profile Id */
             metadata_profile_id?: number | null;
+            /** Missing Track Count */
+            missing_track_count?: number | null;
             /** Monitor Option */
             monitor_option?: string | null;
             /** Monitored */
@@ -10500,6 +10532,20 @@ export interface components {
             weekly: boolean;
         };
         /**
+         * LibraryInProgress
+         * @description IDs of library items with an in-flight download, polled by the UI.
+         */
+        LibraryInProgress: {
+            /** Album Download Ids */
+            album_download_ids: string[];
+            /** Album Ids */
+            album_ids: string[];
+            /** Artist Ids */
+            artist_ids: string[];
+            /** Track Ids */
+            track_ids: string[];
+        };
+        /**
          * LibraryIndexResponse
          * @description Scrubber groups for a list. ``mode`` is only present in Lidarr mode.
          */
@@ -10595,8 +10641,12 @@ export interface components {
             album_count: number;
             /** Artist Count */
             artist_count: number;
+            /** Complete Album Count */
+            complete_album_count?: number | null;
             /** Continuing Artist Count */
             continuing_artist_count?: number | null;
+            /** Cutoff Unmet Album Count */
+            cutoff_unmet_album_count?: number | null;
             /** Cutoff Unmet Track Count */
             cutoff_unmet_track_count?: number | null;
             /** Ended Artist Count */
@@ -10609,6 +10659,8 @@ export interface components {
             monitored_artist_count?: number | null;
             /** Monitored Track Count */
             monitored_track_count?: number | null;
+            /** Partial Album Count */
+            partial_album_count?: number | null;
             /** Source */
             source: string;
             /** Total Size Bytes */
@@ -11243,6 +11295,8 @@ export interface components {
          * @description ``inspect_audio_file`` output (or the minimal filename fallback when the file cannot be read).
          */
         ManualImportTags: {
+            /** Acoustid Id */
+            acoustid_id?: string | null;
             /** Album */
             album?: string | null;
             /** Album Artist */
@@ -11733,17 +11787,24 @@ export interface components {
              */
             featured_artists: string;
             /**
-             * Fingerprint On Weak Match
-             * @description Fingerprint files via AcoustID during download import when the tag match is weak or missing
-             * @default false
-             */
-            fingerprint_on_weak_match: boolean;
-            /**
              * Import Bitrate Check
              * @description Per-track bitrate check on import: off, warn or reject
              * @default warn
              */
             import_bitrate_check: string;
+            /**
+             * Import Fingerprint
+             * @description When to identify downloaded files by AcoustID fingerprint during import: off, only when tags are unsure, or every import
+             * @default all
+             * @enum {string}
+             */
+            import_fingerprint: "off" | "unsure" | "all";
+            /**
+             * Import Link Musicbrainz
+             * @description After an import, link the album to MusicBrainz right away when the match is certain
+             * @default true
+             */
+            import_link_musicbrainz: boolean;
             /**
              * Import Mode
              * @description Import mode: move, hardlink or copy (hardlink and copy keep the source so torrents keep seeding)
@@ -11935,10 +11996,12 @@ export interface components {
             enrich_mbids?: boolean | null;
             /** Featured Artists */
             featured_artists?: string | null;
-            /** Fingerprint On Weak Match */
-            fingerprint_on_weak_match?: boolean | null;
             /** Import Bitrate Check */
             import_bitrate_check?: ("off" | "warn" | "reject") | null;
+            /** Import Fingerprint */
+            import_fingerprint?: ("off" | "unsure" | "all") | null;
+            /** Import Link Musicbrainz */
+            import_link_musicbrainz?: boolean | null;
             /** Import Mode */
             import_mode?: ("move" | "hardlink" | "copy") | null;
             /** Keep Compilations Together */
@@ -13072,6 +13135,8 @@ export interface components {
             artist: string;
             /** Missing Track Id */
             missing_track_id?: number | null;
+            /** Monitor State */
+            monitor_state?: ("monitored" | "grabbed" | "requested" | "not_monitored") | null;
             /** Position */
             position: number;
             /**
@@ -19992,6 +20057,10 @@ export interface operations {
                 q?: string | null;
                 monitored_only?: boolean;
                 artist_id?: string | null;
+                /** @description true: only albums with at least one library file; false: only albums without */
+                has_file?: boolean | null;
+                /** @description Status-light filter: monitored, unmonitored, missing, upgrade, done, active, upcoming; artists also ended */
+                status?: string | null;
                 genre?: string[];
                 exclude_genre?: string[];
                 country?: string[];
@@ -20043,6 +20112,10 @@ export interface operations {
                 q?: string | null;
                 monitored_only?: boolean;
                 artist_id?: string | null;
+                /** @description true: only albums with at least one library file; false: only albums without */
+                has_file?: boolean | null;
+                /** @description Status-light filter: monitored, unmonitored, missing, upgrade, done, active, upcoming; artists also ended */
+                status?: string | null;
                 genre?: string[];
                 exclude_genre?: string[];
                 country?: string[];
@@ -20427,6 +20500,8 @@ export interface operations {
                 sort_dir?: string;
                 q?: string | null;
                 monitored_only?: boolean;
+                /** @description Status-light filter: monitored, unmonitored, missing, upgrade, done, active, upcoming; artists also ended */
+                status?: string | null;
                 genre?: string[];
                 exclude_genre?: string[];
                 country?: string[];
@@ -20510,6 +20585,8 @@ export interface operations {
                 sort_dir?: string;
                 q?: string | null;
                 monitored_only?: boolean;
+                /** @description Status-light filter: monitored, unmonitored, missing, upgrade, done, active, upcoming; artists also ended */
+                status?: string | null;
                 genre?: string[];
                 exclude_genre?: string[];
                 country?: string[];
@@ -21217,6 +21294,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    library_in_progress_api_library_in_progress_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryInProgress"];
                 };
             };
         };
@@ -22351,6 +22448,8 @@ export interface operations {
                 album_id?: string | null;
                 /** @description true: only tracks with a library file; false: only tracks without */
                 has_file?: boolean | null;
+                /** @description Status-light filter: monitored, unmonitored, missing, upgrade, done, active, upcoming; artists also ended */
+                status?: string | null;
                 genre?: string[];
                 exclude_genre?: string[];
                 country?: string[];
@@ -22405,6 +22504,8 @@ export interface operations {
                 album_id?: string | null;
                 /** @description true: only tracks with a library file; false: only tracks without */
                 has_file?: boolean | null;
+                /** @description Status-light filter: monitored, unmonitored, missing, upgrade, done, active, upcoming; artists also ended */
+                status?: string | null;
                 genre?: string[];
                 exclude_genre?: string[];
                 country?: string[];

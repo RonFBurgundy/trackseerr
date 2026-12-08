@@ -90,33 +90,33 @@ const HistoryRow: React.FC<RowProps> = React.memo(({ event, entity }) => {
         <div className="flex flex-wrap items-baseline gap-x-2">
           <span className="font-mono text-xs font-bold text-white">{eventLabel(event.event)}</span>
           {failures !== null && (
-            <span className="rounded-[2px] border border-[#ef4444]/40 px-1 font-mono text-[10px] text-[#ef4444]">
+            <span className="rounded-[2px] border border-[#ef4444]/40 px-1 font-mono text-micro text-[#ef4444]">
               failure #{failures}
             </span>
           )}
           <time
             dateTime={event.created_at ?? undefined}
             title={absoluteTime(event.created_at)}
-            className="font-mono text-[11px] text-neutral-500"
+            className="font-mono text-tiny text-neutral-500"
           >
             {historyRelativeTime(event.created_at)} &middot; {absoluteTime(event.created_at)}
           </time>
         </div>
         {scope.length > 0 && (
-          <p className="truncate font-mono text-[11px] text-neutral-400" title={scope.join(' / ')}>
+          <p className="truncate font-mono text-tiny text-neutral-400" title={scope.join(' / ')}>
             {scope.join(' · ')}
           </p>
         )}
-        {phrase && <p className="font-mono text-[11px] text-[#e5a00d]/80">{phrase}</p>}
+        {phrase && <p className="font-mono text-tiny text-[#e5a00d]/80">{phrase}</p>}
         {summary.release && (
-          <p className="break-all font-mono text-[11px] text-neutral-200" title={summary.release}>
+          <p className="break-all font-mono text-tiny text-neutral-200" title={summary.release}>
             {summary.release}
           </p>
         )}
-        {summary.line && <p className="font-mono text-[11px] text-[#e5a00d]/80">{summary.line}</p>}
+        {summary.line && <p className="font-mono text-tiny text-[#e5a00d]/80">{summary.line}</p>}
         {event.message && <p className="break-words text-xs text-neutral-300">{event.message}</p>}
         {rows.length > 0 && (
-          <details className="mt-1 text-[11px]">
+          <details className="mt-1 text-tiny">
             <summary className="cursor-pointer select-none font-mono text-neutral-500 hover:text-neutral-300">
               Details
             </summary>

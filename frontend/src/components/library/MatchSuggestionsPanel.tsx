@@ -67,7 +67,7 @@ const CandidateRow: React.FC<{
         </TapeDeckButton>
       </div>
       {open && (
-        <div className="border-t border-[#222222] pt-2 font-mono text-[11px] flex flex-col gap-2">
+        <div className="border-t border-[#222222] pt-2 font-mono text-tiny flex flex-col gap-2">
           {candidate.reasons.length > 0 && (
             <ul className="text-neutral-400 list-disc pl-4 space-y-0.5">
               {candidate.reasons.map((r) => (
@@ -136,7 +136,7 @@ export const MatchSuggestionsPanel: React.FC<MatchSuggestionsPanelProps> = ({
     body = (
       <div
         role="alert"
-        className="p-3 rounded-[3px] border border-[var(--status-error)]/50 bg-[var(--status-error)]/10 text-xs font-mono text-[var(--status-error)] flex flex-wrap items-center justify-between gap-2"
+        className="p-3 rounded-[3px] border border-status-error/50 bg-status-error/10 text-xs font-mono text-[var(--status-error)] flex flex-wrap items-center justify-between gap-2"
       >
         <span>{error}</span>
         <TapeDeckButton size="sm" onClick={reload}>
@@ -148,7 +148,7 @@ export const MatchSuggestionsPanel: React.FC<MatchSuggestionsPanelProps> = ({
     body = (
       <div
         role="alert"
-        className="p-3 rounded-[3px] border border-[var(--status-error)]/50 bg-[var(--status-error)]/10 text-xs font-mono text-[var(--status-error)] flex flex-wrap items-center justify-between gap-2"
+        className="p-3 rounded-[3px] border border-status-error/50 bg-status-error/10 text-xs font-mono text-[var(--status-error)] flex flex-wrap items-center justify-between gap-2"
       >
         <span>MusicBrainz is not answering, try again later.</span>
         <TapeDeckButton size="sm" onClick={reload}>

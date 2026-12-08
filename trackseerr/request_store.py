@@ -93,6 +93,21 @@ class RequestStoreMixin:
             row = cur.fetchone()
             return dict(row) if row else None
 
+    def get_request_catalog_link(self, request_id: str) -> tuple[Optional[str], Optional[str]]:
+        """Return (catalog_track_id, catalog_album_id) for a request, or (None, None) if missing."""
+        with self.reader() as conn:
+            cur = conn.execute(
+                "SELECT catalog_track_id, catalog_album_id FROM music_requests WHERE id = ?",
+                (str(request_id),),
+            )
+            row = cur.fetchone()
+            if row is None:
+                return (None, None)
+            return (
+                str(row["catalog_track_id"]) if row["catalog_track_id"] is not None else None,
+                str(row["catalog_album_id"]) if row["catalog_album_id"] is not None else None,
+            )
+
     _REQUEST_STATUS_ALIASES: dict[str, tuple[str, ...]] = {
         "pending": ("pending",),
         "approved": ("approved", "processing"),

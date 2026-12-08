@@ -16,7 +16,7 @@ TrackSeerr gets artist, album and track data from MusicBrainz. Each install has 
 ### What a request looks like
 
 - Every request is a `GET` that asks for JSON. TrackSeerr never sends changes.
-- It sends `User-Agent: Lidarr/2.0.0 (TrackSeerr; https://github.com/trackseerr)`. The mirror only accepts Lidarr-style clients right now. We have asked its operators to allow TrackSeerr under its own name.
+- It sends `User-Agent: Trackseerr/<version> (+https://github.com/RonFBurgundy/trackseerr)`, the name the mirror's operators asked for. The mirror checks this name exactly, including the lowercase "s".
 - Connections are reused, and a request gives up after 10 seconds.
 
 ### What TrackSeerr asks for
@@ -53,17 +53,17 @@ Answers are saved in the install's own database, so the same question is not ask
 |---|---|
 | Search results and lookups | 30 days |
 | Artist details | 7 days |
-| An artist's album list | 20 hours |
+| An artist's album list | 7 days |
 | An album's tracks | 30 days |
-| "Not found" answers | 1 day |
+| "Not found" answers | 1 day, then 7 days, then 30 days if the answer is still "not found" |
 
-Expiry times are spread out by up to 15% at random, so a big library does not refresh all at once. Answers are also kept in memory for an hour.
+Expiry times are spread out by up to 15% at random, so a big library does not refresh all at once. Answers are also kept in memory for an hour. The **Refresh** button on an artist page asks again straight away.
 
 ### What triggers requests
 
 - People using the app: searching, requesting and adding artists.
 - Importing files: each new file is matched against MusicBrainz.
-- The "Artist Metadata & Discography Refresh" task. It runs once a day by default, or every 6 hours at the most. It only refreshes artists whose saved data has expired, and waits 1.5 seconds between artists.
+- The "Artist Metadata & Discography Refresh" task. It runs once a day by default, or every 6 hours at the most. It only asks again for data whose saved answer has expired, and waits 1.5 seconds between artists.
 - Bulk tasks an admin starts by hand, such as MusicBrainz Release Match.
 
 ### Checking it

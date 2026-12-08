@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Check, X, Trash2, Clock, CheckCircle2, AlertTriangle, Info, RotateCw, Search } from 'lucide-react';
+import { Check, X, Trash2, Clock, CheckCircle2, AlertTriangle, Info, RotateCw, Search, Flag } from 'lucide-react';
 import type { UseRequestsReturn, RequestFilter } from '@/hooks/useRequests';
 import type { RequestItem } from '@/types/models';
 import { MEDIA_ISSUE_TYPES, REQUEST_ISSUE_TYPES } from '@/types/models';
 import {
   ConfirmDangerButton,
+  StatusChip,
   TabStrip,
   TapeDeckButton,
   MachinedCard,
@@ -14,7 +15,7 @@ import {
 } from '@/components/ui';
 import { PageFrame } from '@/components/layout';
 import { FlatList, ScrubberRail, type FlatListColumn } from '@/components/lists';
-import { AdminIssuesPanel, IssueReportButton, MyIssuesList, untilTime } from '@/components/issues';
+import { AdminIssuesPanel, IssueDetailModal, IssueStatusChip, MyIssuesList, ReportIssueModal, untilTime } from '@/components/issues';
 import { ManualSearchModal } from '@/components/manualSearch';
 import { formatRequestSourceBadge, formatSourceLabel } from '@/components/requests';
 import { useToast } from '@/hooks/useToast';
@@ -83,6 +84,8 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [approvingAll, setApprovingAll] = useState<boolean>(false);
   const [searchTarget, setSearchTarget] = useState<ManualSearchTarget | null>(null);
+  const [reportRequest, setReportRequest] = useState<RequestItem | null>(null);
+  const [viewIssueId, setViewIssueId] = useState<string | null>(null);
   const section: 'requests' | 'issues' = sub === 'issues' ? 'issues' : 'requests';
 
   // The request list loads through the hook's filter; keep it in step with the route.
@@ -164,29 +167,37 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
       case 'approved':
       case 'processing':
         return (
-          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[2px] bg-info-950/60 border border-info-800 text-info-300 text-[11px] font-mono uppercase whitespace-nowrap">
-            <CheckCircle2 className="h-3 w-3" /> Approved
-          </span>
+          <StatusChip tone="info">
+            <span className="inline-flex items-center gap-1">
+              <CheckCircle2 className="h-3 w-3 shrink-0" /> Approved
+            </span>
+          </StatusChip>
         );
       case 'fulfilled':
       case 'available':
         return (
-          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[2px] bg-green-950/60 border border-green-800 text-green-300 text-[11px] font-mono uppercase whitespace-nowrap">
-            <Check className="h-3 w-3" /> Available
-          </span>
+          <StatusChip tone="success">
+            <span className="inline-flex items-center gap-1">
+              <Check className="h-3 w-3 shrink-0" /> Available
+            </span>
+          </StatusChip>
         );
       case 'rejected':
         return (
-          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[2px] bg-red-950/60 border border-red-800 text-red-300 text-[11px] font-mono uppercase whitespace-nowrap">
-            <X className="h-3 w-3" /> Rejected
-          </span>
+          <StatusChip tone="error">
+            <span className="inline-flex items-center gap-1">
+              <X className="h-3 w-3 shrink-0" /> Rejected
+            </span>
+          </StatusChip>
         );
       case 'pending':
       default:
         return (
-          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[2px] bg-amber-950/60 border border-[#e5a00d]/60 text-[#e5a00d] text-[11px] font-mono uppercase whitespace-nowrap">
-            <Clock className="h-3 w-3" /> Pending
-          </span>
+          <StatusChip tone="attention">
+            <span className="inline-flex items-center gap-1">
+              <Clock className="h-3 w-3 shrink-0" /> Pending
+            </span>
+          </StatusChip>
         );
     }
   };
@@ -241,12 +252,9 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
         label: 'Source',
         mobile: 'end',
         render: (r) => (
-          <span
-            className="inline-block max-w-full truncate align-middle px-1.5 py-0.5 rounded-[2px] bg-[#181818] border border-[#2a2a2a] text-neutral-300 text-[10px] font-mono uppercase tracking-wide whitespace-nowrap"
-            title={formatRequestSourceBadge(r)}
-          >
+          <StatusChip tone="neutral" expandable title={formatRequestSourceBadge(r)}>
             {formatRequestSourceBadge(r)}
-          </span>
+          </StatusChip>
         ),
       },
       {
@@ -260,7 +268,7 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
         label: 'Date',
         mobile: 'meta',
         render: (r) => (
-          <span className="text-[10px] text-neutral-500 font-mono">
+          <span className="text-micro text-neutral-500 font-mono">
             {r.created_at ? new Date(r.created_at).toLocaleDateString() : ''}
           </span>
         ),
@@ -271,7 +279,7 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
         mobile: 'meta',
         render: (r) =>
           r.username ? (
-            <span className="text-[10px] text-neutral-500 font-mono">
+            <span className="text-micro text-neutral-500 font-mono">
               By: {r.username}
             </span>
           ) : null,
@@ -283,7 +291,7 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
         render: (r) =>
           r.status_message ? (
             <span
-              className={`inline-flex items-center gap-1 text-[11px] font-mono ${
+              className={`inline-flex items-center gap-1 text-tiny font-mono ${
                 isInfoNote(r) ? 'text-neutral-400' : 'text-amber-300'
               }`}
               role="status"
@@ -308,97 +316,34 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
   const rowMonitor = useCallback(
     (req: RequestItem) => {
       const isBusy = processingId === req.id;
+      const showApprove = canManage && req.status === 'pending';
+      const canReport =
+        req.status !== 'rejected' &&
+        currentUserId !== undefined &&
+        req.user_id === String(currentUserId);
+      const existingIssue = canReport ? issuesHook.findActive(req.title, req.artist) : undefined;
+      if (!showApprove && !existingIssue) return null;
       return (
         <div className="flex items-center gap-1.5 shrink-0">
-          {req.status !== 'rejected' &&
-            currentUserId !== undefined &&
-            req.user_id === String(currentUserId) && (
-              <IssueReportButton
-                mediaTitle={req.title}
-                artist={req.artist}
-                reference={{ requestId: String(req.id) }}
-                types={
-                  req.status === 'fulfilled' || req.status === 'available'
-                    ? MEDIA_ISSUE_TYPES
-                    : REQUEST_ISSUE_TYPES
-                }
-                isAdmin={isAdmin}
-                issuesHook={issuesHook}
-                iconOnly
-              />
-            )}
-          {canManage && req.status === 'pending' && (
-            <>
-              <TapeDeckButton
-                size="sm"
-                variant="amber"
-                disabled={isBusy}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  void handleApprove(req);
-                }}
-                collapseLabel
-                aria-label="Approve request"
-                icon={<Check className="h-3.5 w-3.5" />}
-              >
-                Approve
-              </TapeDeckButton>
-              <TapeDeckButton
-                size="sm"
-                variant="danger"
-                disabled={isBusy}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  void handleReject(req);
-                }}
-                collapseLabel
-                aria-label="Reject request"
-                icon={<X className="h-3.5 w-3.5" />}
-              >
-                Reject
-              </TapeDeckButton>
-            </>
-          )}
-          {isAdmin && (req.status === 'approved' || req.status === 'processing') && (
+          {existingIssue && <IssueStatusChip status={existingIssue.status} />}
+          {showApprove && (
             <TapeDeckButton
-              size="sm"
+              size="xs"
+              variant="amber"
               disabled={isBusy}
               onClick={(e) => {
                 e.stopPropagation();
-                setSearchTarget({
-                  artist: req.artist,
-                  album: req.album ?? null,
-                  title: req.item_type === 'album' ? null : req.title,
-                  itemType: req.item_type === 'album' ? 'album' : 'track',
-                  requestId: req.id,
-                });
+                void handleApprove(req);
               }}
-              collapseLabel
-              aria-label="Manual search"
-              icon={<Search className="h-3.5 w-3.5" />}
+              aria-label="Approve request"
             >
-              Manual search
-            </TapeDeckButton>
-          )}
-          {isAdmin && req.status_reason && !isInfoNote(req) && req.status !== 'pending' && req.status !== 'rejected' && (
-            <TapeDeckButton
-              size="sm"
-              disabled={isBusy}
-              onClick={(e) => {
-                e.stopPropagation();
-                void handleRetry(req.id);
-              }}
-              collapseLabel
-              aria-label="Retry now"
-              icon={<RotateCw className="h-3.5 w-3.5" />}
-            >
-              Retry
+              Approve
             </TapeDeckButton>
           )}
         </div>
       );
     },
-    [processingId, currentUserId, isAdmin, issuesHook, canManage]
+    [processingId, currentUserId, issuesHook, canManage]
   );
 
   const rowMenu = useCallback(
@@ -446,6 +391,24 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
           onSelect: () => void handleRetry(req.id),
         });
       }
+      if (req.status !== 'rejected' && currentUserId !== undefined && req.user_id === String(currentUserId)) {
+        const existing = issuesHook.findActive(req.title, req.artist);
+        items.push(
+          existing
+            ? {
+                key: 'report',
+                label: 'View your report',
+                icon: <Flag className="h-3.5 w-3.5" />,
+                onSelect: () => setViewIssueId(existing.id),
+              }
+            : {
+                key: 'report',
+                label: 'Report issue',
+                icon: <Flag className="h-3.5 w-3.5" />,
+                onSelect: () => setReportRequest(req),
+              }
+        );
+      }
       items.push({
         key: 'delete',
         label: 'Delete',
@@ -455,7 +418,7 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
       });
       return items;
     },
-    [processingId, canManage, isAdmin]
+    [processingId, canManage, isAdmin, currentUserId, issuesHook]
   );
 
   const rowTone = useCallback((req: RequestItem): 'warning' | 'error' | null => {
@@ -481,7 +444,7 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
         ))}
         {r.status_message && (
           <p
-            className={`flex items-start gap-1.5 text-[11px] font-mono mt-0.5 ${
+            className={`flex items-start gap-1.5 text-tiny font-mono mt-0.5 ${
               isInfoNote(r) ? 'text-neutral-400' : 'text-amber-300'
             }`}
             role="status"
@@ -530,7 +493,7 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
             {isAdmin
               ? issuesOpenCount > 0 && (
                   <span
-                    className="ml-1.5 px-1 rounded-[3px] bg-[var(--accent-amber)] text-[10px] font-mono font-bold text-black"
+                    className="ml-1.5 px-1 rounded-[3px] bg-[var(--accent-amber)] text-micro font-mono font-bold text-black"
                     aria-label={`${issuesOpenCount} open issues`}
                   >
                     {issuesOpenCount}
@@ -538,7 +501,7 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
                 )
               : issuesUnreadCount > 0 && (
                   <span
-                    className="ml-1.5 px-1 rounded-[3px] bg-[var(--accent-amber)] text-[10px] font-mono font-bold text-black"
+                    className="ml-1.5 px-1 rounded-[3px] bg-[var(--accent-amber)] text-micro font-mono font-bold text-black"
                     aria-label={`${issuesUnreadCount} with new activity`}
                   >
                     {issuesUnreadCount}
@@ -577,7 +540,7 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
                   onClick={() => setSource(s.source)}
                 >
                   {formatSourceLabel(s.source)}{' '}
-                  <span className="text-[10px] font-mono opacity-70">({s.count})</span>
+                  <span className="text-micro font-mono opacity-70">({s.count})</span>
                 </TapeDeckButton>
               ))}
             </TabStrip>
@@ -591,7 +554,7 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
       {account && (
         <MachinedCard className="p-3 sm:p-4">
           <QuotaBars account={account} isAdmin={isAdmin} compact />
-          <p className="mt-2 text-[11px] font-mono text-[var(--text-muted)]">
+          <p className="mt-2 text-tiny font-mono text-[var(--text-muted)]">
             Remaining requests per type over a rolling {account.quotas.window_days} days.
           </p>
         </MachinedCard>
@@ -640,6 +603,29 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
         onClose={() => setSearchTarget(null)}
         onToast={showToast}
         onGrabbed={() => void refresh()}
+      />
+      <ReportIssueModal
+        isOpen={reportRequest !== null}
+        onClose={() => setReportRequest(null)}
+        mediaTitle={reportRequest?.title ?? ''}
+        artist={reportRequest?.artist ?? ''}
+        reference={reportRequest ? { requestId: String(reportRequest.id) } : undefined}
+        types={
+          reportRequest && (reportRequest.status === 'fulfilled' || reportRequest.status === 'available')
+            ? MEDIA_ISSUE_TYPES
+            : REQUEST_ISSUE_TYPES
+        }
+        isAdmin={isAdmin}
+        onSubmit={issuesHook.submit}
+      />
+      <IssueDetailModal
+        issueId={viewIssueId}
+        isAdmin={false}
+        onClose={() => setViewIssueId(null)}
+        onChanged={(changed) => {
+          if (changed) issuesHook.patch(changed);
+          else void issuesHook.refresh();
+        }}
       />
     </PageFrame>
   );

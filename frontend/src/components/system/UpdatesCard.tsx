@@ -20,7 +20,7 @@ export const UpdatesCard: React.FC<UpdatesCardProps> = ({ updateCheck }) => {
   const isEnabled = update ? update.enabled : true;
 
   return (
-    <MachinedCard className="p-3 sm:p-6 max-w-2xl space-y-4">
+    <MachinedCard className="p-3 sm:p-6 space-y-4">
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div>
           <h4 className="text-sm font-bold uppercase font-mono text-white">Software Updates</h4>
@@ -53,7 +53,7 @@ export const UpdatesCard: React.FC<UpdatesCardProps> = ({ updateCheck }) => {
           <span className="text-white">
             {currentVersion}
             {update?.current_commit && (
-              <span className="text-neutral-400 font-mono text-[11px] ml-1.5">
+              <span className="text-neutral-400 font-mono text-tiny ml-1.5">
                 ({update.current_commit})
               </span>
             )}
@@ -69,12 +69,12 @@ export const UpdatesCard: React.FC<UpdatesCardProps> = ({ updateCheck }) => {
                   {latestVersion}
                 </span>
                 {updateAvailable && (
-                  <span className="px-1.5 py-0.5 rounded-[3px] bg-[var(--accent-amber)] text-[10px] font-mono font-bold text-black uppercase">
+                  <span className="px-1.5 py-0.5 rounded-[3px] bg-[var(--accent-amber)] text-micro font-mono font-bold text-black uppercase">
                     Update available
                   </span>
                 )}
                 {!updateAvailable && !update?.error && (
-                  <span className="flex items-center gap-1 text-green-400 text-[11px]">
+                  <span className="flex items-center gap-1 text-green-400 text-tiny">
                     <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" /> Up to date
                   </span>
                 )}

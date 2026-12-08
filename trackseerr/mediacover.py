@@ -16,6 +16,7 @@ import uuid
 
 import requests
 
+from trackseerr.clients.mbid_enricher import MB_USER_AGENT
 from trackseerr.security import is_safe_image_url
 
 logger = logging.getLogger(__name__)
@@ -75,6 +76,10 @@ class MediaCoverService:
             return (urlparse(url).hostname or "").lower()
         except ValueError:
             return ""
+
+    def is_known_bad(self, url: str) -> bool:
+        """Public check for whether ``url`` is negative-cached or its host circuit breaker is open."""
+        return self._should_skip(url)
 
     def _should_skip(self, url: str) -> bool:
         """True while ``url`` is negative-cached or its host's circuit breaker is open."""
@@ -237,7 +242,7 @@ class MediaCoverService:
 
         try:
             headers = {
-                "User-Agent": "Lidarr/2.0.0 (TrackSeerr; https://github.com/trackseerr)",
+                "User-Agent": MB_USER_AGENT,
                 "Accept": "image/webp,image/jpeg,image/png,image/*;q=0.8",
             }
             resp = requests.get(

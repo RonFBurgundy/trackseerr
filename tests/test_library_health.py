@@ -505,10 +505,38 @@ def test_worker_start_stop_waits_on_event(db):
 
 
 def test_record_weak_match_and_failure_never_raises(db):
-    assert lh.record_weak_match(db, "/music/a.flac", track_id="t1", title="T", source_name="Rel", strength="weak")
+    assert lh.record_weak_match(
+        db,
+        "/music/a.flac",
+        track_id="t1",
+        title="T",
+        source_name="Rel",
+        strength="weak",
+        reason="title_close",
+        file_title="T?",
+        file_track_number=2,
+        file_disc_number=1,
+        file_duration=201.5,
+        track_number=1,
+        disc_number=1,
+        track_duration=200.0,
+    )
     f = db.list_library_health_findings()[0]
     assert f["kind"] == "weak_match" and f["cause"] == "weak_tag_match" and f["path"] == "/music/a.flac"
-    assert f["detail"] == {"track_id": "t1", "title": "T", "source_name": "Rel", "strength": "weak"}
+    assert f["detail"] == {
+        "track_id": "t1",
+        "title": "T",
+        "source_name": "Rel",
+        "strength": "weak",
+        "reason": "title_close",
+        "file_title": "T?",
+        "file_track_number": 2,
+        "file_disc_number": 1,
+        "file_duration": 201.5,
+        "track_number": 1,
+        "disc_number": 1,
+        "track_duration": 200.0,
+    }
     with patch.object(Database, "upsert_library_health_findings", side_effect=sqlite3.OperationalError("locked")):
         assert lh.record_weak_match(db, "/music/b.flac", track_id="t", title="T", source_name="R", strength="weak") is False
     # a refresh run never deletes weak matches

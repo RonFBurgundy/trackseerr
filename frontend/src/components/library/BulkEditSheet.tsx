@@ -16,7 +16,7 @@ export interface BulkFieldProps {
 /** Compact labelled field cell: tiny uppercase label over the control. */
 export const BulkField: React.FC<BulkFieldProps> = ({ id, label, children, className = '' }) => (
   <div className={`min-w-0 ${className}`}>
-    <label htmlFor={id} className="mb-0.5 block truncate text-[10px] font-mono uppercase tracking-wider text-neutral-400">
+    <label htmlFor={id} className="mb-0.5 block truncate text-micro font-mono uppercase tracking-wider text-neutral-400">
       {label}
     </label>
     {children}

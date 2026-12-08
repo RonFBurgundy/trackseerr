@@ -111,16 +111,16 @@ export const LibrarySearchResults: React.FC<LibrarySearchResultsProps> = ({
         onMouseEnter={() => onHover(i)}
         onClick={() => pick(item)}
         className={`flex min-h-[40px] cursor-pointer items-center gap-2 rounded-[3px] border px-2.5 py-1 ${
-          isActive ? 'border-[var(--accent-amber)]/50 bg-[#151515]' : 'border-[#1e1e1e] bg-[#121212]'
+          isActive ? 'border-amber/50 bg-[#151515]' : 'border-[#1e1e1e] bg-[#121212]'
         }`}
       >
         <div className="flex min-w-0 flex-1 items-baseline gap-2">
           <span
-            className={`truncate text-[13px] font-mono ${item.kind === 'suggestion' ? 'text-[var(--accent-amber)]' : 'font-bold text-white'}`}
+            className={`truncate text-compact font-mono ${item.kind === 'suggestion' ? 'text-[var(--accent-amber)]' : 'font-bold text-white'}`}
           >
             {primaryText(item)}
           </span>
-          {secondary && <span className="truncate text-[10px] font-mono text-[var(--text-secondary)]">{secondary}</span>}
+          {secondary && <span className="truncate text-micro font-mono text-[var(--text-secondary)]">{secondary}</span>}
         </div>
         {isActive && <CornerDownLeft className="h-3.5 w-3.5 shrink-0 text-[var(--accent-amber)]" aria-hidden="true" />}
       </li>
@@ -144,19 +144,19 @@ export const LibrarySearchResults: React.FC<LibrarySearchResultsProps> = ({
           if (rows.length === 0) return null;
           return (
             <React.Fragment key={kind}>
-              <li role="presentation" className="px-1 pt-1.5 text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)]">
+              <li role="presentation" className="px-1 pt-1.5 text-micro font-mono uppercase tracking-wider text-[var(--text-muted)]">
                 {label}
               </li>
               {rows.map(renderRow)}
             </React.Fragment>
           );
         })}
-        {error && <li role="presentation" className="px-2.5 py-2 text-[12px] font-mono text-[var(--status-error)]">{error}</li>}
+        {error && <li role="presentation" className="px-2.5 py-2 text-xs font-mono text-[var(--status-error)]">{error}</li>}
         {loading && items.length === 0 && (
-          <li role="presentation" className="px-2.5 py-2 text-[12px] font-mono text-[var(--text-muted)]">Searching...</li>
+          <li role="presentation" className="px-2.5 py-2 text-xs font-mono text-[var(--text-muted)]">Searching...</li>
         )}
         {noMatches && (
-          <li role="presentation" className="px-2.5 py-2 text-[12px] font-mono text-[var(--text-muted)]">No matches in your library</li>
+          <li role="presentation" className="px-2.5 py-2 text-xs font-mono text-[var(--text-muted)]">No matches in your library</li>
         )}
       </ul>
     </div>,

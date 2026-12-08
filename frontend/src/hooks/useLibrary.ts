@@ -41,6 +41,8 @@ export interface UseLibraryReturn {
   toggleAlbumMonitored: (albumId: number | string, monitored: boolean) => Promise<void>;
   toggleTrackMonitored: (trackId: number | string, monitored: boolean) => Promise<void>;
   refresh: () => Promise<void>;
+  /** Refreshes library stats without touching loading state, collections, or catalogVersion. */
+  refreshStats: () => Promise<void>;
   /** Reloads stats/collections and remounts the paged catalog lists (after files were imported). */
   reloadCatalog: () => Promise<void>;
 }
@@ -107,6 +109,12 @@ export function useLibrary(enabled: boolean = false): UseLibraryReturn {
   useEffect(() => {
     loadDataRef.current = loadData;
   }, [loadData]);
+
+  const refreshStats = useCallback(async () => {
+    if (!enabled) return;
+    const statsData = await getLibraryStats().catch(() => null);
+    if (statsData) setStats(statsData);
+  }, [enabled]);
 
   const reloadCatalog = useCallback(async () => {
     setCatalogVersion((v) => v + 1);
@@ -294,6 +302,7 @@ export function useLibrary(enabled: boolean = false): UseLibraryReturn {
     toggleAlbumMonitored,
     toggleTrackMonitored,
     refresh: loadData,
+    refreshStats,
     reloadCatalog,
   };
 }

@@ -35,6 +35,7 @@ from trackseerr.track_credits import (
 )
 
 COMPILATION_ALBUM_ARTIST_MODES = ("various", "series_label")
+IMPORT_FINGERPRINT_MODES = ("off", "unsure", "all")
 
 logger = logging.getLogger(__name__)
 
@@ -137,7 +138,9 @@ class SettingsStoreMixin:
             res["acoustid_user_key"] = (
                 str(res["acoustid_user_key"]) if res.get("acoustid_user_key") is not None else None
             )
-            res["fingerprint_on_weak_match"] = bool(res.get("fingerprint_on_weak_match", 0))
+            mode = str(res.get("import_fingerprint") or "all")
+            res["import_fingerprint"] = mode if mode in IMPORT_FINGERPRINT_MODES else "all"
+            res["import_link_musicbrainz"] = bool(res.get("import_link_musicbrainz", 1))
             res["keep_compilations_together"] = bool(res.get("keep_compilations_together", 0))
             caa = str(res.get("compilation_album_artist") or "various")
             res["compilation_album_artist"] = caa if caa in COMPILATION_ALBUM_ARTIST_MODES else "various"
@@ -197,7 +200,8 @@ class SettingsStoreMixin:
             "enrich_mbids",
             "acoustid_api_key",
             "acoustid_user_key",
-            "fingerprint_on_weak_match",
+            "import_fingerprint",
+            "import_link_musicbrainz",
             "keep_compilations_together",
             "compilation_album_artist",
             "mb_mirror_url",
@@ -262,13 +266,16 @@ class SettingsStoreMixin:
                     "save_cover_art_file",
                     "enable_quality_upgrades",
                     "enrich_mbids",
-                    "fingerprint_on_weak_match",
+                    "import_link_musicbrainz",
                     "keep_compilations_together",
                     "prefer_local_artwork",
                     "recycle_bin_permanent_delete",
                 ):
                     if v is not None:
                         updates[k] = 1 if bool(v) else 0
+                elif k == "import_fingerprint":
+                    if v in IMPORT_FINGERPRINT_MODES:
+                        updates[k] = v
                 elif k == "recycle_bin_cleanup_days":
                     if v is not None:
                         updates[k] = int(v)

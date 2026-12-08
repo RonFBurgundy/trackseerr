@@ -10,7 +10,7 @@ export interface DiscographyFilterProps {
 }
 
 const INPUT =
-  'min-w-0 flex-1 bg-transparent text-[13px] font-mono text-white placeholder:text-[var(--text-muted)] outline-none';
+  'min-w-0 flex-1 bg-transparent text-compact font-mono text-white placeholder:text-[var(--text-muted)] outline-none';
 
 /**
  * Narrows the discography by album or track title. A funnel icon (never a magnifier: this is not the global search).

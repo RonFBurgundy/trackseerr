@@ -1,7 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { AlertTriangle, ArrowRight, AudioLines, Check, FileCheck, Link2, Loader2, RefreshCw, TriangleAlert } from 'lucide-react';
+import { AlertTriangle, ArrowRight, AudioLines, Check, ChevronDown, FileCheck, Link2, Loader2, RefreshCw, TriangleAlert } from 'lucide-react';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { ObsidianModal, SelectionCheckbox, TactileSwitch, TapeDeckButton } from '@/components/ui';
+import { FoldAway, ListRow, ObsidianModal, SelectionCheckbox, StatusChip, TactileSwitch, TapeDeckButton, useFoldOnScroll, type ListRowAction } from '@/components/ui';
 import { useRenamePreview } from '@/hooks/useRenamePreview';
 import { useRenameRelink } from '@/hooks/useRenameRelink';
 import { useRenameVerify } from '@/hooks/useRenameVerify';
@@ -12,6 +12,7 @@ import {
 } from '@/services/renameService';
 import { errorMessage } from '@/services/apiClient';
 import { reasonInfo } from './renameReasons';
+import { DiffMark, diffPaths, splitPath } from './pathDiff';
 import { CHIP_BASE, CHIP_RISKY, CHIP_SAFE } from './libraryChips';
 import { RelinkConflictModal } from './RelinkConflictModal';
 
@@ -42,39 +43,151 @@ function modalTitle(scope: RenameScope | null): string {
   return 'Rename Files';
 }
 
-interface PathDiff {
-  prefix: string;
-  changed: string;
-  suffix: string;
+interface RenameRowProps {
+  item: RenamePreviewItem;
+  isSelected: boolean;
+  busy: boolean;
+  onToggleSelect: (fileId: string) => void;
+  onRelink: (fileId: string, targetTrackId: string) => void;
 }
 
-/** Split `proposed` into the part shared with `current` (prefix/suffix) and the differing middle. */
-function diffPaths(current: string, proposed: string): PathDiff {
-  const max = Math.min(current.length, proposed.length);
-  let start = 0;
-  while (start < max && current[start] === proposed[start]) start += 1;
-  let end = 0;
-  while (
-    end < max - start &&
-    current[current.length - 1 - end] === proposed[proposed.length - 1 - end]
-  ) {
-    end += 1;
+const RenameRow: React.FC<RenameRowProps> = React.memo(({
+  item,
+  isSelected,
+  busy,
+  onToggleSelect,
+  onRelink,
+}) => {
+  const mismatch = item.verification?.status === 'mismatch';
+  const currentParts = splitPath(item.current_path);
+  const proposedParts = splitPath(item.proposed_path);
+  const fullDiff = diffPaths(item.current_path, item.proposed_path);
+
+  let titleNode: React.ReactNode = proposedParts.name;
+  if (currentParts.name !== proposedParts.name) {
+    const nameDiff = diffPaths(currentParts.name, proposedParts.name);
+    if (nameDiff.changed) {
+      titleNode = <DiffMark diff={nameDiff} />;
+    }
   }
-  return {
-    prefix: proposed.slice(0, start),
-    changed: proposed.slice(start, proposed.length - end),
-    suffix: proposed.slice(proposed.length - end),
-  };
-}
 
-const ReasonChip: React.FC<{ code: string }> = ({ code }) => {
-  const info = reasonInfo(code);
-  return (
-    <span title={info.help} className={`${CHIP_BASE} ${info.risky ? CHIP_RISKY : CHIP_SAFE}`}>
-      {info.label}
-    </span>
+  let chips: React.ReactNode = null;
+  if (mismatch) {
+    chips = (
+      <StatusChip tone="error" title="The audio is a different track">
+        Different song
+      </StatusChip>
+    );
+  } else if (item.reasons.length > 0) {
+    const firstInfo = reasonInfo(item.reasons[0]);
+    const extraCount = item.reasons.length - 1;
+    chips = (
+      <>
+        <StatusChip tone={firstInfo.risky ? 'attention' : 'neutral'} title={firstInfo.help}>
+          {firstInfo.label}
+        </StatusChip>
+        {extraCount > 0 && (
+          <StatusChip tone="neutral">+{extraCount}</StatusChip>
+        )}
+      </>
+    );
+  }
+
+  const targetTrackId = mismatch ? item.verification?.actual_track_id : undefined;
+  const actions: ListRowAction[] | undefined = targetTrackId
+    ? [
+        {
+          key: 'relink',
+          label: 'Relink to this track',
+          icon: busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Link2 className="h-3 w-3" />,
+          disabled: busy,
+          title: `Link this file to ${item.verification?.actual_title ?? 'that track'} instead of its current track`,
+          onSelect: () => onRelink(item.file_id, targetTrackId),
+        },
+      ]
+    : undefined;
+
+  const details = (
+    <div className="space-y-2">
+      <div className="space-y-1 font-mono text-tiny leading-tight">
+        <div className="flex items-start gap-1.5 text-neutral-400">
+          <span className="shrink-0 text-micro uppercase text-neutral-500 font-bold">From:</span>
+          <span className="break-all whitespace-normal">{item.current_path}</span>
+        </div>
+        <div className="flex items-start gap-1.5 text-[#e5a00d]/80">
+          <ArrowRight className="mt-0.5 h-3 w-3 shrink-0 text-[#e5a00d]/70" />
+          <span className="shrink-0 text-micro uppercase text-[#e5a00d]/80 font-bold">To:</span>
+          <span className="break-all whitespace-normal">
+            <DiffMark diff={fullDiff} />
+          </span>
+        </div>
+      </div>
+
+      {item.reasons.length > 0 && (
+        <div className="flex flex-wrap gap-1">
+          {item.reasons.map((code) => {
+            const info = reasonInfo(code);
+            return (
+              <StatusChip
+                key={code}
+                tone={info.risky ? 'attention' : 'neutral'}
+                title={info.help}
+              >
+                {info.label}
+              </StatusChip>
+            );
+          })}
+        </div>
+      )}
+
+      {mismatch && item.verification && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <p className="flex items-start gap-1.5 break-words font-mono text-tiny text-[var(--status-error)]">
+            <TriangleAlert className="mt-0.5 h-3 w-3 shrink-0" />
+            <span>
+              Audio is actually: {item.verification.actual_title ?? 'unknown track'}
+              {item.verification.actual_artist ? ` — ${item.verification.actual_artist}` : ''}
+            </span>
+          </p>
+          {!item.verification.actual_track_id && (
+            <span className="font-mono text-tiny text-[var(--text-muted)]">
+              Not in your library — no track to relink to
+            </span>
+          )}
+        </div>
+      )}
+    </div>
   );
-};
+
+  return (
+    <ListRow
+      as="div"
+      className={`mb-1${isSelected ? ' ring-1 ring-[#e5a00d]/40' : ''}`}
+      tone={mismatch ? 'attention' : 'default'}
+      leading={
+        <div title={mismatch ? 'Blocked: the audio is a different track' : undefined}>
+          <SelectionCheckbox
+            name={`rename-file-${item.file_id}`}
+            checked={isSelected}
+            disabled={mismatch}
+            onChange={() => onToggleSelect(item.file_id)}
+            label={`Select rename for ${item.proposed_path}`}
+            inline
+          />
+        </div>
+      }
+      title={titleNode}
+      titleText={item.proposed_path}
+      subtitle={proposedParts.dir || undefined}
+      chips={chips}
+      actions={actions}
+      primaryActionKey={actions ? 'relink' : undefined}
+      details={details}
+    />
+  );
+});
+
+RenameRow.displayName = 'RenameRow';
 
 export const RenameModal: React.FC<RenameModalProps> = ({ scope, onClose, onRenamed }) => {
   const isOpen = scope !== null;
@@ -241,11 +354,12 @@ export const RenameModal: React.FC<RenameModalProps> = ({ scope, onClose, onRena
   };
 
   const parentRef = useRef<HTMLDivElement | null>(null);
+  const { folded, reveal } = useFoldOnScroll(parentRef);
 
   const rowVirtualizer = useVirtualizer({
     count: filteredItems.length,
     getScrollElement: () => parentRef.current,
-    estimateSize: () => 92,
+    estimateSize: () => 56,
     overscan: 8,
   });
 
@@ -308,7 +422,7 @@ export const RenameModal: React.FC<RenameModalProps> = ({ scope, onClose, onRena
         {error && (
           <div
             role="alert"
-            className="p-3 rounded-[3px] border border-[var(--status-error)]/50 bg-[var(--status-error)]/10 text-xs font-mono text-[var(--status-error)]"
+            className="p-3 rounded-[3px] border border-status-error/50 bg-status-error/10 text-xs font-mono text-[var(--status-error)]"
           >
             {error}
           </div>
@@ -336,7 +450,7 @@ export const RenameModal: React.FC<RenameModalProps> = ({ scope, onClose, onRena
             )}
 
             {result.errors.length > 0 && (
-              <div className="p-3 rounded-[3px] border border-[var(--status-error)]/40 bg-[var(--status-error)]/10 space-y-1.5">
+              <div className="p-3 rounded-[3px] border border-status-error/40 bg-status-error/10 space-y-1.5">
                 <p className="text-xs font-bold text-[var(--status-error)] uppercase font-mono">
                   Errors ({result.errors.length}):
                 </p>
@@ -367,171 +481,189 @@ export const RenameModal: React.FC<RenameModalProps> = ({ scope, onClose, onRena
               </div>
             ) : (
               <div className="flex flex-col min-h-0 flex-1 gap-3 sm:block sm:flex-none sm:space-y-3">
-                {safetyWarnings.length > 0 && (
-                  <div
-                    role="note"
-                    className="shrink-0 p-3 rounded-[3px] border border-[var(--accent-amber)]/50 bg-[var(--accent-amber)]/10 text-xs font-mono text-[var(--accent-amber)] space-y-1"
-                  >
-                    <div className="flex items-start gap-2">
-                      <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
-                      <div className="space-y-1">
-                        {safetyWarnings.map((warning, idx) => (
-                          <p key={idx} className="text-xs font-mono">
-                            {warning}
-                          </p>
-                        ))}
+                <FoldAway folded={folded}>
+                  <div className="space-y-3">
+                    {safetyWarnings.length > 0 && (
+                      <div
+                        role="note"
+                        className="p-3 rounded-[3px] border border-amber/50 bg-amber/10 text-xs font-mono text-[var(--accent-amber)] space-y-1"
+                      >
+                        <div className="flex items-start gap-2">
+                          <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+                          <div className="space-y-1">
+                            {safetyWarnings.map((warning, idx) => (
+                              <p key={idx} className="text-xs font-mono">
+                                {warning}
+                              </p>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    <p className="text-xs font-mono text-neutral-400">
+                      {truncated ? (
+                        <>
+                          Showing <strong className="text-white">{items.length}</strong> of{' '}
+                          <strong className="text-[var(--accent-amber)]">{total}</strong> proposed moves — apply these, then run the
+                          preview again for the rest.
+                        </>
+                      ) : (
+                        <>
+                          Showing <strong className="text-white">{items.length}</strong> proposed move
+                          {items.length === 1 ? '' : 's'}
+                        </>
+                      )}
+                    </p>
+
+                    {/* Reason filter bar */}
+                    <div
+                      role="group"
+                      aria-label="Filter by reason"
+                      className="tab-strip overflow-x-auto pb-0.5"
+                    >
+                      {reasonCodes.map((code) => {
+                        const info = reasonInfo(code);
+                        const active = activeReasons.has(code);
+                        return (
+                          <button
+                            key={code}
+                            type="button"
+                            aria-pressed={active}
+                            title={info.help}
+                            onClick={() => toggleReason(code)}
+                            className={`${CHIP_BASE} cursor-pointer transition-colors ${
+                              active
+                                ? 'border-[#e5a00d] bg-[#e5a00d] text-black font-bold'
+                                : info.risky
+                                  ? `${CHIP_RISKY} hover:border-[#e5a00d]`
+                                  : `${CHIP_SAFE} hover:text-white hover:border-[#3a3a3a]`
+                            }`}
+                          >
+                            {info.label} · {reasonCounts[code]}
+                          </button>
+                        );
+                      })}
+                      {activeReasons.size > 0 && (
+                        <button
+                          type="button"
+                          onClick={clearReasons}
+                          className={`${CHIP_BASE} cursor-pointer border-transparent text-neutral-400 hover:text-white underline`}
+                        >
+                          Clear filter
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Toolbar Options */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={selectSafe}
+                          title="Select only the cosmetic, low-risk moves"
+                          className="text-neutral-400 hover:text-white transition-colors"
+                        >
+                          Select safe only
+                        </button>
+                        <span className="text-neutral-500">•</span>
+                        <button
+                          type="button"
+                          onClick={selectAll}
+                          className="text-neutral-400 hover:text-white transition-colors"
+                        >
+                          All
+                        </button>
+                        <span className="text-neutral-500">•</span>
+                        <button
+                          type="button"
+                          onClick={selectNone}
+                          className="text-neutral-400 hover:text-white transition-colors"
+                        >
+                          None
+                        </button>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 text-neutral-400">
+                        <TactileSwitch
+                          name="rename-relink-prefer-quality"
+                          label="Keep the higher-quality file when the right track already has one"
+                          title="Off: ask each time the right track already has a file (skipped conflicts are reported in batch relink)"
+                          checked={preferQuality}
+                          onChange={setPreferQuality}
+                          className="max-w-[18rem] text-tiny leading-tight"
+                        />
+                        <TapeDeckButton
+                          size="sm"
+                          disabled={verifyDisabled}
+                          title={verifyTitle}
+                          onClick={() => {
+                            verifyingFileIdsRef.current = riskyIds;
+                            void startVerify(riskyIds);
+                          }}
+                          icon={
+                            verifyRunning || verifyStarting ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <AudioLines className="h-3 w-3" />
+                            )
+                          }
+                        >
+                          Verify risky ({riskyIds.length})
+                        </TapeDeckButton>
+                        <TapeDeckButton size="sm" onClick={() => void handleReload()} icon={<RefreshCw className="h-3 w-3" />} title="Reload preview">
+                          Refresh
+                        </TapeDeckButton>
                       </div>
                     </div>
                   </div>
-                )}
+                </FoldAway>
 
-                <p className="shrink-0 text-xs font-mono text-neutral-400">
-                  {truncated ? (
-                    <>
-                      Showing <strong className="text-white">{items.length}</strong> of{' '}
-                      <strong className="text-[var(--accent-amber)]">{total}</strong> proposed moves — apply these, then run the
-                      preview again for the rest.
-                    </>
-                  ) : (
-                    <>
-                      Showing <strong className="text-white">{items.length}</strong> proposed move
-                      {items.length === 1 ? '' : 's'}
-                    </>
-                  )}
-                </p>
-
-                {/* Reason filter bar */}
-                <div
-                  role="group"
-                  aria-label="Filter by reason"
-                  className="shrink-0 tab-strip overflow-x-auto pb-0.5"
-                >
-                  {reasonCodes.map((code) => {
-                    const info = reasonInfo(code);
-                    const active = activeReasons.has(code);
-                    return (
-                      <button
-                        key={code}
-                        type="button"
-                        aria-pressed={active}
-                        title={info.help}
-                        onClick={() => toggleReason(code)}
-                        className={`${CHIP_BASE} cursor-pointer transition-colors ${
-                          active
-                            ? 'border-[#e5a00d] bg-[#e5a00d] text-black font-bold'
-                            : info.risky
-                              ? `${CHIP_RISKY} hover:border-[#e5a00d]`
-                              : `${CHIP_SAFE} hover:text-white hover:border-[#3a3a3a]`
-                        }`}
-                      >
-                        {info.label} · {reasonCounts[code]}
-                      </button>
-                    );
-                  })}
-                  {activeReasons.size > 0 && (
-                    <button
-                      type="button"
-                      onClick={clearReasons}
-                      className={`${CHIP_BASE} cursor-pointer border-transparent text-neutral-400 hover:text-white underline`}
-                    >
-                      Clear filter
-                    </button>
-                  )}
-                </div>
-
-                {/* Header Toolbar */}
-                <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 border-b border-[#222222] pb-2 text-xs font-mono">
-                  <div className="flex items-center gap-2">
-                    <SelectionCheckbox
-                      name="rename-select-all"
-                      checked={allSelected}
-                      onChange={() => {
-                        if (allSelected) selectNone();
-                        else selectAll();
-                      }}
-                      label="Select all"
-                      inline
-                    />
-                    <span className="text-neutral-300">Select all</span>
-                    <span className="text-neutral-500">•</span>
-                    <button
-                      type="button"
-                      onClick={selectSafe}
-                      title="Select only the cosmetic, low-risk moves"
-                      className="text-neutral-400 hover:text-white transition-colors"
-                    >
-                      Select safe only
-                    </button>
-                    <span className="text-neutral-500">•</span>
-                    <button
-                      type="button"
-                      onClick={selectAll}
-                      className="text-neutral-400 hover:text-white transition-colors"
-                    >
-                      All
-                    </button>
-                    <span className="text-neutral-500">•</span>
-                    <button
-                      type="button"
-                      onClick={selectNone}
-                      className="text-neutral-400 hover:text-white transition-colors"
-                    >
-                      None
-                    </button>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2 text-neutral-400">
-                    <TactileSwitch
-                      name="rename-relink-prefer-quality"
-                      label="Keep the higher-quality file when the right track already has one"
-                      title="Off: ask each time the right track already has a file (skipped conflicts are reported in batch relink)"
-                      checked={preferQuality}
-                      onChange={setPreferQuality}
-                      className="max-w-[18rem] text-[11px] leading-tight"
-                    />
-                    <span>
-                      <strong className="text-white">{selectedIds.size}</strong> of {items.length} files selected
-                    </span>
+                {/* Pinned Slim Toolbar */}
+                <div className="shrink-0 flex items-center gap-2 flex-nowrap overflow-x-auto py-1.5 border-b border-[#222222] text-xs font-mono">
+                  <SelectionCheckbox
+                    name="rename-select-all"
+                    checked={allSelected}
+                    onChange={() => {
+                      if (allSelected) selectNone();
+                      else selectAll();
+                    }}
+                    label="Select all"
+                    inline
+                  />
+                  <span className="text-neutral-300 whitespace-nowrap">Select all</span>
+                  <span className="text-neutral-400 whitespace-nowrap">
+                    <strong className="text-white">{selectedIds.size}</strong> of {items.length} files selected
+                  </span>
+                  <TapeDeckButton
+                    size="xs"
+                    disabled={suggestedCount === 0 || batchRelinking}
+                    title={
+                      suggestedCount === 0
+                        ? 'No selected audio mismatches with known library tracks'
+                        : `Relink ${suggestedCount} selected audio mismatches to their identified tracks`
+                    }
+                    onClick={() => void handleBatchRelink()}
+                    className="shrink-0"
+                    icon={
+                      batchRelinking ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <Link2 className="h-3 w-3" />
+                      )
+                    }
+                  >
+                    Relink suggested ({suggestedCount})
+                  </TapeDeckButton>
+                  {folded && (
                     <TapeDeckButton
-                      size="sm"
-                      disabled={verifyDisabled}
-                      title={verifyTitle}
-                      onClick={() => {
-                        verifyingFileIdsRef.current = riskyIds;
-                        void startVerify(riskyIds);
-                      }}
-                      icon={
-                        verifyRunning || verifyStarting ? (
-                          <Loader2 className="h-3 w-3 animate-spin" />
-                        ) : (
-                          <AudioLines className="h-3 w-3" />
-                        )
-                      }
+                      size="xs"
+                      onClick={reveal}
+                      icon={<ChevronDown className="h-3 w-3" />}
+                      className="ml-auto shrink-0"
                     >
-                      Verify risky ({riskyIds.length})
+                      Filters
                     </TapeDeckButton>
-                    <TapeDeckButton
-                      size="sm"
-                      disabled={suggestedCount === 0 || batchRelinking}
-                      title={
-                        suggestedCount === 0
-                          ? 'No selected audio mismatches with known library tracks'
-                          : `Relink ${suggestedCount} selected audio mismatches to their identified tracks`
-                      }
-                      onClick={() => void handleBatchRelink()}
-                      icon={
-                        batchRelinking ? (
-                          <Loader2 className="h-3 w-3 animate-spin" />
-                        ) : (
-                          <Link2 className="h-3 w-3" />
-                        )
-                      }
-                    >
-                      Relink suggested ({suggestedCount})
-                    </TapeDeckButton>
-                    <TapeDeckButton size="sm" onClick={() => void handleReload()} icon={<RefreshCw className="h-3 w-3" />} title="Reload preview">
-                      Refresh
-                    </TapeDeckButton>
-                  </div>
+                  )}
                 </div>
 
                 {verifyRunning && verifyStatus && (
@@ -602,7 +734,7 @@ export const RenameModal: React.FC<RenameModalProps> = ({ scope, onClose, onRena
                   tabIndex={0}
                   role="region"
                   aria-label="Rename preview files (scrollable)"
-                  className="virtual-scroll flex-1 min-h-[16rem] sm:flex-none sm:max-h-[min(450px,55vh)] overflow-y-auto border border-[#222222] rounded-[4px] bg-[#0d0d0d] divide-y divide-[#1c1c1c]"
+                  className="virtual-scroll flex-1 min-h-[16rem] sm:flex-none sm:max-h-[min(450px,55vh)] overflow-y-auto border border-[#222222] rounded-[4px] bg-[#0d0d0d] p-1"
                 >
                   <div
                     style={{
@@ -613,10 +745,6 @@ export const RenameModal: React.FC<RenameModalProps> = ({ scope, onClose, onRena
                   >
                     {rowVirtualizer.getVirtualItems().map((virtualRow) => {
                       const item: RenamePreviewItem = filteredItems[virtualRow.index];
-                      const isSelected = selectedIds.has(item.file_id);
-                      const diff = diffPaths(item.current_path, item.proposed_path);
-                      const mismatch = item.verification?.status === 'mismatch';
-
                       return (
                         <div
                           key={item.file_id}
@@ -629,87 +757,14 @@ export const RenameModal: React.FC<RenameModalProps> = ({ scope, onClose, onRena
                             width: '100%',
                             transform: `translateY(${virtualRow.start}px)`,
                           }}
-                          className={`p-2.5 transition-colors flex items-start gap-2.5 ${
-                            isSelected ? 'bg-[#181818]' : 'hover:bg-[#141414]'
-                          }`}
                         >
-                          <div className="pt-0.5 shrink-0" title={mismatch ? 'Blocked: the audio is a different track' : undefined}>
-                            <SelectionCheckbox
-                              name={`rename-file-${item.file_id}`}
-                              checked={isSelected}
-                              disabled={mismatch}
-                              onChange={() => toggleSelect(item.file_id)}
-                              label={`Select rename for ${item.proposed_path}`}
-                              inline
-                            />
-                          </div>
-
-                          <div className="min-w-0 flex-1">
-                            <div
-                              tabIndex={0}
-                              role="group"
-                              aria-label="Current and proposed path (scrolls horizontally)"
-                              className="overflow-x-auto pb-1 font-mono text-[11px] leading-tight"
-                            >
-                              <div className="w-max min-w-full space-y-1 whitespace-nowrap">
-                                <div className="flex items-center gap-1.5 text-neutral-400">
-                                  <span className="shrink-0 text-[10px] uppercase text-neutral-500 font-bold">From:</span>
-                                  <span title={item.current_path}>{item.current_path}</span>
-                                </div>
-                                <div className="flex items-center gap-1.5 text-[#e5a00d]/80">
-                                  <ArrowRight className="h-3 w-3 shrink-0 text-[#e5a00d]/70" />
-                                  <span className="shrink-0 text-[10px] uppercase text-[#e5a00d]/80 font-bold">To:</span>
-                                  <span title={item.proposed_path}>
-                                    {diff.prefix}
-                                    <mark className="rounded-[2px] bg-[#e5a00d]/25 px-0.5 font-semibold text-[#ffc94d]">
-                                      {diff.changed}
-                                    </mark>
-                                    {diff.suffix}
-                                  </span>
-                                </div>
-                              </div>
-                            </div>
-                            {mismatch && item.verification && (
-                              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
-                                <p className="flex items-start gap-1.5 break-words font-mono text-[11px] text-[var(--status-error)]">
-                                  <TriangleAlert className="mt-0.5 h-3 w-3 shrink-0" />
-                                  <span>
-                                    Audio is actually: {item.verification.actual_title ?? 'unknown track'}
-                                    {item.verification.actual_artist ? ` — ${item.verification.actual_artist}` : ''}
-                                  </span>
-                                </p>
-                                {item.verification.actual_track_id ? (
-                                  <TapeDeckButton
-                                    size="sm"
-                                    disabled={busyFileId === item.file_id}
-                                    title={`Link this file to ${item.verification.actual_title ?? 'that track'} instead of its current track`}
-                                    onClick={() => {
-                                      const target = item.verification?.actual_track_id;
-                                      if (target) void relink(item.file_id, target);
-                                    }}
-                                    icon={
-                                      busyFileId === item.file_id ? (
-                                        <Loader2 className="h-3 w-3 animate-spin" />
-                                      ) : (
-                                        <Link2 className="h-3 w-3" />
-                                      )
-                                    }
-                                  >
-                                    Relink to this track
-                                  </TapeDeckButton>
-                                ) : (
-                                  <span className="font-mono text-[11px] text-[var(--text-muted)]">
-                                    Not in your library — no track to relink to
-                                  </span>
-                                )}
-                              </div>
-                            )}
-                            <div className="tab-strip mt-1 h-4 overflow-x-auto">
-                              {item.reasons.map((code) => (
-                                <ReasonChip key={code} code={code} />
-                              ))}
-                            </div>
-                          </div>
+                          <RenameRow
+                            item={item}
+                            isSelected={selectedIds.has(item.file_id)}
+                            busy={busyFileId === item.file_id}
+                            onToggleSelect={toggleSelect}
+                            onRelink={(fileId, target) => void relink(fileId, target)}
+                          />
                         </div>
                       );
                     })}

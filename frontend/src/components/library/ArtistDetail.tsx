@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   Ban,
   CheckSquare,
@@ -21,6 +21,7 @@ import type { UseIssuesReturn } from '@/hooks/useIssues';
 import { MONITOR_OPTIONS } from '@/types/monitoring';
 import type { MetadataProfilePreview } from '@/types/metadataProfiles';
 import { useArtistDetail, type MonitorPreset } from '@/hooks/useArtistDetail';
+import { useLibraryInProgressView } from '@/hooks/useLibraryInProgress';
 import { useLidarrSearch } from '@/hooks/useLidarrSearch';
 import { useMetadataProfileDryRun, useMetadataProfilePreview, useMetadataProfiles } from '@/hooks/useMetadataProfiles';
 import { useDiscographyFilter } from '@/hooks/useDiscographyFilter';
@@ -28,7 +29,7 @@ import { useBulkSelection } from '@/hooks/useBulkSelection';
 import { useAlbumBulkEdit } from '@/hooks/useAlbumBulkEdit';
 import { errorMessage } from '@/services/apiClient';
 import { deleteExclusion } from '@/services/exclusionsService';
-import { ConfirmDialog, MachinedCard, TactileSwitch, TapeDeckButton, TabStrip, CassetteLoader, OverflowMenu, type OverflowMenuItem } from '@/components/ui';
+import { ConfirmDialog, MachinedCard, MonitorLed, TactileSwitch, TapeDeckButton, TabStrip, CassetteLoader, OverflowMenu, deriveStatusLed, type OverflowMenuItem } from '@/components/ui';
 import { DetailHeaderBar, PageFrame } from '@/components/layout';
 
 import { ArtistAlbumCard } from './ArtistAlbumCard';
@@ -163,6 +164,14 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
 }) => {
   const detail = useArtistDetail(artistId, onToast, onChanged);
   const { artist, loading, refreshing, patchAlbumMonitored, patchArtistMonitored, patchArtistTags, reloadArtist } = detail;
+  const { isArtistActive, settledVersion } = useLibraryInProgressView();
+  const lastSettledRef = useRef<number>(settledVersion);
+  useEffect(() => {
+    if (settledVersion > lastSettledRef.current) {
+      lastSettledRef.current = settledVersion;
+      void reloadArtist();
+    }
+  }, [settledVersion, reloadArtist]);
   const [excludeOpen, setExcludeOpen] = useState<boolean>(false);
   const [removeArtistConfirmOpen, setRemoveArtistConfirmOpen] = useState<boolean>(false);
   const [removeArtistBusy, setRemoveArtistBusy] = useState<boolean>(false);
@@ -403,8 +412,8 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
             <div className="absolute inset-0 bg-gradient-to-t from-[#141414] via-[#141414]/85 to-transparent" />
           </div>
         )}
-        <div className="relative z-10 grid grid-cols-[7rem_minmax(0,1fr)] sm:grid-cols-[9rem_minmax(0,1fr)] gap-x-2 sm:gap-x-4 p-2 sm:p-4">
-          <div className="relative h-28 w-28 sm:h-36 sm:w-36 rounded-[4px] bg-[#1a1a1a] border-2 border-[#e5a00d]/70 overflow-hidden flex items-center justify-center shadow-xl">
+        <div className="relative z-10 grid grid-cols-[7rem_minmax(0,1fr)] sm:grid-cols-[9rem_minmax(0,1fr)] gap-x-2 gap-y-2 sm:gap-x-4 sm:gap-y-0 p-2 sm:p-4">
+          <div className="relative h-28 w-28 sm:h-36 sm:w-36 sm:row-span-2 rounded-[4px] bg-[#1a1a1a] border-2 border-[#e5a00d]/70 overflow-hidden flex items-center justify-center shadow-xl">
             {artist?.image_url ? (
               <img
                 src={artist.image_url}
@@ -418,13 +427,13 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
             )}
           </div>
 
-          <div className="min-w-0 flex flex-col justify-between gap-1.5 sm:gap-2">
+          <div className="min-w-0 flex flex-col gap-1.5 sm:gap-2 sm:self-start">
             <div className="flex items-start gap-1.5 min-w-0">
               <div className="min-w-0 flex-1">
-                <span className="hidden sm:block text-[10px] font-mono uppercase tracking-widest text-[#e5a00d]">
+                <span className="hidden sm:block text-micro font-mono uppercase tracking-widest text-[#e5a00d]">
                   Artist Catalog
                 </span>
-                <h2 className="text-[17px] sm:text-3xl font-black text-white font-mono tracking-tight leading-tight line-clamp-2 sm:line-clamp-1 break-words text-left">
+                <h2 className="text-[length:calc(17px*var(--text-scale,1))] sm:text-3xl font-black text-white font-mono tracking-tight leading-tight line-clamp-2 sm:line-clamp-1 break-words text-left">
                   {artist?.name}
                 </h2>
                 {artist && <ItemOriginCaption entity="artist" entityId={artist.id} title={artist.name} />}
@@ -460,7 +469,7 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
               aria-label="Genres"
             >
               {artist?.country && (
-                <span className="snap-start shrink-0 inline-flex h-[22px] items-center gap-1 px-1.5 rounded-[2px] text-[11px] font-mono font-bold bg-neutral-800 text-neutral-200 border border-neutral-700">
+                <span className="snap-start shrink-0 inline-flex h-[22px] items-center gap-1 px-1.5 rounded-[2px] text-tiny font-mono font-bold bg-neutral-800 text-neutral-200 border border-neutral-700">
                   <Globe className="h-3 w-3 text-[#e5a00d]" />
                   {artist.country}
                 </span>
@@ -468,7 +477,7 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
               {genreList.map((g) => (
                 <span
                   key={g}
-                  className="snap-start shrink-0 whitespace-nowrap inline-flex h-[22px] items-center px-1.5 rounded-[2px] text-[11px] font-mono bg-[#e5a00d]/10 text-[#e5a00d] border border-[#e5a00d]/30"
+                  className="snap-start shrink-0 whitespace-nowrap inline-flex h-[22px] items-center px-1.5 rounded-[2px] text-tiny font-mono bg-[#e5a00d]/10 text-[#e5a00d] border border-[#e5a00d]/30"
                 >
                   {g}
                 </span>
@@ -484,8 +493,11 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
                 onToast={onToast}
               />
             )}
+          </div>
 
-            <div className="flex items-center gap-1 sm:gap-2 min-w-0">
+          {(artist?.mbid || (isAdmin && artist) || artist?.bio) && (
+            <div className="col-span-2 sm:col-span-1 sm:col-start-2 min-w-0 flex flex-col gap-1.5 sm:gap-2 sm:self-end">
+              <div className="flex items-center gap-1 sm:gap-2 min-w-0">
               {artist?.mbid && (
                 <a
                   href={`https://musicbrainz.org/artist/${artist.mbid}`}
@@ -550,30 +562,43 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
                       </select>
                     </>
                   )}
-                  <TactileSwitch
-                    checked={!artist.excluded && artist.monitored === true}
-                    disabled={artist.excluded === true}
-                    variant={artist.excluded ? 'danger' : 'default'}
-                    title={
-                      artist.excluded
-                        ? `${artist.exclusion_reason || 'Excluded'}. Remove the exclusion to monitor it.`
-                        : undefined
-                    }
-                    onChange={(val) => void toggleArtist(val)}
-                    label={
-                      artist.excluded
-                        ? 'Excluded'
-                        : artist.monitored
-                        ? 'Monitored'
-                        : 'Unmonitored'
-                    }
-                    ariaLabel={
-                      artist.excluded
-                        ? `Excluded: ${artist.name}`
-                        : `Monitor ${artist.name}`
-                    }
-                    className="shrink-0 max-sm:-mx-1 max-sm:[&>span]:sr-only"
-                  />
+                  <span className="inline-flex items-center gap-2 shrink-0">
+                    <MonitorLed
+                      state={deriveStatusLed({
+                        monitored: artist.monitored ?? null,
+                        excluded: artist.excluded === true,
+                        total: artist.track_count,
+                        files: artist.track_file_count,
+                        missing: artist.missing_track_count,
+                        cutoffUnmet: artist.cutoff_unmet_track_count,
+                        inProgress: isArtistActive(artist.id),
+                      })}
+                    />
+                    <TactileSwitch
+                      checked={!artist.excluded && artist.monitored === true}
+                      disabled={artist.excluded === true}
+                      variant={artist.excluded ? 'danger' : 'default'}
+                      title={
+                        artist.excluded
+                          ? `${artist.exclusion_reason || 'Excluded'}. Remove the exclusion to monitor it.`
+                          : undefined
+                      }
+                      onChange={(val) => void toggleArtist(val)}
+                      label={
+                        artist.excluded
+                          ? 'Excluded'
+                          : artist.monitored
+                          ? 'Monitored'
+                          : 'Unmonitored'
+                      }
+                      ariaLabel={
+                        artist.excluded
+                          ? `Excluded: ${artist.name}`
+                          : `Monitor ${artist.name}`
+                      }
+                      className="shrink-0 max-sm:-mx-1 [&>span]:sr-only"
+                    />
+                  </span>
                 </>
               )}
             </div>
@@ -583,10 +608,11 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
                 {artist.bio}
               </p>
             )}
-          </div>
+            </div>
+          )}
         </div>
 
-        <div className="relative z-10 flex items-center justify-start gap-2 sm:gap-3 border-t border-[#1f1f1f] bg-black/30 px-2 sm:px-4 py-0.5 sm:py-1 text-[11px] leading-4 whitespace-nowrap overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden font-mono text-neutral-400">
+        <div className="relative z-10 flex items-center justify-start gap-2 sm:gap-3 border-t border-[#1f1f1f] bg-black/30 px-2 sm:px-4 py-0.5 sm:py-1 text-tiny leading-4 whitespace-nowrap overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden font-mono text-neutral-400">
           <span>{artist?.albums?.length || artist?.album_count || 0} Releases</span>
           <span aria-hidden="true">&bull;</span>
           <span>{artist?.track_file_count ?? 0} Tracks in Library</span>

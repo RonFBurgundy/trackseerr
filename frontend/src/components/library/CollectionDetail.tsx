@@ -6,6 +6,7 @@ import { MachinedCard, TapeDeckButton, CassetteLoader } from '@/components/ui';
 import { DetailHeaderBar, PageFrame } from '@/components/layout';
 
 import { CollectionArt } from './CollectionArt';
+import { CoverImage } from './CoverImage';
 
 export interface CollectionDetailProps {
   collectionId: string;
@@ -54,7 +55,7 @@ export const CollectionDetail: React.FC<CollectionDetailProps> = ({
             {col && <CollectionArt collection={col} iconClass="h-16 w-16 text-neutral-600" gridBg="bg-[#1f1f1f]" />}
           </div>
           <div className="flex-1 text-center sm:text-left space-y-2 min-w-0">
-            <span className="text-[10px] font-mono uppercase tracking-widest text-[#e5a00d]">Collection Drilldown</span>
+            <span className="text-micro font-mono uppercase tracking-widest text-[#e5a00d]">Collection Drilldown</span>
             <h2 className="text-2xl sm:text-3xl font-black text-white font-mono tracking-tight truncate">{col?.name}</h2>
             {col?.summary && <p className="text-xs text-neutral-300 font-mono">{col.summary}</p>}
             <div className="flex items-center justify-center sm:justify-start gap-3 pt-1">
@@ -81,11 +82,12 @@ export const CollectionDetail: React.FC<CollectionDetailProps> = ({
                 <MachinedCard key={alb.id} className="p-3 sm:p-4 flex flex-col justify-between gap-3 group">
                   <div className="flex items-center gap-3 min-w-0">
                     <div className="h-12 w-12 rounded-[3px] bg-[#1a1a1a] border border-[#2a2a2a] overflow-hidden flex-shrink-0 flex items-center justify-center">
-                      {alb.cover_url ? (
-                        <img src={alb.cover_url} alt={alb.title ?? ''} className="w-full h-full object-cover" />
-                      ) : (
-                        <Disc className="h-6 w-6 text-neutral-600" />
-                      )}
+                      <CoverImage
+                        src={alb.cover_url}
+                        alt=""
+                        className="w-full h-full object-cover"
+                        fallback={<Disc className="h-6 w-6 text-neutral-600" />}
+                      />
                     </div>
                     <div className="min-w-0 flex-1">
                       <h4 className="font-bold text-sm text-white truncate" title={alb.title ?? undefined}>

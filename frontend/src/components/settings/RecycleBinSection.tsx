@@ -5,6 +5,7 @@ import type { MediaManagementSettings } from '@/types/models';
 import { ApiError } from '@/services/apiClient';
 import { emptyRecycleBin } from '@/services/settingsService';
 import { inputClass, labelClass } from './formClasses';
+import { SettingHelp } from './SettingHelp';
 
 export interface RecycleBinSectionProps {
   settings: MediaManagementSettings | null;
@@ -41,12 +42,22 @@ export const RecycleBinSection: React.FC<RecycleBinSectionProps> = React.memo(({
 
   return (
     <div className="pt-2 border-t border-[#1f1f1f] space-y-3">
-      <div>
-        <h5 className="text-xs font-bold uppercase font-mono text-white">Recycle bin &amp; quarantine</h5>
-        <p className="text-[11px] text-neutral-400 font-mono mt-0.5">
-          When an upgrade replaces a file, the old one is moved here (never copied or deleted), so a hardlinked
-          seeding torrent keeps working. Both folders must be on the same filesystem as your library.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h5 className="text-xs font-bold uppercase font-mono text-white">Recycle bin &amp; quarantine</h5>
+          <p className="text-tiny text-neutral-400 font-mono mt-0.5 max-w-prose">
+            When an upgrade replaces a file, the old one is moved here (never copied or deleted), so a hardlinked
+            seeding torrent keeps working. Both folders must be on the same filesystem as your library.
+          </p>
+        </div>
+        <TapeDeckButton
+          type="button"
+          size="sm"
+          onClick={() => setConfirmEmpty(true)}
+          icon={<Trash2 className="h-4 w-4" />}
+        >
+          Empty recycle bin
+        </TapeDeckButton>
       </div>
 
       <div>
@@ -60,39 +71,27 @@ export const RecycleBinSection: React.FC<RecycleBinSectionProps> = React.memo(({
           placeholder={settings?.effective_recycle_bin_path ?? '<library>/.trackseerr-recycle'}
           className={`${inputClass} font-mono`}
         />
-        <p className="mt-1.5 text-[11px] font-mono text-neutral-500">
-          Leave empty for the default inside your library. Must be an absolute path, outside every download folder.
-        </p>
+        <SettingHelp more="Must be an absolute path, outside every download folder.">
+          Leave empty for the default inside your library.
+        </SettingHelp>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div>
-          <label htmlFor={daysId} className={labelClass}>Delete recycled files after (days)</label>
-          <input
-            id={daysId}
-            name="recycle_bin_cleanup_days"
-            type="number"
-            min={0}
-            step={1}
-            value={settings?.recycle_bin_cleanup_days ?? 30}
-            onChange={(e) => {
-              const n = Number.parseInt(e.target.value, 10);
-              onChange((prev) => (prev ? { ...prev, recycle_bin_cleanup_days: Number.isFinite(n) && n >= 0 ? n : 0 } : null));
-            }}
-            className={`${inputClass} font-mono`}
-          />
-          <p className="mt-1.5 text-[11px] font-mono text-neutral-500">0 keeps recycled files until you empty the bin.</p>
-        </div>
-        <div className="flex flex-col justify-end">
-          <TapeDeckButton
-            type="button"
-            size="sm"
-            onClick={() => setConfirmEmpty(true)}
-            icon={<Trash2 className="h-4 w-4" />}
-          >
-            Empty recycle bin
-          </TapeDeckButton>
-        </div>
+      <div>
+        <label htmlFor={daysId} className={labelClass}>Delete recycled files after (days)</label>
+        <input
+          id={daysId}
+          name="recycle_bin_cleanup_days"
+          type="number"
+          min={0}
+          step={1}
+          value={settings?.recycle_bin_cleanup_days ?? 30}
+          onChange={(e) => {
+            const n = Number.parseInt(e.target.value, 10);
+            onChange((prev) => (prev ? { ...prev, recycle_bin_cleanup_days: Number.isFinite(n) && n >= 0 ? n : 0 } : null));
+          }}
+          className={`${inputClass} font-mono`}
+        />
+        <SettingHelp>0 keeps recycled files until you empty the bin.</SettingHelp>
       </div>
 
       <div>
@@ -108,9 +107,9 @@ export const RecycleBinSection: React.FC<RecycleBinSectionProps> = React.memo(({
             name="recycle_bin_permanent_delete"
           />
         </div>
-        <p className="mt-1.5 text-[11px] font-mono text-neutral-500">
+        <SettingHelp>
           Off by default. An empty recycle bin folder never means &ldquo;delete&rdquo;: files are only deleted when this is on.
-        </p>
+        </SettingHelp>
       </div>
 
       <div>
@@ -124,10 +123,9 @@ export const RecycleBinSection: React.FC<RecycleBinSectionProps> = React.memo(({
           placeholder={settings?.effective_quarantine_folder_path ?? '<library>/.trackseerr-quarantine'}
           className={`${inputClass} font-mono`}
         />
-        <p className="mt-1.5 text-[11px] font-mono text-neutral-500">
-          Downloads rejected by the import security check. Torrent files are copied here and keep seeding; usenet and
-          Soulseek files are moved.
-        </p>
+        <SettingHelp more="Torrent files are copied here and keep seeding; usenet and Soulseek files are moved.">
+          Downloads rejected by the import security check.
+        </SettingHelp>
       </div>
 
       {warnings.length > 0 && (
@@ -135,7 +133,7 @@ export const RecycleBinSection: React.FC<RecycleBinSectionProps> = React.memo(({
           {warnings.map((w) => (
             <li
               key={w}
-              className="px-2 py-1.5 rounded-[3px] border border-[#e5a00d]/50 bg-[#e5a00d]/10 text-[11px] font-mono text-[#e5a00d]"
+              className="px-2 py-1.5 rounded-[3px] border border-[#e5a00d]/50 bg-[#e5a00d]/10 text-tiny font-mono text-[#e5a00d]"
             >
               {w}
             </li>

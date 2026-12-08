@@ -1,7 +1,7 @@
 import React, { useCallback, useState } from 'react';
 import { Plus, RefreshCw, Pencil, History, Trash2 } from 'lucide-react';
 import { PageActionsPortal } from '@/components/layout';
-import { TapeDeckButton, MachinedCard, TactileSwitch, ActionBar, ConfirmDangerButton, CassetteLoader } from '@/components/ui';
+import { TapeDeckButton, TactileSwitch, CassetteLoader, ListRow, StatusChip, ConfirmDialog } from '@/components/ui';
 import { useImportLists } from '@/hooks/useImportLists';
 import { useImportListEditor } from '@/hooks/useImportListEditor';
 import { useMonitoringDefaults } from '@/hooks/useMonitoringDefaults';
@@ -15,6 +15,8 @@ import { ItunesImportCard } from './ItunesImportCard';
 export interface ImportListsPanelProps {
   libraryMode: LibraryManagerMode;
   onToast: (msg: string, tone?: 'ok' | 'error') => void;
+  showAdvanced?: boolean;
+  onShowAdvancedChange?: (next: boolean) => void;
 }
 
 const COUNT_LABELS: ReadonlyArray<{ key: keyof ImportList['item_counts']; label: string }> = [
@@ -25,20 +27,34 @@ const COUNT_LABELS: ReadonlyArray<{ key: keyof ImportList['item_counts']; label:
   { key: 'skipped', label: 'skipped' },
 ];
 
-export const ImportListsPanel: React.FC<ImportListsPanelProps> = ({ libraryMode, onToast }) => {
+export const ImportListsPanel: React.FC<ImportListsPanelProps> = ({
+  libraryMode,
+  onToast,
+  showAdvanced = false,
+  onShowAdvancedChange,
+}) => {
   const toast = useCallback((msg: string, tone: 'ok' | 'error' = 'ok') => onToast(msg, tone), [onToast]);
   const lists = useImportLists(true, toast);
   const defaults = useMonitoringDefaults();
   const quality = useQualityProfiles(true, toast);
   const editor = useImportListEditor(lists.providers, defaults.addMonitorOption, lists.refresh, toast);
   const [historyList, setHistoryList] = useState<ImportList | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<ImportList | null>(null);
 
   const providerLabel = (id: string): string => lists.providers.find((p) => p.provider === id)?.label ?? id;
 
   return (
     <div className="space-y-4">
       <PageActionsPortal>
-        <div className="flex items-center justify-end gap-2">
+        <div className="flex items-center justify-end gap-3">
+          {onShowAdvancedChange && (
+            <TactileSwitch
+              checked={showAdvanced}
+              onChange={onShowAdvancedChange}
+              label="Show advanced"
+              name="show_advanced"
+            />
+          )}
           <TapeDeckButton
             size="sm"
             variant="amber"
@@ -67,77 +83,100 @@ export const ImportListsPanel: React.FC<ImportListsPanelProps> = ({ libraryMode,
         <div className="text-center py-12 text-neutral-500 font-mono text-sm">No import lists configured.</div>
       )}
 
-      <div className="grid grid-cols-1 gap-3 content-start">
+      <div className="grid grid-cols-1 gap-2 content-start">
         {lists.lists.map((l) => (
-          <MachinedCard key={l.id} className="p-3 sm:p-4 space-y-3">
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <h4 className="font-bold text-sm sm:text-base text-white truncate" title={l.name}>
-                  {l.name}
-                </h4>
-                <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono text-neutral-400">
-                  <span className="px-2 py-0.5 rounded-[2px] bg-[#1a1a1a] border border-[#2a2a2a] uppercase text-neutral-300">
-                    {providerLabel(l.provider)}
-                  </span>
-                  <span>Mode: {LIST_MONITOR_MODE_LABELS[l.monitor_mode]}</span>
-                </div>
-              </div>
+          <ListRow
+            key={l.id}
+            as="div"
+            title={l.name}
+            titleText={l.name}
+            subtitle={
+              <>
+                Mode: {LIST_MONITOR_MODE_LABELS[l.monitor_mode]} ·{' '}
+                {l.last_synced_at ? `Last sync: ${new Date(l.last_synced_at).toLocaleString()}` : 'Never synced'}
+              </>
+            }
+            tone={l.enabled ? 'default' : 'dim'}
+            chips={
+              <>
+                <StatusChip tone="neutral">{providerLabel(l.provider)}</StatusChip>
+                {l.last_status && (
+                  <StatusChip tone={l.last_status === 'ok' ? 'success' : 'error'}>
+                    {l.last_status.toUpperCase()}
+                  </StatusChip>
+                )}
+                {!l.enabled && <StatusChip tone="off">Disabled</StatusChip>}
+              </>
+            }
+            trailing={
               <TactileSwitch
                 checked={l.enabled}
                 onChange={(v) => void lists.setEnabled(l, v)}
                 title={l.enabled ? 'Disable list' : 'Enable list'}
                 ariaLabel={`Enable import list ${l.name}`}
               />
-            </div>
-
-            <div className="text-[11px] font-mono space-y-1">
-              <div className="flex flex-wrap items-center gap-2 text-neutral-400">
-                <span>{l.last_synced_at ? `Last sync: ${new Date(l.last_synced_at).toLocaleString()}` : 'Never synced'}</span>
-                {l.last_status && (
-                  <span className={`uppercase ${l.last_status === 'ok' ? 'text-[#22c55e]' : 'text-[#ef4444]'}`}>
-                    {l.last_status}
-                  </span>
+            }
+            details={
+              <div className="space-y-1 text-tiny font-mono">
+                {l.last_status === 'error' && l.last_error && (
+                  <div className="text-status-error break-words" role="alert">
+                    {l.last_error}
+                  </div>
                 )}
-              </div>
-              {l.last_status === 'error' && l.last_error && (
-                <div className="text-[#ef4444] break-words" role="alert">
-                  {l.last_error}
+                <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-neutral-400">
+                  {COUNT_LABELS.map((c) => (
+                    <span key={c.key}>
+                      {l.item_counts[c.key]} {c.label}
+                    </span>
+                  ))}
                 </div>
-              )}
-              <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-neutral-500">
-                {COUNT_LABELS.map((c) => (
-                  <span key={c.key}>
-                    {l.item_counts[c.key]} {c.label}
-                  </span>
-                ))}
               </div>
-            </div>
-
-            <ActionBar bay className="pt-1">
-              <TapeDeckButton
-                size="sm"
-                disabled={lists.syncingIds.has(l.id)}
-                onClick={() => void lists.syncNow(l.id)}
-                icon={<RefreshCw className={`h-3.5 w-3.5 ${lists.syncingIds.has(l.id) ? 'animate-spin' : ''}`} />}
-              >
-                Sync now
-              </TapeDeckButton>
-              <TapeDeckButton size="sm" onClick={() => editor.openEdit(l)} icon={<Pencil className="h-3.5 w-3.5" />}>
-                Edit
-              </TapeDeckButton>
-              <TapeDeckButton size="sm" onClick={() => setHistoryList(l)} icon={<History className="h-3.5 w-3.5" />}>
-                History
-              </TapeDeckButton>
-              <ConfirmDangerButton
-                idleLabel="Delete"
-                ariaLabel={`Delete ${l.name}`}
-                icon={<Trash2 className="h-3.5 w-3.5" />}
-                onConfirm={() => void lists.remove(l.id)}
-              />
-            </ActionBar>
-          </MachinedCard>
+            }
+            primaryActionKey="edit"
+            actions={[
+              {
+                key: 'sync',
+                label: 'Sync now',
+                disabled: lists.syncingIds.has(l.id),
+                icon: <RefreshCw className={`h-3.5 w-3.5 ${lists.syncingIds.has(l.id) ? 'animate-spin' : ''}`} />,
+                onSelect: () => void lists.syncNow(l.id),
+              },
+              {
+                key: 'edit',
+                label: 'Edit',
+                icon: <Pencil className="h-3.5 w-3.5" />,
+                onSelect: () => editor.openEdit(l),
+              },
+              {
+                key: 'history',
+                label: 'History',
+                icon: <History className="h-3.5 w-3.5" />,
+                onSelect: () => setHistoryList(l),
+              },
+              {
+                key: 'delete',
+                label: 'Delete',
+                variant: 'danger',
+                icon: <Trash2 className="h-3.5 w-3.5" />,
+                onSelect: () => setConfirmDelete(l),
+              },
+            ]}
+          />
         ))}
       </div>
+
+      <ConfirmDialog
+        isOpen={confirmDelete !== null}
+        title={confirmDelete ? `Delete ${confirmDelete.name}?` : 'Delete?'}
+        confirmLabel="Delete"
+        onConfirm={() => {
+          if (confirmDelete) void lists.remove(confirmDelete.id);
+          setConfirmDelete(null);
+        }}
+        onCancel={() => setConfirmDelete(null)}
+      >
+        This removes the import list from TrackSeerr.
+      </ConfirmDialog>
 
       <ItunesImportCard />
 
@@ -146,6 +185,8 @@ export const ImportListsPanel: React.FC<ImportListsPanelProps> = ({ libraryMode,
         providers={lists.providers}
         profiles={quality.profiles}
         libraryMode={libraryMode}
+        showAdvanced={showAdvanced}
+        onShowAdvancedChange={onShowAdvancedChange}
       />
       <ImportListHistoryModal list={historyList} onClose={() => setHistoryList(null)} />
     </div>

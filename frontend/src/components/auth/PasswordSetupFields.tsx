@@ -21,7 +21,7 @@ export interface PasswordSetupFieldsProps {
 
 const Hint: React.FC<{ ok: boolean; children: React.ReactNode }> = ({ ok, children }) => (
   <li
-    className={`flex items-center gap-1.5 text-[11px] font-mono ${
+    className={`flex items-center gap-1.5 text-tiny font-mono ${
       ok ? 'text-[var(--status-success)]' : 'text-[var(--text-muted)]'
     }`}
   >
@@ -73,7 +73,7 @@ export const PasswordSetupFields: React.FC<PasswordSetupFieldsProps> = ({
               />
             ))}
           </div>
-          <p className="mt-1 text-[11px] font-mono text-[var(--text-muted)]">
+          <p className="mt-1 text-tiny font-mono text-[var(--text-muted)]">
             Strength: {strength.label} (a hint only)
           </p>
         </div>

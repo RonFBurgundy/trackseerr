@@ -1,6 +1,6 @@
 import React, { useId, useState } from 'react';
 import { Pencil, Trash2 } from 'lucide-react';
-import { ConfirmDangerButton, FormField, MachinedCard, TapeDeckButton } from '@/components/ui';
+import { ConfirmDialog, FormField, ListRow, MachinedCard, StatusChip } from '@/components/ui';
 import type { MediaManagementSettings } from '@/types/models';
 import {
   RELEASE_PRIMARY_LABELS,
@@ -36,6 +36,7 @@ export const MetadataProfilesSection: React.FC<MetadataProfilesSectionProps> = (
   const defaultId = useId();
   const { profiles, loading, save, remove } = useMetadataProfiles(enabled, onToast);
   const [editing, setEditing] = useState<ReleaseOrNew | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<MetadataProfile | null>(null);
 
   const currentDefault = settings?.add_metadata_profile_id ?? null;
 
@@ -91,34 +92,44 @@ export const MetadataProfilesSection: React.FC<MetadataProfilesSectionProps> = (
       ) : profiles.length === 0 ? (
         <EmptyNote>No metadata profiles defined. Artists are monitored by their option alone.</EmptyNote>
       ) : (
-        <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
           {profiles.map((p) => (
-            <MachinedCard key={p.id} className="flex items-start justify-between gap-3 p-2.5 sm:p-3">
-              <div className="min-w-0">
-                <span className="break-words text-sm font-bold text-white">{p.name}</span>
-                <p className="mt-1 break-words text-xs font-mono text-neutral-400">{summarize(p)}</p>
-                <p className="mt-1 text-[11px] font-mono text-neutral-500">
+            <ListRow
+              key={p.id}
+              as="div"
+              title={p.name}
+              titleText={p.name}
+              subtitle={<span className="font-mono">{summarize(p)}</span>}
+              chips={
+                <StatusChip tone="neutral">
                   {p.artist_count} {p.artist_count === 1 ? 'artist' : 'artists'}
-                </p>
-              </div>
-              <div className="flex shrink-0 items-center gap-2">
-                <TapeDeckButton
-                  size="sm"
-                  aria-label={`Edit ${p.name}`}
-                  onClick={() => setEditing(p)}
-                  icon={<Pencil className="h-3.5 w-3.5" />}
-                />
-                <ConfirmDangerButton
-                  onConfirm={() => void handleDelete(p.id)}
-                  icon={<Trash2 className="h-3 w-3" />}
-                  ariaLabel={`Delete ${p.name}`}
-                  confirmLabel={p.artist_count > 0 ? `Clear ${p.artist_count} artists` : 'Confirm Delete'}
-                />
-              </div>
-            </MachinedCard>
+                </StatusChip>
+              }
+              details={<p className="break-words text-xs font-mono text-neutral-400">{summarize(p)}</p>}
+              primaryActionKey="edit"
+              actions={[
+                { key: 'edit', label: 'Edit', icon: <Pencil className="h-3.5 w-3.5" />, onSelect: () => setEditing(p) },
+                { key: 'delete', label: 'Delete', icon: <Trash2 className="h-3.5 w-3.5" />, variant: 'danger', onSelect: () => setConfirmDelete(p) },
+              ]}
+            />
           ))}
         </div>
       )}
+
+      <ConfirmDialog
+        isOpen={confirmDelete !== null}
+        title={confirmDelete ? `Delete ${confirmDelete.name}?` : 'Delete?'}
+        confirmLabel="Delete"
+        onConfirm={() => {
+          if (confirmDelete) void handleDelete(confirmDelete.id);
+          setConfirmDelete(null);
+        }}
+        onCancel={() => setConfirmDelete(null)}
+      >
+        {confirmDelete && confirmDelete.artist_count > 0
+          ? `This will clear the metadata profile from ${confirmDelete.artist_count} ${confirmDelete.artist_count === 1 ? 'artist' : 'artists'}.`
+          : 'This removes the metadata profile from TrackSeerr.'}
+      </ConfirmDialog>
 
       <MetadataProfileEditorModal target={editing} onClose={() => setEditing(null)} onSave={save} />
     </ProfileSection>

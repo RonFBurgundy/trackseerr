@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { CheckSquare, Disc, Eye, FileText, FileWarning, Copy, FolderInput, Layers, Loader2, Music, RefreshCw, SlidersHorizontal, Tag, User, UserPlus, X } from 'lucide-react';
+import { CheckSquare, Disc, FileText, FileWarning, Copy, FolderInput, HardDrive, Layers, Loader2, Music, RefreshCw, SlidersHorizontal, Tag, User, UserPlus, X } from 'lucide-react';
 import type { UseLibraryReturn, LibraryTab } from '@/hooks/useLibrary';
 import type { AppRoute, LibraryRoute, NavigateOptions } from '@/hooks/useAppRoute';
 import { useLibraryDrilldown } from '@/hooks/useLibraryDrilldown';
@@ -10,6 +10,8 @@ import { useLibraryManager } from '@/hooks/useLibraryManager';
 import { useLibrarySearch, type LibrarySearchItem } from '@/hooks/useLibrarySearch';
 import { useLibraryFacets } from '@/hooks/useLibraryFacets';
 import { useLibraryFilters } from '@/hooks/useLibraryFilters';
+import { useLibraryInProgress } from '@/hooks/useLibraryInProgress';
+import { useLibraryOwnedOnly } from '@/hooks/useLibraryOwnedOnly';
 import { useSmartCollections } from '@/hooks/useSmartCollections';
 import { useTags } from '@/hooks/useTags';
 import { useToast } from '@/hooks/useToast';
@@ -32,6 +34,7 @@ import {
   LibrarySearchResults,
   LibraryStatsBar,
   type LibrarySelectAction,
+  type LibraryStatus,
   LidarrMigrationBanner,
   DuplicatesModal,
   MbUnlinkedModal,
@@ -119,6 +122,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
     toggleAlbumMonitored,
     toggleTrackMonitored,
     refresh,
+    refreshStats,
     reloadCatalog,
   } = libraryHook;
 
@@ -137,7 +141,9 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   const [selectAction, setSelectAction] = useState<LibrarySelectAction | null>(null);
   const [searchInput, setSearchInput] = useState<string>('');
   const query = useDebouncedValue(searchInput, SEARCH_DEBOUNCE_MS);
-  const [monitoredOnly, setMonitoredOnly] = useState<boolean>(false);
+  const [status, setStatus] = useState<LibraryStatus | null>(null);
+  const monitoredOnly = status === 'monitored';
+  const { ownedOnly, setOwnedOnly } = useLibraryOwnedOnly();
   const [importScope, setImportScope] = useState<ManualImportScope | null>(null);
   const [renameScope, setRenameScope] = useState<RenameScope | null>(null);
   const [retagScope, setRetagScope] = useState<RetagScope | null>(null);
@@ -153,6 +159,17 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   const [listMode, setListMode] = useState<string | null>(null);
 
   const lidarrMode = (manager.state?.mode ?? listMode) === 'lidarr';
+  const statusFilter: LibraryStatus | null = !lidarrMode && status !== null && status !== 'monitored' ? status : null;
+  const { settledVersion } = useLibraryInProgress(Boolean(isAdmin && !lidarrMode));
+  const [liveRefreshToken, setLiveRefreshToken] = useState<number>(0);
+  const lastSettledRef = useRef<number>(settledVersion);
+  useEffect(() => {
+    if (settledVersion > lastSettledRef.current) {
+      lastSettledRef.current = settledVersion;
+      void refreshStats();
+      setLiveRefreshToken((n) => n + 1);
+    }
+  }, [settledVersion, refreshStats]);
   useEffect(() => {
     if (!isAdmin || lidarrMode) return;
     const controller = new AbortController();
@@ -191,6 +208,18 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       clearFilters();
     }
   }, [lidarrMode, clearFilters]);
+
+  useEffect(() => {
+    if (activeTab !== 'artists' && status === 'ended') {
+      setStatus(null);
+    }
+  }, [activeTab, status]);
+
+  useEffect(() => {
+    if (lidarrMode && status !== null && status !== 'monitored') {
+      setStatus(null);
+    }
+  }, [lidarrMode, status]);
 
   // Collections search is still resolved by the collections endpoint; the paged lists take `query` directly.
   // The paged catalog loads through the hook's tab; keep it in step with the route.
@@ -532,13 +561,13 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       onSelect: () => setIsFilterSheetOpen(true),
     });
   }
-  if (pagedTab) {
+  if ((activeTab === 'albums' || activeTab === 'tracks') && !lidarrMode) {
     toolItems.push({
-      key: 'monitored',
-      label: 'Monitored only',
-      icon: <Eye className="h-3.5 w-3.5" />,
-      checked: monitoredOnly,
-      onSelect: () => setMonitoredOnly((v: boolean) => !v),
+      key: 'owned',
+      label: 'Owned only',
+      icon: <HardDrive className="h-3.5 w-3.5" />,
+      checked: ownedOnly,
+      onSelect: () => setOwnedOnly(!ownedOnly),
     });
   }
   if (selectAction) {
@@ -583,7 +612,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
     });
   }
 
-  const statsFooter = <LibraryStatsBar stats={stats} showLegend={activeTab === 'artists'} />;
+  const statsFooter = <LibraryStatsBar stats={stats} tab={activeTab} />;
 
   return (
     <>
@@ -706,9 +735,14 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
         <ArtistsPanel
           query={query}
           monitoredOnly={monitoredOnly}
+          status={status}
+          statusFilter={statusFilter}
+          onStatusChange={setStatus}
+          lidarrMode={lidarrMode}
           facets={filtersQuery}
           isAdmin={isAdmin}
           reloadToken={catalogVersion}
+          refreshToken={liveRefreshToken}
           onOpenArtist={drill.openArtist}
           toolbarSlot={toolbarSlot}
           footer={statsFooter}
@@ -723,9 +757,15 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
         <AlbumsPanel
           query={query}
           monitoredOnly={monitoredOnly}
+          status={status}
+          statusFilter={statusFilter}
+          onStatusChange={setStatus}
+          lidarrMode={lidarrMode}
+          ownedOnly={ownedOnly && !lidarrMode}
           facets={filtersQuery}
           isAdmin={isAdmin}
           reloadToken={catalogVersion}
+          refreshToken={liveRefreshToken}
           onOpenAlbum={drill.openAlbum}
           toolbarSlot={toolbarSlot}
           footer={statsFooter}
@@ -744,9 +784,15 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
           <TracksPanel
             query={query}
             monitoredOnly={monitoredOnly}
+            status={status}
+            statusFilter={statusFilter}
+            onStatusChange={setStatus}
+            lidarrMode={lidarrMode}
+            ownedOnly={ownedOnly && !lidarrMode}
             facets={filtersQuery}
             isAdmin={isAdmin}
             reloadToken={catalogVersion}
+            refreshToken={liveRefreshToken}
             onToggleMonitored={toggleTrackMonitored}
             toolbarSlot={toolbarSlot}
             footer={statsFooter}

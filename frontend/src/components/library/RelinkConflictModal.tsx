@@ -46,9 +46,9 @@ const RelinkFileCard: React.FC<{ heading: string; file: RenameRelinkFile; better
 }) => (
   <div className="min-w-0 space-y-1.5 rounded-[4px] border border-[var(--border-default)] bg-[var(--bg-card)] p-3 font-mono text-xs">
     <div className="flex items-center justify-between gap-2">
-      <span className="text-[10px] font-bold uppercase tracking-widest text-[var(--text-secondary)]">{heading}</span>
+      <span className="text-micro font-bold uppercase tracking-widest text-[var(--text-secondary)]">{heading}</span>
       {better && (
-        <span className="rounded-[3px] border border-[#e5a00d]/50 bg-[#e5a00d]/10 px-1.5 py-0.5 text-[10px] leading-none text-[#ffc94d]">
+        <span className="rounded-[3px] border border-[#e5a00d]/50 bg-[#e5a00d]/10 px-1.5 py-0.5 text-micro leading-none text-[#ffc94d]">
           Higher quality
         </span>
       )}

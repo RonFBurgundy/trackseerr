@@ -1,9 +1,9 @@
 """Browse and statistics endpoints for artists, albums, and tracks."""
 
 import logging
-from typing import Any, Optional
+from typing import Annotated, Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status as http_status
 
 
 from trackseerr import lidarr_library
@@ -19,6 +19,7 @@ from trackseerr.api.schemas.library import (
     AlbumsPage,
     ArtistsPage,
     LibraryFacetsResponse,
+    LibraryInProgress,
     LibraryIndexResponse,
     LibrarySearchResponse,
     LibraryStats,
@@ -35,6 +36,7 @@ from trackseerr.clients.lidarr import (
 from trackseerr.album_track_hydration import hydrate_album_tracks
 from trackseerr.clients.mbid_enricher import MbidEnricherClient
 from trackseerr.exclusions import annotate_exclusions
+from trackseerr.library_activity import in_progress_ids
 from trackseerr.library_search import search_library
 from trackseerr.library_filters import LibraryFacetFilter, library_facets
 from trackseerr.storage import Database
@@ -102,6 +104,11 @@ def search_library_route(
     """Best matches across artists, albums and tracks, with a close-name suggestion for typos."""
     return search_library(db, q, limit)
 
+_STATUS_QUERY = Query(
+    description="Status-light filter: monitored, unmonitored, missing, upgrade, done, active, upcoming; artists also ended",
+)
+
+
 @router.get("/artists/paged", dependencies=[Depends(require_core_tier)], response_model=ArtistsPage, response_model_exclude_unset=True)
 def paged_artists(
     page: int = Query(1, ge=1, le=MAX_PAGE),
@@ -110,6 +117,7 @@ def paged_artists(
     sort_dir: str = Query("asc", pattern=_SORT_DIR),
     q: Optional[str] = Query(None, max_length=200),
     monitored_only: bool = False,
+    status: Annotated[Optional[str], _STATUS_QUERY] = None,
     facets: LibraryFacetFilter = Depends(facet_query),
     db: Database = Depends(get_db),
     client: Optional[LidarrClient] = Depends(get_lidarr_client),
@@ -117,10 +125,13 @@ def paged_artists(
 ) -> dict[str, Any]:
     """A page of library artists (with counts) plus the filtered total."""
     if _is_lidarr(db):
-        if not facets.is_empty():
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=NATIVE_ONLY_DETAIL)
+        if not facets.is_empty() or status is not None:
+            raise HTTPException(status_code=http_status.HTTP_409_CONFLICT, detail=NATIVE_ONLY_DETAIL)
         return _lidarr_paged(db, "artists", page, page_size, sort_key, sort_dir, q, monitored_only, None, client)
-    res = _paged("artists", page, page_size, sort_key, sort_dir, q, monitored_only, None, None, db, _enrich_artists, facets=facets)
+    res = _paged(
+        "artists", page, page_size, sort_key, sort_dir, q, monitored_only, None, None, db, _enrich_artists,
+        facets=facets, status=status,
+    )
     annotate_exclusions(db, "artist", res.get("records", []))
     return res
 
@@ -130,6 +141,7 @@ def artists_index(
     sort_dir: str = Query("asc", pattern=_SORT_DIR),
     q: Optional[str] = Query(None, max_length=200),
     monitored_only: bool = False,
+    status: Annotated[Optional[str], _STATUS_QUERY] = None,
     facets: LibraryFacetFilter = Depends(facet_query),
     db: Database = Depends(get_db),
     client: Optional[LidarrClient] = Depends(get_lidarr_client),
@@ -137,10 +149,10 @@ def artists_index(
 ) -> dict[str, Any]:
     """Scrubber groups ``[{label, offset, count}]`` for the artists list, in its order."""
     if _is_lidarr(db):
-        if not facets.is_empty():
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=NATIVE_ONLY_DETAIL)
+        if not facets.is_empty() or status is not None:
+            raise HTTPException(status_code=http_status.HTTP_409_CONFLICT, detail=NATIVE_ONLY_DETAIL)
         return _lidarr_index("artists", sort_key, sort_dir, q, monitored_only, None, client)
-    return _index("artists", sort_key, sort_dir, q, monitored_only, None, None, db, facets=facets)
+    return _index("artists", sort_key, sort_dir, q, monitored_only, None, None, db, facets=facets, status=status)
 
 @router.get("/albums/paged", dependencies=[Depends(require_core_tier)], response_model=AlbumsPage, response_model_exclude_unset=True)
 def paged_albums(
@@ -151,6 +163,8 @@ def paged_albums(
     q: Optional[str] = Query(None, max_length=200),
     monitored_only: bool = False,
     artist_id: Optional[str] = None,
+    has_file: Annotated[Optional[bool], Query(description="true: only albums with at least one library file; false: only albums without")] = None,
+    status: Annotated[Optional[str], _STATUS_QUERY] = None,
     facets: LibraryFacetFilter = Depends(facet_query),
     db: Database = Depends(get_db),
     client: Optional[LidarrClient] = Depends(get_lidarr_client),
@@ -158,10 +172,13 @@ def paged_albums(
 ) -> dict[str, Any]:
     """A page of library albums (with artist name and track count) plus the filtered total."""
     if _is_lidarr(db):
-        if not facets.is_empty():
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=NATIVE_ONLY_DETAIL)
+        if not facets.is_empty() or status is not None:
+            raise HTTPException(status_code=http_status.HTTP_409_CONFLICT, detail=NATIVE_ONLY_DETAIL)
         return _lidarr_paged(db, "albums", page, page_size, sort_key, sort_dir, q, monitored_only, artist_id, client)
-    res = _paged("albums", page, page_size, sort_key, sort_dir, q, monitored_only, artist_id, None, db, _enrich_albums, facets=facets)
+    res = _paged(
+        "albums", page, page_size, sort_key, sort_dir, q, monitored_only, artist_id, None, db, _enrich_albums,
+        facets=facets, has_file=has_file, status=status,
+    )
     annotate_exclusions(db, "album", res.get("records", []))
     return res
 
@@ -172,6 +189,8 @@ def albums_index(
     q: Optional[str] = Query(None, max_length=200),
     monitored_only: bool = False,
     artist_id: Optional[str] = None,
+    has_file: Annotated[Optional[bool], Query(description="true: only albums with at least one library file; false: only albums without")] = None,
+    status: Annotated[Optional[str], _STATUS_QUERY] = None,
     facets: LibraryFacetFilter = Depends(facet_query),
     db: Database = Depends(get_db),
     client: Optional[LidarrClient] = Depends(get_lidarr_client),
@@ -179,10 +198,10 @@ def albums_index(
 ) -> dict[str, Any]:
     """Scrubber groups for the albums list, in its order."""
     if _is_lidarr(db):
-        if not facets.is_empty():
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=NATIVE_ONLY_DETAIL)
+        if not facets.is_empty() or status is not None:
+            raise HTTPException(status_code=http_status.HTTP_409_CONFLICT, detail=NATIVE_ONLY_DETAIL)
         return _lidarr_index("albums", sort_key, sort_dir, q, monitored_only, artist_id, client)
-    return _index("albums", sort_key, sort_dir, q, monitored_only, artist_id, None, db, facets=facets)
+    return _index("albums", sort_key, sort_dir, q, monitored_only, artist_id, None, db, facets=facets, has_file=has_file, status=status)
 
 @router.get("/tracks/paged", dependencies=[Depends(require_core_tier)], response_model=TracksPage, response_model_exclude_unset=True)
 def paged_tracks(
@@ -194,7 +213,8 @@ def paged_tracks(
     monitored_only: bool = False,
     artist_id: Optional[str] = None,
     album_id: Optional[str] = None,
-    has_file: Optional[bool] = Query(None, description="true: only tracks with a library file; false: only tracks without"),
+    has_file: Annotated[Optional[bool], Query(description="true: only tracks with a library file; false: only tracks without")] = None,
+    status: Annotated[Optional[str], _STATUS_QUERY] = None,
     facets: LibraryFacetFilter = Depends(facet_query),
     db: Database = Depends(get_db),
     client: Optional[LidarrClient] = Depends(get_lidarr_client),
@@ -210,14 +230,14 @@ def paged_tracks(
     back empty is not retried for 10 minutes (see ``hydrate_album_tracks``).
     """
     if _is_lidarr(db):
-        if not facets.is_empty():
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=NATIVE_ONLY_DETAIL)
+        if not facets.is_empty() or status is not None:
+            raise HTTPException(status_code=http_status.HTTP_409_CONFLICT, detail=NATIVE_ONLY_DETAIL)
         return _lidarr_tracks_paged(page, page_size, sort_key, sort_dir, q, monitored_only, album_id, client)
     if album_id and page == 1 and not q and not monitored_only:
         hydrate_album_tracks(db, enricher, album_id, discovery=discovery)
     res = _paged(
         "tracks", page, page_size, sort_key, sort_dir, q, monitored_only, artist_id, album_id, db, _enrich_tracks,
-        facets=facets, has_file=has_file,
+        facets=facets, has_file=has_file, status=status,
     )
     annotate_exclusions(db, "track", res.get("records", []))
     return res
@@ -230,7 +250,8 @@ def tracks_index(
     monitored_only: bool = False,
     artist_id: Optional[str] = None,
     album_id: Optional[str] = None,
-    has_file: Optional[bool] = Query(None, description="true: only tracks with a library file; false: only tracks without"),
+    has_file: Annotated[Optional[bool], Query(description="true: only tracks with a library file; false: only tracks without")] = None,
+    status: Annotated[Optional[str], _STATUS_QUERY] = None,
     facets: LibraryFacetFilter = Depends(facet_query),
     db: Database = Depends(get_db),
     client: Optional[LidarrClient] = Depends(get_lidarr_client),
@@ -238,8 +259,25 @@ def tracks_index(
 ) -> dict[str, Any]:
     """Scrubber groups for the tracks list, in its order."""
     if _is_lidarr(db):
-        if not facets.is_empty():
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=NATIVE_ONLY_DETAIL)
+        if not facets.is_empty() or status is not None:
+            raise HTTPException(status_code=http_status.HTTP_409_CONFLICT, detail=NATIVE_ONLY_DETAIL)
         return _lidarr_tracks_index(sort_key, sort_dir, album_id, client)
-    return _index("tracks", sort_key, sort_dir, q, monitored_only, artist_id, album_id, db, facets=facets, has_file=has_file)
+    return _index("tracks", sort_key, sort_dir, q, monitored_only, artist_id, album_id, db, facets=facets, has_file=has_file, status=status)
+
+
+@router.get("/in-progress", dependencies=[Depends(require_core_tier)], response_model=LibraryInProgress)
+def library_in_progress(
+    db: Database = Depends(get_db),
+    _admin: dict[str, Any] = Depends(require_admin),
+) -> LibraryInProgress:
+    """IDs of library artists, albums, and tracks with an active download. Meant to be polled, so it is one cheap read."""
+    if _is_lidarr(db):
+        return LibraryInProgress(track_ids=[], album_ids=[], album_download_ids=[], artist_ids=[])
+    ids = in_progress_ids(db)
+    return LibraryInProgress(
+        track_ids=sorted(ids.track_ids),
+        album_ids=sorted(ids.album_ids),
+        album_download_ids=sorted(ids.direct_album_ids),
+        artist_ids=sorted(ids.artist_ids),
+    )
 

@@ -43,7 +43,7 @@ export const IssueComposer: React.FC<IssueComposerProps> = ({ disabled = false, 
         </p>
       )}
       <div className="flex items-center justify-between gap-2">
-        <span className={`text-[11px] font-mono ${tooLong ? 'text-[var(--status-error)]' : 'text-[var(--text-muted)]'}`}>
+        <span className={`text-tiny font-mono ${tooLong ? 'text-[var(--status-error)]' : 'text-[var(--text-muted)]'}`}>
           {body.length} / {ISSUE_MAX_COMMENT}
         </span>
         <TapeDeckButton

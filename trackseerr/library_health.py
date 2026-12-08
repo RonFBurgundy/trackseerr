@@ -10,6 +10,7 @@ import fnmatch
 import logging
 import os
 import re
+import sqlite3
 import stat
 import threading
 from dataclasses import dataclass, field
@@ -37,6 +38,7 @@ from trackseerr.media_servers.refresh_scheduler import request_library_refresh
 from trackseerr.naming import MAX_NAME_BYTES, truncate_utf8_bytes
 from trackseerr.recycle_bin import EXCLUDED_DIRNAMES, is_system_dirname, is_system_filename
 from trackseerr.redaction import safe_exc
+from trackseerr.storage_common import compact_library_name
 
 logger = logging.getLogger(__name__)
 
@@ -866,7 +868,9 @@ def run_check(
     if not _run_lock.acquire(blocking=False):
         raise LibraryHealthBusy("A library health check is already running")
     try:
-        return _run_tracked(db, server, Path(music_root), now or _now(), trigger)
+        run = _run_tracked(db, server, Path(music_root), now or _now(), trigger)
+        resolve_confident_weak_findings(db)
+        return run
     finally:
         _run_lock.release()
 
@@ -906,8 +910,40 @@ def start_check_async(db: Any, server: Optional[Any], *, music_root: Path | str)
 # ---------------------------------------------------------------------------
 
 
+def _opt_int(val: Any) -> Optional[int]:
+    if val is None or isinstance(val, bool):
+        return None
+    try:
+        return int(val)
+    except (TypeError, ValueError):
+        return None
+
+
+def _opt_float(val: Any) -> Optional[float]:
+    if val is None or isinstance(val, bool):
+        return None
+    try:
+        return float(val)
+    except (TypeError, ValueError):
+        return None
+
+
 def record_weak_match(
-    db: Any, path: str, *, track_id: str, title: str, source_name: str, strength: str
+    db: Any,
+    path: str,
+    *,
+    track_id: str,
+    title: str,
+    source_name: str,
+    strength: str,
+    reason: Optional[str] = None,
+    file_title: Optional[str] = None,
+    file_track_number: Optional[int] = None,
+    file_disc_number: Optional[int] = None,
+    file_duration: Optional[float] = None,
+    track_number: Optional[int] = None,
+    disc_number: Optional[int] = None,
+    track_duration: Optional[float] = None,
 ) -> bool:
     """Records a weak-match finding for an imported file. Never raises: a failure is logged and False returned."""
     try:
@@ -919,7 +955,20 @@ def record_weak_match(
                     "cause": CAUSE_WEAK,
                     "group_key": os.path.dirname(path),
                     "path": path,
-                    "detail": {"track_id": track_id, "title": title, "source_name": source_name, "strength": strength},
+                    "detail": {
+                        "track_id": track_id,
+                        "title": title,
+                        "source_name": source_name,
+                        "strength": strength,
+                        "reason": reason,
+                        "file_title": file_title,
+                        "file_track_number": _opt_int(file_track_number),
+                        "file_disc_number": _opt_int(file_disc_number),
+                        "file_duration": _opt_float(file_duration),
+                        "track_number": _opt_int(track_number),
+                        "disc_number": _opt_int(disc_number),
+                        "track_duration": _opt_float(track_duration),
+                    },
                 }
             ],
             _now().isoformat(),
@@ -928,6 +977,48 @@ def record_weak_match(
     except Exception as exc:  # noqa: BLE001 - recording is advisory; the import must never fail because of it
         logger.warning("Could not record weak-match finding for %s: %s", path, safe_exc(exc))
         return False
+
+
+def _is_confident_weak_finding(detail: Any) -> bool:
+    """True when an open weak-match finding would now be considered confident under current rules."""
+    if not isinstance(detail, dict):
+        return False
+    reason = detail.get("reason")
+    if not isinstance(reason, str):
+        return False
+    file_dur = _opt_float(detail.get("file_duration"))
+    track_dur = _opt_float(detail.get("track_duration"))
+    both_dur_positive = file_dur is not None and track_dur is not None and file_dur > 0 and track_dur > 0
+    if reason == "title_close" or reason.startswith("title_close_tie_"):
+        file_title = detail.get("file_title")
+        title = detail.get("title")
+        if not isinstance(file_title, str) or not isinstance(title, str):
+            return False
+        compact_file = compact_library_name(file_title)
+        if not compact_file or compact_file != compact_library_name(title):
+            return False
+        return not (both_dur_positive and abs(file_dur - track_dur) > 3.0)
+    if reason == "title_tie_duration":
+        return both_dur_positive and abs(file_dur - track_dur) <= 3.0
+    return False
+
+
+def resolve_confident_weak_findings(db: Any) -> int:
+    """Deletes open weak-match findings that now qualify as confident; dismissed rows are never touched."""
+    try:
+        findings = db.list_library_health_findings()
+        removed = 0
+        for finding in findings:
+            if finding.get("kind") != KIND_WEAK:
+                continue
+            if _is_confident_weak_finding(finding.get("detail")):
+                removed += db.delete_library_health_finding_by_path(finding["path"], kind=KIND_WEAK)
+        if removed > 0:
+            logger.info("Resolved %d confident weak-match finding(s)", removed)
+        return removed
+    except sqlite3.Error as exc:
+        logger.warning("Could not resolve confident weak-match findings: %s", safe_exc(exc))
+        return 0
 
 
 # ---------------------------------------------------------------------------
@@ -1063,6 +1154,7 @@ class LibraryHealthWorker:
         def _loop() -> None:
             if not self._stop_event.wait(initial_delay):
                 while not self._stop_event.is_set():
+                    resolve_confident_weak_findings(db)
                     self.run_if_due(db, config)
                     if wait_for_next_cycle(self._stop_event, lambda: float(interval_seconds)):
                         break

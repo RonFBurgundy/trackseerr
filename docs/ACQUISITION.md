@@ -88,7 +88,7 @@ What to expect:
 
 Add indexers in **Settings > Media Management > Indexers**. TrackSeerr supports Torznab (torrents) and Newznab (Usenet). Prowlarr, Jackett, and NZBHydra2 all provide these.
 
-For a single Prowlarr indexer, the address is the indexer's Torznab or Newznab feed without the trailing `/api`, such as `http://prowlarr:9696/1`. Copy the API key from Prowlarr. To bring in all your Prowlarr indexers at once, use [Sync indexers from Prowlarr](#sync-indexers-from-prowlarr) instead.
+Adding by hand is only for indexers you don't manage in Prowlarr. Paste the indexer's Torznab or Newznab address without the trailing `/api`. If you use Prowlarr, don't add indexers here: set TrackSeerr up as a Lidarr app in Prowlarr and it sends them for you. See [Sync indexers from Prowlarr](#sync-indexers-from-prowlarr).
 
 Torrent indexers have seeding rules. Leave a field empty to use the global value.
 
@@ -154,6 +154,10 @@ How a release is chosen:
 3. Within the same quality, the higher custom format score wins.
 
 Use the **Release tester** in **Profiles** to paste a release title and see how it scores.
+
+### After you change a profile
+
+Files you already have keep the quality status they had when they were added. A green quality badge means the file meets its profile's cutoff; orange means it is below the cutoff and an upgrade is wanted. After you change a profile's cutoff or allowed qualities, or after a Lidarr import, run **Recheck Quality Cutoff** on the **Tasks** page. It checks every file against its profile again and only changes the ones that are wrong. Files that turn orange are picked up by the upgrade search, a hundred at a time, so turn off upgrades on the profile first if you don't want that yet.
 
 ## How searching works
 

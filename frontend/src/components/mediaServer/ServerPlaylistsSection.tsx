@@ -3,7 +3,7 @@ import { RefreshCw, X } from 'lucide-react';
 import type { User } from '@/types/models';
 import type { MediaServerKind } from '@/types/mediaServer';
 import { useServerPlaylists } from '@/hooks/useServerPlaylists';
-import { TapeDeckButton, MachinedCard, CassetteLoader } from '@/components/ui';
+import { TapeDeckButton, MachinedCard, CassetteLoader, StatusChip } from '@/components/ui';
 import { ServerPlaylistDetailModal } from './ServerPlaylistDetailModal';
 
 export interface ServerPlaylistsSectionProps {
@@ -12,9 +12,6 @@ export interface ServerPlaylistsSectionProps {
   kind: MediaServerKind;
   users: User[];
 }
-
-const ADOPTED_BADGE =
-  'px-2 py-0.5 rounded-[2px] border text-[10px] font-mono uppercase tracking-wide bg-[#22c55e]/10 border-[#22c55e]/40 text-[#22c55e]';
 
 export const ServerPlaylistsSection: React.FC<ServerPlaylistsSectionProps> = ({
   serverId,
@@ -40,7 +37,7 @@ export const ServerPlaylistsSection: React.FC<ServerPlaylistsSectionProps> = ({
               value={state.selectedUser ?? ''}
               onChange={(e) => state.setSelectedUser(e.target.value)}
               aria-label={`${serverName} user`}
-              className="bg-[#0d0d0d] border border-[#2a2a2a] rounded-[3px] px-2.5 py-1.5 min-h-[36px] sm:min-h-0 text-[13px] sm:text-sm text-white font-mono focus:outline-none focus:border-[#e5a00d]"
+              className="bg-[#0d0d0d] border border-[#2a2a2a] rounded-[3px] px-2.5 py-1.5 min-h-[36px] sm:min-h-0 text-compact sm:text-sm text-white font-mono focus:outline-none focus:border-[#e5a00d]"
             >
               <option value="">Default account</option>
               {users.map((u) => (
@@ -108,7 +105,7 @@ export const ServerPlaylistsSection: React.FC<ServerPlaylistsSectionProps> = ({
             >
               {pl.adopted_playlist_id && (
                 <div className="flex items-center gap-1.5">
-                  <span className={ADOPTED_BADGE}>Adopted</span>
+                  <StatusChip tone="success">Adopted</StatusChip>
                 </div>
               )}
               <h4 className="font-bold text-sm sm:text-base text-white truncate" title={pl.title}>

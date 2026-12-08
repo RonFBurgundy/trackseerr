@@ -472,6 +472,21 @@ def _auto_one(db: Any, enricher: Any, album_id: str, counts: dict[str, int]) -> 
     return False
 
 
+def auto_match_album(db: Any, enricher: Any, album_id: str) -> dict[str, int]:
+    """Links one unlinked album when its best MusicBrainz match is certain, else stores a suggestion."""
+    counts: dict[str, int] = dict.fromkeys(_AUTO_KEYS, 0)
+    try:
+        album = db.get_library_album(album_id)
+        if album is None or str(album.get("mb_release_group_id") or "").strip():
+            return counts
+        counts["albums"] = 1
+        _auto_one(db, enricher, album_id, counts)
+    except (sqlite3.Error, requests.RequestException, ValueError) as exc:
+        logger.warning("Automatic match for album %s failed: %s", album_id, safe_exc(exc))
+        counts["errors"] += 1
+    return counts
+
+
 def auto_match_unlinked(
     db: Any,
     enricher: Any,

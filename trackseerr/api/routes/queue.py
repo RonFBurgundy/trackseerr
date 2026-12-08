@@ -8,7 +8,7 @@ from pydantic import BaseModel
 from trackseerr.api.response_models import ApiModel
 
 from trackseerr.api.dependencies import get_db, require_admin
-from trackseerr.activity_service import _finished_torrent, _seeding_torrent
+from trackseerr.activity_service import _finished_torrent, _retire_queue_row
 from trackseerr.api.schemas.queue import QueueCancelResponse
 from trackseerr.clients.acquisition import get_acquisition_driver
 from trackseerr.models import DownloadStatus
@@ -126,8 +126,5 @@ def cancel_download(
             except Exception as e:
                 logger.warning("Could not signal cancel to download client %s: %s", client_id, e)
 
-    if _seeding_torrent(item):
-        db.hide_active_download_from_queue(download_id)
-    else:
-        db.delete_active_download(download_id)
+    _retire_queue_row(db, item)
     return {"status": "cancelled", "id": download_id}

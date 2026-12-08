@@ -124,6 +124,53 @@ def test_merges_duplicate_mbid_artists_and_same_title_albums(db: Database, tmp_p
     assert _count(db, "SELECT COUNT(*) FROM item_events WHERE artist_id = 'a2' AND message LIKE 'Merged artist ''Jay Z''%'") == 1
 
 
+def test_realign_track_artists_fixes_mismatched_tracks(db: Database):
+    _artist(db, "mac", "Mac Miller")
+    _artist(db, "ari", "Ariana Grande")
+    _album(db, "alb-1", "mac", "The Divine Feminine")
+    db.conn.execute(
+        "INSERT INTO library_tracks (id, album_id, artist_id, title, clean_title, track_number, disc_number) "
+        "VALUES ('trk-1', 'alb-1', 'ari', 'My Favorite Part', 'my favorite part', 1, 1)"
+    )
+    db.conn.commit()
+
+    counts: dict[str, int] = {"track_artists_realigned": 0, "errors": 0}
+    artist_repair.realign_track_artists(db, counts)
+
+    assert counts["track_artists_realigned"] == 1
+    assert counts["errors"] == 0
+    row = db.conn.execute("SELECT artist_id FROM library_tracks WHERE id = 'trk-1'").fetchone()
+    assert row["artist_id"] == "mac"
+
+    counts_second: dict[str, int] = {"track_artists_realigned": 0, "errors": 0}
+    artist_repair.realign_track_artists(db, counts_second)
+    assert counts_second["track_artists_realigned"] == 0
+
+
+def test_run_artist_repair_reports_realigned_tracks(db: Database):
+    _artist(db, "mac", "Mac Miller", "11111111-1111-1111-1111-111111111111")
+    _artist(db, "ari", "Ariana Grande", "22222222-2222-2222-2222-222222222222")
+    _album(db, "alb-1", "mac", "The Divine Feminine")
+    db.conn.execute(
+        "INSERT INTO library_tracks (id, album_id, artist_id, title, clean_title, track_number, disc_number) "
+        "VALUES ('trk-1', 'alb-1', 'ari', 'My Favorite Part', 'my favorite part', 1, 1)"
+    )
+    db.conn.commit()
+
+    enricher = FakeEnricher(
+        {
+            "11111111-1111-1111-1111-111111111111": "Mac Miller",
+            "22222222-2222-2222-2222-222222222222": "Ariana Grande",
+        }
+    )
+    counts = run_artist_repair(db, enricher)
+
+    assert counts["track_artists_realigned"] == 1
+    assert counts["errors"] == 0
+    row = db.conn.execute("SELECT artist_id FROM library_tracks WHERE id = 'trk-1'").fetchone()
+    assert row["artist_id"] == "mac"
+
+
 def test_merge_keeps_the_exact_mb_name_and_fills_gaps(db: Database):
     _artist(db, "m1", "Motley Crue", "mc-id")
     _artist(db, "m2", "Mötley Crüe", None)
@@ -629,3 +676,32 @@ def test_merges_idless_duplicate_artists_and_replaced_mbid_collisions(db: Databa
     cd_row = db.conn.execute("SELECT id, mbid FROM library_artists WHERE name = 'Champagne Drip'").fetchone()
     assert cd_row["mbid"] == FELIX_REAL
     assert _count(db, "SELECT COUNT(*) FROM library_albums WHERE id = 'cd-alb' AND artist_id = ?", cd_row["id"]) == 1
+
+
+
+def test_realign_skips_various_artists_albums(db: Database) -> None:
+    from trackseerr.clients.mbid_enricher import VARIOUS_ARTISTS_MBID
+
+    _artist(db, "va", "Various Artists", VARIOUS_ARTISTS_MBID)
+    _artist(db, "perf", "Performer", FELIX_REAL)
+    _album(db, "va-alb", "va", "VA Compilation")
+    _album(db, "norm-alb", "perf", "Normal Album")
+    with db._lock:
+        db.conn.execute(
+            "INSERT INTO library_tracks (id, album_id, artist_id, title, clean_title, sort_title, search_text, search_clean, track_number, disc_number, monitored) "
+            "VALUES ('t-va', 'va-alb', 'perf', 'Comp Track', 'comp track', 'comp track', 'comp track', 'comp track', 1, 1, 1)"
+        )
+        db.conn.execute(
+            "INSERT INTO library_tracks (id, album_id, artist_id, title, clean_title, sort_title, search_text, search_clean, track_number, disc_number, monitored) "
+            "VALUES ('t-norm', 'norm-alb', 'va', 'Wrong Owner', 'wrong owner', 'wrong owner', 'wrong owner', 'wrong owner', 1, 1, 1)"
+        )
+        db.conn.commit()
+
+    counts: dict[str, int] = {}
+    artist_repair.realign_track_artists(db, counts)
+
+    assert counts["track_artists_realigned"] == 1
+    va_owner = db.conn.execute("SELECT artist_id FROM library_tracks WHERE id = 't-va'").fetchone()[0]
+    norm_owner = db.conn.execute("SELECT artist_id FROM library_tracks WHERE id = 't-norm'").fetchone()[0]
+    assert va_owner == "perf"
+    assert norm_owner == "perf"

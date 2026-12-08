@@ -6,7 +6,7 @@ import { errorMessage } from '@/services/apiClient';
 import { pagedFetcher, useVirtualPagedList, type ListKey } from '@/hooks/useVirtualPagedList';
 import { usePolling } from '@/hooks/usePolling';
 import { useListSelection } from '@/hooks/useListSelection';
-import { ConfirmDangerButton, ConfirmDialog, TactileSwitch, TapeDeckButton, type OverflowMenuItem } from '@/components/ui';
+import { ConfirmDangerButton, ConfirmDialog, StatusChip, TactileSwitch, TapeDeckButton, type OverflowMenuItem } from '@/components/ui';
 import { SeedingLine } from './SeedingLine';
 import { SoulseekQueueDetail } from './SoulseekQueueDetail';
 import { ManualImportModal } from '@/components/manualImport';
@@ -16,9 +16,9 @@ import {
   ListPanel,
   ProgressMeter,
   ScrubberRail,
-  formatBytes,
   formatDateTime,
   formatEta,
+  formatTransferSize,
   orDash,
   type FlatListColumn,
   type RowTone,
@@ -34,25 +34,18 @@ const rowTone = (r: ActivityQueueRecord): RowTone => (r.stalled ? 'warning' : nu
 const NO_GROUPS = [] as const;
 
 const TitleCell: React.FC<{ record: ActivityQueueRecord }> = ({ record }) => (
-  <span className="flex flex-col min-w-0">
-    <span className="truncate">{orDash(record.title)}</span>
-    {record.peer && <SoulseekQueueDetail record={record} />}
-  </span>
+  <span className="truncate">{orDash(record.title)}</span>
 );
 
 const StatusCell: React.FC<{ record: ActivityQueueRecord }> = ({ record }) => {
   const reason = record.stalled_reason || record.messages.join(' | ') || 'Stalled';
   return (
     <span className="inline-flex flex-wrap items-center gap-1.5">
-      <span className="uppercase text-[10px] font-bold text-neutral-300">{record.status}</span>
+      <StatusChip tone="info">{record.status}</StatusChip>
       {record.stalled && (
-        <span
-          title={reason}
-          aria-label={`Stalled: ${reason}`}
-          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] border border-[#e5a00d]/50 bg-[#e5a00d]/10 text-[#e5a00d] text-[10px] font-bold uppercase cursor-help"
-        >
-          <AlertTriangle className="h-3 w-3" /> Stalled
-        </span>
+        <StatusChip tone="attention" title={reason} aria-label={`Stalled: ${reason}`}>
+          <AlertTriangle /> Stalled
+        </StatusChip>
       )}
       {record.seeding && <SeedingLine seeding={record.seeding} />}
     </span>
@@ -223,6 +216,7 @@ export const ActivityQueuePanel: React.FC<ActivityPanelProps> = ({ onToast }) =>
       { key: 'artist', label: 'Artist', sortable: true, width: 'minmax(120px,1fr)', truncate: true, mobile: 'sub', render: (r) => orDash(r.artist) },
       { key: 'album', label: 'Album', width: 'minmax(120px,1fr)', truncate: true, xlOnly: true, mobile: 'sub', render: (r) => orDash(r.album) },
       { key: 'title', label: 'Title', sortable: true, width: 'minmax(140px,1.4fr)', truncate: true, mobile: 'title', render: (r) => <TitleCell record={r} /> },
+      { key: 'peer', label: 'Peer', width: 'minmax(0,1fr)', mobile: 'meta', hideOnMobile: false, render: (r) => (r.peer ? <SoulseekQueueDetail record={r} /> : null) },
       { key: 'quality', label: 'Quality', width: '80px', mobile: 'meta', render: (r) => orDash(r.quality) },
       { key: 'protocol', label: 'Protocol', width: '70px', xlOnly: true, hideOnMobile: true, render: (r) => orDash(r.protocol) },
       { key: 'indexer', label: 'Indexer', width: '100px', xlOnly: true, hideOnMobile: true, render: (r) => orDash(r.indexer) },
@@ -243,8 +237,8 @@ export const ActivityQueuePanel: React.FC<ActivityPanelProps> = ({ onToast }) =>
         xlOnly: true,
         mobile: 'hide',
         render: (r) => (
-          <span title="size left / total">
-            {formatBytes(r.sizeleft_bytes)} / {formatBytes(r.size_bytes)}
+          <span title="downloaded / total">
+            {formatTransferSize(r.size_bytes, r.sizeleft_bytes)}
           </span>
         ),
       },
@@ -339,7 +333,7 @@ export const ActivityQueuePanel: React.FC<ActivityPanelProps> = ({ onToast }) =>
     if (r.size_bytes != null || r.sizeleft_bytes != null) {
       details.push({
         label: 'Size',
-        value: `${formatBytes(r.sizeleft_bytes)} / ${formatBytes(r.size_bytes)}`,
+        value: formatTransferSize(r.size_bytes, r.sizeleft_bytes),
       });
     }
     if (r.added_at) details.push({ label: 'Added', value: formatDateTime(r.added_at) });
@@ -359,7 +353,7 @@ export const ActivityQueuePanel: React.FC<ActivityPanelProps> = ({ onToast }) =>
   const toolbar =
     selected.size > 0 ? (
       <>
-        <span className="self-center text-[11px] font-mono text-neutral-400">{selected.size} selected</span>
+        <span className="self-center text-tiny font-mono text-neutral-400">{selected.size} selected</span>
         <ConfirmDangerButton
           icon={<RotateCcw className="h-3.5 w-3.5" />}
           idleLabel="Retry selected"
@@ -393,7 +387,7 @@ export const ActivityQueuePanel: React.FC<ActivityPanelProps> = ({ onToast }) =>
       description="Active and pending downloads. Refreshes every 5 seconds."
       mode={list.mode}
       total={list.total}
-      toolbar={toolbar}
+      actions={toolbar}
     >
       <FlatList
         ariaLabel="Download queue"

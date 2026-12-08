@@ -1,12 +1,11 @@
 """Shared helpers and internal utilities for library routes."""
 
 import sqlite3
-import json
 import logging
 import os
 from pathlib import Path
 from collections.abc import Iterator, Sequence
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Literal, Optional
 
 from fastapi import Depends, HTTPException, Query, status
 from fastapi.responses import FileResponse, RedirectResponse, Response
@@ -273,6 +272,13 @@ def _versioned_art_url(kind: str, item_id: Any, version: Optional[str], fallback
     leaf = "image" if kind == "artist" else "cover"
     return f"/api/library/{kind}s/{item_id}/{leaf}?v={version}"
 
+def artist_tile_image_url(artist: dict[str, Any]) -> str:
+    """Returns the tile/detail image URL for a native artist: versioned local URL when cached, else the proxy route."""
+    artist_id = artist["id"]
+    fallback = f"/api/library/artists/{artist_id}/image"
+    return _versioned_art_url("artist", artist_id, artist.get("art_version"), fallback) or fallback
+
+
 def _art_media_type(path: Path) -> str:
     return "image/png" if path.suffix.lower() == ".png" else "image/jpeg"
 
@@ -322,21 +328,26 @@ def _paged(
     enrich: Callable[[Database, list[dict[str, Any]]], list[dict[str, Any]]],
     facets: Optional[LibraryFacetFilter] = None,
     has_file: Optional[bool] = None,
+    status: Optional[str] = None,
 ) -> dict[str, Any]:
     key = _library_sort_key(kind, sort_key)
-    rows, total = paging.page_library(
-        db,
-        kind,
-        page,
-        page_size,
-        key,
-        sort_dir,
-        q,
-        monitored_only,
-        _library_filters(kind, artist_id, album_id),
-        facets=facets,
-        has_file=has_file,
-    )
+    try:
+        rows, total = paging.page_library(
+            db,
+            kind,
+            page,
+            page_size,
+            key,
+            sort_dir,
+            q,
+            monitored_only,
+            _library_filters(kind, artist_id, album_id),
+            facets=facets,
+            has_file=has_file,
+            status=status,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {
         "mode": "native",
         "page": page,
@@ -358,19 +369,24 @@ def _index(
     db: Database,
     facets: Optional[LibraryFacetFilter] = None,
     has_file: Optional[bool] = None,
+    status: Optional[str] = None,
 ) -> dict[str, Any]:
     key = _library_sort_key(kind, sort_key)
-    total, groups = paging.index_library(
-        db,
-        kind,
-        key,
-        sort_dir,
-        q,
-        monitored_only,
-        _library_filters(kind, artist_id, album_id),
-        facets=facets,
-        has_file=has_file,
-    )
+    try:
+        total, groups = paging.index_library(
+            db,
+            kind,
+            key,
+            sort_dir,
+            q,
+            monitored_only,
+            _library_filters(kind, artist_id, album_id),
+            facets=facets,
+            has_file=has_file,
+            status=status,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {"sort_key": key, "sort_dir": sort_dir, "total": total, "groups": groups}
 
 def facet_query(
@@ -547,13 +563,70 @@ def _artist_track_counts(db: Database, artist_ids: list[str]) -> dict[str, tuple
                 results[r[0]] = (int(r[1] or 0), int(r[2] or 0), int(r[3] or 0))
     return results
 
+
+_CUTOFF_COLUMNS: dict[str, str] = {
+    "album_id": "t.album_id",
+    "artist_id": "t.artist_id",
+}
+
+
+def _cutoff_unmet_counts(
+    db: Database, column: Literal["album_id", "artist_id"], ids: list[str]
+) -> dict[str, int]:
+    """Per-id count of distinct tracks whose library_files row has cutoff_met = 0."""
+    col_expr = _CUTOFF_COLUMNS.get(column)
+    if col_expr is None:
+        raise ValueError(f"Unsupported cutoff count column: {column!r}")
+    if not ids:
+        return {}
+    results: dict[str, int] = {}
+    with db.reader() as conn:
+        for chunk in _chunked(ids, 500):
+            placeholders = ",".join("?" for _ in chunk)
+            query = (
+                f"SELECT {col_expr}, COUNT(DISTINCT t.id) "
+                "FROM library_tracks t "
+                "JOIN library_files f ON f.track_id = t.id "
+                f"WHERE f.cutoff_met = 0 AND {col_expr} IN ({placeholders}) "
+                f"GROUP BY {col_expr}"
+            )
+            for row in conn.execute(query, list(chunk)).fetchall():
+                if row[0] is not None:
+                    results[str(row[0])] = int(row[1] or 0)
+    return results
+
+
+def _missing_monitored_counts(
+    db: Database, column: Literal["album_id", "artist_id"], ids: list[str]
+) -> dict[str, int]:
+    """Per-id count of monitored tracks on monitored albums without a file."""
+    col_expr = _CUTOFF_COLUMNS.get(column)
+    if col_expr is None:
+        raise ValueError(f"Unsupported missing count column: {column!r}")
+    if not ids:
+        return {}
+    results: dict[str, int] = {}
+    with db.reader() as conn:
+        for chunk in _chunked(ids, 500):
+            placeholders = ",".join("?" for _ in chunk)
+            query = (
+                f"SELECT {col_expr}, COUNT(*) "
+                "FROM library_tracks t "
+                "JOIN library_albums y ON y.id = t.album_id "
+                f"WHERE y.monitored = 1 AND t.monitored = 1 AND +t.has_file = 0 AND {col_expr} IN ({placeholders}) "
+                f"GROUP BY {col_expr}"
+            )
+            for row in conn.execute(query, list(chunk)).fetchall():
+                if row[0] is not None:
+                    results[str(row[0])] = int(row[1] or 0)
+    return results
+
 def _enrich_artists(db: Database, artists: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Attaches album/track counts and a resolved image URL to library artists."""
     if not artists:
         return []
     artist_ids = [a["id"] for a in artists if a.get("id") is not None]
     album_counts: dict[Any, int] = {}
-    cover_urls: dict[Any, str] = {}
     if artist_ids:
         with db.reader() as conn:
             for chunk in _chunked(artist_ids, 500):
@@ -563,12 +636,10 @@ def _enrich_artists(db: Database, artists: list[dict[str, Any]]) -> list[dict[st
                     list(chunk),
                 )
                 album_counts.update(dict(album_cur.fetchall()))
-                cover_cur = conn.execute(
-                    f"SELECT artist_id, cover_url FROM library_albums WHERE artist_id IN ({placeholders}) AND cover_url IS NOT NULL AND cover_url != '' GROUP BY artist_id",
-                    list(chunk),
-                )
-                cover_urls.update(dict(cover_cur.fetchall()))
     track_counts = _artist_track_counts(db, artist_ids)
+    str_artist_ids = [str(aid) for aid in artist_ids]
+    cutoff_counts = _cutoff_unmet_counts(db, "artist_id", str_artist_ids)
+    missing_counts = _missing_monitored_counts(db, "artist_id", str_artist_ids)
     tag_ids = db.get_artist_tags_map(artist_ids)
 
     results: list[dict[str, Any]] = []
@@ -580,28 +651,9 @@ def _enrich_artists(db: Database, artists: list[dict[str, Any]]) -> list[dict[st
         a_dict["track_count"] = tc
         a_dict["total_track_count"] = ttc
         a_dict["track_file_count"] = tfc
-
-        # Image resolution: parsed metadata_json image_url or first album cover_url
-        img: Optional[str] = None
-        if a_dict.get("metadata_json"):
-            try:
-                m = (
-                    json.loads(a_dict["metadata_json"])
-                    if isinstance(a_dict["metadata_json"], str)
-                    else a_dict["metadata_json"]
-                )
-                if isinstance(m, dict):
-                    img = (
-                        m.get("image_url")
-                        or m.get("picture_xl")
-                        or m.get("picture_large")
-                        or m.get("picture")
-                    )
-            except (ValueError, TypeError, json.JSONDecodeError):
-                pass
-        if not img:
-            img = cover_urls.get(artist["id"])
-        a_dict["image_url"] = _versioned_art_url("artist", artist["id"], a_dict.get("art_version"), img)
+        a_dict["cutoff_unmet_track_count"] = cutoff_counts.get(str(artist["id"]), 0)
+        a_dict["missing_track_count"] = missing_counts.get(str(artist["id"]), 0)
+        a_dict["image_url"] = artist_tile_image_url(a_dict)
         results.append(a_dict)
     return _with_discovery_ids(db, results)
 
@@ -646,6 +698,7 @@ def _enrich_albums(db: Database, albums: list[dict[str, Any]]) -> list[dict[str,
     distinct_artist_ids = [aid for aid in {a.get("artist_id") for a in albums} if aid]
 
     track_counts: dict[Any, int] = {}
+    track_file_counts: dict[Any, int] = {}
     artist_names: dict[Any, str] = {}
 
     with db.reader() as conn:
@@ -653,10 +706,13 @@ def _enrich_albums(db: Database, albums: list[dict[str, Any]]) -> list[dict[str,
             for chunk in _chunked(album_ids, 500):
                 placeholders = ",".join("?" for _ in chunk)
                 cur = conn.execute(
-                    f"SELECT album_id, COUNT(*) FROM library_tracks WHERE album_id IN ({placeholders}) GROUP BY album_id",
+                    f"SELECT album_id, COUNT(*), COALESCE(SUM(CASE WHEN has_file = 1 THEN 1 ELSE 0 END), 0) "
+                    f"FROM library_tracks WHERE album_id IN ({placeholders}) GROUP BY album_id",
                     list(chunk),
                 )
-                track_counts.update(dict(cur.fetchall()))
+                for r in cur.fetchall():
+                    track_counts[r[0]] = r[1]
+                    track_file_counts[r[0]] = r[2] or 0
 
         if distinct_artist_ids:
             for chunk in _chunked(distinct_artist_ids, 500):
@@ -670,6 +726,10 @@ def _enrich_albums(db: Database, albums: list[dict[str, Any]]) -> list[dict[str,
                     artist_names[r[0]] = val
                     artist_names[str(r[0])] = val
 
+    str_album_ids = [str(aid) for aid in album_ids]
+    cutoff_counts = _cutoff_unmet_counts(db, "album_id", str_album_ids)
+    missing_counts = _missing_monitored_counts(db, "album_id", str_album_ids)
+
     results: list[dict[str, Any]] = []
     for album in albums:
         a_dict = dict(album)
@@ -679,6 +739,9 @@ def _enrich_albums(db: Database, albums: list[dict[str, Any]]) -> list[dict[str,
         else:
             a_dict["artist_name"] = "Unknown Artist"
         a_dict["track_count"] = track_counts.get(album["id"], 0)
+        a_dict["track_file_count"] = track_file_counts.get(album["id"], 0)
+        a_dict["cutoff_unmet_track_count"] = cutoff_counts.get(str(album["id"]), 0)
+        a_dict["missing_track_count"] = missing_counts.get(str(album["id"]), 0)
         a_dict["cover_url"] = _versioned_art_url("album", album["id"], a_dict.get("art_version"), a_dict.get("cover_url"))
         results.append(a_dict)
     return results

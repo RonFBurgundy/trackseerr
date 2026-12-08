@@ -63,7 +63,7 @@ export const MonitorModeSelect: React.FC<MonitorModeSelectProps> = ({
         </option>
       ))}
     </select>
-    {showHelp && <p className="mt-1 text-[11px] font-mono text-neutral-500">{LIST_MONITOR_MODE_HELP[value]}</p>}
+    {showHelp && <p className="mt-1 text-tiny font-mono text-neutral-500">{LIST_MONITOR_MODE_HELP[value]}</p>}
   </div>
   );
 };

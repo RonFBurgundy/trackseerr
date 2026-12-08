@@ -5,6 +5,7 @@ import type { LidarrSettings, LibraryManagerMode } from '@/types/models';
 import { updateLidarrSettings, testLidarrConnection } from '@/services/settingsService';
 import { useLidarrDefaults } from '@/hooks/useLidarrDefaults';
 import { InactiveBanner } from './InactiveGate';
+import { AdvancedSetting } from './AdvancedSetting';
 import { inputClass, labelClass, compactInputClass, compactLabelClass } from './formClasses';
 
 const DEFAULT_LIDARR: LidarrSettings = {
@@ -30,6 +31,8 @@ export interface LidarrPanelProps {
   /** Called after saved credentials passed a live connection test while Lidarr is inactive; offers the switch. */
   onCredentialsVerified: () => Promise<void>;
   onToast: (msg: string, tone?: 'ok' | 'error') => void;
+  showAdvanced?: boolean;
+  onShowAdvancedChange?: (next: boolean) => void;
 }
 
 export const LidarrPanel: React.FC<LidarrPanelProps> = ({
@@ -41,6 +44,8 @@ export const LidarrPanel: React.FC<LidarrPanelProps> = ({
   canSwitchToLidarr,
   onCredentialsVerified,
   onToast,
+  showAdvanced = false,
+  onShowAdvancedChange,
 }) => {
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [isTesting, setIsTesting] = useState<boolean>(false);
@@ -107,7 +112,7 @@ export const LidarrPanel: React.FC<LidarrPanelProps> = ({
   const monitorLabel = (value: string): string => value.charAt(0).toUpperCase() + value.slice(1);
 
   return (
-    <div className="space-y-4 max-w-2xl">
+    <div className="space-y-4">
       {!isActive && (
         <InactiveBanner
           activeManager={activeManager}
@@ -122,24 +127,34 @@ export const LidarrPanel: React.FC<LidarrPanelProps> = ({
       )}
 
       <MachinedCard className="p-3 sm:p-6 space-y-5">
-        <div className="flex items-center justify-between gap-3 border-b border-[#222222] pb-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#222222] pb-3">
           <div>
             <h4 className="text-sm font-bold uppercase font-mono text-white">Lidarr Integration</h4>
             <p className="text-xs text-neutral-400 font-mono mt-0.5">Automated music acquisition &amp; trickle sync</p>
           </div>
-          <TapeDeckButton
-            type="button"
-            size="sm"
-            disabled={isTesting || !settings?.url}
-            onClick={() => void handleTest()}
-            icon={isTesting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : undefined}
-          >
-            Test Connection
-          </TapeDeckButton>
+          <div className="flex flex-wrap items-center gap-3">
+            {onShowAdvancedChange && (
+              <TactileSwitch
+                checked={showAdvanced}
+                onChange={onShowAdvancedChange}
+                label="Show advanced"
+                name="show_advanced"
+              />
+            )}
+            <TapeDeckButton
+              type="button"
+              size="sm"
+              disabled={isTesting || !settings?.url}
+              onClick={() => void handleTest()}
+              icon={isTesting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : undefined}
+            >
+              Test Connection
+            </TapeDeckButton>
+          </div>
         </div>
 
-        <form onSubmit={handleSave} className="space-y-4">
-          <div>
+        <form onSubmit={handleSave} className="grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-3">
+          <div className="col-span-full">
             <label htmlFor="lidarr-lidarr-host-url" className={labelClass}>Lidarr Host URL</label>
             <input id="lidarr-lidarr-host-url" name="lidarr-host-url"
               type="text"
@@ -164,7 +179,7 @@ export const LidarrPanel: React.FC<LidarrPanelProps> = ({
 
           <fieldset
             disabled={!isActive}
-            className={`m-0 min-w-0 border-0 p-0 space-y-4 ${isActive ? '' : 'opacity-50 grayscale'}`}
+            className={`col-span-full m-0 min-w-0 border-0 p-0 space-y-4 ${isActive ? '' : 'opacity-50 grayscale'}`}
           >
             <div className="pt-2 border-t border-[#1f1f1f] space-y-4">
               <div className="flex items-center justify-between gap-3">
@@ -181,7 +196,7 @@ export const LidarrPanel: React.FC<LidarrPanelProps> = ({
               </div>
 
               {!hasSavedUrl && (
-                <p className="text-[11px] font-mono text-neutral-500">
+                <p className="text-tiny font-mono text-neutral-500">
                   Enter the Lidarr URL and API key, save, then reload to pick a root folder.
                 </p>
               )}
@@ -217,7 +232,7 @@ export const LidarrPanel: React.FC<LidarrPanelProps> = ({
                 <div className="border border-[#222222] bg-[#0d0d0d] rounded-[4px] p-3 space-y-2" aria-label="From your Lidarr">
                   <span className={compactLabelClass}>From your Lidarr</span>
                   {defaults.source === 'fallback' && (
-                    <p className="flex items-start gap-2 text-[11px] font-mono text-amber-300" role="alert">
+                    <p className="flex items-start gap-2 text-tiny font-mono text-amber-300" role="alert">
                       <AlertTriangle className="h-4 w-4 shrink-0" />
                       <span>
                         This Lidarr does not report root-folder defaults. Trackseerr is using its first quality and
@@ -254,7 +269,7 @@ export const LidarrPanel: React.FC<LidarrPanelProps> = ({
                       </dd>
                     </div>
                   </dl>
-                  <p className="text-[11px] font-mono text-neutral-400">
+                  <p className="text-tiny font-mono text-neutral-400">
                     Trackseerr adds artists with these root-folder defaults from Lidarr (Settings → Media Management →
                     Root Folders). Song and album requests add new artists unmonitored and monitor only the release
                     needed.
@@ -265,7 +280,7 @@ export const LidarrPanel: React.FC<LidarrPanelProps> = ({
               <div className="flex items-center justify-between gap-3">
                 <div>
                   <span className="text-xs font-mono font-medium text-white block">Search on Add</span>
-                  <span className="text-[11px] text-neutral-400 font-mono">
+                  <span className="text-tiny text-neutral-400 font-mono">
                     Trigger a search in Lidarr as soon as a release is requested
                   </span>
                 </div>
@@ -282,7 +297,7 @@ export const LidarrPanel: React.FC<LidarrPanelProps> = ({
                     <span className="text-xs font-mono font-medium text-white block">
                       Prefer singles for song requests
                     </span>
-                    <span className="text-[11px] text-neutral-400 font-mono">
+                    <span className="text-tiny text-neutral-400 font-mono">
                       When a song was released as a single, monitor the single instead of the album it appears on.
                     </span>
                   </div>
@@ -294,54 +309,56 @@ export const LidarrPanel: React.FC<LidarrPanelProps> = ({
                 </div>
               )}
               {defaults?.singles_enabled === false && (
-                <p className="text-[11px] text-neutral-400 font-mono">
+                <p className="text-tiny text-neutral-400 font-mono">
                   Your Lidarr metadata profile excludes singles, so song requests always use albums.
                 </p>
               )}
             </div>
 
-            <div className="pt-2 border-t border-[#1f1f1f] space-y-4">
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <span className="text-xs font-mono font-medium text-white block">Auto Trickle Sync</span>
-                  <span className="text-[11px] text-neutral-400 font-mono">
-                    Pace artist ingest calls to prevent Lidarr rate-limiting
-                  </span>
+            <AdvancedSetting show={showAdvanced}>
+              <div className="pt-2 border-t border-[#1f1f1f] space-y-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <span className="text-xs font-mono font-medium text-white block">Auto Trickle Sync</span>
+                    <span className="text-tiny text-neutral-400 font-mono">
+                      Pace artist ingest calls to prevent Lidarr rate-limiting
+                    </span>
+                  </div>
+                  <TactileSwitch
+                    checked={settings?.auto_trickle ?? false}
+                    onChange={(val) => patch({ auto_trickle: val })}
+                    label="Auto Trickle"
+                  />
                 </div>
-                <TactileSwitch
-                  checked={settings?.auto_trickle ?? false}
-                  onChange={(val) => patch({ auto_trickle: val })}
-                  label="Auto Trickle"
-                />
-              </div>
 
-              <div className="grid grid-cols-2 gap-3 pt-2">
-                <div>
-                  <label htmlFor="lidarr-trickle-rate-seconds" className={compactLabelClass}>Trickle Rate (Seconds)</label>
-                  <input id="lidarr-trickle-rate-seconds" name="trickle-rate-seconds"
-                    type="number"
-                    step="0.5"
-                    min="0.5"
-                    value={settings?.trickle_rate_seconds ?? 3.0}
-                    onChange={(e) => patch({ trickle_rate_seconds: parseFloat(e.target.value) || 3.0 })}
-                    className={compactInputClass}
-                  />
-                </div>
-                <div>
-                  <label htmlFor="lidarr-trickle-batch-size" className={compactLabelClass}>Trickle Batch Size</label>
-                  <input id="lidarr-trickle-batch-size" name="trickle-batch-size"
-                    type="number"
-                    min="1"
-                    value={settings?.trickle_batch_size ?? 25}
-                    onChange={(e) => patch({ trickle_batch_size: parseInt(e.target.value, 10) || 25 })}
-                    className={compactInputClass}
-                  />
+                <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-3 pt-2">
+                  <div>
+                    <label htmlFor="lidarr-trickle-rate-seconds" className={compactLabelClass}>Trickle Rate (Seconds)</label>
+                    <input id="lidarr-trickle-rate-seconds" name="trickle-rate-seconds"
+                      type="number"
+                      step="0.5"
+                      min="0.5"
+                      value={settings?.trickle_rate_seconds ?? 3.0}
+                      onChange={(e) => patch({ trickle_rate_seconds: parseFloat(e.target.value) || 3.0 })}
+                      className={compactInputClass}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="lidarr-trickle-batch-size" className={compactLabelClass}>Trickle Batch Size</label>
+                    <input id="lidarr-trickle-batch-size" name="trickle-batch-size"
+                      type="number"
+                      min="1"
+                      value={settings?.trickle_batch_size ?? 25}
+                      onChange={(e) => patch({ trickle_batch_size: parseInt(e.target.value, 10) || 25 })}
+                      className={compactInputClass}
+                    />
+                  </div>
                 </div>
               </div>
-            </div>
+            </AdvancedSetting>
           </fieldset>
 
-          <ActionBar align="end" className="pt-3">
+          <ActionBar align="end" className="pt-3 col-span-full">
             <TapeDeckButton
               type="submit"
               variant="amber"

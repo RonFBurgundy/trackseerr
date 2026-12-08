@@ -55,7 +55,7 @@ export const ProfileTrackRow: React.FC<ProfileTrackRowProps> = React.memo(({ ind
       >
         {track.title}
       </button>
-      {track.album && <p className="truncate text-[11px] font-mono text-neutral-500">{track.album}</p>}
+      {track.album && <p className="truncate text-tiny font-mono text-neutral-500">{track.album}</p>}
     </div>
     <span className="hidden shrink-0 font-mono text-xs text-neutral-500 sm:inline">{formatDuration(track.duration)}</span>
     <div className="flex shrink-0 items-center gap-2" onClick={(e) => e.stopPropagation()}>

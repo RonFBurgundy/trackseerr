@@ -284,6 +284,25 @@ class LibraryArtistStoreMixin:
             row = cur.fetchone()
             return self._map_library_artist(row) if row else None
 
+    def set_library_artist_image_url(
+        self, artist_id: str, image_url: str, banner_url: Optional[str] = None
+    ) -> None:
+        """Updates image_url (and banner_url if currently empty) for a library artist."""
+        with self._lock:
+            if banner_url:
+                self.conn.execute(
+                    "UPDATE library_artists SET image_url = ?, "
+                    "banner_url = CASE WHEN banner_url IS NULL OR banner_url = '' THEN ? ELSE banner_url END, "
+                    "updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                    (image_url, banner_url, str(artist_id)),
+                )
+            else:
+                self.conn.execute(
+                    "UPDATE library_artists SET image_url = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                    (image_url, str(artist_id)),
+                )
+            self.conn.commit()
+
     _ART_TABLES = {"artist": "library_artists", "album": "library_albums"}
 
     def set_library_art_version(self, kind: str, item_id: str, version: Optional[str]) -> bool:
@@ -376,6 +395,12 @@ class LibraryArtistStoreMixin:
             if hit is not None and str(hit.get("mbid") or "").strip():
                 return hit
         return None
+
+    def list_library_artist_names(self) -> list[tuple[str, str]]:
+        """Returns (id, name) pairs for all library artists."""
+        with self.reader() as conn:
+            rows = conn.execute("SELECT id, name FROM library_artists").fetchall()
+            return [(str(row["id"]), str(row["name"])) for row in rows]
 
     def get_library_artist_by_foreign_id(
         self, foreign_id: str

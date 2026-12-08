@@ -77,7 +77,7 @@ export const Header: React.FC<HeaderProps> = ({
   const brandSuffix = isGateway ? <span className="text-white"> Requests</span> : null;
   const coreBadge =
     tier === 'core' ? (
-      <span className="ml-2 px-1.5 py-0.5 text-[9px] font-mono font-bold uppercase border border-[var(--border-default)] rounded-[3px] text-[var(--accent-amber)] align-middle">
+      <span className="ml-2 px-1.5 py-0.5 text-micro font-mono font-bold uppercase border border-[var(--border-default)] rounded-[3px] text-[var(--accent-amber)] align-middle">
         Core
       </span>
     ) : null;
@@ -220,7 +220,7 @@ export const Header: React.FC<HeaderProps> = ({
                       >
                         {item.label}
                         {badgeFor(item.id) > 0 && (
-                          <span className="ml-1 px-1 rounded-[3px] bg-[var(--accent-amber)] text-[10px] font-mono font-bold text-black">
+                          <span className="ml-1 px-1 rounded-[3px] bg-[var(--accent-amber)] text-micro font-mono font-bold text-black">
                             {badgeFor(item.id)}
                           </span>
                         )}
@@ -255,7 +255,7 @@ export const Header: React.FC<HeaderProps> = ({
                       >
                         {badgeFor(item.id) > 0 && (
                           <span
-                            className="absolute -top-1 -right-1 min-w-[14px] px-0.5 rounded-[3px] bg-[var(--accent-amber)] text-[9px] leading-[14px] font-mono font-bold text-black text-center"
+                            className="absolute -top-1 -right-1 min-w-[14px] px-0.5 rounded-[3px] bg-[var(--accent-amber)] text-micro leading-[14px] font-mono font-bold text-black text-center"
                             aria-hidden="true"
                           >
                             {badgeFor(item.id)}
@@ -292,7 +292,7 @@ export const Header: React.FC<HeaderProps> = ({
                   className="relative"
                 >
                   {unreadNotificationsCount > 0 && (
-                    <span className="ml-1 px-1 rounded-[3px] bg-[var(--accent-amber)] text-[10px] font-mono font-bold text-black">
+                    <span className="ml-1 px-1 rounded-[3px] bg-[var(--accent-amber)] text-micro font-mono font-bold text-black">
                       {unreadNotificationsCount}
                     </span>
                   )}
@@ -302,13 +302,10 @@ export const Header: React.FC<HeaderProps> = ({
                 size="sm"
                 variant="default"
                 onClick={onLogout}
-                title="Sign Out"
+                title="Sign out"
                 aria-label="Sign out"
-                collapseLabel="lg"
                 icon={<LogOut className="h-4 w-4 text-neutral-400" />}
-              >
-                Logout
-              </TapeDeckButton>
+              />
             </div>
           ) : (
             <TapeDeckButton

@@ -10,6 +10,7 @@ import type { LibraryManagerMode } from '@/types/models';
 import type { QualityProfile } from '@/types/qualityProfiles';
 import type { MonitorOption } from '@/types/monitoring';
 import { inputClass } from './formClasses';
+import { AdvancedSetting } from './AdvancedSetting';
 
 export interface ImportListEditorModalProps {
   editor: UseImportListEditorReturn;
@@ -17,6 +18,8 @@ export interface ImportListEditorModalProps {
   profiles: QualityProfile[];
   /** In Lidarr mode the artist monitor option does not apply: Lidarr's root-folder defaults decide. */
   libraryMode: LibraryManagerMode;
+  showAdvanced?: boolean;
+  onShowAdvancedChange?: (next: boolean) => void;
 }
 
 function describeItem(it: ImportListItemOut): string {
@@ -69,13 +72,20 @@ const ProviderFieldInput: React.FC<{
         />
       )}
       {field.type === 'secret' && v === SECRET_MASK && (
-        <div className="mt-1 text-[11px] font-mono text-neutral-500">Stored secret kept unless you type a new one.</div>
+        <div className="mt-1 text-tiny font-mono text-neutral-500">Stored secret kept unless you type a new one.</div>
       )}
     </FormField>
   );
 };
 
-export const ImportListEditorModal: React.FC<ImportListEditorModalProps> = ({ editor, providers, profiles, libraryMode }) => {
+export const ImportListEditorModal: React.FC<ImportListEditorModalProps> = ({
+  editor,
+  providers,
+  profiles,
+  libraryMode,
+  showAdvanced = false,
+  onShowAdvancedChange,
+}) => {
   const { draft, provider, testResult } = editor;
   const tagCatalogue = useTags(editor.isOpen && libraryMode !== 'lidarr');
   const intervalOptions = SYNC_INTERVAL_OPTIONS.some((o) => o.value === draft.sync_interval_minutes)
@@ -104,6 +114,17 @@ export const ImportListEditorModal: React.FC<ImportListEditorModalProps> = ({ ed
       }
     >
       <div className="space-y-4">
+        {onShowAdvancedChange && (
+          <div className="flex justify-end">
+            <TactileSwitch
+              id="il-show-advanced"
+              name="il_show_advanced"
+              label="Show advanced"
+              checked={showAdvanced}
+              onChange={onShowAdvancedChange}
+            />
+          </div>
+        )}
         {editor.error && <StatusMessage variant="error">{editor.error}</StatusMessage>}
 
         <FormField label="Name *" htmlFor="il-name">
@@ -151,7 +172,7 @@ export const ImportListEditorModal: React.FC<ImportListEditorModalProps> = ({ ed
         )}
 
         {draft.monitor_mode === 'artist' && libraryMode === 'lidarr' && (
-          <p className="text-[11px] font-mono text-neutral-400">
+          <p className="text-tiny font-mono text-neutral-400">
             New artists are added with the defaults of your Lidarr root folder.
           </p>
         )}
@@ -174,35 +195,39 @@ export const ImportListEditorModal: React.FC<ImportListEditorModalProps> = ({ ed
         </FormField>
 
         {libraryMode !== 'lidarr' && (
-          <TagPicker
-            mode="label"
-            label="Tags"
-            name="import_list_tags"
-            tags={tagCatalogue.tags}
-            loading={tagCatalogue.loading}
-            loadError={tagCatalogue.loadError}
-            onCreate={tagCatalogue.create}
-            value={draft.tags}
-            onChange={(tags) => editor.patch({ tags })}
-            hint="Added artists get these tags"
-          />
+          <AdvancedSetting show={showAdvanced}>
+            <TagPicker
+              mode="label"
+              label="Tags"
+              name="import_list_tags"
+              tags={tagCatalogue.tags}
+              loading={tagCatalogue.loading}
+              loadError={tagCatalogue.loadError}
+              onCreate={tagCatalogue.create}
+              value={draft.tags}
+              onChange={(tags) => editor.patch({ tags })}
+              hint="Added artists get these tags"
+            />
+          </AdvancedSetting>
         )}
 
-        <FormField label="Sync interval" htmlFor="il-interval">
-          <select
-            id="il-interval"
-            name="sync-interval"
-            className={inputClass}
-            value={draft.sync_interval_minutes}
-            onChange={(e) => editor.patch({ sync_interval_minutes: Number(e.target.value) })}
-          >
-            {intervalOptions.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-        </FormField>
+        <AdvancedSetting show={showAdvanced}>
+          <FormField label="Sync interval" htmlFor="il-interval">
+            <select
+              id="il-interval"
+              name="sync-interval"
+              className={inputClass}
+              value={draft.sync_interval_minutes}
+              onChange={(e) => editor.patch({ sync_interval_minutes: Number(e.target.value) })}
+            >
+              {intervalOptions.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          </FormField>
+        </AdvancedSetting>
 
         <TactileSwitch label="Enabled" checked={draft.enabled} onChange={(v) => editor.patch({ enabled: v })} />
 
@@ -217,7 +242,7 @@ export const ImportListEditorModal: React.FC<ImportListEditorModalProps> = ({ ed
               <ul className="border border-[#222222] rounded-[4px] divide-y divide-[#1f1f1f] bg-[#0d0d0d]">
                 {testResult.sample.map((it) => (
                   <li key={it.id} className="px-3 py-2 text-xs font-mono text-neutral-300 flex items-center gap-2 min-w-0">
-                    <span className="shrink-0 uppercase text-[10px] text-neutral-500">{it.kind}</span>
+                    <span className="shrink-0 uppercase text-micro text-neutral-500">{it.kind}</span>
                     <span className="truncate">{describeItem(it)}</span>
                   </li>
                 ))}

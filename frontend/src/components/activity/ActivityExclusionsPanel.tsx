@@ -3,7 +3,7 @@ import { Trash2 } from 'lucide-react';
 import type { ExclusionItem } from '@/services/exclusionsService';
 import { useExclusions, getExclusionKey } from '@/hooks/useExclusions';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
-import { ConfirmDangerButton, SearchBar, TapeDeckButton, type OverflowMenuItem } from '@/components/ui';
+import { ConfirmDangerButton, SearchBar, StatusChip, TapeDeckButton, type OverflowMenuItem } from '@/components/ui';
 import { FlatList, ListPanel, formatDateTime, orDash, type FlatListColumn } from '@/components/lists';
 import type { ActivityPanelProps } from './ActivityQueuePanel';
 
@@ -53,9 +53,9 @@ export const ActivityExclusionsPanel: React.FC<ActivityPanelProps> = ({ onToast 
         width: '90px',
         mobile: 'meta',
         render: (r) => (
-          <span className="capitalize font-mono text-xs px-1.5 py-0.5 rounded-[2px] border border-[#2a2a2a] bg-[#161616] text-neutral-300">
-            {r.scope}
-          </span>
+          <StatusChip tone="neutral">
+            <span className="capitalize">{r.scope}</span>
+          </StatusChip>
         ),
       },
       {
@@ -181,7 +181,7 @@ export const ActivityExclusionsPanel: React.FC<ActivityPanelProps> = ({ onToast 
       description="Artists, albums and songs excluded from requests, lists and automatic searching."
       mode={list.mode}
       total={list.total}
-      toolbar={toolbar}
+      filters={toolbar}
     >
       <FlatList
         ariaLabel="Exclusions"

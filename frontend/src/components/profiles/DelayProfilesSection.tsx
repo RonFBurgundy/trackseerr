@@ -1,36 +1,40 @@
 import React, { useState } from 'react';
 import { Pencil, Pin, Trash2 } from 'lucide-react';
-import { ConfirmDangerButton, MachinedCard, SortableList, SortControls, TapeDeckButton } from '@/components/ui';
+import { ConfirmDialog, ListRow, SortableList, SortControls, StatusChip } from '@/components/ui';
 import type { LibraryManagerMode } from '@/types/models';
 import type { DelayProfile } from '@/types/delayProfiles';
 import { useDelayProfiles, usePendingReleases } from '@/hooks/useDelayProfiles';
 import { DelayProfileEditorModal, type DelayProfileTarget } from './DelayProfileEditorModal';
 import { PendingReleasesList } from './PendingReleasesList';
-import { Badge, EmptyNote, ProfileSection } from './ProfileSection';
+import { EmptyNote, ProfileSection } from './ProfileSection';
 
 function describe(p: DelayProfile): string {
   const d = p.delays;
   return `prefers ${p.preferred_protocol} | delay usenet ${d.usenet}m, torrent ${d.torrent}m, soulseek ${d.soulseek}m`;
 }
 
-const Summary: React.FC<{ p: DelayProfile }> = ({ p }) => (
-  <div className="min-w-0">
-    <div className="flex flex-wrap items-center gap-1.5">
-      <span className="break-words text-sm font-bold text-white">{p.name}</span>
-      {p.is_default && <Badge>Default, last</Badge>}
+function profileChips(p: DelayProfile): React.ReactNode {
+  if (!p.is_default && p.tags.length === 0) return undefined;
+  return (
+    <>
+      {p.is_default && <StatusChip tone="neutral">Default, last</StatusChip>}
       {p.tags.map((t) => (
-        <Badge key={t} tone="amber">
+        <StatusChip key={t} tone="neutral">
           {t}
-        </Badge>
+        </StatusChip>
       ))}
-    </div>
-    <p className="mt-1 text-[11px] font-mono text-neutral-400">{describe(p)}</p>
-    <p className="text-[11px] font-mono text-neutral-500">
+    </>
+  );
+}
+
+function profileDetails(p: DelayProfile): React.ReactNode {
+  return (
+    <p className="text-tiny font-mono text-neutral-400">
       {p.bypass_if_highest_quality ? 'Bypass at highest quality' : 'No quality bypass'}
       {p.bypass_if_above_score !== null ? ` | bypass above score ${p.bypass_if_above_score}` : ''}
     </p>
-  </div>
-);
+  );
+}
 
 export interface DelayProfilesSectionProps {
   enabled: boolean;
@@ -43,6 +47,7 @@ export const DelayProfilesSection: React.FC<DelayProfilesSectionProps> = ({ enab
   const { profiles, loading, save, remove, reorder } = useDelayProfiles(enabled, onToast);
   const pending = usePendingReleases(enabled, onToast);
   const [editing, setEditing] = useState<DelayProfileTarget | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<DelayProfile | null>(null);
   const movable = profiles.filter((p) => !p.is_default);
   const pinned = profiles.filter((p) => p.is_default);
 
@@ -63,29 +68,56 @@ export const DelayProfilesSection: React.FC<DelayProfilesSectionProps> = ({ enab
             onReorder={(next) => void reorder(next.map((p) => p.id))}
             className="space-y-2"
             renderItem={(p, state) => (
-              <MachinedCard className="flex items-start justify-between gap-2 p-2.5">
-                <Summary p={p} />
-                <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
-                  <SortControls state={state} label={p.name} />
-                  <TapeDeckButton size="sm" aria-label={`Edit ${p.name}`} onClick={() => setEditing(p)} icon={<Pencil className="h-3.5 w-3.5" />} />
-                  <ConfirmDangerButton onConfirm={() => void remove(p.id)} icon={<Trash2 className="h-3 w-3" />} ariaLabel={`Delete ${p.name}`} confirmLabel="Confirm Delete" />
-                </div>
-              </MachinedCard>
+              <ListRow
+                as="div"
+                title={p.name}
+                titleText={p.name}
+                subtitle={<span className="font-mono">{describe(p)}</span>}
+                chips={profileChips(p)}
+                details={profileDetails(p)}
+                trailing={<SortControls state={state} label={p.name} />}
+                primaryActionKey="edit"
+                actions={[
+                  { key: 'edit', label: 'Edit', icon: <Pencil className="h-3.5 w-3.5" />, onSelect: () => setEditing(p) },
+                  { key: 'delete', label: 'Delete', icon: <Trash2 className="h-3.5 w-3.5" />, variant: 'danger', onSelect: () => setConfirmDelete(p) },
+                ]}
+              />
             )}
           />
           {pinned.map((p) => (
-            <MachinedCard key={p.id} className="flex items-start justify-between gap-2 p-2.5">
-              <Summary p={p} />
-              <div className="flex shrink-0 items-center gap-1.5">
-                <span className="inline-flex h-9 w-7 items-center justify-center text-neutral-600" title="Pinned last" aria-hidden="true">
+            <ListRow
+              key={p.id}
+              as="div"
+              title={p.name}
+              titleText={p.name}
+              subtitle={<span className="font-mono">{describe(p)}</span>}
+              chips={profileChips(p)}
+              details={profileDetails(p)}
+              trailing={
+                <span className="inline-flex h-7 w-7 items-center justify-center text-neutral-600" title="Pinned last" aria-hidden="true">
                   <Pin className="h-3.5 w-3.5" />
                 </span>
-                <TapeDeckButton size="sm" aria-label={`Edit ${p.name}`} onClick={() => setEditing(p)} icon={<Pencil className="h-3.5 w-3.5" />} />
-              </div>
-            </MachinedCard>
+              }
+              primaryActionKey="edit"
+              actions={[
+                { key: 'edit', label: 'Edit', icon: <Pencil className="h-3.5 w-3.5" />, onSelect: () => setEditing(p) },
+              ]}
+            />
           ))}
         </div>
       )}
+      <ConfirmDialog
+        isOpen={confirmDelete !== null}
+        title={confirmDelete ? `Delete ${confirmDelete.name}?` : 'Delete?'}
+        confirmLabel="Delete"
+        onConfirm={() => {
+          if (confirmDelete) void remove(confirmDelete.id);
+          setConfirmDelete(null);
+        }}
+        onCancel={() => setConfirmDelete(null)}
+      >
+        This removes the delay profile from TrackSeerr.
+      </ConfirmDialog>
       <PendingReleasesList manager={pending} />
       <DelayProfileEditorModal target={editing} libraryMode={libraryMode} onClose={() => setEditing(null)} onSave={save} />
     </ProfileSection>

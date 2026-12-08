@@ -42,11 +42,11 @@ export const ReviewOrphans: React.FC<ReviewOrphansProps> = React.memo(({ finding
 
   return (
     <section aria-label="Orphaned torrents" className="space-y-2">
-      <h5 className="text-[11px] font-bold uppercase tracking-widest font-mono text-[var(--text-secondary)]">
+      <h5 className="text-tiny font-bold uppercase tracking-widest font-mono text-[var(--text-secondary)]">
         Orphaned torrents
         <span className="ml-2 font-normal text-[var(--text-muted)]">{findings.length}</span>
       </h5>
-      <p className="text-[11px] font-mono text-[var(--text-muted)]">
+      <p className="text-tiny font-mono text-[var(--text-muted)]">
         Torrents in your client that TrackSeerr did not grab or no longer tracks.
       </p>
       <div className="rounded-[4px] border border-[#222222] overflow-hidden">

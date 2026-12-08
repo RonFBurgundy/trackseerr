@@ -349,6 +349,13 @@ TASKS: dict[str, TaskSpec] = {
             KIND_MANUAL,
             group=GROUP_LIBRARY,
         ),
+        TaskSpec(
+            "quality_cutoff_recheck",
+            "Recheck Quality Cutoff",
+            "Scores every file in your library against its quality profile again, so files below the cutoff show orange and can be upgraded. Run it after changing a quality profile or after a Lidarr import. Runs only when you start it.",
+            KIND_MANUAL,
+            group=GROUP_LIBRARY,
+        ),
     )
 }
 
@@ -449,6 +456,7 @@ WORKER_THREAD_TASKS: dict[str, str] = {
     "ManualMbReleaseMatchTask": "mb_release_match",
     "StartupArtistRepairTask": "mb_release_match",
     "ManualPlaylistRequestRepairTask": "playlist_request_repair",
+    "ManualQualityCutoffRecheckTask": "quality_cutoff_recheck",
     "LibrarySelfHealWorkerThread": "library_self_heal",
     "ManualLibrarySelfHealTask": "library_self_heal",
     "ManualLibraryRetagTask": "library_retag",
@@ -466,6 +474,8 @@ NON_TASK_THREADS: dict[str, str] = {
     "BootListenLog": "one-shot boot log line once the server socket is bound",
     "media-server-user-discovery": "one-shot user import when a media server connects, not a recurring job",
     "BackupRestartThread": "one-shot delay thread before sending SIGTERM after database restore, not a recurring job",
+    "ImportFingerprintThread": "per-import queue that fingerprints newly imported files; driven by imports, not a scheduled job",
+    "post-import-mb-link": "one-shot per import batch that links newly imported albums to MusicBrainz; not a scheduled job",
 }
 
 

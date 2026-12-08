@@ -88,7 +88,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
           : {})}
         placeholder={placeholder}
         disabled={disabled}
-        className="w-full min-h-0 bg-transparent text-[13px] sm:text-sm text-white placeholder-neutral-500 focus:outline-none"
+        className="w-full min-h-0 bg-transparent text-compact sm:text-sm text-white placeholder-neutral-500 focus:outline-none"
       />
       {value && (
         <button

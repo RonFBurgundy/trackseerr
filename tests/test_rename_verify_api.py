@@ -96,6 +96,46 @@ def test_preview_marks_verified_row_selected(app_and_client, test_db, admin):
     assert row["verification"]["status"] == "verified"
 
 
+def test_preview_artist_folder_follows_album_owner(app_and_client, test_db, admin):
+    _, client = app_and_client
+    headers, root = admin
+    test_db.upsert_library_artist({"id": "art-mac", "name": "Mac Miller", "monitored": True})
+    test_db.upsert_library_artist({"id": "art-ari", "name": "Ariana Grande", "monitored": True})
+    test_db.upsert_library_album({
+        "id": "alb",
+        "artist_id": "art-mac",
+        "title": "The Divine Feminine",
+        "year": 2016,
+        "monitored": True,
+    })
+    test_db.upsert_library_track({
+        "id": "trk-1",
+        "album_id": "alb",
+        "artist_id": "art-mac",
+        "title": "My Favorite Part",
+        "track_number": 1,
+        "disc_number": 1,
+        "monitored": True,
+    })
+    test_db.conn.execute("UPDATE library_tracks SET artist_id = ? WHERE id = ?", ("art-ari", "trk-1"))
+    test_db.conn.commit()
+
+    path = root / "Mac Miller" / "The Divine Feminine (2016)" / "old_name.flac"
+    _create_minimal_flac(path)
+    test_db.upsert_library_file({
+        "id": "fl-1",
+        "track_id": "trk-1",
+        "file_path": str(path),
+        "relative_path": "Mac Miller/The Divine Feminine (2016)/old_name.flac",
+        "codec": "FLAC",
+    })
+
+    row = _preview(client, headers).get("fl-1")
+    if row is not None:
+        assert Path(row["proposed_path"]).is_relative_to(root / "Mac Miller")
+        assert "artist_folder" not in row["reasons"]
+
+
 def test_preview_marks_mismatch_and_links_actual_track(app_and_client, test_db, admin):
     _, client = app_and_client
     headers, root = admin

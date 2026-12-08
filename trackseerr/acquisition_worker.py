@@ -366,6 +366,7 @@ class AcquisitionWorker(ImportPipelineMixin):
         self._thread: Optional[threading.Thread] = None
         self._stop_event = threading.Event()
         self._is_running: bool = False
+        self._in_cycle: bool = False
         self.poll_interval: float = 5.0
         self.staging_dir: str = ""
         self.allowed_roots: Optional[AllowedRoots] = None
@@ -379,6 +380,11 @@ class AcquisitionWorker(ImportPipelineMixin):
     def is_running(self) -> bool:
         with self._lock:
             return self._is_running
+
+    def in_cycle(self) -> bool:
+        """Returns True if a poll cycle is currently executing."""
+        with self._lock:
+            return self._in_cycle
 
     def start(
         self,
@@ -417,7 +423,13 @@ class AcquisitionWorker(ImportPipelineMixin):
                                 logger.warning("Plex client provider failed: %s", safe_exc(e))
                                 current_plex = None
                         tick_started = time.monotonic()
-                        stats = self.poll_once(db=db, plex_client=current_plex, staging_dir=self.staging_dir)
+                        with self._lock:
+                            self._in_cycle = True
+                        try:
+                            stats = self.poll_once(db=db, plex_client=current_plex, staging_dir=self.staging_dir)
+                        finally:
+                            with self._lock:
+                                self._in_cycle = False
                         if isinstance(stats, dict) and stats.get("polled"):  # idle 5s ticks would flood the job list; only record real work
                             job_tracker.record_completed(
                                 "download_queue_monitor",
@@ -458,6 +470,7 @@ class AcquisitionWorker(ImportPipelineMixin):
 
         with self._lock:
             self._is_running = False
+            self._in_cycle = False
 
     def _note_archive_failure(self, archive: Path, exc: Exception) -> None:
         """Logs an extraction failure; limit violations are also remembered so the poll can record a system event."""

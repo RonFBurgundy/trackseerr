@@ -6,7 +6,7 @@ import { RELEASE_PROTOCOLS } from '@/types/qualityProfiles';
 import type { QualityDefinition } from '@/types/qualityDefinitions';
 import type { SpecDraft, UseCustomFormatDraftReturn } from '@/hooks/useCustomFormatDraft';
 import { compactInputClass, compactLabelClass } from '@/components/settings/formClasses';
-import { Badge } from './ProfileSection';
+import { StatusChip } from '@/components/ui';
 
 export interface CustomFormatSpecRowProps {
   spec: SpecDraft;
@@ -63,7 +63,7 @@ export const CustomFormatSpecRow: React.FC<CustomFormatSpecRowProps> = ({ spec, 
 
   const header = (
     <div className="flex items-center justify-between gap-2">
-      <span className="text-[11px] font-mono uppercase tracking-wider text-neutral-400">Specification {n}</span>
+      <span className="text-tiny font-mono uppercase tracking-wider text-neutral-400">Specification {n}</span>
       <TapeDeckButton size="sm" variant="danger" aria-label={`Remove specification ${n}`} onClick={() => draft.removeSpec(spec.key)} icon={<Trash2 className="h-3.5 w-3.5" />} />
     </div>
   );
@@ -74,15 +74,15 @@ export const CustomFormatSpecRow: React.FC<CustomFormatSpecRowProps> = ({ spec, 
         {header}
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="font-mono text-xs text-neutral-300">{spec.implementation}</span>
-          <Badge tone="error">Unsupported</Badge>
-          {spec.negate && <Badge>Negate</Badge>}
-          {spec.required && <Badge>Required</Badge>}
+          <StatusChip tone="error">Unsupported</StatusChip>
+          {spec.negate && <StatusChip tone="neutral">Negate</StatusChip>}
+          {spec.required && <StatusChip tone="neutral">Required</StatusChip>}
         </div>
-        <p className="text-[11px] font-mono text-[var(--text-muted)]">
+        <p className="text-tiny font-mono text-[var(--text-muted)]">
           TrackSeerr&apos;s engine does not implement this specification type. It is kept so the format exports unchanged, but it is ignored when
           matching releases.
         </p>
-        <code className="block max-h-24 overflow-y-auto whitespace-pre-wrap break-all rounded-[3px] bg-[var(--bg-canvas)] p-2 text-[11px] text-neutral-400">
+        <code className="block max-h-24 overflow-y-auto whitespace-pre-wrap break-all rounded-[3px] bg-[var(--bg-canvas)] p-2 text-tiny text-neutral-400">
           {JSON.stringify(spec.raw)}
         </code>
       </div>
@@ -126,7 +126,7 @@ export const CustomFormatSpecRow: React.FC<CustomFormatSpecRowProps> = ({ spec, 
           />
         </div>
       </div>
-      {type && <p className="text-[11px] font-mono text-[var(--text-muted)]">{type.hint}</p>}
+      {type && <p className="text-tiny font-mono text-[var(--text-muted)]">{type.hint}</p>}
       <div className="grid grid-cols-2 gap-2">
         {(spec.implementation === 'ReleaseTitleSpecification' || spec.implementation === 'ReleaseGroupSpecification') && (
           <div className="col-span-2">{text('value', 'Regular expression', { mono: true, placeholder: '\\bFLAC\\b' })}</div>

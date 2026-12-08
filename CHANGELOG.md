@@ -11,13 +11,75 @@ heading becomes the version and date.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-08
+
 ### Added
+
+- **Fingerprint on import** (Settings → Metadata Sources) chooses when downloads are checked by their audio fingerprint: Every import (new default), Only when tags are unsure, or Off. You need an AcoustID API key. With Every import, a download that turns out to be a different song is stopped before it reaches your library: an automated single-song download (request or Wanted search) is blocklisted and searched again (up to three times), a manual interactive grab is flagged for you to review, and on an album only that file is held back. Songs that check out get an `ACOUSTID_ID` tag, the same one MusicBrainz Picard writes.
+- **Link to MusicBrainz after import** (on by default) matches a newly imported album to MusicBrainz straight away when TrackSeerr didn't have it linked yet. Certain matches link on their own; the rest wait in Not on MusicBrainz.
+- An eye button next to Sort on the Library Artists, Albums and Tracks tabs filters by status: Monitored, Missing, Upgrade wanted, Done, Unmonitored, Downloading, Upcoming, and Ended for artists. It replaces **Monitored only** in the ⋯ menu.
+- The library stats line shows **Below cutoff**: how many songs you have that are still waiting for a better-quality copy.
+- A playlist's song list shows **Requested**, **Downloading** or **Monitored** next to **Missing** when that song is already on its way.
 
 - **Repair Playlist Requests** on the Tasks page reopens playlist requests that were marked done with a different version of the song, and queues playlist songs that were never requested. It only runs when you start it.
 - `READ_ONLY=1` runs a look-only copy of TrackSeerr: no background jobs, and anything that would change data is refused. Use it with a copy of your database.
+- **Text size** setting under Account → Display makes text bigger (110%, 120% or 130%) on tablets and computers without changing the layout. Auto picks 110% on very wide screens. Find it by searching "text size" in the menu.
+- The Indexers page explains how to sync indexers from Prowlarr (add TrackSeerr as a Lidarr app in Prowlarr). The guide folds away once you have indexers.
+- Tab rows with more tabs than fit now fade at the edge, and on computers get rewind and fast-forward keys to scroll them.
+- **Recheck Quality Cutoff** on the Tasks page checks every file against its quality profile again. Run it after changing a profile or after a Lidarr import. Saving a profile change now reminds you.
+
+### Changed
+
+- Settings pages with set-once options (Root Folders & Naming, Metadata Sources, Clients, Indexers, Import Lists, Media Server and Lidarr) are tidier: advanced fields are hidden behind a **Show advanced** switch at the top (remembered in each browser), and longer descriptions tuck behind **More**.
+- Downloaded songs are tagged with the MusicBrainz IDs (including artist and album artist) and track count your library already has for that album and song, so Retag no longer finds changes on songs TrackSeerr just imported. With an AcoustID key set, each new song is also checked by its audio fingerprint within minutes of arriving, instead of waiting for the weekly Library Self-Heal.
+- TrackSeerr now identifies itself to the BrainzMash MusicBrainz mirror under its own name, with the mirror operators' approval.
+- TrackSeerr asks the MusicBrainz mirror for the same thing less often: an artist's album list is checked weekly instead of nightly, and a "not found" answer waits 1 day, then 7, then 30 days before it is asked again. The **Refresh** button on an artist page still checks straight away.
+- **Wrong files** no longer re-checks songs that were only renamed or moved: their saved AcoustID result carries over, so a check after a big rename is much faster.
+- Status filters now give short, separate lists: Upgrade wanted and Done only cover monitored items, Unmonitored on Albums and Tracks shows the unmonitored things you own, Upcoming covers artists you follow, and picking a status ignores Owned only. The eye button shows how many items the filter found.
+- An unmonitored artist, album or song now always shows the hollow light, even when you have its files.
+- The stats line under each Library tab now leads with that tab's numbers (Albums: complete, partly owned, not owned, below cutoff; Tracks: files, missing, below cutoff), and the status-light legend shows on Albums and Tracks too. Album tiles now use the same status lights as everywhere else.
+- Library status lights now say more at a glance: green means you have it, yellow-green means you have it but a better-quality copy is wanted, amber means monitored songs are missing, and a slowly pulsing blue light means something is downloading or importing right now. The lights update by themselves while the page is open.
+- **Needs review → weak tag matches** now explain why each match was weak (for example, a different track number or a close-but-not-exact title) and show the file next to the album song.
+- **Owned only** moved into the Library ⋯ menu, next to Monitored only, and now filters the Albums tab as well as Tracks. It's one setting for both tabs and starts on.
+- The album window only offers **Submit to MusicBrainz** for albums MusicBrainz doesn't know at all. Albums already linked to MusicBrainz just show the button that opens them there.
+- On phones and tablets, the Library **Tracks** list uses the same rows as Missing and Requests: tap a row to read the full name, expand it for album, artist, length, size, file and date added, and use ⋮ to open the album or artist or to change monitoring.
+- On phones, the artist page's Monitor and Profile menus sit in their own full-width row under the artist picture, so their names no longer get cut off.
+- Song lists on the playlist, missing-songs and album pages are tidier on phones: the title gets the whole line and actions moved into the ⋮ menu. Computers keep one main button on the row.
+- Status badges use one set of colors everywhere: orange needs you, green is done, blue is in progress, red went wrong, grey is a plain fact.
+- Quality badges are green only when a file meets your quality profile. Files still waiting for an upgrade show orange.
+- Monitoring shows as a small amber light on rows and album cards. On phones you switch it from the ⋮ menu; on computers the switch stays on the row. The bookmark icon is gone.
+- Dim grey text is brighter and easier to read.
+- The sign-out button in the header is now an icon.
+- Every list in the app now uses the same compact row: title first, badges on the right, actions in the ⋮ menu (one main button stays on the row on computers). This covers Requests, Activity, Wanted, Playlists, settings lists (indexers, download clients, media servers, import lists, notifications, profiles, users, backups, scrobbling) and the library tools.
+- Info-heavy rows (manual search results, Rename, Retag, Wrong files, Duplicates, Manual import, Not on MusicBrainz) show the key facts on the row and the rest behind a chevron. File paths wrap instead of scrolling sideways.
+- Tool windows like Wrong files and Rename fold their header away while you scroll the list, and slide it back in after a couple of seconds of scrolling up (a small nudge or the bounce at the end of the list does not), when you reach the top, or when you tap **Filters**. The select and batch bar stays put.
+- Tap a cut-off title to read it in full. Long badges, like a playlist name on a request, are capped and open on tap.
+- All badges are one height and use the same colors on every page, including task status, calendar, issues, history events and quality profiles. They grow with the Text size setting.
+- Deleting from a list now asks in a pop-up window instead of an inline confirm button.
+- On Activity and Wanted, filters sit on the left and action buttons on the right, like other pages.
 
 ### Fixed
 
+- Songs on a collaboration single (for example Mac Miller and Ariana Grande's "My Favorite Part") no longer swap between the two artists. Rename stopped offering to move them into the other artist's folder, Retag stopped flipping the album artist back and forth, and the weekly Library Self-Heal puts any songs filed under the wrong artist back with their album.
+- The Tasks page no longer shows Acquisition Worker and Metadata Refresh as running all the time. They now show as running only while they are actually working, matching the activity drawer in the header.
+- The download queue now shows how much is downloaded ("40 MB / 71.8 MB", or just "71.8 MB" when finished) instead of how much is left, which made finished downloads look empty.
+- When the same song is on two releases, the Wanted search no longer grabs the same file twice in one pass. A download whose file was already imported by an identical download is now marked done instead of waiting forever, and any download whose files never show up turns into a warning after 6 hours.
+- Imports are flagged as weak matches less often. A song that shares its title with others but clearly matches one by length, or whose title differs only in punctuation (like "Laugh/Love/Fuck" and "Laugh, Love, Fuck"), now imports as a confident match. Existing weak-match findings like these clear from Needs review on their own within the hour. Anything you dismissed stays dismissed.
+- Albums and artists with no cover art on Cover Art Archive now show the usual disc or person placeholder instead of a broken image (or an empty box in the grids).
+- Library Self-Heal now removes records for song files that are gone from disk, checking the whole library instead of only the first 10,000 files. It skips the cleanup if the music folder looks offline.
+- Lists no longer shake back and forth when their content is almost exactly one screen tall (for example, a search with a handful of results on a phone).
+- Albums and artists only count as missing when a monitored song has no file. Songs you unmonitored (bonus tracks, other editions) no longer turn the light amber or show up under the Missing filter.
+- The Artists tab no longer lists artists that only appear as song credits (no albums or songs of their own). They still show up in song credits.
+- The Tasks page keeps Refresh in its own header with the running count, which stops the list from jumping while you scroll on a phone.
+- Pressing **Request** again on a song you already requested no longer makes a second request, for admins too. The button just shows **Requested**.
+- **Fix** on a missing playlist song: **Request it** now shows a spinner and then a **Requested** badge, and it remembers what you requested. Requesting a song there also saves it as that track's match, so the playlist picks it up once it downloads (other users' choices go to an admin, like **This is it**).
+
+- Library artist tiles show the same picture as the artist page. Artists with no picture, including ones you don't monitor, now get one from Deezer the first time their tile loads.
+- Chart covers on the Featured tab (Add playlist) load again. They are fetched fresh from Spotify and Deezer, and a cover that still fails shows a placeholder instead of a broken image.
+- Finished downloads that were the wrong version of a song (a live or unplugged take, a remix) are now blocklisted and searched again automatically instead of waiting for manual import. It gives up after three wrong grabs for the same song and leaves it for you.
+- A download of a song you already own below your quality cutoff now imports as an upgrade instead of waiting for manual import, and playlist downloads keep their link to the song in your library.
+- Song and artist names now match when they differ only by accents, fractions or dotted initials ("Beyoncé" and "Beyonce", "33⅓" and "33 1/3", "B.S." and "BS") everywhere names are compared, including imports and library search.
+- Albums with no cover on Cover Art Archive now get their cover from Deezer, and artists linked to MusicBrainz now get an artist picture.
 - Playlist tracks with a version label from Spotify, such as "Single Version", "Edit", "Bonus Track" or "2006 Remaster", now show as owned when your library has that song, instead of staying missing forever.
 - Requested playlist songs with a version label are now found in the music catalog and show up in Wanted as monitored.
 - Requested songs that are only on a deluxe or soundtrack edition, or whose title uses a fraction like "33⅓", are now placed on the right album and show up in Wanted.
@@ -25,6 +87,16 @@ heading becomes the version and date.
 - Playlists set to album or artist mode now request a song by itself when MusicBrainz can't find its album, or when the album it found doesn't contain the song. This works in Lidarr mode too.
 - Songs credited to several artists, such as "Angèle & Justice", now match a request for one of them, and labels like "(from GTAVI: The Album)" no longer count as a different version.
 - A playlist song whose request is already linked to a file you own now shows as owned, even when the playlist spells the title a little differently.
+- ⋮ menus inside pop-up windows now open. They used to open behind the window.
+- Badges no longer show a white outline.
+- Tapping a status badge on Activity → Queue no longer opens Manual import by surprise. Manual import is in the row's ⋮ menu.
+- Artist and album on Activity → Queue line up with the title again for Soulseek downloads.
+- Tables that had to be scrolled sideways on phones (users, backups, scrobbling users, import list history) are now normal lists.
+- The Lidarr import marked every file as good enough for your quality profile, so MP3s under a FLAC profile never showed as wanting an upgrade. New imports check each file, and the recheck task fixes files imported before.
+- Files whose stored quality name didn't match the actual file (for example an MP3 labelled FLAC) are corrected by the recheck task.
+- Dropdown lists no longer open with a white background that made the options hard to read.
+- Settings pages use the full width of large screens instead of half-width cards.
+- Library → Tracks and the artist page show monitoring with the amber light like the rest of the app.
 
 ## [0.7.7] - 2026-12-04
 

@@ -1,5 +1,7 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { FastForward, Rewind } from 'lucide-react';
 import { TapeTransportBay } from './TapeTransportBay';
+import { TapeDeckButton } from './TapeDeckButton';
 
 export interface TabStripProps extends React.HTMLAttributes<HTMLDivElement> {
   children: React.ReactNode;
@@ -26,9 +28,30 @@ export const TabStrip: React.FC<TabStripProps> = ({
   const ref = useRef<HTMLDivElement>(null);
   const lastCentredRef = useRef<HTMLElement | null>(null);
   const userInteractingUntilRef = useRef<number>(0);
+  const [canLeft, setCanLeft] = useState(false);
+  const [canRight, setCanRight] = useState(false);
 
   const markUserInteraction = () => {
     userInteractingUntilRef.current = Date.now() + 800;
+  };
+
+  const updateOverflow = useCallback(() => {
+    const strip = ref.current;
+    if (!strip) return;
+    const nextLeft = strip.scrollLeft > 1;
+    const nextRight = strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 1;
+    setCanLeft((prev) => (prev === nextLeft ? prev : nextLeft));
+    setCanRight((prev) => (prev === nextRight ? prev : nextRight));
+  }, []);
+
+  const scrollByDirection = (direction: -1 | 1) => {
+    const strip = ref.current;
+    if (!strip) return;
+    markUserInteraction();
+    strip.scrollBy({
+      left: direction * strip.clientWidth * 0.7,
+      behavior: 'smooth',
+    });
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -43,8 +66,21 @@ export const TabStrip: React.FC<TabStripProps> = ({
 
   const handleScroll = (e: React.UIEvent<HTMLDivElement>) => {
     markUserInteraction();
+    updateOverflow();
     onScroll?.(e);
   };
+
+  useEffect(() => {
+    const strip = ref.current;
+    if (!strip) return;
+    updateOverflow();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      updateOverflow();
+    });
+    observer.observe(strip);
+    return () => observer.disconnect();
+  }, [updateOverflow]);
 
   useEffect(() => {
     const strip = ref.current;
@@ -68,18 +104,60 @@ export const TabStrip: React.FC<TabStripProps> = ({
     }
   });
 
+  useEffect(() => {
+    updateOverflow();
+  });
+
+  const showKeys = canLeft || canRight;
+
   return (
-    <TapeTransportBay
-      ref={ref}
-      className={`tab-strip ${className}`}
-      data-fill={fill ? 'true' : 'false'}
-      onPointerDown={handlePointerDown}
-      onTouchStart={handleTouchStart}
-      onScroll={handleScroll}
-      {...props}
-    >
-      {children}
-    </TapeTransportBay>
+    <div className={`flex items-stretch gap-1 min-w-0 max-w-full ${className}`}>
+      {showKeys && (
+        <TapeDeckButton
+          size="sm"
+          type="button"
+          tabIndex={-1}
+          aria-hidden="true"
+          title="Scroll tabs left"
+          disabled={!canLeft}
+          onClick={() => scrollByDirection(-1)}
+          icon={<Rewind className="h-4 w-4 fill-current" />}
+          className="hidden sm:inline-flex shrink-0 px-2"
+        />
+      )}
+      <div className="relative min-w-0 flex-1">
+        <TapeTransportBay
+          ref={ref}
+          className="tab-strip w-full"
+          data-fill={fill ? 'true' : 'false'}
+          onPointerDown={handlePointerDown}
+          onTouchStart={handleTouchStart}
+          onScroll={handleScroll}
+          {...props}
+        >
+          {children}
+        </TapeTransportBay>
+        {canLeft && (
+          <div className="pointer-events-none absolute inset-y-0 left-0 w-8 rounded-l-[4px] bg-gradient-to-r from-[#0d0d0d] to-transparent" />
+        )}
+        {canRight && (
+          <div className="pointer-events-none absolute inset-y-0 right-0 w-8 rounded-r-[4px] bg-gradient-to-l from-[#0d0d0d] to-transparent" />
+        )}
+      </div>
+      {showKeys && (
+        <TapeDeckButton
+          size="sm"
+          type="button"
+          tabIndex={-1}
+          aria-hidden="true"
+          title="Scroll tabs right"
+          disabled={!canRight}
+          onClick={() => scrollByDirection(1)}
+          icon={<FastForward className="h-4 w-4 fill-current" />}
+          className="hidden sm:inline-flex shrink-0 px-2"
+        />
+      )}
+    </div>
   );
 };
 

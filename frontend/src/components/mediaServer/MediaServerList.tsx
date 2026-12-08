@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Loader2, Lock, Plus, Save, Trash2, X } from 'lucide-react';
-import { ActionBar, ConfirmDangerButton, MachinedCard, PageLoader, TactileSwitch, TapeDeckButton } from '@/components/ui';
+import { Loader2, Lock, Plus, Save, X } from 'lucide-react';
+import { ActionBar, ConfirmDialog, ListRow, type ListRowAction, MachinedCard, PageLoader, StatusChip, TactileSwitch, TapeDeckButton } from '@/components/ui';
 import { compactInputClass, compactLabelClass } from '@/components/settings/formClasses';
+import { AdvancedSetting } from '@/components/settings/AdvancedSetting';
 import { useMediaServerList } from '@/hooks/useMediaServerList';
 import { errorMessage } from '@/services/apiClient';
 import { deleteMediaServer, saveMediaServer, setLoginMediaServer, testMediaServer } from '@/services/mediaServerService';
@@ -10,6 +11,7 @@ import type { MediaServerItem, MediaServerKind, MediaServerPayload } from '@/typ
 export interface MediaServerListProps {
   onToast: (msg: string, tone?: 'ok' | 'error') => void;
   onServersChange?: (servers: MediaServerItem[]) => void;
+  showAdvanced?: boolean;
 }
 
 const URL_PLACEHOLDERS: Record<MediaServerKind, string> = {
@@ -43,7 +45,7 @@ function itemToTestPayload(item: MediaServerItem): MediaServerPayload {
   };
 }
 
-export const MediaServerList: React.FC<MediaServerListProps> = ({ onToast, onServersChange }) => {
+export const MediaServerList: React.FC<MediaServerListProps> = ({ onToast, onServersChange, showAdvanced = false }) => {
   const draft = useMediaServerList();
   const {
     servers,
@@ -71,6 +73,7 @@ export const MediaServerList: React.FC<MediaServerListProps> = ({ onToast, onSer
   const [isTestingDraft, setIsTestingDraft] = useState<boolean>(false);
   const [testingId, setTestingId] = useState<string | null>(null);
   const [loginUpdatingId, setLoginUpdatingId] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<MediaServerItem | null>(null);
 
   useEffect(() => {
     onServersChange?.(servers);
@@ -157,73 +160,76 @@ export const MediaServerList: React.FC<MediaServerListProps> = ({ onToast, onSer
           No media servers yet. Trackseerr still manages your library without one.
         </p>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 content-start">
-          {servers.map((srv) => (
-            <MachinedCard
-              key={srv.id}
-              className={`p-3 sm:p-4 flex items-center justify-between gap-3 ${srv.enabled ? '' : 'opacity-60'}`}
-            >
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-bold text-sm text-white">{srv.name}</span>
-                  <span className="px-1.5 py-0.5 rounded-[2px] bg-[#1a1a1a] text-[10px] font-mono uppercase text-[#e5a00d]">
-                    {srv.kind}
-                  </span>
-                  {srv.is_login && (
-                    <span className="px-1.5 py-0.5 rounded-[2px] bg-[#1a1a1a] text-[10px] font-mono uppercase text-[#e5a00d]">
-                      Sign-in
-                    </span>
-                  )}
-                  {srv.locked && (
-                    <span className="px-1.5 py-0.5 rounded-[2px] bg-[#1a1a1a] text-[10px] font-mono uppercase text-neutral-300">
-                      Env
-                    </span>
-                  )}
-                  {!srv.enabled && (
-                    <span className="px-1.5 py-0.5 rounded-[2px] bg-[#1a1a1a] text-[10px] font-mono uppercase text-neutral-500">
-                      Disabled
-                    </span>
-                  )}
-                </div>
-                <p className="text-xs text-neutral-400 font-mono mt-1 truncate max-w-xs">{srv.url}</p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <TapeDeckButton type="button" size="sm" onClick={() => draft.startEdit(srv)}>
-                  Edit
-                </TapeDeckButton>
-                <TapeDeckButton
-                  type="button"
-                  size="sm"
-                  disabled={testingId === srv.id}
-                  onClick={() => void handleTestCard(srv)}
-                >
-                  Test
-                </TapeDeckButton>
-                {srv.kind === 'plex' && !srv.is_login && (
-                  <TapeDeckButton
-                    type="button"
-                    size="sm"
-                    disabled={loginUpdatingId === srv.id}
-                    onClick={() => void handleSetLogin(srv.id)}
-                  >
-                    Use for sign-in
-                  </TapeDeckButton>
-                )}
-                {!srv.locked && (
-                  <ConfirmDangerButton
-                    onConfirm={() => void handleDelete(srv.id)}
-                    icon={<Trash2 className="h-3 w-3" />}
-                    ariaLabel={`Delete ${srv.name}`}
-                    confirmLabel="Confirm Delete"
-                  />
-                )}
-              </div>
-            </MachinedCard>
-          ))}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-2 content-start">
+          {servers.map((srv) => {
+            const actions: ListRowAction[] = [
+              { key: 'edit', label: 'Edit', onSelect: () => draft.startEdit(srv) },
+              {
+                key: 'test',
+                label: 'Test',
+                disabled: testingId === srv.id,
+                onSelect: () => void handleTestCard(srv),
+              },
+            ];
+            if (srv.kind === 'plex' && !srv.is_login) {
+              actions.push({
+                key: 'login',
+                label: 'Use for sign-in',
+                disabled: loginUpdatingId === srv.id,
+                onSelect: () => void handleSetLogin(srv.id),
+              });
+            }
+            if (!srv.locked) {
+              actions.push({
+                key: 'delete',
+                label: 'Delete',
+                variant: 'danger',
+                onSelect: () => setConfirmDelete(srv),
+              });
+            }
+
+            return (
+              <ListRow
+                key={srv.id}
+                as="div"
+                title={srv.name}
+                titleText={srv.name}
+                subtitle={<span className="font-mono">{srv.url}</span>}
+                tone={srv.enabled ? 'default' : 'dim'}
+                chips={
+                  <>
+                    <StatusChip tone="neutral">{srv.kind}</StatusChip>
+                    {srv.is_login && <StatusChip tone="neutral">Sign-in</StatusChip>}
+                    {srv.locked && (
+                      <StatusChip tone="neutral" title="Set by environment variables">
+                        Env
+                      </StatusChip>
+                    )}
+                    {!srv.enabled && <StatusChip tone="off">Disabled</StatusChip>}
+                  </>
+                }
+                primaryActionKey="edit"
+                actions={actions}
+              />
+            );
+          })}
         </div>
       )}
 
-      <MachinedCard className="p-3 sm:p-5 max-w-xl">
+      <ConfirmDialog
+        isOpen={confirmDelete !== null}
+        title={confirmDelete ? `Delete ${confirmDelete.name}?` : 'Delete?'}
+        confirmLabel="Delete"
+        onConfirm={() => {
+          if (confirmDelete) void handleDelete(confirmDelete.id);
+          setConfirmDelete(null);
+        }}
+        onCancel={() => setConfirmDelete(null)}
+      >
+        This removes it from TrackSeerr.
+      </ConfirmDialog>
+
+      <MachinedCard className="p-3 sm:p-5">
         <h4 className="text-xs font-bold uppercase font-mono text-white mb-4">
           {editing ? `Edit media server (${editing.name})` : 'Add media server'}
         </h4>
@@ -237,7 +243,7 @@ export const MediaServerList: React.FC<MediaServerListProps> = ({ onToast, onSer
           </p>
         )}
 
-        <form onSubmit={(e) => void handleSave(e)} className="space-y-4">
+        <form onSubmit={(e) => void handleSave(e)} className="grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-3">
           <div>
             <label htmlFor="ms-kind" className={compactLabelClass}>
               Server type
@@ -273,8 +279,8 @@ export const MediaServerList: React.FC<MediaServerListProps> = ({ onToast, onSer
             />
           </div>
 
-          <fieldset disabled={isLocked} className="m-0 min-w-0 border-0 p-0 space-y-4">
-            <div>
+          <fieldset disabled={isLocked} className="col-span-full m-0 min-w-0 border-0 p-0 grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-3">
+            <div className="col-span-full">
               <label htmlFor="ms-url" className={compactLabelClass}>
                 Server URL
               </label>
@@ -307,7 +313,7 @@ export const MediaServerList: React.FC<MediaServerListProps> = ({ onToast, onSer
                     autoComplete="new-password"
                   />
                 </div>
-                <div>
+                <AdvancedSetting show={showAdvanced}>
                   <label htmlFor="ms-music-section" className={compactLabelClass}>
                     Music library name (optional)
                   </label>
@@ -321,7 +327,7 @@ export const MediaServerList: React.FC<MediaServerListProps> = ({ onToast, onSer
                     className={compactInputClass}
                     autoComplete="off"
                   />
-                </div>
+                </AdvancedSetting>
               </>
             )}
 
@@ -356,7 +362,7 @@ export const MediaServerList: React.FC<MediaServerListProps> = ({ onToast, onSer
                     autoComplete="new-password"
                   />
                 </div>
-                <div>
+                <AdvancedSetting show={showAdvanced}>
                   <label htmlFor="ms-subsonic-api-key" className={compactLabelClass}>
                     API key (optional, instead of a password)
                   </label>
@@ -370,8 +376,8 @@ export const MediaServerList: React.FC<MediaServerListProps> = ({ onToast, onSer
                     className={compactInputClass}
                     autoComplete="new-password"
                   />
-                </div>
-                <p className="text-[11px] font-mono text-neutral-500">
+                </AdvancedSetting>
+                <p className="col-span-full text-tiny font-mono text-neutral-500 max-w-prose">
                   Each user can save their own login on the Account page so their playlists go to their own account. Navidrome sends plays to Last.fm and ListenBrainz itself.
                 </p>
               </>
@@ -394,7 +400,7 @@ export const MediaServerList: React.FC<MediaServerListProps> = ({ onToast, onSer
                     autoComplete="new-password"
                   />
                 </div>
-                <div>
+                <AdvancedSetting show={showAdvanced}>
                   <label htmlFor="ms-jellyfin-user" className={compactLabelClass}>
                     Default account (optional)
                   </label>
@@ -408,8 +414,8 @@ export const MediaServerList: React.FC<MediaServerListProps> = ({ onToast, onSer
                     className={compactInputClass}
                     autoComplete="off"
                   />
-                </div>
-                <p className="text-[11px] font-mono text-neutral-500">
+                </AdvancedSetting>
+                <p className="col-span-full text-tiny font-mono text-neutral-500 max-w-prose">
                   Playlists are created per Jellyfin user: pick sync targets on each playlist. Changing the URL requires
                   entering the API key again.
                 </p>
@@ -417,7 +423,7 @@ export const MediaServerList: React.FC<MediaServerListProps> = ({ onToast, onSer
             )}
           </fieldset>
 
-          <div className="space-y-3 pt-1">
+          <div className="col-span-full grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-3 pt-1">
             <TactileSwitch id="ms-enabled" name="enabled" label="Enabled" checked={enabled} onChange={draft.setEnabled} />
             <TactileSwitch
               id="ms-use-refresh"
@@ -453,7 +459,7 @@ export const MediaServerList: React.FC<MediaServerListProps> = ({ onToast, onSer
             )}
           </div>
 
-          <ActionBar align="end" className="pt-2">
+          <ActionBar align="end" className="col-span-full pt-2">
             {editing && (
               <TapeDeckButton type="button" size="sm" onClick={draft.reset} icon={<X className="h-3.5 w-3.5" />}>
                 Cancel

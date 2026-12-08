@@ -1,6 +1,6 @@
 import React from 'react';
 import type { ReleaseEvaluation } from '@/types/qualityProfiles';
-import { Badge } from './ProfileSection';
+import { StatusChip } from '@/components/ui';
 
 const signed = (n: number): string => (n > 0 ? `+${n}` : String(n));
 
@@ -16,7 +16,7 @@ export const BreakdownView: React.FC<{ result: ReleaseEvaluation }> = ({ result 
   return (
     <div className="space-y-2 rounded-[4px] border border-[var(--border-default)] bg-[var(--bg-card)] p-2.5 text-xs font-mono" aria-live="polite">
       <div className="flex flex-wrap items-center gap-2">
-        <Badge tone={result.is_acceptable ? 'amber' : 'error'}>{result.is_acceptable ? 'Acceptable' : 'Rejected'}</Badge>
+        <StatusChip tone={result.is_acceptable ? 'success' : 'error'}>{result.is_acceptable ? 'Acceptable' : 'Rejected'}</StatusChip>
         <span className="text-neutral-300">Quality: {result.parsed_quality}</span>
         {b && (
           <span className="text-neutral-400">

@@ -1,6 +1,6 @@
 import React from 'react';
 import { Download, Loader2, RefreshCw } from 'lucide-react';
-import { ObsidianModal, StatusMessage, TapeDeckButton } from '@/components/ui';
+import { ObsidianModal, StatusChip, StatusMessage, TapeDeckButton } from '@/components/ui';
 import { formatBytes } from '@/components/lists';
 import { useLogFiles } from '@/hooks/useLogFiles';
 import { formatTimestamp } from './formatters';
@@ -51,12 +51,12 @@ export const LogFilesModal: React.FC<LogFilesModalProps> = React.memo(({ isOpen,
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs text-white break-all">{f.name}</span>
                 {f.end_at === null || f.end_at === undefined ? (
-                  <span className="px-1.5 py-0.5 rounded-[2px] bg-emerald-950/50 border border-emerald-800/60 text-[10px] uppercase text-emerald-400">
+                  <StatusChip tone="success">
                     current
-                  </span>
+                  </StatusChip>
                 ) : null}
               </div>
-              <div className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
+              <div className="mt-0.5 text-tiny text-[var(--text-secondary)]">
                 {f.start_at ? formatTimestamp(f.start_at) : 'unknown start'} {' - '}
                 {f.end_at ? formatTimestamp(f.end_at) : 'now'}
                 <span className="text-[var(--text-muted)]"> | {formatBytes(f.size_bytes)}</span>

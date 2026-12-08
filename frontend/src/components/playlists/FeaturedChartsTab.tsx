@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import { Loader2, Music } from 'lucide-react';
 import type { FeaturedChart } from '@/types/models';
 import { useFeaturedCharts } from '@/hooks/useFeaturedCharts';
 import { PageLoader, TapeDeckButton } from '@/components/ui';
@@ -14,6 +14,7 @@ export const FeaturedChartsTab: React.FC<FeaturedChartsTabProps> = ({ enabled, o
   const { charts, isLoading, error: loadError } = useFeaturedCharts(enabled);
   const [subscribingId, setSubscribingId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [failedImageIds, setFailedImageIds] = useState<Set<string>>(() => new Set());
 
   const groupedCharts = useMemo(() => {
     const groups = new Map<string, FeaturedChart[]>();
@@ -83,21 +84,39 @@ export const FeaturedChartsTab: React.FC<FeaturedChartsTabProps> = ({ enabled, o
                     key={chart.id}
                     className="flex items-center gap-3 p-2.5 bg-[#141414] border border-[#222222] rounded-[4px] hover:border-[#2f2f2f] transition-colors"
                   >
-                    <img
-                      src={chart.poster_url}
-                      alt={chart.name}
-                      width={48}
-                      height={48}
-                      loading="lazy"
-                      decoding="async"
-                      className="w-12 h-12 shrink-0 rounded-[3px] object-cover bg-[#0d0d0d] border border-[#222222]"
-                    />
+                    {!chart.poster_url || failedImageIds.has(chart.id) ? (
+                      <div
+                        role="img"
+                        aria-label={chart.name}
+                        className="w-12 h-12 shrink-0 rounded-[3px] bg-[#1a1a1a] border border-[#222222] flex items-center justify-center"
+                      >
+                        <Music className="h-5 w-5 text-neutral-500" aria-hidden="true" />
+                      </div>
+                    ) : (
+                      <img
+                        src={chart.poster_url}
+                        alt={chart.name}
+                        width={48}
+                        height={48}
+                        loading="lazy"
+                        decoding="async"
+                        onError={() =>
+                          setFailedImageIds((prev) => {
+                            if (prev.has(chart.id)) return prev;
+                            const next = new Set(prev);
+                            next.add(chart.id);
+                            return next;
+                          })
+                        }
+                        className="w-12 h-12 shrink-0 rounded-[3px] object-cover bg-[#0d0d0d] border border-[#222222]"
+                      />
+                    )}
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2 mb-0.5">
                         <span className="font-semibold text-sm text-white truncate" title={chart.name}>
                           {chart.name}
                         </span>
-                        <span className="shrink-0 px-1.5 py-0.5 text-[10px] uppercase font-mono tracking-wider bg-[#1f1f1f] border border-[#2a2a2a] text-neutral-300 rounded-[3px]">
+                        <span className="shrink-0 px-1.5 py-0.5 text-micro uppercase font-mono tracking-wider bg-[#1f1f1f] border border-[#2a2a2a] text-neutral-300 rounded-[3px]">
                           {chart.service}
                         </span>
                       </div>

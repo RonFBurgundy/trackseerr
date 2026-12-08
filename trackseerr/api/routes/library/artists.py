@@ -2,7 +2,6 @@
 
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-import json
 import logging
 from pathlib import Path
 import threading
@@ -76,7 +75,7 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
-from ._shared import (validate_media_path, NATIVE_ONLY_DETAIL, _is_lidarr, native_only, _lidarr_fetch, _lidarr_mutation, _lidarr_image, _versioned_art_url, _art_media_type, _native_art, _with_discovery_ids, _enrich_artists, _unlink_library_file, _artist_track_counts)
+from ._shared import (validate_media_path, NATIVE_ONLY_DETAIL, _is_lidarr, native_only, _lidarr_fetch, _lidarr_mutation, _lidarr_image, _versioned_art_url, artist_tile_image_url, _art_media_type, _native_art, _with_discovery_ids, _enrich_artists, _unlink_library_file, _artist_track_counts, _cutoff_unmet_counts, _missing_monitored_counts)
 from .models import (
     ArtistBulkEditRequest,
     ArtistMonitoredRequest,
@@ -206,8 +205,13 @@ def get_artist(
     result["track_count"] = tc
     result["total_track_count"] = ttc
     result["track_file_count"] = tfc
+    result["cutoff_unmet_track_count"] = _cutoff_unmet_counts(db, "artist_id", [artist_id]).get(str(artist_id), 0)
+    result["missing_track_count"] = _missing_monitored_counts(db, "artist_id", [artist_id]).get(str(artist_id), 0)
     profile = db.get_metadata_profile(artist["metadata_profile_id"]) if artist.get("metadata_profile_id") else None
     stored, with_files = _album_track_counts(db, artist_id)
+    album_ids = [str(alb["id"]) for alb in albums if alb.get("id") is not None]
+    album_cutoff_counts = _cutoff_unmet_counts(db, "album_id", album_ids)
+    album_missing_counts = _missing_monitored_counts(db, "album_id", album_ids)
     for alb in albums:
         # Informational only: albums outside the profile stay in the catalog and can be monitored manually.
         alb["artist_name"] = artist.get("name")
@@ -216,33 +220,13 @@ def get_artist(
         # Release track count (provider-reported, else the stored rows) and how many tracks own a file.
         alb["track_count"] = alb.get("total_tracks") or stored.get(alb["id"], 0)
         alb["track_file_count"] = with_files.get(alb["id"], 0)
+        alb["cutoff_unmet_track_count"] = album_cutoff_counts.get(str(alb["id"]), 0)
+        alb["missing_track_count"] = album_missing_counts.get(str(alb["id"]), 0)
     result["metadata_profile_id"] = profile["id"] if profile else None
     result["tags"] = db.get_artist_tag_ids(artist_id)
     result["albums"] = albums
 
-    img: Optional[str] = artist.get("image_url")
-    if not img and result.get("metadata_json"):
-        try:
-            m = (
-                json.loads(result["metadata_json"])
-                if isinstance(result["metadata_json"], str)
-                else result["metadata_json"]
-            )
-            if isinstance(m, dict):
-                img = (
-                    m.get("image_url")
-                    or m.get("picture_xl")
-                    or m.get("picture_large")
-                    or m.get("picture")
-                )
-        except (ValueError, TypeError, json.JSONDecodeError):
-            pass
-    if not img:
-        for alb in albums:
-            if alb.get("cover_url"):
-                img = alb["cover_url"]
-                break
-    result["image_url"] = _versioned_art_url("artist", artist_id, artist.get("art_version"), img)
+    result["image_url"] = artist_tile_image_url(artist)
     annotate_exclusions(db, "artist", [result])
     annotate_exclusions(
         db,

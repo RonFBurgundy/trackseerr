@@ -413,7 +413,7 @@ const GroupRail: React.FC<RailProps> = ({ groups, viewport, touch, ariaLabel }) 
   const width = overlayRail ? OVERLAY_WIDTH_PX : desktopWidth;
   const markerHeight = clamp(slot, 6, 22);
   const markerY = (markerIndex + 0.5) * slot - markerHeight / 2;
-  const labelText = overlayRail ? 'text-[9px]' : 'text-[10px]';
+  const labelText = overlayRail ? 'text-micro' : 'text-micro';
 
   return (
     <div className="relative h-full" style={{ width }}>
@@ -508,7 +508,7 @@ const GroupRail: React.FC<RailProps> = ({ groups, viewport, touch, ariaLabel }) 
         }}
       >
         <div
-          className="relative rounded-[4px] px-3.5 py-2 min-w-[44px] text-center font-mono font-bold text-[22px] leading-none text-[#e5a00d] whitespace-nowrap"
+          className="relative rounded-[4px] px-3.5 py-2 min-w-[44px] text-center font-mono font-bold text-[length:calc(22px*var(--text-scale,1))] leading-none text-[#e5a00d] whitespace-nowrap"
           style={{ ...BALLOON_STYLE, textShadow: '0 0 8px rgba(229,160,13,0.35)' }}
         >
           <span className="absolute inset-x-0 top-0 h-[2px] bg-[#e5a00d]" style={{ boxShadow: '0 0 6px rgba(229,160,13,0.8)' }} />

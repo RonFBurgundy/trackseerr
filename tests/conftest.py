@@ -29,6 +29,14 @@ def pytest_configure(config):
     )
     config.addinivalue_line(
         "markers",
+        "real_artist_art_fill: run real _fill_missing_artist_art during artist refresh (patched to a no-op by default in tests)",
+    )
+    config.addinivalue_line(
+        "markers",
+        "real_featured_covers: run real _fetch_playlist_metadata during GET /api/playlists/featured (stubbed by default in tests)",
+    )
+    config.addinivalue_line(
+        "markers",
         "real_art_pipeline: keep the real art pre-cache / thumbnail pre-generate / startup-backfill schedulers "
         "instead of the autouse recording stubs",
     )
@@ -226,6 +234,18 @@ def _no_background_scanner_hydration(request, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_post_import_mb_link(request, monkeypatch):
+    """Native imports launch a daemon thread (post-import-mb-link) that reaches MusicBrainz. Never in tests,
+    unless explicitly opted in with @pytest.mark.real_post_import_mb_link."""
+    if request.node.get_closest_marker("real_post_import_mb_link") is not None:
+        yield
+        return
+
+    monkeypatch.setattr("trackseerr.acquisition_catalog._link_imported_albums", lambda *a, **k: None)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _stop_scheduler_threads_started_by_the_test():
     """``cli.main`` starts the sync scheduler and the Lidarr auto-trickle runner as daemon threads that live until
     process exit. Left running they outlive their test (and its DB) for the rest of the xdist worker, burn CPU
@@ -331,6 +351,38 @@ def _isolated_mediacover_service(request, monkeypatch):
         monkeypatch.setattr(mc, "requests", _BlockedHttp())
     yield
     _reset()
+
+
+@pytest.fixture(autouse=True)
+def _stub_artist_art_fill_by_default(request, monkeypatch):
+    """_fill_missing_artist_art calls discovery_client.search_artist on every refresh of an artist without a
+    picture, which hits api.deezer.com when DiscoveryClient is unstubbed. Opt in with
+    ``@pytest.mark.real_artist_art_fill``."""
+    if not request.node.get_closest_marker("real_artist_art_fill"):
+        import trackseerr.artist_refresh as ar
+
+        monkeypatch.setattr(ar, "_fill_missing_artist_art", lambda _st: None)
+
+
+@pytest.fixture(autouse=True)
+def _stub_featured_covers_by_default(request, monkeypatch):
+    """GET /api/playlists/featured calls _fetch_playlist_metadata, which hits Deezer/Spotify when unstubbed.
+    Opt out with ``@pytest.mark.real_featured_covers``."""
+    if not request.node.get_closest_marker("real_featured_covers"):
+        import trackseerr.api.routes.playlists as playlists_routes
+
+        with playlists_routes._FEATURED_COVER_LOCK:
+            playlists_routes._FEATURED_COVER_CACHE.clear()
+        monkeypatch.setattr(
+            playlists_routes,
+            "_featured_with_live_covers",
+            lambda *_a, **_k: [dict(c) for c in playlists_routes.FEATURED_CHARTS],
+        )
+        yield
+        with playlists_routes._FEATURED_COVER_LOCK:
+            playlists_routes._FEATURED_COVER_CACHE.clear()
+    else:
+        yield
 
 
 _BANNED_HOSTS = ("musicbrainz.org", "brainzmash.cc", "api.deezer.com", "deezer.com", "coverartarchive.org", "itunes.apple.com")
@@ -458,15 +510,16 @@ class _ArtSchedulerCalls:
 
 @pytest.fixture(autouse=True)
 def art_scheduler_calls(request, monkeypatch):
-    """Art pre-cache, thumbnail pre-generation and the startup backfill start threads/pools that outlive a test, so
-    every test gets recording no-ops. Opt back in to the real ones with ``@pytest.mark.real_art_pipeline`` (or the
-    ``real_art_pipeline`` fixture); the recorder is still returned but stays empty."""
-    from trackseerr import art_pipeline, art_thumbs
+    """Art pre-cache, thumbnail pre-generation, startup backfill and cover fallback start threads/pools that outlive
+    a test, so every test gets recording no-ops. Opt back in to the real ones with ``@pytest.mark.real_art_pipeline``
+    (or the ``real_art_pipeline`` fixture); the recorder is still returned but stays empty."""
+    from trackseerr import art_fallback, art_pipeline, art_thumbs
 
     calls = _ArtSchedulerCalls()
     if request.node.get_closest_marker("real_art_pipeline") or "real_art_pipeline" in request.fixturenames:
         yield calls
         art_pipeline.stop_startup_backfill()
+        art_fallback.shutdown()
         return
     monkeypatch.setattr(
         art_pipeline, "schedule_precache", lambda *a, **kw: calls.precache.append((a, kw)) or None
@@ -484,6 +537,8 @@ def art_scheduler_calls(request, monkeypatch):
     monkeypatch.setattr(
         art_pipeline.art_backfill_scheduler, "start", lambda *a, **kw: calls.scheduler_start.append((a, kw)) or False
     )
+    monkeypatch.setattr(art_fallback, "request_album_cover_fallback", lambda *a, **kw: False)
+    monkeypatch.setattr(art_fallback, "request_artist_image_fallback", lambda *a, **kw: False)
     yield calls
 
 

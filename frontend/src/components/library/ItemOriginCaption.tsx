@@ -27,7 +27,7 @@ export const ItemOriginCaption: React.FC<ItemOriginCaptionProps> = ({ entity, en
         type="button"
         onClick={() => setOpen(true)}
         title="View history"
-        className={`block max-w-full truncate text-left font-mono text-[11px] text-neutral-500 hover:text-neutral-300 hover:underline ${className}`}
+        className={`block max-w-full truncate text-left font-mono text-tiny text-neutral-500 hover:text-neutral-300 hover:underline ${className}`}
       >
         {text ?? 'View history'}
       </button>

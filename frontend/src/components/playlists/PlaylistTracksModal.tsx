@@ -1,12 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import { AlertCircle, Check } from 'lucide-react';
-import { ObsidianModal, PageLoader, TapeDeckButton } from '@/components/ui';
+import { ConfirmDialog, ListRow, ObsidianModal, PageLoader, StatusChip, TapeDeckButton, type ListRowAction } from '@/components/ui';
 import { usePlaylistTracks } from '@/hooks/usePlaylistTracks';
 import { createTrackAlias } from '@/services/trackFixService';
 import { errorMessage } from '@/services/apiClient';
 import type { Schema } from '@/types/apiSchema';
 import type { DiscoveryItem } from '@/types/models';
 import { FindTrackPanel } from './FindTrackPanel';
+import { MONITOR_STATE_BADGES, MONITOR_STATE_TONE } from './monitorStateBadges';
 
 export interface PlaylistTracksModalProps {
   isOpen: boolean;
@@ -19,6 +20,8 @@ export interface PlaylistTracksModalProps {
   isAdmin: boolean;
   /** Request a catalog song that is not in the library yet (from the Fix panel). */
   onRequest: (item: DiscoveryItem) => Promise<void>;
+  /** IDs of discovery items requested during this session. */
+  requestedIds?: ReadonlySet<string>;
 }
 
 type TrackFilter = 'all' | 'missing';
@@ -31,16 +34,19 @@ export const PlaylistTracksModal: React.FC<PlaylistTracksModalProps> = ({
   onOpenMissing,
   isAdmin,
   onRequest,
+  requestedIds,
 }) => {
   const { data, loading, error, reload } = usePlaylistTracks(isOpen ? playlistId : null);
   const [filter, setFilter] = useState<TrackFilter>('all');
   const [fixing, setFixing] = useState<Schema<'PlaylistTrackItem'> | null>(null);
+  const [requestedSinceOpen, setRequestedSinceOpen] = useState<boolean>(false);
   const [confirmIgnore, setConfirmIgnore] = useState<number | null>(null);
   const [ignoring, setIgnoring] = useState<boolean>(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const close = (): void => {
     setFixing(null);
+    setRequestedSinceOpen(false);
     setConfirmIgnore(null);
     setActionError(null);
     onClose();
@@ -64,6 +70,14 @@ export const PlaylistTracksModal: React.FC<PlaylistTracksModalProps> = ({
     const tracks = data?.tracks ?? [];
     return filter === 'missing' ? tracks.filter((t) => t.status === 'missing') : tracks;
   }, [data, filter]);
+
+  const confirmTrack = useMemo(
+    () =>
+      confirmIgnore !== null
+        ? (data?.tracks ?? []).find((t) => t.position === confirmIgnore) ?? null
+        : null,
+    [confirmIgnore, data]
+  );
 
   let summary = '';
   if (data) {
@@ -91,10 +105,19 @@ export const PlaylistTracksModal: React.FC<PlaylistTracksModalProps> = ({
           playlistId={playlistId}
           playlistName={playlistName}
           track={{ title: fixing.title, artist: fixing.artist }}
-          onBack={() => setFixing(null)}
+          requestedIds={requestedIds}
+          onRequested={() => setRequestedSinceOpen(true)}
+          onBack={() => {
+            setFixing(null);
+            if (requestedSinceOpen) {
+              setRequestedSinceOpen(false);
+              void reload();
+            }
+          }}
           onRequest={onRequest}
           onDone={() => {
             setFixing(null);
+            setRequestedSinceOpen(false);
             void reload();
           }}
         />
@@ -135,79 +158,101 @@ export const PlaylistTracksModal: React.FC<PlaylistTracksModalProps> = ({
 
         {!loading && !error && visible.length > 0 && (
           <ul className="flex flex-col gap-1">
-            {visible.map((t, idx) => (
-              <li
-                key={`${t.position}-${idx}`}
-                className={`flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-[3px] border px-2.5 py-2 ${
-                  t.status === 'missing'
-                    ? 'border-[#e5a00d]/40 bg-[#e5a00d]/10'
-                    : 'border-[#222222] bg-[#141414]'
-                } ${t.status === 'ignored' ? 'opacity-60' : ''}`}
-              >
-                <span className="w-8 shrink-0 text-right text-[11px] font-mono text-neutral-500">{t.position}</span>
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm text-white truncate" title={t.title}>
-                    {t.title}
-                  </p>
-                  <p className="text-xs text-neutral-400 truncate">
-                    {[t.artist, t.album].filter(Boolean).join(' \u00b7 ')}
-                  </p>
-                </div>
-                {t.status === 'missing' && (
-                  <span className="shrink-0 rounded-[3px] border border-[#e5a00d]/50 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#e5a00d]">
-                    Missing
-                  </span>
-                )}
-                {t.status === 'ignored' && (
-                  <span className="shrink-0 rounded-[3px] border border-[#2a2a2a] px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-neutral-500">
-                    Ignored
-                  </span>
-                )}
-                {t.suggestion === 'approved' && (
-                  <span className="shrink-0 text-[10px] uppercase tracking-wider text-[var(--status-success)] font-mono">
-                    Fixed - applies next sync
-                  </span>
-                )}
-                {t.suggestion === 'pending' && (
-                  <span className="shrink-0 text-[10px] uppercase tracking-wider text-neutral-400 font-mono">
-                    Suggested - awaiting admin
-                  </span>
-                )}
-                {t.status === 'missing' && !t.suggestion && (
-                  <TapeDeckButton size="sm" variant="amber" onClick={() => setFixing(t)}>
-                    Fix
-                  </TapeDeckButton>
-                )}
-                {isAdmin && t.status === 'missing' && (
-                  confirmIgnore === t.position ? (
-                    <span className="flex items-center gap-1.5 shrink-0">
-                      <TapeDeckButton size="sm" variant="danger" disabled={ignoring} onClick={() => void markUnmatchable(t)}>
-                        Confirm
-                      </TapeDeckButton>
-                      <TapeDeckButton size="sm" disabled={ignoring} onClick={() => setConfirmIgnore(null)}>
-                        Cancel
-                      </TapeDeckButton>
+            {visible.map((t, idx) => {
+              const hasChips =
+                t.status === 'missing' ||
+                t.status === 'ignored' ||
+                t.suggestion === 'approved' ||
+                t.suggestion === 'pending' ||
+                t.status === 'pending';
+
+              const chips = hasChips ? (
+                <>
+                  {t.status === 'missing' && <StatusChip tone="attention">Missing</StatusChip>}
+                  {t.status === 'missing' && t.monitor_state && t.monitor_state !== 'not_monitored' && (
+                    <StatusChip
+                      tone={MONITOR_STATE_TONE[t.monitor_state]}
+                      title={MONITOR_STATE_BADGES[t.monitor_state].title}
+                    >
+                      {MONITOR_STATE_BADGES[t.monitor_state].label}
+                    </StatusChip>
+                  )}
+                  {t.status === 'ignored' && <StatusChip tone="off">Ignored</StatusChip>}
+                  {t.suggestion === 'approved' && (
+                    <StatusChip tone="success" title="Fixed - applies next sync">
+                      Fixed
+                    </StatusChip>
+                  )}
+                  {t.suggestion === 'pending' && (
+                    <StatusChip tone="info" title="Suggested - awaiting admin">
+                      Suggested
+                    </StatusChip>
+                  )}
+                  {t.status === 'pending' && <StatusChip tone="info">Pending</StatusChip>}
+                </>
+              ) : undefined;
+
+              const actions: ListRowAction[] = [];
+              if (t.status === 'missing' && !t.suggestion) {
+                actions.push({
+                  key: 'fix',
+                  label: 'Fix',
+                  variant: 'amber',
+                  onSelect: () => setFixing(t),
+                });
+              }
+              if (isAdmin && t.status === 'missing') {
+                actions.push({
+                  key: 'unmatchable',
+                  label: 'Mark unmatchable',
+                  onSelect: () => setConfirmIgnore(t.position),
+                });
+              }
+
+              return (
+                <ListRow
+                  key={`${t.position}-${idx}`}
+                  as="li"
+                  leading={
+                    <span className="inline-block w-8 text-right text-tiny font-mono text-neutral-500">
+                      {t.position}
                     </span>
-                  ) : (
-                    <TapeDeckButton size="sm" onClick={() => setConfirmIgnore(t.position)}>
-                      Mark unmatchable
-                    </TapeDeckButton>
-                  )
-                )}
-                {t.status === 'matched' && (
-                  <Check className="h-3.5 w-3.5 shrink-0 text-neutral-500" aria-label="Matched" />
-                )}
-                {t.status === 'pending' && (
-                  <span className="shrink-0 text-[10px] uppercase tracking-wider text-neutral-500 font-mono">
-                    Pending
-                  </span>
-                )}
-              </li>
-            ))}
+                  }
+                  title={t.title}
+                  titleText={t.title}
+                  subtitle={[t.artist, t.album].filter(Boolean).join(' \u00b7 ')}
+                  tone={t.status === 'missing' ? 'attention' : t.status === 'ignored' ? 'dim' : 'default'}
+                  chips={chips}
+                  trailing={
+                    t.status === 'matched' ? (
+                      <Check className="h-3.5 w-3.5 text-neutral-500" aria-label="Matched" />
+                    ) : undefined
+                  }
+                  actions={actions}
+                />
+              );
+            })}
           </ul>
         )}
       </div>
       )}
+      <ConfirmDialog
+        isOpen={confirmIgnore !== null && confirmTrack !== null}
+        title="Mark unmatchable?"
+        confirmLabel="Mark unmatchable"
+        busy={ignoring}
+        onConfirm={() => {
+          if (confirmTrack) void markUnmatchable(confirmTrack);
+        }}
+        onCancel={() => setConfirmIgnore(null)}
+      >
+        {confirmTrack && (
+          <p>
+            Mark <strong className="text-white">{confirmTrack.title}</strong>
+            {confirmTrack.artist ? ` by ${confirmTrack.artist}` : ''} as unmatchable? It will be ignored on future syncs.
+          </p>
+        )}
+      </ConfirmDialog>
     </ObsidianModal>
   );
 };

@@ -135,6 +135,26 @@ def _seed(db, *, wide_dates=True):
                         }
                     )
                 n_tracks += 1
+    # Give albumless artists (i % 5 == 0) a track on a Various Artists compilation so they appear in Artists with album_count=0
+    from trackseerr.clients.mbid_enricher import VARIOUS_ARTISTS_MBID
+    db.upsert_library_artist({"id": "ar-va", "name": "Various Artists", "mbid": VARIOUS_ARTISTS_MBID, "monitored": False})
+    db.upsert_library_album(
+        {
+            "id": "al-va", "artist_id": "ar-va", "title": "VA Compilation",
+            "release_date": "2024-01-01", "year": 2024, "monitored": False,
+        }
+    )
+    n_albums += 1
+    for i in range(0, len(ARTIST_NAMES), 5):
+        tid = f"tr-{n_tracks:03d}"
+        db.upsert_library_track(
+            {
+                "id": tid, "album_id": "al-va", "artist_id": f"ar-{i:02d}",
+                "title": "Compilation Track", "track_number": n_tracks + 1, "monitored": True,
+                "created_at": "2022-01-21 09:00:00",
+            }
+        )
+        n_tracks += 1
     return n_albums, n_tracks
 
 
@@ -366,7 +386,7 @@ class TestPagedShape:
     def test_artists_shape_and_counts(self, api, admin_h, seeded):
         body = _get(api, admin_h, "/api/library/artists/paged", page_size=200)
         assert set(body) == {"mode", "page", "page_size", "total", "sort_key", "sort_dir", "records"}
-        assert body["mode"] == "native" and body["total"] == len(ARTIST_NAMES) == len(body["records"])
+        assert body["mode"] == "native" and body["total"] == len(ARTIST_NAMES) + 1 == len(body["records"])  # +1 for ar-va
         rec = next(r for r in body["records"] if r["id"] == "ar-04")
         assert rec["album_count"] == 4 and rec["track_count"] == 8 and "image_url" in rec
         assert body["sort_key"] == "name" and body["sort_dir"] == "asc"
@@ -384,7 +404,7 @@ class TestPagedShape:
         for page in range(1, 5):
             seen += [r["id"] for r in _get(api, admin_h, "/api/library/artists/paged", page=page, page_size=8,
                                            sort_key="album_count", sort_dir="desc")["records"]]
-        assert len(seen) == len(set(seen)) == len(ARTIST_NAMES)
+        assert len(seen) == len(set(seen)) == len(ARTIST_NAMES) + 1  # +1 for ar-va
 
     def test_name_order_ignores_articles_and_accents(self, api, admin_h, seeded):
         names = [r["name"] for r in _get(api, admin_h, "/api/library/artists/paged", page_size=200)["records"]]
@@ -413,6 +433,7 @@ class TestSearchAndFilters:
     def test_q_is_server_side_and_escaped(self, api, test_db, admin_h):
         for i, name in enumerate(["100% Pure", "100 Proof", "a_b", "axb", "back\\slash", "Plain"]):
             test_db.upsert_library_artist({"id": f"x{i}", "name": name})
+            test_db.upsert_library_album({"id": f"xb{i}", "artist_id": f"x{i}", "title": f"Album {i}"})
         q = lambda text: [r["name"] for r in _get(api, admin_h, "/api/library/artists/paged", q=text)["records"]]  # noqa: E731
         assert q("100%") == ["100% Pure"]
         assert q("a_b") == ["a_b"]
@@ -441,7 +462,7 @@ class TestSearchAndFilters:
     def test_sql_injection_attempt_is_inert(self, api, seeded, admin_h):
         body = _get(api, admin_h, "/api/library/artists/paged", q="'; DROP TABLE library_artists; --")
         assert body["total"] == 0
-        assert _get(api, admin_h, "/api/library/artists/paged")["total"] == len(ARTIST_NAMES)
+        assert _get(api, admin_h, "/api/library/artists/paged")["total"] == len(ARTIST_NAMES) + 1  # +1 for ar-va
 
     def test_monitored_and_id_filters(self, api, admin_h, seeded):
         mon = _get(api, admin_h, "/api/library/artists/paged", monitored_only="true", page_size=200)
@@ -506,7 +527,7 @@ class TestIndexProperty:
         groups = _assert_index(api, admin_h, "/api/library/artists/paged",
                                {"sort_key": "album_count", "sort_dir": sort_dir}, lambda r: r["album_count"], "number")
         assert 1 <= len(groups) <= 10
-        assert sum(g["count"] for g in groups) == len(ARTIST_NAMES)
+        assert sum(g["count"] for g in groups) == len(ARTIST_NAMES) + 1  # +1 for ar-va
         assert all(re.search(r"albums?$", g["label"]) for g in groups)
         asc_labels = [g["label"] for g in groups][:: 1 if sort_dir == "asc" else -1]
         assert asc_labels[0].startswith("0")
@@ -562,8 +583,9 @@ class TestIndexProperty:
     def test_single_value_and_duplicate_values_do_not_split(self, api, test_db, admin_h):
         for i in range(12):
             test_db.upsert_library_artist({"id": f"s{i}", "name": f"Same {i}"})
+            test_db.upsert_library_album({"id": f"sb{i}", "artist_id": f"s{i}", "title": f"Album {i}"})
         body = _get(api, admin_h, "/api/library/artists/index", sort_key="album_count")
-        assert body["groups"] == [{"label": "0 albums", "offset": 0, "count": 12}]
+        assert body["groups"] == [{"label": "1 album", "offset": 0, "count": 12}]
 
 
 # ------------------------------------------------------------------------------------- wanted + history
@@ -1020,6 +1042,10 @@ class TestPerformance:
             "INSERT INTO library_artists (id, name, clean_name, sort_name, monitored) VALUES (?, ?, ?, ?, 1)",
             [(f"id-{i:06d}", n, n.lower(), library_sort_key(n)) for i, n in enumerate(names)],
         )
+        db.conn.executemany(
+            "INSERT INTO library_albums (id, artist_id, title, clean_title, sort_title, monitored) VALUES (?, ?, 'Album', 'album', 'album', 1)",
+            [(f"alb-{i:06d}", f"id-{i:06d}") for i in range(self.N)],
+        )
         db.conn.commit()
         yield db
         db.close()
@@ -1095,6 +1121,7 @@ class TestSearchFollowsRenames:
 
     def test_punctuation_widening_still_applies(self, test_db):
         test_db.upsert_library_artist({"id": "a1", "name": "AC/DC"})
+        test_db.upsert_library_album({"id": "b1", "artist_id": "a1", "title": "Back in Black"})
         hits = lambda q: library_paging.page_library(test_db, "artists", 1, 50, "name", "asc", q)[1]  # noqa: E731
         assert hits("ac/dc") == 1 and hits("acdc") == 1 and hits("AC-DC") == 1
 
@@ -1128,3 +1155,45 @@ class TestSearchPerformance:
             "EXPLAIN QUERY PLAN SELECT t.* FROM library_tracks t WHERE t.search_text LIKE '%x%'").fetchall())
         assert "fold_text" not in plan
         db.close()
+
+
+class TestAlbumsHasFileFilter:
+    def test_albums_has_file_filter(self, test_db):
+        test_db.upsert_library_artist({"id": "a1", "name": "Artist One"})
+        test_db.upsert_library_album({"id": "al1", "artist_id": "a1", "title": "Owned Album"})
+        test_db.upsert_library_album({"id": "al2", "artist_id": "a1", "title": "Missing Album"})
+        test_db.upsert_library_track({"id": "t1", "album_id": "al1", "artist_id": "a1", "title": "Track One"})
+        test_db.upsert_library_track({"id": "t2", "album_id": "al2", "artist_id": "a1", "title": "Track Two"})
+        test_db.upsert_library_file(
+            {"id": "f1", "track_id": "t1", "file_path": "/m/f1.flac", "relative_path": "f1.flac",
+             "codec": "FLAC", "quality_name": "FLAC", "size_bytes": 100}
+        )
+
+        owned_rows, owned_total = library_paging.page_library(test_db, "albums", 1, 50, "title", "asc", has_file=True)
+        assert owned_total == 1
+        assert [r["id"] for r in owned_rows] == ["al1"]
+
+        unowned_rows, unowned_total = library_paging.page_library(test_db, "albums", 1, 50, "title", "asc", has_file=False)
+        assert unowned_total == 1
+        assert [r["id"] for r in unowned_rows] == ["al2"]
+
+        all_rows, all_total = library_paging.page_library(test_db, "albums", 1, 50, "title", "asc")
+        assert all_total == 2
+        assert {r["id"] for r in all_rows} == {"al1", "al2"}
+
+    def test_albums_has_file_route(self, api, admin_h, test_db):
+        test_db.upsert_library_artist({"id": "a1", "name": "Artist One"})
+        test_db.upsert_library_album({"id": "al1", "artist_id": "a1", "title": "Owned Album"})
+        test_db.upsert_library_album({"id": "al2", "artist_id": "a1", "title": "Missing Album"})
+        test_db.upsert_library_track({"id": "t1", "album_id": "al1", "artist_id": "a1", "title": "Track One"})
+        test_db.upsert_library_file(
+            {"id": "f1", "track_id": "t1", "file_path": "/m/f1.flac", "relative_path": "f1.flac",
+             "codec": "FLAC", "quality_name": "FLAC", "size_bytes": 100}
+        )
+
+        paged = _get(api, admin_h, "/api/library/albums/paged", has_file="true")
+        assert paged["total"] == 1
+        assert [r["id"] for r in paged["records"]] == ["al1"]
+
+        idx = _get(api, admin_h, "/api/library/albums/index", has_file="true")
+        assert idx["total"] == 1

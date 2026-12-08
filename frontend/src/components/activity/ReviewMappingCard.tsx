@@ -37,7 +37,7 @@ export const ReviewMappingCard: React.FC<ReviewMappingCardProps> = React.memo(({
   return (
     <MachinedCard className="p-3 space-y-2" aria-label={serverName ? `Path mapping (${serverName})` : 'Path mapping'}>
       {serverName && (
-        <p className="text-[11px] font-bold uppercase tracking-widest font-mono text-[var(--text-secondary)]">{serverName}</p>
+        <p className="text-tiny font-bold uppercase tracking-widest font-mono text-[var(--text-secondary)]">{serverName}</p>
       )}
       {editing ? (
         <form

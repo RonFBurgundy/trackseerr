@@ -1,9 +1,11 @@
 """Playlist management routes with SSRF protection, targeting, and direct track imports."""
 
+import concurrent.futures
 import hashlib
 import json
 import logging
 import threading
+import time
 from typing import Any, Literal, Optional, Union
 
 import requests
@@ -25,6 +27,7 @@ from trackseerr.api.dependencies import (
     require_permission,
 )
 from trackseerr.api.routes.issues import _Stripped, _is_admin, _reject_control_chars, file_issue
+from trackseerr.missing_state import annotate_monitor_state
 from trackseerr.api.routes.sync import (
     _dispatch_server_push,
     _playlist_servers,
@@ -731,12 +734,76 @@ def set_playlist_auto_request(
     return {"id": playlist_id, "auto_request": req.auto_request}
 
 
+_FEATURED_COVER_CACHE: dict[str, tuple[float, str]] = {}
+_FEATURED_COVER_LOCK = threading.Lock()
+_FEATURED_COVER_TTL_SECONDS = 12 * 3600
+
+
+def _featured_with_live_covers(
+    spotify_client: Optional[Union[SpotifyClient, SpotifyWebScraper]],
+    deezer_client: Optional[DeezerClient],
+) -> list[dict[str, Any]]:
+    """Return copies of FEATURED_CHARTS with live cover URLs cached for 12 hours."""
+    now = time.monotonic()
+    result = [dict(chart) for chart in FEATURED_CHARTS]
+    to_fetch: list[dict[str, Any]] = []
+
+    with _FEATURED_COVER_LOCK:
+        for chart_copy in result:
+            cached = _FEATURED_COVER_CACHE.get(chart_copy["id"])
+            if cached and (now - cached[0]) < _FEATURED_COVER_TTL_SECONDS:
+                chart_copy["poster_url"] = cached[1]
+            else:
+                to_fetch.append(chart_copy)
+
+    if not to_fetch:
+        return result
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as executor:
+        futures = {
+            executor.submit(
+                _fetch_playlist_metadata,
+                chart_copy["service"],
+                chart_copy["url_or_id"],
+                spotify_client,
+                deezer_client,
+            ): chart_copy
+            for chart_copy in to_fetch
+        }
+        done, not_done = concurrent.futures.wait(futures.keys(), timeout=8)
+        for fut in not_done:
+            fut.cancel()
+            logger.debug("Timed out fetching live cover for %s", futures[fut]["id"])
+
+        updates: dict[str, str] = {}
+        for fut in done:
+            chart_copy = futures[fut]
+            try:
+                _, _, poster_url = fut.result()
+            except Exception as exc:
+                logger.debug("Could not fetch live cover for %s: %s", chart_copy["id"], exc)
+                continue
+            if isinstance(poster_url, str) and poster_url.startswith(("http://", "https://")):
+                chart_copy["poster_url"] = poster_url
+                updates[chart_copy["id"]] = poster_url
+
+        if updates:
+            fetched_at = time.monotonic()
+            with _FEATURED_COVER_LOCK:
+                for chart_id, poster_url in updates.items():
+                    _FEATURED_COVER_CACHE[chart_id] = (fetched_at, poster_url)
+
+    return result
+
+
 @router.get("/featured", response_model=list[FeaturedChart], response_model_exclude_unset=True)
 def list_featured_charts(
     current_user: dict[str, Any] = Depends(get_current_user),
+    spotify_client: Optional[Union[SpotifyClient, SpotifyWebScraper]] = Depends(get_spotify_client),
+    deezer_client: Optional[DeezerClient] = Depends(get_deezer_client),
 ) -> list[dict[str, Any]]:
     """Returns curated popular charts for 1-click subscription."""
-    return FEATURED_CHARTS
+    return _featured_with_live_covers(spotify_client, deezer_client)
 
 
 
@@ -765,7 +832,7 @@ def get_playlist_tracks_status(
     playlist = _require_visible_playlist(db, playlist_id, current_user)
 
     synced = playlist.get("last_synced_at") is not None
-    missing_rows = db.get_missing_tracks(playlist_id=playlist_id)
+    missing_rows = annotate_monitor_state(db, db.get_missing_tracks(playlist_id=playlist_id))
     missing_by_key: dict[tuple[str, str], dict[str, Any]] = {}
     for row in missing_rows:
         missing_by_key.setdefault(_track_key(row["artist"], row["title"]), row)
@@ -788,30 +855,33 @@ def get_playlist_tracks_status(
             state, missing_id = "missing", int(row["id"])
         else:
             state, missing_id = ("matched" if synced else "pending"), None
-        items.append(
-            PlaylistTrackItem(
-                position=len(items) + 1,
-                title=title,
-                artist=artist,
-                album=str(entry.get("album") or ""),
-                status=state,
-                missing_track_id=missing_id,
-                suggestion=_alias_suggestion(alias),
-            )
-        )
+        monitor = row.get("monitor_state") if state == "missing" and row is not None else None
+        item_kwargs: dict[str, Any] = {
+            "position": len(items) + 1,
+            "title": title,
+            "artist": artist,
+            "album": str(entry.get("album") or ""),
+            "status": state,
+            "missing_track_id": missing_id,
+            "suggestion": _alias_suggestion(alias),
+        }
+        if monitor is not None:
+            item_kwargs["monitor_state"] = monitor
+        items.append(PlaylistTrackItem(**item_kwargs))
     for row in missing_rows:
         if int(row["id"]) in used:
             continue
-        items.append(
-            PlaylistTrackItem(
-                position=len(items) + 1,
-                title=str(row["title"] or ""),
-                artist=str(row["artist"] or ""),
-                album=str(row["album"] or ""),
-                status="missing",
-                missing_track_id=int(row["id"]),
-            )
-        )
+        trailing_kwargs: dict[str, Any] = {
+            "position": len(items) + 1,
+            "title": str(row["title"] or ""),
+            "artist": str(row["artist"] or ""),
+            "album": str(row["album"] or ""),
+            "status": "missing",
+            "missing_track_id": int(row["id"]),
+        }
+        if row.get("monitor_state") is not None:
+            trailing_kwargs["monitor_state"] = row["monitor_state"]
+        items.append(PlaylistTrackItem(**trailing_kwargs))
     return {
         "tracks": items,
         "total": len(items),

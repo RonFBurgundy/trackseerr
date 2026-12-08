@@ -1,9 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import type { ListSortDir } from '@/types/activity';
 import type { ListKey, VirtualPagedList } from '@/hooks/useVirtualPagedList';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { useStickyFits } from '@/hooks/useStickyFits';
 import { useFillViewportHeight } from '@/hooks/useFillViewportHeight';
 import { SelectionCheckbox, TapeDeckButton, type OverflowMenuItem } from '@/components/ui';
 import { ListViewportContext, type ListViewport } from './ListViewportContext';
@@ -80,6 +81,8 @@ export interface FlatListProps<T> {
   rowMonitor?: (item: T) => React.ReactNode;
   rowDetails?: (item: T) => React.ReactNode | null;
   rowAttention?: (item: T) => { label: string; onSelect: () => void } | null;
+  /** Rendered after the last row inside the scroll area. */
+  footer?: React.ReactNode;
 }
 
 export interface MobileCardLayout<T> {
@@ -138,14 +141,36 @@ interface RowProps<T> {
 
 const SEPARATOR = <span aria-hidden="true" className="shrink-0 text-neutral-700">&middot;</span>;
 
-function CardLine<T>({ cols, item, className }: { cols: ReadonlyArray<FlatListColumn<T>>; item: T; className: string }) {
+function CardLine<T>({
+  cols,
+  item,
+  className,
+  wrap = false,
+}: {
+  cols: ReadonlyArray<FlatListColumn<T>>;
+  item: T;
+  className: string;
+  wrap?: boolean;
+}) {
   if (cols.length === 0) return null;
   return (
-    <div className={`flex items-center gap-1.5 min-w-0 overflow-hidden whitespace-nowrap ${className}`}>
+    <div
+      data-clip
+      className={`flex gap-1.5 min-w-0 ${
+        wrap
+          ? 'flex-wrap items-baseline whitespace-normal break-words'
+          : 'items-center overflow-hidden whitespace-nowrap'
+      } ${className}`}
+    >
       {cols.map((c, i) => (
         <React.Fragment key={c.key}>
           {i > 0 && SEPARATOR}
-          <span className="min-w-0 truncate">{c.render(item)}</span>
+          <span
+            data-clip
+            className={`min-w-0 ${wrap ? 'whitespace-normal break-words' : 'truncate'}`}
+          >
+            {c.render(item)}
+          </span>
         </React.Fragment>
       ))}
     </div>
@@ -162,6 +187,43 @@ function CardInner<T>({
   rowActions,
   tone,
 }: RowProps<T> & { card: MobileCardLayout<T> }) {
+  const [textOpen, setTextOpen] = useState(false);
+  const [clippable, setClippable] = useState(false);
+  const textBlockRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const el = textBlockRef.current;
+    if (!el) return;
+    const measure = () => {
+      const clipped =
+        textOpen ||
+        Array.from(el.querySelectorAll<HTMLElement>('[data-clip]')).some(
+          (n) => n.scrollWidth > n.clientWidth + 1,
+        );
+      setClippable((prev) => (prev === clipped ? prev : clipped));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [textOpen]);
+
+  const handleTextClick = (e: React.MouseEvent<HTMLElement>) => {
+    if (e.target instanceof Element && e.target.closest('a,button,input,select,label')) return;
+    const el = e.currentTarget;
+    const clipped = Array.from(el.querySelectorAll<HTMLElement>('[data-clip]')).some(
+      (n) => n.scrollWidth > n.clientWidth + 1,
+    );
+    if (textOpen || clipped) setTextOpen(!textOpen);
+  };
+
+  const handleTextKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
+    if (e.target instanceof Element && e.target.closest('a,button,input,select,label')) return;
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      setTextOpen(!textOpen);
+    }
+  };
   const actions = rowActions ? rowActions(item) : null;
   const hasEnd = card.end.length > 0 || actions !== null;
   return (
@@ -183,10 +245,24 @@ function CardInner<T>({
           />
         </div>
       )}
-      <div role="cell" className="min-w-0 flex-1 py-2 font-mono">
-        <div className="truncate text-sm leading-5 font-bold text-white">{card.title.render(item)}</div>
-        <CardLine cols={card.sub} item={item} className="text-xs leading-4 text-neutral-400" />
-        <CardLine cols={card.meta} item={item} className="text-[10px] leading-[14px] text-neutral-500" />
+      <div
+        ref={textBlockRef}
+        role={clippable ? 'button' : 'cell'}
+        tabIndex={clippable ? 0 : undefined}
+        aria-expanded={clippable ? textOpen : undefined}
+        className={`min-w-0 flex-1 py-2 font-mono cursor-pointer ${clippable ? 'focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d] rounded-[2px]' : ''}`}
+        onClick={handleTextClick}
+        onKeyDown={clippable ? handleTextKeyDown : undefined}
+      >
+        {clippable && <span className="sr-only">{textOpen ? ', expanded' : ', tap to read in full'}</span>}
+        <div
+          data-clip
+          className={`text-sm leading-5 font-bold text-white ${textOpen ? 'whitespace-normal break-words' : 'truncate'}`}
+        >
+          {card.title.render(item)}
+        </div>
+        <CardLine cols={card.sub} item={item} className="text-xs leading-4 text-neutral-400" wrap={textOpen} />
+        <CardLine cols={card.meta} item={item} className="text-micro leading-[14px] text-neutral-500" wrap={textOpen} />
       </div>
       {hasEnd && (
         <div role="cell" className="shrink-0 max-w-[55%] flex flex-wrap items-center justify-end gap-1.5 text-xs font-mono">
@@ -250,7 +326,7 @@ function RowInner<T>(props: RowProps<T>) {
           }`}
         >
           {idx !== 0 && (
-            <span className="lg:hidden text-[10px] uppercase tracking-wider text-neutral-500 shrink-0">
+            <span className="lg:hidden text-micro uppercase tracking-wider text-neutral-500 shrink-0">
               {col.label}
             </span>
           )}
@@ -320,6 +396,7 @@ export function FlatList<T>({
   rowMonitor,
   rowDetails,
   rowAttention,
+  footer,
 }: FlatListProps<T>): React.ReactElement {
   const { total, loading, error, getItem, ensureRange, version, generation, reload, retry, bindScroller } = list;
   const selectable = selectedKeys !== undefined && onSelectedKeysChange !== undefined;
@@ -463,7 +540,7 @@ export function FlatList<T>({
   const viewportHeight = virtualizer.scrollRect?.height ?? 0;
   const scrollOffset = virtualizer.scrollOffset ?? 0;
   const contentHeight = virtualizer.getTotalSize() + headerH;
-  const fits = viewportHeight === 0 || contentHeight <= viewportHeight + 1;
+  const fits = useStickyFits(contentHeight, viewportHeight, estimate);
   const atEnd = !fits && scrollOffset + viewportHeight >= contentHeight - 2;
   // Row containing the first pixel below the sticky header (+1px): the row at, or just entering, the top edge.
   const topRow = virtualItems.find((vi) => vi.end > scrollOffset + headerH + 1);
@@ -493,7 +570,7 @@ export function FlatList<T>({
               {layout !== 'card' && (
                 <div
                   role="row"
-                  className="hidden lg:grid lg:[grid-template-columns:var(--cols)] xl:[grid-template-columns:var(--cols-xl)] gap-3 items-center px-3 py-2 bg-[#121212] border-b border-[#2a2a2a] text-[10px] uppercase tracking-wider text-neutral-400 font-mono"
+                  className="hidden lg:grid lg:[grid-template-columns:var(--cols)] xl:[grid-template-columns:var(--cols-xl)] gap-3 items-center px-3 py-2 bg-[#121212] border-b border-[#2a2a2a] text-micro uppercase tracking-wider text-neutral-400 font-mono"
                 >
                   {selectable && (
                     <div role="columnheader">
@@ -540,7 +617,7 @@ export function FlatList<T>({
               {(!hideMobileSortBar || selectable) && (
               <div className={`${layout === 'card' ? 'flex' : 'lg:hidden flex'} items-center gap-1.5 overflow-x-auto px-2 py-1.5 bg-[#121212] border-b border-[#2a2a2a]`}>
                 {selectable && (
-                  <div className="flex items-center gap-1.5 text-[10px] uppercase font-mono text-neutral-400 shrink-0 min-h-[36px] pr-2">
+                  <div className="flex items-center gap-1.5 text-micro uppercase font-mono text-neutral-400 shrink-0 min-h-[36px] pr-2">
                     <SelectionCheckbox
                       inline
                       name="select-all-loaded"
@@ -640,6 +717,7 @@ export function FlatList<T>({
                 })}
               </div>
             )}
+            {footer}
           </div>
           {error !== null && hasRows && <ListErrorBar error={error} onRetry={retry} />}
         </div>

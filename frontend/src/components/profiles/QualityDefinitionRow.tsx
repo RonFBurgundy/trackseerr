@@ -141,7 +141,7 @@ export const QualityDefinitionRow: React.FC<QualityDefinitionRowProps> = ({ defi
         onChange={(field, v) => (field === 'min' ? setMin(v) : field === 'preferred' ? setPreferred(v) : setMax(v))}
       />
       {(error || serverError) && (
-        <p role="alert" className="text-[11px] font-mono text-[var(--status-error)]">
+        <p role="alert" className="text-tiny font-mono text-[var(--status-error)]">
           {serverError ?? error}
         </p>
       )}

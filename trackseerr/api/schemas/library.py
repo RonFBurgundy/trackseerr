@@ -250,6 +250,8 @@ class LibraryAlbumRecord(ApiModel):
     artist_name: Optional[str] = None
     track_count: Optional[int] = None
     track_file_count: Optional[int] = None
+    cutoff_unmet_track_count: Optional[int] = None  # native only: tracks whose file is below the quality cutoff
+    missing_track_count: Optional[int] = None  # native: monitored tracks on monitored albums without a file
     in_profile: Optional[bool] = None  # artist detail: inside the artist's metadata profile (informational)
     order_index: Optional[int] = None  # collection detail only
     tracks: Optional[list[LibraryTrackRecord]] = None  # album detail only
@@ -302,6 +304,8 @@ class LibraryArtistFields(ApiModel):
     added_at: Optional[str] = None  # Lidarr mode
     total_track_count: Optional[int] = None  # Lidarr mode
     track_file_count: Optional[int] = None  # Lidarr mode
+    cutoff_unmet_track_count: Optional[int] = None  # native only: tracks whose file is below the quality cutoff
+    missing_track_count: Optional[int] = None  # native: monitored tracks on monitored albums without a file
     size_bytes: Optional[int] = None  # Lidarr mode
     status: Optional[str] = None  # Lidarr mode: continuing / ended
     source: Optional[str] = None  # "lidarr" in Lidarr mode
@@ -385,6 +389,15 @@ class TracksPage(_PageBase):
     records: list[LibraryTrackRecord]
 
 
+class LibraryInProgress(ApiModel):
+    """IDs of library items with an in-flight download, polled by the UI."""
+
+    track_ids: list[str]
+    album_ids: list[str]
+    album_download_ids: list[str]  # albums with a whole-album download; their tracks are all in progress
+    artist_ids: list[str]
+
+
 class LibrarySearchArtist(ApiModel):
     id: str
     name: str
@@ -435,6 +448,9 @@ class LibraryStats(ApiModel):
     total_size_bytes: Optional[int] = None
     monitored_track_count: Optional[int] = None  # native only
     cutoff_unmet_track_count: Optional[int] = None  # native only
+    complete_album_count: Optional[int] = None  # native only
+    partial_album_count: Optional[int] = None  # native only
+    cutoff_unmet_album_count: Optional[int] = None  # native only
 
 
 # ------------------------------------------------------------------------------------------------ small results
@@ -639,6 +655,7 @@ class ManualImportTags(ApiModel):
     musicbrainz_albumid: Optional[str] = None
     musicbrainz_releasegroupid: Optional[str] = None
     musicbrainz_trackid: Optional[str] = None
+    acoustid_id: Optional[str] = None
     isrc: Optional[str] = None
     quality_full: Optional[str] = None
 

@@ -1,4 +1,4 @@
-import React, { useId } from 'react';
+import React, { useId, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { OverflowMenu, SelectionCheckbox, type OverflowMenuItem } from '@/components/ui';
 import type { FlatListColumn, MobileCardLayout, RowTone } from './FlatList';
@@ -46,6 +46,43 @@ function ItemCardInner<T>({
   className = '',
 }: ItemCardProps<T>): React.ReactElement | null {
   const detailsId = useId();
+  const [textOpen, setTextOpen] = useState(false);
+  const [clippable, setClippable] = useState(false);
+  const textBlockRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const el = textBlockRef.current;
+    if (!el) return;
+    const measure = () => {
+      const clipped =
+        textOpen ||
+        Array.from(el.querySelectorAll<HTMLElement>('[data-clip]')).some(
+          (n) => n.scrollWidth > n.clientWidth + 1,
+        );
+      setClippable((prev) => (prev === clipped ? prev : clipped));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [textOpen]);
+
+  const handleTextClick = (e: React.MouseEvent<HTMLElement>) => {
+    if (e.target instanceof Element && e.target.closest('a,button,input,select,label')) return;
+    const el = e.currentTarget;
+    const clipped = Array.from(el.querySelectorAll<HTMLElement>('[data-clip]')).some(
+      (n) => n.scrollWidth > n.clientWidth + 1,
+    );
+    if (textOpen || clipped) setTextOpen(!textOpen);
+  };
+
+  const handleTextKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
+    if (e.target instanceof Element && e.target.closest('a,button,input,select,label')) return;
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      setTextOpen(!textOpen);
+    }
+  };
 
   const split: MobileCardLayout<T> | null = columns ?? (title ? {
     title,
@@ -77,20 +114,37 @@ function ItemCardInner<T>({
 
       <div role="cell" className="min-w-0 flex-1 flex flex-col gap-1.5 font-mono">
         {/* Row 1: details (title · artist · album, truncating) + monitor + chevron + overflow menu */}
-        <div className="flex items-start sm:items-center justify-between gap-2 min-w-0">
-          <div className="min-w-0 flex-1">
+        <div className="flex items-start sm:items-baseline justify-between gap-2 min-w-0">
+          <div
+            ref={textBlockRef}
+            role={clippable ? 'button' : undefined}
+            tabIndex={clippable ? 0 : undefined}
+            aria-expanded={clippable ? textOpen : undefined}
+            className={`min-w-0 flex-1 cursor-pointer ${clippable ? 'focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d] rounded-[2px]' : ''}`}
+            onClick={handleTextClick}
+            onKeyDown={clippable ? handleTextKeyDown : undefined}
+          >
+            {clippable && <span className="sr-only">{textOpen ? ', expanded' : ', tap to read in full'}</span>}
             {/* ≥sm (desktop): title and sub on ONE truncating line */}
-            <div className="hidden sm:flex items-center gap-1.5 min-w-0 text-sm leading-5">
-              <div className="font-bold text-white truncate min-w-0">
+            <div className={`hidden sm:flex items-baseline ${textOpen ? 'flex-wrap' : ''} gap-1.5 min-w-0 text-sm leading-5`}>
+              <div
+                data-clip
+                className={`font-bold text-white min-w-0 ${textOpen ? 'whitespace-normal break-words' : 'truncate'}`}
+              >
                 {split.title.render(item)}
               </div>
               {split.sub.length > 0 && (
-                <div className="flex items-center gap-1.5 min-w-0 text-xs text-neutral-400 truncate">
+                <div className={`flex ${textOpen ? 'flex-wrap items-baseline' : 'items-center truncate'} gap-1.5 min-w-0 text-xs text-neutral-400`}>
                   <span aria-hidden="true" className="shrink-0 text-neutral-600">&middot;</span>
                   {split.sub.map((col, idx) => (
                     <React.Fragment key={col.key}>
                       {idx > 0 && <span aria-hidden="true" className="shrink-0 text-neutral-600">&middot;</span>}
-                      <span className="truncate">{col.render(item)}</span>
+                      <span
+                        data-clip
+                        className={textOpen ? 'whitespace-normal break-words' : 'truncate'}
+                      >
+                        {col.render(item)}
+                      </span>
                     </React.Fragment>
                   ))}
                 </div>
@@ -99,15 +153,23 @@ function ItemCardInner<T>({
 
             {/* <sm (mobile): title bold, wrapped to a second muted line for sub */}
             <div className="sm:hidden min-w-0">
-              <div className="font-bold text-white truncate text-sm leading-5">
+              <div
+                data-clip
+                className={`font-bold text-white text-sm leading-5 ${textOpen ? 'whitespace-normal break-words' : 'truncate'}`}
+              >
                 {split.title.render(item)}
               </div>
               {split.sub.length > 0 && (
-                <div className="flex items-center gap-1.5 min-w-0 text-xs leading-4 text-neutral-400 truncate mt-0.5">
+                <div className={`flex ${textOpen ? 'flex-wrap items-baseline' : 'items-center truncate'} gap-1.5 min-w-0 text-xs leading-4 text-neutral-400 mt-0.5`}>
                   {split.sub.map((col, idx) => (
                     <React.Fragment key={col.key}>
                       {idx > 0 && <span aria-hidden="true" className="shrink-0 text-neutral-600">&middot;</span>}
-                      <span className="truncate">{col.render(item)}</span>
+                      <span
+                        data-clip
+                        className={textOpen ? 'whitespace-normal break-words' : 'truncate'}
+                      >
+                        {col.render(item)}
+                      </span>
                     </React.Fragment>
                   ))}
                 </div>
@@ -115,7 +177,7 @@ function ItemCardInner<T>({
             </div>
           </div>
 
-          <div className="flex items-center gap-1 shrink-0 -my-1">
+          <div className="flex items-center gap-1 shrink-0 -my-1 self-center">
             {monitor}
             {details != null && (
               <button
@@ -135,24 +197,23 @@ function ItemCardInner<T>({
           </div>
         </div>
 
-        {/* Row 2: end + meta columns in a wrapping flex row */}
+        {/* Row 2: meta columns on left, end columns (badges) on right */}
         {(split.end.length > 0 || split.meta.length > 0) && (
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            {split.end.length > 0 && (
-              attention ? (
-                <button
-                  type="button"
-                  onClick={attention.onSelect}
-                  aria-label={attention.label}
-                  className="inline-flex items-center gap-1.5 rounded-[3px] text-left focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d] hover:opacity-90"
-                >
-                  {split.end.map((c) => (
+          <div className="flex items-center gap-2 text-xs min-w-0">
+            {split.meta.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1 text-neutral-400">
+                {split.meta.map((c) => {
+                  const rendered = c.render(item);
+                  return rendered != null && rendered !== false ? (
                     <span key={c.key} className="min-w-0">
-                      {c.render(item)}
+                      {rendered}
                     </span>
-                  ))}
-                </button>
-              ) : (
+                  ) : null;
+                })}
+              </div>
+            )}
+            {split.end.length > 0 && (
+              <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1.5">
                 <div className="inline-flex items-center gap-1.5 min-w-0">
                   {split.end.map((c) => (
                     <span key={c.key} className="min-w-0">
@@ -160,19 +221,14 @@ function ItemCardInner<T>({
                     </span>
                   ))}
                 </div>
-              )
+              </div>
             )}
-            {split.meta.map((c) => (
-              <span key={c.key} className="min-w-0 text-neutral-400">
-                {c.render(item)}
-              </span>
-            ))}
           </div>
         )}
 
         {/* Expanded details */}
         {expanded && details != null && (
-          <div id={detailsId} className="pt-1 text-[11px] font-mono text-neutral-400">
+          <div id={detailsId} className="pt-1 text-tiny font-mono text-neutral-400">
             {details}
           </div>
         )}

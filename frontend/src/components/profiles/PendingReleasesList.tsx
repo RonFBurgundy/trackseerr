@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Download, RefreshCw, Trash2 } from 'lucide-react';
-import { ConfirmDangerButton, MachinedCard, TapeDeckButton } from '@/components/ui';
+import { ConfirmDialog, ListRow, StatusChip, TapeDeckButton } from '@/components/ui';
+import type { PendingRelease } from '@/types/delayProfiles';
 import type { UsePendingReleasesReturn } from '@/hooks/useDelayProfiles';
 import { EmptyNote } from './ProfileSection';
 
@@ -15,6 +16,7 @@ function releasesIn(iso: string): string {
 /** Releases currently held back by a delay profile, with drop and grab-now. */
 export const PendingReleasesList: React.FC<{ manager: UsePendingReleasesReturn }> = ({ manager }) => {
   const { pending, loading, drop, grabNow, reload } = manager;
+  const [confirmDelete, setConfirmDelete] = useState<PendingRelease | null>(null);
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between gap-2">
@@ -26,31 +28,41 @@ export const PendingReleasesList: React.FC<{ manager: UsePendingReleasesReturn }
       ) : (
         <ul className="space-y-2">
           {pending.map((p) => (
-            <li key={p.id}>
-              <MachinedCard className="flex items-center justify-between gap-2 p-2.5">
-                <div className="min-w-0">
-                  <p className="truncate text-[13px] text-white" title={p.title}>
-                    {p.title}
-                  </p>
-                  <p className="truncate text-[11px] font-mono text-neutral-400">
-                    {[p.artist_name, p.protocol, p.quality, p.format_score !== null ? `score ${p.format_score}` : null].filter(Boolean).join(' | ')}
-                  </p>
-                  <p className="text-[11px] font-mono text-neutral-500">
-                    Grabs {releasesIn(p.release_at)}
-                    {p.reason ? ` - ${p.reason}` : ''}
-                  </p>
-                </div>
-                <div className="flex shrink-0 items-center gap-1.5">
-                  <TapeDeckButton size="sm" aria-label={`Grab ${p.title} now`} onClick={() => void grabNow(p.id)} icon={<Download className="h-3.5 w-3.5" />}>
-                    Grab
-                  </TapeDeckButton>
-                  <ConfirmDangerButton onConfirm={() => void drop(p.id)} icon={<Trash2 className="h-3 w-3" />} ariaLabel={`Drop ${p.title}`} confirmLabel="Drop" />
-                </div>
-              </MachinedCard>
-            </li>
+            <ListRow
+              key={p.id}
+              as="li"
+              title={p.title}
+              titleText={p.title}
+              subtitle={
+                <span className="font-mono">
+                  {[p.artist_name, p.protocol, p.quality, p.format_score !== null ? `score ${p.format_score}` : null]
+                    .filter(Boolean)
+                    .join(' | ')}
+                </span>
+              }
+              chips={<StatusChip tone="info">Grabs {releasesIn(p.release_at)}</StatusChip>}
+              details={p.reason ? <p className="text-tiny font-mono text-neutral-400">{p.reason}</p> : undefined}
+              primaryActionKey="grab"
+              actions={[
+                { key: 'grab', label: 'Grab', icon: <Download className="h-3.5 w-3.5" />, onSelect: () => void grabNow(p.id) },
+                { key: 'delete', label: 'Delete', icon: <Trash2 className="h-3.5 w-3.5" />, variant: 'danger', onSelect: () => setConfirmDelete(p) },
+              ]}
+            />
           ))}
         </ul>
       )}
+      <ConfirmDialog
+        isOpen={confirmDelete !== null}
+        title={confirmDelete ? `Delete ${confirmDelete.title}?` : 'Delete?'}
+        confirmLabel="Delete"
+        onConfirm={() => {
+          if (confirmDelete) void drop(confirmDelete.id);
+          setConfirmDelete(null);
+        }}
+        onCancel={() => setConfirmDelete(null)}
+      >
+        This drops the pending release from the delay queue.
+      </ConfirmDialog>
     </div>
   );
 };

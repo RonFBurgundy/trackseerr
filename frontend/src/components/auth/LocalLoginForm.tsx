@@ -71,7 +71,7 @@ export const LocalLoginForm: React.FC<LocalLoginFormProps> = ({ login }) => {
               className={inputClass}
             />
           </FormField>
-          <div className="flex flex-wrap gap-4 text-[11px] font-mono">
+          <div className="flex flex-wrap gap-4 text-tiny font-mono">
             <button
               type="button"
               className="text-[var(--accent-amber)] hover:underline min-h-[36px] sm:min-h-0"

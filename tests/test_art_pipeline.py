@@ -524,3 +524,197 @@ def test_second_schedule_with_callback_fires_while_first_is_queued(tmp_path):
         gate.set()
         assert svc.wait_idle(5)
     assert fired == ["b", "c"]
+
+
+# ------------------------------------------------------------------------------------------------ deezer album cover fallback
+
+
+def test_album_cover_fallback_uses_deezer_on_exact_match(test_db):
+    from concurrent.futures import ThreadPoolExecutor
+    from trackseerr import art_fallback
+
+    test_db.upsert_library_artist({"id": "art-fb1", "name": "The Beatles"})
+    alb = test_db.upsert_library_album(
+        {"id": "alb-fb1", "artist_id": "art-fb1", "title": "Abbey Road", "cover_url": "https://coverartarchive.org/release-group/rg1/front-500"}
+    )
+    mock_client = MagicMock()
+    mock_client.search.return_value = [
+        {
+            "item_type": "album",
+            "title": "Abbey Road (Remastered)",
+            "artist": "Beatles, The",
+            "cover_url": "https://e-cdns-images.dzcdn.net/images/cover/abc/500x500.jpg",
+        }
+    ]
+
+    with (
+        patch("trackseerr.art_fallback.get_shared_discovery_client", return_value=mock_client),
+        patch("trackseerr.art_pipeline.cache_remote_art") as mock_cache,
+        patch.object(ThreadPoolExecutor, "submit", lambda _self, fn, *a, **kw: fn(*a, **kw)),
+    ):
+        assert art_fallback.request_album_cover_fallback(test_db, alb) is True
+
+    updated = test_db.get_library_album("alb-fb1")
+    assert updated["cover_url"] == "https://e-cdns-images.dzcdn.net/images/cover/abc/500x500.jpg"
+    mock_cache.assert_called_once()
+    assert mock_cache.call_args[0][1] == "album"
+    assert mock_cache.call_args[0][2]["cover_url"] == "https://e-cdns-images.dzcdn.net/images/cover/abc/500x500.jpg"
+    assert test_db.get_kv("art_fallback:album:alb-fb1") is not None
+    art_fallback.shutdown()
+
+
+def test_album_cover_fallback_rejects_other_artist(test_db):
+    from concurrent.futures import ThreadPoolExecutor
+    from trackseerr import art_fallback
+
+    test_db.upsert_library_artist({"id": "art-fb2", "name": "Miles Davis"})
+    orig_url = "https://coverartarchive.org/release-group/rg2/front-500"
+    alb = test_db.upsert_library_album(
+        {"id": "alb-fb2", "artist_id": "art-fb2", "title": "Kind of Blue", "cover_url": orig_url}
+    )
+    mock_client = MagicMock()
+    mock_client.search.return_value = [
+        {
+            "item_type": "album",
+            "title": "Kind of Blue",
+            "artist": "Another Artist",
+            "cover_url": "https://e-cdns-images.dzcdn.net/images/cover/wrong/500x500.jpg",
+        }
+    ]
+
+    with (
+        patch("trackseerr.art_fallback.get_shared_discovery_client", return_value=mock_client),
+        patch("trackseerr.art_pipeline.cache_remote_art") as mock_cache,
+        patch.object(ThreadPoolExecutor, "submit", lambda _self, fn, *a, **kw: fn(*a, **kw)),
+    ):
+        assert art_fallback.request_album_cover_fallback(test_db, alb) is True
+
+    assert test_db.get_library_album("alb-fb2")["cover_url"] == orig_url
+    mock_cache.assert_not_called()
+    assert test_db.get_kv("art_fallback:album:alb-fb2") is not None
+    art_fallback.shutdown()
+
+
+def test_album_cover_fallback_rate_limited(test_db):
+    from datetime import datetime, timezone
+    from trackseerr import art_fallback
+
+    test_db.upsert_library_artist({"id": "art-fb3", "name": "Artist Three"})
+    alb = test_db.upsert_library_album({"id": "alb-fb3", "artist_id": "art-fb3", "title": "Album Three"})
+    test_db.set_kv("art_fallback:album:alb-fb3", datetime.now(timezone.utc).isoformat())
+
+    mock_client = MagicMock()
+    with patch("trackseerr.art_fallback.get_shared_discovery_client", return_value=mock_client):
+        assert art_fallback.request_album_cover_fallback(test_db, alb) is False
+    mock_client.search.assert_not_called()
+
+
+def test_serve_art_requests_fallback_when_cover_known_bad(test_db):
+    test_db.upsert_library_artist({"id": "art-fb4", "name": "Artist Four"})
+    alb = test_db.upsert_library_album(
+        {
+            "id": "alb-fb4",
+            "artist_id": "art-fb4",
+            "title": "Missing Cover",
+            "cover_url": "https://coverartarchive.org/release-group/rg4/front-500",
+        }
+    )
+
+    with (
+        patch.object(mediacover_service, "ensure_artwork", return_value=None),
+        patch.object(mediacover_service, "is_known_bad", return_value=True),
+        patch("trackseerr.art_fallback.request_album_cover_fallback", return_value=True) as mock_fb,
+    ):
+        served = art_pipeline.serve_art(test_db, "album", alb, test_db.get_media_management_settings())
+
+    assert served is None
+    mock_fb.assert_called_once_with(test_db, alb)
+
+
+# ------------------------------------------------------------------------------------------------ deezer artist image fallback
+
+
+@pytest.mark.real_art_pipeline
+def test_artist_image_fallback_exact_name_match(test_db):
+    from concurrent.futures import ThreadPoolExecutor
+    from trackseerr import art_fallback
+
+    art = test_db.upsert_library_artist({"id": "art-afb1", "name": "Al Green"})
+    mock_client = MagicMock()
+    mock_client.search_artist.return_value = {
+        "id": "deezer:artist:1234",
+        "name": "Al Green",
+        "image_url": "https://e-cdns-images.dzcdn.net/images/artist/algreen/500x500.jpg",
+        "banner_url": "https://e-cdns-images.dzcdn.net/images/artist/algreen/1000x1000.jpg",
+    }
+
+    with (
+        patch("trackseerr.art_fallback.get_shared_discovery_client", return_value=mock_client),
+        patch("trackseerr.art_pipeline.cache_remote_art") as mock_cache,
+        patch.object(ThreadPoolExecutor, "submit", lambda _self, fn, *a, **kw: fn(*a, **kw)),
+    ):
+        assert art_fallback.request_artist_image_fallback(test_db, art) is True
+
+    updated = test_db.get_library_artist("art-afb1")
+    assert updated["image_url"] == "https://e-cdns-images.dzcdn.net/images/artist/algreen/500x500.jpg"
+    assert updated["banner_url"] == "https://e-cdns-images.dzcdn.net/images/artist/algreen/1000x1000.jpg"
+    mock_cache.assert_called_once()
+    assert mock_cache.call_args[0][1] == "artist"
+    assert mock_cache.call_args[0][2]["image_url"] == "https://e-cdns-images.dzcdn.net/images/artist/algreen/500x500.jpg"
+    assert test_db.get_kv("art_fallback:artist:art-afb1") is not None
+    art_fallback.shutdown()
+
+
+@pytest.mark.real_art_pipeline
+def test_artist_image_fallback_rejects_other_name(test_db):
+    from concurrent.futures import ThreadPoolExecutor
+    from trackseerr import art_fallback
+
+    art = test_db.upsert_library_artist({"id": "art-afb2", "name": "Al Green"})
+    mock_client = MagicMock()
+    mock_client.search_artist.return_value = {
+        "id": "deezer:artist:9999",
+        "name": "Someone Else",
+        "image_url": "https://e-cdns-images.dzcdn.net/images/artist/wrong/500x500.jpg",
+        "banner_url": "https://e-cdns-images.dzcdn.net/images/artist/wrong/1000x1000.jpg",
+    }
+
+    with (
+        patch("trackseerr.art_fallback.get_shared_discovery_client", return_value=mock_client),
+        patch("trackseerr.art_pipeline.cache_remote_art") as mock_cache,
+        patch.object(ThreadPoolExecutor, "submit", lambda _self, fn, *a, **kw: fn(*a, **kw)),
+    ):
+        assert art_fallback.request_artist_image_fallback(test_db, art) is True
+
+    updated = test_db.get_library_artist("art-afb2")
+    assert not updated.get("image_url")
+    mock_cache.assert_not_called()
+    assert test_db.get_kv("art_fallback:artist:art-afb2") is not None
+    art_fallback.shutdown()
+
+
+@pytest.mark.real_art_pipeline
+def test_artist_image_fallback_rate_limited(test_db):
+    from datetime import datetime, timezone
+    from trackseerr import art_fallback
+
+    art = test_db.upsert_library_artist({"id": "art-afb3", "name": "Artist Three"})
+    test_db.set_kv("art_fallback:artist:art-afb3", datetime.now(timezone.utc).isoformat())
+
+    mock_client = MagicMock()
+    with patch("trackseerr.art_fallback.get_shared_discovery_client", return_value=mock_client):
+        assert art_fallback.request_artist_image_fallback(test_db, art) is False
+    mock_client.search_artist.assert_not_called()
+
+
+def test_serve_art_requests_artist_fallback_when_nothing_served(test_db):
+    art = test_db.upsert_library_artist({"id": "art-afb4", "name": "Artist Four"})
+
+    with (
+        patch.object(mediacover_service, "ensure_artwork", return_value=None),
+        patch("trackseerr.art_fallback.request_artist_image_fallback", return_value=True) as mock_fb,
+    ):
+        served = art_pipeline.serve_art(test_db, "artist", art, test_db.get_media_management_settings())
+
+    assert served is None
+    mock_fb.assert_called_once_with(test_db, art)

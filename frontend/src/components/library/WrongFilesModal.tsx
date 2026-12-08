@@ -17,10 +17,15 @@ import { useRenameRelink } from '@/hooks/useRenameRelink';
 import { useWrongFiles, type WrongFileKind } from '@/hooks/useWrongFiles';
 import {
   ConfirmDialog,
+  FoldAway,
+  ListRow,
   ObsidianModal,
   SelectionCheckbox,
+  StatusChip,
   TactileSwitch,
   TapeDeckButton,
+  useFoldOnScroll,
+  type ListRowAction,
 } from '@/components/ui';
 import { CHIP_BASE, CHIP_RISKY, CHIP_SAFE } from './libraryChips';
 import { RelinkConflictModal } from './RelinkConflictModal';
@@ -51,14 +56,151 @@ const KIND_META: Record<WrongFileKind, KindMeta> = {
 
 const KIND_ORDER: ReadonlyArray<WrongFileKind> = ['different_song', 'different_version'];
 
-const KindChip: React.FC<{ kind: WrongFileKind }> = ({ kind }) => {
-  const info = KIND_META[kind];
-  return (
-    <span title={info.help} className={`${CHIP_BASE} ${info.risky ? CHIP_RISKY : CHIP_SAFE}`}>
-      {info.label}
-    </span>
+const SHARED_SONG_HELP =
+  'Another file also points at this song — at least one of them is wrong. Check by ear and relink one at a time';
+const DJ_MIX_HELP = 'Continuous mixes fingerprint unreliably — check by ear';
+
+interface WrongFileRowProps {
+  item: WrongFileItem;
+  isSelected: boolean;
+  relinkBusy: boolean;
+  deleteBusy: boolean;
+  batchBusy: boolean;
+  onToggleSelect: (fileId: string) => void;
+  onRelink: (fileId: string, targetTrackId: string) => void;
+  onRequestDelete: (item: WrongFileItem) => void;
+}
+
+const WrongFileRow: React.FC<WrongFileRowProps> = React.memo(({
+  item,
+  isSelected,
+  relinkBusy,
+  deleteBusy,
+  batchBusy,
+  onToggleSelect,
+  onRelink,
+  onRequestDelete,
+}) => {
+  const rowDisabled = relinkBusy || deleteBusy || batchBusy;
+  const filePath = item.relative_path || item.track_title;
+  const actualTrackId = item.actual_track_id;
+  const relinkTargetTitle = item.actual_track_title ?? item.actual_title ?? 'that track';
+  const relinkTargetArtist = item.actual_artist_name ?? item.actual_artist ?? 'that artist';
+
+  const kindMeta = KIND_META[item.kind];
+  const kindTone = item.kind === 'different_song' ? 'error' : 'attention';
+
+  const chips = (
+    <>
+      <StatusChip tone={kindTone} title={kindMeta.help}>
+        {kindMeta.label}
+      </StatusChip>
+      {item.claimed_by_others > 0 ? (
+        <StatusChip tone="attention" title={SHARED_SONG_HELP}>
+          Shared song
+        </StatusChip>
+      ) : item.album_is_mix ? (
+        <StatusChip tone="attention" title={DJ_MIX_HELP}>
+          DJ mix
+        </StatusChip>
+      ) : null}
+    </>
   );
-};
+
+  const actions: ListRowAction[] = [];
+  if (actualTrackId) {
+    actions.push({
+      key: 'relink',
+      label: 'Relink to this track',
+      icon: relinkBusy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Link2 className="h-3 w-3" />,
+      disabled: rowDisabled,
+      title: `Link this file to ${relinkTargetTitle} by ${relinkTargetArtist}`,
+      onSelect: () => onRelink(item.file_id, actualTrackId),
+    });
+  }
+  actions.push({
+    key: 'delete',
+    label: 'Delete file',
+    icon: deleteBusy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Trash2 className="h-3 w-3" />,
+    variant: 'danger',
+    disabled: rowDisabled,
+    onSelect: () => onRequestDelete(item),
+  });
+
+  const details = (
+    <div className="space-y-2">
+      <div className="space-y-1 font-mono text-tiny leading-tight">
+        <div className="flex items-start gap-1.5 text-neutral-400">
+          <span className="shrink-0 text-micro uppercase text-neutral-500 font-bold">File:</span>
+          <span className="break-all whitespace-normal">{filePath}</span>
+        </div>
+        <div className="flex items-start gap-1.5 text-neutral-300">
+          <span className="shrink-0 text-micro uppercase text-neutral-500 font-bold">Filed as:</span>
+          <span className="break-all whitespace-normal">
+            &ldquo;{item.artist_name} — {item.track_title}&rdquo; ({item.album_title})
+          </span>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <p className="flex items-start gap-1.5 break-words font-mono text-tiny text-[var(--status-error)]">
+          <TriangleAlert className="mt-0.5 h-3 w-3 shrink-0" />
+          <span>
+            Audio is actually: {item.actual_title ?? 'unknown track'}
+            {item.actual_artist ? ` — ${item.actual_artist}` : ''}
+          </span>
+        </p>
+        {!actualTrackId && (
+          <span className="font-mono text-tiny text-[var(--text-muted)]">
+            Not in your library — no track to relink to
+          </span>
+        )}
+      </div>
+
+      <div className="flex flex-wrap gap-1">
+        <StatusChip tone={kindTone} title={kindMeta.help}>
+          {kindMeta.label}
+        </StatusChip>
+        {item.claimed_by_others > 0 && (
+          <StatusChip tone="attention" title={SHARED_SONG_HELP}>
+            Shared song
+          </StatusChip>
+        )}
+        {item.album_is_mix && (
+          <StatusChip tone="attention" title={DJ_MIX_HELP}>
+            DJ mix
+          </StatusChip>
+        )}
+      </div>
+    </div>
+  );
+
+  return (
+    <ListRow
+      as="div"
+      className={`mb-1${isSelected ? ' ring-1 ring-[#e5a00d]/40' : ''}`}
+      tone="attention"
+      leading={
+        <SelectionCheckbox
+          name={`wrong-file-${item.file_id}`}
+          checked={isSelected}
+          onChange={() => onToggleSelect(item.file_id)}
+          label={`Select ${item.track_title}`}
+          inline
+        />
+      }
+      title={item.track_title}
+      titleText={item.track_title}
+      subtitle={`Audio is: ${item.actual_title ?? 'unknown track'}${item.actual_artist ? ` — ${item.actual_artist}` : ''}`}
+      chips={chips}
+      actions={actions}
+      primaryActionKey={actualTrackId ? 'relink' : undefined}
+      details={details}
+    />
+  );
+});
+
+WrongFileRow.displayName = 'WrongFileRow';
 
 function formatRemainingEstimate(
   done: number,
@@ -147,11 +289,12 @@ export const WrongFilesModal: React.FC<WrongFilesModalProps> = ({ isOpen, onClos
   } | null>(null);
 
   const parentRef = useRef<HTMLDivElement | null>(null);
+  const { folded, reveal } = useFoldOnScroll(parentRef);
 
   const rowVirtualizer = useVirtualizer({
     count: filteredItems.length,
     getScrollElement: () => parentRef.current,
-    estimateSize: () => 92,
+    estimateSize: () => 56,
     overscan: 8,
   });
 
@@ -444,7 +587,7 @@ export const WrongFilesModal: React.FC<WrongFilesModalProps> = ({ isOpen, onClos
           {error && (
             <div
               role="alert"
-              className="p-3 rounded-[3px] border border-[var(--status-error)]/50 bg-[var(--status-error)]/10 text-xs font-mono text-[var(--status-error)]"
+              className="p-3 rounded-[3px] border border-status-error/50 bg-status-error/10 text-xs font-mono text-[var(--status-error)]"
             >
               {error}
             </div>
@@ -512,146 +655,163 @@ export const WrongFilesModal: React.FC<WrongFilesModalProps> = ({ isOpen, onClos
                 </div>
               ) : (
                 <div className="flex flex-col min-h-0 flex-1 gap-3 sm:block sm:flex-none sm:space-y-3">
-                  <p className="shrink-0 text-xs font-mono text-neutral-400">
-                    Showing <strong className="text-white">{filteredItems.length}</strong> of{' '}
-                    <strong className="text-white">{total}</strong> wrong files
-                  </p>
-
-                  {/* Kind filter bar */}
-                  <div
-                    role="group"
-                    aria-label="Filter by kind"
-                    className="shrink-0 tab-strip overflow-x-auto pb-0.5"
-                  >
-                    {KIND_ORDER.map((kind) => {
-                      const info = KIND_META[kind];
-                      const active = activeKinds.has(kind);
-                      return (
-                        <button
-                          key={kind}
-                          type="button"
-                          aria-pressed={active}
-                          title={info.help}
-                          onClick={() => toggleKind(kind)}
-                          className={`${CHIP_BASE} cursor-pointer transition-colors ${
-                            active
-                              ? 'border-[#e5a00d] bg-[#e5a00d] text-black font-bold'
-                              : info.risky
-                                ? `${CHIP_RISKY} hover:border-[#e5a00d]`
-                                : `${CHIP_SAFE} hover:text-white hover:border-[#3a3a3a]`
-                          }`}
-                        >
-                          {info.label} · {kindCounts[kind]}
-                        </button>
-                      );
-                    })}
-                    {activeKinds.size > 0 && (
-                      <button
-                        type="button"
-                        onClick={clearKinds}
-                        className={`${CHIP_BASE} cursor-pointer border-transparent text-neutral-400 hover:text-white underline`}
-                      >
-                        Clear filter
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Header Toolbar */}
-                  <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 border-b border-[#222222] pb-2 text-xs font-mono">
-                    <div className="flex items-center gap-2">
-                      <SelectionCheckbox
-                        name="wrong-files-select-all"
-                        checked={allSelected}
-                        onChange={() => {
-                          if (allSelected) selectNone();
-                          else selectAll();
-                        }}
-                        label="Select all"
-                        inline
-                      />
-                      <span className="text-neutral-300">Select all</span>
-                      <span className="text-neutral-500">•</span>
-                      <button
-                        type="button"
-                        onClick={selectSafe}
-                        title="Select only safe files"
-                        className="text-neutral-400 hover:text-white transition-colors"
-                      >
-                        Select safe only ({safeCount})
-                      </button>
-                      <span className="text-neutral-500">•</span>
-                      <button
-                        type="button"
-                        onClick={selectAll}
-                        className="text-neutral-400 hover:text-white transition-colors"
-                      >
-                        All
-                      </button>
-                      <span className="text-neutral-500">•</span>
-                      <button
-                        type="button"
-                        onClick={selectNone}
-                        className="text-neutral-400 hover:text-white transition-colors"
-                      >
-                        None
-                      </button>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2 text-neutral-400">
-                      <TactileSwitch
-                        name="wrong-files-relink-prefer-quality"
-                        label="Keep the higher-quality file when the right track already has one"
-                        title="Off: ask each time the right track already has a file (skipped conflicts are reported in batch relink)"
-                        checked={preferQuality}
-                        onChange={setPreferQuality}
-                        className="max-w-[18rem] text-[11px] leading-tight"
-                      />
-                      <span>
-                        <strong className="text-white">{selectedInView}</strong> of {filteredItems.length} files selected
-                      </span>
-                      <TapeDeckButton
-                        size="sm"
-                        disabled={checkDisabled}
-                        title={checkTitle}
-                        onClick={() => void startCheck()}
-                        icon={
-                          checkRunning || starting ? (
-                            <Loader2 className="h-3 w-3 animate-spin" />
-                          ) : (
-                            <AudioLines className="h-3 w-3" />
-                          )
-                        }
-                      >
-                        Check all files
-                      </TapeDeckButton>
-                      <TapeDeckButton
-                        size="sm"
-                        onClick={handleReload}
-                        icon={<RefreshCw className="h-3 w-3" />}
-                        title="Reload wrong files"
-                      >
-                        Refresh
-                      </TapeDeckButton>
-                    </div>
-                  </div>
-
-                  {/* Collapsible timing note directly under the header toolbar */}
-                  <div className="shrink-0 space-y-1.5">
-                    <TapeDeckButton
-                      size="sm"
-                      onClick={() => setNoteExpanded((prev) => !prev)}
-                      aria-expanded={noteExpanded}
-                      icon={
-                        <ChevronDown
-                          className={`h-3 w-3 transition-transform ${noteExpanded ? 'rotate-180' : ''}`}
-                        />
-                      }
-                    >
-                      How long does this take?
-                    </TapeDeckButton>
-                    {noteExpanded && (
-                      <p className="text-xs text-neutral-400 font-mono">
-                        The first check listens to every file, about 100 a minute, so a large library takes several hours. You can close this window while it runs. Later checks only look at new or changed files.
+                  <FoldAway folded={folded}>
+                    <div className="space-y-3">
+                      <p className="text-xs font-mono text-neutral-400">
+                        Showing <strong className="text-white">{filteredItems.length}</strong> of{' '}
+                        <strong className="text-white">{total}</strong> wrong files
                       </p>
+
+                      {/* Kind filter bar */}
+                      <div
+                        role="group"
+                        aria-label="Filter by kind"
+                        className="tab-strip overflow-x-auto pb-0.5"
+                      >
+                        {KIND_ORDER.map((kind) => {
+                          const info = KIND_META[kind];
+                          const active = activeKinds.has(kind);
+                          return (
+                            <button
+                              key={kind}
+                              type="button"
+                              aria-pressed={active}
+                              title={info.help}
+                              onClick={() => toggleKind(kind)}
+                              className={`${CHIP_BASE} cursor-pointer transition-colors ${
+                                active
+                                  ? 'border-[#e5a00d] bg-[#e5a00d] text-black font-bold'
+                                  : info.risky
+                                    ? `${CHIP_RISKY} hover:border-[#e5a00d]`
+                                    : `${CHIP_SAFE} hover:text-white hover:border-[#3a3a3a]`
+                              }`}
+                            >
+                              {info.label} · {kindCounts[kind]}
+                            </button>
+                          );
+                        })}
+                        {activeKinds.size > 0 && (
+                          <button
+                            type="button"
+                            onClick={clearKinds}
+                            className={`${CHIP_BASE} cursor-pointer border-transparent text-neutral-400 hover:text-white underline`}
+                          >
+                            Clear filter
+                          </button>
+                        )}
+                      </div>
+
+                      {/* Toolbar Options */}
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={selectSafe}
+                            title="Select only safe files"
+                            className="text-neutral-400 hover:text-white transition-colors"
+                          >
+                            Select safe only ({safeCount})
+                          </button>
+                          <span className="text-neutral-500">•</span>
+                          <button
+                            type="button"
+                            onClick={selectAll}
+                            className="text-neutral-400 hover:text-white transition-colors"
+                          >
+                            All
+                          </button>
+                          <span className="text-neutral-500">•</span>
+                          <button
+                            type="button"
+                            onClick={selectNone}
+                            className="text-neutral-400 hover:text-white transition-colors"
+                          >
+                            None
+                          </button>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 text-neutral-400">
+                          <TactileSwitch
+                            name="wrong-files-relink-prefer-quality"
+                            label="Keep the higher-quality file when the right track already has one"
+                            title="Off: ask each time the right track already has a file (skipped conflicts are reported in batch relink)"
+                            checked={preferQuality}
+                            onChange={setPreferQuality}
+                            className="max-w-[18rem] text-tiny leading-tight"
+                          />
+                          <TapeDeckButton
+                            size="sm"
+                            disabled={checkDisabled}
+                            title={checkTitle}
+                            onClick={() => void startCheck()}
+                            icon={
+                              checkRunning || starting ? (
+                                <Loader2 className="h-3 w-3 animate-spin" />
+                              ) : (
+                                <AudioLines className="h-3 w-3" />
+                              )
+                            }
+                          >
+                            Check all files
+                          </TapeDeckButton>
+                          <TapeDeckButton
+                            size="sm"
+                            onClick={handleReload}
+                            icon={<RefreshCw className="h-3 w-3" />}
+                            title="Reload wrong files"
+                          >
+                            Refresh
+                          </TapeDeckButton>
+                        </div>
+                      </div>
+
+                      {/* Collapsible timing note */}
+                      <div className="space-y-1.5">
+                        <TapeDeckButton
+                          size="sm"
+                          onClick={() => setNoteExpanded((prev) => !prev)}
+                          aria-expanded={noteExpanded}
+                          icon={
+                            <ChevronDown
+                              className={`h-3 w-3 transition-transform ${noteExpanded ? 'rotate-180' : ''}`}
+                            />
+                          }
+                        >
+                          How long does this take?
+                        </TapeDeckButton>
+                        {noteExpanded && (
+                          <p className="text-xs text-neutral-400 font-mono">
+                            The first check listens to every file, about 100 a minute, so a large library takes several hours. You can close this window while it runs. Later checks only look at new or changed files.
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  </FoldAway>
+
+                  {/* Pinned Slim Toolbar */}
+                  <div className="shrink-0 flex items-center gap-2 flex-nowrap overflow-x-auto py-1.5 border-b border-[#222222] text-xs font-mono">
+                    <SelectionCheckbox
+                      name="wrong-files-select-all"
+                      checked={allSelected}
+                      onChange={() => {
+                        if (allSelected) selectNone();
+                        else selectAll();
+                      }}
+                      label="Select all"
+                      inline
+                    />
+                    <span className="text-neutral-300 whitespace-nowrap">Select all</span>
+                    <span className="text-neutral-400 whitespace-nowrap">
+                      <strong className="text-white">{selectedInView}</strong> of {filteredItems.length} files selected
+                    </span>
+                    {folded && (
+                      <TapeDeckButton
+                        size="xs"
+                        onClick={reveal}
+                        icon={<ChevronDown className="h-3 w-3" />}
+                        className="ml-auto shrink-0"
+                      >
+                        Filters
+                      </TapeDeckButton>
                     )}
                   </div>
 
@@ -663,7 +823,7 @@ export const WrongFilesModal: React.FC<WrongFilesModalProps> = ({ isOpen, onClos
                     tabIndex={0}
                     role="region"
                     aria-label="Wrong files (scrollable)"
-                    className="virtual-scroll flex-1 min-h-[16rem] sm:flex-none sm:max-h-[min(450px,55vh)] overflow-y-auto border border-[#222222] rounded-[4px] bg-[#0d0d0d] divide-y divide-[#1c1c1c]"
+                    className="virtual-scroll flex-1 min-h-[16rem] sm:flex-none sm:max-h-[min(450px,55vh)] overflow-y-auto border border-[#222222] rounded-[4px] bg-[#0d0d0d] p-1"
                   >
                     <div
                       style={{
@@ -675,12 +835,6 @@ export const WrongFilesModal: React.FC<WrongFilesModalProps> = ({ isOpen, onClos
                       {rowVirtualizer.getVirtualItems().map((virtualRow) => {
                         const item = filteredItems[virtualRow.index];
                         if (!item) return null;
-                        const isSelected = selectedIds.has(item.file_id);
-                        const rowBusy = relinkBusyId === item.file_id || deleteBusyId === item.file_id;
-                        const filePath = item.relative_path || item.track_title;
-                        const actualTrackId = item.actual_track_id;
-                        const relinkTargetTitle = item.actual_track_title ?? item.actual_title ?? 'that track';
-                        const relinkTargetArtist = item.actual_artist_name ?? item.actual_artist ?? 'that artist';
 
                         return (
                           <div
@@ -694,110 +848,17 @@ export const WrongFilesModal: React.FC<WrongFilesModalProps> = ({ isOpen, onClos
                               width: '100%',
                               transform: `translateY(${virtualRow.start}px)`,
                             }}
-                            className={`p-2.5 transition-colors flex items-start gap-2.5 ${
-                              isSelected ? 'bg-[#181818]' : 'hover:bg-[#141414]'
-                            }`}
                           >
-                            <div className="pt-0.5 shrink-0">
-                              <SelectionCheckbox
-                                name={`wrong-file-${item.file_id}`}
-                                checked={isSelected}
-                                onChange={() => toggleSelect(item.file_id)}
-                                label={`Select ${item.track_title}`}
-                                inline
-                              />
-                            </div>
-
-                            <div className="min-w-0 flex-1">
-                              <div
-                                tabIndex={0}
-                                role="group"
-                                aria-label="File path and filed track (scrolls horizontally)"
-                                className="overflow-x-auto pb-1 font-mono text-[11px] leading-tight"
-                              >
-                                <div className="w-max min-w-full space-y-1 whitespace-nowrap">
-                                  <div className="flex items-center gap-1.5 text-neutral-400">
-                                    <span className="shrink-0 text-[10px] uppercase text-neutral-500 font-bold">
-                                      File:
-                                    </span>
-                                    <span title={filePath}>{filePath}</span>
-                                  </div>
-                                  <div className="flex items-center gap-1.5 text-neutral-300">
-                                    <span className="shrink-0 text-[10px] uppercase text-neutral-500 font-bold">
-                                      Filed as:
-                                    </span>
-                                    <span>
-                                      &ldquo;{item.artist_name} — {item.track_title}&rdquo; ({item.album_title})
-                                    </span>
-                                  </div>
-                                </div>
-                              </div>
-
-                              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
-                                <p className="flex items-start gap-1.5 break-words font-mono text-[11px] text-[var(--status-error)]">
-                                  <TriangleAlert className="mt-0.5 h-3 w-3 shrink-0" />
-                                  <span>
-                                    Audio is actually: {item.actual_title ?? 'unknown track'}
-                                    {item.actual_artist ? ` — ${item.actual_artist}` : ''}
-                                  </span>
-                                </p>
-                                {actualTrackId ? (
-                                  <TapeDeckButton
-                                    size="sm"
-                                    disabled={rowBusy || batchRelinking || batchDeleting}
-                                    title={`Link this file to ${relinkTargetTitle} by ${relinkTargetArtist}`}
-                                    onClick={() => void relink(item.file_id, actualTrackId)}
-                                    icon={
-                                      relinkBusyId === item.file_id ? (
-                                        <Loader2 className="h-3 w-3 animate-spin" />
-                                      ) : (
-                                        <Link2 className="h-3 w-3" />
-                                      )
-                                    }
-                                  >
-                                    Relink to this track
-                                  </TapeDeckButton>
-                                ) : (
-                                  <span className="font-mono text-[11px] text-[var(--text-muted)]">
-                                    Not in your library — no track to relink to
-                                  </span>
-                                )}
-                                <TapeDeckButton
-                                  size="sm"
-                                  disabled={rowBusy || batchRelinking || batchDeleting}
-                                  onClick={() => setPendingDelete(item)}
-                                  icon={
-                                    deleteBusyId === item.file_id ? (
-                                      <Loader2 className="h-3 w-3 animate-spin" />
-                                    ) : (
-                                      <Trash2 className="h-3 w-3" />
-                                    )
-                                  }
-                                >
-                                  Delete file
-                                </TapeDeckButton>
-                              </div>
-
-                              <div className="tab-strip mt-1 h-4 overflow-x-auto flex items-center gap-1">
-                                <KindChip kind={item.kind} />
-                                {item.claimed_by_others > 0 && (
-                                  <span
-                                    title="Another file also points at this song — at least one of them is wrong. Check by ear and relink one at a time"
-                                    className={`${CHIP_BASE} ${CHIP_RISKY}`}
-                                  >
-                                    Shared song
-                                  </span>
-                                )}
-                                {item.album_is_mix && (
-                                  <span
-                                    title="Continuous mixes fingerprint unreliably — check by ear"
-                                    className={`${CHIP_BASE} ${CHIP_RISKY}`}
-                                  >
-                                    DJ mix
-                                  </span>
-                                )}
-                              </div>
-                            </div>
+                            <WrongFileRow
+                              item={item}
+                              isSelected={selectedIds.has(item.file_id)}
+                              relinkBusy={relinkBusyId === item.file_id}
+                              deleteBusy={deleteBusyId === item.file_id}
+                              batchBusy={batchRelinking || batchDeleting}
+                              onToggleSelect={toggleSelect}
+                              onRelink={(fileId, targetTrackId) => void relink(fileId, targetTrackId)}
+                              onRequestDelete={setPendingDelete}
+                            />
                           </div>
                         );
                       })}

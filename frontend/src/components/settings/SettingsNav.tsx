@@ -54,7 +54,7 @@ export const SettingsNav: React.FC<SettingsNavProps> = ({ sections, route, onNav
             {l.label}
             {active.id === 'system' && l.id === 'status' && updateAvailable && (
               <span
-                className="ml-1.5 px-1 rounded-[3px] bg-[var(--accent-amber)] text-[10px] font-mono font-bold text-black uppercase"
+                className="ml-1.5 px-1 rounded-[3px] bg-[var(--accent-amber)] text-micro font-mono font-bold text-black uppercase"
                 aria-label="Update available"
               >
                 Update
@@ -91,7 +91,7 @@ export const SettingsNav: React.FC<SettingsNavProps> = ({ sections, route, onNav
             {s.label}
             {s.id === 'system' && updateAvailable && (
               <span
-                className="ml-1.5 px-1 rounded-[3px] bg-[var(--accent-amber)] text-[10px] font-mono font-bold text-black uppercase"
+                className="ml-1.5 px-1 rounded-[3px] bg-[var(--accent-amber)] text-micro font-mono font-bold text-black uppercase"
                 aria-label="Update available"
               >
                 Update

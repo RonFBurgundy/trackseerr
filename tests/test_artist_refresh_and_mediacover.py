@@ -346,12 +346,17 @@ def test_refresh_single_artist_hydrates_tracks_and_caches_artwork(test_db: Datab
         },
     ]
 
+    mock_discovery = MagicMock()
+    mock_discovery.search_artist.return_value = None
+    mock_discovery.stats.return_value = {"network_requests": 0, "cache_hits": 0}
+
     # 3. Patch mediacover_service to track image caching calls
     with patch.object(mediacover_service, "ensure_artwork", return_value=Path("/tmp/cover.jpg")) as mock_cover:
         result = refresh_single_artist(
             artist_id=artist_id,
             db=test_db,
             enricher=mock_enricher,
+            discovery_client=mock_discovery,
         )
 
         assert result["success"] is True
@@ -437,8 +442,11 @@ def test_refresh_matches_existing_track_by_recording_id(test_db: Database):
     enricher.get_release_group_tracks.return_value = [
         {"track_number": 1, "disc_number": 1, "title": "Song", "duration_seconds": 60.0, "mb_recording_id": "rec-1"}
     ]
+    discovery = MagicMock()
+    discovery.search_artist.return_value = None
+    discovery.stats.return_value = {"network_requests": 0, "cache_hits": 0}
     with patch.object(mediacover_service, "ensure_artwork", return_value=Path("/tmp/cover.jpg")):
-        result = refresh_single_artist(artist_id=artist_id, db=test_db, enricher=enricher)
+        result = refresh_single_artist(artist_id=artist_id, db=test_db, enricher=enricher, discovery_client=discovery)
     assert result["success"] is True
     tracks = test_db.list_library_tracks(album_id="alb-rec")
     assert len(tracks) == 1
@@ -584,6 +592,62 @@ def test_artist_refresh_worker_lifecycle_and_status(test_db: Database):
     assert worker.is_running() is False
     stopped_status = worker.get_status()
     assert stopped_status["running"] is False
+
+
+def test_artist_refresh_in_cycle_only_during_refresh(test_db: Database, monkeypatch):
+    import threading
+    import time
+
+    worker = ArtistRefreshWorker()
+    entered = threading.Event()
+    release = threading.Event()
+
+    def fake_refresh_once(**kwargs):
+        entered.set()
+        release.wait(timeout=5.0)
+        return {"artists_checked": 0, "network_requests": 0, "cache_hits": 0}
+
+    monkeypatch.setattr(worker, "refresh_once", fake_refresh_once)
+    worker.start(db=test_db, interval_seconds=3600, initial_delay=0)
+    try:
+        assert entered.wait(timeout=2.0)
+        assert worker.in_cycle() is True
+        assert worker.get_status()["in_cycle"] is True
+
+        release.set()
+        deadline = time.monotonic() + 2.0
+        while worker.in_cycle() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert worker.in_cycle() is False
+        assert worker.get_status()["in_cycle"] is False
+        assert worker.is_running() is True
+    finally:
+        release.set()
+        worker.stop()
+
+
+def test_artist_refresh_in_cycle_cleared_on_error(test_db: Database, monkeypatch):
+    import threading
+    import time
+
+    worker = ArtistRefreshWorker()
+    entered = threading.Event()
+
+    def failing_refresh_once(**kwargs):
+        entered.set()
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(worker, "refresh_once", failing_refresh_once)
+    worker.start(db=test_db, interval_seconds=3600, initial_delay=0)
+    try:
+        assert entered.wait(timeout=2.0)
+        deadline = time.monotonic() + 2.0
+        while worker.in_cycle() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert worker.in_cycle() is False
+        assert worker.is_running() is True
+    finally:
+        worker.stop()
 
 
 def test_refresh_once_warms_profile_cache(test_db: Database):
@@ -907,8 +971,11 @@ def _twin_refresh(test_db: Database, mb_tracks: list[dict[str, Any]]) -> list[di
     enricher.source_available.return_value = True
     enricher.stats.return_value = {"network_requests": 0, "cache_hits": 0}
     enricher.get_release_group_tracks.return_value = mb_tracks
+    discovery = MagicMock()
+    discovery.search_artist.return_value = None
+    discovery.stats.return_value = {"network_requests": 0, "cache_hits": 0}
     with patch.object(mediacover_service, "ensure_artwork", return_value=Path("/tmp/cover.jpg")):
-        assert refresh_single_artist(artist_id="art-tw", db=test_db, enricher=enricher)["success"] is True
+        assert refresh_single_artist(artist_id="art-tw", db=test_db, enricher=enricher, discovery_client=discovery)["success"] is True
     return test_db.list_library_tracks(album_id="alb-tw", limit=100)
 
 
@@ -1007,3 +1074,112 @@ def test_refresh_normal_artist_still_syncs(test_db: Database):
     albums = test_db.list_library_albums(artist_id=artist_id)
     assert len(albums) == 1
     assert albums[0]["title"] == "Normal Album"
+
+
+@pytest.mark.real_artist_art_fill
+def test_refresh_fills_artist_picture_for_musicbrainz_artist(test_db: Database):
+    artist_id = "art-mb-pic"
+    test_db.upsert_library_artist(
+        LibraryArtist(
+            id=artist_id,
+            name="The Cure",
+            mbid="mbid-the-cure",
+            monitored=True,
+            monitor_option="all",
+        )
+    )
+    enricher = MagicMock(spec=MbidEnricherClient)
+    enricher.source_available.return_value = True
+    enricher.get_artist_details.return_value = {"id": "mbid-the-cure", "name": "The Cure"}
+    disco = [{"id": "rg-cure-1", "title": "Disintegration", "album_type": "album", "year": 1989}]
+    enricher.get_artist_discography.return_value = disco
+    enricher.get_artist_discography_result.return_value = (disco, True)
+    enricher.get_release_group_tracks.return_value = []
+    enricher.stats.return_value = {"network_requests": 0, "cache_hits": 0}
+
+    discovery = MagicMock()
+    discovery.stats.return_value = {"network_requests": 0, "cache_hits": 0}
+    discovery.search_artist.return_value = {
+        "id": "999",
+        "name": "Cure, The",
+        "image_url": "https://e-cdns-images.dzcdn.net/images/artist/cure/500x500.jpg",
+        "banner_url": "https://e-cdns-images.dzcdn.net/images/artist/cure/1000x1000.jpg",
+    }
+
+    with patch.object(mediacover_service, "ensure_artwork", return_value=Path("/tmp/cover.jpg")):
+        result = refresh_single_artist(
+            artist_id=artist_id,
+            db=test_db,
+            enricher=enricher,
+            discovery_client=discovery,
+        )
+
+    assert result["success"] is True
+    updated = test_db.get_library_artist(artist_id)
+    assert updated["image_url"] == "https://e-cdns-images.dzcdn.net/images/artist/cure/500x500.jpg"
+    assert updated["banner_url"] == "https://e-cdns-images.dzcdn.net/images/artist/cure/1000x1000.jpg"
+    assert updated["foreign_artist_id"] is None
+
+
+@pytest.mark.real_artist_art_fill
+def test_refresh_skips_picture_for_name_mismatch(test_db: Database):
+    artist_id = "art-mb-mismatch"
+    test_db.upsert_library_artist(
+        LibraryArtist(
+            id=artist_id,
+            name="The Cure",
+            mbid="mbid-the-cure-2",
+            monitored=True,
+            monitor_option="all",
+        )
+    )
+    enricher = MagicMock(spec=MbidEnricherClient)
+    enricher.source_available.return_value = True
+    enricher.get_artist_details.return_value = {"id": "mbid-the-cure-2", "name": "The Cure"}
+    disco = [{"id": "rg-cure-2", "title": "Pornography", "album_type": "album", "year": 1982}]
+    enricher.get_artist_discography.return_value = disco
+    enricher.get_artist_discography_result.return_value = (disco, True)
+    enricher.get_release_group_tracks.return_value = []
+    enricher.stats.return_value = {"network_requests": 0, "cache_hits": 0}
+
+    discovery = MagicMock()
+    discovery.stats.return_value = {"network_requests": 0, "cache_hits": 0}
+    discovery.search_artist.return_value = {
+        "id": "888",
+        "name": "Cure Tribute Band",
+        "image_url": "https://e-cdns-images.dzcdn.net/images/artist/wrong/500x500.jpg",
+    }
+
+    with patch.object(mediacover_service, "ensure_artwork", return_value=Path("/tmp/cover.jpg")):
+        result = refresh_single_artist(
+            artist_id=artist_id,
+            db=test_db,
+            enricher=enricher,
+            discovery_client=discovery,
+        )
+
+    assert result["success"] is True
+    updated = test_db.get_library_artist(artist_id)
+    assert not updated.get("image_url")
+    assert updated["foreign_artist_id"] is None
+
+
+def test_mediacover_sends_trackseerr_user_agent(tmp_path: Path):
+    """MediaCoverService sends the honest Trackseerr/<version> User-Agent header."""
+    service = MediaCoverService(base_dir=tmp_path)
+    valid_jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 50
+
+    mock_resp = MagicMock()
+    mock_resp.status_code = 200
+    mock_resp.iter_content.return_value = [valid_jpeg]
+
+    remote_url = "https://coverartarchive.org/release-group/rg-ua/front-500.jpg"
+    with patch("requests.get", return_value=mock_resp) as mock_get:
+        result_path = service.ensure_artwork("artist_poster", "artist-ua-1", remote_url, block=True)
+
+    assert result_path is not None
+    assert mock_get.call_count == 1
+    sent_ua = mock_get.call_args.kwargs["headers"]["User-Agent"]
+    assert sent_ua.startswith("Trackseerr/")
+    assert "TrackSeerr" not in sent_ua
+    assert "Lidarr" not in sent_ua

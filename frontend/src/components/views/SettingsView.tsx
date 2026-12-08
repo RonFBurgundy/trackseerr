@@ -37,6 +37,7 @@ import { useAdminUsers } from '@/hooks/useAdminUsers';
 import { useSettingsData } from '@/hooks/useSettingsData';
 import { useLibraryManager } from '@/hooks/useLibraryManager';
 import { useLibraryModeSwitch } from '@/hooks/useLibraryModeSwitch';
+import { useShowAdvancedSettings } from '@/hooks/useShowAdvancedSettings';
 import { getLidarrStatus, startLidarrMigration } from '@/services/libraryService';
 import { errorMessage } from '@/services/apiClient';
 
@@ -94,6 +95,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   const modeSwitch = useLibraryModeSwitch(libraryManager, showToast);
   const { request: requestSwitch } = modeSwitch;
+  const { showAdvanced, setShowAdvanced } = useShowAdvancedSettings();
   const [isImporting, setIsImporting] = useState<boolean>(false);
   const [lastImportReport, setLastImportReport] = useState<string | null>(null);
 
@@ -236,11 +238,24 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <UsersPanel adminHook={adminUsersHook} currentUserId={currentUserId} />
       )}
 
-      {activeTab === 'import-lists' && isAdmin && !mfaEnrollmentRequired && <ImportListsPanel libraryMode={mode} onToast={showToast} />}
+      {activeTab === 'import-lists' && isAdmin && !mfaEnrollmentRequired && (
+        <ImportListsPanel
+          libraryMode={mode}
+          onToast={showToast}
+          showAdvanced={showAdvanced}
+          onShowAdvancedChange={setShowAdvanced}
+        />
+      )}
 
       {activeTab === 'notifications' && isAdmin && !mfaEnrollmentRequired && <NotificationsPanel onToast={showToast} />}
 
-      {activeTab === 'media-server' && isAdmin && !mfaEnrollmentRequired && <MediaServerPanel onToast={showToast} />}
+      {activeTab === 'media-server' && isAdmin && !mfaEnrollmentRequired && (
+        <MediaServerPanel
+          onToast={showToast}
+          showAdvanced={showAdvanced}
+          onShowAdvancedChange={setShowAdvanced}
+        />
+      )}
 
       {activeTab === 'system' && isAdmin && !mfaEnrollmentRequired && (
         <SystemPage tab={systemLeaf} isCore={isCore} libraryMode={mode} onToast={showToast} updateCheck={updateCheck} />
@@ -272,12 +287,24 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
       {!data.isLoading && activeTab === 'media' && isAdmin && (
         <InactiveGate active={mediaActive} activeManager={mode} onRequestSwitch={requestSwitch}>
-          <MediaFoldersPanel settings={data.media} onChange={data.setMedia} onToast={showToast} />
+          <MediaFoldersPanel
+            settings={data.media}
+            onChange={data.setMedia}
+            onToast={showToast}
+            showAdvanced={showAdvanced}
+            onShowAdvancedChange={setShowAdvanced}
+          />
         </InactiveGate>
       )}
 
       {!data.isLoading && activeTab === 'metadata' && isAdmin && (
-        <MetadataSourcesPanel settings={data.media} onChange={data.setMedia} onToast={showToast} />
+        <MetadataSourcesPanel
+          settings={data.media}
+          onChange={data.setMedia}
+          onToast={showToast}
+          showAdvanced={showAdvanced}
+          onShowAdvancedChange={setShowAdvanced}
+        />
       )}
 
       {!data.isLoading && activeTab === 'quality' && isAdmin && (
@@ -327,7 +354,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           onRequestSwitch={requestSwitch}
           managedExternally={managedByLidarr}
         >
-          <ClientsPanel clients={data.clients} reload={data.reload} onToast={showToast} />
+          <ClientsPanel
+            clients={data.clients}
+            reload={data.reload}
+            onToast={showToast}
+            showAdvanced={showAdvanced}
+            onShowAdvancedChange={setShowAdvanced}
+          />
         </InactiveGate>
       )}
 
@@ -338,7 +371,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           onRequestSwitch={requestSwitch}
           managedExternally={managedByLidarr}
         >
-          <IndexersPanel indexers={data.indexers} media={data.media} reload={data.reload} onToast={showToast} />
+          <IndexersPanel
+            indexers={data.indexers}
+            media={data.media}
+            reload={data.reload}
+            onToast={showToast}
+            showAdvanced={showAdvanced}
+            onShowAdvancedChange={setShowAdvanced}
+          />
         </InactiveGate>
       )}
 
@@ -352,6 +392,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           canSwitchToLidarr={libraryManager.state?.lidarr_configured ?? false}
           onCredentialsVerified={handleLidarrVerified}
           onToast={showToast}
+          showAdvanced={showAdvanced}
+          onShowAdvancedChange={setShowAdvanced}
         />
       )}
     </PageFrame>

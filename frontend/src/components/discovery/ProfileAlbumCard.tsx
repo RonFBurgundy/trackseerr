@@ -43,7 +43,7 @@ export const ProfileAlbumCard: React.FC<ProfileAlbumCardProps> = React.memo(({ a
           <h3 className="truncate text-xs font-bold text-white sm:text-sm" title={album.title}>
             {album.title}
           </h3>
-          {meta && <p className="truncate text-[11px] font-mono text-neutral-400 sm:text-xs">{meta}</p>}
+          {meta && <p className="truncate text-tiny font-mono text-neutral-400 sm:text-xs">{meta}</p>}
         </div>
         <ProfileRequestButton status={status} busy={busy} onRequest={() => onRequest(album)} className="w-full" />
       </div>

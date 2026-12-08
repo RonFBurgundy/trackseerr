@@ -7,8 +7,11 @@ import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useSelectAllMatching } from '@/hooks/useSelectAllMatching';
 import { useBulkSelection } from '@/hooks/useBulkSelection';
 import { useAlbumBulkEdit } from '@/hooks/useAlbumBulkEdit';
+import { useLibraryInProgressView } from '@/hooks/useLibraryInProgress';
+import { deriveStatusLed } from '@/components/ui/statusLed';
 import { ScrubberRail, VirtualGrid } from '@/components/lists';
 import { LibrarySortControl } from './LibrarySortControl';
+import { LibraryStatusControl, type LibraryStatus } from './LibraryStatusControl';
 import { LibraryToolbarPortal, type LibrarySelectAction } from './LibraryToolbarPortal';
 import { AlbumTile } from './AlbumTile';
 import { AlbumBulkBar } from './AlbumBulkBar';
@@ -30,8 +33,16 @@ const getKey = (a: AlbumItem): string | number => a.id;
 export interface AlbumsPanelProps {
   query: string;
   monitoredOnly: boolean;
+  status: LibraryStatus | null;
+  statusFilter: LibraryStatus | null;
+  onStatusChange: (status: LibraryStatus | null) => void;
+  lidarrMode: boolean;
+  /** When true, filter to albums that have at least one file on disk. */
+  ownedOnly: boolean;
   isAdmin: boolean;
   reloadToken: number;
+  /** Bumps when background work settles; refreshes visible rows in place. */
+  refreshToken?: number;
   onOpenAlbum: (album: AlbumItem) => void;
   /** Toolbar slot in the page header row; select and sort render there. */
   toolbarSlot: HTMLElement | null;
@@ -47,8 +58,14 @@ export interface AlbumsPanelProps {
 export const AlbumsPanel: React.FC<AlbumsPanelProps> = ({
   query,
   monitoredOnly,
+  status,
+  statusFilter,
+  onStatusChange,
+  lidarrMode,
+  ownedOnly,
   isAdmin,
   reloadToken,
+  refreshToken = 0,
   onOpenAlbum,
   toolbarSlot,
   footer,
@@ -57,6 +74,14 @@ export const AlbumsPanel: React.FC<AlbumsPanelProps> = ({
   onSelectActionChange,
   facets,
 }) => {
+  const catalogFilters = useMemo<Readonly<Record<string, string | readonly string[]>>>(
+    () => ({
+      ...(facets ?? {}),
+      ...(ownedOnly && !statusFilter && !monitoredOnly ? { has_file: 'true' } : {}),
+      ...(statusFilter ? { status: statusFilter } : {}),
+    }),
+    [facets, ownedOnly, statusFilter, monitoredOnly]
+  );
   const { list, index, sortKey, sortDir, changeSort } = useLibraryCatalog<AlbumItem>({
     fetchPage: fetchAlbums,
     fetchIndex: getAlbumsIndex,
@@ -64,10 +89,10 @@ export const AlbumsPanel: React.FC<AlbumsPanelProps> = ({
     sortOptions: SORT_OPTIONS,
     query,
     monitoredOnly,
-    extraFilters: facets,
+    extraFilters: catalogFilters,
   });
   const phone = useMediaQuery('(max-width: 639px)');
-  const { reload, mode } = list;
+  const { reload, refresh, mode } = list;
 
   const hasActiveFacets = Boolean(facets && Object.keys(facets).length > 0);
   const facetsJson = JSON.stringify(facets ?? {});
@@ -78,11 +103,11 @@ export const AlbumsPanel: React.FC<AlbumsPanelProps> = ({
   const bulk = useAlbumBulkEdit(onToast);
   const filters = useMemo<Record<string, string | readonly string[]>>(
     () => ({
-      ...(facets ?? {}),
+      ...catalogFilters,
       q: query.trim(),
       monitored_only: monitoredOnly ? 'true' : '',
     }),
-    [query, monitoredOnly, facets]
+    [query, monitoredOnly, catalogFilters]
   );
   const selectAll = useSelectAllMatching<AlbumItem>(getAlbumsPaged, getKey, filters, 'title', onToast);
   const { collect: collectAllIds } = selectAll;
@@ -94,7 +119,7 @@ export const AlbumsPanel: React.FC<AlbumsPanelProps> = ({
 
   useEffect(() => {
     exitSelection();
-  }, [query, monitoredOnly, facetsJson, exitSelection]);
+  }, [query, monitoredOnly, ownedOnly, statusFilter, facetsJson, exitSelection]);
 
   useEffect(() => {
     onSelectActionChange(
@@ -118,24 +143,38 @@ export const AlbumsPanel: React.FC<AlbumsPanelProps> = ({
   useEffect(() => {
     if (reloadToken > 0) reload();
   }, [reloadToken, reload]);
+  useEffect(() => {
+    if (refreshToken > 0) void refresh();
+  }, [refreshToken, refresh]);
+
+  const { isAlbumActive } = useLibraryInProgressView();
 
   const renderItem = useCallback(
     (album: AlbumItem): React.ReactNode => (
       <AlbumTile
         album={album}
-        monitored={album.monitored === true}
+        ledState={deriveStatusLed({
+          monitored: album.monitored ?? null,
+          excluded: album.excluded === true,
+          total: album.track_count,
+          files: album.track_file_count,
+          missing: album.missing_track_count,
+          cutoffUnmet: album.cutoff_unmet_track_count,
+          inProgress: isAlbumActive(album.id),
+        })}
         onOpen={onOpenAlbum}
         selection={
           selecting ? { checked: isSelected(album.id), locked: false, onToggle: () => toggleSelected(album.id) } : undefined
         }
       />
     ),
-    [onOpenAlbum, selecting, isSelected, toggleSelected]
+    [onOpenAlbum, selecting, isSelected, toggleSelected, isAlbumActive]
   );
 
   return (
     <section className="flex min-h-0 flex-col gap-2" aria-label="Albums">
       <LibraryToolbarPortal slot={toolbarSlot}>
+        <LibraryStatusControl tab="albums" value={status} onChange={onStatusChange} lidarrMode={lidarrMode} count={list.total} />
         <LibrarySortControl options={SORT_OPTIONS} sortKey={sortKey} sortDir={sortDir} onChange={changeSort} />
       </LibraryToolbarPortal>
       {canBulkEdit && selecting && (
@@ -144,7 +183,7 @@ export const AlbumsPanel: React.FC<AlbumsPanelProps> = ({
           busy={bulk.busy}
           selectBusy={selectAll.busy}
           selectLabel={
-            hasActiveFacets || query || monitoredOnly
+            hasActiveFacets || query || monitoredOnly || ownedOnly || statusFilter
               ? `All ${list.total.toLocaleString()} matching albums`
               : `All ${list.total.toLocaleString()} albums`
           }
@@ -167,6 +206,10 @@ export const AlbumsPanel: React.FC<AlbumsPanelProps> = ({
             ? 'Nothing in your library matches these filters.'
             : query
             ? 'No albums match your search.'
+            : status
+            ? 'Nothing matches this status filter.'
+            : ownedOnly
+            ? 'No owned albums match \u2014 turn off Owned only in the \u22ef menu to include albums you don\u2019t have'
             : 'No albums found in library.'
         }
         ariaLabel="Albums"

@@ -18,7 +18,7 @@ export const IssueThread: React.FC<IssueThreadProps> = ({ comments }) => {
         c.is_system ? (
           <li
             key={c.id}
-            className="flex items-start gap-2 px-2.5 py-1.5 rounded-[3px] border border-dashed border-[var(--border-default)] bg-[var(--bg-canvas)] text-[11px] font-mono text-[var(--text-muted)]"
+            className="flex items-start gap-2 px-2.5 py-1.5 rounded-[3px] border border-dashed border-[var(--border-default)] bg-[var(--bg-canvas)] text-tiny font-mono text-[var(--text-muted)]"
           >
             <Cog className="h-3 w-3 mt-0.5 shrink-0" aria-hidden="true" />
             <span className="min-w-0 flex-1 break-words">{c.body}</span>
@@ -28,10 +28,10 @@ export const IssueThread: React.FC<IssueThreadProps> = ({ comments }) => {
           <li
             key={c.id}
             className={`px-3 py-2 rounded-[4px] border bg-[var(--bg-card)] ${
-              c.is_admin ? 'border-[var(--accent-amber)]/40' : 'border-[var(--border-default)]'
+              c.is_admin ? 'border-amber/40' : 'border-[var(--border-default)]'
             }`}
           >
-            <div className="flex items-center justify-between gap-2 text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)]">
+            <div className="flex items-center justify-between gap-2 text-micro font-mono uppercase tracking-wider text-[var(--text-muted)]">
               <span className="truncate">
                 {c.mine ? 'You' : c.username || (c.is_admin ? 'Admin' : 'User')}
                 {c.is_admin && !c.mine && <span className="ml-1.5 text-[var(--accent-amber)]">Admin</span>}

@@ -3,6 +3,7 @@
 @tailwind utilities;
 
 :root {
+  color-scheme: dark;
   --bg-canvas: #0a0a0a;
   --bg-surface: #121212;
   --bg-surface-elevated: #181818;
@@ -13,12 +14,18 @@
   --border-hover: rgba(229, 160, 13, 0.45);
   --text-primary: #ffffff;
   --text-secondary: #a3a3a3;
-  --text-muted: #666666;
+  --text-muted: #8f8f8f;
   --accent-amber: #e5a00d;
   --accent-amber-glow: rgba(229, 160, 13, 0.25);
   --status-success: #22c55e;
   --status-error: #ef4444;
   --status-info: #60a5fa;
+  --text-scale: 1;
+}
+
+/* Text size is for large screens; phone layouts are single-row by design and would overflow. */
+@media (max-width: 639.98px) {
+  :root { --text-scale: 1 !important; }
 }
 
 input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color: var(--accent-amber); }
@@ -337,6 +344,20 @@ body,
   }
 }
 
+/* Native dropdown lists: dark like the rest of the app (some browsers ignore color-scheme for <option>). */
+select option,
+select optgroup {
+  background-color: #121212;
+  color: #e5e5e5;
+}
+select option:checked {
+  background-color: #2a2a2a;
+  color: #ffffff;
+}
+select option:disabled {
+  color: #7a7a7a;
+}
+
 /* Compact phones: text inputs and selects are 36px (13px text); the hit area stays generous via row spacing. */
 @media (max-width: 639px) {
   input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='hidden']),
@@ -425,6 +446,18 @@ body,
 }
 @media (prefers-reduced-motion: reduce) {
   .setting-pulse { animation: none; outline-color: var(--accent-amber); }
+}
+
+/* Status LED: active download/import pulse. */
+@keyframes led-pulse {
+  0%, 100% { opacity: 1; box-shadow: 0 0 6px var(--status-info); }
+  50% { opacity: .45; box-shadow: 0 0 1px var(--status-info); }
+}
+.led-pulse {
+  animation: led-pulse 1.8s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .led-pulse { animation: none; }
 }
 
 /* Task manager: indeterminate progress sweep (transform only). */

@@ -113,7 +113,7 @@ const EditorBody: React.FC<{
             </FormField>
           ))}
         </div>
-        <p className="-mt-2 text-[11px] font-mono text-[var(--text-muted)]">A release waits this long before it is grabbed, unless a bypass below applies. 0 = grab immediately.</p>
+        <p className="-mt-2 text-tiny font-mono text-[var(--text-muted)]">A release waits this long before it is grabbed, unless a bypass below applies. 0 = grab immediately.</p>
         <TactileSwitch
           id={`${uid}-bypass-highest`}
           name="bypass_if_highest_quality"

@@ -9,25 +9,33 @@ import sqlite3
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
+from trackseerr.text_fold import fold_text
 from trackseerr.text_limits import cap
 
+
 def clean_library_name(text: str) -> str:
-    """Normalizes string for indexing and resilient comparison: lowercased, alphanumerics and single spaces.
+    """Normalizes string for indexing and resilient comparison: folded, lowercased, alphanumerics and single spaces.
 
     '_' counts as whitespace: iTunes writes it in folder names in place of characters illegal on Windows
     ('Daft Punk_ Pharrell Williams' for the tag 'Daft Punk; Pharrell Williams').
     """
     if not text:
         return ""
-    cleaned = re.sub(r"[^\w\s]", "", str(text).lower().replace("_", " "))
+    folded = fold_text(text).lower().replace("_", " ")
+    cleaned = re.sub(r"[^\w\s]", "", folded)
     return re.sub(r"\s+", " ", cleaned).strip()
+
+
+def compact_library_name(text: str) -> str:
+    """Spacing-insensitive key for title comparison only; 'Laugh/Love/Fuck' and 'Laugh, Love, Fuck' agree. Never stored."""
+    return clean_library_name(text).replace(" ", "")
 
 
 _NEAR_TITLE_RATIO = 0.8  # title similarity that lets a matching track number confirm "same track"
 _TRACK_DURATION_TOLERANCE = 2.0  # seconds: durations this close count as the same recording when merging tracks
 SEED_COMPLETE_ACTIONS = ("keep", "remove", "remove_and_delete")
 BASELINE_VERSION = 71  # the squashed baseline storage_schema.sql was cut at; older databases cannot upgrade
-SCHEMA_VERSION = 115  # head of the migration list in Database._migrate; bump with every new migration (tests import it)
+SCHEMA_VERSION = 117  # head of the migration list in Database._migrate; bump with every new migration (tests import it)
 
 
 def _opt_float(value: Any) -> Optional[float]:

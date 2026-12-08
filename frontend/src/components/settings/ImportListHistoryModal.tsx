@@ -1,5 +1,13 @@
 import React from 'react';
-import { ObsidianModal, TabStrip, TapeDeckButton, CassetteLoader } from '@/components/ui';
+import {
+  CassetteLoader,
+  ListRow,
+  ObsidianModal,
+  StatusChip,
+  TabStrip,
+  TapeDeckButton,
+  type StatusTone,
+} from '@/components/ui';
 import { StatusMessage } from '@/components/ui/FormField';
 import { useImportListItems, IMPORT_ITEMS_PAGE_SIZE } from '@/hooks/useImportListItems';
 import { LIST_MONITOR_MODE_LABELS, type ImportList, type ImportListItemStatus } from '@/types/importLists';
@@ -18,13 +26,19 @@ const FILTERS: ReadonlyArray<{ value: ImportListItemStatus | null; label: string
   { value: 'skipped', label: 'Skipped' },
 ];
 
-const STATUS_TONE: Readonly<Record<ImportListItemStatus, string>> = {
-  applied: 'text-[#22c55e]',
-  pending: 'text-[#e5a00d]',
-  unresolved: 'text-neutral-400',
-  skipped: 'text-neutral-500',
-  failed: 'text-[#ef4444]',
+const STATUS_TONE: Readonly<Record<ImportListItemStatus, StatusTone>> = {
+  applied: 'success',
+  pending: 'info',
+  unresolved: 'attention',
+  skipped: 'off',
+  failed: 'error',
 };
+
+function formatDate(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString();
+}
 
 export const ImportListHistoryModal: React.FC<ImportListHistoryModalProps> = ({ list, onClose }) => {
   const h = useImportListItems(list?.id ?? null);
@@ -80,33 +94,47 @@ export const ImportListHistoryModal: React.FC<ImportListHistoryModalProps> = ({ 
         )}
 
         {!h.loading && h.items.length > 0 && (
-          <div className="overflow-x-auto border border-[#222222] rounded-[4px]">
-            <table className="w-full text-xs font-mono">
-              <thead className="bg-[#181818] text-neutral-400 uppercase text-[10px] tracking-wider">
-                <tr>
-                  <th className="text-left px-3 py-2">Kind</th>
-                  <th className="text-left px-3 py-2">Artist</th>
-                  <th className="text-left px-3 py-2">Album</th>
-                  <th className="text-left px-3 py-2">Track</th>
-                  <th className="text-left px-3 py-2">Status</th>
-                  <th className="text-left px-3 py-2">Applied</th>
-                  <th className="text-left px-3 py-2">Error</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#1f1f1f] text-neutral-300">
-                {h.items.map((it) => (
-                  <tr key={it.id}>
-                    <td className="px-3 py-2 uppercase text-neutral-500">{it.kind}</td>
-                    <td className="px-3 py-2 min-w-[8rem]">{it.artist_name ?? '-'}</td>
-                    <td className="px-3 py-2 min-w-[8rem]">{it.album_title ?? '-'}</td>
-                    <td className="px-3 py-2 min-w-[8rem]">{it.track_title ?? '-'}</td>
-                    <td className={`px-3 py-2 uppercase ${STATUS_TONE[it.status]}`}>{it.status}</td>
-                    <td className="px-3 py-2">{it.applied_level ? LIST_MONITOR_MODE_LABELS[it.applied_level] : '-'}</td>
-                    <td className="px-3 py-2 min-w-[10rem] text-[#ef4444]">{it.error ?? ''}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="flex flex-col gap-1">
+            {h.items.map((it) => {
+              const track = it.track_title?.trim() || '';
+              const album = it.album_title?.trim() || '';
+              const artist = it.artist_name?.trim() || '';
+              const primaryTitle = track || album || artist || '-';
+              const remainingNames = track
+                ? [artist, album].filter(Boolean)
+                : album
+                  ? [artist].filter(Boolean)
+                  : [];
+              const appliedLabel = it.applied_level
+                ? `Applied: ${LIST_MONITOR_MODE_LABELS[it.applied_level]}`
+                : null;
+              const seenDate = formatDate(it.last_seen_at);
+              const subtitleParts = [...remainingNames, appliedLabel, seenDate].filter(
+                (part): part is string => Boolean(part),
+              );
+
+              return (
+                <ListRow
+                  key={it.id}
+                  as="div"
+                  title={primaryTitle}
+                  titleText={primaryTitle}
+                  subtitle={subtitleParts.length > 0 ? subtitleParts.join(' · ') : undefined}
+                  tone={it.status === 'skipped' ? 'dim' : 'default'}
+                  chips={
+                    <>
+                      <StatusChip tone="neutral">{it.kind}</StatusChip>
+                      <StatusChip tone={STATUS_TONE[it.status]}>{it.status}</StatusChip>
+                    </>
+                  }
+                  details={
+                    it.error ? (
+                      <p className="font-mono text-xs text-status-error break-words">{it.error}</p>
+                    ) : undefined
+                  }
+                />
+              );
+            })}
           </div>
         )}
       </div>

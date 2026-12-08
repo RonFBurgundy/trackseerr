@@ -69,7 +69,7 @@ export const MyIssuesList: React.FC<MyIssuesListProps> = ({ issuesHook, currentU
                     </div>
                     <IssueStatusChip status={issue.status} />
                   </div>
-                  <p className="text-[11px] font-mono uppercase text-[var(--text-muted)] flex items-center gap-2">
+                  <p className="text-tiny font-mono uppercase text-[var(--text-muted)] flex items-center gap-2">
                     <span>{ISSUE_TYPE_LABELS[issue.issue_type]}</span>
                     <span>- {relativeTime(issue.last_activity_at ?? issue.updated_at ?? issue.created_at)}</span>
                     {(issue.comment_count ?? 0) > 0 && (

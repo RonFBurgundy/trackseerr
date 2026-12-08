@@ -56,7 +56,7 @@ export const RequestPortalCard: React.FC = () => {
       <div className="flex items-center justify-between gap-3">
         <h4 className="text-sm font-bold uppercase font-mono text-white">Request portal</h4>
         <span
-          className={`px-2 py-0.5 text-[10px] font-mono font-bold uppercase border rounded-[3px] ${style.cls}`}
+          className={`px-2 py-0.5 text-micro font-mono font-bold uppercase border rounded-[3px] ${style.cls}`}
         >
           {style.label}
         </span>

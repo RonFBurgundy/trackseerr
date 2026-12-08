@@ -8,6 +8,7 @@ import logging
 import os
 import re
 import sqlite3
+import threading
 import time
 from dataclasses import dataclass, field
 from datetime import timedelta
@@ -16,14 +17,16 @@ from typing import Any, Optional
 
 import httpx
 
-from trackseerr import delay_gate
+from trackseerr import activity_service, delay_gate
 from trackseerr.held_song_catalog import add_wanted_song_from_musicbrainz
 from trackseerr.acquisition_coordinator import _to_quality_profile
 from trackseerr.clients.acquisition import is_torrent_driver_type
+from trackseerr.clients.mbid_enricher import VARIOUS_ARTISTS_MBID
 from trackseerr.mb_metadata_store import get_shared_enricher
 from trackseerr.clients.plex import PlexClient
 from trackseerr.media_servers import as_media_server
 from trackseerr.media_servers.refresh_scheduler import request_library_refresh
+from trackseerr.media_servers.song_scoring import version_words
 from trackseerr.download_folder_cleanup import prune_empty_parents
 from trackseerr.download_roots import allowed_roots_for_client
 from trackseerr.import_security import (
@@ -37,7 +40,7 @@ from trackseerr.recycle_bin import (
     restore_recycled,
 )
 from trackseerr.import_quality_check import CHECK_OFF, check_files, normalize_check_mode
-from trackseerr.item_history import download_trigger_kwargs, emit
+from trackseerr.item_history import TRIGGER_MANUAL, download_trigger_kwargs, emit
 from trackseerr.library_health import record_weak_match
 from trackseerr.library_monitoring import NATIVE_MONITOR_OPTIONS
 from trackseerr.library import (
@@ -76,6 +79,7 @@ from trackseerr.seed_safety import (
 )
 from trackseerr.track_matching import (
     MATCH_STRONG,
+    _durations_conflict,
     _effective_file_title,
     _fingerprint_fallback_match,
     candidate_artist_ids,
@@ -83,11 +87,13 @@ from trackseerr.track_matching import (
     find_fileless_equivalent,
     find_owned_equivalent,
     find_owned_for_item,
-    reconcile_audio_file_to_track_scored,
+    fingerprint_verdict,
+    reconcile_audio_file_to_track_explained,
     resolve_download_expected_tracks,
     same_song_title,
     wanted_song,
 )
+from trackseerr.wrong_files import _is_dj_mix_album
 
 logger = logging.getLogger(__name__)
 
@@ -242,6 +248,7 @@ _SOURCE_WAIT_PREFIX = "Waiting for files to appear"
 _SYNC_WAIT_PREFIX = "Waiting for files to finish syncing"
 _SELECTED_GAVE_UP_PREFIX = "Selected file still missing"
 _SYNC_WAIT_TIMEOUT = timedelta(hours=6)
+_SOURCE_WAIT_TIMEOUT = _SYNC_WAIT_TIMEOUT
 _SYNC_SETTLE_SECONDS = 60.0
 _MIN_SELECTED_AUDIO_BYTES = 64 * 1024
 # In-progress sync/download file names (matched lowercased); a folder holding any of these is still arriving.
@@ -282,6 +289,9 @@ class _ImportJob:
     remaining_expected_tracks: list[dict[str, Any]] = field(default_factory=list)
     imported_paths: list[str] = field(default_factory=list)
     held_files: list[str] = field(default_factory=list)
+    held_meta: dict[str, dict[str, Any]] = field(default_factory=dict)
+    wrong_song_files: dict[str, dict[str, Any]] = field(default_factory=dict)
+    acoustid_ids: dict[str, str] = field(default_factory=dict)
     duplicate_files: list[str] = field(default_factory=list)
     skipped_files: list[str] = field(default_factory=list)
     held_msg: Optional[str] = None
@@ -419,6 +429,36 @@ def _resolve_wanted_track(
                 if titles_match(t.get("title"), track_title):
                     return t
     return None
+
+
+def _catalog_mbid_tags(
+    album: Optional[dict[str, Any]],
+    track: Optional[dict[str, Any]],
+    *,
+    album_artist: Optional[dict[str, Any]] = None,
+    track_artist_mbid: Optional[str] = None,
+) -> dict[str, str]:
+    """Return MusicBrainz ID tags from catalog album, artist and track rows, skipping empty values."""
+    tags: dict[str, str] = {}
+    is_compilation = bool(
+        album and str(album.get("album_type") or "").strip().lower() == "compilation"
+    )
+    if album:
+        if album.get("mb_release_id"):
+            tags["musicbrainz_albumid"] = str(album["mb_release_id"])
+        if album.get("mb_release_group_id"):
+            tags["musicbrainz_releasegroupid"] = str(album["mb_release_group_id"])
+        if is_compilation:
+            tags["musicbrainz_albumartistid"] = VARIOUS_ARTISTS_MBID
+        elif album_artist and album_artist.get("mbid"):
+            tags["musicbrainz_albumartistid"] = str(album_artist["mbid"])
+    if track and track.get("mb_recording_id"):
+        tags["musicbrainz_trackid"] = str(track["mb_recording_id"])
+    if track_artist_mbid:
+        tags["musicbrainz_artistid"] = str(track_artist_mbid)
+    elif not is_compilation and album_artist and album_artist.get("mbid"):
+        tags["musicbrainz_artistid"] = str(album_artist["mbid"])
+    return tags
 
 
 def _file_quality_key(
@@ -718,6 +758,30 @@ def _select_files_for_album(job: _ImportJob) -> list[Path]:
 from trackseerr.acquisition_catalog import ImportCatalogMixin
 
 
+def _find_importing_twin(db: Database, job: _ImportJob) -> Optional[str]:
+    """Return the ID of another active_downloads row that already imported the same client_id + source_path or download_hash."""
+    client_id = job.item.get("client_id")
+    source_path = job.item.get("source_path")
+    download_hash = job.item.get("download_hash")
+    if not client_id or (not source_path and not download_hash):
+        return None
+    try:
+        rows = db.list_active_downloads()
+    except sqlite3.Error as err:
+        logger.warning("Could not query active_downloads for twin check on %s: %s", job.download_id, err)
+        return None
+    for row in rows:
+        if row.get("id") == job.download_id or row.get("client_id") != client_id:
+            continue
+        same_source = bool(source_path and row.get("source_path") == source_path)
+        same_hash = bool(download_hash and row.get("download_hash") == download_hash)
+        if not (same_source or same_hash):
+            continue
+        if row.get("status") == DownloadStatus.IMPORTED.value or row.get("placed_files"):
+            return str(row["id"])
+    return None
+
+
 class ImportPipelineMixin(ImportCatalogMixin):
     """Import pipeline mixin for AcquisitionWorker."""
 
@@ -971,6 +1035,8 @@ class ImportPipelineMixin(ImportCatalogMixin):
         Remote clients report a download complete before a sync delivers the files, so a missing
         source folder is retried on the next poll instead of failing and blocklisting the release.
         """
+        self._ensure_sync_state()
+        key = str(job.download_id)
         try:
             arrived = Path(candidate_src).exists()
         except OSError as err:
@@ -979,8 +1045,32 @@ class ImportPipelineMixin(ImportCatalogMixin):
         if arrived:
             # Clear our own stale wait message so a retried download does not keep it after it arrives.
             if str(job.item.get("error_message") or "").startswith(_SOURCE_WAIT_PREFIX):
+                self._sync_wait_started.pop(key, None)
                 db.update_download_status(job.download_id, status=DownloadStatus.COMPLETED.value, error_message="")
             return False
+        twin_id = _find_importing_twin(db, job)
+        if twin_id is not None:
+            logger.info("Download %s: file already imported by twin download %s", job.download_id, twin_id)
+            db.update_download_status(
+                job.download_id,
+                status=DownloadStatus.IMPORTED.value,
+                error_message=f"Already imported by download {twin_id}",
+            )
+            self._set_request_wait_message(db, job, None)
+            self._sync_wait_started.pop(key, None)
+            return True
+        now = time.time()
+        started = self._sync_wait_started.setdefault(key, now)
+        if now - started >= _SOURCE_WAIT_TIMEOUT.total_seconds():
+            self._sync_wait_started.pop(key, None)
+            self._set_request_wait_message(db, job, None)
+            logger.warning("Download %s files never appeared at %s after 6 hours", job.download_id, candidate_src)
+            db.update_download_status(
+                job.download_id,
+                status=DownloadStatus.WARNING.value,
+                error_message=f"Files never appeared at {candidate_src} after 6 hours (check the remote path mapping or your sync)",
+            )
+            return True
         msg = f"{_SOURCE_WAIT_PREFIX} at {candidate_src} (check the remote path mapping or your sync)"
         logger.info("Download %s is complete but %s is not on disk yet; will retry", job.download_id, candidate_src)
         db.update_download_status(job.download_id, status=DownloadStatus.COMPLETED.value, error_message=msg)
@@ -1401,7 +1491,258 @@ class ImportPipelineMixin(ImportCatalogMixin):
         job.recycled_in_place = {}
         # Files with no catalog match when the release has expected tracks: left on disk for manual import.
         job.held_files = []
+        job.held_meta = {}
         job.duplicate_files = []
+
+    def _apply_matched_track(
+        self,
+        db: Database,
+        ctx: _PollContext,
+        job: _ImportJob,
+        metadata: dict[str, Any],
+        matched: dict[str, Any],
+    ) -> None:
+        """Applies catalog track/album metadata onto a matched file before path construction."""
+        if matched in job.remaining_expected_tracks:
+            job.remaining_expected_tracks.remove(matched)
+        metadata["title"] = matched["title"]
+        metadata["track_number"] = int(matched.get("track_number") or 1)
+        metadata["disc_number"] = int(matched.get("disc_number") or 1)
+        matched_album = (
+            db.get_library_album(str(matched["album_id"]))
+            if matched.get("album_id")
+            and (not job.target_album or str(matched["album_id"]) != str(job.target_album.get("id")))
+            else job.target_album
+        )
+        if matched_album:
+            _apply_catalog_album(
+                metadata,
+                matched_album,
+                db.get_library_artist(matched_album["artist_id"]) if matched_album.get("artist_id") else None,
+                ctx.media_settings,
+                db=db,
+            )
+
+    def _request_target(
+        self,
+        db: Optional[Database],
+        job: _ImportJob,
+    ) -> tuple[Optional[str], str, Optional[float]]:
+        """Returns (wanted_title, request_album, wanted_duration) for version checks."""
+        req_id = job.item.get("request_id")
+        req = db.get_request(str(req_id)) if db is not None and req_id is not None else job.req
+        req_title = str(req["title"]) if req and req.get("title") else None
+        wanted_title = req_title or (wanted_song(db, job.item)[0] if db is not None else None)
+        req_album = str((req.get("album") if req else None) or "")
+        if db is None or not wanted_title:
+            return wanted_title, req_album, None
+
+        track_id = job.item.get("track_id")
+        track = db.get_library_track(str(track_id)) if track_id is not None else None
+        cat_id = (
+            db.get_request_catalog_link(str(req["id"]))[0]
+            if req and req.get("id") is not None
+            else None
+        )
+        if track is None and cat_id is not None:
+            track = db.get_library_track(str(cat_id))
+
+        wanted_duration: Optional[float] = None
+        if track and track.get("title"):
+            track_title = str(track["title"])
+            if same_song_title(track_title, wanted_title) and version_words(track_title) == version_words(wanted_title):
+                dur = track.get("duration_seconds")
+                try:
+                    wanted_duration = float(dur) if dur is not None else None
+                except (ValueError, TypeError):
+                    wanted_duration = None
+        return wanted_title, req_album, wanted_duration
+
+    def _is_different_version(
+        self,
+        job: _ImportJob,
+        metadata: dict[str, Any],
+        wanted_title: str,
+    ) -> bool:
+        """True when version qualifiers or duration indicate a different recording from the request."""
+        _, req_album, wanted_duration = self._request_target(job.db, job)
+        file_title = str(metadata.get("title") or "")
+        file_album = str(metadata.get("album") or "")
+        if req_album:
+            if version_words(f"{file_title} {file_album}") != version_words(f"{wanted_title} {req_album}"):
+                return True
+        elif version_words(file_title) != version_words(wanted_title):
+            return True
+        file_duration = metadata.get("duration") or metadata.get("duration_seconds")
+        if wanted_duration is not None and _durations_conflict(file_duration, wanted_duration):
+            return True
+        return False
+
+    def _owned_upgrade_match(
+        self,
+        db: Database,
+        ctx: _PollContext,
+        job: _ImportJob,
+        af: Path,
+        metadata: dict[str, Any],
+        owned: Optional[dict[str, Any]],
+        title: str,
+        duration: Any,
+    ) -> tuple[Optional[dict[str, Any]], bool]:
+        """Matches a below-cutoff owned equivalent for strict upgrade; returns (track, blocked_as_duplicate)."""
+        if not owned or owned.get("cutoff_met"):
+            return None, False
+        owned_title = str(owned.get("title") or "")
+        if not same_song_title(owned_title, title):
+            return None, False
+        if _durations_conflict(duration, owned.get("duration_seconds")):
+            return None, False
+        if self._is_different_version(job, metadata, owned_title):
+            return None, False
+        trk = db.get_library_track(str(owned["id"]))
+        if not trk:
+            return None, False
+        album_id = trk.get("album_id") or owned.get("album_id")
+        owned_album = db.get_library_album(str(album_id)) if album_id is not None else None
+        owned_album_title = str((owned_album.get("title") if owned_album else None) or "")
+        file_title = str(metadata.get("title") or "")
+        file_album = str(metadata.get("album") or "")
+        if version_words(f"{file_title} {file_album}") != version_words(f"{owned_title} {owned_album_title}"):
+            return None, False
+        if self._existing_file_blocks_placement(db, job, af, metadata, trk):
+            return None, True
+        self._apply_matched_track(db, ctx, job, metadata, trk)
+        return trk, False
+
+    def _reject_wrong_song(
+        self,
+        job: _ImportJob,
+        af: Path,
+        metadata: dict[str, Any],
+        track: Optional[dict[str, Any]],
+        ctx: _PollContext,
+    ) -> bool:
+        """Hold files whose AcoustID fingerprint identifies a different song; record confirmed acoustid_id."""
+        if track is None:
+            return False
+        album_id = track.get("album_id")
+        if album_id is not None and job.db is not None:
+            if _is_dj_mix_album(job.db.get_library_album(str(album_id))):
+                return False
+        elif _is_dj_mix_album(job.target_album):
+            return False
+
+        result = fingerprint_verdict(af, ctx.media_settings, track)
+        if not result:
+            return False
+        verdict = result.get("wrong_song")
+        if verdict is None:
+            if result.get("acoustid_id"):
+                job.acoustid_ids[str(af)] = str(result["acoustid_id"])
+            return False
+
+        job.held_files.append(str(af))
+        job.held_meta[str(af)] = metadata
+        job.wrong_song_files[str(af)] = verdict
+        if not job.held_msg:
+            title = verdict.get("title") or "unknown"
+            artist = verdict.get("artist") or "unknown"
+            wanted = track.get("title") or ""
+            job.held_msg = f'Wrong song: the audio is "{title}" by {artist}, not "{wanted}"'
+        return True
+
+    def _is_wrong_version_hold(self, db: Database, job: _ImportJob) -> bool:
+        """True when an automated single-track download held only files for a different song or version."""
+        if job.item.get("item_type") != "track":
+            return False
+        if not job.item.get("request_id") and not job.item.get("track_id"):
+            return False
+        if job.imported_paths or not job.held_files:
+            return False
+        if download_trigger_kwargs(db, job.download_id).get("trigger") == TRIGGER_MANUAL:
+            return False
+        if all(path in job.wrong_song_files for path in job.held_files):
+            return True
+        wanted_title, _, _ = self._request_target(db, job)
+        if not wanted_title:
+            return False
+        for path in job.held_files:
+            if path in job.wrong_song_files:
+                continue
+            metadata = job.held_meta.get(path)
+            if not metadata:
+                return False
+            file_title = str(metadata.get("title") or "")
+            if same_song_title(file_title, wanted_title) and not self._is_different_version(
+                job, metadata, wanted_title
+            ):
+                return False
+        return True
+
+    def _handle_wrong_version_hold(self, db: Database, job: _ImportJob) -> bool:
+        """Auto-blocklists and retries wrong-version track holds up to 3 times per request or track."""
+        if not self._is_wrong_version_hold(db, job):
+            return False
+        req_id = job.item.get("request_id")
+        if req_id:
+            kv_key = f"auto_reject:{req_id}"
+        else:
+            kv_key = f"auto_reject:track:{job.item['track_id']}"
+        raw_count = db.get_kv(kv_key)
+        try:
+            reject_count = int(raw_count) if raw_count is not None else 0
+        except (TypeError, ValueError):
+            reject_count = 0
+
+        if reject_count >= 3:
+            msg = f"Wrong version three times — check this one by hand: {job.held_msg}"
+            db.update_download_status(
+                job.download_id, status=DownloadStatus.WARNING.value, error_message=msg
+            )
+            return True
+
+        db.set_kv(kv_key, str(reject_count + 1))
+        first_path = job.held_files[0]
+        first_meta = job.held_meta.get(first_path, {})
+        file_title = str(first_meta.get("title") or Path(first_path).stem)
+        file_album = str(first_meta.get("album") or "")
+        wrong_verdict = job.wrong_song_files.get(first_path)
+        if wrong_verdict:
+            fp_title = wrong_verdict.get("title") or file_title
+            fp_artist = wrong_verdict.get("artist") or "unknown"
+            msg = f"Wrong song ({fp_title} / {fp_artist}); blocklisted and searching again"
+        else:
+            msg = f"Different version ({file_title} / {file_album}); blocklisted and searching again"
+        db.update_download_status(
+            job.download_id, status=DownloadStatus.WARNING.value, error_message=msg
+        )
+        db.record_download_event(
+            "auto_blocklisted",
+            download_id=str(job.download_id),
+            message=msg,
+        )
+        logger.info("Download %s: %s", job.download_id, msg)
+
+        download_id = str(job.download_id)
+
+        def _target() -> None:
+            try:
+                activity_service.native_retry_queue_item(
+                    db, download_id, actor_user_id=None, blocklist=True, reason=msg
+                )
+            except Exception as exc:  # noqa: BLE001 - background thread must log rather than die silently
+                logger.warning(
+                    "Auto-reject retry failed for download %s: %s",
+                    download_id,
+                    safe_exc(exc),
+                )
+
+        threading.Thread(
+            target=_target,
+            daemon=True,
+            name=f"auto-reject-{download_id}",
+        ).start()
+        return True
 
     def _cross_album_match(
         self,
@@ -1593,13 +1934,16 @@ class ImportPipelineMixin(ImportCatalogMixin):
         # Reconcile against expected catalog tracks if present
         matched_expected_track = None
         file_weak_strength: Optional[str] = None
+        weak_match_detail: Optional[dict[str, Any]] = None
         if job.remaining_expected_tracks:
-            matched_expected_track, match_strength = reconcile_audio_file_to_track_scored(
+            reconciled_track, match_strength, match_reason = reconcile_audio_file_to_track_explained(
                 metadata, job.remaining_expected_tracks
             )
             matched_expected_track, match_strength = self._prefer_wanted_track(
-                job, metadata, matched_expected_track, match_strength
+                job, metadata, reconciled_track, match_strength
             )
+            if matched_expected_track is not reconciled_track:
+                match_reason = "wanted_preferred"
             tag_track = matched_expected_track
             matched_expected_track = _fingerprint_fallback_match(
                 af,
@@ -1611,6 +1955,15 @@ class ImportPipelineMixin(ImportCatalogMixin):
             )
             if matched_expected_track is not None and matched_expected_track is tag_track and match_strength != MATCH_STRONG:
                 file_weak_strength = match_strength
+                weak_match_detail = {
+                    "reason": match_reason,
+                    "file_title": metadata.get("title"),
+                    "file_track_number": metadata.get("track_number"),
+                    "file_disc_number": metadata.get("disc_number"),
+                    "file_duration": metadata.get("duration") or metadata.get("duration_seconds"),
+                }
+            if self._reject_wrong_song(job, af, metadata, matched_expected_track, ctx):
+                return
             if matched_expected_track and self._existing_file_blocks_placement(
                 db, job, af, metadata, matched_expected_track
             ):
@@ -1668,30 +2021,14 @@ class ImportPipelineMixin(ImportCatalogMixin):
             if job.selected_track_match:
                 sel_path, sel_track = job.selected_track_match
                 if af.resolve() == sel_path.resolve():
+                    if self._reject_wrong_song(job, af, metadata, sel_track, ctx):
+                        return
                     matched_expected_track = sel_track
                     if self._existing_file_blocks_placement(
                         db, job, af, metadata, matched_expected_track
                     ):
                         return
-                    if matched_expected_track in job.remaining_expected_tracks:
-                        job.remaining_expected_tracks.remove(matched_expected_track)
-                    metadata["title"] = matched_expected_track["title"]
-                    metadata["track_number"] = int(matched_expected_track.get("track_number") or 1)
-                    metadata["disc_number"] = int(matched_expected_track.get("disc_number") or 1)
-                    matched_album = (
-                        db.get_library_album(str(matched_expected_track["album_id"]))
-                        if matched_expected_track.get("album_id")
-                        and (not job.target_album or str(matched_expected_track["album_id"]) != str(job.target_album.get("id")))
-                        else job.target_album
-                    )
-                    if matched_album:
-                        _apply_catalog_album(
-                            metadata,
-                            matched_album,
-                            db.get_library_artist(matched_album["artist_id"]) if matched_album.get("artist_id") else None,
-                            ctx.media_settings,
-                            db=db,
-                        )
+                    self._apply_matched_track(db, ctx, job, metadata, matched_expected_track)
 
             if matched_expected_track is None:
                 matched_expected_track = self._cross_album_match(db, ctx, job, metadata, duration)
@@ -1700,10 +2037,19 @@ class ImportPipelineMixin(ImportCatalogMixin):
                 ):
                     matched_expected_track = self._cross_album_match(db, ctx, job, metadata, duration)
                 if matched_expected_track is None:
+                    matched_expected_track, blocked = self._owned_upgrade_match(
+                        db, ctx, job, af, metadata, owned, title, duration
+                    )
+                    if blocked:
+                        return
+                if matched_expected_track is None:
                     logger.warning(
                         "Holding unmatched file %s for download %s (manual import required)", af, job.download_id
                     )
                     job.held_files.append(str(af))
+                    job.held_meta[str(af)] = metadata
+                    return
+                if self._reject_wrong_song(job, af, metadata, matched_expected_track, ctx):
                     return
 
         # Disc 1 of a multi-disc release must use the multi-disc format only when owned files span multiple discs.
@@ -1788,6 +2134,10 @@ class ImportPipelineMixin(ImportCatalogMixin):
                     title=str(matched_expected_track.get("title") or ""),
                     source_name=str(job.item.get("title") or ""),
                     strength=file_weak_strength,
+                    **(weak_match_detail or {}),
+                    track_number=matched_expected_track.get("track_number"),
+                    disc_number=matched_expected_track.get("disc_number"),
+                    track_duration=matched_expected_track.get("duration_seconds"),
                 )
         logger.info("Successfully imported '%s' -> '%s'", af.name, placed_path)
         try:
@@ -1802,10 +2152,11 @@ class ImportPipelineMixin(ImportCatalogMixin):
 
         # Tag writing and artwork embedding
         track_artist: Optional[str] = None
+        credited_mbid: Optional[str] = None
         track_credits = metadata.get("track_credits")
         if isinstance(track_credits, list) and track_credits:
             track_title = str(metadata.get("title") or (job.req.get("title") if job.req else "") or "")
-            credited_artist, _ = tag_artist_from_credits(
+            credited_artist, credited_mbid = tag_artist_from_credits(
                 track_credits,
                 track_title,
                 ctx.media_settings,
@@ -1813,12 +2164,33 @@ class ImportPipelineMixin(ImportCatalogMixin):
             if credited_artist is not None:
                 track_artist = credited_artist
 
+        album_artist_row: Optional[dict[str, Any]] = None
+        if target_album_for_file and target_album_for_file.get("artist_id"):
+            album_artist_row = db.get_library_artist(str(target_album_for_file["artist_id"]))
+
+        catalog_total_tracks = (
+            target_album_for_file.get("total_tracks")
+            if target_album_for_file and target_album_for_file.get("total_tracks")
+            else None
+        )
+
         tags_to_write: dict[str, Any] = build_tags_to_write(
             metadata,
             req=job.req,
             audio_files_count=len(job.audio_files),
             artist=track_artist,
             album_artist=metadata.get("album_artist") or None,
+            total_tracks=catalog_total_tracks,
+            acoustid_id=job.acoustid_ids.get(str(af)),
+        )
+
+        tags_to_write.update(
+            _catalog_mbid_tags(
+                target_album_for_file,
+                matched_expected_track,
+                album_artist=album_artist_row,
+                track_artist_mbid=credited_mbid,
+            )
         )
 
         # Asynchronously enrich with MBIDs if enabled
@@ -1839,7 +2211,7 @@ class ImportPipelineMixin(ImportCatalogMixin):
                         "musicbrainz_releasegroupid",
                         "musicbrainz_trackid",
                     ):
-                        if resolved_mbids.get(mb_key):
+                        if resolved_mbids.get(mb_key) and not tags_to_write.get(mb_key):
                             tags_to_write[mb_key] = resolved_mbids[mb_key]
 
                 if not job.cover_bytes and (ctx.embed_art or ctx.save_cover):
@@ -1906,6 +2278,8 @@ class ImportPipelineMixin(ImportCatalogMixin):
             if str(job.item.get("error_message") or "").startswith("Retried import"):
                 job.held_msg = f"Retried import: {job.held_msg}"
             if not job.imported_paths:
+                if self._handle_wrong_version_hold(db, job):
+                    return False
                 # Nothing placed: park the download for manual import (not a failure, no blocklisting).
                 db.update_download_status(
                     job.download_id, status=DownloadStatus.WARNING.value, error_message=job.held_msg

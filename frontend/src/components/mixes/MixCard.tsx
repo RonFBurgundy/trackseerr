@@ -7,7 +7,15 @@ import type {
   MixTrackStatus,
   TailoredMixResult,
 } from '@/types/models';
-import { MachinedCard, TapeDeckButton, TactileSwitch, RangeSlider } from '@/components/ui';
+import {
+  ConfirmDialog,
+  MachinedCard,
+  OverflowMenu,
+  RangeSlider,
+  StatusChip,
+  TactileSwitch,
+  TapeDeckButton,
+} from '@/components/ui';
 
 const TYPE_LABEL: Record<MixConfig['mix_type'], string> = {
   discover_weekly: 'Discover Weekly',
@@ -22,13 +30,7 @@ const STATUS_COLOR: Record<MixTrackStatus, string> = {
 };
 
 const OriginBadge: React.FC<{ origin: MixTrack['origin'] }> = ({ origin }) => (
-  <span
-    className={`text-[10px] font-mono uppercase px-1.5 py-0.5 rounded-[3px] border ${
-      origin === 'discovery' ? 'border-[#e5a00d]/50 text-[#e5a00d]' : 'border-[#2a2a2a] text-neutral-400'
-    }`}
-  >
-    {origin}
-  </span>
+  <StatusChip tone={origin === 'discovery' ? 'info' : 'neutral'}>{origin}</StatusChip>
 );
 
 export interface MixCardProps {
@@ -62,7 +64,7 @@ export const MixCard: React.FC<MixCardProps> = ({
     <MachinedCard className="p-3 sm:p-4 space-y-4 w-full">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <div className="text-[10px] font-mono uppercase tracking-wider text-[#e5a00d]">
+          <div className="text-micro font-mono uppercase tracking-wider text-[#e5a00d]">
             {TYPE_LABEL[mix.mix_type]}
           </div>
           <div className="text-sm sm:text-base font-bold text-white truncate">{mix.name}</div>
@@ -157,11 +159,8 @@ export const MixCard: React.FC<MixCardProps> = ({
       />
 
       <div className="flex flex-wrap items-center gap-2">
-        <TapeDeckButton size="sm" disabled={isBusy} onClick={() => void onPreview(mix.id)} icon={<Eye className="h-3.5 w-3.5" />}>
-          Preview
-        </TapeDeckButton>
         <TapeDeckButton
-          size="sm"
+          size="xs"
           variant="amber"
           disabled={isGenerating}
           onClick={() => void onGenerate(mix.id)}
@@ -169,34 +168,39 @@ export const MixCard: React.FC<MixCardProps> = ({
         >
           {isGenerating ? 'Generating...' : 'Generate & sync'}
         </TapeDeckButton>
-        {confirmDelete ? (
-          <>
-            <TapeDeckButton
-              size="sm"
-              variant="danger"
-              disabled={isBusy}
-              onClick={() => {
-                setConfirmDelete(false);
-                void onDelete(mix.id);
-              }}
-            >
-              Confirm Delete
-            </TapeDeckButton>
-            <TapeDeckButton size="sm" onClick={() => setConfirmDelete(false)}>
-              Cancel
-            </TapeDeckButton>
-          </>
-        ) : (
-          <TapeDeckButton
-            size="sm"
-            variant="danger"
-            disabled={isBusy}
-            onClick={() => setConfirmDelete(true)}
-            aria-label="Delete mix"
-            icon={<Trash2 className="h-3.5 w-3.5" />}
-          />
-        )}
+        <OverflowMenu
+          label={`Actions for ${mix.name}`}
+          items={[
+            {
+              key: 'preview',
+              label: 'Preview',
+              icon: <Eye className="h-3.5 w-3.5" />,
+              disabled: isBusy,
+              onSelect: () => void onPreview(mix.id),
+            },
+            {
+              key: 'delete',
+              label: 'Delete mix',
+              icon: <Trash2 className="h-3.5 w-3.5" />,
+              disabled: isBusy,
+              onSelect: () => setConfirmDelete(true),
+            },
+          ]}
+        />
       </div>
+
+      <ConfirmDialog
+        isOpen={confirmDelete}
+        title={`Delete ${mix.name}?`}
+        confirmLabel="Delete"
+        onConfirm={() => {
+          setConfirmDelete(false);
+          void onDelete(mix.id);
+        }}
+        onCancel={() => setConfirmDelete(false)}
+      >
+        Delete this tailored mix configuration?
+      </ConfirmDialog>
 
       {result && (
         <div className="border-t border-[#222222] pt-3 space-y-1 text-xs font-mono text-neutral-300">
@@ -205,8 +209,17 @@ export const MixCard: React.FC<MixCardProps> = ({
             {result.total} tracks, {result.available} available, {result.missing} missing,{' '}
             {result.acquisitions_queued} queued, quota left {result.quota_remaining}
           </div>
-          <div className={result.synced ? 'text-[#22c55e]' : 'text-[#ef4444]'}>
-            {result.synced ? 'Synced to your media server' : `Not synced${result.sync_error ? `: ${result.sync_error}` : ''}`}
+          <div className="flex flex-wrap items-center gap-2">
+            {result.synced ? (
+              <StatusChip tone="success">Synced</StatusChip>
+            ) : (
+              <>
+                <StatusChip tone="error" title={result.sync_error ?? undefined}>
+                  Not synced
+                </StatusChip>
+                {result.sync_error && <span className="text-neutral-400">{result.sync_error}</span>}
+              </>
+            )}
           </div>
         </div>
       )}
@@ -242,7 +255,7 @@ export const MixCard: React.FC<MixCardProps> = ({
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   <OriginBadge origin={t.origin} />
-                  <span className={`text-[10px] font-mono uppercase ${STATUS_COLOR[t.status]}`}>{t.status}</span>
+                  <span className={`text-micro font-mono uppercase ${STATUS_COLOR[t.status]}`}>{t.status}</span>
                 </div>
               </li>
             ))}

@@ -28,7 +28,7 @@ export const ReviewCleanupFailed: React.FC<ReviewCleanupFailedProps> = React.mem
 
   return (
     <section aria-label="Cleanup failed" className="space-y-2">
-      <h5 className="text-[11px] font-bold uppercase tracking-widest font-mono text-[var(--text-secondary)]">
+      <h5 className="text-tiny font-bold uppercase tracking-widest font-mono text-[var(--text-secondary)]">
         Cleanup failed
         <span className="ml-2 font-normal text-[var(--text-muted)]">{findings.length}</span>
       </h5>

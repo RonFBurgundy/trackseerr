@@ -1,18 +1,23 @@
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Ban, Bookmark, BookmarkPlus, ChevronDown, Disc, FolderInput, History, Info, ListFilter, Loader2, Search, Sliders } from 'lucide-react';
+import { Ban, BookmarkPlus, ChevronDown, Disc, FolderInput, History, Info, ListFilter, Loader2, Search, Sliders } from 'lucide-react';
 import type { AlbumItem } from '@/types/models';
 import type { ManualSearchTarget } from '@/types/manualSearch';
 import { useAlbumTracks } from '@/hooks/useAlbumTracks';
+import { useLibraryInProgressView } from '@/hooks/useLibraryInProgress';
 import { textMatches } from '@/hooks/useDiscographyFilter';
 import { useLidarrSearch } from '@/hooks/useLidarrSearch';
 import { errorMessage } from '@/services/apiClient';
 import { deleteExclusion } from '@/services/exclusionsService';
+import { CoverImage } from './CoverImage';
 import {
   ConfirmDialog,
   MachinedCard,
+  MonitorLed,
   OverflowMenu,
   SelectionCheckbox,
-  TapeDeckButton,
+  StatusChip,
+  TactileSwitch,
+  deriveStatusLed,
   type OverflowMenuItem,
 } from '@/components/ui';
 import { ManualSearchModal } from '@/components/manualSearch';
@@ -60,6 +65,7 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
   artistExcluded = false,
   onRefresh,
 }) => {
+  const { isAlbumActive } = useLibraryInProgressView();
   const [expanded, setExpanded] = useState<boolean>(false);
   // An album that matched the discography filter through its tracks opens itself to show them.
   useEffect(() => {
@@ -258,29 +264,30 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
               album.in_profile === false ? 'opacity-60' : ''
             }`}
           >
-            {album.cover_url ? (
-              <img src={album.cover_url} alt={album.title ?? ''} className="w-full h-full object-cover" loading="lazy" />
-            ) : (
-              <Disc className="h-6 w-6 text-neutral-600" />
-            )}
+            <CoverImage
+              src={album.cover_url}
+              alt=""
+              className="w-full h-full object-cover"
+              loading="lazy"
+              fallback={<Disc className="h-6 w-6 text-neutral-600" />}
+            />
           </div>
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
-              <h4 className="font-bold text-[13px] sm:text-sm leading-tight text-white truncate" title={album.title ?? undefined}>
-                {album.title}
-              </h4>
-            </div>
-            <p className="text-[11px] sm:text-xs text-neutral-400 font-mono mt-0.5">
+            <h4 className="font-bold text-compact sm:text-sm leading-tight text-white truncate" title={album.title ?? undefined}>
+              {album.title}
+            </h4>
+            <p className="text-tiny sm:text-xs text-neutral-400 font-mono mt-0.5">
               {album.release_date ? album.release_date.substring(0, 4) : (album.year ?? 'Unknown Year')} &bull;{' '}
               {album.track_count ?? tracks.length} {(album.track_count ?? tracks.length) === 1 ? 'track' : 'tracks'}
               {(album.track_file_count ?? 0) > 0 && <> &bull; {album.track_file_count} in library</>}
               {album.in_profile === false && (
                 <span
-                  className="ml-2 inline-block align-middle px-1.5 py-px rounded-[2px] border border-[#2a2a2a] bg-[#161616] text-[10px] uppercase text-neutral-500"
                   title="Outside metadata profile — not auto-monitored"
                   aria-label={`${album.album_type ?? 'album'}: outside metadata profile, not auto-monitored`}
                 >
-                  {album.album_type ?? 'album'}
+                  <StatusChip tone="off" className="ml-2 align-middle">
+                    {album.album_type ?? 'album'}
+                  </StatusChip>
                 </span>
               )}
             </p>
@@ -290,34 +297,33 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
 
         <div className="flex items-center flex-shrink-0 -my-1.5">
           {isAdmin && (
-            album.excluded ? (
-              <button
-                type="button"
-                disabled
-                aria-label={`Excluded: ${album.title ?? ''}`}
-                title={`${album.exclusion_reason || 'Excluded'}. Remove the exclusion to monitor it.`}
-                className="inline-flex h-9 w-9 items-center justify-center rounded-[3px] text-red-400 opacity-60 cursor-not-allowed focus:outline-none"
-              >
-                <Ban className="h-4 w-4 text-red-400" />
-              </button>
-            ) : (
-              <button
-                type="button"
-                aria-pressed={album.monitored === true}
-                aria-label={`${album.monitored ? 'Monitored' : 'Not monitored'} ${album.title ?? ''}`.trim()}
-                title={album.monitored ? 'Monitored for automated library acquisition' : 'Unmonitored'}
-                onClick={() => onToggleAlbumMonitored(album.id, album.monitored === true)}
-                className="inline-flex h-9 w-9 items-center justify-center rounded-[3px] text-neutral-400 hover:text-white focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
-              >
-                <Bookmark
-                  className={`h-4 w-4 ${
-                    album.monitored === true
-                      ? 'fill-[#e5a00d] text-[#e5a00d]'
-                      : 'text-neutral-500'
-                  }`}
+            <span className="inline-flex items-center gap-2">
+              <MonitorLed
+                state={deriveStatusLed({
+                  monitored: album.monitored ?? null,
+                  excluded: album.excluded === true,
+                  total: album.track_count,
+                  files: album.track_file_count,
+                  missing: album.missing_track_count,
+                  cutoffUnmet: album.cutoff_unmet_track_count,
+                  inProgress: isAlbumActive(album.id),
+                })}
+              />
+              <span className="hidden sm:inline-flex">
+                <TactileSwitch
+                  checked={album.monitored === true}
+                  disabled={album.excluded === true}
+                  variant={album.excluded ? 'danger' : 'default'}
+                  title={
+                    album.excluded
+                      ? `${album.exclusion_reason || 'Excluded'}. Remove the exclusion to monitor it.`
+                      : undefined
+                  }
+                  ariaLabel={album.excluded ? `Excluded: ${album.title ?? ''}` : `Monitor ${album.title ?? ''}`}
+                  onChange={() => onToggleAlbumMonitored(album.id, album.monitored === true)}
                 />
-              </button>
-            )
+              </span>
+            </span>
           )}
           <button
             type="button"
@@ -349,12 +355,14 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
             onToast={onToast}
             albumMonitored={album.monitored === true}
             artistExcluded={artistExcluded || album.excluded === true}
-            renderRowAction={
+            rowActions={
               isAdmin && !lidarrMode
-                ? (t) => (
-                    <TapeDeckButton
-                      size="sm"
-                      onClick={() =>
+                ? (t) => [
+                    {
+                      key: 'search',
+                      label: 'Manual search',
+                      icon: <ListFilter className="h-3.5 w-3.5" />,
+                      onSelect: () =>
                         setSearchTarget({
                           artist: album.artist_name || 'Unknown Artist',
                           album: album.title,
@@ -362,13 +370,9 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
                           itemType: 'track',
                           albumId: album.id,
                           trackId: t.id,
-                        })
-                      }
-                      icon={<ListFilter className="h-3.5 w-3.5" />}
-                      aria-label={`Manual search for ${t.title ?? 'track'}`}
-                      title="Manual search for this track"
-                    />
-                  )
+                        }),
+                    },
+                  ]
                 : undefined
             }
             onToggleMonitored={(id, cur) => void handleTrackToggle(id, cur)}

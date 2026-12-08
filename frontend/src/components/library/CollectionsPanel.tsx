@@ -95,7 +95,7 @@ export const CollectionsPanel: React.FC<CollectionsPanelProps> = ({
               {col.summary && <p className="text-xs text-neutral-400 line-clamp-2 mt-1 font-mono">{col.summary}</p>}
             </div>
             <div className="pt-2 border-t border-[#1f1f1f] flex items-center justify-between">
-              <span className="text-[10px] font-mono text-[#e5a00d] bg-[#e5a00d]/10 px-2 py-0.5 rounded-[2px] border border-[#e5a00d]/20">
+              <span className="text-micro font-mono text-[#e5a00d] bg-[#e5a00d]/10 px-2 py-0.5 rounded-[2px] border border-[#e5a00d]/20">
                 {col.album_count || 0} Albums
               </span>
               {isAdmin && (

@@ -118,7 +118,7 @@ export const ActivityBlocklistPanel: React.FC<ActivityPanelProps> = ({ onToast }
   const toolbar =
     selected.size > 0 ? (
       <>
-        <span className="self-center text-[11px] font-mono text-neutral-400">{selected.size} selected</span>
+        <span className="self-center text-tiny font-mono text-neutral-400">{selected.size} selected</span>
         <ConfirmDangerButton
           icon={<Trash2 className="h-3.5 w-3.5" />}
           idleLabel="Remove selected"
@@ -137,7 +137,7 @@ export const ActivityBlocklistPanel: React.FC<ActivityPanelProps> = ({ onToast }
       description="Releases that will not be grabbed again."
       mode={list.mode}
       total={list.total}
-      toolbar={toolbar}
+      actions={toolbar}
     >
       <FlatList
         ariaLabel="Blocklist"

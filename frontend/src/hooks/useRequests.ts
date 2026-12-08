@@ -16,6 +16,7 @@ import {
 import { useVirtualPagedList, type FetchPage, type ListKey, type VirtualPagedList } from './useVirtualPagedList';
 import { useGroupIndex, type UseGroupIndexReturn } from './useGroupIndex';
 import { usePolling } from '@/hooks/usePolling';
+import { ApiError } from '@/services/apiClient';
 
 export type RequestFilter = 'all' | 'pending' | 'approved' | 'fulfilled' | 'rejected';
 
@@ -175,6 +176,14 @@ export function useRequests(enabled: boolean = true): UseRequestsReturn {
         });
         await refresh();
       } catch (err: unknown) {
+        if (
+          err instanceof ApiError &&
+          err.status === 409 &&
+          err.message.includes('already submitted an active request')
+        ) {
+          await refresh();
+          return;
+        }
         const msg = err instanceof Error ? err.message : 'Failed to submit request';
         setActionError(msg);
         throw err;

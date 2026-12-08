@@ -10,9 +10,9 @@ featuring credits, ...). Qualifiers that do change it (live, instrumental, remix
 """
 
 import re
-import unicodedata
 from typing import Any, Iterable, Optional
 
+from trackseerr.text_fold import fold_text
 from trackseerr.text_limits import cap
 
 _FAR_FUTURE = "9999-99-99"
@@ -48,13 +48,8 @@ def _squash(text: str) -> str:
 
 
 def _fold(text: Any) -> str:
-    expanded = "".join(
-        f" {unicodedata.normalize('NFKD', ch)} " if unicodedata.name(ch, "").startswith("VULGAR FRACTION") else ch
-        for ch in str(text or "")
-    )
-    raw = unicodedata.normalize("NFKD", expanded).casefold().replace("&", " and ")
-    raw = _APOSTROPHES.sub("", raw)  # "Don't" and "Dont" are one word
-    return "".join(ch for ch in raw if not unicodedata.combining(ch))
+    raw = fold_text(text).casefold().replace("&", " and ")
+    return _APOSTROPHES.sub("", raw)  # "Don't" and "Dont" are one word
 
 
 def _is_noise(qualifier: str) -> bool:

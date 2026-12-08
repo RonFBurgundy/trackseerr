@@ -4,11 +4,13 @@ import logging
 import sqlite3
 import threading
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Callable, Optional
 
 from trackseerr.api.routes.library.tagging import apply_renames, safe_rename_file_ids
 from trackseerr.library_manager import get_library_mode
 from trackseerr.media_servers import get_media_server
+from trackseerr.missing_file_cleanup import prune_missing_file_records
 from trackseerr.redaction import redact_text, safe_exc
 from trackseerr.task_manager import (
     TRIGGER_SCHEDULED,
@@ -28,16 +30,37 @@ WORKER_WAKE_SECONDS = 3600.0
 
 
 def run_self_heal(db: Any, config: Any, run: Any) -> None:
-    """Runs catalog repair + release matching, then applies safe library-wide renames (never retags)."""
+    """Runs catalog repair + release matching, removes missing file records, then applies safe library-wide renames (never retags)."""
     from trackseerr.artist_repair import REPAIR_STAGES, run_repair_and_match
 
-    total_stages = len(REPAIR_STAGES) + 1
+    total_stages = len(REPAIR_STAGES) + 2
     run_repair_and_match(db, run, stage_count=total_stages)
     if run.should_stop():
         return
 
+    lidarr_mode = get_library_mode(db) == "lidarr"
+    run.set_stage(len(REPAIR_STAGES) + 1, total_stages, "Removing missing file records")
+    if lidarr_mode:
+        run.message = f"{run.message or ''}; missing files: skipped (Lidarr mode)"
+    else:
+        media_settings = db.get_media_management_settings() or {}
+        root = Path(media_settings.get("root_folder_path") or "/music")
+        prune_res = prune_missing_file_records(
+            db,
+            root=root,
+            trigger=TRIGGER_SCHEDULED,
+            trigger_label="Library self-heal",
+        )
+        if prune_res.get("skipped"):
+            run.message = f"{run.message or ''}; missing files: skipped ({prune_res['skipped']})"
+        else:
+            run.message = f"{run.message or ''}; missing files: removed={int(prune_res.get('removed', 0))}"
+
+    if run.should_stop():
+        return
+
     run.set_stage(total_stages, total_stages, "Renaming files")
-    if get_library_mode(db) == "lidarr":
+    if lidarr_mode:
         run.message = f"{run.message or ''}; renames: skipped (Lidarr mode)"
         return
 

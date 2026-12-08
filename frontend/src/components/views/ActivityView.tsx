@@ -57,7 +57,7 @@ export const ActivityView: React.FC<ActivityViewProps> = ({
           <TapeDeckButton key={t.id} size="sm" active={tab === t.id} onClick={() => onSubChange(t.id)} icon={t.icon}>
             {t.label}
             {t.id === 'review' && reviewCount > 0 && (
-              <span className="ml-1.5 px-1 rounded-[3px] bg-[var(--accent-amber)] text-[10px] font-mono font-bold text-black">{reviewCount}</span>
+              <span className="ml-1.5 px-1 rounded-[3px] bg-[var(--accent-amber)] text-micro font-mono font-bold text-black">{reviewCount}</span>
             )}
           </TapeDeckButton>
         ))}

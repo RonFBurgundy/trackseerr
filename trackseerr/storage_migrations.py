@@ -18,6 +18,7 @@ from trackseerr.storage_common import (
     _TRACK_DURATION_TOLERANCE,
     SCHEMA_VERSION,
     _merge_track_rows,
+    clean_library_name,
 )
 
 logger = logging.getLogger("trackseerr.storage")
@@ -103,6 +104,8 @@ class MigrationsMixin:
                 (113, self._migration_v113),
                 (114, self._migration_v114),
                 (115, self._migration_v115),
+                (116, self._migration_v116),
+                (117, self._migration_v117),
             ]
 
             applied = 0
@@ -572,6 +575,59 @@ class MigrationsMixin:
             )
             """
         )
+
+    def _migration_v116(self, cur: sqlite3.Cursor) -> None:
+        """v116: recompute stored clean names with the shared accent/fraction fold."""
+        tables = (
+            ("library_artists", "id", "name", "clean_name"),
+            ("library_collections", "id", "name", "clean_name"),
+            ("library_albums", "id", "title", "clean_title"),
+            ("library_tracks", "id", "title", "clean_title"),
+        )
+        existing = {
+            row[0]
+            for row in cur.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+        }
+        read_cur = self.conn.cursor()
+        try:
+            for table, id_col, src_col, clean_col in tables:
+                if table not in existing:
+                    continue
+                changed = 0
+                read_cur.execute(f"SELECT {id_col}, {src_col}, {clean_col} FROM {table}")
+                while True:
+                    batch = read_cur.fetchmany(5000)
+                    if not batch:
+                        break
+                    updates = []
+                    for row_id, src, old_clean in batch:
+                        new_clean = clean_library_name(src or "")
+                        if new_clean != old_clean:
+                            updates.append((new_clean, row_id))
+                    if updates:
+                        cur.executemany(f"UPDATE {table} SET {clean_col} = ? WHERE {id_col} = ?", updates)
+                        changed += len(updates)
+                logger.info("v116: recomputed %d %s rows", changed, table)
+        finally:
+            read_cur.close()
+
+    def _migration_v117(self, cur: sqlite3.Cursor) -> None:
+        """v117: replace fingerprint_on_weak_match with three-way import_fingerprint and add import_link_musicbrainz."""
+        cur.execute("PRAGMA table_info(media_management_settings)")
+        mm_cols = {row[1] for row in cur.fetchall()}
+        if "import_fingerprint" not in mm_cols:
+            cur.execute(
+                "ALTER TABLE media_management_settings ADD COLUMN import_fingerprint TEXT NOT NULL DEFAULT 'all'"
+            )
+        if "fingerprint_on_weak_match" in mm_cols:
+            cur.execute(
+                "UPDATE media_management_settings SET import_fingerprint = CASE WHEN fingerprint_on_weak_match = 1 THEN 'all' ELSE 'off' END"
+            )
+            cur.execute("ALTER TABLE media_management_settings DROP COLUMN fingerprint_on_weak_match")
+        if "import_link_musicbrainz" not in mm_cols:
+            cur.execute(
+                "ALTER TABLE media_management_settings ADD COLUMN import_link_musicbrainz INTEGER NOT NULL DEFAULT 1"
+            )
 
     def _migration_v100(self, cur: sqlite3.Cursor) -> None:
         """v100: library_match_suggestions keeps the best unsure MusicBrainz match per unlinked album."""

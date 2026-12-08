@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2, RotateCw, AlertTriangle } from 'lucide-react';
-import { TapeDeckButton, MachinedCard, SearchBar, PageLoader } from '@/components/ui';
-import { PageActionsPortal } from '@/components/layout';
+import { TapeDeckButton, MachinedCard, SearchBar, PageLoader, StatusChip } from '@/components/ui';
 import { useTaskManager } from '@/hooks/useTaskManager';
 import { useNow } from '@/hooks/useNow';
 import { TaskResourceStrip } from './TaskResourceStrip';
@@ -102,8 +101,19 @@ export const SystemTasksPanel: React.FC<SystemTasksPanelProps> = ({ onToast }) =
 
   return (
     <div className="space-y-4 min-w-0">
-      <PageActionsPortal>
-        <div className="flex items-center justify-end gap-2">
+      <TaskResourceStrip />
+
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <h4 className="text-sm font-bold uppercase font-mono text-white">Scheduled Tasks &amp; Background Workers</h4>
+          <p className="text-xs text-neutral-400 font-mono mt-0.5">
+            Live status, next run, schedules and 7-day run history. Trigger on-demand sweeps.
+          </p>
+        </div>
+        <div className="shrink-0 flex items-center gap-2">
+          <StatusChip tone={running.length > 0 ? 'info' : 'neutral'}>
+            {running.length > 0 ? `${running.length} running` : 'Idle'}
+          </StatusChip>
           <TapeDeckButton
             size="sm"
             onClick={() => void refresh()}
@@ -116,15 +126,6 @@ export const SystemTasksPanel: React.FC<SystemTasksPanelProps> = ({ onToast }) =
             Refresh
           </TapeDeckButton>
         </div>
-      </PageActionsPortal>
-
-      <TaskResourceStrip />
-
-      <div className="min-w-0">
-        <h4 className="text-sm font-bold uppercase font-mono text-white">Scheduled Tasks &amp; Background Workers</h4>
-        <p className="text-xs text-neutral-400 font-mono mt-0.5">
-          Live status, next run, schedules and 7-day run history. Trigger on-demand sweeps.
-        </p>
       </div>
 
       <SearchBar

@@ -40,7 +40,7 @@ export const BrandActivityPopover = forwardRef<HTMLDivElement, BrandActivityPopo
         }`}
       >
         <section className="p-3" aria-label="Running tasks">
-          <h3 className="text-[10px] font-mono font-bold uppercase tracking-wider text-neutral-500">Running</h3>
+          <h3 className="text-micro font-mono font-bold uppercase tracking-wider text-neutral-500">Running</h3>
           {running.length === 0 ? (
             <p className="mt-1 text-xs font-mono text-neutral-500">Nothing running.</p>
           ) : (
@@ -52,11 +52,11 @@ export const BrandActivityPopover = forwardRef<HTMLDivElement, BrandActivityPopo
                   <li key={item.task_id} className="min-w-0">
                     <div className="flex items-center justify-between gap-2">
                       <span className="min-w-0 truncate text-xs font-mono font-bold text-white">{item.name}</span>
-                      <span className="shrink-0 text-[11px] font-mono tabular-nums text-[#e5a00d]">
+                      <span className="shrink-0 text-tiny font-mono tabular-nums text-[#e5a00d]">
                         {started !== null ? formatElapsed(now - started) : '—'}
                       </span>
                     </div>
-                    {detail && <p className="truncate text-[11px] font-mono text-neutral-400">{detail}</p>}
+                    {detail && <p className="truncate text-tiny font-mono text-neutral-400">{detail}</p>}
                   </li>
                 );
               })}
@@ -64,7 +64,7 @@ export const BrandActivityPopover = forwardRef<HTMLDivElement, BrandActivityPopo
           )}
         </section>
         <section className="p-3 border-t border-[#1f1f1f]" aria-label="Recent runs">
-          <h3 className="text-[10px] font-mono font-bold uppercase tracking-wider text-neutral-500">Recent</h3>
+          <h3 className="text-micro font-mono font-bold uppercase tracking-wider text-neutral-500">Recent</h3>
           {recent.length === 0 ? (
             <p className="mt-1 text-xs font-mono text-neutral-500">No runs yet.</p>
           ) : (
@@ -74,7 +74,7 @@ export const BrandActivityPopover = forwardRef<HTMLDivElement, BrandActivityPopo
                   <span className="min-w-0 truncate text-xs font-mono text-neutral-200">{item.name}</span>
                   <span className="flex shrink-0 items-center gap-2">
                     <TaskStatusBadge status={item.status} />
-                    <span className="text-[11px] font-mono text-neutral-500">{relativeTime(item.finished_at, now)}</span>
+                    <span className="text-tiny font-mono text-neutral-500">{relativeTime(item.finished_at, now)}</span>
                   </span>
                 </li>
               ))}

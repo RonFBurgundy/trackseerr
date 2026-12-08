@@ -196,7 +196,7 @@ export const AddArtistDialog: React.FC<AddArtistDialogProps> = ({
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="truncate font-mono text-sm font-bold text-white">{item.title}</div>
-                      <div className="truncate font-mono text-[11px] text-neutral-500">{item.id}</div>
+                      <div className="truncate font-mono text-tiny text-neutral-500">{item.id}</div>
                     </div>
                   </button>
                 ))
@@ -235,7 +235,7 @@ export const AddArtistDialog: React.FC<AddArtistDialogProps> = ({
                 )}
               </div>
               <div className="min-w-0 flex-1">
-                <span className="font-mono text-[10px] uppercase tracking-widest text-[#e5a00d]">Artist</span>
+                <span className="font-mono text-micro uppercase tracking-widest text-[#e5a00d]">Artist</span>
                 <h4 className="truncate font-mono text-base font-black text-white">{selectedArtist.name}</h4>
                 <p className="truncate font-mono text-xs text-neutral-500">{selectedArtist.foreignArtistId}</p>
               </div>
@@ -250,7 +250,7 @@ export const AddArtistDialog: React.FC<AddArtistDialogProps> = ({
                 <Check className="h-4 w-4 shrink-0 text-emerald-400" />
                 <div>
                   <div className="font-bold">Already in library</div>
-                  <div className="text-[11px] text-emerald-300/80">
+                  <div className="text-tiny text-emerald-300/80">
                     This artist is already cataloged. You can open them in your library.
                   </div>
                 </div>
@@ -280,7 +280,7 @@ export const AddArtistDialog: React.FC<AddArtistDialogProps> = ({
                   defaultOptionLabel="Default (from server settings)"
                   defaultOptionValue="default"
                 />
-                <p className="mt-1 font-mono text-[11px] text-neutral-500">
+                <p className="mt-1 font-mono text-tiny text-neutral-500">
                   Select which releases to monitor. Leaving at default uses the configured library default.
                 </p>
               </div>

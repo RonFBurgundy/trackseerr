@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
+from trackseerr import delay_gate
 from trackseerr.album_years import plausible_year
 from trackseerr.clients.lidarr import LidarrApiError, LidarrClient
 from trackseerr.models import (
@@ -25,6 +26,7 @@ from trackseerr.models import (
 from trackseerr.job_tracker import track_job
 from trackseerr.lidarr_import_report import ImportReport, write_report
 from trackseerr.library_manager import MODE_NATIVE, SwitchRefused, switch_mode
+from trackseerr.quality_cutoff import evaluate_file_cutoff
 from trackseerr.redaction import safe_exc
 from trackseerr.storage import Database, clean_library_name
 from trackseerr.task_manager import TRIGGER_MANUAL, record_task_run
@@ -58,6 +60,11 @@ class _MigrationRun:
     lidarr_artist_monitored: dict[Any, bool] = field(default_factory=dict)
     lidarr_album_monitored: dict[Any, bool] = field(default_factory=dict)
     report: ImportReport = field(default_factory=ImportReport)
+    default_quality_profile: Optional[dict[str, Any]] = None
+    default_quality_profile_loaded: bool = False
+    quality_profile_cache: dict[Any, Optional[dict[str, Any]]] = field(default_factory=dict)
+    artist_tag_cache: dict[str, list[str]] = field(default_factory=dict)
+    track_artist_cache: dict[str, Optional[dict[str, Any]]] = field(default_factory=dict)
 
 
 class LidarrMigrationJob:
@@ -446,6 +453,48 @@ class LidarrMigrationJob:
             return row
         return None
 
+    @staticmethod
+    def _resolve_track_cutoff(
+        run: _MigrationRun,
+        mapped_track_id: str,
+        quality_name: str,
+        size_bytes: int,
+    ) -> bool:
+        """Scores a migrated track file against its artist's quality profile (or default)."""
+        if mapped_track_id not in run.track_artist_cache:
+            track_row = run.db.get_library_track(mapped_track_id)
+            artist_id = str(track_row["artist_id"]) if track_row and track_row.get("artist_id") else None
+            run.track_artist_cache[mapped_track_id] = (
+                run.db.get_library_artist(artist_id) if artist_id else None
+            )
+        artist_row = run.track_artist_cache[mapped_track_id]
+        artist_id = str(artist_row["id"]) if artist_row and artist_row.get("id") else ""
+        artist_name = artist_row.get("name") if artist_row else None
+        qp_id = artist_row.get("quality_profile_id") if artist_row else None
+
+        profile = None
+        if qp_id is not None:
+            if qp_id not in run.quality_profile_cache:
+                run.quality_profile_cache[qp_id] = run.db.get_quality_profile(qp_id)
+            profile = run.quality_profile_cache[qp_id]
+        if not profile:
+            if not run.default_quality_profile_loaded:
+                run.default_quality_profile = run.db.get_default_quality_profile()
+                run.default_quality_profile_loaded = True
+            profile = run.default_quality_profile
+
+        if artist_id:
+            if artist_id not in run.artist_tag_cache:
+                run.artist_tag_cache[artist_id] = delay_gate.artist_tags(
+                    run.db, artist_name, artist_id
+                )
+            tags = run.artist_tag_cache[artist_id]
+        else:
+            tags = []
+
+        cutoff_met, _ = evaluate_file_cutoff(quality_name, size_bytes, profile, tags)
+        return cutoff_met
+
     def _migrate_one_track_file(self, run: _MigrationRun, tf: dict[str, Any]) -> None:
         """Ingests a single raw Lidarr track file dictionary."""
         mapped_track_id = run.lidarr_trackfile_map.get(tf.get("id"))
@@ -503,6 +552,7 @@ class LidarrMigrationJob:
 
         existing_file = run.db.get_library_file_by_path(file_path)
         file_id = str(existing_file["id"]) if existing_file else str(uuid.uuid4())
+        cutoff_met = self._resolve_track_cutoff(run, mapped_track_id, quality_name, size_bytes)
 
         file_model = LibraryFile(
             id=file_id,
@@ -515,7 +565,7 @@ class LidarrMigrationJob:
             bits_per_sample=bits_per_sample,
             quality_name=quality_name,
             size_bytes=size_bytes,
-            cutoff_met=True,
+            cutoff_met=cutoff_met,
         )
         run.db.upsert_library_file(file_model)
         run.report.file_linked(tf.get("id"))

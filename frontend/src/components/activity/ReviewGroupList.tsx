@@ -45,7 +45,7 @@ export const ReviewGroupList: React.FC<ReviewGroupListProps> = React.memo(({ gro
     <div className="space-y-4">
       {sectionsByCause(groups).map((section) => (
         <section key={section.cause} aria-label={section.label} className="space-y-2">
-          <h5 className="text-[11px] font-bold uppercase tracking-widest font-mono text-[var(--text-secondary)]">
+          <h5 className="text-tiny font-bold uppercase tracking-widest font-mono text-[var(--text-secondary)]">
             {section.label}
             <span className="ml-2 font-normal text-[var(--text-muted)]">
               {section.groups.reduce((n, g) => n + g.count, 0)}
@@ -77,7 +77,7 @@ export const ReviewGroupList: React.FC<ReviewGroupListProps> = React.memo(({ gro
                         </span>
                       </span>
                       {g.suggestion && (
-                        <span className="mt-0.5 block text-[11px] text-[var(--text-secondary)]">{g.suggestion}</span>
+                        <span className="mt-0.5 block text-tiny text-[var(--text-secondary)]">{g.suggestion}</span>
                       )}
                     </span>
                   </button>
@@ -93,10 +93,10 @@ export const ReviewGroupList: React.FC<ReviewGroupListProps> = React.memo(({ gro
                 </div>
                 {isOpen && (
                   <ul className="border-t border-[var(--border-subtle)] pt-2 space-y-1">
-                    {items.length === 0 && <li className="text-[11px] font-mono text-[var(--text-muted)]">No file details available</li>}
+                    {items.length === 0 && <li className="text-tiny font-mono text-[var(--text-muted)]">No file details available</li>}
                     {items.map((f) => (
                       <li key={f.id} className="flex items-center gap-2">
-                        <span className="min-w-0 flex-1 truncate text-[11px] font-mono text-[var(--text-secondary)]" title={f.path}>
+                        <span className="min-w-0 flex-1 truncate text-tiny font-mono text-[var(--text-secondary)]" title={f.path}>
                           {f.path}{findingServersSuffix(f.detail)}
                         </span>
                         {f.kind === 'long_name' && onShorten && (

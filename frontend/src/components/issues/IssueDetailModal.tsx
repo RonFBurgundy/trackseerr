@@ -147,8 +147,8 @@ export const IssueDetailModal: React.FC<IssueDetailModalProps> = ({
         <div className="space-y-4">
           <div className="flex flex-wrap items-center gap-2">
             <IssueStatusChip status={issue.status} />
-            <span className="text-[11px] font-mono uppercase text-[var(--text-secondary)]">{ISSUE_TYPE_LABELS[issue.issue_type]}</span>
-            <span className="text-[11px] font-mono text-[var(--text-muted)]">
+            <span className="text-tiny font-mono uppercase text-[var(--text-secondary)]">{ISSUE_TYPE_LABELS[issue.issue_type]}</span>
+            <span className="text-tiny font-mono text-[var(--text-muted)]">
               {isAdmin && issue.username ? `${issue.username} - ` : ''}
               opened {relativeTime(issue.created_at)}
               {issue.resolved_at ? ` - closed ${relativeTime(issue.resolved_at)}` : ''}

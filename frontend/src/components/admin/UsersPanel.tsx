@@ -1,8 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import { UserPlus } from 'lucide-react';
 import {
-  MachinedCard,
+  ListRow,
   SearchBar,
+  StatusChip,
   StatusMessage,
   TapeDeckButton,
   TabStrip,
@@ -22,23 +23,6 @@ export interface UsersPanelProps {
 
 type TypeFilter = 'all' | AuthType;
 type StatusFilter = 'all' | 'active' | 'disabled';
-
-const Badge: React.FC<{ tone: 'ok' | 'warn' | 'muted' | 'amber'; children: React.ReactNode }> = ({
-  tone,
-  children,
-}) => {
-  const cls = {
-    ok: 'border-[var(--status-success)] text-[var(--status-success)]',
-    warn: 'border-[var(--status-error)] text-[var(--status-error)]',
-    muted: 'border-[var(--border-default)] text-[var(--text-muted)]',
-    amber: 'border-[var(--accent-amber)] text-[var(--accent-amber)]',
-  }[tone];
-  return (
-    <span className={`inline-block px-1.5 py-0.5 rounded-[2px] border text-[10px] font-mono uppercase ${cls}`}>
-      {children}
-    </span>
-  );
-};
 
 function formatDate(iso: string | null): string {
   if (!iso) return 'Never';
@@ -141,79 +125,48 @@ export const UsersPanel: React.FC<UsersPanelProps> = ({ adminHook, currentUserId
             <div className="flex justify-center py-12">
               <CassetteLoader size="md" />
             </div>
+          ) : filtered.length === 0 ? (
+            <p className="py-8 text-center text-xs font-mono text-neutral-500">
+              No users match.
+            </p>
           ) : (
-            <MachinedCard className="overflow-x-auto">
-              <table className="w-full text-left text-xs font-mono">
-                <thead>
-                  <tr className="border-b border-[var(--border-subtle)] text-[var(--text-muted)] uppercase">
-                    <th className="px-3 py-2 font-medium">User</th>
-                    <th className="px-3 py-2 font-medium">Type</th>
-                    <th className="px-3 py-2 font-medium">Status</th>
-                    <th className="px-3 py-2 font-medium">MFA</th>
-                    <th className="px-3 py-2 font-medium">Last login</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filtered.map((u) => (
-                    <tr
-                      key={u.id}
-                      onClick={() => setEditingId(u.id)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          setEditingId(u.id);
-                        }
-                      }}
-                      tabIndex={0}
-                      className="border-b border-[var(--border-subtle)] last:border-0 cursor-pointer hover:bg-[var(--bg-card-hover)] focus:outline-none focus:bg-[var(--bg-card-hover)] min-h-[36px]"
-                    >
-                      <td className="px-3 py-2 md:py-3">
-                        <div className="text-[var(--text-primary)]">
-                          {u.username}
-                          {String(currentUserId) === u.id && (
-                            <span className="text-[var(--text-muted)]"> (you)</span>
-                          )}
-                        </div>
-                        {u.email && <div className="text-[var(--text-muted)]">{u.email}</div>}
-                      </td>
-                      <td className="px-3 py-2 md:py-3">
-                        <Badge tone={u.auth_type === 'local' ? 'amber' : 'muted'}>{u.auth_type}</Badge>
-                        {u.is_admin && (
-                          <>
-                            {' '}
-                            <Badge tone="amber">admin</Badge>
-                          </>
-                        )}
-                      </td>
-                      <td className="px-3 py-2 md:py-3">
-                        <Badge tone={u.disabled ? 'warn' : 'ok'}>
-                          {u.disabled ? 'disabled' : 'active'}
-                        </Badge>
-                      </td>
-                      <td className="px-3 py-2 md:py-3">
-                        {u.auth_type === 'local' ? (
-                          <Badge tone={u.mfa_enabled ? 'ok' : 'muted'}>
-                            {u.mfa_enabled ? 'on' : 'off'}
-                          </Badge>
-                        ) : (
-                          <span className="text-[var(--text-muted)]">n/a</span>
-                        )}
-                      </td>
-                      <td className="px-3 py-2 md:py-3 text-[var(--text-secondary)]">
-                        {formatDate(u.last_login_at)}
-                      </td>
-                    </tr>
-                  ))}
-                  {filtered.length === 0 && (
-                    <tr>
-                      <td colSpan={5} className="px-3 py-8 text-center text-[var(--text-muted)]">
-                        No users match.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </MachinedCard>
+            <div className="flex flex-col gap-1">
+              {filtered.map((u) => (
+                <ListRow
+                  key={u.id}
+                  as="div"
+                  title={
+                    <>
+                      {u.username}
+                      {String(currentUserId) === u.id && (
+                        <span className="text-neutral-500"> (you)</span>
+                      )}
+                    </>
+                  }
+                  titleText={u.username}
+                  subtitle={[u.email, `Last login ${formatDate(u.last_login_at)}`]
+                    .filter(Boolean)
+                    .join(' · ')}
+                  chips={
+                    <>
+                      <StatusChip tone="neutral">{u.auth_type}</StatusChip>
+                      {u.is_admin && <StatusChip tone="neutral">admin</StatusChip>}
+                      <StatusChip tone={u.disabled ? 'off' : 'success'}>
+                        {u.disabled ? 'Disabled' : 'Active'}
+                      </StatusChip>
+                      {u.auth_type === 'local' && (
+                        <StatusChip tone={u.mfa_enabled ? 'success' : 'neutral'}>
+                          {u.mfa_enabled ? 'MFA on' : 'MFA off'}
+                        </StatusChip>
+                      )}
+                    </>
+                  }
+                  tone={u.disabled ? 'dim' : 'default'}
+                  actions={[{ key: 'edit', label: 'Edit', onSelect: () => setEditingId(u.id) }]}
+                  primaryActionKey="edit"
+                />
+              ))}
+            </div>
           )}
         </>
       )}

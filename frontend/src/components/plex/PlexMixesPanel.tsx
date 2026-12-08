@@ -28,7 +28,7 @@ const MixCard: React.FC<{
   return (
     <MachinedCard className="p-3 sm:p-4 space-y-3">
       <div>
-        <p className="text-[10px] uppercase tracking-wider text-neutral-500 font-mono truncate">{mix.hub_title}</p>
+        <p className="text-micro uppercase tracking-wider text-neutral-500 font-mono truncate">{mix.hub_title}</p>
         <h4 className="font-bold text-sm sm:text-base text-white truncate" title={mix.title}>
           {mix.title}
         </h4>
@@ -101,7 +101,7 @@ export const PlexMixesPanel: React.FC<PlexMixesPanelProps> = ({
               <MachinedCard key={s.id} className="p-3 flex flex-wrap items-center justify-between gap-3">
                 <div className="min-w-0">
                   <p className="text-sm text-white font-bold truncate">{s.playlist_title}</p>
-                  <p className="text-[11px] text-neutral-500 font-mono truncate">
+                  <p className="text-tiny text-neutral-500 font-mono truncate">
                     From {s.mix_title}
                     {s.last_refreshed_at ? ` · refreshed ${new Date(s.last_refreshed_at).toLocaleString()}` : ''}
                   </p>

@@ -12,7 +12,7 @@ from trackseerr.api.dependencies import get_config, get_db, get_deezer_client, g
 from trackseerr.api.routes.sync import sync_state
 from trackseerr.auth import create_session_token, get_or_create_secret_key
 from trackseerr.config import Config
-from trackseerr.models import Playlist, Track
+from trackseerr.models import MusicRequest, Playlist, RequestStatus, Track
 from trackseerr.storage import Database
 
 PL_ID = "37i9dQZF1DXcBWIGoYBM5M"
@@ -123,6 +123,56 @@ def test_tracks_endpoint_marks_missing_after_sync(app_and_client, test_db, secre
     assert by_title["Song 2"]["missing_track_id"] == test_db.get_missing_tracks(PL_ID)[0]["id"]
     assert by_title["Song 1"]["status"] == "matched"
     assert by_title["Song 3"]["status"] == "matched"
+
+
+def _create_req(db: Database, *, req_id: str, artist: str, title: str, status: RequestStatus = RequestStatus.PENDING) -> None:
+    db.create_request(
+        MusicRequest(
+            id=req_id,
+            user_id="admin-1",
+            item_type="track",
+            title=title,
+            artist=artist,
+            status=status,
+        )
+    )
+
+
+def test_tracks_endpoint_missing_row_reports_requested(app_and_client, test_db, secret_key):
+    _, client = app_and_client
+    ck = _cookies(test_db, "admin-1", "admin_user", True, secret_key)
+    _add(client, ck, ["admin-1"])
+    test_db.record_sync_result(
+        PL_ID, status="success", missing_tracks=[Track(title="Song 2", artist="Artist 2", album="")]
+    )
+    _create_req(test_db, req_id="req-1", artist="Artist 2", title="Song 2", status=RequestStatus.PENDING)
+    data = client.get(f"/api/playlists/{PL_ID}/tracks", cookies=ck).json()
+    by_title = {t["title"]: t for t in data["tracks"]}
+    assert by_title["Song 2"]["monitor_state"] == "requested"
+    assert "monitor_state" not in by_title["Song 1"]
+
+
+def test_tracks_endpoint_missing_row_not_monitored(app_and_client, test_db, secret_key):
+    _, client = app_and_client
+    ck = _cookies(test_db, "admin-1", "admin_user", True, secret_key)
+    _add(client, ck, ["admin-1"])
+    test_db.record_sync_result(
+        PL_ID, status="success", missing_tracks=[Track(title="Song 2", artist="Artist 2", album="")]
+    )
+    data = client.get(f"/api/playlists/{PL_ID}/tracks", cookies=ck).json()
+    by_title = {t["title"]: t for t in data["tracks"]}
+    assert by_title["Song 2"]["monitor_state"] == "not_monitored"
+
+
+def test_tracks_endpoint_appended_missing_row_has_monitor_state(app_and_client, test_db, secret_key):
+    _, client = app_and_client
+    ck = _cookies(test_db, "admin-1", "admin_user", True, secret_key)
+    _add(client, ck, ["admin-1"])
+    test_db.record_sync_result(
+        PL_ID, status="success", missing_tracks=[Track(title="Ghost", artist="Nobody", album="")]
+    )
+    data = client.get(f"/api/playlists/{PL_ID}/tracks", cookies=ck).json()
+    assert data["tracks"][-1]["monitor_state"] == "not_monitored"
 
 
 def test_tracks_endpoint_appends_unmatched_missing_rows(app_and_client, test_db, secret_key):

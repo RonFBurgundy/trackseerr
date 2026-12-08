@@ -35,7 +35,7 @@ export const IndexerSeedingFields: React.FC<IndexerSeedingFieldsProps> = ({
   return (
     <fieldset className="pt-3 border-t border-[#1f1f1f] space-y-3 min-w-0">
       <legend className="text-xs font-bold uppercase font-mono text-white pr-2">Seeding</legend>
-      <p className="text-[11px] text-neutral-400 font-mono">
+      <p className="text-tiny text-neutral-400 font-mono">
         Private trackers often require a ratio or seed time. TrackSeerr pushes these limits to your torrent client and
         never removes a torrent before they&apos;re met.
       </p>
@@ -84,7 +84,7 @@ export const IndexerSeedingFields: React.FC<IndexerSeedingFieldsProps> = ({
             placeholder={timePlaceholder}
             className={compactInputClass}
           />
-          <p className="text-[10px] font-mono text-neutral-500 mt-1 min-h-[14px]">{helper(value.seed_time_minutes)}</p>
+          <p className="text-micro font-mono text-neutral-500 mt-1 min-h-[14px]">{helper(value.seed_time_minutes)}</p>
         </div>
         <div>
           <label htmlFor={discoId} className={compactLabelClass}>Discography seed time (minutes)</label>
@@ -100,7 +100,7 @@ export const IndexerSeedingFields: React.FC<IndexerSeedingFieldsProps> = ({
             placeholder={timePlaceholder}
             className={compactInputClass}
           />
-          <p className="text-[10px] font-mono text-neutral-500 mt-1 min-h-[14px]">
+          <p className="text-micro font-mono text-neutral-500 mt-1 min-h-[14px]">
             {helper(value.discography_seed_time_minutes)}
           </p>
         </div>

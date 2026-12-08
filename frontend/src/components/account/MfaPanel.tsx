@@ -66,7 +66,7 @@ export const MfaPanel: React.FC<MfaPanelProps> = ({ accountHook, enrollmentBlock
         <ShieldCheck className="h-4 w-4 text-[var(--accent-amber)]" />
         <h3 className="text-sm font-bold uppercase tracking-wider">Two-factor authentication</h3>
         <span
-          className={`ml-auto text-[10px] font-mono px-1.5 py-0.5 rounded-[2px] border ${
+          className={`ml-auto text-micro font-mono px-1.5 py-0.5 rounded-[2px] border ${
             account.mfa_enabled
               ? 'border-[var(--status-success)] text-[var(--status-success)]'
               : 'border-[var(--border-default)] text-[var(--text-muted)]'
@@ -171,7 +171,7 @@ export const MfaPanel: React.FC<MfaPanelProps> = ({ accountHook, enrollmentBlock
             </TapeDeckButton>
           </div>
           {account.mfa_required && (
-            <p className="text-[11px] font-mono text-[var(--text-muted)]">
+            <p className="text-tiny font-mono text-[var(--text-muted)]">
               MFA cannot be disabled because an administrator requires it.
             </p>
           )}

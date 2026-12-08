@@ -1039,3 +1039,125 @@ def test_request_link_requires_same_artist(tmp_path: Path) -> None:
     finally:
         db.close()
 
+
+def test_artist_loose_key() -> None:
+    """Loose artist key folds accents and removes quoted nicknames and parentheticals."""
+    from trackseerr.native_match import artist_loose_key
+
+    assert artist_loose_key('Pete "El Conde" Rodríguez') == "pete rodriguez"
+    assert artist_loose_key("Pete \u201cEl Conde\u201d Rodríguez") == "pete rodriguez"
+    assert artist_loose_key("Pete Rodriguez") == "pete rodriguez"
+    assert artist_loose_key("Pete Rodriguez (Salsa)") == "pete rodriguez"
+    assert artist_loose_key("Beyoncé") == artist_loose_key("Beyonce")
+    assert artist_loose_key("Ørsted") == artist_loose_key("Orsted")
+    assert artist_loose_key("Prince") != artist_loose_key("Princess")
+
+
+def test_native_match_loose_artist_nickname_and_accent(tmp_path: Path) -> None:
+    """An owned track whose artist differs only by accents or quoted nickname matches."""
+    from trackseerr.native_match import resolve_playlist_library_hits
+
+    db = Database(str(tmp_path / "native.db"))
+    try:
+        _seed_library_track(
+            db,
+            track_id="trk-1",
+            title="I Like It Like That",
+            artist='Pete "El Conde" Rodríguez',
+            album="Este Negro Si Es Sabroso",
+            file_path='/music/Pete "El Conde" Rodríguez/01 I Like It Like That.flac',
+        )
+        hits, missing = resolve_playlist_library_hits(
+            db, [Track("I Like It Like That", "Pete Rodriguez", "")]
+        )
+        assert missing == set()
+        assert hits[0].track_id == "trk-1"
+    finally:
+        db.close()
+
+
+def test_native_match_loose_artist_needs_file(tmp_path: Path) -> None:
+    """A loose-artist match without an owned file stays missing."""
+    from trackseerr.native_match import resolve_playlist_library_hits
+
+    db = Database(str(tmp_path / "native.db"))
+    try:
+        db.upsert_library_artist({"id": "art-trk-1", "name": 'Pete "El Conde" Rodríguez'})
+        db.upsert_library_album(
+            {"id": "alb-trk-1", "artist_id": "art-trk-1", "title": "Este Negro Si Es Sabroso"}
+        )
+        db.upsert_library_track(
+            {
+                "id": "trk-1",
+                "album_id": "alb-trk-1",
+                "artist_id": "art-trk-1",
+                "title": "I Like It Like That",
+                "track_number": 1,
+                "disc_number": 1,
+                "duration_seconds": 180.0,
+            }
+        )
+        hits, missing = resolve_playlist_library_hits(
+            db, [Track("I Like It Like That", "Pete Rodriguez", "")]
+        )
+        assert hits == {}
+        assert missing == {0}
+    finally:
+        db.close()
+
+
+def test_native_match_loose_artist_other_version_missing(tmp_path: Path) -> None:
+    """A playlist track with different version qualifiers does not match via loose artist."""
+    from trackseerr.native_match import resolve_playlist_library_hits
+
+    db = Database(str(tmp_path / "native.db"))
+    try:
+        _seed_library_track(
+            db,
+            track_id="trk-1",
+            title="I Like It Like That",
+            artist='Pete "El Conde" Rodríguez',
+            album="Este Negro Si Es Sabroso",
+            file_path='/music/Pete "El Conde" Rodríguez/01 I Like It Like That.flac',
+        )
+        hits, missing = resolve_playlist_library_hits(
+            db, [Track("I Like It Like That (Remix)", "Pete Rodriguez", "")]
+        )
+        assert hits == {}
+        assert missing == {0}
+    finally:
+        db.close()
+
+
+def test_loose_index_built_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The loose artist index is built once per playlist resolution call."""
+    from trackseerr.native_match import resolve_playlist_library_hits
+
+    db = Database(str(tmp_path / "native.db"))
+    try:
+        _seed_library_track(
+            db,
+            track_id="trk-1",
+            title="I Like It Like That",
+            artist='Pete "El Conde" Rodríguez',
+            album="Este Negro Si Es Sabroso",
+            file_path='/music/Pete "El Conde" Rodríguez/01 I Like It Like That.flac',
+        )
+        calls = 0
+        orig = db.list_library_artist_names
+
+        def counted() -> list[tuple[str, str]]:
+            nonlocal calls
+            calls += 1
+            return orig()
+
+        monkeypatch.setattr(db, "list_library_artist_names", counted)
+        tracks = [Track(f"Unknown Song {i}", "Pete Rodriguez", "") for i in range(50)]
+        hits, missing = resolve_playlist_library_hits(db, tracks)
+        assert hits == {}
+        assert missing == set(range(50))
+        assert calls == 1
+    finally:
+        db.close()
+
+

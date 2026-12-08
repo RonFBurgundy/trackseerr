@@ -87,7 +87,7 @@ export const M3uImportTab: React.FC<M3uImportTabProps> = ({ onSubmit }) => {
           onChange={handleFileChange}
           className="w-full bg-[#0d0d0d] border border-[#2a2a2a] rounded-[3px] px-3 py-2 text-sm text-neutral-300 file:mr-3 file:py-1 file:px-2.5 file:rounded-[3px] file:border file:border-[#383838] file:bg-[#1f1f1f] file:text-xs file:font-semibold file:uppercase file:tracking-wider file:text-white hover:file:text-[#e5a00d] file:cursor-pointer focus:outline-none focus:border-[#e5a00d]"
         />
-        <p className="text-[11px] text-neutral-400 font-mono mt-1.5">
+        <p className="text-tiny text-neutral-400 font-mono mt-1.5">
           Tracks are matched by the #EXTINF artist and title, or by file path against your library.
         </p>
       </div>

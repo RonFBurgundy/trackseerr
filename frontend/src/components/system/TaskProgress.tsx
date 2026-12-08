@@ -33,7 +33,7 @@ export const TaskProgress: React.FC<TaskProgressProps> = React.memo(({ progress,
         )}
       </div>
       {(determinate || message) && (
-        <p className="mt-1 text-[11px] font-mono text-neutral-400 truncate">
+        <p className="mt-1 text-tiny font-mono text-neutral-400 truncate">
           {determinate && `${current}/${total}`}
           {determinate && message ? ' · ' : ''}
           {message}

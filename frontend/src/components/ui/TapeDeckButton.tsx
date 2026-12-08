@@ -3,7 +3,7 @@ import React from 'react';
 export interface TapeDeckButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   active?: boolean;
   variant?: 'default' | 'danger' | 'amber';
-  size?: 'sm' | 'md' | 'lg';
+  size?: 'xs' | 'sm' | 'md' | 'lg';
   icon?: React.ReactNode;
   /** Icon-only below `sm` (the label stays in the DOM for assistive tech via aria-label). Needs `icon`. */
   collapseLabel?: boolean | 'sm' | 'lg' | 'xl';
@@ -25,6 +25,7 @@ export const TapeDeckButton: React.FC<TapeDeckButtonProps> = ({
 }) => {
   const sizeClasses = {
     // Phones: sm and md are both the 36px compact key; lg is 40px. Desktop (sm+) keeps 32 / 38 / 44.
+    xs: 'text-tiny px-2 py-0.5 min-h-[24px] gap-1',
     sm: 'text-xs px-2.5 py-1 min-h-[36px] sm:py-1.5 sm:min-h-[32px]',
     md: 'text-xs sm:text-sm px-3 sm:px-3.5 py-1 sm:py-2 min-h-[36px] sm:min-h-[38px]',
     lg: 'text-sm px-4 sm:px-5 py-1.5 sm:py-2.5 min-h-[40px] sm:min-h-[44px]',

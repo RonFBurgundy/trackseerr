@@ -13,13 +13,17 @@ import {
   Upload,
 } from 'lucide-react';
 import {
+  ConfirmDialog,
   FormField,
+  ListRow,
   MachinedCard,
   ObsidianModal,
   PageLoader,
+  StatusChip,
   StatusMessage,
   TapeDeckButton,
   inputClass,
+  type ListRowAction,
 } from '@/components/ui';
 import { formatBytes } from '@/components/lists/formatters';
 import { getBackupDownloadUrl } from '@/services/backupService';
@@ -30,19 +34,10 @@ export interface BackupPanelProps {
   onToast: (msg: string, tone?: 'ok' | 'error') => void;
 }
 
-const KIND_LABELS: Record<string, { label: string; className: string }> = {
-  manual: {
-    label: 'Manual',
-    className: 'text-amber-400 bg-amber-950/40 border-amber-800/50',
-  },
-  scheduled: {
-    label: 'Scheduled',
-    className: 'text-emerald-400 bg-emerald-950/40 border-emerald-800/50',
-  },
-  pre_restore: {
-    label: 'Pre-Restore',
-    className: 'text-purple-400 bg-purple-950/40 border-purple-800/50',
-  },
+const KIND_LABELS: Record<string, string> = {
+  manual: 'Manual',
+  scheduled: 'Scheduled',
+  pre_restore: 'Pre-Restore',
 };
 
 export const BackupPanel: React.FC<BackupPanelProps> = ({ onToast }) => {
@@ -122,6 +117,15 @@ export const BackupPanel: React.FC<BackupPanelProps> = ({ onToast }) => {
     if (files && files.length > 0) {
       setSelectedUploadFile(files[0]);
     }
+  };
+
+  const triggerDownload = (name: string): void => {
+    const a = document.createElement('a');
+    a.href = getBackupDownloadUrl(name);
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
   };
 
   const formatDate = (isoString?: string | null): string => {
@@ -214,7 +218,7 @@ export const BackupPanel: React.FC<BackupPanelProps> = ({ onToast }) => {
 
         {error && <StatusMessage variant="error">{error}</StatusMessage>}
 
-        {/* Backup List Table */}
+        {/* Backup List */}
         {isLoading && backups.length === 0 ? (
           <PageLoader message="Loading backups" />
         ) : backups.length === 0 ? (
@@ -222,90 +226,76 @@ export const BackupPanel: React.FC<BackupPanelProps> = ({ onToast }) => {
             No database backups found. Click &quot;Back up now&quot; to generate an initial snapshot.
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left font-mono text-xs divide-y divide-[#1f1f1f]">
-              <thead>
-                <tr className="text-neutral-400 border-b border-[#222222]">
-                  <th className="py-2.5 px-3 uppercase">Created</th>
-                  <th className="py-2.5 px-3 uppercase">Type</th>
-                  <th className="py-2.5 px-3 uppercase">Size</th>
-                  <th className="py-2.5 px-3 uppercase">Version</th>
-                  <th className="py-2.5 px-3 uppercase text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#181818]">
-                {backups.map((b) => {
-                  const kindMeta = KIND_LABELS[b.kind || 'manual'] || {
-                    label: b.kind || 'Unknown',
-                    className: 'text-neutral-300 bg-neutral-900 border-neutral-700',
-                  };
-                  return (
-                    <tr key={b.name} className="hover:bg-[#161616] transition-colors">
-                      <td className="py-3 px-3">
-                        <div className="text-white font-medium">{formatDate(b.created_at)}</div>
-                        <div className="text-[10px] text-neutral-400 truncate max-w-xs sm:max-w-md">
-                          {b.name}
+          <div className="flex flex-col gap-1">
+            {backups.map((b) => {
+              const createdLabel = formatDate(b.created_at);
+              const kindLabel = KIND_LABELS[b.kind || 'manual'] ?? (b.kind || 'Unknown');
+              const versionPart = b.app_version ? `v${b.app_version}` : 'vUnknown';
+              const schemaPart =
+                b.schema_version !== null && b.schema_version !== undefined
+                  ? ` (schema ${b.schema_version})`
+                  : '';
+              const actions: ListRowAction[] = [
+                {
+                  key: 'download',
+                  label: 'Download',
+                  icon: <Download className="h-3.5 w-3.5" />,
+                  title: 'Download backup',
+                  onSelect: () => triggerDownload(b.name),
+                },
+                {
+                  key: 'restore',
+                  label: 'Restore',
+                  icon: <RotateCcw className="h-3.5 w-3.5" />,
+                  variant: 'amber',
+                  disabled: Boolean(b.error) || isRestoring,
+                  title: 'Restore database from this backup',
+                  onSelect: () => setRestoreCandidate(b),
+                },
+                {
+                  key: 'delete',
+                  label: 'Delete',
+                  icon: <Trash2 className="h-3.5 w-3.5" />,
+                  variant: 'danger',
+                  title: 'Delete backup',
+                  onSelect: () => setDeleteCandidate(b),
+                },
+              ];
+
+              return (
+                <ListRow
+                  key={b.name}
+                  as="div"
+                  title={createdLabel}
+                  titleText={createdLabel}
+                  subtitle={`${formatBytes(b.size)} · ${versionPart}${schemaPart}`}
+                  tone={b.error ? 'attention' : 'default'}
+                  chips={
+                    <>
+                      <StatusChip tone="neutral">{kindLabel}</StatusChip>
+                      {b.error && (
+                        <StatusChip tone="error" title={b.error}>
+                          Error
+                        </StatusChip>
+                      )}
+                    </>
+                  }
+                  actions={actions}
+                  primaryActionKey="download"
+                  details={
+                    <div className="space-y-1 font-mono text-xs">
+                      <div className="text-neutral-400 break-all">{b.name}</div>
+                      {b.error && (
+                        <div className="text-status-error flex items-center gap-1">
+                          <AlertTriangle className="h-3 w-3 shrink-0" />
+                          <span>{b.error}</span>
                         </div>
-                        {b.error && (
-                          <div className="text-red-400 text-[10px] flex items-center gap-1 mt-1">
-                            <AlertTriangle className="h-3 w-3 shrink-0" />
-                            {b.error}
-                          </div>
-                        )}
-                      </td>
-                      <td className="py-3 px-3">
-                        <span
-                          className={`inline-block px-2 py-0.5 text-[10px] font-semibold border rounded-[3px] uppercase ${kindMeta.className}`}
-                        >
-                          {kindMeta.label}
-                        </span>
-                      </td>
-                      <td className="py-3 px-3 text-neutral-300">{formatBytes(b.size)}</td>
-                      <td className="py-3 px-3 text-neutral-400 text-[11px]">
-                        {b.app_version ? `v${b.app_version}` : 'Unknown'}
-                        {b.schema_version !== null && b.schema_version !== undefined && (
-                          <span className="text-neutral-400 ml-1">
-                            (schema {b.schema_version})
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-3 px-3 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
-                          <a
-                            href={getBackupDownloadUrl(b.name)}
-                            download={b.name}
-                            className="p-1.5 rounded-[3px] text-neutral-300 hover:text-white hover:bg-[#222222] transition-colors"
-                            title="Download backup"
-                            aria-label={`Download backup ${b.name}`}
-                          >
-                            <Download className="h-3.5 w-3.5" />
-                          </a>
-                          <button
-                            type="button"
-                            onClick={() => setRestoreCandidate(b)}
-                            disabled={Boolean(b.error) || isRestoring}
-                            className="p-1.5 rounded-[3px] text-amber-400 hover:text-amber-300 hover:bg-[#222222] disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-                            title="Restore database from this backup"
-                            aria-label={`Restore backup ${b.name}`}
-                          >
-                            <RotateCcw className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setDeleteCandidate(b)}
-                            className="p-1.5 rounded-[3px] text-red-400 hover:text-red-300 hover:bg-[#222222] transition-colors"
-                            title="Delete backup"
-                            aria-label={`Delete backup ${b.name}`}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                      )}
+                    </div>
+                  }
+                />
+              );
+            })}
           </div>
         )}
       </MachinedCard>
@@ -405,7 +395,7 @@ export const BackupPanel: React.FC<BackupPanelProps> = ({ onToast }) => {
             You are about to restore database backup{' '}
             <span className="text-white font-bold">{restoreCandidate?.name}</span>.
           </p>
-          <div className="p-3 bg-amber-950/30 border border-amber-800/40 rounded-[3px] text-amber-300 text-[11px] leading-relaxed">
+          <div className="p-3 bg-amber-950/30 border border-amber-800/40 rounded-[3px] text-amber-300 text-tiny leading-relaxed">
             <strong>Important:</strong> Restoring replaces all current database records.
             TrackSeerr will automatically capture a safety snapshot (<span className="text-white">pre_restore</span>)
             of the live database before replacing it. TrackSeerr will restart immediately after staging.
@@ -413,34 +403,19 @@ export const BackupPanel: React.FC<BackupPanelProps> = ({ onToast }) => {
         </div>
       </ObsidianModal>
 
-      {/* Confirm Delete Modal */}
-      <ObsidianModal
+      {/* Confirm Delete Dialog */}
+      <ConfirmDialog
         isOpen={deleteCandidate !== null}
-        onClose={() => setDeleteCandidate(null)}
+        onCancel={() => setDeleteCandidate(null)}
+        onConfirm={() => void handleConfirmDelete()}
         title="Delete Backup"
-        subtitle="Permanently remove backup archive"
-        maxWidth="sm:max-w-md"
-        footer={
-          <>
-            <TapeDeckButton size="sm" onClick={() => setDeleteCandidate(null)}>
-              Cancel
-            </TapeDeckButton>
-            <TapeDeckButton
-              size="sm"
-              variant="danger"
-              onClick={() => void handleConfirmDelete()}
-              icon={<Trash2 className="h-3.5 w-3.5" />}
-            >
-              Delete
-            </TapeDeckButton>
-          </>
-        }
+        confirmLabel="Delete"
       >
         <p className="font-mono text-xs text-neutral-300">
           Are you sure you want to permanently delete backup{' '}
           <span className="text-white font-bold">{deleteCandidate?.name}</span>? This action cannot be undone.
         </p>
-      </ObsidianModal>
+      </ConfirmDialog>
 
       {/* Restore from File Upload Modal */}
       <ObsidianModal
@@ -492,21 +467,21 @@ export const BackupPanel: React.FC<BackupPanelProps> = ({ onToast }) => {
             {selectedUploadFile ? (
               <div>
                 <p className="text-white font-bold">{selectedUploadFile.name}</p>
-                <p className="text-neutral-400 text-[11px] mt-0.5">
+                <p className="text-neutral-400 text-tiny mt-0.5">
                   {formatBytes(selectedUploadFile.size)}
                 </p>
               </div>
             ) : (
               <div>
                 <p className="text-white font-medium">Click to select backup zip file</p>
-                <p className="text-neutral-400 text-[10px] mt-1">
+                <p className="text-neutral-400 text-micro mt-1">
                   Must be a valid TrackSeerr backup containing sync_db.sqlite and manifest.json
                 </p>
               </div>
             )}
           </div>
 
-          <div className="p-3 bg-amber-950/30 border border-amber-800/40 rounded-[3px] text-amber-300 text-[11px] leading-relaxed">
+          <div className="p-3 bg-amber-950/30 border border-amber-800/40 rounded-[3px] text-amber-300 text-tiny leading-relaxed">
             <strong>Warning:</strong> Uploading and restoring will replace the current database after validation.
             A safety pre-restore backup will be created automatically. TrackSeerr will restart immediately.
           </div>

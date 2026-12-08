@@ -19,7 +19,7 @@ export const FormatScoreTable: React.FC<FormatScoreTableProps> = ({ formats, sco
         const id = `format-score-${f.id}`;
         return (
           <li key={f.id} className="flex items-center justify-between gap-3 px-2.5 py-1">
-            <label htmlFor={id} className="min-w-0 flex-1 truncate text-[13px] text-neutral-200">
+            <label htmlFor={id} className="min-w-0 flex-1 truncate text-compact text-neutral-200">
               {f.name}
             </label>
             <input

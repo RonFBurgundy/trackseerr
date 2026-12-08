@@ -1,9 +1,11 @@
 """Audio file to catalog track reconciliation and matching for Trackseerr."""
 
+from collections import OrderedDict
 import difflib
 import logging
 from pathlib import Path
 import re
+import threading
 from typing import Any, Optional
 
 
@@ -15,6 +17,7 @@ from trackseerr.lidarr_release import _BRACKETED, _DASH_SPLIT, _fold, _is_noise,
 from trackseerr.rename_verification import _same_song
 from trackseerr.search_terms import primary_artist
 from trackseerr.storage import Database, clean_library_name
+from trackseerr.storage_common import compact_library_name
 
 
 logger = logging.getLogger(__name__)
@@ -97,6 +100,19 @@ MATCH_WEAK = "weak"
 MATCH_NONE = "none"
 
 
+WEAK_REASONS: tuple[str, ...] = (
+    "number_tie_duration",
+    "number_tie_first",
+    "title_duplicate",
+    "title_tie_duration",
+    "title_tie_first",
+    "title_close",
+    "title_close_tie_duration",
+    "title_close_tie_first",
+    "wanted_preferred",
+)
+
+
 def _durations_conflict(file_seconds: Any, track_seconds: Any) -> bool:
     """True only when both are numbers > 0 and abs(a - b) > max(30.0, 0.15 * max(a, b))."""
     if file_seconds is None or track_seconds is None:
@@ -113,23 +129,66 @@ def _durations_conflict(file_seconds: Any, track_seconds: Any) -> bool:
 
 
 
-def reconcile_audio_file_to_track_scored(  # noqa: C901
+def _closest_by_duration(cands: list[dict[str, Any]], file_dur: Any) -> Optional[dict[str, Any]]:
+    """Return the candidate with the smallest duration difference to ``file_dur``, or None if none can be compared."""
+    if file_dur is None:
+        return None
+    with_dur = [t for t in cands if t.get("duration_seconds") is not None]
+    if not with_dur:
+        return None
+    target = float(file_dur)
+    return min(with_dur, key=lambda t: abs(float(t["duration_seconds"]) - target))
+
+
+def _break_tie_by_duration(
+    cands: list[dict[str, Any]],
+    file_dur: Any,
+    *,
+    dur_reason: str,
+    first_reason: str,
+    allow_strong: bool = False,
+    closest_on_first: bool = False,
+) -> tuple[dict[str, Any], str, Optional[str]]:
+    """Disambiguate tied candidates by duration (<=5s, or <=3s unique for strong when allowed)."""
+    if file_dur is not None:
+        target = float(file_dur)
+        dur_matches = [
+            t
+            for t in cands
+            if t.get("duration_seconds") is not None
+            and abs(float(t["duration_seconds"]) - target) <= 5.0
+        ]
+        if allow_strong and len(dur_matches) == 1 and abs(float(dur_matches[0]["duration_seconds"]) - target) <= 3.0:
+            return dur_matches[0], MATCH_STRONG, None
+        if dur_matches:
+            closest = _closest_by_duration(dur_matches, target)
+            return closest or dur_matches[0], MATCH_WEAK, dur_reason
+    if closest_on_first:
+        closest = _closest_by_duration(cands, file_dur)
+        if closest is not None:
+            return closest, MATCH_WEAK, first_reason
+    return cands[0], MATCH_WEAK, first_reason
+
+
+def reconcile_audio_file_to_track_explained(  # noqa: C901
     meta: dict[str, Any],
     candidate_tracks: list[dict[str, Any]],
-) -> tuple[Optional[dict[str, Any]], str]:
+) -> tuple[Optional[dict[str, Any]], str, Optional[str]]:
     """Reconciles an audio file's metadata against a list of expected library tracks.
 
     Matching hierarchy:
     1. Exact match on disc_number and track_number (if mutagen extracted valid track number).
-    2. Clean title similarity match (clean_library_name(t["title"]) == clean_library_name(meta["title"]) or ratio >= 0.85).
+    2. Title similarity match (compact_library_name(t["title"]) == compact_library_name(meta["title"]) or ratio >= 0.85).
     3. Duration tolerance match (within 5 seconds) if multiple candidates match title.
 
-    Returns (track, strength). Strength is "strong" for a unique disc+track number match, a number match
-    disambiguated to one by exact title, or a unique exact clean-title match; "weak" for every fallback pick
-    (ambiguous picks, duration tie-breaks, fuzzy matches); "none" when nothing matched.
+    Returns (track, strength, reason). Strength is "strong" for a unique disc+track number match, a number match
+    disambiguated to one by exact title, a unique compact-title match, or a title tie broken to a single
+    candidate within 3.0s; "weak" for other fallback picks (ambiguous picks, multi-candidate or >3.0s duration
+    tie-breaks, fuzzy matches); "none" when nothing matched. Strong and none matches yield reason=None; weak matches
+    yield one of WEAK_REASONS.
     """
     if not candidate_tracks:
-        return None, MATCH_NONE
+        return None, MATCH_NONE, None
 
     file_track = meta.get("track_number")
     file_disc = meta.get("disc_number") or 1
@@ -146,7 +205,7 @@ def reconcile_audio_file_to_track_scored(  # noqa: C901
             and _number_match_title_ok(t.get("title") or "", file_title)
         ]
         if len(num_matches) == 1:
-            return num_matches[0], MATCH_STRONG
+            return num_matches[0], MATCH_STRONG, None
         elif len(num_matches) > 1:
             clean_title = clean_library_name(file_title)
             title_matches = [
@@ -155,35 +214,33 @@ def reconcile_audio_file_to_track_scored(  # noqa: C901
                 if clean_library_name(t.get("title") or "") == clean_title
             ]
             if len(title_matches) == 1:
-                return title_matches[0], MATCH_STRONG
+                return title_matches[0], MATCH_STRONG, None
             file_dur = meta.get("duration") or meta.get("duration_seconds")
-            if file_dur is not None:
-                dur_matches = [
-                    t
-                    for t in num_matches
-                    if t.get("duration_seconds") is not None
-                    and abs(float(t["duration_seconds"]) - float(file_dur)) <= 5.0
-                ]
-                if dur_matches:
-                    return min(
-                        dur_matches,
-                        key=lambda t: abs(float(t["duration_seconds"]) - float(file_dur)),
-                    ), MATCH_WEAK
-            return num_matches[0], MATCH_WEAK
+            return _break_tie_by_duration(
+                num_matches,
+                file_dur,
+                dur_reason="number_tie_duration",
+                first_reason="number_tie_first",
+                allow_strong=False,
+                closest_on_first=True,
+            )
 
     # 2. Clean title similarity match
     meta_title = file_title
     clean_meta = clean_library_name(meta_title)
+    compact_meta = compact_library_name(meta_title)
     if not clean_meta and meta.get("file_path"):
-        clean_meta = clean_library_name(Path(meta["file_path"]).stem)
+        stem = Path(meta["file_path"]).stem
+        clean_meta = clean_library_name(stem)
+        compact_meta = compact_library_name(stem)
 
     if clean_meta:
         file_dur = meta.get("duration") or meta.get("duration_seconds")
-        # Exact clean title match
+        # Exact compact title match
         title_hits = [
             t
             for t in candidate_tracks
-            if clean_library_name(t.get("title") or "") == clean_meta
+            if compact_library_name(t.get("title") or "") == compact_meta
         ]
         exact_title_matches = [
             t
@@ -192,25 +249,18 @@ def reconcile_audio_file_to_track_scored(  # noqa: C901
         ]
         if len(exact_title_matches) == 1:
             if len(title_hits) == 1:
-                return exact_title_matches[0], MATCH_STRONG
-            return exact_title_matches[0], MATCH_WEAK
+                return exact_title_matches[0], MATCH_STRONG, None
+            return exact_title_matches[0], MATCH_WEAK, "title_duplicate"
         elif len(exact_title_matches) > 1:
             # 3. Duration tolerance match (within 5 seconds) if multiple candidates match title
-            if file_dur is not None:
-                dur_matches = [
-                    t
-                    for t in exact_title_matches
-                    if t.get("duration_seconds") is not None
-                    and abs(float(t["duration_seconds"]) - float(file_dur)) <= 5.0
-                ]
-                if len(dur_matches) == 1:
-                    return dur_matches[0], MATCH_WEAK
-                elif dur_matches:
-                    return min(
-                        dur_matches,
-                        key=lambda t: abs(float(t["duration_seconds"]) - float(file_dur)),
-                    ), MATCH_WEAK
-            return exact_title_matches[0], MATCH_WEAK
+            return _break_tie_by_duration(
+                exact_title_matches,
+                file_dur,
+                dur_reason="title_tie_duration",
+                first_reason="title_tie_first",
+                allow_strong=True,
+                closest_on_first=True,
+            )
 
         # Fuzzy title match with ratio >= 0.85
         fuzzy_candidates: list[tuple[float, dict[str, Any]]] = []
@@ -229,30 +279,60 @@ def reconcile_audio_file_to_track_scored(  # noqa: C901
             top_ratio = fuzzy_candidates[0][0]
             top_matches = [t for r, t in fuzzy_candidates if abs(r - top_ratio) < 0.001]
             if len(top_matches) == 1:
-                return top_matches[0], MATCH_WEAK
+                return top_matches[0], MATCH_WEAK, "title_close"
 
             # 3. Duration tolerance match if multiple fuzzy candidates
-            if file_dur is not None:
-                dur_matches = [
-                    t
-                    for t in top_matches
-                    if t.get("duration_seconds") is not None
-                    and abs(float(t["duration_seconds"]) - float(file_dur)) <= 5.0
-                ]
-                if len(dur_matches) == 1:
-                    return dur_matches[0], MATCH_WEAK
-                elif dur_matches:
-                    return min(
-                        dur_matches,
-                        key=lambda t: abs(float(t["duration_seconds"]) - float(file_dur)),
-                    ), MATCH_WEAK
-            return top_matches[0], MATCH_WEAK
+            return _break_tie_by_duration(
+                top_matches,
+                file_dur,
+                dur_reason="title_close_tie_duration",
+                first_reason="title_close_tie_first",
+            )
 
-    return None, MATCH_NONE
+    return None, MATCH_NONE, None
+
+
+def reconcile_audio_file_to_track_scored(
+    meta: dict[str, Any],
+    candidate_tracks: list[dict[str, Any]],
+) -> tuple[Optional[dict[str, Any]], str]:
+    """Reconciles an audio file's metadata against expected library tracks; returns (track, strength).
+
+    Thin wrapper over reconcile_audio_file_to_track_explained (see it for the matching hierarchy).
+    """
+    track, strength, _ = reconcile_audio_file_to_track_explained(meta, candidate_tracks)
+    return track, strength
 
 
 
 FINGERPRINT_MIN_SCORE = 0.80
+_LOOKUP_CACHE_MAX = 256
+_LOOKUP_CACHE: OrderedDict[tuple[str, int, int, str], dict[str, Any]] = OrderedDict()
+_LOOKUP_CACHE_LOCK = threading.Lock()
+
+
+def _cached_lookup(file_path: Path, api_key: str) -> dict[str, Any]:
+    """Looks up a file's AcoustID fingerprint with an LRU cache keyed by path, size, mtime_ns, and API key."""
+    path = Path(file_path)
+    try:
+        st = path.stat()
+    except OSError:
+        return fingerprint_and_lookup(file_path, api_key)
+
+    key = (str(path), st.st_size, st.st_mtime_ns, api_key)
+    with _LOOKUP_CACHE_LOCK:
+        cached = _LOOKUP_CACHE.get(key)
+        if cached is not None:
+            _LOOKUP_CACHE.move_to_end(key)
+            return cached
+
+    result = fingerprint_and_lookup(file_path, api_key)
+    with _LOOKUP_CACHE_LOCK:
+        _LOOKUP_CACHE[key] = result
+        _LOOKUP_CACHE.move_to_end(key)
+        if len(_LOOKUP_CACHE) > _LOOKUP_CACHE_MAX:
+            _LOOKUP_CACHE.popitem(last=False)
+    return result
 
 
 
@@ -320,18 +400,18 @@ def _fingerprint_fallback_match(
 ) -> Optional[dict[str, Any]]:
     """Resolves a weak or missing tag match via AcoustID fingerprinting; returns the tag result when it cannot improve.
 
-    Only runs when the tag match is not strong, fingerprint_on_weak_match is enabled and an AcoustID key is set.
+    Only runs when the tag match is not strong, import_fingerprint is 'unsure' or 'all', and an AcoustID key is set.
     """
     if strength == MATCH_STRONG:
         logger.info("Import match for %s decided by tag-strong", file_path.name)
         return tag_track
     api_key = media_settings.get("acoustid_api_key")
-    if not (media_settings.get("fingerprint_on_weak_match") and api_key):
+    if not (media_settings.get("import_fingerprint", "all") in ("unsure", "all") and api_key):
         logger.info("Import match for %s decided by tag-weak-kept (fingerprint fallback disabled)", file_path.name)
         return tag_track
 
     try:
-        lookup = fingerprint_and_lookup(file_path, api_key)
+        lookup = _cached_lookup(file_path, api_key)
     except FingerprintUnavailable as exc:
         logger.info("Import match for %s decided by tag-weak-kept (%s)", file_path.name, exc)
         return tag_track
@@ -368,6 +448,72 @@ def _fingerprint_fallback_match(
 
     logger.info("Import match for %s decided by tag-weak-kept (strength=%s)", file_path.name, strength)
     return tag_track
+
+
+def fingerprint_verdict(
+    file_path: Path,
+    media_settings: dict[str, Any],
+    track: Optional[dict[str, Any]],
+) -> Optional[dict[str, Any]]:
+    """Checks AcoustID matches against a matched catalog track; returns {wrong_song, acoustid_id} or None."""
+    if track is None:
+        return None
+    api_key = media_settings.get("acoustid_api_key")
+    if media_settings.get("import_fingerprint") != "all" or not api_key:
+        return None
+
+    try:
+        lookup = _cached_lookup(file_path, api_key)
+    except FingerprintUnavailable as exc:
+        logger.info("Wrong-song fingerprint check skipped for %s (%s)", Path(file_path).name, exc)
+        return None
+
+    if not lookup or lookup.get("status") != "ok":
+        return None
+
+    good = sorted(
+        (m for m in (lookup.get("matches") or []) if float(m.get("score") or 0.0) >= FINGERPRINT_MIN_SCORE),
+        key=lambda m: float(m.get("score") or 0.0),
+        reverse=True,
+    )
+    if not good:
+        return None
+
+    track_rec_id = track.get("mb_recording_id")
+    if track_rec_id:
+        rec_match = next((m for m in good if m.get("recording_id") == track_rec_id), None)
+        if rec_match is not None:
+            return {"wrong_song": None, "acoustid_id": rec_match.get("acoustid_id")}
+
+    track_title = track.get("title") or ""
+    title_match = next(
+        (
+            m
+            for m in good
+            if m.get("title")
+            and (
+                same_song_title(m.get("title"), track_title)
+                or same_song_title(track_title, m.get("title"))
+            )
+        ),
+        None,
+    )
+    if title_match is not None:
+        return {"wrong_song": None, "acoustid_id": title_match.get("acoustid_id")}
+
+    best = good[0]
+    if not best.get("title"):
+        return None
+    logger.info("Import match for %s rejected by fingerprint: audio is %s", Path(file_path).name, best["title"])
+    return {
+        "wrong_song": {
+            "title": best["title"],
+            "artist": best.get("artist"),
+            "score": best["score"],
+            "recording_id": best.get("recording_id"),
+        },
+        "acoustid_id": None,
+    }
 
 
 
@@ -460,6 +606,14 @@ def resolve_download_expected_tracks(
         req_track = db.get_library_track(item["track_id"])
         if req_track:
             target_album = db.get_library_album(req_track["album_id"])
+    if not target_album and req and req.get("id") is not None:
+        cat_track_id, cat_album_id = db.get_request_catalog_link(str(req["id"]))
+        if cat_track_id:
+            cat_track = db.get_library_track(cat_track_id)
+            if cat_track and cat_track.get("album_id"):
+                target_album = db.get_library_album(str(cat_track["album_id"]))
+        if not target_album and cat_album_id:
+            target_album = db.get_library_album(cat_album_id)
 
     art_name_cand = item.get("artist") or (req.get("artist") if req else None)
     alb_title_cand = (
@@ -568,23 +722,30 @@ def match_owned_equivalent(
     return None
 
 
+def _track_title_and_duration(track: Optional[dict[str, Any]]) -> Optional[tuple[str, Optional[float]]]:
+    """Extracts (title, duration_seconds) from a catalog track row when title is non-empty."""
+    if not track or not track.get("title"):
+        return None
+    dur = track.get("duration_seconds")
+    try:
+        dur_val = float(dur) if dur is not None else None
+    except (ValueError, TypeError):
+        dur_val = None
+    return (str(track["title"]), dur_val)
+
+
 def wanted_song(db: Database, item: dict[str, Any]) -> tuple[Optional[str], Optional[float]]:
     """Returns the song a download was for as (title, duration_seconds).
 
-    Resolves to (track["title"], track["duration_seconds"]) when item["track_id"]
-    resolves via db.get_library_track; else (request["title"], None) via
-    db.get_request(item["request_id"]) when set; else (None, None). Never uses item["title"].
+    Resolves to (track["title"], track["duration_seconds"]) when item["track_id"] resolves
+    via db.get_library_track; else (request["title"], None) via db.get_request(item["request_id"])
+    when set; else (None, None). Never uses item["title"].
     """
     track_id = item.get("track_id")
     if track_id is not None:
-        track = db.get_library_track(str(track_id))
-        if track and track.get("title"):
-            dur = track.get("duration_seconds")
-            try:
-                dur_val = float(dur) if dur is not None else None
-            except (ValueError, TypeError):
-                dur_val = None
-            return (track["title"], dur_val)
+        resolved = _track_title_and_duration(db.get_library_track(str(track_id)))
+        if resolved is not None:
+            return resolved
     req_id = item.get("request_id")
     if req_id is not None:
         req = db.get_request(str(req_id))

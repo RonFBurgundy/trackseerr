@@ -3,7 +3,7 @@ import type { ActivitySearchRecord } from '@/types/activity';
 import { getActivitySearches, getActivitySearchesIndex } from '@/services/activityService';
 import { useVirtualPagedList, type FetchPage } from '@/hooks/useVirtualPagedList';
 import { useGroupIndex } from '@/hooks/useGroupIndex';
-import { TapeDeckButton } from '@/components/ui';
+import { StatusChip, TapeDeckButton } from '@/components/ui';
 import { FlatList, ListPanel, ScrubberRail, formatDateTime, orDash, type FlatListColumn } from '@/components/lists';
 import type { ActivityPanelProps } from './ActivityQueuePanel';
 
@@ -78,11 +78,7 @@ export const ActivitySearchesPanel: React.FC<ActivityPanelProps> = () => {
         render: (r) => (
           <span className="inline-flex items-center gap-1.5 min-w-0">
             <span className="truncate">{orDash(r.source_name)}</span>
-            {r.source_type && (
-              <span className="shrink-0 px-1 rounded-[2px] border border-[#2a2a2a] text-[9px] font-mono uppercase text-neutral-400">
-                {r.source_type}
-              </span>
-            )}
+            {r.source_type && <StatusChip tone="neutral">{r.source_type}</StatusChip>}
           </span>
         ),
       },
@@ -95,11 +91,7 @@ export const ActivitySearchesPanel: React.FC<ActivityPanelProps> = () => {
         render: (r) => (
           <span className="inline-flex items-center gap-1.5 min-w-0">
             <span className="truncate">{orDash(queryText(r))}</span>
-            {r.rung != null && r.rung > 1 && (
-              <span className="shrink-0 px-1 rounded-[2px] border border-[#e5a00d]/50 text-[9px] font-mono uppercase text-[#e5a00d]">
-                retry {r.rung}
-              </span>
-            )}
+            {r.rung != null && r.rung > 1 && <StatusChip tone="info">retry {r.rung}</StatusChip>}
           </span>
         ),
       },
@@ -170,7 +162,7 @@ export const ActivitySearchesPanel: React.FC<ActivityPanelProps> = () => {
       description="Every indexer and Soulseek search, with what triggered it."
       mode={list.mode}
       total={list.total}
-      toolbar={toolbar}
+      filters={toolbar}
     >
       <FlatList
         ariaLabel="Search log"

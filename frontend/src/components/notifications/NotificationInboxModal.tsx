@@ -131,7 +131,7 @@ export const NotificationInboxModal: React.FC<NotificationInboxModalProps> = ({
                   key={item.id}
                   className={`group relative flex items-start gap-3 p-3 rounded-[3px] border transition-colors ${
                     isUnread
-                      ? 'bg-[#181818] border-[var(--border-default)] hover:border-[var(--accent-amber)]/60'
+                      ? 'bg-[#181818] border-[var(--border-default)] hover:border-amber/60'
                       : 'bg-[#121212] border-[#222222] hover:border-[#333333]'
                   }`}
                 >
@@ -168,7 +168,7 @@ export const NotificationInboxModal: React.FC<NotificationInboxModalProps> = ({
                       >
                         {item.title}
                       </h4>
-                      <span className="text-[10px] font-mono text-neutral-500 shrink-0">
+                      <span className="text-micro font-mono text-neutral-500 shrink-0">
                         {formatNotificationTime(item.created_at)}
                       </span>
                     </div>
@@ -178,7 +178,7 @@ export const NotificationInboxModal: React.FC<NotificationInboxModalProps> = ({
                     </p>
 
                     {item.link && (
-                      <div className="inline-flex items-center gap-1 text-[11px] font-mono text-[var(--accent-amber)] mt-1.5 hover:underline">
+                      <div className="inline-flex items-center gap-1 text-tiny font-mono text-[var(--accent-amber)] mt-1.5 hover:underline">
                         <span>View details</span>
                         <ExternalLink className="h-3 w-3" />
                       </div>

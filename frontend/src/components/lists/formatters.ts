@@ -5,6 +5,19 @@ export function formatBytes(bytes: number | null | undefined): string {
   return `${parseFloat((bytes / Math.pow(1024, i)).toFixed(1))} ${units[i]}`;
 }
 
+export function formatTransferSize(
+  size: number | null | undefined,
+  left: number | null | undefined
+): string {
+  if (size === null || size === undefined || !Number.isFinite(size) || size <= 0) {
+    return formatBytes(size);
+  }
+  if (left === null || left === undefined || !Number.isFinite(left) || left <= 0) {
+    return formatBytes(size);
+  }
+  return `${formatBytes(Math.max(0, size - left))} / ${formatBytes(size)}`;
+}
+
 export function formatEta(seconds: number | null | undefined): string {
   if (seconds === null || seconds === undefined || !Number.isFinite(seconds) || seconds < 0) return '-';
   const s = Math.round(seconds);

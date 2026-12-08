@@ -25,7 +25,7 @@ const Group: React.FC<{ title: string; hint?: string; children: React.ReactNode 
   <section className="space-y-2">
     <div>
       <h4 className="text-xs font-bold uppercase tracking-wider text-white">{title}</h4>
-      {hint && <p className="text-[11px] font-mono text-[var(--text-muted)]">{hint}</p>}
+      {hint && <p className="text-tiny font-mono text-[var(--text-muted)]">{hint}</p>}
     </div>
     {children}
   </section>
@@ -123,7 +123,7 @@ const EditorBody: React.FC<BodyProps> = ({ target, definitions, formats, onClose
             ))}
           </select>
           {draft.cutoffNotAllowed && (
-            <p role="alert" className="mt-1 text-[11px] font-mono text-[var(--accent-amber)]">
+            <p role="alert" className="mt-1 text-tiny font-mono text-[var(--accent-amber)]">
               The cutoff is not an allowed quality, so it can never be reached. Pick an allowed entry or allow this one.
             </p>
           )}

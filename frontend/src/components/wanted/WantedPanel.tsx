@@ -232,7 +232,7 @@ export const WantedPanel: React.FC<WantedPanelProps> = ({ list: listName, onToas
       }
       mode={list.mode}
       total={list.total}
-      toolbar={toolbar}
+      actions={toolbar}
     >
       <FlatList
         ariaLabel={isCutoff ? 'Cutoff unmet' : 'Missing'}

@@ -30,7 +30,7 @@ from trackseerr.library_availability import get_item_availability
 from trackseerr.library_manager import ModeChanged, dispatch_to_lidarr, native_is_configured, run_for_mode
 from trackseerr.models import MusicRequest, NotificationEvent, RequestStatus, UserPermission
 from trackseerr.notifications import notification_dispatcher
-from trackseerr.storage import Database
+from trackseerr.storage import Database, clean_library_name
 from trackseerr.track_matching import find_owned_for_item
 
 logger = logging.getLogger(__name__)
@@ -244,22 +244,21 @@ def submit_track_request(
     with user_request_lock(user["id"]):
         if not is_admin:
             _enforce_quota(db, user, {kind: 1})
-        if not is_admin or trigger is not None:
-            for r in db.list_requests(user_id=user["id"]):
-                if r.get("status") in ("pending", "processing", "approved"):
-                    match_title = (
-                        r.get("artist", "").lower() == clean_artist.lower()
-                        and r.get("title", "").lower() == clean_title.lower()
+        for r in db.list_requests(user_id=user["id"]):
+            if r.get("status") in ("pending", "processing", "approved"):
+                match_title = (
+                    r.get("artist", "").lower() == clean_artist.lower()
+                    and r.get("title", "").lower() == clean_title.lower()
+                )
+                match_fid = (
+                    bool(foreign_id)
+                    and bool(r.get("foreign_id"))
+                    and r.get("foreign_id") == foreign_id
+                )
+                if match_title or match_fid:
+                    raise RequestRejected(
+                        "duplicate", 409, "You have already submitted an active request for this item"
                     )
-                    match_fid = (
-                        bool(foreign_id)
-                        and bool(r.get("foreign_id"))
-                        and r.get("foreign_id") == foreign_id
-                    )
-                    if match_title or match_fid:
-                        raise RequestRejected(
-                            "duplicate", 409, "You have already submitted an active request for this item"
-                        )
 
         initial_status = RequestStatus.PROCESSING if is_auto_approved(user, config, kind) else RequestStatus.PENDING
 
@@ -330,7 +329,7 @@ def _record_requested(db: Database, user: dict[str, Any], created: dict[str, Any
 
 
 def _norm(text: Optional[str]) -> str:
-    return (text or "").strip().casefold()
+    return clean_library_name(text or "")
 
 
 def submit_batch_requests(  # noqa: C901
@@ -391,7 +390,7 @@ def submit_batch_requests(  # noqa: C901
             title = (it.get("title") or "").strip()
             art = (it.get("artist") or "").strip()
             fid = (it.get("foreign_id") or "").strip() or None
-            key = (art.casefold(), title.casefold())
+            key = (_norm(art), _norm(title))
             it_type = it.get("item_type") or "album"
             alb = (it.get("album") or "").strip() or None
 

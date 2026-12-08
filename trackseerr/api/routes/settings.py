@@ -218,8 +218,13 @@ class MediaManagementSettingsModel(ApiModel):
     enrich_mbids: bool = Field(True, description="Whether to enrich tracks and albums with MusicBrainz IDs")
     acoustid_api_key: str | None = Field(None, description="AcoustID API key for Chromaprint fingerprinting (masked on read)")
     acoustid_user_key: str | None = Field(None, description="AcoustID user key for submitting fingerprints (masked on read)")
-    fingerprint_on_weak_match: bool = Field(
-        False, description="Fingerprint files via AcoustID during download import when the tag match is weak or missing"
+    import_fingerprint: Literal["off", "unsure", "all"] = Field(
+        "all",
+        description="When to identify downloaded files by AcoustID fingerprint during import: off, only when tags are unsure, or every import",
+    )
+    import_link_musicbrainz: bool = Field(
+        True,
+        description="After an import, link the album to MusicBrainz right away when the match is certain",
     )
     keep_compilations_together: bool = Field(
         False,
@@ -284,7 +289,8 @@ class MediaManagementUpdateModel(BaseModel):
     enrich_mbids: bool | None = None
     acoustid_api_key: str | None = None
     acoustid_user_key: str | None = None
-    fingerprint_on_weak_match: bool | None = None
+    import_fingerprint: Literal["off", "unsure", "all"] | None = None
+    import_link_musicbrainz: bool | None = None
     keep_compilations_together: bool | None = None
     compilation_album_artist: Literal["various", "series_label"] | None = None
     mb_mirror_url: str | None = None

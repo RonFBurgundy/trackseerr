@@ -199,15 +199,15 @@ export const ArtistBulkBar: React.FC<ArtistBulkBarProps> = ({
         notice={
           <>
             {isMonitorOption(option) && (
-              <p className="text-[11px] font-mono text-neutral-500">{MONITOR_OPTION_HINTS[option]}</p>
+              <p className="text-tiny font-mono text-neutral-500">{MONITOR_OPTION_HINTS[option]}</p>
             )}
             {tagOverlap && (
-              <p role="alert" className="text-[11px] font-mono text-[var(--status-error)]">
+              <p role="alert" className="text-tiny font-mono text-[var(--status-error)]">
                 A tag cannot be both added and removed.
               </p>
             )}
             {!canSelectAll && (
-              <p className="text-[11px] font-mono text-neutral-500">Clear search and filters to select every artist.</p>
+              <p className="text-tiny font-mono text-neutral-500">Clear search and filters to select every artist.</p>
             )}
           </>
         }
@@ -346,9 +346,9 @@ export const ArtistBulkBar: React.FC<ArtistBulkBarProps> = ({
       >
         <p className="font-mono text-xs text-white">{edit.pending?.summary}</p>
         {edit.previewLoading ? (
-          <p className="mt-2 font-mono text-[11px] text-neutral-400">Calculating impact...</p>
+          <p className="mt-2 font-mono text-tiny text-neutral-400">Calculating impact...</p>
         ) : edit.preview ? (
-          <div className="mt-2 space-y-1 rounded-[4px] border border-[#222222] bg-[#121212] px-3 py-2 font-mono text-[11px] text-neutral-300">
+          <div className="mt-2 space-y-1 rounded-[4px] border border-[#222222] bg-[#121212] px-3 py-2 font-mono text-tiny text-neutral-300">
             <div>
               Albums:{' '}
               <span className={edit.preview.albums_to_monitor > 0 ? 'text-white' : 'text-neutral-400'}>
@@ -371,10 +371,10 @@ export const ArtistBulkBar: React.FC<ArtistBulkBarProps> = ({
             </div>
           </div>
         ) : edit.previewError ? (
-          <p className="mt-2 font-mono text-[11px] text-neutral-500">{edit.previewError}</p>
+          <p className="mt-2 font-mono text-tiny text-neutral-500">{edit.previewError}</p>
         ) : null}
         {edit.pending?.warnings.map((w) => (
-          <p key={w} className="mt-2 font-mono text-[11px] text-amber-300">
+          <p key={w} className="mt-2 font-mono text-tiny text-amber-300">
             {w}
           </p>
         ))}

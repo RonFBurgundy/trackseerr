@@ -92,7 +92,7 @@ def _dalb(alb_id: str, title: str, date: str = "2000-10-02", tracks: Optional[in
 
 def test_artist_name_normalisation_matches_library_clean_name():
     assert normalize_artist_name("  AC/DC ") == "acdc"
-    assert normalize_artist_name("Beyoncé") == "beyoncé"
+    assert normalize_artist_name("Beyoncé") == "beyonce"
     assert normalize_artist_name("Daft_Punk") == "daft punk"
     assert normalize_artist_name(None) == ""
 

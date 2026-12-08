@@ -2,6 +2,7 @@
 
 from tests.audio_fixtures import write_flac, write_mp3
 import os
+import time
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 import pytest
@@ -524,6 +525,141 @@ def test_worker_waits_when_source_not_on_disk_yet(test_db, workspace_dirs):
     updated = test_db.get_active_download("dl-wait-missing")
     assert updated["status"] == DownloadStatus.COMPLETED.value
     assert updated["error_message"].startswith("Waiting for files to appear")
+    assert test_db.list_blocklist() == []
+
+
+def test_worker_settles_twin_when_file_already_imported(test_db, workspace_dirs):
+    downloads_dir, _music_dir = workspace_dirs
+    missing_dir = downloads_dir / "Not Synced Yet"
+    mock_driver = _seed_completed_download_waiting_on_source(
+        test_db, "client-wait-twin", "dl-wait-missing", missing_dir
+    )
+    test_db.create_active_download(
+        ActiveDownload(
+            id="dl-twin-imported",
+            title="Not Synced Album",
+            artist="Remote Artist",
+            client_id="client-wait-twin",
+            download_hash="hash-dl-twin-imported",
+            status=DownloadStatus.IMPORTED.value,
+            source_path=str(missing_dir),
+        )
+    )
+    worker = AcquisitionWorker()
+
+    with patch("trackseerr.acquisition_worker.get_acquisition_driver", return_value=mock_driver):
+        stats = worker.poll_once(db=test_db, staging_dir=str(downloads_dir))
+
+    assert stats["failed"] == 0
+    updated = test_db.get_active_download("dl-wait-missing")
+    assert updated["status"] == DownloadStatus.IMPORTED.value
+    assert updated["error_message"].startswith("Already imported by download")
+    assert test_db.list_blocklist() == []
+
+
+def test_worker_settles_twin_by_download_hash(test_db, workspace_dirs):
+    downloads_dir, _music_dir = workspace_dirs
+    missing_dir = downloads_dir / "Not Synced Yet"
+    mock_driver = _seed_completed_download_waiting_on_source(
+        test_db, "client-wait-twin-hash", "dl-wait-missing", missing_dir
+    )
+    shared_hash = "peer::music%5Cx.flac"
+    test_db.conn.execute(
+        "UPDATE active_downloads SET source_path = NULL, download_hash = ? WHERE id = ?",
+        (shared_hash, "dl-wait-missing"),
+    )
+    test_db.conn.commit()
+    test_db.create_active_download(
+        ActiveDownload(
+            id="dl-twin-imported-hash",
+            title="Not Synced Album",
+            artist="Remote Artist",
+            client_id="client-wait-twin-hash",
+            download_hash=shared_hash,
+            status=DownloadStatus.IMPORTED.value,
+            source_path=None,
+        )
+    )
+    test_db.conn.execute(
+        "UPDATE active_downloads SET placed_files = ? WHERE id = ?",
+        ('["/music/track.flac"]', "dl-twin-imported-hash"),
+    )
+    test_db.conn.commit()
+    worker = AcquisitionWorker()
+
+    with patch("trackseerr.acquisition_worker.get_acquisition_driver", return_value=mock_driver):
+        stats = worker.poll_once(db=test_db, staging_dir=str(downloads_dir))
+
+    assert stats["failed"] == 0
+    updated = test_db.get_active_download("dl-wait-missing")
+    assert updated["status"] == DownloadStatus.IMPORTED.value
+    assert updated["error_message"].startswith("Already imported by download")
+    assert test_db.list_blocklist() == []
+
+
+def test_worker_twin_needs_same_client(test_db, workspace_dirs):
+    downloads_dir, _music_dir = workspace_dirs
+    missing_dir = downloads_dir / "Not Synced Yet"
+    mock_driver = _seed_completed_download_waiting_on_source(
+        test_db, "client-wait-twin-hash", "dl-wait-missing", missing_dir
+    )
+    shared_hash = "peer::music%5Cx.flac"
+    test_db.conn.execute(
+        "UPDATE active_downloads SET source_path = NULL, download_hash = ? WHERE id = ?",
+        (shared_hash, "dl-wait-missing"),
+    )
+    test_db.conn.commit()
+    test_db.create_download_client(
+        DownloadClientConfig(
+            id="other-client",
+            name="Other Slskd",
+            driver_type=DownloadDriverType.SLSKD,
+            host_url="http://slskd:5031",
+        )
+    )
+    test_db.create_active_download(
+        ActiveDownload(
+            id="dl-twin-other-client",
+            title="Not Synced Album",
+            artist="Remote Artist",
+            client_id="other-client",
+            download_hash=shared_hash,
+            status=DownloadStatus.IMPORTED.value,
+            source_path=None,
+        )
+    )
+    test_db.conn.execute(
+        "UPDATE active_downloads SET placed_files = ? WHERE id = ?",
+        ('["/music/track.flac"]', "dl-twin-other-client"),
+    )
+    test_db.conn.commit()
+    worker = AcquisitionWorker()
+
+    with patch("trackseerr.acquisition_worker.get_acquisition_driver", return_value=mock_driver):
+        worker.poll_once(db=test_db, staging_dir=str(downloads_dir))
+
+    updated = test_db.get_active_download("dl-wait-missing")
+    assert updated["status"] == DownloadStatus.COMPLETED.value
+    assert updated["error_message"].startswith("Waiting for files to appear")
+
+
+def test_worker_source_wait_times_out_to_warning(test_db, workspace_dirs):
+    downloads_dir, _music_dir = workspace_dirs
+    missing_dir = downloads_dir / "Never Appeared"
+    mock_driver = _seed_completed_download_waiting_on_source(
+        test_db, "client-wait-timeout", "dl-wait-missing", missing_dir
+    )
+    worker = AcquisitionWorker()
+    worker._sync_wait_started["dl-wait-missing"] = time.time() - 6 * 3600 - 5
+
+    with patch("trackseerr.acquisition_worker.get_acquisition_driver", return_value=mock_driver):
+        stats = worker.poll_once(db=test_db, staging_dir=str(downloads_dir))
+
+    assert stats["failed"] == 0
+    assert stats["imported"] == 0
+    updated = test_db.get_active_download("dl-wait-missing")
+    assert updated["status"] == DownloadStatus.WARNING.value
+    assert updated["error_message"].startswith("Files never appeared")
     assert test_db.list_blocklist() == []
 
 
@@ -1317,3 +1453,33 @@ def test_challenge_scan_throttled(test_db):
         worker._scan_slskd_challenges(test_db)
         worker._scan_slskd_challenges(test_db)
     assert scan.call_count == 1
+
+
+def test_acquisition_in_cycle_only_during_poll(test_db, monkeypatch):
+    import threading
+    import time
+
+    worker = AcquisitionWorker()
+    entered = threading.Event()
+    release = threading.Event()
+
+    def fake_poll_once(**kwargs):
+        entered.set()
+        release.wait(timeout=5.0)
+        return {"polled": False}
+
+    monkeypatch.setattr(worker, "poll_once", fake_poll_once)
+    worker.start(db=test_db, poll_interval=3600.0)
+    try:
+        assert entered.wait(timeout=2.0)
+        assert worker.in_cycle() is True
+
+        release.set()
+        deadline = time.monotonic() + 2.0
+        while worker.in_cycle() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert worker.in_cycle() is False
+        assert worker.is_running() is True
+    finally:
+        release.set()
+        worker.stop()

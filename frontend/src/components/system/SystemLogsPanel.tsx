@@ -35,7 +35,7 @@ export const SystemLogsPanel: React.FC = () => {
     <PageFrame
       bodyRef={containerRef}
       ariaLabel="Application log entries"
-      bodyClassName="space-y-1 p-1.5 font-mono text-[11px] leading-relaxed select-text bg-[#0a0a0a] border border-[#222222] rounded-[4px]"
+      bodyClassName="space-y-1 p-1.5 font-mono text-tiny leading-relaxed select-text bg-[#0a0a0a] border border-[#222222] rounded-[4px]"
       nav={
       <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -126,7 +126,7 @@ export const SystemLogsPanel: React.FC = () => {
             onChange={(checked) => logsHook.setShowEvents(checked)}
           />
 
-          <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-[2px] bg-[#141414] border border-[#242424] text-[10px] font-mono">
+          <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-[2px] bg-[#141414] border border-[#242424] text-micro font-mono">
             <span className={`w-2 h-2 rounded-full ${logsHook.isConnected ? 'bg-emerald-500 animate-pulse' : 'bg-neutral-600'}`} />
             <span className={logsHook.isConnected ? 'text-emerald-400' : 'text-neutral-500'}>
               {logsHook.isConnected ? 'LIVE STREAM' : 'DISCONNECTED'}

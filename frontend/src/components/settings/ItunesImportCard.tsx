@@ -1,6 +1,6 @@
 import React, { useRef } from 'react';
 import { Upload, Plus, Trash2, Loader2 } from 'lucide-react';
-import { TapeDeckButton, MachinedCard, SelectionCheckbox, TactileSwitch } from '@/components/ui';
+import { TapeDeckButton, MachinedCard, SelectionCheckbox, StatusChip, TactileSwitch } from '@/components/ui';
 import { useItunesImport } from '@/hooks/useItunesImport';
 import { LIST_MONITOR_MODES, LIST_MONITOR_MODE_LABELS, type ListMonitorMode } from '@/types/importLists';
 import { inputClass, labelClass } from './formClasses';
@@ -92,9 +92,9 @@ export const ItunesImportCard: React.FC = () => {
                   />
                   <span className="min-w-0 flex-1 truncate text-sm text-white" title={p.name}>{p.name}</span>
                   {p.is_smart && (
-                    <span className="px-2 py-0.5 rounded-[2px] bg-[#1a1a1a] border border-[#2a2a2a] text-[10px] font-mono uppercase text-[#e5a00d]">
+                    <StatusChip tone="neutral">
                       Smart
-                    </span>
+                    </StatusChip>
                   )}
                   <span className="text-xs font-mono text-neutral-400 tabular-nums">{p.item_count}</span>
                 </div>
@@ -135,7 +135,7 @@ export const ItunesImportCard: React.FC = () => {
                     <TapeDeckButton aria-label="Remove mapping" icon={<Trash2 className="h-4 w-4" />} onClick={() => imp.removeMapping(i)} />
                   </div>
                   {hits !== undefined && (
-                    <div className="text-[11px] font-mono text-[#22c55e]">{hits} sampled files line up with this mapping</div>
+                    <div className="text-tiny font-mono text-[#22c55e]">{hits} sampled files line up with this mapping</div>
                   )}
                 </div>
               );
@@ -159,7 +159,7 @@ export const ItunesImportCard: React.FC = () => {
                   <option key={m} value={m}>{LIST_MONITOR_MODE_LABELS[m]}</option>
                 ))}
               </select>
-              <p className="mt-1 text-[11px] font-mono text-neutral-500">{MONITOR_HELP[imp.monitorMode]}</p>
+              <p className="mt-1 text-tiny font-mono text-neutral-500">{MONITOR_HELP[imp.monitorMode]}</p>
             </div>
             <div>
               <label htmlFor="itunes-prefix" className={labelClass}>Name prefix (optional)</label>
@@ -195,7 +195,7 @@ export const ItunesImportCard: React.FC = () => {
                 onChange={() => undefined}
               />
             </div>
-            <p className="text-[11px] font-mono text-neutral-500">
+            <p className="text-tiny font-mono text-neutral-500">
               Not available: the library keeps no per-track play count or rating store.
             </p>
           </div>

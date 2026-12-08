@@ -6,7 +6,14 @@ import type {
   ScrobbleServerConfig,
   ScrobbleServerConfigBody,
 } from '@/types/models';
-import { MachinedCard, TapeDeckButton, TactileSwitch, ObsidianModal } from '@/components/ui';
+import {
+  ListRow,
+  MachinedCard,
+  ObsidianModal,
+  StatusChip,
+  TactileSwitch,
+  TapeDeckButton,
+} from '@/components/ui';
 import { copyText } from '@/lib/clipboard';
 
 const inputClass =
@@ -108,7 +115,7 @@ export const ScrobbleAdminPanel: React.FC<ScrobbleAdminPanelProps> = ({
     <div className="space-y-6">
       <MachinedCard className="p-3 sm:p-6">
         <h3 className="text-sm font-bold uppercase tracking-wider text-white mb-4">Server Scrobbling</h3>
-        <form onSubmit={handleSaveServer} className="space-y-4 max-w-2xl">
+        <form onSubmit={handleSaveServer} className="grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-3">
           <div>
             <label htmlFor="scrobble-lastfm-api-key" className={labelClass}>Last.fm API Key</label>
             <input
@@ -138,7 +145,7 @@ export const ScrobbleAdminPanel: React.FC<ScrobbleAdminPanelProps> = ({
             />
           </div>
           {fromEnv && (
-            <p className="text-xs text-neutral-400 font-mono">
+            <p className="col-span-full max-w-prose text-xs text-neutral-400 font-mono">
               Set by LASTFM_API_KEY / LASTFM_API_SECRET environment variables; remove them from the container template to manage the key here.
             </p>
           )}
@@ -156,9 +163,11 @@ export const ScrobbleAdminPanel: React.FC<ScrobbleAdminPanelProps> = ({
               />
             </div>
           )}
-          <TapeDeckButton type="submit" variant="amber" disabled={isSaving}>
-            Save Server Settings
-          </TapeDeckButton>
+          <div className="col-span-full pt-1">
+            <TapeDeckButton type="submit" variant="amber" disabled={isSaving}>
+              Save Server Settings
+            </TapeDeckButton>
+          </div>
         </form>
       </MachinedCard>
 
@@ -204,43 +213,67 @@ export const ScrobbleAdminPanel: React.FC<ScrobbleAdminPanelProps> = ({
 
       <MachinedCard className="p-3 sm:p-6">
         <h3 className="text-sm font-bold uppercase tracking-wider text-white mb-4">Users</h3>
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm text-left">
-            <thead>
-              <tr className="text-xs uppercase font-mono text-neutral-400 border-b border-[#222222]">
-                <th className="py-2 pr-3">User</th>
-                <th className="py-2 pr-3">Last.fm</th>
-                <th className="py-2 pr-3">ListenBrainz</th>
-                <th className="py-2 pr-3">Enabled</th>
-                <th className="py-2" />
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#222222]">
-              {users.map((u) => (
-                <tr key={u.user_id}>
-                  <td className="py-2 pr-3 text-white">{u.username}</td>
-                  <td className="py-2 pr-3 text-neutral-300">{u.lastfm_connected ? u.lastfm_username ?? 'Yes' : '-'}</td>
-                  <td className="py-2 pr-3 text-neutral-300">
-                    {u.listenbrainz_connected ? u.listenbrainz_username ?? 'Yes' : '-'}
-                  </td>
-                  <td className="py-2 pr-3 text-neutral-300">{u.scrobbling_enabled ? 'On' : 'Off'}</td>
-                  <td className="py-2 text-right">
-                    <TapeDeckButton size="sm" onClick={() => openEdit(u)}>
-                      Edit
-                    </TapeDeckButton>
-                  </td>
-                </tr>
-              ))}
-              {users.length === 0 && (
-                <tr>
-                  <td colSpan={5} className="py-4 text-neutral-500 font-mono text-sm">
-                    No users yet.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+        {users.length === 0 ? (
+          <p className="py-4 text-neutral-500 font-mono text-sm">
+            No users yet.
+          </p>
+        ) : (
+          <div className="flex flex-col gap-1">
+            {users.map((u) => {
+              const displayName = u.username ?? 'Unknown user';
+              return (
+                <ListRow
+                  key={u.user_id}
+                  as="div"
+                  title={u.username ?? '-'}
+                  titleText={u.username ?? undefined}
+                  chips={
+                    <>
+                      <StatusChip
+                        tone={u.lastfm_connected ? 'success' : 'off'}
+                        title={
+                          u.lastfm_connected
+                            ? u.lastfm_username ?? 'Connected'
+                            : 'Not connected'
+                        }
+                      >
+                        Last.fm
+                      </StatusChip>
+                      <StatusChip
+                        tone={u.listenbrainz_connected ? 'success' : 'off'}
+                        title={
+                          u.listenbrainz_connected
+                            ? u.listenbrainz_username ?? 'Connected'
+                            : 'Not connected'
+                        }
+                      >
+                        ListenBrainz
+                      </StatusChip>
+                    </>
+                  }
+                  trailing={
+                    <TactileSwitch
+                      checked={u.scrobbling_enabled}
+                      disabled={isSaving}
+                      ariaLabel={`Scrobbling enabled for ${displayName}`}
+                      onChange={(next) => {
+                        void onSaveUser(u.user_id, { scrobbling_enabled: next });
+                      }}
+                    />
+                  }
+                  actions={[
+                    {
+                      key: 'edit',
+                      label: 'Edit',
+                      onSelect: () => openEdit(u),
+                    },
+                  ]}
+                  primaryActionKey="edit"
+                />
+              );
+            })}
+          </div>
+        )}
       </MachinedCard>
 
       <ObsidianModal

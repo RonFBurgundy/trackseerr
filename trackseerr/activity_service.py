@@ -331,21 +331,39 @@ def native_wanted(db: Database, kind: str, page: int, page_size: int, sort_key: 
 # --------------------------------------------------------------------------------------- native: mutating actions
 
 
+def _is_finished_warning_torrent(row: dict[str, Any]) -> bool:
+    """True when a warning-state torrent has already finished downloading (100%) and is seeding."""
+    return (
+        str(row.get("status") or "").lower() == DownloadStatus.WARNING.value
+        and float(row.get("progress") or 0.0) >= 100.0
+    )
+
+
 def _finished_torrent(row: dict[str, Any]) -> bool:
     """True for a torrent whose download finished: it is seeding and must only leave via seed cleanup."""
-    return (str(row.get("protocol") or "").lower() == "torrent"
-            and str(row.get("status") or "").lower() in {DownloadStatus.COMPLETED.value, DownloadStatus.IMPORTED.value})
+    if str(row.get("protocol") or "").lower() != "torrent":
+        return False
+    status = str(row.get("status") or "").lower()
+    if status in {DownloadStatus.COMPLETED.value, DownloadStatus.IMPORTED.value}:
+        return True
+    return _is_finished_warning_torrent(row)
 
 
 def _seeding_torrent(row: dict[str, Any]) -> bool:
-    """True for a torrent in status ``completed``: still seeding and tracked by seed cleanup, so its row is hidden, not deleted."""
-    return (str(row.get("protocol") or "").lower() == "torrent"
-            and str(row.get("status") or "").lower() == DownloadStatus.COMPLETED.value)
+    """True for a finished torrent still tracked by seed cleanup, so its row is hidden, not deleted."""
+    if str(row.get("protocol") or "").lower() != "torrent":
+        return False
+    status = str(row.get("status") or "").lower()
+    if status == DownloadStatus.COMPLETED.value:
+        return True
+    return _is_finished_warning_torrent(row)
 
 
 def _retire_queue_row(db: Database, row: dict[str, Any]) -> None:
     """Takes a row off the queue: a seeding torrent is hidden (seed cleanup still needs it), any other row is deleted."""
     if _seeding_torrent(row):
+        if str(row.get("status") or "").lower() != DownloadStatus.COMPLETED.value:
+            db.update_download_status(str(row["id"]), status=DownloadStatus.COMPLETED.value)
         db.hide_active_download_from_queue(str(row["id"]))
     else:
         db.delete_active_download(str(row["id"]))
@@ -455,10 +473,15 @@ def _search_again(
 
 
 def _blocklist_and_search_again(
-    db: Database, row: dict[str, Any], actor_user_id: Optional[str]
+    db: Database,
+    row: dict[str, Any],
+    actor_user_id: Optional[str],
+    reason: Optional[str] = None,
 ) -> dict[str, Any]:
     """Cancels, blocklists and removes a queue row, then searches for a replacement release."""
     _stop_at_client(db, row)
+    bl_reason = reason or "Blocklisted by an administrator; searching for another release"
+    ev_message = reason or "Blocklisted; searching for another release"
     _blocklist_release(
         db,
         title=str(row.get("title") or ""),
@@ -468,11 +491,11 @@ def _blocklist_and_search_again(
         info_hash=row.get("download_hash"),
         protocol=row.get("protocol"),
         indexer=row.get("indexer"),
-        reason="Blocklisted by an administrator; searching for another release",
+        reason=bl_reason,
         download_id=str(row["id"]),
     )
     db.record_download_event(
-        "deleted", download_id=str(row["id"]), message="Blocklisted; searching for another release"
+        "deleted", download_id=str(row["id"]), message=ev_message
     )
     _retire_queue_row(db, row)
     grabbed, message, _res = _search_again(
@@ -491,7 +514,11 @@ def _blocklist_and_search_again(
 
 
 def native_retry_queue_item(
-    db: Database, download_id: str, actor_user_id: Optional[str] = None, blocklist: bool = False
+    db: Database,
+    download_id: str,
+    actor_user_id: Optional[str] = None,
+    blocklist: bool = False,
+    reason: Optional[str] = None,
 ) -> Optional[dict[str, Any]]:
     """Searches again for the item behind a queue row; None when the row does not exist.
 
@@ -505,7 +532,7 @@ def native_retry_queue_item(
     if row is None:
         return None
     if blocklist:
-        return _blocklist_and_search_again(db, row, actor_user_id)
+        return _blocklist_and_search_again(db, row, actor_user_id, reason=reason)
     grabbed, message, res = _search_again(
         db,
         artist=row.get("artist"),

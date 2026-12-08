@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Optional, Union
 
 from trackseerr.album_years import is_placeholder_date, plausible_year
+from trackseerr.clients.mbid_enricher import VARIOUS_ARTISTS_MBID
 from trackseerr.exclusions import find_exclusion
 from trackseerr.library_monitoring import (
     normalize_secondary_types,
@@ -162,6 +163,15 @@ class LibraryCatalogStoreMixin:
         )
         with self._lock:
             self.conn.execute(sql, (int(count), str(album_id)))
+            self.conn.commit()
+
+    def set_library_album_cover_url(self, album_id: str, cover_url: str) -> None:
+        """Updates the cover_url and updated_at timestamp for a library album."""
+        with self._lock:
+            self.conn.execute(
+                "UPDATE library_albums SET cover_url = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (cover_url, str(album_id)),
+            )
             self.conn.commit()
 
     def get_library_album(self, album_id: str) -> Optional[dict[str, Any]]:
@@ -379,6 +389,14 @@ class LibraryCatalogStoreMixin:
         created_at = d.get("created_at")
 
         with self._lock:
+            # Normal albums own their tracks; Various Artists tracks keep their performer.
+            album_row = self.conn.execute(
+                "SELECT a.artist_id, ar.mbid FROM library_albums a "
+                "LEFT JOIN library_artists ar ON ar.id = a.artist_id WHERE a.id = ?",
+                (album_id,),
+            ).fetchone()
+            if album_row and album_row[0] and str(album_row[1] or "").lower() != VARIOUS_ARTISTS_MBID:
+                artist_id = str(album_row[0])
             if self.conn.execute("SELECT 1 FROM library_tracks WHERE id = ?", (track_id,)).fetchone() is None:
                 # A new id for a track the album already holds is a duplicate, not a new track: reuse the row.
                 dup = None
@@ -1467,6 +1485,57 @@ class LibraryCatalogStoreMixin:
             if len(rows) < batch_size:
                 return
 
+    def iter_library_files_for_cutoff(
+        self, batch_size: int = 500
+    ) -> Iterator[list[dict[str, Any]]]:
+        """Yield batches of library files joined with track and artist quality profile info."""
+        sql_base = (
+            "SELECT f.id, f.cutoff_met, f.quality_name, f.codec, f.bitrate, f.size_bytes, "
+            "t.artist_id, a.name AS artist_name, a.quality_profile_id "
+            "FROM library_files f "
+            "JOIN library_tracks t ON f.track_id = t.id "
+            "JOIN library_artists a ON t.artist_id = a.id"
+        )
+        after: Optional[str] = None
+        limit = int(batch_size)
+        while True:
+            where = " WHERE f.id > ?" if after is not None else ""
+            params: list[Any] = [after, limit] if after is not None else [limit]
+            with self.reader() as conn:
+                rows = conn.execute(
+                    f"{sql_base}{where} ORDER BY f.id LIMIT ?",
+                    params,
+                ).fetchall()
+            if not rows:
+                return
+            yield [dict(row) for row in rows]
+            after = str(rows[-1]["id"])
+            if len(rows) < limit:
+                return
+
+    def set_library_file_cutoff(
+        self,
+        updates: list[tuple[str, bool] | tuple[str, bool, str | None]],
+    ) -> int:
+        """Persist updated ``cutoff_met`` (and optional ``quality_name``) for library files."""
+        if not updates:
+            return 0
+        params = [
+            (1 if item[1] else 0, item[2] if len(item) > 2 else None, str(item[0]))
+            for item in updates
+        ]
+        with self._lock:
+            try:
+                with self.conn:
+                    cur = self.conn.executemany(
+                        "UPDATE library_files SET cutoff_met = ?, quality_name = COALESCE(?, quality_name), updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                        params,
+                    )
+                    return cur.rowcount if cur.rowcount is not None and cur.rowcount >= 0 else len(params)
+            except sqlite3.Error as exc:
+                logger.error("Failed to update library_files cutoff_met (%d row(s)): %s", len(params), exc)
+                raise
+
     def count_library_files_with_track(self) -> int:
         """Counts library files associated with a track."""
         sql = "SELECT COUNT(*) FROM library_files f JOIN library_tracks t ON f.track_id = t.id"
@@ -1889,6 +1958,41 @@ class LibraryCatalogStoreMixin:
             )
             return [self._map_library_file(row) for row in cur.fetchall()]
 
+    def iter_library_file_rows(
+        self, batch_size: int = 5000, *, full: bool = False
+    ) -> Iterator[dict[str, Any]]:
+        """Yields every ``library_files`` row using keyset pagination on ``id``.
+
+        Uses one ``self.reader()`` per batch. When ``full`` is False (default),
+        yields ``id, track_id, file_path, quality_name, codec``. When ``full`` is
+        True, yields all columns mapped via ``_map_library_file``.
+        """
+        step = max(1, int(batch_size))
+        cols = "*" if full else "id, track_id, file_path, quality_name, codec"
+        last_id: Any = None
+        while True:
+            with self.reader() as conn:
+                if last_id is None:
+                    rows = conn.execute(
+                        f"SELECT {cols} FROM library_files ORDER BY id LIMIT ?",
+                        (step,),
+                    ).fetchall()
+                else:
+                    rows = conn.execute(
+                        f"SELECT {cols} FROM library_files WHERE id > ? ORDER BY id LIMIT ?",
+                        (last_id, step),
+                    ).fetchall()
+                batch = [
+                    self._map_library_file(row) if full else dict(row)
+                    for row in rows
+                ]
+            if not batch:
+                break
+            last_id = batch[-1]["id"]
+            yield from batch
+            if len(batch) < step:
+                break
+
     def list_library_file_ids(self) -> list[str]:
         """Lists all library file ids ordered by date added."""
         with self.reader() as conn:
@@ -1899,9 +2003,11 @@ class LibraryCatalogStoreMixin:
 
     def get_library_stats(self) -> dict[str, Any]:
         """Calculates aggregate statistics for the native library catalog."""
+        from trackseerr.library_paging import ARTIST_HAS_CONTENT_CLAUSE
+
         with self.reader() as conn:
             cur = conn.cursor()
-            cur.execute("SELECT COUNT(*) FROM library_artists")
+            cur.execute(f"SELECT COUNT(*) FROM library_artists a WHERE {ARTIST_HAS_CONTENT_CLAUSE}")
             artist_count = int(cur.fetchone()[0] or 0)
 
             cur.execute("SELECT COUNT(*) FROM library_albums")
@@ -1930,7 +2036,7 @@ class LibraryCatalogStoreMixin:
             file_count = int(row[0] or 0) if row else 0
             total_size_bytes = int(row[1] or 0) if row else 0
 
-            cur.execute("SELECT COUNT(*) FROM library_artists WHERE monitored = 1")
+            cur.execute(f"SELECT COUNT(*) FROM library_artists a WHERE a.monitored = 1 AND {ARTIST_HAS_CONTENT_CLAUSE}")
             monitored_artist_count = int(cur.fetchone()[0] or 0)
 
             cur.execute("SELECT COUNT(*) FROM library_tracks WHERE monitored = 1")
@@ -1950,6 +2056,24 @@ class LibraryCatalogStoreMixin:
             )
             missing_track_count = int(cur.fetchone()[0] or 0)
 
+            # IN subquery restricts grouping to albums with at least one file, avoiding a full-table GROUP BY.
+            cur.execute(
+                "SELECT COALESCE(SUM(files >= n), 0), COALESCE(SUM(files < n), 0) "
+                "FROM (SELECT t.album_id, COUNT(*) n, SUM(t.has_file) files "
+                "FROM library_tracks t "
+                "WHERE t.album_id IN (SELECT album_id FROM library_tracks WHERE has_file = 1 AND album_id IS NOT NULL) "
+                "GROUP BY t.album_id)"
+            )
+            album_stats_row = cur.fetchone()
+            complete_album_count = int(album_stats_row[0] or 0) if album_stats_row else 0
+            partial_album_count = int(album_stats_row[1] or 0) if album_stats_row else 0
+
+            cur.execute(
+                "SELECT COUNT(DISTINCT t.album_id) FROM library_files f "
+                "JOIN library_tracks t ON t.id = f.track_id WHERE f.cutoff_met = 0"
+            )
+            cutoff_unmet_album_count = int(cur.fetchone()[0] or 0)
+
             return {
                 "source": "native",
                 "unmonitored_artist_count": artist_count - monitored_artist_count,
@@ -1967,6 +2091,9 @@ class LibraryCatalogStoreMixin:
                 "monitored_artist_count": monitored_artist_count,
                 "monitored_track_count": monitored_track_count,
                 "cutoff_unmet_track_count": cutoff_unmet_track_count,
+                "complete_album_count": complete_album_count,
+                "partial_album_count": partial_album_count,
+                "cutoff_unmet_album_count": cutoff_unmet_album_count,
             }
 
     # -------------------------------------------------------------------------

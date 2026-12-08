@@ -1,9 +1,12 @@
-import React, { useState } from 'react';
-import { Trash2, Plus, Save, X } from 'lucide-react';
-import { TapeDeckButton, MachinedCard, TactileSwitch, ConfirmDangerButton, ActionBar } from '@/components/ui';
+import React, { useId, useState } from 'react';
+import { Plus, Save, X, ChevronDown } from 'lucide-react';
+import { TapeDeckButton, MachinedCard, TactileSwitch, ActionBar, ListRow, StatusChip, ConfirmDialog } from '@/components/ui';
 import type { IndexerItem, MediaManagementSettings } from '@/types/models';
 import { useIndexerDraft, seedingDraftToPayload } from '@/hooks/useIndexerDraft';
+import { useProwlarrGuideOpen } from '@/hooks/useProwlarrGuideOpen';
 import { IndexerSeedingFields } from './IndexerSeedingFields';
+import { AdvancedSetting } from './AdvancedSetting';
+import { SettingHelp } from './SettingHelp';
 import { saveIndexer, deleteIndexer, testIndexer } from '@/services/settingsService';
 import { compactInputClass, compactLabelClass } from './formClasses';
 
@@ -13,14 +16,26 @@ export interface IndexersPanelProps {
   media?: MediaManagementSettings | null;
   reload: () => Promise<void>;
   onToast: (msg: string, tone?: 'ok' | 'error') => void;
+  showAdvanced?: boolean;
+  onShowAdvancedChange?: (next: boolean) => void;
 }
 
-export const IndexersPanel: React.FC<IndexersPanelProps> = ({ indexers, media, reload, onToast }) => {
+export const IndexersPanel: React.FC<IndexersPanelProps> = ({
+  indexers,
+  media,
+  reload,
+  onToast,
+  showAdvanced = false,
+  onShowAdvancedChange,
+}) => {
   const draft = useIndexerDraft();
   const { editingId, name, url, apiKey, indexerType, seeding, packScan, priority, enabled } = draft;
   const editing = indexers.find((i) => i.id === editingId) ?? null;
   const showSeeding = indexerType === 'torznab';
   const [isSaving, setIsSaving] = useState<boolean>(false);
+  const [confirmDelete, setConfirmDelete] = useState<IndexerItem | null>(null);
+  const [guideOpen, setGuideOpen] = useProwlarrGuideOpen(indexers.length === 0);
+  const guideId = useId();
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -82,56 +97,123 @@ export const IndexersPanel: React.FC<IndexersPanelProps> = ({ indexers, media, r
 
   return (
     <div className="space-y-6">
+      <MachinedCard className="w-full p-3 sm:p-4">
+        <button
+          type="button"
+          aria-expanded={guideOpen}
+          aria-controls={guideId}
+          onClick={() => setGuideOpen(!guideOpen)}
+          className="w-full flex items-center justify-between gap-3 text-left"
+        >
+          <span className="flex items-center gap-3 min-w-0">
+            <h4 className="text-xs font-bold uppercase font-mono text-white">Sync from Prowlarr (recommended)</h4>
+            {!guideOpen && (
+              <span className="text-tiny text-neutral-500 hidden sm:inline truncate">
+                Set up in Prowlarr → Settings → Apps → Lidarr
+              </span>
+            )}
+          </span>
+          <ChevronDown
+            className={`h-4 w-4 shrink-0 text-neutral-400 transition-transform ${guideOpen ? 'rotate-180' : ''}`}
+          />
+        </button>
+        {guideOpen && (
+          <div id={guideId} className="mt-3 space-y-2 text-xs text-neutral-300">
+            <p>Prowlarr sends its music indexers to TrackSeerr for you. You set this up in Prowlarr, not here.</p>
+            <ol className="list-decimal pl-5 space-y-1 sm:columns-2 sm:gap-6">
+              <li className="break-inside-avoid">
+                In Prowlarr, open <strong>Settings → Apps</strong> and click <strong>+</strong>.
+              </li>
+              <li className="break-inside-avoid">
+                Choose <strong>Lidarr</strong> (TrackSeerr speaks the Lidarr language).
+              </li>
+              <li className="break-inside-avoid">
+                <strong>Prowlarr Server</strong>: the address TrackSeerr uses to reach Prowlarr, e.g.{' '}
+                <code className="font-mono text-[#e5a00d]">http://prowlarr:9696</code>.
+              </li>
+              <li className="break-inside-avoid">
+                <strong>Lidarr Server</strong>: your TrackSeerr core address, e.g.{' '}
+                <code className="font-mono text-[#e5a00d]">http://trackseerr:5250</code> (two-container setup:{' '}
+                <code className="font-mono text-[#e5a00d]">http://trackseerr-core:5251</code>; the public Requests
+                container won&apos;t work).
+              </li>
+              <li className="break-inside-avoid">
+                <strong>API Key</strong>: your TrackSeerr API key from <strong>Settings → General → Security</strong>.
+              </li>
+              <li className="break-inside-avoid">
+                Leave <strong>Sync Level</strong> on <strong>Full Sync</strong>, click <strong>Test</strong>,{' '}
+                <strong>Save</strong>, then <strong>Sync App Indexers</strong>.
+              </li>
+            </ol>
+            <p className="text-tiny text-neutral-500">
+              Synced indexers appear in the list below and stay up to date. Prowlarr only sends indexers with music
+              categories.
+            </p>
+          </div>
+        )}
+      </MachinedCard>
+
       {indexers.length === 0 ? (
-        <p className="text-xs font-mono text-neutral-500 py-4">No indexers registered yet.</p>
+        <p className="text-xs font-mono text-neutral-500 py-4">
+          No indexers yet. Sync them from Prowlarr (above) or add one by hand (below).
+        </p>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 content-start">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-2 content-start">
           {indexers.map((idx) => (
-            <MachinedCard key={idx.id} className={`p-3 sm:p-4 flex items-center justify-between gap-3 ${idx.enabled ? '' : 'opacity-60'}`}>
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="font-bold text-sm text-white">{idx.name}</span>
-                  <span className="px-1.5 py-0.5 rounded-[2px] bg-[#1a1a1a] text-[10px] font-mono uppercase text-[#e5a00d]">
-                    {idx.indexer_type}
-                  </span>
-                  <span className="px-1.5 py-0.5 rounded-[2px] bg-[#1a1a1a] text-[10px] font-mono uppercase text-neutral-300">
-                    P{idx.priority}
-                  </span>
-                  {idx.pack_scan !== 'off' && (
-                    <span className="px-1.5 py-0.5 rounded-[2px] bg-[#1a1a1a] text-[10px] font-mono uppercase text-[#e5a00d]">
-                      Packs
-                    </span>
-                  )}
-                  {!idx.enabled && (
-                    <span className="px-1.5 py-0.5 rounded-[2px] bg-[#1a1a1a] text-[10px] font-mono uppercase text-neutral-500">
-                      Disabled
-                    </span>
-                  )}
-                </div>
-                <p className="text-xs text-neutral-400 font-mono mt-1 truncate max-w-xs">{idx.host_url}</p>
-              </div>
-              <div className="flex items-center gap-2">
-                <TapeDeckButton size="sm" onClick={() => draft.startEdit(idx)}>
-                  Edit
-                </TapeDeckButton>
-                <TapeDeckButton size="sm" onClick={() => void handleTest(idx)}>
-                  Test
-                </TapeDeckButton>
-                <ConfirmDangerButton
-                  onConfirm={() => void handleDelete(idx.id)}
-                  icon={<Trash2 className="h-3 w-3" />}
-                  ariaLabel="Delete indexer"
-                  confirmLabel="Confirm Delete"
-                />
-              </div>
-            </MachinedCard>
+            <ListRow
+              key={idx.id}
+              as="div"
+              title={idx.name}
+              titleText={idx.name}
+              subtitle={<span className="font-mono">{idx.host_url}</span>}
+              tone={idx.enabled ? 'default' : 'dim'}
+              chips={
+                <>
+                  <StatusChip tone="neutral">{idx.indexer_type}</StatusChip>
+                  <StatusChip tone="neutral">P{idx.priority}</StatusChip>
+                  {idx.pack_scan !== 'off' && <StatusChip tone="neutral">Packs</StatusChip>}
+                  {!idx.enabled && <StatusChip tone="off">Disabled</StatusChip>}
+                </>
+              }
+              primaryActionKey="edit"
+              actions={[
+                { key: 'edit', label: 'Edit', onSelect: () => draft.startEdit(idx) },
+                { key: 'test', label: 'Test', onSelect: () => void handleTest(idx) },
+                { key: 'delete', label: 'Delete', variant: 'danger', onSelect: () => setConfirmDelete(idx) },
+              ]}
+            />
           ))}
         </div>
       )}
 
-      <MachinedCard className="p-3 sm:p-5 max-w-xl">
-        <h4 className="text-xs font-bold uppercase font-mono text-white mb-4">{editing ? `Edit Indexer (${editing.name})` : 'Add New Indexer (Torznab / Newznab)'}</h4>
-        <form onSubmit={handleAdd} className="space-y-4">
+      <ConfirmDialog
+        isOpen={confirmDelete !== null}
+        title={confirmDelete ? `Delete ${confirmDelete.name}?` : 'Delete?'}
+        confirmLabel="Delete"
+        onConfirm={() => {
+          if (confirmDelete) void handleDelete(confirmDelete.id);
+          setConfirmDelete(null);
+        }}
+        onCancel={() => setConfirmDelete(null)}
+      >
+        This removes it from TrackSeerr.
+      </ConfirmDialog>
+
+      <MachinedCard className="p-3 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#222222] pb-3 mb-4">
+          <h4 className="text-xs font-bold uppercase font-mono text-white">
+            {editing ? `Edit Indexer (${editing.name})` : 'Add an indexer by hand (Torznab / Newznab)'}
+          </h4>
+          {onShowAdvancedChange && (
+            <TactileSwitch
+              checked={showAdvanced}
+              onChange={onShowAdvancedChange}
+              label="Show advanced"
+              name="show_advanced"
+            />
+          )}
+        </div>
+        <form onSubmit={handleAdd} className="grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-3">
           <div>
             <label htmlFor="indexer-name" className={compactLabelClass}>Name</label>
             <input id="indexer-name" name="name"
@@ -143,25 +225,25 @@ export const IndexersPanel: React.FC<IndexersPanelProps> = ({ indexers, media, r
               className={compactInputClass}
             />
           </div>
-          <div>
+          <div className="col-span-full">
             <label htmlFor="indexer-url" className={compactLabelClass}>URL</label>
             <input id="indexer-url" name="url"
               type="url"
               required
               value={url}
               onChange={(e) => draft.setUrl(e.target.value)}
-              placeholder="http://prowlarr:9696/1"
+              placeholder="https://indexer.example.com/torznab"
               className={compactInputClass}
             />
-            <p className="text-[10px] font-mono text-neutral-500 mt-1">
-              The indexer's Torznab or Newznab address. To add all your Prowlarr indexers at once, add TrackSeerr as a Lidarr app in Prowlarr instead.
-            </p>
+            <SettingHelp more="Paste the indexer's Torznab or Newznab address, without /api.">
+              Only for indexers you don&apos;t manage in Prowlarr.
+            </SettingHelp>
           </div>
           <div>
             <label htmlFor="indexer-api-key" className={compactLabelClass}>API Key</label>
             <input id="indexer-api-key" name="api-key" type="password" autoComplete="off" value={apiKey} onChange={(e) => draft.setApiKey(e.target.value)} className={compactInputClass} />
           </div>
-          <div>
+          <AdvancedSetting show={showAdvanced} className="col-span-full">
             <label htmlFor="indexer-priority" className={compactLabelClass}>Priority</label>
             <input
               id="indexer-priority"
@@ -175,21 +257,21 @@ export const IndexersPanel: React.FC<IndexersPanelProps> = ({ indexers, media, r
               onChange={(e) => draft.setPriority(Number(e.target.value))}
               className={compactInputClass}
             />
-            <p className="text-[10px] font-mono text-neutral-500 mt-1">
-              1 = most preferred. Only breaks ties between otherwise equal releases; a better release from a
-              lower-priority indexer still wins.
-            </p>
-          </div>
-          <TactileSwitch id="indexer-enabled" name="enabled" label="Enabled" checked={enabled} onChange={draft.setEnabled} />
+            <SettingHelp more="Only breaks ties between otherwise equal releases; a better release from a lower-priority indexer still wins.">
+              1 = most preferred.
+            </SettingHelp>
+          </AdvancedSetting>
           {showSeeding && (
             <>
-              <IndexerSeedingFields
-                value={seeding}
-                onChange={draft.setSeedingField}
-                globalSeedRatio={media?.seed_ratio_limit}
-                globalSeedTimeMinutes={media?.seed_time_limit_minutes}
-              />
-              <div>
+              <AdvancedSetting show={showAdvanced} className="col-span-full">
+                <IndexerSeedingFields
+                  value={seeding}
+                  onChange={draft.setSeedingField}
+                  globalSeedRatio={media?.seed_ratio_limit}
+                  globalSeedTimeMinutes={media?.seed_time_limit_minutes}
+                />
+              </AdvancedSetting>
+              <AdvancedSetting show={showAdvanced} className="col-span-full">
                 <label htmlFor="indexer-pack-scan" className={compactLabelClass}>Index packs</label>
                 <select
                   id="indexer-pack-scan"
@@ -202,13 +284,16 @@ export const IndexersPanel: React.FC<IndexersPanelProps> = ({ indexers, media, r
                   <option value="auto">Packs only (recommended)</option>
                   <option value="all">Every torrent</option>
                 </select>
-                <p className="text-[10px] font-mono text-neutral-500 mt-1">
-                  TrackSeerr reads the file list inside pack and pool torrents from this indexer, so songs buried in them can be found and downloaded on their own. Needs qBittorrent.
-                </p>
-              </div>
+                <SettingHelp more="Needs qBittorrent. Lets TrackSeerr find and download individual songs buried inside pack and pool torrents.">
+                  Read file lists inside pack torrents from this indexer.
+                </SettingHelp>
+              </AdvancedSetting>
             </>
           )}
-          <ActionBar align="end" className="pt-2">
+          <div className="col-span-full pt-1">
+            <TactileSwitch id="indexer-enabled" name="enabled" label="Enabled" checked={enabled} onChange={draft.setEnabled} />
+          </div>
+          <ActionBar align="end" className="col-span-full pt-2">
             {editing && (
               <TapeDeckButton type="button" size="sm" onClick={draft.reset} icon={<X className="h-3.5 w-3.5" />}>
                 Cancel

@@ -2,6 +2,7 @@ import React from 'react';
 import { Calendar as CalendarIcon, Disc3 } from 'lucide-react';
 import type { CalendarItem, CalendarStatus } from '@/types/calendar';
 import { CalendarStatusChip } from './CalendarStatusChip';
+import { StatusChip } from '@/components/ui';
 import { routeToHash } from '@/hooks/useAppRoute';
 import { toDateKey } from '@/hooks/useCalendar';
 
@@ -72,12 +73,12 @@ export const CalendarAgenda: React.FC<CalendarAgendaProps> = ({ items, onNavigat
               <span className="text-xs font-mono font-bold uppercase tracking-wider text-[var(--text-primary)] flex items-center gap-2">
                 {dayLabel}
                 {isToday && (
-                  <span className="text-[10px] font-bold text-[var(--accent-amber)] bg-[var(--accent-amber)]/10 px-1.5 py-0.2 rounded-[2px]">
+                  <StatusChip tone="attention">
                     Today
-                  </span>
+                  </StatusChip>
                 )}
               </span>
-              <span className="text-[11px] font-mono text-[var(--text-muted)]">
+              <span className="text-tiny font-mono text-[var(--text-muted)]">
                 {dayItems.length} {dayItems.length === 1 ? 'release' : 'releases'}
               </span>
             </div>
@@ -126,9 +127,9 @@ export const CalendarAgenda: React.FC<CalendarAgendaProps> = ({ items, onNavigat
                           {item.title}
                         </span>
                         {item.album_type && (
-                          <span className="text-[10px] font-mono uppercase text-[var(--text-muted)] border border-[#262626] px-1 rounded-[2px] shrink-0">
+                          <StatusChip tone="neutral" className="shrink-0">
                             {item.album_type}
-                          </span>
+                          </StatusChip>
                         )}
                       </div>
                       <span className="text-xs text-[var(--text-secondary)] truncate">{item.artist_name}</span>

@@ -13,6 +13,7 @@ from trackseerr.api.app import create_app
 from trackseerr.api.dependencies import get_config, get_db
 from trackseerr.auth import create_session_token, get_or_create_secret_key
 from trackseerr.config import Config
+from trackseerr.library_health import record_weak_match, resolve_confident_weak_findings
 from trackseerr.models import (
     ActiveDownload, DownloadClientConfig, DownloadDriverType, DownloadStatus,
     LibraryAlbum, LibraryArtist, LibraryFile, LibraryTrack,
@@ -110,8 +111,20 @@ def test_weak_match_import_records_finding_at_placed_path(db, tmp_path):
     f = findings[0]
     assert f["path"] == placed["file_path"] and Path(f["path"]).is_relative_to(music)
     assert f["cause"] == "weak_tag_match"
-    assert f["detail"] == {"track_id": "trk-1", "title": "One More Time", "source_name": "Daft.Punk.Discovery.FLAC",
-                           "strength": "weak"}
+    assert f["detail"] == {
+        "track_id": "trk-1",
+        "title": "One More Time",
+        "source_name": "Daft.Punk.Discovery.FLAC",
+        "strength": "weak",
+        "reason": "title_close",
+        "file_title": "One More Tim",
+        "file_track_number": None,
+        "file_disc_number": 1,
+        "file_duration": None,
+        "track_number": 1,
+        "disc_number": 1,
+        "track_duration": None,
+    }
 
 
 def test_strong_match_import_records_nothing(db, tmp_path):
@@ -125,6 +138,76 @@ def test_recording_failure_does_not_break_the_import(db, tmp_path):
         _import(db, tmp_path, FUZZY)
     assert db.get_library_file_for_track("trk-1") is not None
     assert db.get_active_download("dl-1")["status"] != "failed"
+
+
+def test_resolve_confident_weak_findings_clears_safe_ones(db):
+    record_weak_match(
+        db,
+        "/music/a/01.flac",
+        track_id="trk-1",
+        title="Picture to Burn",
+        source_name="dl",
+        strength="weak",
+        reason="title_tie_duration",
+        file_title="Picture to Burn",
+        file_duration=173.9,
+        track_duration=173.0,
+    )
+    record_weak_match(
+        db,
+        "/music/a/02.flac",
+        track_id="trk-2",
+        title="Laugh, Love, Fuck",
+        source_name="dl",
+        strength="weak",
+        reason="title_close",
+        file_title="Laugh/Love/Fuck",
+        file_duration=180.0,
+        track_duration=0.0,
+    )
+    record_weak_match(
+        db,
+        "/music/a/03.flac",
+        track_id="trk-3",
+        title="Should've Said No",
+        source_name="dl",
+        strength="weak",
+        reason="title_tie_first",
+        file_title="Should've Said No",
+        file_duration=245.0,
+        track_duration=224.0,
+    )
+
+    resolved = resolve_confident_weak_findings(db)
+    assert resolved == 2
+    remaining = db.list_library_health_findings()
+    assert len(remaining) == 1
+    assert remaining[0]["path"] == "/music/a/03.flac"
+
+
+def test_resolve_confident_weak_findings_keeps_dismissed(db):
+    path = "/music/a/dismissed.flac"
+    record_weak_match(
+        db,
+        path,
+        track_id="trk-1",
+        title="Picture to Burn",
+        source_name="dl",
+        strength="weak",
+        reason="title_tie_duration",
+        file_title="Picture to Burn",
+        file_duration=173.9,
+        track_duration=173.0,
+    )
+    with db._lock:
+        db.conn.execute("UPDATE library_health_findings SET dismissed = 1 WHERE path = ?", (path,))
+        db.conn.commit()
+
+    assert resolve_confident_weak_findings(db) == 0
+    rows = db.list_library_health_findings(include_dismissed=True)
+    assert len(rows) == 1
+    assert rows[0]["path"] == path
+    assert rows[0]["dismissed"] == 1
 
 
 # ------------------------------------------------------------------ re-match through manual import

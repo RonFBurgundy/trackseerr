@@ -31,7 +31,7 @@ export type TagPickerProps = TagPickerCommon &
 const chipBase =
   "relative inline-flex h-7 max-w-full items-center gap-1 rounded-[3px] border px-2 text-xs font-mono transition-colors after:absolute after:-inset-0.5 after:content-[''] focus-visible:outline-none focus-visible:border-[var(--accent-amber)] disabled:opacity-50";
 const chipOff = 'border-[var(--border-default)] bg-[var(--bg-surface-elevated)] text-[var(--text-secondary)] hover:text-white';
-const chipOn = 'border-[var(--accent-amber)]/60 bg-[var(--accent-amber)]/10 text-[var(--accent-amber)]';
+const chipOn = 'border-amber/60 bg-amber/10 text-[var(--accent-amber)]';
 
 /**
  * Multi-select of existing tags as toggle chips, plus inline create. Type to filter; Enter toggles the single or
@@ -102,7 +102,7 @@ export const TagPicker: React.FC<TagPickerProps> = (props) => {
 
   const shownError = error ?? problem ?? loadError;
   const labelClass = compact
-    ? 'mb-0.5 block truncate text-[10px] font-mono uppercase tracking-wider text-neutral-400'
+    ? 'mb-0.5 block truncate text-micro font-mono uppercase tracking-wider text-neutral-400'
     : 'mb-1 block text-xs font-mono uppercase tracking-wider text-[var(--text-secondary)] sm:mb-1.5';
 
   return (
@@ -182,26 +182,26 @@ export const TagPicker: React.FC<TagPickerProps> = (props) => {
             type="button"
             disabled={disabled || creating}
             onClick={() => void create()}
-            className={`${chipBase} border-dashed border-[var(--accent-amber)]/50 text-[var(--accent-amber)] hover:bg-[var(--accent-amber)]/10`}
+            className={`${chipBase} border-dashed border-amber/50 text-[var(--accent-amber)] hover:bg-amber/10`}
           >
             <Plus className="h-3 w-3 shrink-0" aria-hidden="true" />
             <span className="truncate">{`Create "${query}"`}</span>
           </button>
         )}
         {!loading && tags.length === 0 && query === '' && orphans.length === 0 && (
-          <span className="text-[11px] font-mono text-[var(--text-muted)]">No tags yet. Type a name to create one.</span>
+          <span className="text-tiny font-mono text-[var(--text-muted)]">No tags yet. Type a name to create one.</span>
         )}
         {!loading && tags.length > 0 && visible.length === 0 && !canCreate && problem === null && (
-          <span className="text-[11px] font-mono text-[var(--text-muted)]">No matching tags.</span>
+          <span className="text-tiny font-mono text-[var(--text-muted)]">No matching tags.</span>
         )}
       </div>
       {shownError ? (
-        <p id={`${id}-msg`} role="alert" className="mt-1 text-[11px] font-mono text-[var(--status-error)]">
+        <p id={`${id}-msg`} role="alert" className="mt-1 text-tiny font-mono text-[var(--status-error)]">
           {shownError}
         </p>
       ) : (
         hint && (
-          <div id={`${id}-hint`} className="mt-1 text-[11px] font-mono text-[var(--text-muted)]">
+          <div id={`${id}-hint`} className="mt-1 text-tiny font-mono text-[var(--text-muted)]">
             {hint}
           </div>
         )

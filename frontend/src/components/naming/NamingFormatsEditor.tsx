@@ -3,6 +3,8 @@ import { AlertTriangle, HelpCircle, Loader2, Wand2 } from 'lucide-react';
 import { NamingHelpModal } from './NamingHelpModal';
 import { getNamingPresets, previewNamingFormats } from '@/services/namingService';
 import { TactileSwitch } from '@/components/ui';
+import { AdvancedSetting } from '@/components/settings/AdvancedSetting';
+import { SettingHelp } from '@/components/settings/SettingHelp';
 import type {
   FeaturedArtists,
   NamingFormatKey,
@@ -35,13 +37,13 @@ const FormatPreviewSamples: React.FC<FormatPreviewSamplesProps> = ({ preview }) 
   return (
     <div className="rounded-[3px] border border-[#1f1f1f] bg-[#0a0a0a] p-2.5 space-y-1.5">
       {preview.warnings.map((w) => (
-        <div key={w} className="flex items-start gap-1.5 text-[11px] text-amber-400 font-mono">
+        <div key={w} className="flex items-start gap-1.5 text-tiny text-amber-400 font-mono">
           <AlertTriangle className="h-3 w-3 mt-0.5 shrink-0" />
           <span>{w}</span>
         </div>
       ))}
       {preview.samples.map((s) => (
-        <div key={s.sample_id} className="text-[11px] font-mono leading-snug">
+        <div key={s.sample_id} className="text-tiny font-mono leading-snug">
           <span className="text-neutral-500">{s.sample_name}</span>
           <div className="text-emerald-300 break-all">{s.output || '(empty)'}</div>
         </div>
@@ -54,6 +56,8 @@ interface FieldSpec {
   key: NamingFormatKey;
   label: string;
   hint: string;
+  hintMore?: string;
+  advanced?: boolean;
   placeholder: string;
   tokens: string[];
 }
@@ -69,7 +73,8 @@ const FIELDS: FieldSpec[] = [
   {
     key: 'standard_track_format',
     label: 'Standard Track Format',
-    hint: "Path below the artist folder: album folder(s) '/' file name. Used for single-disc releases.",
+    hint: "Path below the artist folder: album folder(s) '/' file name.",
+    hintMore: 'Used for single-disc releases.',
     placeholder: '{Album Title}{ - [{Album Type}]}{ (Release Year)}/{track:00} - {Track Title}',
     tokens: [
       '{Album Title}',
@@ -91,6 +96,7 @@ const FIELDS: FieldSpec[] = [
     key: 'multi_disc_track_format',
     label: 'Multi Disc Track Format',
     hint: 'Same as above, used when the release has more than one disc.',
+    advanced: true,
     placeholder:
       '{Album Title}{ - [{Album Type}]}{ (Release Year)}/Disc {medium:00}/{track:00} - {Track Title}',
     tokens: [
@@ -143,6 +149,9 @@ export interface NamingFormatsEditorProps {
   /** Other settings that change how formats render (root path, colon replacement, clean names). */
   context?: NamingPreviewContext;
   onChange: (patch: Partial<NamingPreset>) => void;
+  showAdvanced?: boolean;
+  /** Optional extra compilation controls rendered directly under Compilation artist folder. */
+  compilationExtras?: React.ReactNode;
 }
 
 /**
@@ -150,7 +159,13 @@ export interface NamingFormatsEditorProps {
  * token shortcuts, presets (Trackseerr / TRaSH Guides / Plex / ...) and a live, server-rendered
  * preview of each format against several sample inputs.
  */
-export const NamingFormatsEditor: React.FC<NamingFormatsEditorProps> = ({ value, context, onChange }) => {
+export const NamingFormatsEditor: React.FC<NamingFormatsEditorProps> = ({
+  value,
+  context,
+  onChange,
+  showAdvanced = true,
+  compilationExtras,
+}) => {
   const [catalog, setCatalog] = useState<NamingPresetCatalog>({
     presets: {},
     descriptions: {},
@@ -253,7 +268,7 @@ export const NamingFormatsEditor: React.FC<NamingFormatsEditorProps> = ({ value,
             onClick={() => setHelpOpen(true)}
             aria-label="Naming token help"
             title="Show accepted tokens and what they produce"
-            className="ml-auto flex items-center gap-1 text-[11px] font-mono text-neutral-400 hover:text-[#e5a00d]"
+            className="ml-auto flex items-center gap-1 text-tiny font-mono text-neutral-400 hover:text-[#e5a00d]"
           >
             <HelpCircle className="h-4 w-4" />
             Tokens
@@ -266,7 +281,7 @@ export const NamingFormatsEditor: React.FC<NamingFormatsEditorProps> = ({ value,
               type="button"
               title={catalog.descriptions[name]}
               onClick={() => onChange(presetPatch(preset))}
-              className={`text-[11px] font-mono px-2.5 py-1 rounded-[3px] border transition-colors ${
+              className={`text-tiny font-mono px-2.5 py-1 rounded-[3px] border transition-colors ${
                 activePreset === name
                   ? 'border-[#e5a00d] text-[#e5a00d] bg-[#e5a00d]/10'
                   : 'border-[#2a2a2a] text-neutral-300 hover:border-[#e5a00d]/60'
@@ -277,14 +292,14 @@ export const NamingFormatsEditor: React.FC<NamingFormatsEditorProps> = ({ value,
           ))}
         </div>
         {activePreset && catalog.descriptions[activePreset] && (
-          <p className="text-[11px] text-neutral-500 font-mono mt-1.5">{catalog.descriptions[activePreset]}</p>
+          <p className="text-tiny text-neutral-500 font-mono mt-1.5">{catalog.descriptions[activePreset]}</p>
         )}
       </div>
 
       {FIELDS.map((field) => {
         const preview = previews[field.key];
-        return (
-          <div key={field.key} className="space-y-2">
+        const block = (
+          <div className="space-y-2">
             <div>
               <label htmlFor={`naming-${field.key}`} className={LABEL_CLASS}>
                 {field.label}
@@ -302,14 +317,14 @@ export const NamingFormatsEditor: React.FC<NamingFormatsEditorProps> = ({ value,
                 placeholder={field.placeholder}
                 className={INPUT_CLASS}
               />
-              <p className="text-[11px] text-neutral-500 font-mono mt-1">{field.hint}</p>
+              <SettingHelp more={field.hintMore}>{field.hint}</SettingHelp>
               <div className="flex flex-wrap gap-1 mt-1.5">
                 {field.tokens.map((token) => (
                   <button
                     key={token}
                     type="button"
                     onClick={() => insertToken(field.key, token)}
-                    className="text-[10px] font-mono px-1.5 py-0.5 rounded-[3px] bg-[#161616] border border-[#2a2a2a] text-neutral-400 hover:text-white hover:border-[#e5a00d]/60"
+                    className="text-micro font-mono px-1.5 py-0.5 rounded-[3px] bg-[#161616] border border-[#2a2a2a] text-neutral-400 hover:text-white hover:border-[#e5a00d]/60"
                   >
                     {token}
                   </button>
@@ -320,47 +335,64 @@ export const NamingFormatsEditor: React.FC<NamingFormatsEditorProps> = ({ value,
             <FormatPreviewSamples preview={preview} />
           </div>
         );
+
+        if (field.advanced) {
+          return (
+            <AdvancedSetting key={field.key} show={showAdvanced}>
+              {block}
+            </AdvancedSetting>
+          );
+        }
+        return <React.Fragment key={field.key}>{block}</React.Fragment>;
       })}
 
-      <div className="space-y-2">
-        <div>
-          <label htmlFor="naming-compilation_track_format" className={LABEL_CLASS}>
-            Compilation File Name (optional)
-          </label>
-          <input
-            id="naming-compilation_track_format"
-            name="compilation_track_format"
-            type="text"
-            spellCheck={false}
-            value={compilation}
-            onChange={(e) => onChange({ compilation_track_format: e.target.value })}
-            placeholder="{track:00} - {Track ArtistName} - {Track Title}"
-            className={INPUT_CLASS}
-          />
-          <p className="text-[11px] text-neutral-500 font-mono mt-1">
-            File name for Various Artists / compilation releases; &#123;Track ArtistName&#125; is each track's own artist. Leave empty to use the track formats above.
-          </p>
+      <div className="pt-3 border-t border-[#1f1f1f] space-y-3">
+        <h5 className="text-xs font-bold uppercase font-mono text-white">Compilations</h5>
+
+        <div className="space-y-2">
+          <div>
+            <label htmlFor="naming-compilation_track_format" className={LABEL_CLASS}>
+              Compilation File Name (optional)
+            </label>
+            <input
+              id="naming-compilation_track_format"
+              name="compilation_track_format"
+              type="text"
+              spellCheck={false}
+              value={compilation}
+              onChange={(e) => onChange({ compilation_track_format: e.target.value })}
+              placeholder="{track:00} - {Track ArtistName} - {Track Title}"
+              className={INPUT_CLASS}
+            />
+            <SettingHelp more="Leave empty to use the track formats above.">
+              File name for Various Artists / compilation releases; &#123;Track ArtistName&#125; is each track&apos;s own artist.
+            </SettingHelp>
+          </div>
+
+          <FormatPreviewSamples preview={previews.compilation_track_format} />
         </div>
 
-        <FormatPreviewSamples preview={previews.compilation_track_format} />
-      </div>
+        <AdvancedSetting show={showAdvanced}>
+          <div>
+            <label htmlFor="naming-compilation_artist_folder" className={LABEL_CLASS}>
+              Compilation artist folder
+            </label>
+            <input
+              id="naming-compilation_artist_folder"
+              name="compilation_artist_folder"
+              type="text"
+              spellCheck={false}
+              value={context?.compilation_artist_folder ?? 'Various Artists'}
+              onChange={(e) => onChange({ compilation_artist_folder: e.target.value })}
+              className={INPUT_CLASS}
+            />
+            <SettingHelp>
+              Folder that holds Various Artists albums, e.g. Various Artists, VA or Compilations.
+            </SettingHelp>
+          </div>
+        </AdvancedSetting>
 
-      <div>
-        <label htmlFor="naming-compilation_artist_folder" className={LABEL_CLASS}>
-          Compilation artist folder
-        </label>
-        <input
-          id="naming-compilation_artist_folder"
-          name="compilation_artist_folder"
-          type="text"
-          spellCheck={false}
-          value={context?.compilation_artist_folder ?? 'Various Artists'}
-          onChange={(e) => onChange({ compilation_artist_folder: e.target.value })}
-          className={INPUT_CLASS}
-        />
-        <p className="text-[11px] text-neutral-500 font-mono mt-1">
-          Folder that holds Various Artists albums, e.g. Various Artists, VA or Compilations.
-        </p>
+        {compilationExtras}
       </div>
 
       <div>
@@ -383,9 +415,9 @@ export const NamingFormatsEditor: React.FC<NamingFormatsEditorProps> = ({ value,
           <option value="remixer">Remixer</option>
           <option value="as_credited">As credited on MusicBrainz</option>
         </select>
-        <p className="text-[11px] text-neutral-500 font-mono mt-1">
+        <SettingHelp>
           Who a remix is filed under in file names and the ARTIST tag.
-        </p>
+        </SettingHelp>
       </div>
 
       <div>
@@ -408,42 +440,44 @@ export const NamingFormatsEditor: React.FC<NamingFormatsEditorProps> = ({ value,
           <option value="in_artist">Add to the artist (A feat. B)</option>
           <option value="drop">Leave out</option>
         </select>
-        <p className="text-[11px] text-neutral-500 font-mono mt-1">
+        <SettingHelp>
           Where feat. credits go in file names and the ARTIST tag.
-        </p>
+        </SettingHelp>
       </div>
 
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <span className={LABEL_CLASS}>Replace illegal characters</span>
-          <p className="text-[11px] text-neutral-500 font-mono">
-            On: ? becomes !, * becomes -, / and \ become +. Off: they're removed. Matches Lidarr's option of the same
-            name.
-          </p>
+      <AdvancedSetting show={showAdvanced}>
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <span className={LABEL_CLASS}>Replace illegal characters</span>
+            <SettingHelp more="Matches Lidarr's option of the same name.">
+              On: ? becomes !, * becomes -, / and \ become +. Off: they&apos;re removed.
+            </SettingHelp>
+          </div>
+          <TactileSwitch
+            checked={context?.replace_illegal_characters ?? true}
+            onChange={(val) => onChange({ replace_illegal_characters: val })}
+            ariaLabel="Replace illegal characters"
+            name="replace_illegal_characters"
+          />
         </div>
-        <TactileSwitch
-          checked={context?.replace_illegal_characters ?? true}
-          onChange={(val) => onChange({ replace_illegal_characters: val })}
-          ariaLabel="Replace illegal characters"
-          name="replace_illegal_characters"
-        />
-      </div>
+      </AdvancedSetting>
 
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <span className={LABEL_CLASS}>Rename artist folders</span>
-          <p className="text-[11px] text-neutral-500 font-mono">
-            Off (recommended): existing artist folders are kept, as Lidarr does; only album folders and file names are
-            tidied. New artists use the format above. On: artist folders are renamed to match the format too.
-          </p>
+      <AdvancedSetting show={showAdvanced}>
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <span className={LABEL_CLASS}>Rename artist folders</span>
+            <SettingHelp more="New artists use the format above. On: artist folders are renamed to match the format too.">
+              Off (recommended): existing artist folders are kept, as Lidarr does; only album folders and file names are tidied.
+            </SettingHelp>
+          </div>
+          <TactileSwitch
+            checked={context?.rename_artist_folders ?? false}
+            onChange={(val) => onChange({ rename_artist_folders: val })}
+            ariaLabel="Rename artist folders"
+            name="rename_artist_folders"
+          />
         </div>
-        <TactileSwitch
-          checked={context?.rename_artist_folders ?? false}
-          onChange={(val) => onChange({ rename_artist_folders: val })}
-          ariaLabel="Rename artist folders"
-          name="rename_artist_folders"
-        />
-      </div>
+      </AdvancedSetting>
 
       <NamingHelpModal
         isOpen={helpOpen}
@@ -452,7 +486,7 @@ export const NamingFormatsEditor: React.FC<NamingFormatsEditorProps> = ({ value,
         syntaxHelp={catalog.syntaxHelp}
       />
 
-      <div className="flex items-center gap-2 text-[11px] font-mono min-h-[1rem]">
+      <div className="flex items-center gap-2 text-tiny font-mono min-h-[1rem]">
         {isPreviewing && <Loader2 className="h-3 w-3 animate-spin text-neutral-500" />}
         {previewError && <span className="text-red-400">{previewError}</span>}
       </div>
