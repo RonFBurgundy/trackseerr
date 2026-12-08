@@ -80,3 +80,24 @@ def test_upsert_track_without_album_row_keeps_given_artist(db: Database) -> None
     )
 
     assert track["artist_id"] == "artist-b"
+
+
+
+def test_upsert_track_on_va_album_keeps_performer(db: Database) -> None:
+    from trackseerr.clients.mbid_enricher import VARIOUS_ARTISTS_MBID
+
+    _seed_artists(db)
+    db.upsert_library_artist({"id": "artist-va", "name": "Various Artists", "mbid": VARIOUS_ARTISTS_MBID})
+    db.upsert_library_album(LibraryAlbum(id="alb-va", artist_id="artist-va", title="VA Compilation"))
+
+    track = db.upsert_library_track(
+        LibraryTrack(
+            id="trk-va",
+            album_id="alb-va",
+            artist_id="artist-b",
+            title="Performer Track",
+            track_number=1,
+        )
+    )
+
+    assert track["artist_id"] == "artist-b"

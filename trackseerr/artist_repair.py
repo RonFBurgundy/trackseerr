@@ -743,18 +743,25 @@ def merge_same_name_duplicate_artists(
 
 
 def realign_track_artists(db: Any, counts: dict[str, int]) -> None:
-    """Realigns track artist_id values to match their parent album's artist_id."""
+    """Realigns track artist_id values to match their parent album's artist_id (excluding Various Artists)."""
+    va_artist = db.get_library_artist_by_mbid(VARIOUS_ARTISTS_MBID)
+    params: tuple[Any, ...] = ()
+    va_clause = ""
+    if va_artist:
+        va_clause = "AND album_id NOT IN (SELECT id FROM library_albums WHERE artist_id = ?) "
+        params = (str(va_artist["id"]),)
     sql = (
         "UPDATE library_tracks "
         "SET artist_id = (SELECT a.artist_id FROM library_albums a WHERE a.id = library_tracks.album_id), "
         "updated_at = CURRENT_TIMESTAMP "
         "WHERE album_id IN (SELECT id FROM library_albums) "
+        f"{va_clause}"
         "AND artist_id IS NOT (SELECT a.artist_id FROM library_albums a WHERE a.id = library_tracks.album_id)"
     )
     updated = 0
     with db._lock:
         try:
-            cur = db.conn.execute(sql)
+            cur = db.conn.execute(sql, params)
             updated = cur.rowcount or 0
             db.conn.commit()
         except sqlite3.Error:
