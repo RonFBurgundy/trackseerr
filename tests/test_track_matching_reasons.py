@@ -60,7 +60,7 @@ def test_reason_number_tie_duration():
     assert (t["id"], s, r) == ("y", MATCH_WEAK, "number_tie_duration")
 
 
-def test_number_tie_one_close_duration_is_strong():
+def test_number_tie_one_close_duration_stays_weak():
     cands = [
         {"id": "x", "disc_number": 1, "track_number": 1, "title": "One", "duration_seconds": 100.0},
         {"id": "y", "disc_number": 1, "track_number": 1, "title": "Two", "duration_seconds": 200.0},
@@ -68,7 +68,7 @@ def test_number_tie_one_close_duration_is_strong():
     t, s, r = reconcile_audio_file_to_track_explained(
         {"track_number": 1, "disc_number": 1, "title": "??", "duration": 201.0}, cands
     )
-    assert (t["id"], s, r) == ("y", MATCH_STRONG, None)
+    assert (t["id"], s, r) == ("y", MATCH_WEAK, "number_tie_duration")
 
 
 def test_reason_number_tie_first():

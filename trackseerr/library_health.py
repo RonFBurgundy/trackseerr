@@ -998,7 +998,7 @@ def _is_confident_weak_finding(detail: Any) -> bool:
         if not compact_file or compact_file != compact_library_name(title):
             return False
         return not (both_dur_positive and abs(file_dur - track_dur) > 3.0)
-    if reason in ("title_tie_duration", "number_tie_duration"):
+    if reason == "title_tie_duration":
         return both_dur_positive and abs(file_dur - track_dur) <= 3.0
     return False
 
