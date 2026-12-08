@@ -11785,17 +11785,24 @@ export interface components {
              */
             featured_artists: string;
             /**
-             * Fingerprint On Weak Match
-             * @description Fingerprint files via AcoustID during download import when the tag match is weak or missing
-             * @default false
-             */
-            fingerprint_on_weak_match: boolean;
-            /**
              * Import Bitrate Check
              * @description Per-track bitrate check on import: off, warn or reject
              * @default warn
              */
             import_bitrate_check: string;
+            /**
+             * Import Fingerprint
+             * @description When to identify downloaded files by AcoustID fingerprint during import: off, only when tags are unsure, or every import
+             * @default all
+             * @enum {string}
+             */
+            import_fingerprint: "off" | "unsure" | "all";
+            /**
+             * Import Link Musicbrainz
+             * @description After an import, link the album to MusicBrainz right away when the match is certain
+             * @default true
+             */
+            import_link_musicbrainz: boolean;
             /**
              * Import Mode
              * @description Import mode: move, hardlink or copy (hardlink and copy keep the source so torrents keep seeding)
@@ -11987,10 +11994,12 @@ export interface components {
             enrich_mbids?: boolean | null;
             /** Featured Artists */
             featured_artists?: string | null;
-            /** Fingerprint On Weak Match */
-            fingerprint_on_weak_match?: boolean | null;
             /** Import Bitrate Check */
             import_bitrate_check?: ("off" | "warn" | "reject") | null;
+            /** Import Fingerprint */
+            import_fingerprint?: ("off" | "unsure" | "all") | null;
+            /** Import Link Musicbrainz */
+            import_link_musicbrainz?: boolean | null;
             /** Import Mode */
             import_mode?: ("move" | "hardlink" | "copy") | null;
             /** Keep Compilations Together */
