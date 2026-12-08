@@ -1149,3 +1149,122 @@ def test_cross_album_fallback_still_runs_fingerprint_rejection(db: Database, tmp
     assert "three times" in (row["error_message"] or "").lower()
     assert db.get_library_file_for_track("trk-traffic") is None
     mock_retry.assert_not_called()
+
+
+def test_auto_reject_finished_torrent_preserves_seeding_for_seed_cleanup(db: Database, tmp_path: Path):
+    """Auto-blocklisting a finished torrent leaves it seeding in the client and hides the row for seed cleanup."""
+    from trackseerr.acquisition_import import _ImportJob
+
+    music, staging = _init_env(db, tmp_path)
+    db.create_download_client(
+        DownloadClientConfig(
+            id="c-qbit",
+            name="qBit",
+            driver_type=DownloadDriverType.QBITTORRENT,
+            host_url="http://qbit:8080",
+        )
+    )
+    db.upsert_library_artist(LibraryArtist(id="art-mm", name="Mac Miller", path=str(music / "Mac Miller")))
+    db.upsert_library_album(LibraryAlbum(id="alb-kids", artist_id="art-mm", title="K.I.D.S.", year=2010))
+    db.upsert_library_track(
+        LibraryTrack(
+            id="trk-traffic",
+            album_id="alb-kids",
+            artist_id="art-mm",
+            title="Traffic in the Sky",
+            duration_seconds=175.0,
+            track_number=7,
+            disc_number=1,
+            monitored=True,
+        )
+    )
+    dl_row = db.create_active_download(
+        ActiveDownload(
+            id="dl-tor-1",
+            client_id="c-qbit",
+            request_id=None,
+            title="Mac.Miller.Traffic.FLAC",
+            artist="Mac Miller",
+            item_type="track",
+            status=DownloadStatus.COMPLETED.value,
+            progress=100.0,
+            download_hash="hash-tor-1",
+            album_id="alb-kids",
+            track_id="trk-traffic",
+        )
+    )
+    db.record_download_grab("dl-tor-1", indexer="TorrentLeech", quality="FLAC 16bit", protocol="torrent")
+    dl_row = db.get_active_download("dl-tor-1")
+    assert dl_row is not None
+
+    held_path = str(staging / "07 Traffic in the Sky.flac")
+    job = _ImportJob(
+        item=dl_row,
+        download_id="dl-tor-1",
+        client_id="c-qbit",
+        client_config={},
+        driver=MagicMock(),
+        driver_type="qbittorrent",
+        import_mode="hardlink",
+        status_dict={},
+        target_lookup={},
+        db=db,
+        req=None,
+        held_files=[held_path],
+        held_meta={held_path: {"title": "Traffic in the Sky", "album": "K.I.D.S.", "duration": 175.0}},
+        wrong_song_files={held_path: {"title": "Don't Mind If I Do", "artist": "Mac Miller", "score": 0.98}},
+        held_msg='Wrong song: the audio is "Don\'t Mind If I Do" by Mac Miller, not "Traffic in the Sky"',
+    )
+    mock_driver = MagicMock()
+    mock_search = MagicMock(return_value={"success": False, "message": "Nothing found"})
+
+    with patch("trackseerr.acquisition_import.threading.Thread", _InlineThread), \
+         patch("trackseerr.activity_service.get_acquisition_driver", return_value=mock_driver), \
+         patch("trackseerr.acquisition_coordinator.acquisition_coordinator.search_and_grab", mock_search):
+        rejected = AcquisitionWorker()._handle_wrong_version_hold(db, job)
+
+    assert rejected is True
+    mock_driver.cancel.assert_not_called()
+    assert db.is_blocklisted(release_title="Mac.Miller.Traffic.FLAC")
+    mock_search.assert_called_once()
+    # Hidden from queue, status restored to completed so seed_cleanup tracks it until seed goals are met
+    assert db.get_native_queue_item("dl-tor-1") is None
+    row = db.get_active_download("dl-tor-1")
+    assert row is not None
+    assert row["status"] == DownloadStatus.COMPLETED.value
+    assert row["hidden_from_queue"] is True
+
+
+def test_unfinished_warning_torrent_is_still_cancelled_and_deleted(db: Database, tmp_path: Path):
+    """A torrent in warning that never finished downloading (< 100%) is still cancelled and deleted."""
+    from trackseerr.activity_service import native_delete_queue_item
+
+    _init_env(db, tmp_path)
+    db.create_download_client(
+        DownloadClientConfig(
+            id="c-qbit",
+            name="qBit",
+            driver_type=DownloadDriverType.QBITTORRENT,
+            host_url="http://qbit:8080",
+        )
+    )
+    db.create_active_download(
+        ActiveDownload(
+            id="dl-tor-partial",
+            client_id="c-qbit",
+            request_id=None,
+            title="Partial.Torrent.FLAC",
+            artist="Mac Miller",
+            item_type="track",
+            status=DownloadStatus.WARNING.value,
+            progress=42.0,
+            download_hash="hash-tor-partial",
+        )
+    )
+    db.record_download_grab("dl-tor-partial", indexer="TorrentLeech", quality="FLAC 16bit", protocol="torrent")
+    mock_driver = MagicMock()
+    with patch("trackseerr.activity_service.get_acquisition_driver", return_value=mock_driver):
+        native_delete_queue_item(db, "dl-tor-partial", remove_from_client=True, blocklist=True)
+
+    mock_driver.cancel.assert_called_once_with("hash-tor-partial")
+    assert db.get_active_download("dl-tor-partial") is None
