@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import logging
 import sqlite3
+import threading
 import uuid
 from pathlib import Path
 from typing import Any
 
 import requests
 
-from trackseerr import delay_gate
+from trackseerr import delay_gate, read_only
 from trackseerr.acquisition_coordinator import _to_quality_profile
 from trackseerr.album_titles import clean_new_album_title
 from trackseerr.library import (
@@ -26,6 +27,7 @@ from trackseerr.models import (
 from trackseerr.redaction import safe_exc
 from trackseerr.compilation_filing import ensure_primary_credit, refile_various_album
 from trackseerr.import_fingerprint import queue_import_fingerprint
+from trackseerr.match_suggestions import auto_match_album
 from trackseerr.release_matching import album_for_recording
 from trackseerr.quality import evaluate_release, parse_release_title
 from trackseerr.storage import Database
@@ -363,24 +365,31 @@ class ImportCatalogMixin:
             for placed_str in job.imported_paths:
                 self._upsert_catalog_for_file(db, ctx, job, placed_str, import_tag_cache)
             _refile_imported_various_albums(db, job.imported_paths)
+            _link_imported_albums(db, job.imported_paths, ctx.media_settings)
+
+
+def _imported_album_ids(db: Database, imported_paths: list[str]) -> list[str]:
+    """Return distinct library album ids touched by an import batch."""
+    seen_album_ids: set[str] = set()
+    album_ids: list[str] = []
+    for placed_str in imported_paths:
+        lib_file = db.get_library_file_by_path(placed_str)
+        if not lib_file or not lib_file.get("track_id"):
+            continue
+        track = db.get_library_track(str(lib_file["track_id"]))
+        if not track or not track.get("album_id"):
+            continue
+        album_id = str(track["album_id"])
+        if album_id not in seen_album_ids:
+            seen_album_ids.add(album_id)
+            album_ids.append(album_id)
+    return album_ids
 
 
 def _refile_imported_various_albums(db: Database, imported_paths: list[str]) -> None:
     """Refile any Various Artists albums touched by an import batch."""
     try:
-        seen_album_ids: set[str] = set()
-        album_ids: list[str] = []
-        for placed_str in imported_paths:
-            lib_file = db.get_library_file_by_path(placed_str)
-            if not lib_file or not lib_file.get("track_id"):
-                continue
-            track = db.get_library_track(str(lib_file["track_id"]))
-            if not track or not track.get("album_id"):
-                continue
-            album_id = str(track["album_id"])
-            if album_id not in seen_album_ids:
-                seen_album_ids.add(album_id)
-                album_ids.append(album_id)
+        album_ids = _imported_album_ids(db, imported_paths)
         if not album_ids:
             return
         from trackseerr.mb_metadata_store import get_shared_discovery_client, get_shared_enricher
@@ -391,6 +400,46 @@ def _refile_imported_various_albums(db: Database, imported_paths: list[str]) -> 
             refile_various_album(db, enricher, album_id, discovery=discovery)
     except (sqlite3.Error, requests.RequestException) as exc:
         logger.warning("Post-import Various Artists refile failed: %s", safe_exc(exc))
+
+
+def _link_imported_albums(
+    db: Database,
+    imported_paths: list[str],
+    media_settings: dict[str, Any],
+) -> None:
+    """Link freshly imported unlinked albums to MusicBrainz in a background thread."""
+    if not media_settings.get("import_link_musicbrainz", True):
+        return
+    if read_only.is_read_only():
+        return
+    try:
+        album_ids = _imported_album_ids(db, imported_paths)
+        unlinked_ids: list[str] = []
+        for album_id in album_ids:
+            album = db.get_library_album(album_id)
+            if album is not None and not str(album.get("mb_release_group_id") or "").strip():
+                unlinked_ids.append(album_id)
+    except sqlite3.Error as exc:
+        logger.warning("Post-import MusicBrainz link lookup failed: %s", safe_exc(exc))
+        return
+    if not unlinked_ids:
+        return
+
+    def _run() -> None:
+        from trackseerr.mb_metadata_store import get_shared_enricher
+
+        totals: dict[str, int] = {}
+        try:
+            enricher = get_shared_enricher(db)
+            for album_id in unlinked_ids:
+                counts = auto_match_album(db, enricher, album_id)
+                for key, val in counts.items():
+                    totals[key] = totals.get(key, 0) + val
+            logger.info("Post-import MusicBrainz link: %s", totals)
+        except (sqlite3.Error, requests.RequestException) as exc:
+            logger.warning("Post-import MusicBrainz link failed: %s", safe_exc(exc))
+
+    threading.Thread(target=_run, name="post-import-mb-link", daemon=True).start()
 
 
 
