@@ -724,10 +724,11 @@ from trackseerr.acquisition_catalog import ImportCatalogMixin
 
 
 def _find_importing_twin(db: Database, job: _ImportJob) -> Optional[str]:
-    """Return the ID of another active_downloads row that already imported the same client_id + source_path."""
+    """Return the ID of another active_downloads row that already imported the same client_id + source_path or download_hash."""
     client_id = job.item.get("client_id")
     source_path = job.item.get("source_path")
-    if not client_id or not source_path:
+    download_hash = job.item.get("download_hash")
+    if not client_id or (not source_path and not download_hash):
         return None
     try:
         rows = db.list_active_downloads()
@@ -735,9 +736,11 @@ def _find_importing_twin(db: Database, job: _ImportJob) -> Optional[str]:
         logger.warning("Could not query active_downloads for twin check on %s: %s", job.download_id, err)
         return None
     for row in rows:
-        if row.get("id") == job.download_id:
+        if row.get("id") == job.download_id or row.get("client_id") != client_id:
             continue
-        if row.get("client_id") != client_id or row.get("source_path") != source_path:
+        same_source = bool(source_path and row.get("source_path") == source_path)
+        same_hash = bool(download_hash and row.get("download_hash") == download_hash)
+        if not (same_source or same_hash):
             continue
         if row.get("status") == DownloadStatus.IMPORTED.value or row.get("placed_files"):
             return str(row["id"])

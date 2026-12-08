@@ -557,6 +557,92 @@ def test_worker_settles_twin_when_file_already_imported(test_db, workspace_dirs)
     assert test_db.list_blocklist() == []
 
 
+def test_worker_settles_twin_by_download_hash(test_db, workspace_dirs):
+    downloads_dir, _music_dir = workspace_dirs
+    missing_dir = downloads_dir / "Not Synced Yet"
+    mock_driver = _seed_completed_download_waiting_on_source(
+        test_db, "client-wait-twin-hash", "dl-wait-missing", missing_dir
+    )
+    shared_hash = "peer::music%5Cx.flac"
+    test_db.conn.execute(
+        "UPDATE active_downloads SET source_path = NULL, download_hash = ? WHERE id = ?",
+        (shared_hash, "dl-wait-missing"),
+    )
+    test_db.conn.commit()
+    test_db.create_active_download(
+        ActiveDownload(
+            id="dl-twin-imported-hash",
+            title="Not Synced Album",
+            artist="Remote Artist",
+            client_id="client-wait-twin-hash",
+            download_hash=shared_hash,
+            status=DownloadStatus.IMPORTED.value,
+            source_path=None,
+        )
+    )
+    test_db.conn.execute(
+        "UPDATE active_downloads SET placed_files = ? WHERE id = ?",
+        ('["/music/track.flac"]', "dl-twin-imported-hash"),
+    )
+    test_db.conn.commit()
+    worker = AcquisitionWorker()
+
+    with patch("trackseerr.acquisition_worker.get_acquisition_driver", return_value=mock_driver):
+        stats = worker.poll_once(db=test_db, staging_dir=str(downloads_dir))
+
+    assert stats["failed"] == 0
+    updated = test_db.get_active_download("dl-wait-missing")
+    assert updated["status"] == DownloadStatus.IMPORTED.value
+    assert updated["error_message"].startswith("Already imported by download")
+    assert test_db.list_blocklist() == []
+
+
+def test_worker_twin_needs_same_client(test_db, workspace_dirs):
+    downloads_dir, _music_dir = workspace_dirs
+    missing_dir = downloads_dir / "Not Synced Yet"
+    mock_driver = _seed_completed_download_waiting_on_source(
+        test_db, "client-wait-twin-hash", "dl-wait-missing", missing_dir
+    )
+    shared_hash = "peer::music%5Cx.flac"
+    test_db.conn.execute(
+        "UPDATE active_downloads SET source_path = NULL, download_hash = ? WHERE id = ?",
+        (shared_hash, "dl-wait-missing"),
+    )
+    test_db.conn.commit()
+    test_db.create_download_client(
+        DownloadClientConfig(
+            id="other-client",
+            name="Other Slskd",
+            driver_type=DownloadDriverType.SLSKD,
+            host_url="http://slskd:5031",
+        )
+    )
+    test_db.create_active_download(
+        ActiveDownload(
+            id="dl-twin-other-client",
+            title="Not Synced Album",
+            artist="Remote Artist",
+            client_id="other-client",
+            download_hash=shared_hash,
+            status=DownloadStatus.IMPORTED.value,
+            source_path=None,
+        )
+    )
+    test_db.conn.execute(
+        "UPDATE active_downloads SET placed_files = ? WHERE id = ?",
+        ('["/music/track.flac"]', "dl-twin-other-client"),
+    )
+    test_db.conn.commit()
+    worker = AcquisitionWorker()
+
+    with patch("trackseerr.acquisition_worker.get_acquisition_driver", return_value=mock_driver):
+        worker.poll_once(db=test_db, staging_dir=str(downloads_dir))
+
+    updated = test_db.get_active_download("dl-wait-missing")
+    assert updated["status"] == DownloadStatus.COMPLETED.value
+    assert updated["error_message"].startswith("Waiting for files to appear")
+
+
 def test_worker_source_wait_times_out_to_warning(test_db, workspace_dirs):
     downloads_dir, _music_dir = workspace_dirs
     missing_dir = downloads_dir / "Never Appeared"
