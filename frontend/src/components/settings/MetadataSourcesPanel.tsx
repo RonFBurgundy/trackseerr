@@ -23,6 +23,7 @@ export const MetadataSourcesPanel: React.FC<MetadataSourcesPanelProps> = ({ sett
   const mbMirrorId = useId();
   const acoustidKeyId = useId();
   const acoustidUserKeyId = useId();
+  const importFingerprintId = useId();
   const mbFromEnv = settings?.mb_mirror_url_from_env ?? false;
   const [isTestingMb, setIsTestingMb] = useState<boolean>(false);
   const [showKey, setShowKey] = useState<boolean>(false);
@@ -83,7 +84,7 @@ export const MetadataSourcesPanel: React.FC<MetadataSourcesPanelProps> = ({ sett
     try {
       // An explicit empty string clears the stored key server-side.
       const updated = await updateMediaManagementSettings({ acoustid_api_key: '' });
-      onChange((prev) => (prev ? { ...prev, acoustid_api_key: updated.acoustid_api_key ?? '', fingerprint_on_weak_match: updated.fingerprint_on_weak_match } : updated));
+      onChange((prev) => (prev ? { ...prev, acoustid_api_key: updated.acoustid_api_key ?? '', import_fingerprint: updated.import_fingerprint } : updated));
       setKeyDraft(null);
       setConfirmRemoveKey(false);
       onToast('AcoustID key removed');
@@ -117,7 +118,8 @@ export const MetadataSourcesPanel: React.FC<MetadataSourcesPanelProps> = ({ sett
     setIsSaving(true);
     try {
       const payload: Partial<MediaManagementSettings> = {
-        fingerprint_on_weak_match: settings.fingerprint_on_weak_match,
+        import_fingerprint: settings.import_fingerprint,
+        import_link_musicbrainz: settings.import_link_musicbrainz,
       };
       if (!mbFromEnv) {
         payload.mb_mirror_url = settings.mb_mirror_url;
@@ -342,22 +344,44 @@ export const MetadataSourcesPanel: React.FC<MetadataSourcesPanelProps> = ({ sett
               </div>
             )}
           </div>
-          <div className="col-span-full">
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-xs font-mono text-neutral-300">Identify by fingerprint when tags are ambiguous</span>
-              <TactileSwitch
-                checked={keyConfigured && (settings?.fingerprint_on_weak_match ?? false)}
+          <div className="col-span-full space-y-4">
+            <div>
+              <label htmlFor={importFingerprintId} className={labelClass}>Fingerprint on import</label>
+              <select
+                id={importFingerprintId}
+                name="import_fingerprint"
+                value={settings?.import_fingerprint ?? 'all'}
                 disabled={!keyConfigured}
-                onChange={(val) => onChange((prev) => (prev ? { ...prev, fingerprint_on_weak_match: val } : null))}
-                label="Identify by fingerprint when tags are ambiguous"
-                name="fingerprint_on_weak_match"
-              />
+                onChange={(e) => {
+                  const v = e.target.value;
+                  const mode: 'off' | 'unsure' | 'all' = v === 'off' || v === 'unsure' ? v : 'all';
+                  onChange((prev) => (prev ? { ...prev, import_fingerprint: mode } : null));
+                }}
+                className={inputClass}
+              >
+                <option value="all">Every import</option>
+                <option value="unsure">Only when tags are unsure</option>
+                <option value="off">Off</option>
+              </select>
+              <p className="text-tiny text-neutral-500 font-mono mt-1">
+                Every import listens to each downloaded song and stops a wrong song before it reaches your library (about a second per song). Only when tags are unsure checks just the files whose tags don&apos;t clearly match. Needs an AcoustID API key.
+                {!keyConfigured ? ' Add an AcoustID API key to enable this.' : ''}
+              </p>
             </div>
-            <p className="text-tiny text-neutral-500 font-mono mt-1">
-              When a downloaded file&apos;s tags don&apos;t confidently match a track, look it up by audio fingerprint
-              (AcoustID, ~3 lookups/sec). Off by default.
-              {!keyConfigured ? ' Add an AcoustID API key to enable this.' : ''}
-            </p>
+            <div>
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-xs font-mono text-neutral-300">Link to MusicBrainz after import</span>
+                <TactileSwitch
+                  checked={settings?.import_link_musicbrainz ?? true}
+                  onChange={(val) => onChange((prev) => (prev ? { ...prev, import_link_musicbrainz: val } : null))}
+                  label="Link to MusicBrainz after import"
+                  name="import_link_musicbrainz"
+                />
+              </div>
+              <p className="text-tiny text-neutral-500 font-mono mt-1">
+                When a download lands on an album that isn&apos;t linked to MusicBrainz yet, find its match straight away. Certain matches link on their own; the rest wait in Not on MusicBrainz.
+              </p>
+            </div>
           </div>
         </div>
 
