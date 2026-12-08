@@ -11,6 +11,8 @@ heading becomes the version and date.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-08
+
 ### Added
 
 - **Fingerprint on import** (Settings → Metadata Sources) chooses when downloads are checked by their audio fingerprint: Every import (new default), Only when tags are unsure, or Off. You need an AcoustID API key. With Every import, a download that turns out to be a different song is stopped before it reaches your library: an automated single-song download (request or Wanted search) is blocklisted and searched again (up to three times), a manual interactive grab is flagged for you to review, and on an album only that file is held back. Songs that check out get an `ACOUSTID_ID` tag, the same one MusicBrainz Picard writes.
