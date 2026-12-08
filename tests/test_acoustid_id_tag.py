@@ -108,7 +108,10 @@ def test_collect_matches_keeps_acoustid_id() -> None:
     ]
 
 
-def test_collect_matches_error_status_returns_empty() -> None:
+def test_collect_matches_error_status_raises() -> None:
+    import acoustid
+    import pytest
+
     response = {
         "status": "error",
         "error": {"message": "invalid API key"},
@@ -120,7 +123,26 @@ def test_collect_matches_error_status_returns_empty() -> None:
             }
         ],
     }
-    assert _collect_matches(response) == []
+    with pytest.raises(acoustid.WebServiceError, match="invalid API key"):
+        _collect_matches(response)
+
+
+def test_lookup_error_status_records_error(monkeypatch, tmp_path: Path) -> None:
+    import acoustid
+    from trackseerr.library import fingerprint_and_lookup
+
+    track = tmp_path / "track.flac"
+    track.write_bytes(b"")
+    monkeypatch.setattr(acoustid, "fingerprint_file", lambda *_args, **_kwargs: (180, "fp"))
+    monkeypatch.setattr(
+        acoustid,
+        "lookup",
+        lambda *_args, **_kwargs: {"status": "error", "error": {"message": "invalid API key"}},
+    )
+
+    result = fingerprint_and_lookup(track, "test-api-key")
+    assert result["status"] == "error"
+    assert "invalid API key" in (result["error"] or "")
 
 
 def test_build_tags_to_write_includes_acoustid_id() -> None:

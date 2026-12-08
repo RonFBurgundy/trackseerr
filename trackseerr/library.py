@@ -1131,7 +1131,14 @@ def _join_artists(artists: Any) -> str | None:
 def _collect_matches(response: Any) -> list[dict[str, Any]]:
     """Matches at or above VERIFY_MIN_SCORE, one per recording id (best score), sorted best first."""
     if not isinstance(response, dict) or response.get("status") != "ok":
-        return []
+        import acoustid
+
+        error_info = response.get("error") if isinstance(response, dict) else None
+        message = error_info.get("message") if isinstance(error_info, dict) else None
+        if not message:
+            status = response.get("status") if isinstance(response, dict) else type(response).__name__
+            message = f"status: {status}"
+        raise acoustid.WebServiceError(message)
     best: dict[str, dict[str, Any]] = {}
     for result in response.get("results") or []:
         aid_raw = result.get("id")
