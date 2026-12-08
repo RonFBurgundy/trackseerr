@@ -16,6 +16,7 @@ export interface MediaFoldersPanelProps {
   onChange: React.Dispatch<React.SetStateAction<MediaManagementSettings | null>>;
   onToast: (msg: string, tone?: 'ok' | 'error') => void;
   showAdvanced: boolean;
+  onShowAdvancedChange?: (next: boolean) => void;
 }
 
 /** Root Folders & Naming (formerly the "Media" tab). */
@@ -24,6 +25,7 @@ export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({
   onChange,
   onToast,
   showAdvanced,
+  onShowAdvancedChange,
 }) => {
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const rootId = useId();
@@ -66,11 +68,21 @@ export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({
 
   return (
     <MachinedCard className="p-3 sm:p-6 space-y-5">
-      <div className="border-b border-[#222222] pb-3">
-        <h4 className="text-sm font-bold uppercase font-mono text-white">Root Folders &amp; Naming</h4>
-        <p className="text-xs text-neutral-400 font-mono mt-0.5">
-          Configure library paths, naming templates, and audio tagging
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#222222] pb-3">
+        <div>
+          <h4 className="text-sm font-bold uppercase font-mono text-white">Root Folders &amp; Naming</h4>
+          <p className="text-xs text-neutral-400 font-mono mt-0.5">
+            Configure library paths, naming templates, and audio tagging
+          </p>
+        </div>
+        {onShowAdvancedChange && (
+          <TactileSwitch
+            checked={showAdvanced}
+            onChange={onShowAdvancedChange}
+            label="Show advanced"
+            name="show_advanced"
+          />
+        )}
       </div>
 
       <div>

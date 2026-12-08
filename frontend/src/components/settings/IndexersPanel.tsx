@@ -17,6 +17,7 @@ export interface IndexersPanelProps {
   reload: () => Promise<void>;
   onToast: (msg: string, tone?: 'ok' | 'error') => void;
   showAdvanced?: boolean;
+  onShowAdvancedChange?: (next: boolean) => void;
 }
 
 export const IndexersPanel: React.FC<IndexersPanelProps> = ({
@@ -25,6 +26,7 @@ export const IndexersPanel: React.FC<IndexersPanelProps> = ({
   reload,
   onToast,
   showAdvanced = false,
+  onShowAdvancedChange,
 }) => {
   const draft = useIndexerDraft();
   const { editingId, name, url, apiKey, indexerType, seeding, packScan, priority, enabled } = draft;
@@ -198,7 +200,19 @@ export const IndexersPanel: React.FC<IndexersPanelProps> = ({
       </ConfirmDialog>
 
       <MachinedCard className="p-3 sm:p-5">
-        <h4 className="text-xs font-bold uppercase font-mono text-white mb-4">{editing ? `Edit Indexer (${editing.name})` : 'Add an indexer by hand (Torznab / Newznab)'}</h4>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#222222] pb-3 mb-4">
+          <h4 className="text-xs font-bold uppercase font-mono text-white">
+            {editing ? `Edit Indexer (${editing.name})` : 'Add an indexer by hand (Torznab / Newznab)'}
+          </h4>
+          {onShowAdvancedChange && (
+            <TactileSwitch
+              checked={showAdvanced}
+              onChange={onShowAdvancedChange}
+              label="Show advanced"
+              name="show_advanced"
+            />
+          )}
+        </div>
         <form onSubmit={handleAdd} className="grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-3">
           <div>
             <label htmlFor="indexer-name" className={compactLabelClass}>Name</label>

@@ -14,6 +14,7 @@ export interface ClientsPanelProps {
   reload: () => Promise<void>;
   onToast: (msg: string, tone?: 'ok' | 'error') => void;
   showAdvanced?: boolean;
+  onShowAdvancedChange?: (next: boolean) => void;
 }
 
 interface TestStatus {
@@ -35,7 +36,13 @@ const SLSKD_NUMERIC_FIELDS: ReadonlyArray<{ key: SlskdNumericKey; label: string;
   { key: 'missing_minutes', label: 'Missing time (min)', hint: 'Give up when slskd no longer lists it. Default 10.' },
 ];
 
-export const ClientsPanel: React.FC<ClientsPanelProps> = ({ clients, reload, onToast, showAdvanced = false }) => {
+export const ClientsPanel: React.FC<ClientsPanelProps> = ({
+  clients,
+  reload,
+  onToast,
+  showAdvanced = false,
+  onShowAdvancedChange,
+}) => {
   const draft = useClientDraft();
   const { type } = draft;
   const [isSaving, setIsSaving] = useState<boolean>(false);
@@ -165,9 +172,19 @@ export const ClientsPanel: React.FC<ClientsPanelProps> = ({ clients, reload, onT
       </ConfirmDialog>
 
       <MachinedCard className="p-3 sm:p-5">
-        <h4 className="text-xs font-bold uppercase font-mono text-white mb-4">
-          {draft.editingId ? `Edit Download Client (${editing?.name ?? draft.name})` : 'Add Download Client'}
-        </h4>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#222222] pb-3 mb-4">
+          <h4 className="text-xs font-bold uppercase font-mono text-white">
+            {draft.editingId ? `Edit Download Client (${editing?.name ?? draft.name})` : 'Add Download Client'}
+          </h4>
+          {onShowAdvancedChange && (
+            <TactileSwitch
+              checked={showAdvanced}
+              onChange={onShowAdvancedChange}
+              label="Show advanced"
+              name="show_advanced"
+            />
+          )}
+        </div>
         <form onSubmit={handleSave} className="grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-3">
           <div>
             <label htmlFor="client-name" className={compactLabelClass}>Name</label>

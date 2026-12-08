@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ExternalLink, Loader2, LogIn, LogOut, X } from 'lucide-react';
-import { MachinedCard, PageLoader, TapeDeckButton } from '@/components/ui';
+import { MachinedCard, PageLoader, TactileSwitch, TapeDeckButton } from '@/components/ui';
 import { errorMessage } from '@/services/apiClient';
 import { disconnectPlexAccount } from '@/services/mediaServerService';
 import { usePlexAccountStatus } from '@/hooks/usePlexAccountStatus';
@@ -11,10 +11,15 @@ import { MediaServerList } from './MediaServerList';
 export interface MediaServerPanelProps {
   onToast: (msg: string, tone?: 'ok' | 'error') => void;
   showAdvanced?: boolean;
+  onShowAdvancedChange?: (next: boolean) => void;
 }
 
 /** Settings > Media Server: list and configure media servers plus the Plex account sign-in. */
-export const MediaServerPanel: React.FC<MediaServerPanelProps> = ({ onToast, showAdvanced = false }) => {
+export const MediaServerPanel: React.FC<MediaServerPanelProps> = ({
+  onToast,
+  showAdvanced = false,
+  onShowAdvancedChange,
+}) => {
   const hook = usePlexAccountStatus(true);
   const { status, reload } = hook;
   const [servers, setServers] = useState<MediaServerItem[]>([]);
@@ -64,11 +69,21 @@ export const MediaServerPanel: React.FC<MediaServerPanelProps> = ({ onToast, sho
       )}
 
       <MachinedCard className="p-3 sm:p-6 space-y-5">
-        <div className="border-b border-[#222222] pb-3">
-          <h4 className="text-sm font-bold uppercase font-mono text-white">Media Servers</h4>
-          <p className="text-xs text-neutral-400 font-mono mt-0.5">
-            Playlists are pushed to every server that has Push playlists on, and each one is refreshed after imports.
-          </p>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#222222] pb-3">
+          <div>
+            <h4 className="text-sm font-bold uppercase font-mono text-white">Media Servers</h4>
+            <p className="text-xs text-neutral-400 font-mono mt-0.5">
+              Playlists are pushed to every server that has Push playlists on, and each one is refreshed after imports.
+            </p>
+          </div>
+          {onShowAdvancedChange && (
+            <TactileSwitch
+              checked={showAdvanced}
+              onChange={onShowAdvancedChange}
+              label="Show advanced"
+              name="show_advanced"
+            />
+          )}
         </div>
 
         {hasPlex && (

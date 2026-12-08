@@ -46,7 +46,15 @@ export const ImportListsPanel: React.FC<ImportListsPanelProps> = ({
   return (
     <div className="space-y-4">
       <PageActionsPortal>
-        <div className="flex items-center justify-end gap-2">
+        <div className="flex items-center justify-end gap-3">
+          {onShowAdvancedChange && (
+            <TactileSwitch
+              checked={showAdvanced}
+              onChange={onShowAdvancedChange}
+              label="Show advanced"
+              name="show_advanced"
+            />
+          )}
           <TapeDeckButton
             size="sm"
             variant="amber"

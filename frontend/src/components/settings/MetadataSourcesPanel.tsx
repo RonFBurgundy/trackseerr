@@ -16,6 +16,7 @@ export interface MetadataSourcesPanelProps {
   onChange: React.Dispatch<React.SetStateAction<MediaManagementSettings | null>>;
   onToast: (msg: string, tone?: 'ok' | 'error') => void;
   showAdvanced: boolean;
+  onShowAdvancedChange?: (next: boolean) => void;
 }
 
 /** A server-masked secret starts with a run of mask characters (e.g. "\u2022\u2022\u2022\u20221234"). */
@@ -26,6 +27,7 @@ export const MetadataSourcesPanel: React.FC<MetadataSourcesPanelProps> = ({
   onChange,
   onToast,
   showAdvanced,
+  onShowAdvancedChange,
 }) => {
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const mbMirrorId = useId();
@@ -152,11 +154,21 @@ export const MetadataSourcesPanel: React.FC<MetadataSourcesPanelProps> = ({
 
   return (
     <MachinedCard className="p-3 sm:p-6 space-y-5">
-      <div>
-        <h4 className="text-sm font-bold uppercase tracking-wider font-mono text-white">Metadata Sources</h4>
-        <p className="text-xs text-neutral-400 font-mono mt-1">
-          Where TrackSeerr looks up artists, albums and tracks, and identifies files by their audio
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#222222] pb-3">
+        <div>
+          <h4 className="text-sm font-bold uppercase tracking-wider font-mono text-white">Metadata Sources</h4>
+          <p className="text-xs text-neutral-400 font-mono mt-1">
+            Where TrackSeerr looks up artists, albums and tracks, and identifies files by their audio
+          </p>
+        </div>
+        {onShowAdvancedChange && (
+          <TactileSwitch
+            checked={showAdvanced}
+            onChange={onShowAdvancedChange}
+            label="Show advanced"
+            name="show_advanced"
+          />
+        )}
       </div>
 
       <form onSubmit={handleSave} className="grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-3">

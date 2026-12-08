@@ -32,6 +32,7 @@ export interface LidarrPanelProps {
   onCredentialsVerified: () => Promise<void>;
   onToast: (msg: string, tone?: 'ok' | 'error') => void;
   showAdvanced?: boolean;
+  onShowAdvancedChange?: (next: boolean) => void;
 }
 
 export const LidarrPanel: React.FC<LidarrPanelProps> = ({
@@ -44,6 +45,7 @@ export const LidarrPanel: React.FC<LidarrPanelProps> = ({
   onCredentialsVerified,
   onToast,
   showAdvanced = false,
+  onShowAdvancedChange,
 }) => {
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [isTesting, setIsTesting] = useState<boolean>(false);
@@ -125,20 +127,30 @@ export const LidarrPanel: React.FC<LidarrPanelProps> = ({
       )}
 
       <MachinedCard className="p-3 sm:p-6 space-y-5">
-        <div className="flex items-center justify-between gap-3 border-b border-[#222222] pb-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#222222] pb-3">
           <div>
             <h4 className="text-sm font-bold uppercase font-mono text-white">Lidarr Integration</h4>
             <p className="text-xs text-neutral-400 font-mono mt-0.5">Automated music acquisition &amp; trickle sync</p>
           </div>
-          <TapeDeckButton
-            type="button"
-            size="sm"
-            disabled={isTesting || !settings?.url}
-            onClick={() => void handleTest()}
-            icon={isTesting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : undefined}
-          >
-            Test Connection
-          </TapeDeckButton>
+          <div className="flex flex-wrap items-center gap-3">
+            {onShowAdvancedChange && (
+              <TactileSwitch
+                checked={showAdvanced}
+                onChange={onShowAdvancedChange}
+                label="Show advanced"
+                name="show_advanced"
+              />
+            )}
+            <TapeDeckButton
+              type="button"
+              size="sm"
+              disabled={isTesting || !settings?.url}
+              onClick={() => void handleTest()}
+              icon={isTesting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : undefined}
+            >
+              Test Connection
+            </TapeDeckButton>
+          </div>
         </div>
 
         <form onSubmit={handleSave} className="grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-3">

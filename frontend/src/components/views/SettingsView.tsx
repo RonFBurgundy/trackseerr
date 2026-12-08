@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Check, AlertTriangle } from 'lucide-react';
-import { CassetteLoader, TactileSwitch } from '@/components/ui';
+import { CassetteLoader } from '@/components/ui';
 import type { LibraryManagerMode } from '@/types/models';
 import { ScrobblingSettings } from '@/components/scrobbling';
 import { AccountPanel } from '@/components/account';
@@ -25,7 +25,7 @@ import {
   SELF_SERVICE_TABS,
   MEDIA_MANAGEMENT_TABS,
 } from '@/components/settings';
-import type { ManagedExternally, SettingsTab } from '@/components/settings';
+import type { ManagedExternally } from '@/components/settings';
 import { CustomFormatsPage, ProfilesPage, QualityDefinitionsPanel } from '@/components/profiles';
 import { SystemPage, systemTabOwnsScroll } from '@/components/system';
 import { PageFrame, RefreshBinding } from '@/components/layout';
@@ -66,16 +66,6 @@ interface ToastState {
   message: string;
   tone: 'ok' | 'error';
 }
-
-const ADVANCED_SETTINGS_TABS: ReadonlySet<SettingsTab> = new Set<SettingsTab>([
-  'media',
-  'metadata',
-  'clients',
-  'indexers',
-  'import-lists',
-  'media-server',
-  'lidarr',
-]);
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
   route,
@@ -248,20 +238,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <UsersPanel adminHook={adminUsersHook} currentUserId={currentUserId} />
       )}
 
-      {isAdmin &&
-        !mfaEnrollmentRequired &&
-        ADVANCED_SETTINGS_TABS.has(activeTab) &&
-        (!data.isLoading || activeTab === 'import-lists' || activeTab === 'media-server') && (
-          <div className="mb-3 flex justify-end">
-            <TactileSwitch
-              checked={showAdvanced}
-              onChange={setShowAdvanced}
-              label="Show advanced"
-              name="show_advanced"
-            />
-          </div>
-        )}
-
       {activeTab === 'import-lists' && isAdmin && !mfaEnrollmentRequired && (
         <ImportListsPanel
           libraryMode={mode}
@@ -274,7 +250,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       {activeTab === 'notifications' && isAdmin && !mfaEnrollmentRequired && <NotificationsPanel onToast={showToast} />}
 
       {activeTab === 'media-server' && isAdmin && !mfaEnrollmentRequired && (
-        <MediaServerPanel onToast={showToast} showAdvanced={showAdvanced} />
+        <MediaServerPanel
+          onToast={showToast}
+          showAdvanced={showAdvanced}
+          onShowAdvancedChange={setShowAdvanced}
+        />
       )}
 
       {activeTab === 'system' && isAdmin && !mfaEnrollmentRequired && (
@@ -312,6 +292,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             onChange={data.setMedia}
             onToast={showToast}
             showAdvanced={showAdvanced}
+            onShowAdvancedChange={setShowAdvanced}
           />
         </InactiveGate>
       )}
@@ -322,6 +303,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           onChange={data.setMedia}
           onToast={showToast}
           showAdvanced={showAdvanced}
+          onShowAdvancedChange={setShowAdvanced}
         />
       )}
 
@@ -372,7 +354,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           onRequestSwitch={requestSwitch}
           managedExternally={managedByLidarr}
         >
-          <ClientsPanel clients={data.clients} reload={data.reload} onToast={showToast} showAdvanced={showAdvanced} />
+          <ClientsPanel
+            clients={data.clients}
+            reload={data.reload}
+            onToast={showToast}
+            showAdvanced={showAdvanced}
+            onShowAdvancedChange={setShowAdvanced}
+          />
         </InactiveGate>
       )}
 
@@ -389,6 +377,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             reload={data.reload}
             onToast={showToast}
             showAdvanced={showAdvanced}
+            onShowAdvancedChange={setShowAdvanced}
           />
         </InactiveGate>
       )}
@@ -404,6 +393,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           onCredentialsVerified={handleLidarrVerified}
           onToast={showToast}
           showAdvanced={showAdvanced}
+          onShowAdvancedChange={setShowAdvanced}
         />
       )}
     </PageFrame>
