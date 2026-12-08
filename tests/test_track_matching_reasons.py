@@ -51,13 +51,24 @@ def test_none_has_no_reason():
 
 def test_reason_number_tie_duration():
     cands = [
+        {"id": "x", "disc_number": 1, "track_number": 1, "title": "One", "duration_seconds": 198.0},
+        {"id": "y", "disc_number": 1, "track_number": 1, "title": "Two", "duration_seconds": 202.0},
+    ]
+    t, s, r = reconcile_audio_file_to_track_explained(
+        {"track_number": 1, "disc_number": 1, "title": "??", "duration": 200.5}, cands
+    )
+    assert (t["id"], s, r) == ("y", MATCH_WEAK, "number_tie_duration")
+
+
+def test_number_tie_one_close_duration_is_strong():
+    cands = [
         {"id": "x", "disc_number": 1, "track_number": 1, "title": "One", "duration_seconds": 100.0},
         {"id": "y", "disc_number": 1, "track_number": 1, "title": "Two", "duration_seconds": 200.0},
     ]
     t, s, r = reconcile_audio_file_to_track_explained(
         {"track_number": 1, "disc_number": 1, "title": "??", "duration": 201.0}, cands
     )
-    assert (t["id"], s, r) == ("y", MATCH_WEAK, "number_tie_duration")
+    assert (t["id"], s, r) == ("y", MATCH_STRONG, None)
 
 
 def test_reason_number_tie_first():
@@ -80,7 +91,7 @@ def test_reason_title_duplicate():
     assert (t["id"], s, r) == ("p", MATCH_WEAK, "title_duplicate")
 
 
-def test_reason_title_tie_duration():
+def test_title_tie_one_close_duration_is_strong():
     cands = [
         {"id": "p", "disc_number": 1, "track_number": 1, "title": "Aero", "duration_seconds": 212.0},
         {"id": "q", "disc_number": 1, "track_number": 2, "title": "Aero", "duration_seconds": 220.0},
@@ -88,7 +99,39 @@ def test_reason_title_tie_duration():
     t, s, r = reconcile_audio_file_to_track_explained(
         {"track_number": None, "title": "Aero", "duration": 221.0}, cands
     )
+    assert (t["id"], s, r) == ("q", MATCH_STRONG, None)
+
+
+def test_reason_title_tie_duration():
+    cands = [
+        {"id": "p", "disc_number": 1, "track_number": 1, "title": "Aero", "duration_seconds": 219.0},
+        {"id": "q", "disc_number": 1, "track_number": 2, "title": "Aero", "duration_seconds": 223.0},
+    ]
+    t, s, r = reconcile_audio_file_to_track_explained(
+        {"track_number": None, "title": "Aero", "duration": 221.5}, cands
+    )
     assert (t["id"], s, r) == ("q", MATCH_WEAK, "title_tie_duration")
+
+
+def test_title_tie_first_picks_closest_length():
+    cands = [
+        {"id": "p", "disc_number": 1, "track_number": 1, "title": "Should've Said No", "duration_seconds": 224.0},
+        {"id": "q", "disc_number": 1, "track_number": 2, "title": "Should've Said No", "duration_seconds": 246.0},
+    ]
+    t, s, r = reconcile_audio_file_to_track_explained(
+        {"track_number": None, "title": "Should've Said No", "duration": 252.0}, cands
+    )
+    assert (t["id"], s, r) == ("q", MATCH_WEAK, "title_tie_first")
+
+
+def test_punctuation_only_title_difference_is_strong():
+    cands = [
+        {"id": "llf", "disc_number": 1, "track_number": 1, "title": "Laugh, Love, Fuck", "duration_seconds": 180.0},
+    ]
+    t, s, r = reconcile_audio_file_to_track_explained(
+        {"track_number": None, "title": "Laugh/Love/Fuck"}, cands
+    )
+    assert (t["id"], s, r) == ("llf", MATCH_STRONG, None)
 
 
 def test_reason_title_tie_first():
@@ -105,7 +148,7 @@ def test_reason_title_close():
         {"id": "boc", "disc_number": 1, "track_number": 3, "title": "7 Screaming Diz Busters", "duration_seconds": 420.0},
     ]
     t, s, r = reconcile_audio_file_to_track_explained(
-        {"track_number": 4, "disc_number": 1, "title": "7 Screaming Diz\u2010Busters"}, cands
+        {"track_number": 4, "disc_number": 1, "title": "7 Screaming Diz Buster"}, cands
     )
     assert (t["id"], s, r) == ("boc", MATCH_WEAK, "title_close")
 

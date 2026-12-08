@@ -15,6 +15,7 @@ from trackseerr.lidarr_release import _BRACKETED, _DASH_SPLIT, _fold, _is_noise,
 from trackseerr.rename_verification import _same_song
 from trackseerr.search_terms import primary_artist
 from trackseerr.storage import Database, clean_library_name
+from trackseerr.storage_common import compact_library_name
 
 
 logger = logging.getLogger(__name__)
@@ -126,6 +127,47 @@ def _durations_conflict(file_seconds: Any, track_seconds: Any) -> bool:
 
 
 
+def _closest_by_duration(cands: list[dict[str, Any]], file_dur: Any) -> Optional[dict[str, Any]]:
+    """Return the candidate with the smallest duration difference to ``file_dur``, or None if none can be compared."""
+    if file_dur is None:
+        return None
+    with_dur = [t for t in cands if t.get("duration_seconds") is not None]
+    if not with_dur:
+        return None
+    target = float(file_dur)
+    return min(with_dur, key=lambda t: abs(float(t["duration_seconds"]) - target))
+
+
+def _break_tie_by_duration(
+    cands: list[dict[str, Any]],
+    file_dur: Any,
+    *,
+    dur_reason: str,
+    first_reason: str,
+    allow_strong: bool = False,
+    closest_on_first: bool = False,
+) -> tuple[dict[str, Any], str, Optional[str]]:
+    """Disambiguate tied candidates by duration (<=5s, or <=3s unique for strong when allowed)."""
+    if file_dur is not None:
+        target = float(file_dur)
+        dur_matches = [
+            t
+            for t in cands
+            if t.get("duration_seconds") is not None
+            and abs(float(t["duration_seconds"]) - target) <= 5.0
+        ]
+        if allow_strong and len(dur_matches) == 1 and abs(float(dur_matches[0]["duration_seconds"]) - target) <= 3.0:
+            return dur_matches[0], MATCH_STRONG, None
+        if dur_matches:
+            closest = _closest_by_duration(dur_matches, target)
+            return closest or dur_matches[0], MATCH_WEAK, dur_reason
+    if closest_on_first:
+        closest = _closest_by_duration(cands, file_dur)
+        if closest is not None:
+            return closest, MATCH_WEAK, first_reason
+    return cands[0], MATCH_WEAK, first_reason
+
+
 def reconcile_audio_file_to_track_explained(  # noqa: C901
     meta: dict[str, Any],
     candidate_tracks: list[dict[str, Any]],
@@ -134,13 +176,14 @@ def reconcile_audio_file_to_track_explained(  # noqa: C901
 
     Matching hierarchy:
     1. Exact match on disc_number and track_number (if mutagen extracted valid track number).
-    2. Clean title similarity match (clean_library_name(t["title"]) == clean_library_name(meta["title"]) or ratio >= 0.85).
+    2. Title similarity match (compact_library_name(t["title"]) == compact_library_name(meta["title"]) or ratio >= 0.85).
     3. Duration tolerance match (within 5 seconds) if multiple candidates match title.
 
     Returns (track, strength, reason). Strength is "strong" for a unique disc+track number match, a number match
-    disambiguated to one by exact title, or a unique exact clean-title match; "weak" for every fallback pick
-    (ambiguous picks, duration tie-breaks, fuzzy matches); "none" when nothing matched. Strong and none matches
-    yield reason=None; weak matches yield one of WEAK_REASONS.
+    disambiguated to one by exact title, a unique compact-title match, or a number/title tie broken to a single
+    candidate within 3.0s; "weak" for other fallback picks (ambiguous picks, multi-candidate or >3.0s duration
+    tie-breaks, fuzzy matches); "none" when nothing matched. Strong and none matches yield reason=None; weak matches
+    yield one of WEAK_REASONS.
     """
     if not candidate_tracks:
         return None, MATCH_NONE, None
@@ -171,37 +214,31 @@ def reconcile_audio_file_to_track_explained(  # noqa: C901
             if len(title_matches) == 1:
                 return title_matches[0], MATCH_STRONG, None
             file_dur = meta.get("duration") or meta.get("duration_seconds")
-            if file_dur is not None:
-                dur_matches = [
-                    t
-                    for t in num_matches
-                    if t.get("duration_seconds") is not None
-                    and abs(float(t["duration_seconds"]) - float(file_dur)) <= 5.0
-                ]
-                if dur_matches:
-                    return (
-                        min(
-                            dur_matches,
-                            key=lambda t: abs(float(t["duration_seconds"]) - float(file_dur)),
-                        ),
-                        MATCH_WEAK,
-                        "number_tie_duration",
-                    )
-            return num_matches[0], MATCH_WEAK, "number_tie_first"
+            return _break_tie_by_duration(
+                num_matches,
+                file_dur,
+                dur_reason="number_tie_duration",
+                first_reason="number_tie_first",
+                allow_strong=True,
+                closest_on_first=True,
+            )
 
     # 2. Clean title similarity match
     meta_title = file_title
     clean_meta = clean_library_name(meta_title)
+    compact_meta = compact_library_name(meta_title)
     if not clean_meta and meta.get("file_path"):
-        clean_meta = clean_library_name(Path(meta["file_path"]).stem)
+        stem = Path(meta["file_path"]).stem
+        clean_meta = clean_library_name(stem)
+        compact_meta = compact_library_name(stem)
 
     if clean_meta:
         file_dur = meta.get("duration") or meta.get("duration_seconds")
-        # Exact clean title match
+        # Exact compact title match
         title_hits = [
             t
             for t in candidate_tracks
-            if clean_library_name(t.get("title") or "") == clean_meta
+            if compact_library_name(t.get("title") or "") == compact_meta
         ]
         exact_title_matches = [
             t
@@ -214,25 +251,14 @@ def reconcile_audio_file_to_track_explained(  # noqa: C901
             return exact_title_matches[0], MATCH_WEAK, "title_duplicate"
         elif len(exact_title_matches) > 1:
             # 3. Duration tolerance match (within 5 seconds) if multiple candidates match title
-            if file_dur is not None:
-                dur_matches = [
-                    t
-                    for t in exact_title_matches
-                    if t.get("duration_seconds") is not None
-                    and abs(float(t["duration_seconds"]) - float(file_dur)) <= 5.0
-                ]
-                if len(dur_matches) == 1:
-                    return dur_matches[0], MATCH_WEAK, "title_tie_duration"
-                elif dur_matches:
-                    return (
-                        min(
-                            dur_matches,
-                            key=lambda t: abs(float(t["duration_seconds"]) - float(file_dur)),
-                        ),
-                        MATCH_WEAK,
-                        "title_tie_duration",
-                    )
-            return exact_title_matches[0], MATCH_WEAK, "title_tie_first"
+            return _break_tie_by_duration(
+                exact_title_matches,
+                file_dur,
+                dur_reason="title_tie_duration",
+                first_reason="title_tie_first",
+                allow_strong=True,
+                closest_on_first=True,
+            )
 
         # Fuzzy title match with ratio >= 0.85
         fuzzy_candidates: list[tuple[float, dict[str, Any]]] = []
@@ -254,25 +280,12 @@ def reconcile_audio_file_to_track_explained(  # noqa: C901
                 return top_matches[0], MATCH_WEAK, "title_close"
 
             # 3. Duration tolerance match if multiple fuzzy candidates
-            if file_dur is not None:
-                dur_matches = [
-                    t
-                    for t in top_matches
-                    if t.get("duration_seconds") is not None
-                    and abs(float(t["duration_seconds"]) - float(file_dur)) <= 5.0
-                ]
-                if len(dur_matches) == 1:
-                    return dur_matches[0], MATCH_WEAK, "title_close_tie_duration"
-                elif dur_matches:
-                    return (
-                        min(
-                            dur_matches,
-                            key=lambda t: abs(float(t["duration_seconds"]) - float(file_dur)),
-                        ),
-                        MATCH_WEAK,
-                        "title_close_tie_duration",
-                    )
-            return top_matches[0], MATCH_WEAK, "title_close_tie_first"
+            return _break_tie_by_duration(
+                top_matches,
+                file_dur,
+                dur_reason="title_close_tie_duration",
+                first_reason="title_close_tie_first",
+            )
 
     return None, MATCH_NONE, None
 
