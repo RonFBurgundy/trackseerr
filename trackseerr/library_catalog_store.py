@@ -388,6 +388,12 @@ class LibraryCatalogStoreMixin:
         created_at = d.get("created_at")
 
         with self._lock:
+            # The album owns its tracks.
+            album_row = self.conn.execute(
+                "SELECT artist_id FROM library_albums WHERE id = ?", (album_id,)
+            ).fetchone()
+            if album_row and album_row[0]:
+                artist_id = str(album_row[0])
             if self.conn.execute("SELECT 1 FROM library_tracks WHERE id = ?", (track_id,)).fetchone() is None:
                 # A new id for a track the album already holds is a duplicate, not a new track: reuse the row.
                 dup = None

@@ -76,7 +76,8 @@ _REMOVABLE_ALBUMS_SQL = f"""
 
 _COUNT_KEYS = (
     "artists_merged", "albums_merged", "ids_kept_alias", "ids_replaced", "ids_cleared",
-    "wrong_albums_removed", "credits_refiled", "va_albums_pruned", "lookups_unavailable", "errors",
+    "wrong_albums_removed", "credits_refiled", "va_albums_pruned", "track_artists_realigned",
+    "lookups_unavailable", "errors",
 )
 
 StopFn = Optional[Callable[[], bool]]
@@ -741,6 +742,31 @@ def merge_same_name_duplicate_artists(
                 counts["errors"] += 1
 
 
+def realign_track_artists(db: Any, counts: dict[str, int]) -> None:
+    """Realigns track artist_id values to match their parent album's artist_id."""
+    sql = (
+        "UPDATE library_tracks "
+        "SET artist_id = (SELECT a.artist_id FROM library_albums a WHERE a.id = library_tracks.album_id), "
+        "updated_at = CURRENT_TIMESTAMP "
+        "WHERE album_id IN (SELECT id FROM library_albums) "
+        "AND artist_id IS NOT (SELECT a.artist_id FROM library_albums a WHERE a.id = library_tracks.album_id)"
+    )
+    updated = 0
+    with db._lock:
+        try:
+            cur = db.conn.execute(sql)
+            updated = cur.rowcount or 0
+            db.conn.commit()
+        except sqlite3.Error:
+            db.conn.rollback()
+            logger.exception("Failed to realign track artists")
+            counts["errors"] = counts.get("errors", 0) + 1
+            return
+    counts["track_artists_realigned"] = counts.get("track_artists_realigned", 0) + updated
+    if updated > 0:
+        logger.info("Realigned %d track artist_id(s) to their album owner", updated)
+
+
 # --- entry points ----------------------------------------------------------------------------------------------------
 
 
@@ -761,6 +787,7 @@ def run_artist_repair(
     merge_same_name_duplicate_artists(db, enricher, counts, should_stop)
     if should_stop is not None and should_stop():
         return counts
+    realign_track_artists(db, counts)
     prune_various_artists_albums(db, counts)
     logger.info("Artist repair finished: %s", counts)
     return counts

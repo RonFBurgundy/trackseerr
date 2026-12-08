@@ -195,8 +195,10 @@ def _is_cosmetic_move(
 ) -> bool:
     """True when the file's rename only drops a copy number or stray spaces."""
     album = db.get_library_album(track["album_id"])
-    artist = db.get_library_artist(track["artist_id"])
-    if not album or not artist:
+    if not album:
+        return False
+    artist = db.get_library_artist(album["artist_id"])
+    if not artist:
         return False
     _, reasons = _proposed_move(db, track, f, album, artist, media_settings, {})
     return is_cosmetic_only(reasons)
@@ -223,9 +225,11 @@ def _preview_row(
     current_path = f.get("file_path")
     if not current_path:
         return None
-    artist = _cached_row(caches.setdefault("artists", {}), t["artist_id"], db.get_library_artist)
     album = _cached_row(caches.setdefault("albums", {}), t["album_id"], db.get_library_album)
-    if not artist or not album:
+    if not album:
+        return None
+    artist = _cached_row(caches.setdefault("artists", {}), album["artist_id"], db.get_library_artist)
+    if not artist:
         return None
     proposed_path, reasons = _proposed_move(db, t, f, album, artist, media_settings, caches)
     return {
@@ -556,7 +560,7 @@ def rename_library_file(
     Raises ValueError if album or artist is missing.
     """
     album = db.get_library_album(track["album_id"])
-    artist = db.get_library_artist(track["artist_id"])
+    artist = db.get_library_artist(album["artist_id"]) if album else None
     if not album or not artist:
         raise ValueError(f"Album or artist not found for track '{track['id']}'")
 
@@ -838,21 +842,23 @@ def _evaluate_file_retag(
     if not current_path_str:
         return None
 
-    art_id = t["artist_id"]
-    if art_id not in artist_cache:
-        art = db.get_library_artist(art_id)
-        if art:
-            artist_cache[art_id] = art
-    artist = artist_cache.get(art_id)
-
     alb_id = t["album_id"]
     if alb_id not in album_cache:
         alb = db.get_library_album(alb_id)
         if alb:
             album_cache[alb_id] = alb
     album = album_cache.get(alb_id)
+    if not album:
+        return None
 
-    if not artist or not album:
+    art_id = album["artist_id"]
+    if art_id not in artist_cache:
+        art = db.get_library_artist(art_id)
+        if art:
+            artist_cache[art_id] = art
+    artist = artist_cache.get(art_id)
+
+    if not artist:
         return None
 
     p, rel_path, skipped_reason, current_meta = _inspect_retag_file(
@@ -1129,7 +1135,7 @@ def _retag_one_file(
             return
 
         album = run.db.get_library_album(track["album_id"])
-        artist = run.db.get_library_artist(track["artist_id"])
+        artist = run.db.get_library_artist(album["artist_id"]) if album else None
         if not album or not artist:
             _record_retag_error(run, fid, f"Album or artist not found for track '{track['id']}'")
             return

@@ -240,6 +240,53 @@ def test_retag_preview_lists_only_differing_fields(
     assert "totaltracks" not in fields_in_diff
 
 
+def test_retag_preview_uses_album_owner_not_track_artist(
+    app_and_client, test_db: Database, test_config: Config, seeded_users, tmp_path: Path
+):
+    """Preview resolves albumartist from the album's owner even if the track row has a different artist_id."""
+    _, client = app_and_client
+    admin_headers = _auth_headers(seeded_users["admin"], test_db, test_config)
+    music_dir = tmp_path / "music"
+
+    initial_tags = {
+        "artist": "Mac Miller",
+        "albumartist": "Mac Miller",
+        "album": "The Divine Feminine",
+        "title": "My Favorite Part",
+        "date": "2016-03-12",
+        "tracknumber": 1,
+        "totaltracks": 14,
+    }
+    _setup_library_track(
+        test_db,
+        music_dir,
+        artist_name="Mac Miller",
+        album_title="The Divine Feminine",
+        track_title="My Favorite Part",
+        year=2016,
+        initial_tags=initial_tags,
+    )
+    test_db.upsert_library_artist({
+        "id": "art-2",
+        "name": "Ariana Grande",
+        "mbid": "mbid-artist-2",
+        "monitored": True,
+    })
+    test_db.conn.execute("UPDATE library_tracks SET artist_id = ? WHERE id = ?", ("art-2", "trk-1"))
+    test_db.conn.commit()
+
+    resp = client.post(
+        "/api/library/retag/preview",
+        json={"album_id": "alb-1"},
+        headers=admin_headers,
+    )
+    assert resp.status_code == 200
+    items = resp.json()
+    assert len(items) == 1
+    fields_in_diff = {d["field"]: d for d in items[0]["changes"]}
+    assert "albumartist" not in fields_in_diff
+
+
 def test_retag_apply_writes_tags_and_second_preview_is_empty(
     app_and_client, test_db: Database, test_config: Config, seeded_users, tmp_path: Path
 ):
