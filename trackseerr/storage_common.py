@@ -26,6 +26,11 @@ def clean_library_name(text: str) -> str:
     return re.sub(r"\s+", " ", cleaned).strip()
 
 
+def compact_library_name(text: str) -> str:
+    """Spacing-insensitive key for title comparison only; 'Laugh/Love/Fuck' and 'Laugh, Love, Fuck' agree. Never stored."""
+    return clean_library_name(text).replace(" ", "")
+
+
 _NEAR_TITLE_RATIO = 0.8  # title similarity that lets a matching track number confirm "same track"
 _TRACK_DURATION_TOLERANCE = 2.0  # seconds: durations this close count as the same recording when merging tracks
 SEED_COMPLETE_ACTIONS = ("keep", "remove", "remove_and_delete")
