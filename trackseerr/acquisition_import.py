@@ -40,7 +40,7 @@ from trackseerr.recycle_bin import (
     restore_recycled,
 )
 from trackseerr.import_quality_check import CHECK_OFF, check_files, normalize_check_mode
-from trackseerr.item_history import download_trigger_kwargs, emit
+from trackseerr.item_history import TRIGGER_MANUAL, download_trigger_kwargs, emit
 from trackseerr.library_health import record_weak_match
 from trackseerr.library_monitoring import NATIVE_MONITOR_OPTIONS
 from trackseerr.library import (
@@ -1652,10 +1652,14 @@ class ImportPipelineMixin(ImportCatalogMixin):
         return True
 
     def _is_wrong_version_hold(self, db: Database, job: _ImportJob) -> bool:
-        """True when a track-request download held only files for a different song or version."""
-        if job.item.get("item_type") != "track" or not job.item.get("request_id"):
+        """True when an automated single-track download held only files for a different song or version."""
+        if job.item.get("item_type") != "track":
+            return False
+        if not job.item.get("request_id") and not job.item.get("track_id"):
             return False
         if job.imported_paths or not job.held_files:
+            return False
+        if download_trigger_kwargs(db, job.download_id).get("trigger") == TRIGGER_MANUAL:
             return False
         if all(path in job.wrong_song_files for path in job.held_files):
             return True
@@ -1676,11 +1680,14 @@ class ImportPipelineMixin(ImportCatalogMixin):
         return True
 
     def _handle_wrong_version_hold(self, db: Database, job: _ImportJob) -> bool:
-        """Auto-blocklists and retries wrong-version track holds up to 3 times per request."""
+        """Auto-blocklists and retries wrong-version track holds up to 3 times per request or track."""
         if not self._is_wrong_version_hold(db, job):
             return False
-        req_id = str(job.item["request_id"])
-        kv_key = f"auto_reject:{req_id}"
+        req_id = job.item.get("request_id")
+        if req_id:
+            kv_key = f"auto_reject:{req_id}"
+        else:
+            kv_key = f"auto_reject:track:{job.item['track_id']}"
         raw_count = db.get_kv(kv_key)
         try:
             reject_count = int(raw_count) if raw_count is not None else 0
