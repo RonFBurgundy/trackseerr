@@ -11295,6 +11295,8 @@ export interface components {
          * @description ``inspect_audio_file`` output (or the minimal filename fallback when the file cannot be read).
          */
         ManualImportTags: {
+            /** Acoustid Id */
+            acoustid_id?: string | null;
             /** Album */
             album?: string | null;
             /** Album Artist */
