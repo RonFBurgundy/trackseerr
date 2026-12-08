@@ -146,3 +146,4 @@ export * from './useWrongFiles';
 export * from './useMbReturn';
 export * from './useSystemHealth';
 export * from './useExclusions';
+export * from './useShowAdvancedSettings';
