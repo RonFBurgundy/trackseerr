@@ -5,6 +5,7 @@ import type { LidarrSettings, LibraryManagerMode } from '@/types/models';
 import { updateLidarrSettings, testLidarrConnection } from '@/services/settingsService';
 import { useLidarrDefaults } from '@/hooks/useLidarrDefaults';
 import { InactiveBanner } from './InactiveGate';
+import { AdvancedSetting } from './AdvancedSetting';
 import { inputClass, labelClass, compactInputClass, compactLabelClass } from './formClasses';
 
 const DEFAULT_LIDARR: LidarrSettings = {
@@ -30,6 +31,7 @@ export interface LidarrPanelProps {
   /** Called after saved credentials passed a live connection test while Lidarr is inactive; offers the switch. */
   onCredentialsVerified: () => Promise<void>;
   onToast: (msg: string, tone?: 'ok' | 'error') => void;
+  showAdvanced?: boolean;
 }
 
 export const LidarrPanel: React.FC<LidarrPanelProps> = ({
@@ -41,6 +43,7 @@ export const LidarrPanel: React.FC<LidarrPanelProps> = ({
   canSwitchToLidarr,
   onCredentialsVerified,
   onToast,
+  showAdvanced = false,
 }) => {
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [isTesting, setIsTesting] = useState<boolean>(false);
@@ -300,45 +303,47 @@ export const LidarrPanel: React.FC<LidarrPanelProps> = ({
               )}
             </div>
 
-            <div className="pt-2 border-t border-[#1f1f1f] space-y-4">
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <span className="text-xs font-mono font-medium text-white block">Auto Trickle Sync</span>
-                  <span className="text-tiny text-neutral-400 font-mono">
-                    Pace artist ingest calls to prevent Lidarr rate-limiting
-                  </span>
+            <AdvancedSetting show={showAdvanced}>
+              <div className="pt-2 border-t border-[#1f1f1f] space-y-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <span className="text-xs font-mono font-medium text-white block">Auto Trickle Sync</span>
+                    <span className="text-tiny text-neutral-400 font-mono">
+                      Pace artist ingest calls to prevent Lidarr rate-limiting
+                    </span>
+                  </div>
+                  <TactileSwitch
+                    checked={settings?.auto_trickle ?? false}
+                    onChange={(val) => patch({ auto_trickle: val })}
+                    label="Auto Trickle"
+                  />
                 </div>
-                <TactileSwitch
-                  checked={settings?.auto_trickle ?? false}
-                  onChange={(val) => patch({ auto_trickle: val })}
-                  label="Auto Trickle"
-                />
-              </div>
 
-              <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-3 pt-2">
-                <div>
-                  <label htmlFor="lidarr-trickle-rate-seconds" className={compactLabelClass}>Trickle Rate (Seconds)</label>
-                  <input id="lidarr-trickle-rate-seconds" name="trickle-rate-seconds"
-                    type="number"
-                    step="0.5"
-                    min="0.5"
-                    value={settings?.trickle_rate_seconds ?? 3.0}
-                    onChange={(e) => patch({ trickle_rate_seconds: parseFloat(e.target.value) || 3.0 })}
-                    className={compactInputClass}
-                  />
-                </div>
-                <div>
-                  <label htmlFor="lidarr-trickle-batch-size" className={compactLabelClass}>Trickle Batch Size</label>
-                  <input id="lidarr-trickle-batch-size" name="trickle-batch-size"
-                    type="number"
-                    min="1"
-                    value={settings?.trickle_batch_size ?? 25}
-                    onChange={(e) => patch({ trickle_batch_size: parseInt(e.target.value, 10) || 25 })}
-                    className={compactInputClass}
-                  />
+                <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-3 pt-2">
+                  <div>
+                    <label htmlFor="lidarr-trickle-rate-seconds" className={compactLabelClass}>Trickle Rate (Seconds)</label>
+                    <input id="lidarr-trickle-rate-seconds" name="trickle-rate-seconds"
+                      type="number"
+                      step="0.5"
+                      min="0.5"
+                      value={settings?.trickle_rate_seconds ?? 3.0}
+                      onChange={(e) => patch({ trickle_rate_seconds: parseFloat(e.target.value) || 3.0 })}
+                      className={compactInputClass}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="lidarr-trickle-batch-size" className={compactLabelClass}>Trickle Batch Size</label>
+                    <input id="lidarr-trickle-batch-size" name="trickle-batch-size"
+                      type="number"
+                      min="1"
+                      value={settings?.trickle_batch_size ?? 25}
+                      onChange={(e) => patch({ trickle_batch_size: parseInt(e.target.value, 10) || 25 })}
+                      className={compactInputClass}
+                    />
+                  </div>
                 </div>
               </div>
-            </div>
+            </AdvancedSetting>
           </fieldset>
 
           <ActionBar align="end" className="pt-3 col-span-full">

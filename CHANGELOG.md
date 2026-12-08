@@ -28,8 +28,8 @@ heading becomes the version and date.
 
 ### Changed
 
-- Root Folders & Naming and Metadata Sources settings are tidier: settings most people set once are hidden behind a **Show advanced** switch at the top (remembered in each browser), and each setting shows one line of help with the rest under **More**.
-- Downloaded songs are tagged with the MusicBrainz IDs your library already has for that album and song, so Retag no longer finds changes on songs TrackSeerr just imported. With an AcoustID key set, each new song is also checked by its audio fingerprint within minutes of arriving, instead of waiting for the weekly Library Self-Heal.
+- Settings pages with set-once options (Root Folders & Naming, Metadata Sources, Clients, Indexers, Import Lists, Media Server and Lidarr) are tidier: advanced fields are hidden behind a **Show advanced** switch at the top (remembered in each browser), and longer descriptions tuck behind **More**.
+- Downloaded songs are tagged with the MusicBrainz IDs (including artist and album artist) and track count your library already has for that album and song, so Retag no longer finds changes on songs TrackSeerr just imported. With an AcoustID key set, each new song is also checked by its audio fingerprint within minutes of arriving, instead of waiting for the weekly Library Self-Heal.
 - TrackSeerr now identifies itself to the BrainzMash MusicBrainz mirror under its own name, with the mirror operators' approval.
 - TrackSeerr asks the MusicBrainz mirror for the same thing less often: an artist's album list is checked weekly instead of nightly, and a "not found" answer waits 1 day, then 7, then 30 days before it is asked again. The **Refresh** button on an artist page still checks straight away.
 - **Wrong files** no longer re-checks songs that were only renamed or moved: their saved AcoustID result carries over, so a check after a big rename is much faster.

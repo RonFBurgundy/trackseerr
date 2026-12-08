@@ -15,6 +15,8 @@ import { ItunesImportCard } from './ItunesImportCard';
 export interface ImportListsPanelProps {
   libraryMode: LibraryManagerMode;
   onToast: (msg: string, tone?: 'ok' | 'error') => void;
+  showAdvanced?: boolean;
+  onShowAdvancedChange?: (next: boolean) => void;
 }
 
 const COUNT_LABELS: ReadonlyArray<{ key: keyof ImportList['item_counts']; label: string }> = [
@@ -25,7 +27,12 @@ const COUNT_LABELS: ReadonlyArray<{ key: keyof ImportList['item_counts']; label:
   { key: 'skipped', label: 'skipped' },
 ];
 
-export const ImportListsPanel: React.FC<ImportListsPanelProps> = ({ libraryMode, onToast }) => {
+export const ImportListsPanel: React.FC<ImportListsPanelProps> = ({
+  libraryMode,
+  onToast,
+  showAdvanced = false,
+  onShowAdvancedChange,
+}) => {
   const toast = useCallback((msg: string, tone: 'ok' | 'error' = 'ok') => onToast(msg, tone), [onToast]);
   const lists = useImportLists(true, toast);
   const defaults = useMonitoringDefaults();
@@ -170,6 +177,8 @@ export const ImportListsPanel: React.FC<ImportListsPanelProps> = ({ libraryMode,
         providers={lists.providers}
         profiles={quality.profiles}
         libraryMode={libraryMode}
+        showAdvanced={showAdvanced}
+        onShowAdvancedChange={onShowAdvancedChange}
       />
       <ImportListHistoryModal list={historyList} onClose={() => setHistoryList(null)} />
     </div>

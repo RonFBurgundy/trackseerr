@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Loader2, Lock, Plus, Save, X } from 'lucide-react';
 import { ActionBar, ConfirmDialog, ListRow, type ListRowAction, MachinedCard, PageLoader, StatusChip, TactileSwitch, TapeDeckButton } from '@/components/ui';
 import { compactInputClass, compactLabelClass } from '@/components/settings/formClasses';
+import { AdvancedSetting } from '@/components/settings/AdvancedSetting';
 import { useMediaServerList } from '@/hooks/useMediaServerList';
 import { errorMessage } from '@/services/apiClient';
 import { deleteMediaServer, saveMediaServer, setLoginMediaServer, testMediaServer } from '@/services/mediaServerService';
@@ -10,6 +11,7 @@ import type { MediaServerItem, MediaServerKind, MediaServerPayload } from '@/typ
 export interface MediaServerListProps {
   onToast: (msg: string, tone?: 'ok' | 'error') => void;
   onServersChange?: (servers: MediaServerItem[]) => void;
+  showAdvanced?: boolean;
 }
 
 const URL_PLACEHOLDERS: Record<MediaServerKind, string> = {
@@ -43,7 +45,7 @@ function itemToTestPayload(item: MediaServerItem): MediaServerPayload {
   };
 }
 
-export const MediaServerList: React.FC<MediaServerListProps> = ({ onToast, onServersChange }) => {
+export const MediaServerList: React.FC<MediaServerListProps> = ({ onToast, onServersChange, showAdvanced = false }) => {
   const draft = useMediaServerList();
   const {
     servers,
@@ -311,7 +313,7 @@ export const MediaServerList: React.FC<MediaServerListProps> = ({ onToast, onSer
                     autoComplete="new-password"
                   />
                 </div>
-                <div>
+                <AdvancedSetting show={showAdvanced}>
                   <label htmlFor="ms-music-section" className={compactLabelClass}>
                     Music library name (optional)
                   </label>
@@ -325,7 +327,7 @@ export const MediaServerList: React.FC<MediaServerListProps> = ({ onToast, onSer
                     className={compactInputClass}
                     autoComplete="off"
                   />
-                </div>
+                </AdvancedSetting>
               </>
             )}
 
@@ -360,7 +362,7 @@ export const MediaServerList: React.FC<MediaServerListProps> = ({ onToast, onSer
                     autoComplete="new-password"
                   />
                 </div>
-                <div>
+                <AdvancedSetting show={showAdvanced}>
                   <label htmlFor="ms-subsonic-api-key" className={compactLabelClass}>
                     API key (optional, instead of a password)
                   </label>
@@ -374,7 +376,7 @@ export const MediaServerList: React.FC<MediaServerListProps> = ({ onToast, onSer
                     className={compactInputClass}
                     autoComplete="new-password"
                   />
-                </div>
+                </AdvancedSetting>
                 <p className="col-span-full text-tiny font-mono text-neutral-500 max-w-prose">
                   Each user can save their own login on the Account page so their playlists go to their own account. Navidrome sends plays to Last.fm and ListenBrainz itself.
                 </p>
@@ -398,7 +400,7 @@ export const MediaServerList: React.FC<MediaServerListProps> = ({ onToast, onSer
                     autoComplete="new-password"
                   />
                 </div>
-                <div>
+                <AdvancedSetting show={showAdvanced}>
                   <label htmlFor="ms-jellyfin-user" className={compactLabelClass}>
                     Default account (optional)
                   </label>
@@ -412,7 +414,7 @@ export const MediaServerList: React.FC<MediaServerListProps> = ({ onToast, onSer
                     className={compactInputClass}
                     autoComplete="off"
                   />
-                </div>
+                </AdvancedSetting>
                 <p className="col-span-full text-tiny font-mono text-neutral-500 max-w-prose">
                   Playlists are created per Jellyfin user: pick sync targets on each playlist. Changing the URL requires
                   entering the API key again.

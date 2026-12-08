@@ -5,6 +5,8 @@ import type { IndexerItem, MediaManagementSettings } from '@/types/models';
 import { useIndexerDraft, seedingDraftToPayload } from '@/hooks/useIndexerDraft';
 import { useProwlarrGuideOpen } from '@/hooks/useProwlarrGuideOpen';
 import { IndexerSeedingFields } from './IndexerSeedingFields';
+import { AdvancedSetting } from './AdvancedSetting';
+import { SettingHelp } from './SettingHelp';
 import { saveIndexer, deleteIndexer, testIndexer } from '@/services/settingsService';
 import { compactInputClass, compactLabelClass } from './formClasses';
 
@@ -14,9 +16,16 @@ export interface IndexersPanelProps {
   media?: MediaManagementSettings | null;
   reload: () => Promise<void>;
   onToast: (msg: string, tone?: 'ok' | 'error') => void;
+  showAdvanced?: boolean;
 }
 
-export const IndexersPanel: React.FC<IndexersPanelProps> = ({ indexers, media, reload, onToast }) => {
+export const IndexersPanel: React.FC<IndexersPanelProps> = ({
+  indexers,
+  media,
+  reload,
+  onToast,
+  showAdvanced = false,
+}) => {
   const draft = useIndexerDraft();
   const { editingId, name, url, apiKey, indexerType, seeding, packScan, priority, enabled } = draft;
   const editing = indexers.find((i) => i.id === editingId) ?? null;
@@ -212,15 +221,15 @@ export const IndexersPanel: React.FC<IndexersPanelProps> = ({ indexers, media, r
               placeholder="https://indexer.example.com/torznab"
               className={compactInputClass}
             />
-            <p className="text-micro font-mono text-neutral-500 mt-1">
-              Only for indexers you don&apos;t manage in Prowlarr. Paste the indexer&apos;s Torznab or Newznab address, without /api.
-            </p>
+            <SettingHelp more="Paste the indexer's Torznab or Newznab address, without /api.">
+              Only for indexers you don&apos;t manage in Prowlarr.
+            </SettingHelp>
           </div>
           <div>
             <label htmlFor="indexer-api-key" className={compactLabelClass}>API Key</label>
             <input id="indexer-api-key" name="api-key" type="password" autoComplete="off" value={apiKey} onChange={(e) => draft.setApiKey(e.target.value)} className={compactInputClass} />
           </div>
-          <div>
+          <AdvancedSetting show={showAdvanced}>
             <label htmlFor="indexer-priority" className={compactLabelClass}>Priority</label>
             <input
               id="indexer-priority"
@@ -234,23 +243,22 @@ export const IndexersPanel: React.FC<IndexersPanelProps> = ({ indexers, media, r
               onChange={(e) => draft.setPriority(Number(e.target.value))}
               className={compactInputClass}
             />
-            <p className="text-micro font-mono text-neutral-500 mt-1">
-              1 = most preferred. Only breaks ties between otherwise equal releases; a better release from a
-              lower-priority indexer still wins.
-            </p>
-          </div>
+            <SettingHelp more="Only breaks ties between otherwise equal releases; a better release from a lower-priority indexer still wins.">
+              1 = most preferred.
+            </SettingHelp>
+          </AdvancedSetting>
           <TactileSwitch id="indexer-enabled" name="enabled" label="Enabled" checked={enabled} onChange={draft.setEnabled} />
           {showSeeding && (
             <>
-              <div className="col-span-full">
+              <AdvancedSetting show={showAdvanced} className="col-span-full">
                 <IndexerSeedingFields
                   value={seeding}
                   onChange={draft.setSeedingField}
                   globalSeedRatio={media?.seed_ratio_limit}
                   globalSeedTimeMinutes={media?.seed_time_limit_minutes}
                 />
-              </div>
-              <div>
+              </AdvancedSetting>
+              <AdvancedSetting show={showAdvanced}>
                 <label htmlFor="indexer-pack-scan" className={compactLabelClass}>Index packs</label>
                 <select
                   id="indexer-pack-scan"
@@ -263,10 +271,10 @@ export const IndexersPanel: React.FC<IndexersPanelProps> = ({ indexers, media, r
                   <option value="auto">Packs only (recommended)</option>
                   <option value="all">Every torrent</option>
                 </select>
-                <p className="text-micro font-mono text-neutral-500 mt-1">
-                  TrackSeerr reads the file list inside pack and pool torrents from this indexer, so songs buried in them can be found and downloaded on their own. Needs qBittorrent.
-                </p>
-              </div>
+                <SettingHelp more="Needs qBittorrent. Lets TrackSeerr find and download individual songs buried inside pack and pool torrents.">
+                  Read file lists inside pack torrents from this indexer.
+                </SettingHelp>
+              </AdvancedSetting>
             </>
           )}
           <ActionBar align="end" className="col-span-full pt-2">

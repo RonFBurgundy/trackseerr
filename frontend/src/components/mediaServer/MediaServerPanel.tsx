@@ -10,10 +10,11 @@ import { MediaServerList } from './MediaServerList';
 
 export interface MediaServerPanelProps {
   onToast: (msg: string, tone?: 'ok' | 'error') => void;
+  showAdvanced?: boolean;
 }
 
 /** Settings > Media Server: list and configure media servers plus the Plex account sign-in. */
-export const MediaServerPanel: React.FC<MediaServerPanelProps> = ({ onToast }) => {
+export const MediaServerPanel: React.FC<MediaServerPanelProps> = ({ onToast, showAdvanced = false }) => {
   const hook = usePlexAccountStatus(true);
   const { status, reload } = hook;
   const [servers, setServers] = useState<MediaServerItem[]>([]);
@@ -153,7 +154,7 @@ export const MediaServerPanel: React.FC<MediaServerPanelProps> = ({ onToast }) =
           </div>
         )}
 
-        <MediaServerList onToast={onToast} onServersChange={setServers} />
+        <MediaServerList onToast={onToast} onServersChange={setServers} showAdvanced={showAdvanced} />
       </MachinedCard>
     </div>
   );

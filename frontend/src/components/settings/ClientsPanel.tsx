@@ -5,12 +5,15 @@ import type { DownloadClientItem } from '@/types/models';
 import { saveClientSettings, deleteClientSettings, testClientConnection } from '@/services/settingsService';
 import { ApiError } from '@/services/apiClient';
 import { useClientDraft, toDriverType, type SlskdNumericKey } from '@/hooks/useClientDraft';
+import { AdvancedSetting } from './AdvancedSetting';
+import { SettingHelp } from './SettingHelp';
 import { compactInputClass, compactLabelClass } from './formClasses';
 
 export interface ClientsPanelProps {
   clients: DownloadClientItem[];
   reload: () => Promise<void>;
   onToast: (msg: string, tone?: 'ok' | 'error') => void;
+  showAdvanced?: boolean;
 }
 
 interface TestStatus {
@@ -32,7 +35,7 @@ const SLSKD_NUMERIC_FIELDS: ReadonlyArray<{ key: SlskdNumericKey; label: string;
   { key: 'missing_minutes', label: 'Missing time (min)', hint: 'Give up when slskd no longer lists it. Default 10.' },
 ];
 
-export const ClientsPanel: React.FC<ClientsPanelProps> = ({ clients, reload, onToast }) => {
+export const ClientsPanel: React.FC<ClientsPanelProps> = ({ clients, reload, onToast, showAdvanced = false }) => {
   const draft = useClientDraft();
   const { type } = draft;
   const [isSaving, setIsSaving] = useState<boolean>(false);
@@ -214,7 +217,7 @@ export const ClientsPanel: React.FC<ClientsPanelProps> = ({ clients, reload, onT
           </div>
 
           {(type === 'transmission' || type === 'rtorrent') && (
-            <div className="col-span-full">
+            <AdvancedSetting show={showAdvanced} className="col-span-full">
               <label htmlFor="client-rpc-path" className={compactLabelClass}>RPC Path</label>
               <input
                 id="client-rpc-path"
@@ -225,7 +228,7 @@ export const ClientsPanel: React.FC<ClientsPanelProps> = ({ clients, reload, onT
                 placeholder={type === 'rtorrent' ? '/RPC2' : '/transmission/rpc'}
                 className={compactInputClass}
               />
-            </div>
+            </AdvancedSetting>
           )}
 
           {(type === 'sabnzbd' || type === 'slskd') && (
@@ -253,42 +256,44 @@ export const ClientsPanel: React.FC<ClientsPanelProps> = ({ clients, reload, onT
           )}
 
           {type === 'slskd' && (
-            <fieldset className="col-span-full space-y-2 border border-[#2a2a2a] rounded-[4px] p-2.5">
-              <legend className="px-1 text-micro font-mono uppercase tracking-wider text-neutral-400">Soulseek tuning</legend>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {SLSKD_NUMERIC_FIELDS.map((f) => (
-                  <div key={f.key}>
-                    <label htmlFor={`client-slskd-${f.key}`} className={compactLabelClass}>{f.label}</label>
-                    <input
-                      id={`client-slskd-${f.key}`}
-                      name={f.key}
-                      type="number"
-                      min={0}
-                      step={1}
-                      inputMode="numeric"
-                      value={draft.slskd[f.key]}
-                      onChange={(e) => draft.setSlskdField(f.key, e.target.value)}
-                      className={compactInputClass}
-                    />
-                    <p className="text-micro font-mono text-neutral-500 mt-1">{f.hint}</p>
-                  </div>
-                ))}
-              </div>
-              <div>
-                <label htmlFor="client-slskd-ignored-users" className={compactLabelClass}>Ignored users</label>
-                <input
-                  id="client-slskd-ignored-users"
-                  name="ignored_users"
-                  type="text"
-                  value={draft.slskd.ignored_users}
-                  onChange={(e) => draft.setSlskdField('ignored_users', e.target.value)}
-                  placeholder="user1, user2"
-                  autoComplete="off"
-                  className={compactInputClass}
-                />
-                <p className="text-micro font-mono text-neutral-500 mt-1">Comma-separated Soulseek usernames never downloaded from. Default none.</p>
-              </div>
-            </fieldset>
+            <AdvancedSetting show={showAdvanced} className="col-span-full">
+              <fieldset className="space-y-2 border border-[#2a2a2a] rounded-[4px] p-2.5">
+                <legend className="px-1 text-micro font-mono uppercase tracking-wider text-neutral-400">Soulseek tuning</legend>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {SLSKD_NUMERIC_FIELDS.map((f) => (
+                    <div key={f.key}>
+                      <label htmlFor={`client-slskd-${f.key}`} className={compactLabelClass}>{f.label}</label>
+                      <input
+                        id={`client-slskd-${f.key}`}
+                        name={f.key}
+                        type="number"
+                        min={0}
+                        step={1}
+                        inputMode="numeric"
+                        value={draft.slskd[f.key]}
+                        onChange={(e) => draft.setSlskdField(f.key, e.target.value)}
+                        className={compactInputClass}
+                      />
+                      <SettingHelp>{f.hint}</SettingHelp>
+                    </div>
+                  ))}
+                </div>
+                <div>
+                  <label htmlFor="client-slskd-ignored-users" className={compactLabelClass}>Ignored users</label>
+                  <input
+                    id="client-slskd-ignored-users"
+                    name="ignored_users"
+                    type="text"
+                    value={draft.slskd.ignored_users}
+                    onChange={(e) => draft.setSlskdField('ignored_users', e.target.value)}
+                    placeholder="user1, user2"
+                    autoComplete="off"
+                    className={compactInputClass}
+                  />
+                  <SettingHelp>Comma-separated Soulseek usernames never downloaded from. Default none.</SettingHelp>
+                </div>
+              </fieldset>
+            </AdvancedSetting>
           )}
 
           {(type === 'qbittorrent' || type === 'transmission' || type === 'rtorrent' || type === 'nzbget') && (
@@ -355,56 +360,57 @@ export const ClientsPanel: React.FC<ClientsPanelProps> = ({ clients, reload, onT
             </div>
           )}
 
-          <fieldset className="space-y-2 border border-[#2a2a2a] rounded-[4px] p-2.5 sm:col-span-2">
-            <legend className="px-1 text-micro font-mono uppercase tracking-wider text-neutral-400">Remote path mappings</legend>
-            <p className="text-micro font-mono text-neutral-500">
-              Only needed when the download client sees a different folder than TrackSeerr, for example a seedbox or another
-              container. The client&apos;s path is replaced with TrackSeerr&apos;s path.
-            </p>
-            {draft.pathMappings.map((m, i) => (
-              <div key={i} className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2 items-end">
-                <div>
-                  <label htmlFor={`client-map-remote-${i}`} className={compactLabelClass}>Client path</label>
-                  <input
-                    id={`client-map-remote-${i}`}
-                    name="remote_path"
-                    type="text"
-                    value={m.remote_path}
-                    onChange={(e) => draft.updatePathMapping(i, 'remote_path', e.target.value)}
-                    placeholder="/home/user/downloads"
-                    autoComplete="off"
-                    className={`${compactInputClass} font-mono`}
+          <AdvancedSetting show={showAdvanced} className="col-span-full">
+            <fieldset className="space-y-2 border border-[#2a2a2a] rounded-[4px] p-2.5">
+              <legend className="px-1 text-micro font-mono uppercase tracking-wider text-neutral-400">Remote path mappings</legend>
+              <SettingHelp more="The client's path is replaced with TrackSeerr's path when importing.">
+                Only needed when the download client sees a different folder than TrackSeerr (e.g. a seedbox or another container).
+              </SettingHelp>
+              {draft.pathMappings.map((m, i) => (
+                <div key={i} className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2 items-end">
+                  <div>
+                    <label htmlFor={`client-map-remote-${i}`} className={compactLabelClass}>Client path</label>
+                    <input
+                      id={`client-map-remote-${i}`}
+                      name="remote_path"
+                      type="text"
+                      value={m.remote_path}
+                      onChange={(e) => draft.updatePathMapping(i, 'remote_path', e.target.value)}
+                      placeholder="/home/user/downloads"
+                      autoComplete="off"
+                      className={`${compactInputClass} font-mono`}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor={`client-map-local-${i}`} className={compactLabelClass}>TrackSeerr path</label>
+                    <input
+                      id={`client-map-local-${i}`}
+                      name="local_path"
+                      type="text"
+                      value={m.local_path}
+                      onChange={(e) => draft.updatePathMapping(i, 'local_path', e.target.value)}
+                      placeholder="/mnt/seedbox"
+                      autoComplete="off"
+                      className={`${compactInputClass} font-mono`}
+                    />
+                  </div>
+                  <TapeDeckButton
+                    type="button"
+                    size="sm"
+                    aria-label="Remove path mapping"
+                    title="Remove path mapping"
+                    onClick={() => draft.removePathMapping(i)}
+                    icon={<Trash2 className="h-4 w-4" />}
                   />
                 </div>
-                <div>
-                  <label htmlFor={`client-map-local-${i}`} className={compactLabelClass}>TrackSeerr path</label>
-                  <input
-                    id={`client-map-local-${i}`}
-                    name="local_path"
-                    type="text"
-                    value={m.local_path}
-                    onChange={(e) => draft.updatePathMapping(i, 'local_path', e.target.value)}
-                    placeholder="/mnt/seedbox"
-                    autoComplete="off"
-                    className={`${compactInputClass} font-mono`}
-                  />
-                </div>
-                <TapeDeckButton
-                  type="button"
-                  size="sm"
-                  aria-label="Remove path mapping"
-                  title="Remove path mapping"
-                  onClick={() => draft.removePathMapping(i)}
-                  icon={<Trash2 className="h-4 w-4" />}
-                />
-              </div>
-            ))}
-            <TapeDeckButton type="button" size="sm" onClick={draft.addPathMapping} icon={<Plus className="h-4 w-4" />}>
-              Add mapping
-            </TapeDeckButton>
-          </fieldset>
+              ))}
+              <TapeDeckButton type="button" size="sm" onClick={draft.addPathMapping} icon={<Plus className="h-4 w-4" />}>
+                Add mapping
+              </TapeDeckButton>
+            </fieldset>
+          </AdvancedSetting>
 
-          <div>
+          <AdvancedSetting show={showAdvanced}>
             <label htmlFor="client-priority" className={compactLabelClass}>Priority</label>
             <input
               id="client-priority"
@@ -418,11 +424,10 @@ export const ClientsPanel: React.FC<ClientsPanelProps> = ({ clients, reload, onT
               onChange={(e) => draft.setPriority(Number(e.target.value))}
               className={compactInputClass}
             />
-            <p className="text-micro font-mono text-neutral-500 mt-1">
-              1 = most preferred. Grabs go to the highest-priority enabled client for their protocol; equal
-              priorities take turns, and if one fails the next is tried.
-            </p>
-          </div>
+            <SettingHelp more="Grabs go to the highest-priority enabled client for their protocol; equal priorities take turns, and if one fails the next is tried.">
+              1 = most preferred.
+            </SettingHelp>
+          </AdvancedSetting>
           <TactileSwitch id="client-enabled" name="enabled" label="Enabled" checked={draft.enabled} onChange={draft.setEnabled} />
 
           <ActionBar align="end" className="col-span-full pt-2">
