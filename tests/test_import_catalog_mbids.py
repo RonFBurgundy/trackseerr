@@ -199,3 +199,159 @@ def test_import_writes_catalog_ids_over_text_lookup(test_db: Database, workspace
     assert written["musicbrainz_releasegroupid"] == "cat-rg-222"
     assert written["musicbrainz_trackid"] == "cat-rec-333"
     assert written["musicbrainz_artistid"] == "lookup-art-999"
+
+
+def test_catalog_mbid_tags_includes_album_artist_and_track_credit_mbids():
+    """Album artist MBID and credited track artist MBID are included; compilations use VA MBID."""
+    from trackseerr.clients.mbid_enricher import VARIOUS_ARTISTS_MBID
+
+    album = {"mb_release_id": "rel-1", "album_type": "Album"}
+    artist = {"mbid": "art-mbid-1"}
+    assert _catalog_mbid_tags(album, None, album_artist=artist) == {
+        "musicbrainz_albumid": "rel-1",
+        "musicbrainz_albumartistid": "art-mbid-1",
+        "musicbrainz_artistid": "art-mbid-1",
+    }
+
+    # Explicit track credit MBID overrides album artist MBID for musicbrainz_artistid
+    assert _catalog_mbid_tags(
+        album, None, album_artist=artist, track_artist_mbid="credit-mbid-2"
+    ) == {
+        "musicbrainz_albumid": "rel-1",
+        "musicbrainz_albumartistid": "art-mbid-1",
+        "musicbrainz_artistid": "credit-mbid-2",
+    }
+
+    # Compilation album uses VARIOUS_ARTISTS_MBID for albumartistid and leaves artistid to credit/lookup
+    comp = {"mb_release_id": "rel-c", "album_type": "Compilation"}
+    assert _catalog_mbid_tags(comp, None, album_artist=artist) == {
+        "musicbrainz_albumid": "rel-c",
+        "musicbrainz_albumartistid": VARIOUS_ARTISTS_MBID,
+    }
+    assert _catalog_mbid_tags(
+        comp, None, album_artist=artist, track_artist_mbid="perf-mbid-3"
+    ) == {
+        "musicbrainz_albumid": "rel-c",
+        "musicbrainz_albumartistid": VARIOUS_ARTISTS_MBID,
+        "musicbrainz_artistid": "perf-mbid-3",
+    }
+
+
+def test_import_writes_album_artist_mbid_and_catalog_total_tracks(
+    test_db: Database, workspace_dirs, monkeypatch
+):
+    """Import writes album artist MBID and catalog total_tracks so Retag sees no diff."""
+    downloads_dir, music_dir = workspace_dirs
+
+    settings = test_db.get_media_management_settings()
+    settings["root_folder_path"] = str(music_dir)
+    settings["library_mode"] = "native"
+    settings["staging_folder_path"] = str(downloads_dir)
+    settings["enrich_mbids"] = False
+    settings["write_audio_tags"] = True
+    test_db.update_media_management_settings(settings)
+
+    test_db.upsert_library_artist(
+        LibraryArtist(id="art-klab", name="K+Lab", mbid="mbid-klab-111", monitored=True)
+    )
+    test_db.upsert_library_album(
+        LibraryAlbum(
+            id="alb-booty",
+            artist_id="art-klab",
+            title="The Booty Galactic",
+            year=2018,
+            total_tracks=14,
+            monitored=True,
+            mb_release_id="rel-booty",
+            mb_release_group_id="rg-booty",
+        )
+    )
+    test_db.upsert_library_track(
+        LibraryTrack(
+            id="trk-cold",
+            album_id="alb-booty",
+            artist_id="art-klab",
+            title="Different Kinda Cold",
+            track_number=12,
+            disc_number=1,
+            monitored=True,
+            mb_recording_id="rec-cold",
+        )
+    )
+
+    test_db.create_download_client(
+        DownloadClientConfig(
+            id="client-qbit-2",
+            name="Test Qbit",
+            driver_type=DownloadDriverType.QBITTORRENT,
+            host_url="http://qbit:8080",
+        )
+    )
+
+    download_folder = downloads_dir / "KLab_Cold"
+    download_folder.mkdir(parents=True, exist_ok=True)
+    audio_file = download_folder / "12_Different_Kinda_Cold.flac"
+    write_flac(audio_file)
+
+    test_db.create_active_download(
+        ActiveDownload(
+            id="dl-klab-cold",
+            client_id="client-qbit-2",
+            title="K+Lab - Different Kinda Cold [FLAC]",
+            artist="K+Lab",
+            item_type="track",
+            track_id="trk-cold",
+            album_id="alb-booty",
+            status=DownloadStatus.COMPLETED.value,
+            download_hash="hash-klab-cold",
+            size_bytes=audio_file.stat().st_size,
+        )
+    )
+
+    mock_driver = MagicMock()
+    mock_driver.get_status.return_value = {
+        "status": DownloadStatus.COMPLETED.value,
+        "progress": 100.0,
+        "size_bytes": audio_file.stat().st_size,
+        "source_path": str(audio_file),
+    }
+
+    mock_meta = {
+        "artist": "K+Lab",
+        "title": "Different Kinda Cold",
+        "album": "The Booty Galactic",
+        "year": 2018,
+        "codec": "FLAC",
+        "bitrate": 1000,
+        "sample_rate": 44100,
+        "bits_per_sample": 16,
+        "duration": 210.0,
+        "track_number": 12,
+        "disc_number": 1,
+        "total_discs": 1,
+        "total_tracks": 1,  # source file had wrong total_tracks
+        "file_path": str(audio_file),
+    }
+
+    captured_tags: list[dict[str, Any]] = []
+
+    def _capture_write_tags(path: Path, tags: dict[str, Any], cover_art_bytes: Any = None) -> None:
+        captured_tags.append(dict(tags))
+
+    monkeypatch.setattr("trackseerr.acquisition_import.write_audio_tags", _capture_write_tags)
+
+    worker = AcquisitionWorker()
+    worker.staging_dir = str(downloads_dir)
+
+    with patch("trackseerr.acquisition_worker.get_acquisition_driver", return_value=mock_driver):
+        with patch("trackseerr.acquisition_import.inspect_audio_file", return_value=mock_meta), \
+             patch("trackseerr.acquisition_catalog.inspect_audio_file", return_value=mock_meta):
+            stats = worker.poll_once(db=test_db, staging_dir=str(downloads_dir))
+            assert stats["completed"] == 1
+            assert stats["imported"] == 1
+
+    assert len(captured_tags) == 1
+    written = captured_tags[0]
+    assert written["musicbrainz_albumartistid"] == "mbid-klab-111"
+    assert written["musicbrainz_artistid"] == "mbid-klab-111"
+    assert written["totaltracks"] == 14

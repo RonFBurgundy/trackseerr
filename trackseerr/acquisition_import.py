@@ -21,6 +21,7 @@ from trackseerr import activity_service, delay_gate
 from trackseerr.held_song_catalog import add_wanted_song_from_musicbrainz
 from trackseerr.acquisition_coordinator import _to_quality_profile
 from trackseerr.clients.acquisition import is_torrent_driver_type
+from trackseerr.clients.mbid_enricher import VARIOUS_ARTISTS_MBID
 from trackseerr.mb_metadata_store import get_shared_enricher
 from trackseerr.clients.plex import PlexClient
 from trackseerr.media_servers import as_media_server
@@ -431,17 +432,32 @@ def _resolve_wanted_track(
 
 
 def _catalog_mbid_tags(
-    album: Optional[dict[str, Any]], track: Optional[dict[str, Any]]
+    album: Optional[dict[str, Any]],
+    track: Optional[dict[str, Any]],
+    *,
+    album_artist: Optional[dict[str, Any]] = None,
+    track_artist_mbid: Optional[str] = None,
 ) -> dict[str, str]:
-    """Return MusicBrainz ID tags from catalog album and track rows, skipping empty values."""
+    """Return MusicBrainz ID tags from catalog album, artist and track rows, skipping empty values."""
     tags: dict[str, str] = {}
+    is_compilation = bool(
+        album and str(album.get("album_type") or "").strip().lower() == "compilation"
+    )
     if album:
         if album.get("mb_release_id"):
             tags["musicbrainz_albumid"] = str(album["mb_release_id"])
         if album.get("mb_release_group_id"):
             tags["musicbrainz_releasegroupid"] = str(album["mb_release_group_id"])
+        if is_compilation:
+            tags["musicbrainz_albumartistid"] = VARIOUS_ARTISTS_MBID
+        elif album_artist and album_artist.get("mbid"):
+            tags["musicbrainz_albumartistid"] = str(album_artist["mbid"])
     if track and track.get("mb_recording_id"):
         tags["musicbrainz_trackid"] = str(track["mb_recording_id"])
+    if track_artist_mbid:
+        tags["musicbrainz_artistid"] = str(track_artist_mbid)
+    elif not is_compilation and album_artist and album_artist.get("mbid"):
+        tags["musicbrainz_artistid"] = str(album_artist["mbid"])
     return tags
 
 
@@ -2125,10 +2141,11 @@ class ImportPipelineMixin(ImportCatalogMixin):
 
         # Tag writing and artwork embedding
         track_artist: Optional[str] = None
+        credited_mbid: Optional[str] = None
         track_credits = metadata.get("track_credits")
         if isinstance(track_credits, list) and track_credits:
             track_title = str(metadata.get("title") or (job.req.get("title") if job.req else "") or "")
-            credited_artist, _ = tag_artist_from_credits(
+            credited_artist, credited_mbid = tag_artist_from_credits(
                 track_credits,
                 track_title,
                 ctx.media_settings,
@@ -2136,16 +2153,34 @@ class ImportPipelineMixin(ImportCatalogMixin):
             if credited_artist is not None:
                 track_artist = credited_artist
 
+        album_artist_row: Optional[dict[str, Any]] = None
+        if target_album_for_file and target_album_for_file.get("artist_id"):
+            album_artist_row = db.get_library_artist(str(target_album_for_file["artist_id"]))
+
+        catalog_total_tracks = (
+            target_album_for_file.get("total_tracks")
+            if target_album_for_file and target_album_for_file.get("total_tracks")
+            else None
+        )
+
         tags_to_write: dict[str, Any] = build_tags_to_write(
             metadata,
             req=job.req,
             audio_files_count=len(job.audio_files),
             artist=track_artist,
             album_artist=metadata.get("album_artist") or None,
+            total_tracks=catalog_total_tracks,
             acoustid_id=job.acoustid_ids.get(str(af)),
         )
 
-        tags_to_write.update(_catalog_mbid_tags(target_album_for_file, matched_expected_track))
+        tags_to_write.update(
+            _catalog_mbid_tags(
+                target_album_for_file,
+                matched_expected_track,
+                album_artist=album_artist_row,
+                track_artist_mbid=credited_mbid,
+            )
+        )
 
         # Asynchronously enrich with MBIDs if enabled
         if ctx.media_settings.get("enrich_mbids", True):
