@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Check, AlertTriangle } from 'lucide-react';
-import { CassetteLoader } from '@/components/ui';
+import { CassetteLoader, TactileSwitch } from '@/components/ui';
 import type { LibraryManagerMode } from '@/types/models';
 import { ScrobblingSettings } from '@/components/scrobbling';
 import { AccountPanel } from '@/components/account';
@@ -37,6 +37,7 @@ import { useAdminUsers } from '@/hooks/useAdminUsers';
 import { useSettingsData } from '@/hooks/useSettingsData';
 import { useLibraryManager } from '@/hooks/useLibraryManager';
 import { useLibraryModeSwitch } from '@/hooks/useLibraryModeSwitch';
+import { useShowAdvancedSettings } from '@/hooks/useShowAdvancedSettings';
 import { getLidarrStatus, startLidarrMigration } from '@/services/libraryService';
 import { errorMessage } from '@/services/apiClient';
 
@@ -94,6 +95,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   const modeSwitch = useLibraryModeSwitch(libraryManager, showToast);
   const { request: requestSwitch } = modeSwitch;
+  const { showAdvanced, setShowAdvanced } = useShowAdvancedSettings();
   const [isImporting, setIsImporting] = useState<boolean>(false);
   const [lastImportReport, setLastImportReport] = useState<string | null>(null);
 
@@ -270,14 +272,35 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
       )}
 
+      {!data.isLoading && (activeTab === 'media' || activeTab === 'metadata') && isAdmin && (
+        <div className="mb-3 flex justify-end">
+          <TactileSwitch
+            checked={showAdvanced}
+            onChange={setShowAdvanced}
+            label="Show advanced"
+            name="show_advanced"
+          />
+        </div>
+      )}
+
       {!data.isLoading && activeTab === 'media' && isAdmin && (
         <InactiveGate active={mediaActive} activeManager={mode} onRequestSwitch={requestSwitch}>
-          <MediaFoldersPanel settings={data.media} onChange={data.setMedia} onToast={showToast} />
+          <MediaFoldersPanel
+            settings={data.media}
+            onChange={data.setMedia}
+            onToast={showToast}
+            showAdvanced={showAdvanced}
+          />
         </InactiveGate>
       )}
 
       {!data.isLoading && activeTab === 'metadata' && isAdmin && (
-        <MetadataSourcesPanel settings={data.media} onChange={data.setMedia} onToast={showToast} />
+        <MetadataSourcesPanel
+          settings={data.media}
+          onChange={data.setMedia}
+          onToast={showToast}
+          showAdvanced={showAdvanced}
+        />
       )}
 
       {!data.isLoading && activeTab === 'quality' && isAdmin && (

@@ -13,3 +13,5 @@ export * from './LidarrPanel';
 export * from './ImportListsPanel';
 export * from './ItunesImportCard';
 export * from './IndexerSeedingFields';
+export * from './SettingHelp';
+export * from './AdvancedSetting';

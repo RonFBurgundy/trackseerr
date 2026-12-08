@@ -5,6 +5,7 @@ import type { MediaManagementSettings } from '@/types/models';
 import { ApiError } from '@/services/apiClient';
 import { emptyRecycleBin } from '@/services/settingsService';
 import { inputClass, labelClass } from './formClasses';
+import { SettingHelp } from './SettingHelp';
 
 export interface RecycleBinSectionProps {
   settings: MediaManagementSettings | null;
@@ -60,9 +61,9 @@ export const RecycleBinSection: React.FC<RecycleBinSectionProps> = React.memo(({
           placeholder={settings?.effective_recycle_bin_path ?? '<library>/.trackseerr-recycle'}
           className={`${inputClass} font-mono`}
         />
-        <p className="mt-1.5 text-tiny font-mono text-neutral-500">
-          Leave empty for the default inside your library. Must be an absolute path, outside every download folder.
-        </p>
+        <SettingHelp more="Must be an absolute path, outside every download folder.">
+          Leave empty for the default inside your library.
+        </SettingHelp>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -81,7 +82,7 @@ export const RecycleBinSection: React.FC<RecycleBinSectionProps> = React.memo(({
             }}
             className={`${inputClass} font-mono`}
           />
-          <p className="mt-1.5 text-tiny font-mono text-neutral-500">0 keeps recycled files until you empty the bin.</p>
+          <SettingHelp>0 keeps recycled files until you empty the bin.</SettingHelp>
         </div>
         <div className="flex flex-col justify-end">
           <TapeDeckButton
@@ -108,9 +109,9 @@ export const RecycleBinSection: React.FC<RecycleBinSectionProps> = React.memo(({
             name="recycle_bin_permanent_delete"
           />
         </div>
-        <p className="mt-1.5 text-tiny font-mono text-neutral-500">
+        <SettingHelp>
           Off by default. An empty recycle bin folder never means &ldquo;delete&rdquo;: files are only deleted when this is on.
-        </p>
+        </SettingHelp>
       </div>
 
       <div>
@@ -124,10 +125,9 @@ export const RecycleBinSection: React.FC<RecycleBinSectionProps> = React.memo(({
           placeholder={settings?.effective_quarantine_folder_path ?? '<library>/.trackseerr-quarantine'}
           className={`${inputClass} font-mono`}
         />
-        <p className="mt-1.5 text-tiny font-mono text-neutral-500">
-          Downloads rejected by the import security check. Torrent files are copied here and keep seeding; usenet and
-          Soulseek files are moved.
-        </p>
+        <SettingHelp more="Torrent files are copied here and keep seeding; usenet and Soulseek files are moved.">
+          Downloads rejected by the import security check.
+        </SettingHelp>
       </div>
 
       {warnings.length > 0 && (

@@ -7,16 +7,24 @@ import { updateMediaManagementSettings } from '@/services/settingsService';
 import { NamingFormatsEditor } from '@/components/naming/NamingFormatsEditor';
 import { ApiError } from '@/services/apiClient';
 import { RecycleBinSection } from './RecycleBinSection';
+import { AdvancedSetting } from './AdvancedSetting';
+import { SettingHelp } from './SettingHelp';
 import { inputClass, labelClass } from './formClasses';
 
 export interface MediaFoldersPanelProps {
   settings: MediaManagementSettings | null;
   onChange: React.Dispatch<React.SetStateAction<MediaManagementSettings | null>>;
   onToast: (msg: string, tone?: 'ok' | 'error') => void;
+  showAdvanced: boolean;
 }
 
 /** Root Folders & Naming (formerly the "Media" tab). */
-export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({ settings, onChange, onToast }) => {
+export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({
+  settings,
+  onChange,
+  onToast,
+  showAdvanced,
+}) => {
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const rootId = useId();
   const stagingId = useId();
@@ -93,9 +101,9 @@ export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({ settings, 
               icon={<RefreshCw className={`h-4 w-4 ${roots.loading ? 'animate-spin' : ''}`} />}
             />
           </div>
-          <p className="text-tiny text-neutral-500 font-mono">
-            Finished downloads are imported from the folders each download client reports. If a client sees a different path than TrackSeerr, add a remote path mapping to that client.
-          </p>
+          <SettingHelp more="If a client sees a different path than TrackSeerr, add a remote path mapping to that client.">
+            Finished downloads are imported from the folders each download client reports.
+          </SettingHelp>
           {roots.error && (
             <p role="alert" className="text-tiny font-mono text-[#ef4444]">{roots.error}</p>
           )}
@@ -137,22 +145,23 @@ export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({ settings, 
           </ul>
         </div>
 
-        <div className="col-span-full">
-          <label htmlFor={stagingId} className={labelClass}>Extra import folder (advanced)</label>
-          <input
-            id={stagingId}
-            name="staging_folder_path"
-            type="text"
-            value={settings?.staging_folder_path || ''}
-            onChange={(e) => onChange((prev) => (prev ? { ...prev, staging_folder_path: e.target.value } : null))}
-            placeholder="Optional"
-            className={`${inputClass} font-mono`}
-          />
-          <p className="mt-1.5 text-tiny font-mono text-neutral-500">
-            Optional. Download folders are read from each download client automatically; set this only to also allow
-            imports from another folder. It can never be inside your library.
-          </p>
-        </div>
+        <AdvancedSetting show={showAdvanced} className="col-span-full">
+          <div>
+            <label htmlFor={stagingId} className={labelClass}>Extra import folder</label>
+            <input
+              id={stagingId}
+              name="staging_folder_path"
+              type="text"
+              value={settings?.staging_folder_path || ''}
+              onChange={(e) => onChange((prev) => (prev ? { ...prev, staging_folder_path: e.target.value } : null))}
+              placeholder="Optional"
+              className={`${inputClass} font-mono`}
+            />
+            <SettingHelp more="Set this only to also allow imports from another folder. It can never be inside your library.">
+              Optional. Download folders are read from each download client automatically.
+            </SettingHelp>
+          </div>
+        </AdvancedSetting>
 
         <div className="col-span-full">
           <NamingFormatsEditor
@@ -172,6 +181,7 @@ export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({ settings, 
               compilation_artist_folder: settings?.compilation_artist_folder,
             }}
             onChange={(patch) => onChange((prev) => (prev ? { ...prev, ...patch } : null))}
+            showAdvanced={showAdvanced}
           />
         </div>
 
@@ -193,9 +203,9 @@ export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({ settings, 
               <option value="hardlink">Hardlink</option>
               <option value="copy">Copy</option>
             </select>
-            <p className="mt-1.5 text-tiny font-mono text-neutral-500">
+            <SettingHelp>
               Usenet and Soulseek downloads are always moved &mdash; nothing seeds from them.
-            </p>
+            </SettingHelp>
             {settings?.seed_rule_conflict && (settings?.import_mode ?? 'move') === 'move' && (
               <p
                 role="alert"
@@ -207,29 +217,30 @@ export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({ settings, 
           </div>
 
           {settings?.import_mode === 'hardlink' && (
-            <div>
-              <label htmlFor={hardlinkTagsId} className={labelClass}>Tagging hardlinked torrent files</label>
-              <select
-                id={hardlinkTagsId}
-                name="torrent_hardlink_tags"
-                value={settings.torrent_hardlink_tags ?? 'copy_and_tag'}
-                onChange={(e) =>
-                  onChange((prev) =>
-                    prev
-                      ? { ...prev, torrent_hardlink_tags: e.target.value === 'keep_hardlink' ? 'keep_hardlink' : 'copy_and_tag' }
-                      : null
-                  )
-                }
-                className={inputClass}
-              >
-                <option value="copy_and_tag">Write tags (temporary copy while seeding)</option>
-                <option value="keep_hardlink">Keep hardlink (don&apos;t write tags)</option>
-              </select>
-              <p className="mt-1.5 text-tiny font-mono text-neutral-500">
-                Writing tags into a hardlink would change the torrent&apos;s data and break seeding, so TrackSeerr writes tags
-                to a separate copy. The copy&apos;s extra space is freed once seeding cleanup removes the torrent.
-              </p>
-            </div>
+            <AdvancedSetting show={showAdvanced}>
+              <div>
+                <label htmlFor={hardlinkTagsId} className={labelClass}>Tagging hardlinked torrent files</label>
+                <select
+                  id={hardlinkTagsId}
+                  name="torrent_hardlink_tags"
+                  value={settings.torrent_hardlink_tags ?? 'copy_and_tag'}
+                  onChange={(e) =>
+                    onChange((prev) =>
+                      prev
+                        ? { ...prev, torrent_hardlink_tags: e.target.value === 'keep_hardlink' ? 'keep_hardlink' : 'copy_and_tag' }
+                        : null
+                    )
+                  }
+                  className={inputClass}
+                >
+                  <option value="copy_and_tag">Write tags (temporary copy while seeding)</option>
+                  <option value="keep_hardlink">Keep hardlink (don&apos;t write tags)</option>
+                </select>
+                <SettingHelp more="The copy's extra space is freed once seeding cleanup removes the torrent.">
+                  Writing tags into a hardlink would change the torrent&apos;s data and break seeding, so TrackSeerr writes tags to a separate copy.
+                </SettingHelp>
+              </div>
+            </AdvancedSetting>
           )}
 
           <div>
@@ -249,10 +260,9 @@ export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({ settings, 
               <option value="remove">Remove torrent (keep files)</option>
               <option value="remove_and_delete">Remove torrent and its files</option>
             </select>
-            <p className="mt-1.5 text-tiny font-mono text-neutral-500">
-              Files are only deleted once the seed goal is met and your library has its own copy. Never in Move mode, and never
-              while files wait for manual import.
-            </p>
+            <SettingHelp more="Never in Move mode, and never while files wait for manual import.">
+              Files are only deleted once the seed goal is met and your library has its own copy.
+            </SettingHelp>
             {settings?.seed_complete_action === 'remove_and_delete' && (settings.import_mode ?? 'move') === 'move' && (
               <p
                 role="alert"
@@ -285,82 +295,94 @@ export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({ settings, 
             </div>
           </div>
 
-          <div className="flex flex-col justify-end col-span-full">
-            <div className="flex items-center justify-between pb-2">
-              <span className="text-xs font-mono text-neutral-300">Keep compilations together</span>
-              <TactileSwitch
-                checked={settings?.keep_compilations_together ?? false}
-                onChange={(val) => onChange((prev) => (prev ? { ...prev, keep_compilations_together: val } : null))}
-                label="Keep compilations together"
-              />
+          <AdvancedSetting show={showAdvanced} className="col-span-full">
+            <div className="flex flex-col justify-end">
+              <div className="flex items-center justify-between pb-2">
+                <span className="text-xs font-mono text-neutral-300">Keep compilations together</span>
+                <TactileSwitch
+                  checked={settings?.keep_compilations_together ?? false}
+                  onChange={(val) => onChange((prev) => (prev ? { ...prev, keep_compilations_together: val } : null))}
+                  label="Keep compilations together"
+                />
+              </div>
+              <SettingHelp>
+                Off: each song is filed under its own artist unless you monitor the compilation yourself.
+              </SettingHelp>
             </div>
-            <p className="text-tiny font-mono text-neutral-500">
-              Off: each song is filed under its own artist unless you monitor the compilation yourself.
-            </p>
-          </div>
+          </AdvancedSetting>
 
-          <div className="flex flex-col justify-end col-span-full">
-            <div className="flex items-center justify-between pb-2">
-              <span className="text-xs font-mono text-neutral-300">Name compilations by series or label</span>
-              <TactileSwitch
-                checked={settings?.compilation_album_artist === 'series_label'}
-                onChange={(val) =>
-                  onChange((prev) =>
-                    prev ? { ...prev, compilation_album_artist: val ? 'series_label' : 'various' } : null
-                  )
-                }
-                label="Name compilations by series or label"
-              />
+          <AdvancedSetting show={showAdvanced} className="col-span-full">
+            <div className="flex flex-col justify-end">
+              <div className="flex items-center justify-between pb-2">
+                <span className="text-xs font-mono text-neutral-300">Name compilations by series or label</span>
+                <TactileSwitch
+                  checked={settings?.compilation_album_artist === 'series_label'}
+                  onChange={(val) =>
+                    onChange((prev) =>
+                      prev ? { ...prev, compilation_album_artist: val ? 'series_label' : 'various' } : null
+                    )
+                  }
+                  label="Name compilations by series or label"
+                />
+              </div>
+              <SettingHelp more="Each song keeps its own artist. Run Retag to apply.">
+                On: compilations get their series, film or game, or label as album artist (UKF Drum &amp; Bass, Rocky IV, OWSLA) instead of Various Artists.
+              </SettingHelp>
             </div>
-            <p className="text-tiny font-mono text-neutral-500">
-              On: compilations get their series, film or game, or label as album artist (UKF Drum &amp; Bass, Rocky IV, OWSLA) instead of Various Artists. Each song keeps its own artist. Run Retag to apply.
-            </p>
-          </div>
+          </AdvancedSetting>
         </div>
 
         <div className="col-span-full">
           <RecycleBinSection settings={settings} onChange={onChange} onToast={onToast} warnings={saveWarnings} />
         </div>
 
-        <div className="col-span-full pt-2 border-t border-[#1f1f1f] space-y-3">
-          <div>
-            <h5 className="text-xs font-bold uppercase font-mono text-white">Monitoring</h5>
-            <p className="text-tiny text-neutral-400 font-mono mt-0.5">
-              &ldquo;Existing tracks&rdquo; monitors exactly the tracks you have files for; every other track and album stays unmonitored until you choose it.
-            </p>
-          </div>
-          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-3">
-            <FormField label="Artists found by library scan" htmlFor={scanMonitorId}>
-              <MonitorOptionSelect
-                id={scanMonitorId}
-                value={settings?.scan_monitor_option ?? 'existing'}
-                onChange={(v) => onChange((prev) => (prev ? { ...prev, scan_monitor_option: v } : null))}
-              />
-            </FormField>
-            <FormField label="Artists added manually" htmlFor={addMonitorId}>
-              <MonitorOptionSelect
-                id={addMonitorId}
-                value={settings?.add_monitor_option ?? 'existing'}
-                onChange={(v) => onChange((prev) => (prev ? { ...prev, add_monitor_option: v } : null))}
-              />
-            </FormField>
-          </div>
-
-          <div className="flex flex-col justify-end pt-1">
-            <div className="flex items-center justify-between pb-1">
-              <span className="text-xs font-mono text-neutral-300">Keep the same song from more than one release</span>
-              <TactileSwitch
-                name="allow_multiple_editions"
-                checked={settings?.allow_multiple_editions ?? false}
-                onChange={(val) => onChange((prev) => (prev ? { ...prev, allow_multiple_editions: val } : null))}
-                label="Keep the same song from more than one release"
-              />
+        {showAdvanced && (
+          <div className="col-span-full pt-2 border-t border-[#1f1f1f] space-y-3">
+            <div>
+              <h5 className="text-xs font-bold uppercase font-mono text-white">Monitoring</h5>
+              <p className="text-tiny text-neutral-400 font-mono mt-0.5">
+                &ldquo;Existing tracks&rdquo; monitors exactly the tracks you have files for; every other track and album stays unmonitored until you choose it.
+              </p>
             </div>
-            <p className="text-tiny text-neutral-400 font-mono">
-              Off: a song you already own on one release is not downloaded again for another.
-            </p>
+            <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-3">
+              <AdvancedSetting show={showAdvanced}>
+                <FormField label="Artists found by library scan" htmlFor={scanMonitorId}>
+                  <MonitorOptionSelect
+                    id={scanMonitorId}
+                    value={settings?.scan_monitor_option ?? 'existing'}
+                    onChange={(v) => onChange((prev) => (prev ? { ...prev, scan_monitor_option: v } : null))}
+                  />
+                </FormField>
+              </AdvancedSetting>
+              <AdvancedSetting show={showAdvanced}>
+                <FormField label="Artists added manually" htmlFor={addMonitorId}>
+                  <MonitorOptionSelect
+                    id={addMonitorId}
+                    value={settings?.add_monitor_option ?? 'existing'}
+                    onChange={(v) => onChange((prev) => (prev ? { ...prev, add_monitor_option: v } : null))}
+                  />
+                </FormField>
+              </AdvancedSetting>
+            </div>
+
+            <AdvancedSetting show={showAdvanced}>
+              <div className="flex flex-col justify-end pt-1">
+                <div className="flex items-center justify-between pb-1">
+                  <span className="text-xs font-mono text-neutral-300">Keep the same song from more than one release</span>
+                  <TactileSwitch
+                    name="allow_multiple_editions"
+                    checked={settings?.allow_multiple_editions ?? false}
+                    onChange={(val) => onChange((prev) => (prev ? { ...prev, allow_multiple_editions: val } : null))}
+                    label="Keep the same song from more than one release"
+                  />
+                </div>
+                <SettingHelp>
+                  Off: a song you already own on one release is not downloaded again for another.
+                </SettingHelp>
+              </div>
+            </AdvancedSetting>
           </div>
-        </div>
+        )}
 
         <ActionBar align="end" className="pt-3 col-span-full">
           <TapeDeckButton
