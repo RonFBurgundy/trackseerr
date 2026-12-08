@@ -52,10 +52,15 @@ def _worker() -> None:
             _queue.task_done()
 
 
-def queue_import_fingerprint(db: Any, file_id: str, api_key: Optional[str]) -> None:
-    """Enqueue a freshly imported file for AcoustID fingerprinting if configured and writable."""
+def queue_import_fingerprint(
+    db: Any,
+    file_id: str,
+    api_key: Optional[str],
+    mode: Optional[str] = None,
+) -> None:
+    """Enqueue a freshly imported file for AcoustID fingerprinting when mode is 'all', configured, and writable."""
     global _thread, _pending
-    if not api_key or is_read_only():
+    if mode != "all" or not api_key or is_read_only():
         return
     with _lock:
         if _unavailable:

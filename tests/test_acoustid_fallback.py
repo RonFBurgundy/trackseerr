@@ -180,34 +180,35 @@ def test_fingerprint_audio_file_calls_rate_limiter_before_match(tmp_path, monkey
 # ------------------------------------------------------------------ settings / migration
 
 
-def test_schema_version_is_54_and_setting_defaults_off(test_db: Database):
-    assert SCHEMA_VERSION >= 54
+def test_schema_version_is_at_least_117_and_setting_defaults_all(test_db: Database):
+    assert SCHEMA_VERSION >= 117
     assert test_db.conn.execute("SELECT MAX(version) FROM schema_migrations").fetchone()[0] == SCHEMA_VERSION
     cols = [r[1] for r in test_db.conn.execute("PRAGMA table_info(media_management_settings)").fetchall()]
-    assert "fingerprint_on_weak_match" in cols
-    assert test_db.get_media_management_settings()["fingerprint_on_weak_match"] is False
+    assert "import_fingerprint" in cols
+    assert "fingerprint_on_weak_match" not in cols
+    assert test_db.get_media_management_settings()["import_fingerprint"] == "all"
 
 
 def test_setting_round_trips_through_db(test_db: Database):
-    out = test_db.update_media_management_settings({"fingerprint_on_weak_match": True, "acoustid_api_key": "abcd1234"})
-    assert out["fingerprint_on_weak_match"] is True and out["acoustid_api_key"] == "abcd1234"
-    assert test_db.update_media_management_settings({"fingerprint_on_weak_match": False})["fingerprint_on_weak_match"] is False
+    out = test_db.update_media_management_settings({"import_fingerprint": "unsure", "acoustid_api_key": "abcd1234"})
+    assert out["import_fingerprint"] == "unsure" and out["acoustid_api_key"] == "abcd1234"
+    assert test_db.update_media_management_settings({"import_fingerprint": "off"})["import_fingerprint"] == "off"
 
 
 def test_settings_route_masks_key_and_keeps_it_when_masked_value_is_saved(client, test_db, test_config):
     headers = _admin_headers(test_db, test_config)
     resp = client.post(
         "/api/settings/media-management",
-        json={"acoustid_api_key": "SECRETKEY1234", "fingerprint_on_weak_match": True},
+        json={"acoustid_api_key": "SECRETKEY1234", "import_fingerprint": "unsure"},
         headers=headers,
     )
     assert resp.status_code == 200
-    assert resp.json()["fingerprint_on_weak_match"] is True
+    assert resp.json()["import_fingerprint"] == "unsure"
     assert resp.json()["acoustid_api_key"] == "•" * 9 + "1234"
 
     got = client.get("/api/settings/media-management", headers=headers).json()["settings"]
     assert got["acoustid_api_key"] == "•" * 9 + "1234"
-    assert got["fingerprint_on_weak_match"] is True
+    assert got["import_fingerprint"] == "unsure"
 
     # Saving the masked value back must not overwrite the real key.
     client.post("/api/settings/media-management", json={"acoustid_api_key": got["acoustid_api_key"]}, headers=headers)
@@ -221,14 +222,14 @@ def test_settings_route_masks_key_and_keeps_it_when_masked_value_is_saved(client
 # ------------------------------------------------------------------ worker fallback
 
 
-def _seed_album(db: Database, music_dir: Path, staging_dir: Path, *, fp_setting: bool, api_key: str | None):
+def _seed_album(db: Database, music_dir: Path, staging_dir: Path, *, fp_setting: str, api_key: str | None):
     db.update_media_management_settings(
         {
             "root_folder_path": str(music_dir),
             "staging_folder_path": str(staging_dir),
             "library_mode": "native",
             "enrich_mbids": False,
-            "fingerprint_on_weak_match": fp_setting,
+            "import_fingerprint": fp_setting,
             "acoustid_api_key": api_key,
         }
     )
@@ -281,7 +282,7 @@ WEAK_META = {"title": "Garbled Tag Title", "track_number": None, "duration": 200
 def test_worker_fingerprint_recording_id_beats_missing_tag_match(tmp_path, test_db):
     music, staging = tmp_path / "music", tmp_path / "staging"
     music.mkdir(); staging.mkdir()
-    dl, t1, t2 = _seed_album(test_db, music, staging, fp_setting=True, api_key="key")
+    dl, t1, t2 = _seed_album(test_db, music, staging, fp_setting="unsure", api_key="key")
     fp = _run_import(
         test_db,
         dl,
@@ -297,7 +298,7 @@ def test_worker_fingerprint_recording_id_beats_missing_tag_match(tmp_path, test_
 def test_worker_does_not_fingerprint_on_strong_match(tmp_path, test_db):
     music, staging = tmp_path / "music", tmp_path / "staging"
     music.mkdir(); staging.mkdir()
-    dl, t1, t2 = _seed_album(test_db, music, staging, fp_setting=True, api_key="key")
+    dl, t1, t2 = _seed_album(test_db, music, staging, fp_setting="unsure", api_key="key")
     fp = _run_import(
         test_db,
         dl,
@@ -309,7 +310,7 @@ def test_worker_does_not_fingerprint_on_strong_match(tmp_path, test_db):
     assert test_db.get_library_file_for_track(t2["id"]) is not None
 
 
-@pytest.mark.parametrize("fp_setting,api_key", [(False, "key"), (True, None), (True, "")])
+@pytest.mark.parametrize("fp_setting,api_key", [("off", "key"), ("unsure", None), ("unsure", "")])
 def test_worker_does_not_fingerprint_when_disabled_or_keyless(tmp_path, test_db, fp_setting, api_key):
     music, staging = tmp_path / "music", tmp_path / "staging"
     music.mkdir(); staging.mkdir()
@@ -328,7 +329,7 @@ def test_worker_does_not_fingerprint_when_disabled_or_keyless(tmp_path, test_db,
 def test_worker_low_score_keeps_tag_result(tmp_path, test_db):
     music, staging = tmp_path / "music", tmp_path / "staging"
     music.mkdir(); staging.mkdir()
-    dl, t1, t2 = _seed_album(test_db, music, staging, fp_setting=True, api_key="key")
+    dl, t1, t2 = _seed_album(test_db, music, staging, fp_setting="unsure", api_key="key")
     fp = _run_import(
         test_db,
         dl,
@@ -344,7 +345,7 @@ def test_worker_low_score_keeps_tag_result(tmp_path, test_db):
 def test_worker_fingerprint_failure_holds_unmatched_file_for_manual_import(tmp_path, test_db):
     music, staging = tmp_path / "music", tmp_path / "staging"
     music.mkdir(); staging.mkdir()
-    dl, _, _ = _seed_album(test_db, music, staging, fp_setting=True, api_key="key")
+    dl, _, _ = _seed_album(test_db, music, staging, fp_setting="unsure", api_key="key")
     _run_import(test_db, dl, staging, WEAK_META, {"status": "no_result", "matches": []})
     assert not any(music.rglob("*.flac")), "an unmatched file is held, never placed under its tag names"
     assert (dl / "mystery.flac").exists()
@@ -369,7 +370,7 @@ def test_fallback_title_path_overrides_weak_pick_when_unique():
         {"id": "a", "title": "One More Time", "mb_recording_id": None},
         {"id": "b", "title": "Aerodynamic", "mb_recording_id": None},
     ]
-    settings = {"fingerprint_on_weak_match": True, "acoustid_api_key": "k"}
+    settings = {"import_fingerprint": "unsure", "acoustid_api_key": "k"}
     got, _ = _fallback(
         settings,
         tracks,
@@ -382,7 +383,7 @@ def test_fallback_title_path_overrides_weak_pick_when_unique():
 
 def test_fallback_title_path_ambiguous_keeps_tag(caplog):
     tracks = [{"id": "a", "title": "Same"}, {"id": "b", "title": "Same"}]
-    settings = {"fingerprint_on_weak_match": True, "acoustid_api_key": "k"}
+    settings = {"import_fingerprint": "unsure", "acoustid_api_key": "k"}
     with caplog.at_level(logging.INFO):
         got, _ = _fallback(
             settings,
@@ -400,7 +401,7 @@ def test_fallback_keeps_tag_when_fingerprint_lists_other_song_first(caplog):
         {"id": "bbf", "title": "Black Boy Fly", "mb_recording_id": None},
         {"id": "bdkmv", "title": "Bitch, Don't Kill My Vibe - Remix", "mb_recording_id": "r-bdkmv"},
     ]
-    settings = {"fingerprint_on_weak_match": True, "acoustid_api_key": "k"}
+    settings = {"import_fingerprint": "unsure", "acoustid_api_key": "k"}
     fp_result = {
         "status": "ok",
         "matches": [
@@ -419,7 +420,7 @@ def test_fallback_confirms_tag_recording_among_matches(caplog):
         {"id": "t1", "title": "Other Song", "mb_recording_id": "r1"},
         {"id": "t2", "title": "Target Song", "mb_recording_id": "r2"},
     ]
-    settings = {"fingerprint_on_weak_match": True, "acoustid_api_key": "k"}
+    settings = {"import_fingerprint": "unsure", "acoustid_api_key": "k"}
     fp_result = {
         "status": "ok",
         "matches": [
@@ -438,7 +439,7 @@ def test_fallback_prefers_title_consistent_rec_hit():
         {"id": "t1", "title": "Other Song", "mb_recording_id": "r1"},
         {"id": "t2", "title": "Black Boy Fly", "mb_recording_id": "r2"},
     ]
-    settings = {"fingerprint_on_weak_match": True, "acoustid_api_key": "k"}
+    settings = {"import_fingerprint": "unsure", "acoustid_api_key": "k"}
     fp_result = {
         "status": "ok",
         "matches": [
@@ -454,7 +455,7 @@ def test_fallback_unavailable_keeps_tag():
     from trackseerr.library import FingerprintUnavailable
 
     tracks = [{"id": "t1", "title": "Black Boy Fly", "mb_recording_id": None}]
-    settings = {"fingerprint_on_weak_match": True, "acoustid_api_key": "k"}
+    settings = {"import_fingerprint": "unsure", "acoustid_api_key": "k"}
     got, _ = _fallback(
         settings,
         tracks,
