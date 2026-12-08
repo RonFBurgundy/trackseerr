@@ -371,13 +371,13 @@ def _fingerprint_fallback_match(
 ) -> Optional[dict[str, Any]]:
     """Resolves a weak or missing tag match via AcoustID fingerprinting; returns the tag result when it cannot improve.
 
-    Only runs when the tag match is not strong, fingerprint_on_weak_match is enabled and an AcoustID key is set.
+    Only runs when the tag match is not strong, import_fingerprint is 'unsure' or 'all', and an AcoustID key is set.
     """
     if strength == MATCH_STRONG:
         logger.info("Import match for %s decided by tag-strong", file_path.name)
         return tag_track
     api_key = media_settings.get("acoustid_api_key")
-    if not (media_settings.get("fingerprint_on_weak_match") and api_key):
+    if not (media_settings.get("import_fingerprint", "all") in ("unsure", "all") and api_key):
         logger.info("Import match for %s decided by tag-weak-kept (fingerprint fallback disabled)", file_path.name)
         return tag_track
 

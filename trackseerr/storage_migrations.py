@@ -105,6 +105,7 @@ class MigrationsMixin:
                 (114, self._migration_v114),
                 (115, self._migration_v115),
                 (116, self._migration_v116),
+                (117, self._migration_v117),
             ]
 
             applied = 0
@@ -609,6 +610,24 @@ class MigrationsMixin:
                 logger.info("v116: recomputed %d %s rows", changed, table)
         finally:
             read_cur.close()
+
+    def _migration_v117(self, cur: sqlite3.Cursor) -> None:
+        """v117: replace fingerprint_on_weak_match with three-way import_fingerprint and add import_link_musicbrainz."""
+        cur.execute("PRAGMA table_info(media_management_settings)")
+        mm_cols = {row[1] for row in cur.fetchall()}
+        if "import_fingerprint" not in mm_cols:
+            cur.execute(
+                "ALTER TABLE media_management_settings ADD COLUMN import_fingerprint TEXT NOT NULL DEFAULT 'all'"
+            )
+        if "fingerprint_on_weak_match" in mm_cols:
+            cur.execute(
+                "UPDATE media_management_settings SET import_fingerprint = CASE WHEN fingerprint_on_weak_match = 1 THEN 'all' ELSE 'off' END"
+            )
+            cur.execute("ALTER TABLE media_management_settings DROP COLUMN fingerprint_on_weak_match")
+        if "import_link_musicbrainz" not in mm_cols:
+            cur.execute(
+                "ALTER TABLE media_management_settings ADD COLUMN import_link_musicbrainz INTEGER NOT NULL DEFAULT 1"
+            )
 
     def _migration_v100(self, cur: sqlite3.Cursor) -> None:
         """v100: library_match_suggestions keeps the best unsure MusicBrainz match per unlinked album."""

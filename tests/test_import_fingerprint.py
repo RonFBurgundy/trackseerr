@@ -93,8 +93,18 @@ def _seed_file(db: Database, root: Path, idx: int = 1) -> tuple[str, Path]:
 
 def test_queue_noop_without_api_key(test_db: Database):
     """Empty or None api_key does not enqueue anything or start a worker thread."""
-    import_fp.queue_import_fingerprint(test_db, "fil-1", None)
-    import_fp.queue_import_fingerprint(test_db, "fil-1", "")
+    import_fp.queue_import_fingerprint(test_db, "fil-1", None, mode="all")
+    import_fp.queue_import_fingerprint(test_db, "fil-1", "", mode="all")
+
+    assert import_fp._queue.empty()
+    assert import_fp._thread is None
+
+
+def test_queue_noop_unless_mode_all(test_db: Database):
+    """Modes other than 'all' (e.g. 'unsure', 'off', None) do not enqueue anything."""
+    import_fp.queue_import_fingerprint(test_db, "fil-1", "test-acoustid-key", mode="unsure")
+    import_fp.queue_import_fingerprint(test_db, "fil-1", "test-acoustid-key", mode="off")
+    import_fp.queue_import_fingerprint(test_db, "fil-1", "test-acoustid-key", mode=None)
 
     assert import_fp._queue.empty()
     assert import_fp._thread is None
@@ -123,7 +133,7 @@ def test_worker_stores_fingerprint_for_new_file(test_db: Database, tmp_path: Pat
         },
     )
 
-    import_fp.queue_import_fingerprint(test_db, file_id, "test-acoustid-key")
+    import_fp.queue_import_fingerprint(test_db, file_id, "test-acoustid-key", mode="all")
     assert import_fp._drain_for_tests(timeout=5.0)
 
     cached = test_db.get_file_fingerprint(file_id)
@@ -147,8 +157,8 @@ def test_worker_stops_after_fingerprint_unavailable(test_db: Database, tmp_path:
     monkeypatch.setattr(rv, "fingerprint_and_lookup", _raise_unavailable)
 
     with caplog.at_level(logging.WARNING, logger="trackseerr.import_fingerprint"):
-        import_fp.queue_import_fingerprint(test_db, f1, "test-acoustid-key")
-        import_fp.queue_import_fingerprint(test_db, f2, "test-acoustid-key")
+        import_fp.queue_import_fingerprint(test_db, f1, "test-acoustid-key", mode="all")
+        import_fp.queue_import_fingerprint(test_db, f2, "test-acoustid-key", mode="all")
         assert import_fp._drain_for_tests(timeout=5.0)
 
     assert len(calls) == 1
@@ -223,10 +233,10 @@ def test_catalog_upsert_queues_fingerprint(test_db: Database, tmp_path: Path, mo
         "file_path": str(audio_file),
     }
 
-    queued: list[tuple[str, str | None]] = []
+    queued: list[tuple[str, str | None, str | None]] = []
     monkeypatch.setattr(
         "trackseerr.acquisition_catalog.queue_import_fingerprint",
-        lambda db, file_id, api_key: queued.append((file_id, api_key)),
+        lambda db, file_id, api_key, mode=None: queued.append((file_id, api_key, mode)),
     )
 
     worker = AcquisitionWorker()
@@ -247,4 +257,4 @@ def test_catalog_upsert_queues_fingerprint(test_db: Database, tmp_path: Path, mo
     lib_file = test_db.get_library_file_for_track(track["id"])
     assert lib_file is not None
 
-    assert queued == [(lib_file["id"], "my-acoustid-key")]
+    assert queued == [(lib_file["id"], "my-acoustid-key", "all")]

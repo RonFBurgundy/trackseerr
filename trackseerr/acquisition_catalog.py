@@ -327,7 +327,12 @@ class ImportCatalogMixin:
                 track_id,
                 cutoff_met,
             )
-            queue_import_fingerprint(db, file_id, ctx.media_settings.get("acoustid_api_key"))
+            queue_import_fingerprint(
+                db,
+                file_id,
+                ctx.media_settings.get("acoustid_api_key"),
+                ctx.media_settings.get("import_fingerprint"),
+            )
             record_import_events(
                 db, job.item, str(track_id), placed_p, quality_str, f_meta,
                 ([in_place[1]] if in_place is not None else []) + old_file_rows,

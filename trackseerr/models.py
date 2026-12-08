@@ -905,7 +905,8 @@ class MediaManagementSettings:
     enrich_mbids: bool = True
     acoustid_api_key: Optional[str] = None
     acoustid_user_key: Optional[str] = None
-    fingerprint_on_weak_match: bool = False
+    import_fingerprint: str = "all"
+    import_link_musicbrainz: bool = True
     keep_compilations_together: bool = False
     compilation_album_artist: str = "various"
     mb_mirror_url: str = "https://api.brainzmash.cc"
@@ -938,7 +939,8 @@ class MediaManagementSettings:
             "enrich_mbids": bool(self.enrich_mbids),
             "acoustid_api_key": self.acoustid_api_key,
             "acoustid_user_key": self.acoustid_user_key,
-            "fingerprint_on_weak_match": bool(self.fingerprint_on_weak_match),
+            "import_fingerprint": str(self.import_fingerprint),
+            "import_link_musicbrainz": bool(self.import_link_musicbrainz),
             "keep_compilations_together": bool(self.keep_compilations_together),
             "compilation_album_artist": self.compilation_album_artist,
             "mb_mirror_url": self.mb_mirror_url,
