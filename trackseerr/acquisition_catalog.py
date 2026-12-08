@@ -25,6 +25,7 @@ from trackseerr.models import (
 )
 from trackseerr.redaction import safe_exc
 from trackseerr.compilation_filing import ensure_primary_credit, refile_various_album
+from trackseerr.import_fingerprint import queue_import_fingerprint
 from trackseerr.release_matching import album_for_recording
 from trackseerr.quality import evaluate_release, parse_release_title
 from trackseerr.storage import Database
@@ -326,6 +327,7 @@ class ImportCatalogMixin:
                 track_id,
                 cutoff_met,
             )
+            queue_import_fingerprint(db, file_id, ctx.media_settings.get("acoustid_api_key"))
             record_import_events(
                 db, job.item, str(track_id), placed_p, quality_str, f_meta,
                 ([in_place[1]] if in_place is not None else []) + old_file_rows,
