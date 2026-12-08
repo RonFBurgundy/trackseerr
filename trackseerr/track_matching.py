@@ -180,7 +180,7 @@ def reconcile_audio_file_to_track_explained(  # noqa: C901
     3. Duration tolerance match (within 5 seconds) if multiple candidates match title.
 
     Returns (track, strength, reason). Strength is "strong" for a unique disc+track number match, a number match
-    disambiguated to one by exact title, a unique compact-title match, or a number/title tie broken to a single
+    disambiguated to one by exact title, a unique compact-title match, or a title tie broken to a single
     candidate within 3.0s; "weak" for other fallback picks (ambiguous picks, multi-candidate or >3.0s duration
     tie-breaks, fuzzy matches); "none" when nothing matched. Strong and none matches yield reason=None; weak matches
     yield one of WEAK_REASONS.
@@ -219,7 +219,7 @@ def reconcile_audio_file_to_track_explained(  # noqa: C901
                 file_dur,
                 dur_reason="number_tie_duration",
                 first_reason="number_tie_first",
-                allow_strong=True,
+                allow_strong=False,
                 closest_on_first=True,
             )
 
