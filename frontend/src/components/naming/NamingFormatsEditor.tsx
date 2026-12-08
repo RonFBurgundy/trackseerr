@@ -150,6 +150,8 @@ export interface NamingFormatsEditorProps {
   context?: NamingPreviewContext;
   onChange: (patch: Partial<NamingPreset>) => void;
   showAdvanced?: boolean;
+  /** Optional extra compilation controls rendered directly under Compilation artist folder. */
+  compilationExtras?: React.ReactNode;
 }
 
 /**
@@ -162,6 +164,7 @@ export const NamingFormatsEditor: React.FC<NamingFormatsEditorProps> = ({
   context,
   onChange,
   showAdvanced = true,
+  compilationExtras,
 }) => {
   const [catalog, setCatalog] = useState<NamingPresetCatalog>({
     presets: {},
@@ -343,48 +346,54 @@ export const NamingFormatsEditor: React.FC<NamingFormatsEditorProps> = ({
         return <React.Fragment key={field.key}>{block}</React.Fragment>;
       })}
 
-      <div className="space-y-2">
-        <div>
-          <label htmlFor="naming-compilation_track_format" className={LABEL_CLASS}>
-            Compilation File Name (optional)
-          </label>
-          <input
-            id="naming-compilation_track_format"
-            name="compilation_track_format"
-            type="text"
-            spellCheck={false}
-            value={compilation}
-            onChange={(e) => onChange({ compilation_track_format: e.target.value })}
-            placeholder="{track:00} - {Track ArtistName} - {Track Title}"
-            className={INPUT_CLASS}
-          />
-          <SettingHelp more="Leave empty to use the track formats above.">
-            File name for Various Artists / compilation releases; &#123;Track ArtistName&#125; is each track&apos;s own artist.
-          </SettingHelp>
+      <div className="pt-3 border-t border-[#1f1f1f] space-y-3">
+        <h5 className="text-xs font-bold uppercase font-mono text-white">Compilations</h5>
+
+        <div className="space-y-2">
+          <div>
+            <label htmlFor="naming-compilation_track_format" className={LABEL_CLASS}>
+              Compilation File Name (optional)
+            </label>
+            <input
+              id="naming-compilation_track_format"
+              name="compilation_track_format"
+              type="text"
+              spellCheck={false}
+              value={compilation}
+              onChange={(e) => onChange({ compilation_track_format: e.target.value })}
+              placeholder="{track:00} - {Track ArtistName} - {Track Title}"
+              className={INPUT_CLASS}
+            />
+            <SettingHelp more="Leave empty to use the track formats above.">
+              File name for Various Artists / compilation releases; &#123;Track ArtistName&#125; is each track&apos;s own artist.
+            </SettingHelp>
+          </div>
+
+          <FormatPreviewSamples preview={previews.compilation_track_format} />
         </div>
 
-        <FormatPreviewSamples preview={previews.compilation_track_format} />
+        <AdvancedSetting show={showAdvanced}>
+          <div>
+            <label htmlFor="naming-compilation_artist_folder" className={LABEL_CLASS}>
+              Compilation artist folder
+            </label>
+            <input
+              id="naming-compilation_artist_folder"
+              name="compilation_artist_folder"
+              type="text"
+              spellCheck={false}
+              value={context?.compilation_artist_folder ?? 'Various Artists'}
+              onChange={(e) => onChange({ compilation_artist_folder: e.target.value })}
+              className={INPUT_CLASS}
+            />
+            <SettingHelp>
+              Folder that holds Various Artists albums, e.g. Various Artists, VA or Compilations.
+            </SettingHelp>
+          </div>
+        </AdvancedSetting>
+
+        {compilationExtras}
       </div>
-
-      <AdvancedSetting show={showAdvanced}>
-        <div>
-          <label htmlFor="naming-compilation_artist_folder" className={LABEL_CLASS}>
-            Compilation artist folder
-          </label>
-          <input
-            id="naming-compilation_artist_folder"
-            name="compilation_artist_folder"
-            type="text"
-            spellCheck={false}
-            value={context?.compilation_artist_folder ?? 'Various Artists'}
-            onChange={(e) => onChange({ compilation_artist_folder: e.target.value })}
-            className={INPUT_CLASS}
-          />
-          <SettingHelp>
-            Folder that holds Various Artists albums, e.g. Various Artists, VA or Compilations.
-          </SettingHelp>
-        </div>
-      </AdvancedSetting>
 
       <div>
         <label htmlFor="naming-remix_credit" className={LABEL_CLASS}>

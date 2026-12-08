@@ -194,6 +194,47 @@ export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({
             }}
             onChange={(patch) => onChange((prev) => (prev ? { ...prev, ...patch } : null))}
             showAdvanced={showAdvanced}
+            compilationExtras={
+              <>
+                <AdvancedSetting show={showAdvanced}>
+                  <div className="flex flex-col justify-end">
+                    <div className="flex items-center justify-between pb-2">
+                      <span className="text-xs font-mono text-neutral-300">Keep compilations together</span>
+                      <TactileSwitch
+                        checked={settings?.keep_compilations_together ?? false}
+                        onChange={(val) =>
+                          onChange((prev) => (prev ? { ...prev, keep_compilations_together: val } : null))
+                        }
+                        label="Keep compilations together"
+                      />
+                    </div>
+                    <SettingHelp>
+                      Off: each song is filed under its own artist unless you monitor the compilation yourself.
+                    </SettingHelp>
+                  </div>
+                </AdvancedSetting>
+
+                <AdvancedSetting show={showAdvanced}>
+                  <div className="flex flex-col justify-end">
+                    <div className="flex items-center justify-between pb-2">
+                      <span className="text-xs font-mono text-neutral-300">Name compilations by series or label</span>
+                      <TactileSwitch
+                        checked={settings?.compilation_album_artist === 'series_label'}
+                        onChange={(val) =>
+                          onChange((prev) =>
+                            prev ? { ...prev, compilation_album_artist: val ? 'series_label' : 'various' } : null
+                          )
+                        }
+                        label="Name compilations by series or label"
+                      />
+                    </div>
+                    <SettingHelp more="Each song keeps its own artist. Run Retag to apply.">
+                      On: compilations get their series, film or game, or label as album artist (UKF Drum &amp; Bass, Rocky IV, OWSLA) instead of Various Artists.
+                    </SettingHelp>
+                  </div>
+                </AdvancedSetting>
+              </>
+            }
           />
         </div>
 
@@ -306,42 +347,6 @@ export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({
               />
             </div>
           </div>
-
-          <AdvancedSetting show={showAdvanced} className="col-span-full">
-            <div className="flex flex-col justify-end">
-              <div className="flex items-center justify-between pb-2">
-                <span className="text-xs font-mono text-neutral-300">Keep compilations together</span>
-                <TactileSwitch
-                  checked={settings?.keep_compilations_together ?? false}
-                  onChange={(val) => onChange((prev) => (prev ? { ...prev, keep_compilations_together: val } : null))}
-                  label="Keep compilations together"
-                />
-              </div>
-              <SettingHelp>
-                Off: each song is filed under its own artist unless you monitor the compilation yourself.
-              </SettingHelp>
-            </div>
-          </AdvancedSetting>
-
-          <AdvancedSetting show={showAdvanced} className="col-span-full">
-            <div className="flex flex-col justify-end">
-              <div className="flex items-center justify-between pb-2">
-                <span className="text-xs font-mono text-neutral-300">Name compilations by series or label</span>
-                <TactileSwitch
-                  checked={settings?.compilation_album_artist === 'series_label'}
-                  onChange={(val) =>
-                    onChange((prev) =>
-                      prev ? { ...prev, compilation_album_artist: val ? 'series_label' : 'various' } : null
-                    )
-                  }
-                  label="Name compilations by series or label"
-                />
-              </div>
-              <SettingHelp more="Each song keeps its own artist. Run Retag to apply.">
-                On: compilations get their series, film or game, or label as album artist (UKF Drum &amp; Bass, Rocky IV, OWSLA) instead of Various Artists.
-              </SettingHelp>
-            </div>
-          </AdvancedSetting>
         </div>
 
         <div className="col-span-full">
