@@ -234,6 +234,18 @@ def _no_background_scanner_hydration(request, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_post_import_mb_link(request, monkeypatch):
+    """Native imports launch a daemon thread (post-import-mb-link) that reaches MusicBrainz. Never in tests,
+    unless explicitly opted in with @pytest.mark.real_post_import_mb_link."""
+    if request.node.get_closest_marker("real_post_import_mb_link") is not None:
+        yield
+        return
+
+    monkeypatch.setattr("trackseerr.acquisition_catalog._link_imported_albums", lambda *a, **k: None)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _stop_scheduler_threads_started_by_the_test():
     """``cli.main`` starts the sync scheduler and the Lidarr auto-trickle runner as daemon threads that live until
     process exit. Left running they outlive their test (and its DB) for the rest of the xdist worker, burn CPU
