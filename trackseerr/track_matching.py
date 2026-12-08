@@ -1,9 +1,11 @@
 """Audio file to catalog track reconciliation and matching for Trackseerr."""
 
+from collections import OrderedDict
 import difflib
 import logging
 from pathlib import Path
 import re
+import threading
 from typing import Any, Optional
 
 
@@ -304,6 +306,33 @@ def reconcile_audio_file_to_track_scored(
 
 
 FINGERPRINT_MIN_SCORE = 0.80
+_LOOKUP_CACHE_MAX = 256
+_LOOKUP_CACHE: OrderedDict[tuple[str, int, int, str], dict[str, Any]] = OrderedDict()
+_LOOKUP_CACHE_LOCK = threading.Lock()
+
+
+def _cached_lookup(file_path: Path, api_key: str) -> dict[str, Any]:
+    """Looks up a file's AcoustID fingerprint with an LRU cache keyed by path, size, mtime_ns, and API key."""
+    path = Path(file_path)
+    try:
+        st = path.stat()
+    except OSError:
+        return fingerprint_and_lookup(file_path, api_key)
+
+    key = (str(path), st.st_size, st.st_mtime_ns, api_key)
+    with _LOOKUP_CACHE_LOCK:
+        cached = _LOOKUP_CACHE.get(key)
+        if cached is not None:
+            _LOOKUP_CACHE.move_to_end(key)
+            return cached
+
+    result = fingerprint_and_lookup(file_path, api_key)
+    with _LOOKUP_CACHE_LOCK:
+        _LOOKUP_CACHE[key] = result
+        _LOOKUP_CACHE.move_to_end(key)
+        if len(_LOOKUP_CACHE) > _LOOKUP_CACHE_MAX:
+            _LOOKUP_CACHE.popitem(last=False)
+    return result
 
 
 
@@ -382,7 +411,7 @@ def _fingerprint_fallback_match(
         return tag_track
 
     try:
-        lookup = fingerprint_and_lookup(file_path, api_key)
+        lookup = _cached_lookup(file_path, api_key)
     except FingerprintUnavailable as exc:
         logger.info("Import match for %s decided by tag-weak-kept (%s)", file_path.name, exc)
         return tag_track
@@ -419,6 +448,72 @@ def _fingerprint_fallback_match(
 
     logger.info("Import match for %s decided by tag-weak-kept (strength=%s)", file_path.name, strength)
     return tag_track
+
+
+def fingerprint_verdict(
+    file_path: Path,
+    media_settings: dict[str, Any],
+    track: Optional[dict[str, Any]],
+) -> Optional[dict[str, Any]]:
+    """Checks AcoustID matches against a matched catalog track; returns {wrong_song, acoustid_id} or None."""
+    if track is None:
+        return None
+    api_key = media_settings.get("acoustid_api_key")
+    if media_settings.get("import_fingerprint") != "all" or not api_key:
+        return None
+
+    try:
+        lookup = _cached_lookup(file_path, api_key)
+    except FingerprintUnavailable as exc:
+        logger.info("Wrong-song fingerprint check skipped for %s (%s)", Path(file_path).name, exc)
+        return None
+
+    if not lookup or lookup.get("status") != "ok":
+        return None
+
+    good = sorted(
+        (m for m in (lookup.get("matches") or []) if float(m.get("score") or 0.0) >= FINGERPRINT_MIN_SCORE),
+        key=lambda m: float(m.get("score") or 0.0),
+        reverse=True,
+    )
+    if not good:
+        return None
+
+    track_rec_id = track.get("mb_recording_id")
+    if track_rec_id:
+        rec_match = next((m for m in good if m.get("recording_id") == track_rec_id), None)
+        if rec_match is not None:
+            return {"wrong_song": None, "acoustid_id": rec_match.get("acoustid_id")}
+
+    track_title = track.get("title") or ""
+    title_match = next(
+        (
+            m
+            for m in good
+            if m.get("title")
+            and (
+                same_song_title(m.get("title"), track_title)
+                or same_song_title(track_title, m.get("title"))
+            )
+        ),
+        None,
+    )
+    if title_match is not None:
+        return {"wrong_song": None, "acoustid_id": title_match.get("acoustid_id")}
+
+    best = good[0]
+    if not best.get("title"):
+        return None
+    logger.info("Import match for %s rejected by fingerprint: audio is %s", Path(file_path).name, best["title"])
+    return {
+        "wrong_song": {
+            "title": best["title"],
+            "artist": best.get("artist"),
+            "score": best["score"],
+            "recording_id": best.get("recording_id"),
+        },
+        "acoustid_id": None,
+    }
 
 
 

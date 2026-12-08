@@ -86,11 +86,13 @@ from trackseerr.track_matching import (
     find_fileless_equivalent,
     find_owned_equivalent,
     find_owned_for_item,
+    fingerprint_verdict,
     reconcile_audio_file_to_track_explained,
     resolve_download_expected_tracks,
     same_song_title,
     wanted_song,
 )
+from trackseerr.wrong_files import _is_dj_mix_album
 
 logger = logging.getLogger(__name__)
 
@@ -287,6 +289,8 @@ class _ImportJob:
     imported_paths: list[str] = field(default_factory=list)
     held_files: list[str] = field(default_factory=list)
     held_meta: dict[str, dict[str, Any]] = field(default_factory=dict)
+    wrong_song_files: dict[str, dict[str, Any]] = field(default_factory=dict)
+    acoustid_ids: dict[str, str] = field(default_factory=dict)
     duplicate_files: list[str] = field(default_factory=list)
     skipped_files: list[str] = field(default_factory=list)
     held_msg: Optional[str] = None
@@ -1594,16 +1598,57 @@ class ImportPipelineMixin(ImportCatalogMixin):
         self._apply_matched_track(db, ctx, job, metadata, trk)
         return trk, False
 
+    def _reject_wrong_song(
+        self,
+        job: _ImportJob,
+        af: Path,
+        metadata: dict[str, Any],
+        track: Optional[dict[str, Any]],
+        ctx: _PollContext,
+    ) -> bool:
+        """Hold files whose AcoustID fingerprint identifies a different song; record confirmed acoustid_id."""
+        if track is None:
+            return False
+        album_id = track.get("album_id")
+        if album_id is not None and job.db is not None:
+            if _is_dj_mix_album(job.db.get_library_album(str(album_id))):
+                return False
+        elif _is_dj_mix_album(job.target_album):
+            return False
+
+        result = fingerprint_verdict(af, ctx.media_settings, track)
+        if not result:
+            return False
+        verdict = result.get("wrong_song")
+        if verdict is None:
+            if result.get("acoustid_id"):
+                job.acoustid_ids[str(af)] = str(result["acoustid_id"])
+            return False
+
+        job.held_files.append(str(af))
+        job.held_meta[str(af)] = metadata
+        job.wrong_song_files[str(af)] = verdict
+        if not job.held_msg:
+            title = verdict.get("title") or "unknown"
+            artist = verdict.get("artist") or "unknown"
+            wanted = track.get("title") or ""
+            job.held_msg = f'Wrong song: the audio is "{title}" by {artist}, not "{wanted}"'
+        return True
+
     def _is_wrong_version_hold(self, db: Database, job: _ImportJob) -> bool:
         """True when a track-request download held only files for a different song or version."""
         if job.item.get("item_type") != "track" or not job.item.get("request_id"):
             return False
         if job.imported_paths or not job.held_files:
             return False
+        if all(path in job.wrong_song_files for path in job.held_files):
+            return True
         wanted_title, _, _ = self._request_target(db, job)
         if not wanted_title:
             return False
         for path in job.held_files:
+            if path in job.wrong_song_files:
+                continue
             metadata = job.held_meta.get(path)
             if not metadata:
                 return False
@@ -1638,7 +1683,13 @@ class ImportPipelineMixin(ImportCatalogMixin):
         first_meta = job.held_meta.get(first_path, {})
         file_title = str(first_meta.get("title") or Path(first_path).stem)
         file_album = str(first_meta.get("album") or "")
-        msg = f"Different version ({file_title} / {file_album}); blocklisted and searching again"
+        wrong_verdict = job.wrong_song_files.get(first_path)
+        if wrong_verdict:
+            fp_title = wrong_verdict.get("title") or file_title
+            fp_artist = wrong_verdict.get("artist") or "unknown"
+            msg = f"Wrong song ({fp_title} / {fp_artist}); blocklisted and searching again"
+        else:
+            msg = f"Different version ({file_title} / {file_album}); blocklisted and searching again"
         db.update_download_status(
             job.download_id, status=DownloadStatus.WARNING.value, error_message=msg
         )
@@ -1888,6 +1939,8 @@ class ImportPipelineMixin(ImportCatalogMixin):
                     "file_disc_number": metadata.get("disc_number"),
                     "file_duration": metadata.get("duration") or metadata.get("duration_seconds"),
                 }
+            if self._reject_wrong_song(job, af, metadata, matched_expected_track, ctx):
+                return
             if matched_expected_track and self._existing_file_blocks_placement(
                 db, job, af, metadata, matched_expected_track
             ):
@@ -2089,6 +2142,7 @@ class ImportPipelineMixin(ImportCatalogMixin):
             audio_files_count=len(job.audio_files),
             artist=track_artist,
             album_artist=metadata.get("album_artist") or None,
+            acoustid_id=job.acoustid_ids.get(str(af)),
         )
 
         tags_to_write.update(_catalog_mbid_tags(target_album_for_file, matched_expected_track))
