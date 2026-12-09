@@ -121,6 +121,21 @@ def test_fresh_schema_matches_migration_v119(tmp_path: Path) -> None:
             fresh_info = [tuple(r) for r in fresh.conn.execute(f"PRAGMA table_info({table})").fetchall()]
             mig_info = [tuple(r) for r in migrated.conn.execute(f"PRAGMA table_info({table})").fetchall()]
             assert fresh_info == mig_info, f"schema mismatch for {table}"
+
+        fresh_indexes = {
+            row[0]
+            for row in fresh.conn.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'index' AND name NOT LIKE 'sqlite_autoindex_%'"
+            ).fetchall()
+        }
+        mig_indexes = {
+            row[0]
+            for row in migrated.conn.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'index' AND name NOT LIKE 'sqlite_autoindex_%'"
+            ).fetchall()
+        }
+        assert fresh_indexes - {"idx_slskd_challenges_status"} == mig_indexes
+        assert "idx_active_downloads_request" in mig_indexes
     finally:
         fresh.close()
         migrated.close()

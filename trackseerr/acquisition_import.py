@@ -1091,6 +1091,7 @@ class ImportPipelineMixin(ImportCatalogMixin):
                 job.download_id,
                 status=DownloadStatus.IMPORTED.value,
                 error_message=f"Already imported by download {twin_id}",
+                credit_slskd=False,
             )
             self._set_request_wait_message(db, job, None)
             self._sync_wait_started.pop(key, None)

@@ -1087,9 +1087,10 @@ class DownloadStoreMixin:
                 ihash = row["info_hash"] or ""
                 key = guid if "::" in guid else (ihash if "::" in ihash else "")
                 if key:
+                    user = key.split("::", 1)[0]
                     self.conn.execute(
-                        "DELETE FROM slskd_peer_strikes WHERE strike_key = ?",
-                        (_slskd_key(key),),
+                        "DELETE FROM slskd_peer_strikes WHERE strike_key IN (?, ?)",
+                        (_slskd_key(key), _slskd_key(f"{user}::")),
                     )
             self.conn.commit()
             return cur.rowcount > 0
