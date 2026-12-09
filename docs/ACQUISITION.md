@@ -175,11 +175,15 @@ You can change the intervals with [environment variables](CONFIGURATION.md#backg
 
 A release that fails (corrupt, password protected, no audio, stalled) is added to the blocklist and is not grabbed again. Manage the blocklist in **Activity > Blocklist**.
 
-Soulseek works differently, because a failed transfer usually means the other user was busy or offline, not that the file is bad. When a user never starts the upload, stops part way, rejects it, or vanishes, TrackSeerr cancels it and tries the next source straight away. That one user's copy gets a strike and is skipped for a while: 6 hours after the first strike, 24 hours after the second. Only after the third strike in 14 days is that user's copy blocklisted, and everyone else's copy of the same file can still be grabbed. A user who is offline when TrackSeerr asks for a file is skipped for an hour.
+Soulseek works differently, because a failed transfer usually means the other user was busy or offline, not that the file is bad. TrackSeerr never blocks a Soulseek user or file for that. It cancels the transfer, tries the next source straight away, and puts that copy in a timeout that grows each time it fails: 1 hour, 6 hours, 1 day, then 1 week. When a user is offline or does not answer, all of that user's files get the same timeout. A successful download from a user wipes their slate clean. Users who almost never deliver (fewer than 1 in 10 downloads over a month, after at least 10 tries) are tried last rather than blocked.
 
-You can change these with environment variables: `SLSKD_STRIKE_LIMIT` (3), `SLSKD_STRIKE_COOLDOWN_MINUTES` (360; the second wait is four times this), `SLSKD_STRIKE_WINDOW_DAYS` (14) and `SLSKD_OFFLINE_COOLDOWN_MINUTES` (60). The same keys (`strike_limit`, `strike_cooldown_minutes`, `offline_cooldown_minutes`) work per Soulseek client in its extra settings.
+If only one user has a song, TrackSeerr remembers that user and file, waits up to 6 hours in their upload queue, and keeps trying them on the same timeouts even when they are offline and no longer show up in searches. If slskd can report whether a user is online, TrackSeerr tries again soon after they come back. Normal searches keep running, and any other source that turns up is used instead.
 
-Blocks made before this change also stopped every other user's copy. Run **Unblock Other Soulseek Users** on the Tasks page once to keep only the user who failed blocked.
+Some users ask for a chat reply before they share. TrackSeerr never answers for you. If another source exists it moves on quietly. If nothing else turns up within 30 minutes, or that user is the only source, the message appears in **Activity > Needs review** for you to answer, and it clears itself once the song arrives.
+
+You can change the timings with environment variables: `SLSKD_LADDER_MINUTES` (60,360,1440,10080), `SLSKD_STRIKE_WINDOW_DAYS` (30) and `SLSKD_RARE_QUEUE_MINUTES` (360), or per Soulseek client with `ladder_minutes` and `rare_queue_minutes` in its extra settings.
+
+Blocks made by older versions also stopped other users' copies. Run **Unblock Other Soulseek Users** on the Tasks page once to turn them into short timeouts.
 
 ## How importing works
 

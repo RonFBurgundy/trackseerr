@@ -13,13 +13,15 @@ heading becomes the version and date.
 
 ### Added
 
-- **Unblock Other Soulseek Users** on the Tasks page: old Soulseek blocks caused by one user being offline or slow also blocked everyone else's copy of the same file. This keeps only that user blocked. Run it once; it only runs when you start it.
+- **Unblock Other Soulseek Users** on the Tasks page turns old Soulseek blocks caused by a user being offline or slow into short timeouts, so those copies get tried again. Run it once; it only runs when you start it.
+- Rare songs on Soulseek: when only one user has a song, TrackSeerr remembers them, waits longer in their queue, and keeps trying them even after they go offline and vanish from search results.
 
 ### Changed
 
-- Soulseek no longer blocklists a file the first time a user is offline, never starts the upload, or drops it. TrackSeerr moves on to the next source straight away and skips that user's copy for a while (6 hours, then 24 hours); only the third failure in 14 days blocks it, and only that user's copy. An offline user no longer pauses Soulseek for every other download.
-- A brief hiccup from slskd (an error reply or a timeout) no longer fails and blocklists the download; TrackSeerr simply checks again on the next poll. Album downloads from Soulseek where some files failed now count as a strike too.
-- Activity → Blocklist shows which blocks cover one Soulseek user only. Removing a block also clears that user's strikes.
+- Soulseek never blocks a user or file because they were offline, busy or slow. Each failure starts a timeout that grows (1 hour, 6 hours, 1 day, 1 week) and a successful download resets it. Users who almost never deliver are tried last instead of being blocked.
+- Chat "human check" messages from Soulseek users only reach you when no other source can be found; otherwise TrackSeerr moves on quietly, and the message clears itself once the song arrives.
+- A brief hiccup from slskd (an error reply or a timeout) no longer fails and blocklists the download; TrackSeerr simply checks again on the next poll. Album downloads from Soulseek where some files failed get the same timeout instead of a block.
+- Activity → Blocklist shows which blocks cover one Soulseek user only. Removing a block also clears that user's timeout.
 
 ### Fixed
 
