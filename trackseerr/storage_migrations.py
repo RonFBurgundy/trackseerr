@@ -641,10 +641,6 @@ class MigrationsMixin:
             "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'slskd_peer_strikes'"
         ).fetchone():
             return
-        if not cur.execute(
-            "SELECT 1 FROM slskd_peer_strikes WHERE strike_key != LOWER(TRIM(strike_key)) LIMIT 1"
-        ).fetchone():
-            return
         rows = cur.execute(
             """
             SELECT strike_key, username, strikes, last_reason,
@@ -652,6 +648,8 @@ class MigrationsMixin:
             FROM slskd_peer_strikes
             """
         ).fetchall()
+        if not rows:
+            return
         grouped: dict[str, list[tuple[Any, ...]]] = {}
         for row in rows:
             grouped.setdefault(str(row[0]).strip().lower(), []).append(tuple(row))
