@@ -58,6 +58,7 @@ class SlskdDriver(AcquisitionDriver):
         self._downloads_root: Optional[str] = None
         self._directories: Optional[dict[str, Any]] = None
         self._user_status_logged: bool = False
+        self.user_status_unsupported: bool = False
         self.peers_filtered = 0
         self.last_response_count = 0
 
@@ -575,6 +576,7 @@ class SlskdDriver(AcquisitionDriver):
             self._log_user_status_once(f"{type(exc).__name__}: {exc}")
             return None
         if resp.status_code != 200:
+            self.user_status_unsupported = self.user_status_unsupported or resp.status_code in (404, 405, 501)
             self._log_user_status_once(f"HTTP {resp.status_code}")
             return None
         try:
