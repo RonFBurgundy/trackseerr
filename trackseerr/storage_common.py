@@ -204,6 +204,13 @@ def _merge_track_rows(cur: sqlite3.Cursor, keep_id: str, dupe_ids: list[str]) ->
     any_monitored = any(int(r[1] or 0) for r in rows)
     for table in ("library_files", "active_downloads", "download_history"):
         cur.execute(f"UPDATE {table} SET track_id = ? WHERE track_id IN ({dmarks})", [keep_id, *dupe_ids])
+    if cur.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'slskd_pinned_sources'"
+    ).fetchone():
+        cur.execute(
+            f"UPDATE slskd_pinned_sources SET track_id = ? WHERE track_id IN ({dmarks})",
+            [keep_id, *dupe_ids],
+        )
     if any_monitored:
         cur.execute("UPDATE library_tracks SET monitored = 1 WHERE id = ?", (keep_id,))
     # Survivor keeps its own identifiers; any it lacks come from the first duplicate that has one.

@@ -986,6 +986,7 @@ CREATE INDEX idx_slskd_pins_track ON slskd_pinned_sources(track_id);
 CREATE INDEX idx_slskd_pins_retry ON slskd_pinned_sources(retry_after);
 CREATE INDEX idx_active_downloads_track ON active_downloads(track_id);
 CREATE INDEX idx_active_downloads_album ON active_downloads(album_id);
+CREATE INDEX idx_active_downloads_request ON active_downloads(request_id);
 CREATE INDEX idx_lib_artists_mbid ON library_artists(mbid);
 CREATE INDEX idx_lib_albums_mb_rg ON library_albums(mb_release_group_id);
 CREATE INDEX idx_lib_tracks_mb_rec ON library_tracks(mb_recording_id);

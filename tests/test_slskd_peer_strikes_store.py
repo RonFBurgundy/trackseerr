@@ -52,7 +52,7 @@ def test_strike_window_resets_old_strikes(tmp_path: Path) -> None:
         with db._lock:
             db.conn.execute(
                 "UPDATE slskd_peer_strikes SET last_strike_at = ? WHERE strike_key = ?",
-                (old_ts, release_id),
+                (old_ts, release_id.lower()),
             )
             db.conn.commit()
 
@@ -89,7 +89,7 @@ def test_cooldown_expires(tmp_path: Path) -> None:
         with db._lock:
             db.conn.execute(
                 "UPDATE slskd_peer_strikes SET retry_after = ? WHERE strike_key = ?",
-                (past_ts, release_id),
+                (past_ts, release_id.lower()),
             )
             db.conn.commit()
         assert db.slskd_cooldown(release_id) is None

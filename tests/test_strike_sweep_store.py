@@ -134,7 +134,7 @@ def test_old_strikes_pruned_on_next_strike(tmp_path: Path) -> None:
         with db._lock:
             db.conn.execute(
                 "UPDATE slskd_peer_strikes SET last_strike_at = ?, retry_after = ? WHERE strike_key IN (?, ?)",
-                (old_ts, old_ts, old_key, "ghost::"),
+                (old_ts, old_ts, old_key.lower(), "ghost::"),
             )
             db.conn.commit()
 
@@ -145,10 +145,10 @@ def test_old_strikes_pruned_on_next_strike(tmp_path: Path) -> None:
         with db.reader() as conn:
             remaining = {r["strike_key"] for r in conn.execute("SELECT strike_key FROM slskd_peer_strikes").fetchall()}
 
-        assert old_key not in remaining
+        assert old_key.lower() not in remaining
         assert "ghost::" not in remaining
-        assert fresh_key in remaining
-        assert "other::%2Fx.flac" in remaining
+        assert fresh_key.lower() in remaining
+        assert "other::%2fx.flac" in remaining
     finally:
         db.close()
 
