@@ -356,6 +356,13 @@ TASKS: dict[str, TaskSpec] = {
             KIND_MANUAL,
             group=GROUP_LIBRARY,
         ),
+        TaskSpec(
+            "slskd_soften_peer_blocks",
+            "Unblock Other Soulseek Users",
+            "Old Soulseek blocks made when one user was offline or never started the upload also blocked everyone else's copy of the same file. This keeps that one user blocked and lets the other copies be tried again. Safe to run twice.",
+            KIND_MANUAL,
+            group=GROUP_LIBRARY,
+        ),
     )
 }
 
@@ -457,6 +464,7 @@ WORKER_THREAD_TASKS: dict[str, str] = {
     "StartupArtistRepairTask": "mb_release_match",
     "ManualPlaylistRequestRepairTask": "playlist_request_repair",
     "ManualQualityCutoffRecheckTask": "quality_cutoff_recheck",
+    "ManualSlskdSoftenPeerBlocksTask": "slskd_soften_peer_blocks",
     "LibrarySelfHealWorkerThread": "library_self_heal",
     "ManualLibrarySelfHealTask": "library_self_heal",
     "ManualLibraryRetagTask": "library_retag",

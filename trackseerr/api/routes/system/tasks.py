@@ -150,6 +150,7 @@ _MANUAL_RUNNABLE = {
     "mb_release_match",
     "playlist_request_repair",
     "quality_cutoff_recheck",
+    "slskd_soften_peer_blocks",
     "library_self_heal",
     "library_retag",
 }
@@ -323,6 +324,7 @@ def get_all_scheduled_tasks(
         "mb_release_match": ("running" if "mb_release_match" in _running_tasks else "idle", None, False),
         "playlist_request_repair": ("running" if "playlist_request_repair" in _running_tasks else "idle", None, False),
         "quality_cutoff_recheck": ("running" if "quality_cutoff_recheck" in _running_tasks else "idle", None, False),
+        "slskd_soften_peer_blocks": ("running" if "slskd_soften_peer_blocks" in _running_tasks else "idle", None, False),
         "library_self_heal": (
             "running"
             if (
@@ -966,6 +968,13 @@ def run_scheduled_task(  # noqa: C901, PLR0915
             run.message = ", ".join(f"{k}={v}" for k, v in counts.items())
 
         _run_manual(db, task_id, "ManualQualityCutoffRecheckTask", _recheck, cancellable=True)
+
+    elif task_id == "slskd_soften_peer_blocks":
+        def _soften(run: RunHandle) -> None:
+            counts = db.soften_slskd_peer_blocks()
+            run.message = ", ".join(f"{k}={v}" for k, v in counts.items())
+
+        _run_manual(db, task_id, "ManualSlskdSoftenPeerBlocksTask", _soften, cancellable=False)
 
     elif task_id == "library_self_heal":
         with _tasks_lock:
