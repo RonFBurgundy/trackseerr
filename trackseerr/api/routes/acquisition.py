@@ -38,7 +38,7 @@ from trackseerr.item_history import TRIGGER_MANUAL, GrabTrigger, _iso
 from trackseerr.library_manager import MODE_NATIVE, ModeChanged, work_guard
 from trackseerr.redaction import redact_text, safe_exc
 from trackseerr.clients.acquisition import get_acquisition_driver
-from trackseerr.clients.acquisition.base import AcquisitionUnavailableError
+from trackseerr.clients.acquisition.base import AcquisitionUnavailableError, PeerUnavailableError
 from trackseerr.seed_rules import apply_seed_rules_at_grab
 from trackseerr.models import (
     AcquisitionSearchResult,
@@ -291,6 +291,7 @@ def _manual_search_fallbacks(
                 db,
                 context,
                 start_rung=2,
+                include_blocklisted=True,
             )
             combined.extend(banned_results)
         except Exception as e:
@@ -511,6 +512,25 @@ def _dispatch_manual_grab(
             db, search_result, get_acquisition_driver
         )
         return client_res, get_acquisition_driver(client_res), download_hash
+    except PeerUnavailableError as e:
+        from trackseerr.acquisition_worker import _slskd_strike_policy
+
+        client_cfg = client
+        if client_cfg is None:
+            try:
+                client_cfg = acquisition_coordinator.find_client_for_protocol(search_result.protocol, db)
+            except sqlite3.Error as db_err:
+                logger.warning("Could not read slskd client config for offline cooldown: %s", db_err)
+        minutes = int(_slskd_strike_policy(client_cfg).get("offline_minutes", 60))
+        if e.username:
+            try:
+                db.record_slskd_peer_offline(e.username, minutes)
+            except sqlite3.Error as db_err:
+                logger.warning("Could not record slskd peer offline for %s: %s", e.username, db_err)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Soulseek user {e.username or 'unknown'} is offline right now — pick another result",
+        )
     except AcquisitionUnavailableError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
     except NoClientAvailable:

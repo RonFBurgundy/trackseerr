@@ -1136,6 +1136,7 @@ class AcquisitionCoordinator:
         db: Optional[Database],
         context: Optional[SearchContext] = None,
         start_rung: int = 4,
+        include_blocklisted: bool = False,
     ) -> list[AcquisitionSearchResult]:
         miss_key = (artist, title or album or "")
         if _tier_recently_missed(miss_key):
@@ -1150,6 +1151,7 @@ class AcquisitionCoordinator:
                 title=title,
                 album=album,
                 db=db,
+                include_blocklisted=include_blocklisted,
                 context=ctx,
                 slskd_only=True,
                 slskd_query_text=text,
@@ -1179,6 +1181,7 @@ class AcquisitionCoordinator:
         album: Optional[str],
         db: Optional[Database],
         context: Optional[SearchContext] = None,
+        include_blocklisted: bool = False,
     ) -> list[AcquisitionSearchResult]:
         """Searches with the raw query, then simpler rungs, returning the first non-empty result list.
 
@@ -1186,7 +1189,9 @@ class AcquisitionCoordinator:
         against the ORIGINAL title/album so a loose query cannot grab the wrong release.
         """
         if _artist_banned(artist):
-            tier_results = self._banned_term_tier(artist, title, album, db, context, start_rung=1)
+            tier_results = self._banned_term_tier(
+                artist, title, album, db, context, start_rung=1, include_blocklisted=include_blocklisted
+            )
             if tier_results:
                 return tier_results
 
@@ -1200,6 +1205,7 @@ class AcquisitionCoordinator:
                 title=r_title,
                 album=r_album,
                 db=db,
+                include_blocklisted=include_blocklisted,
                 context=dataclasses.replace(context or SearchContext(), rung=number),
                 stats=stats_arg,
             )
@@ -1216,7 +1222,15 @@ class AcquisitionCoordinator:
                 return []
 
         if rung1_stats.slskd_searched > 0 and rung1_stats.slskd_responses == 0:
-            tier_results = self._banned_term_tier(artist, title, album, db, context, start_rung=len(rungs) + 1)
+            tier_results = self._banned_term_tier(
+                artist,
+                title,
+                album,
+                db,
+                context,
+                start_rung=len(rungs) + 1,
+                include_blocklisted=include_blocklisted,
+            )
             if tier_results:
                 return tier_results
 
@@ -1697,7 +1711,7 @@ class AcquisitionCoordinator:
                     grabbed = True
                     return result
                 if not result.get("peer_unavailable") or attempt == 2:
-                    return result
+                    break
                 failed_user = result.get("peer_username") or _slskd_candidate_username(candidate)
                 if failed_user:
                     remaining = [(c, r) for c, r in remaining if _slskd_candidate_username(c) != failed_user]
@@ -1705,7 +1719,17 @@ class AcquisitionCoordinator:
                     remaining = [(c, r) for c, r in remaining if c.download_id != candidate.download_id]
                 candidate, ev_res, _ = self._select_grab_candidate(remaining, db)
                 if candidate is None or ev_res is None:
-                    return result
+                    break
+            if result.get("peer_unavailable") and request_id:
+                try:
+                    db.set_request_outcome(
+                        request_id,
+                        "peer_offline",
+                        "Every Soulseek user with this song was offline; will try again",
+                        schedule=False,
+                    )
+                except sqlite3.Error as exc:
+                    logger.warning("Could not record peer_offline outcome for request %s: %s", request_id, exc)
             return result
         finally:
             if claimed is not None and not grabbed:  # the gate claimed the parked row; a failed grab must not lose it
