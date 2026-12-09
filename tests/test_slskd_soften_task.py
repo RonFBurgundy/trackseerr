@@ -62,13 +62,15 @@ def test_manual_run_slskd_soften_peer_blocks(app_and_client, seeded_users, secre
 
     rows1 = _run_and_wait()
     assert rows1 and rows1[0]["trigger"] == "manual" and rows1[0]["status"] == "success"
-    assert "softened=2" in (rows1[0]["message"] or "")
+    assert "converted=2" in (rows1[0]["message"] or "")
 
-    assert test_db.get_blocklist_item(b1["id"])["scope"] == "peer"
-    assert test_db.get_blocklist_item(b2["id"])["scope"] == "peer"
+    assert test_db.get_blocklist_item(b1["id"]) is None
+    assert test_db.get_blocklist_item(b2["id"]) is None
+    assert test_db.slskd_cooldown("bob::%2F1.flac") is not None
+    assert test_db.slskd_cooldown("ann::%2F2.flac") is not None
     assert test_db.get_blocklist_item(b3["id"])["scope"] == "release"
     assert test_db.get_blocklist_item(b4["id"])["scope"] == "release"
 
     rows2 = _run_and_wait()
     assert rows2 and rows2[0]["trigger"] == "manual" and rows2[0]["status"] == "success"
-    assert "softened=0" in (rows2[0]["message"] or "")
+    assert "converted=0" in (rows2[0]["message"] or "")

@@ -201,7 +201,7 @@ def test_strike_window_from_env(test_db, tmp_path, monkeypatch):
 
 def _seed_slskd_candidates(test_db: Database):
     _client_row(test_db, cid="slskd-1", driver_type="slskd")
-    test_db.record_slskd_peer_offline("bob", 60)
+    test_db.record_slskd_user_strike("bob", "Peer offline")
     bob_cand = AcquisitionSearchResult(
         download_id="bob::Music%2Fsong.flac",
         title="Artist - Song [FLAC]",

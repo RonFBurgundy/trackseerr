@@ -148,7 +148,7 @@ def test_pending_cooling_candidate_is_dropped(test_db):
         )
     )
     _park_slskd_pending(test_db, user="bob", track_id="trk-1", request_id="req-1")
-    test_db.record_slskd_peer_offline("bob", 60)
+    test_db.record_slskd_user_strike("bob", "Peer offline")
 
     driver = MagicMock()
     with patch("trackseerr.acquisition_coordinator.get_acquisition_driver", return_value=driver):
@@ -282,7 +282,7 @@ def test_manual_banned_term_fallback_keeps_flagged_cooling_result(app_and_client
     _, client = app_and_client
     headers = _admin_headers(test_db, test_config)
     _slskd_client(test_db, cid="slskd-1")
-    test_db.record_slskd_peer_offline("bob", 60)
+    test_db.record_slskd_user_strike("bob", "Peer offline")
 
     bob_cand = _slskd_candidate(
         user="bob",

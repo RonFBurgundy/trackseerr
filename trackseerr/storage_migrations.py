@@ -107,6 +107,7 @@ class MigrationsMixin:
                 (116, self._migration_v116),
                 (117, self._migration_v117),
                 (118, self._migration_v118),
+                (119, self._migration_v119),
             ]
 
             applied = 0
@@ -632,6 +633,46 @@ class MigrationsMixin:
             """
         )
         cur.execute("CREATE INDEX IF NOT EXISTS idx_slskd_strikes_user ON slskd_peer_strikes(username)")
+
+    def _migration_v119(self, cur: sqlite3.Cursor) -> None:
+        """v119: add slskd_user_stats, slskd_pinned_sources, and slskd_challenges.surfaced."""
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS slskd_user_stats (
+                username_lower TEXT PRIMARY KEY,
+                attempts INTEGER NOT NULL DEFAULT 0,
+                successes INTEGER NOT NULL DEFAULT 0,
+                window_started_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+            )
+            """
+        )
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS slskd_pinned_sources (
+                release_id TEXT PRIMARY KEY,
+                track_id TEXT REFERENCES library_tracks(id) ON DELETE CASCADE,
+                album_id TEXT,
+                request_id TEXT,
+                username TEXT NOT NULL,
+                filename TEXT NOT NULL,
+                size_bytes INTEGER NOT NULL DEFAULT 0,
+                title TEXT NOT NULL,
+                artist TEXT,
+                quality TEXT,
+                score INTEGER NOT NULL DEFAULT 0,
+                strikes INTEGER NOT NULL DEFAULT 0,
+                retry_after TEXT,
+                last_tried_at TEXT,
+                created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+            )
+            """
+        )
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_slskd_pins_track ON slskd_pinned_sources(track_id)")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_slskd_pins_retry ON slskd_pinned_sources(retry_after)")
+        cur.execute("PRAGMA table_info(slskd_challenges)")
+        chal_cols = {row[1] for row in cur.fetchall()}
+        if "surfaced" not in chal_cols:
+            cur.execute("ALTER TABLE slskd_challenges ADD COLUMN surfaced INTEGER NOT NULL DEFAULT 1")
 
     def _migration_v117(self, cur: sqlite3.Cursor) -> None:
         """v117: replace fingerprint_on_weak_match with three-way import_fingerprint and add import_link_musicbrainz."""

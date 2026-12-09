@@ -125,7 +125,7 @@ def test_old_strikes_pruned_on_next_strike(tmp_path: Path) -> None:
         db.record_slskd_strike(
             old_key, "Soulseek transfer Failed", limit=3, cooldowns_minutes=(360, 1440), window_days=14
         )
-        db.record_slskd_peer_offline("ghost", 60)
+        db.record_slskd_user_strike("ghost", "Peer offline")
         db.record_slskd_strike(
             fresh_key, "Soulseek transfer Failed", limit=3, cooldowns_minutes=(360, 1440), window_days=14
         )
@@ -169,9 +169,10 @@ def test_soften_matches_info_hash_only_rows(tmp_path: Path) -> None:
             reason="Wrong song (duration mismatch)",
         )
 
-        res = db.soften_slskd_peer_blocks()
-        assert res == {"softened": 1, "kept": 1}
-        assert db.get_blocklist_item(b_peer["id"])["scope"] == "peer"
+        res = db.convert_slskd_peer_blocks()
+        assert res == {"converted": 1, "kept": 1}
+        assert db.get_blocklist_item(b_peer["id"]) is None
+        assert db.slskd_cooldown("bob::%2F1.flac") is not None
         assert db.get_blocklist_item(b_content["id"])["scope"] == "release"
     finally:
         db.close()

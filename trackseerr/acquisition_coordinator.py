@@ -1845,7 +1845,7 @@ class AcquisitionCoordinator:
             offline_min = self._slskd_offline_minutes(db, top_candidate.protocol)
             if exc.username:
                 try:
-                    db.record_slskd_peer_offline(exc.username, offline_min)
+                    db.record_slskd_user_strike(exc.username, "Peer offline")
                 except sqlite3.Error as db_err:
                     logger.warning("Could not record slskd peer offline for %s: %s", exc.username, db_err)
             logger.info(
