@@ -41,7 +41,7 @@ from trackseerr.recycle_bin import (
 )
 from trackseerr.import_quality_check import CHECK_OFF, check_files, normalize_check_mode
 from trackseerr.item_history import TRIGGER_MANUAL, download_trigger_kwargs, emit
-from trackseerr.library_health import record_weak_match
+from trackseerr.library_health import clear_weak_match, record_weak_match
 from trackseerr.library_monitoring import NATIVE_MONITOR_OPTIONS
 from trackseerr.library import (
     build_tags_to_write,
@@ -81,7 +81,7 @@ from trackseerr.track_matching import (
     MATCH_STRONG,
     _durations_conflict,
     _effective_file_title,
-    _fingerprint_fallback_match,
+    _fingerprint_fallback_match_explained,
     candidate_artist_ids,
     download_artist_id,
     find_fileless_equivalent,
@@ -1944,8 +1944,7 @@ class ImportPipelineMixin(ImportCatalogMixin):
             )
             if matched_expected_track is not reconciled_track:
                 match_reason = "wanted_preferred"
-            tag_track = matched_expected_track
-            matched_expected_track = _fingerprint_fallback_match(
+            matched_expected_track, fp_confirmed = _fingerprint_fallback_match_explained(
                 af,
                 ctx.media_settings,
                 job.remaining_expected_tracks,
@@ -1953,7 +1952,10 @@ class ImportPipelineMixin(ImportCatalogMixin):
                 match_strength,
                 file_title=metadata.get("title"),
             )
-            if matched_expected_track is not None and matched_expected_track is tag_track and match_strength != MATCH_STRONG:
+            if fp_confirmed:
+                match_strength = MATCH_STRONG
+                match_reason = None
+            if matched_expected_track is not None and match_strength != MATCH_STRONG:
                 file_weak_strength = match_strength
                 weak_match_detail = {
                     "reason": match_reason,
@@ -2139,6 +2141,8 @@ class ImportPipelineMixin(ImportCatalogMixin):
                     disc_number=matched_expected_track.get("disc_number"),
                     track_duration=matched_expected_track.get("duration_seconds"),
                 )
+            else:
+                clear_weak_match(db, str(placed_path))
         logger.info("Successfully imported '%s' -> '%s'", af.name, placed_path)
         try:
             db.record_event(

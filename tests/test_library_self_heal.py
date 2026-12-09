@@ -380,3 +380,45 @@ def test_self_heal_removes_missing_file_records(
     assert missing_id not in {row["id"] for row in db.iter_library_file_rows()}
     assert run.message is not None
     assert "; missing files: removed=1" in run.message
+
+
+def test_self_heal_resolves_confident_weak_findings(
+    db: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from trackseerr.library_health import record_weak_match
+
+    root = tmp_path / "music"
+    root.mkdir()
+    _settings(db, root)
+
+    path = str(root / "Crazy P" / "01 - Stop Space Return.mp3")
+    record_weak_match(
+        db,
+        path,
+        track_id="trk-cp",
+        title="Stop Space Return (Simon Baker & Jamie Jones remix)",
+        source_name="Crazy P - Stop Space Return",
+        strength="weak",
+        reason="title_close",
+        file_title="Stop Space Return (Simon Baker and Jamie Jones remix)",
+        file_duration=493.63,
+        track_duration=493.63,
+    )
+
+    monkeypatch.setattr(
+        artist_repair,
+        "run_repair_and_match",
+        lambda d, run, **kw: setattr(run, "message", "repair: ok"),
+    )
+    monkeypatch.setattr(lsh, "safe_rename_file_ids", lambda d: [])
+    monkeypatch.setattr(
+        lsh, "apply_renames", lambda d, ids, srv: {"renamed_count": 0, "blocked_count": 0, "errors": []}
+    )
+    monkeypatch.setattr(lsh, "get_media_server", lambda cfg: None)
+
+    run = RunHandle()
+    run_self_heal(db, _cfg(), run)
+
+    assert db.list_library_health_findings() == []
+    assert run.message is not None
+    assert "; weak matches resolved=1" in run.message

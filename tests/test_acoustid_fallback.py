@@ -494,3 +494,61 @@ def test_manual_fingerprint_route_returns_library_track(client, test_db, test_co
     with patch("trackseerr.api.routes.library.manual_import.fingerprint_audio_file", return_value=fp2):
         resp = client.post("/api/library/manual-import/fingerprint", json={"file_path": str(audio)}, headers=headers)
     assert resp.json()["library_track"] is None
+
+
+def test_fingerprint_fallback_explained_reports_confirmation():
+    from trackseerr.track_matching import _fingerprint_fallback_match_explained
+
+    tracks = [
+        {"id": "a", "title": "Stop Space Return (Simon Baker & Jamie Jones remix)", "mb_recording_id": "rec-1"},
+        {"id": "b", "title": "Other", "mb_recording_id": "rec-2"},
+    ]
+    settings = {"import_fingerprint": "all", "acoustid_api_key": "k"}
+
+    with patch(
+        "trackseerr.track_matching.fingerprint_and_lookup",
+        return_value={"status": "ok", "matches": [{"score": 0.95, "recording_id": "rec-1", "title": "Stop Space Return"}]},
+    ):
+        got, confirmed = _fingerprint_fallback_match_explained(
+            Path("f.mp3"), settings, tracks, tracks[0], "weak", file_title="Stop Space Return"
+        )
+    assert got is tracks[0] and confirmed is True
+
+    with patch(
+        "trackseerr.track_matching.fingerprint_and_lookup",
+        return_value={"status": "no_result", "matches": []},
+    ):
+        got, confirmed = _fingerprint_fallback_match_explained(
+            Path("f.mp3"), settings, tracks, tracks[0], "weak", file_title="Stop Space Return"
+        )
+    assert got is tracks[0] and confirmed is False
+
+
+def test_fingerprint_confirms_weak_tag_skips_weak_match_finding(tmp_path, test_db):
+    music, staging = tmp_path / "music", tmp_path / "staging"
+    music.mkdir()
+    staging.mkdir()
+    dl, t1, _ = _seed_album(test_db, music, staging, fp_setting="all", api_key="key")
+    # Weak fuzzy title match ("One More Tim" vs "One More Time"), no track number, confirmed by AcoustID recording ID.
+    fuzzy_meta = {
+        "artist": "Daft Punk",
+        "album": "Discovery",
+        "title": "One More Tim",
+        "track_number": None,
+        "disc_number": 1,
+        "duration": 320.0,
+        "codec": "FLAC",
+        "bitrate": 900000,
+        "sample_rate": 44100,
+        "bits_per_sample": 16,
+    }
+    _run_import(
+        test_db,
+        dl,
+        staging,
+        fuzzy_meta,
+        {"status": "ok", "matches": [{"score": 0.96, "recording_id": t1["mb_recording_id"], "title": "One More Time"}]},
+    )
+    assert test_db.get_library_file_for_track(t1["id"]) is not None
+    weak = [f for f in test_db.list_library_health_findings() if f.get("kind") == "weak_match"]
+    assert weak == [], f"fingerprint-confirmed weak tag match should not emit weak_match finding: {weak}"

@@ -20,6 +20,11 @@ _BRACKETED = re.compile(r"[\(\[]([^\)\]]*)[\)\]]")
 _DASH_SPLIT = re.compile(r"\s+[-–—]\s+")
 _APOSTROPHES = re.compile("['‘’ʼ`´]")
 _NON_WORD = re.compile(r"[\W_]+", re.UNICODE)
+_NUM_TOKEN = r"(?:\d+|[ivx]+\b|one|two|three|four|five|six|seven|eight|nine|ten)\b"
+_PT_ABBREV = re.compile(r"\bpt(?:\.\s*|\s+)(?=" + _NUM_TOKEN + r")")
+_VOL_ABBREV = re.compile(r"\bvol(?:\.\s*|\s+)(?=" + _NUM_TOKEN + r")")
+_RMX_ABBREV = re.compile(r"\brmx\b")
+_DOLLAR_S = re.compile(r"(?<=[a-z])\$+|\$+(?=[a-z])")
 _FEATURING = re.compile(r"^(?:feat|ft|featuring|with)\b\.?\s*\S")
 _TRAILING_FEAT = re.compile(r"\s+(?:feat|ft|featuring)\b\.?\s+.*$")
 # One non-identity qualifier (already casefolded and squashed to single-spaced words).
@@ -49,7 +54,11 @@ def _squash(text: str) -> str:
 
 def _fold(text: Any) -> str:
     raw = fold_text(text).casefold().replace("&", " and ")
-    return _APOSTROPHES.sub("", raw)  # "Don't" and "Dont" are one word
+    raw = _APOSTROPHES.sub("", raw)  # "Don't" and "Dont" are one word
+    raw = _DOLLAR_S.sub(lambda m: "s" * len(m.group(0)), raw)
+    raw = _PT_ABBREV.sub("part ", raw)
+    raw = _VOL_ABBREV.sub("volume ", raw)
+    return _RMX_ABBREV.sub("remix", raw)
 
 
 def _is_noise(qualifier: str) -> bool:

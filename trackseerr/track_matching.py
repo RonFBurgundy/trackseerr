@@ -178,7 +178,7 @@ def reconcile_audio_file_to_track_explained(  # noqa: C901
 
     Matching hierarchy:
     1. Exact match on disc_number and track_number (if mutagen extracted valid track number).
-    2. Title similarity match (compact_library_name(t["title"]) == compact_library_name(meta["title"]) or ratio >= 0.85).
+    2. Title similarity match (exact compact or normalized ``titles_match`` title, or fuzzy ratio >= 0.85).
     3. Duration tolerance match (within 5 seconds) if multiple candidates match title.
 
     Returns (track, strength, reason). Strength is "strong" for a unique disc+track number match, a number match
@@ -213,6 +213,12 @@ def reconcile_audio_file_to_track_explained(  # noqa: C901
                 for t in num_matches
                 if clean_library_name(t.get("title") or "") == clean_title
             ]
+            if not title_matches:
+                title_matches = [
+                    t
+                    for t in num_matches
+                    if titles_match(t.get("title") or "", file_title)
+                ]
             if len(title_matches) == 1:
                 return title_matches[0], MATCH_STRONG, None
             file_dur = meta.get("duration") or meta.get("duration_seconds")
@@ -231,17 +237,24 @@ def reconcile_audio_file_to_track_explained(  # noqa: C901
     compact_meta = compact_library_name(meta_title)
     if not clean_meta and meta.get("file_path"):
         stem = Path(meta["file_path"]).stem
+        meta_title = stem
         clean_meta = clean_library_name(stem)
         compact_meta = compact_library_name(stem)
 
     if clean_meta:
         file_dur = meta.get("duration") or meta.get("duration_seconds")
-        # Exact compact title match
+        # Exact compact title match, falling back to normalized titles_match (&/and, noise qualifiers)
         title_hits = [
             t
             for t in candidate_tracks
             if compact_library_name(t.get("title") or "") == compact_meta
         ]
+        if not title_hits:
+            title_hits = [
+                t
+                for t in candidate_tracks
+                if titles_match(t.get("title") or "", meta_title)
+            ]
         exact_title_matches = [
             t
             for t in title_hits
@@ -381,40 +394,44 @@ def _pick_title_hit(
 ) -> Optional[tuple[dict[str, Any], str]]:
     """Selects the first unique title match among good AcoustID matches (best first)."""
     for match in good:
-        fp_title = clean_library_name(match.get("title") or "")
+        raw_fp_title = match.get("title") or ""
+        fp_title = clean_library_name(raw_fp_title)
         if not fp_title:
             continue
         title_hits = [t for t in remaining_tracks if clean_library_name(t.get("title") or "") == fp_title]
+        if not title_hits:
+            title_hits = [t for t in remaining_tracks if titles_match(t.get("title") or "", raw_fp_title)]
         if len(title_hits) == 1:
             return title_hits[0], fp_title
     return None
 
 
-def _fingerprint_fallback_match(
+def _fingerprint_fallback_match_explained(
     file_path: Path,
     media_settings: dict[str, Any],
     remaining_tracks: list[dict[str, Any]],
     tag_track: Optional[dict[str, Any]],
     strength: str,
     file_title: Optional[str] = None,
-) -> Optional[dict[str, Any]]:
-    """Resolves a weak or missing tag match via AcoustID fingerprinting; returns the tag result when it cannot improve.
+) -> tuple[Optional[dict[str, Any]], bool]:
+    """Resolves a weak or missing tag match via AcoustID fingerprinting; returns ``(track, confirmed_by_fingerprint)``.
 
     Only runs when the tag match is not strong, import_fingerprint is 'unsure' or 'all', and an AcoustID key is set.
+    ``confirmed_by_fingerprint`` is True whenever AcoustID confirmed ``tag_track`` or selected a track.
     """
     if strength == MATCH_STRONG:
         logger.info("Import match for %s decided by tag-strong", file_path.name)
-        return tag_track
+        return tag_track, False
     api_key = media_settings.get("acoustid_api_key")
     if not (media_settings.get("import_fingerprint", "all") in ("unsure", "all") and api_key):
         logger.info("Import match for %s decided by tag-weak-kept (fingerprint fallback disabled)", file_path.name)
-        return tag_track
+        return tag_track, False
 
     try:
         lookup = _cached_lookup(file_path, api_key)
     except FingerprintUnavailable as exc:
         logger.info("Import match for %s decided by tag-weak-kept (%s)", file_path.name, exc)
-        return tag_track
+        return tag_track, False
 
     good = (
         [m for m in (lookup.get("matches") or []) if float(m.get("score") or 0.0) >= FINGERPRINT_MIN_SCORE]
@@ -425,29 +442,48 @@ def _fingerprint_fallback_match(
         match_ids = {m["recording_id"] for m in good if m.get("recording_id")}
         if tag_track is not None and tag_track.get("mb_recording_id") in match_ids:
             logger.info("Import match for %s decided by fingerprint-confirms-tag", file_path.name)
-            return tag_track
+            return tag_track, True
 
         rec_hit = _pick_recording_hit(good, remaining_tracks, file_title)
         if rec_hit is not None:
             if _title_guard_blocks(file_path, file_title, tag_track, rec_hit):
-                return tag_track
+                return tag_track, False
             logger.info(
                 "Import match for %s decided by fingerprint-recording (%s)",
                 file_path.name,
                 rec_hit.get("mb_recording_id"),
             )
-            return rec_hit
+            return rec_hit, True
 
         title_hit = _pick_title_hit(good, remaining_tracks)
         if title_hit is not None:
             cand, fp_title = title_hit
             if _title_guard_blocks(file_path, file_title, tag_track, cand):
-                return tag_track
+                return tag_track, False
             logger.info("Import match for %s decided by fingerprint-title (%s)", file_path.name, fp_title)
-            return cand
+            return cand, True
 
     logger.info("Import match for %s decided by tag-weak-kept (strength=%s)", file_path.name, strength)
-    return tag_track
+    return tag_track, False
+
+
+def _fingerprint_fallback_match(
+    file_path: Path,
+    media_settings: dict[str, Any],
+    remaining_tracks: list[dict[str, Any]],
+    tag_track: Optional[dict[str, Any]],
+    strength: str,
+    file_title: Optional[str] = None,
+) -> Optional[dict[str, Any]]:
+    """Resolves a weak or missing tag match via AcoustID fingerprinting; returns the tag result when it cannot improve."""
+    return _fingerprint_fallback_match_explained(
+        file_path,
+        media_settings,
+        remaining_tracks,
+        tag_track,
+        strength,
+        file_title=file_title,
+    )[0]
 
 
 def fingerprint_verdict(

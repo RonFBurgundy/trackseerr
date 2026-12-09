@@ -179,3 +179,104 @@ def test_scored_wrapper_unchanged():
     t_exp, s_exp, _ = reconcile_audio_file_to_track_explained(meta, cands)
     t_sco, s_sco = reconcile_audio_file_to_track_scored(meta, cands)
     assert t_sco == t_exp and s_sco == s_exp
+
+
+def _track(tid: str, title: str, *, num: int = 1, dur: float = 200.0) -> dict:
+    return {"id": tid, "disc_number": 1, "track_number": num, "title": title, "duration_seconds": dur}
+
+
+def test_titles_match_ampersand_and_is_strong():
+    cands = [
+        _track(
+            "t1",
+            "Stop Space Return (Simon Baker & Jamie Jones remix)",
+            num=1,
+            dur=493.63,
+        ),
+        _track("t2", "Stop Space Return (Original Mix)", num=2, dur=420.0),
+    ]
+    meta = {
+        "title": "Stop Space Return (Simon Baker and Jamie Jones remix)",
+        "duration": 493.63,
+    }
+    track, strength, reason = reconcile_audio_file_to_track_explained(meta, cands)
+    assert track is cands[0]
+    assert strength == MATCH_STRONG
+    assert reason is None
+
+
+def test_titles_match_noise_qualifier_is_strong():
+    cands = [
+        _track("t1", "Midnight City (Remastered 2011)", num=1, dur=243.0),
+        _track("t2", "Reunion", num=2, dur=235.0),
+    ]
+    track, strength, reason = reconcile_audio_file_to_track_explained(
+        {"title": "Midnight City", "duration": 243.0}, cands
+    )
+    assert track is cands[0]
+    assert strength == MATCH_STRONG
+    assert reason is None
+
+
+def test_compact_exact_wins_over_titles_match_noise_sibling():
+    cands = [
+        _track("t1", "Song", num=1, dur=210.0),
+        _track("t2", "Song (Radio Edit)", num=2, dur=208.0),
+    ]
+    track, strength, reason = reconcile_audio_file_to_track_explained(
+        {"title": "Song", "duration": 210.0}, cands
+    )
+    assert track is cands[0]
+    assert strength == MATCH_STRONG
+    assert reason is None
+
+
+def test_identity_qualifier_does_not_match_via_titles_match():
+    cands = [_track("t1", "Song (Live)", num=1, dur=240.0)]
+    track, strength, _ = reconcile_audio_file_to_track_explained(
+        {"title": "Song", "duration": 240.0}, cands
+    )
+    assert strength != MATCH_STRONG
+
+
+def test_titles_match_pt_and_vol_abbreviations_are_strong():
+    cands = [
+        _track("t1", "Conversation, Pt. 1", num=1, dur=210.0),
+        _track("t2", "Anthem, Part Two", num=2, dur=220.0),
+        _track("t3", "Mixtape, Vol. 2", num=3, dur=300.0),
+    ]
+    for meta_title, expected in [
+        ("Conversation, Part 1", cands[0]),
+        ("Conversation, Pt.1", cands[0]),
+        ("Anthem, Pt. Two", cands[1]),
+        ("Mixtape, Volume 2", cands[2]),
+        ("Mixtape, Vol.2", cands[2]),
+    ]:
+        track, strength, reason = reconcile_audio_file_to_track_explained(
+            {"title": meta_title, "duration": expected["duration_seconds"]}, cands
+        )
+        assert track is expected and strength == MATCH_STRONG and reason is None
+
+
+def test_titles_match_rmx_and_letter_adjacent_dollar_are_strong():
+    from trackseerr.lidarr_release import titles_match
+
+    cands = [
+        _track("t1", "Technologic (Digitalism’s RMX)", num=1, dur=360.0),
+        _track("t2", "Love$ick (Four Tet remix)", num=2, dur=270.0),
+        _track("t3", "PI$$ PI$$", num=3, dur=180.0),
+    ]
+    for meta_title, expected in [
+        ("Technologic (Digitalism's Remix)", cands[0]),
+        ("Lovesick (Four Tet rmx)", cands[1]),
+        ("Piss Piss", cands[2]),
+    ]:
+        track, strength, reason = reconcile_audio_file_to_track_explained(
+            {"title": meta_title, "duration": expected["duration_seconds"]}, cands
+        )
+        assert track is expected and strength == MATCH_STRONG and reason is None
+
+    # Currency '$' not adjacent to letters stays untouched
+    assert not titles_match("$100", "s100")
+    assert titles_match("A$AP Rocky", "ASAP Rocky")
+    assert titles_match("Girl$", "Girls")
