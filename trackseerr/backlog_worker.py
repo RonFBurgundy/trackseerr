@@ -48,6 +48,7 @@ from trackseerr.models import (
     RequestStatus,
 )
 from trackseerr.notifications import notification_dispatcher
+from trackseerr.slskd_pinned import check_pinned_users_online, retry_due_pins
 from trackseerr.playlist_policy import creator_may_auto_acquire
 from trackseerr.decision_engine import prepare_profile, upgrade_floor
 from trackseerr.quality import evaluate_release, parse_release_title
@@ -1078,7 +1079,23 @@ class WantedBacklogWorker:
             "errors": 0,
             "items_backed_off": 0,
             "items_excluded": 0,
+            "pinned_woken": 0,
+            "pinned_due": 0,
+            "pinned_tried": 0,
+            "pinned_grabbed": 0,
+            "pinned_struck": 0,
+            "pinned_dropped": 0,
         }
+        try:
+            stats["pinned_woken"] = check_pinned_users_online(db)
+            pinned_counts = retry_due_pins(db)
+            stats["pinned_due"] = pinned_counts["due"]
+            stats["pinned_tried"] = pinned_counts["tried"]
+            stats["pinned_grabbed"] = pinned_counts["grabbed"]
+            stats["pinned_struck"] = pinned_counts["struck"]
+            stats["pinned_dropped"] = pinned_counts["dropped"]
+        except sqlite3.Error as exc:
+            logger.warning("Pinned Soulseek retry failed during sweep: %s", exc)
         items = self._collect_sweep_items(db, stats)
         if items is None:
             with self._lock:
@@ -1130,6 +1147,21 @@ class WantedBacklogWorker:
             self.items_grabbed += stats["items_grabbed"]
             self.errors += stats["errors"]
 
+        logger.info(
+            "Backlog sweep stats: checked=%d grabbed=%d backed_off=%d excluded=%d errors=%d "
+            "pinned_woken=%d pinned_due=%d pinned_tried=%d pinned_grabbed=%d pinned_struck=%d pinned_dropped=%d",
+            stats["items_checked"],
+            stats["items_grabbed"],
+            stats["items_backed_off"],
+            stats["items_excluded"],
+            stats["errors"],
+            stats["pinned_woken"],
+            stats["pinned_due"],
+            stats["pinned_tried"],
+            stats["pinned_grabbed"],
+            stats["pinned_struck"],
+            stats["pinned_dropped"],
+        )
         _record_sweep_event(db, stats, stopped_offline)
 
         return stats
