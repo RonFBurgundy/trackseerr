@@ -61,6 +61,7 @@ from trackseerr.notifications import notification_dispatcher
 from trackseerr.redaction import safe_exc
 from trackseerr import slskd_challenges
 from trackseerr.storage import Database
+from trackseerr.storage_common import SLSKD_LADDER_MINUTES
 from trackseerr.download_store import is_slskd_peer_failure
 from trackseerr.held_song_catalog import add_wanted_song_from_musicbrainz
 from trackseerr.track_matching import (
@@ -207,41 +208,92 @@ def _slskd_limits(client_config: dict[str, Any]) -> dict[str, int]:
     return limits
 
 
+_SLSKD_USER_LEVEL_SUBSTRINGS: tuple[str, ...] = (
+    "appears to be offline",
+    "wait timed out",
+)
+
+
+def _env_ladder_minutes(name: str, default: tuple[int, ...]) -> tuple[int, ...]:
+    """Reads a positive-int comma-separated ladder from env; invalid values warn and return ``default``."""
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    parsed: list[int] = []
+    for part in raw.split(","):
+        try:
+            value = int(part.strip())
+        except ValueError:
+            logger.warning("Invalid %s=%r; using default %s", name, raw, default)
+            return default
+        if value < 1:
+            logger.warning("Invalid %s=%r; using default %s", name, raw, default)
+            return default
+        parsed.append(value)
+    return tuple(parsed) if parsed else default
+
+
+def _parse_ladder_list(value: Any) -> Optional[tuple[int, ...]]:
+    """Validates a non-empty list/tuple of positive ints for ``ladder_minutes``."""
+    if not isinstance(value, (list, tuple)) or not value:
+        return None
+    parsed: list[int] = []
+    for entry in value:
+        if isinstance(entry, bool) or not isinstance(entry, int) or entry < 1:
+            return None
+        parsed.append(entry)
+    return tuple(parsed)
+
+
 def _slskd_strike_policy(client_config: Optional[dict[str, Any]] = None) -> dict[str, Any]:
     """Soulseek peer strike policy: client ``extra_settings_json`` overrides, else env knobs, else defaults.
 
-    Client keys: ``strike_limit``, ``strike_cooldown_minutes`` (1st cooldown; 2nd is 4x), ``offline_cooldown_minutes``.
-    Env: SLSKD_STRIKE_LIMIT (3), SLSKD_STRIKE_COOLDOWN_MINUTES (360), SLSKD_STRIKE_WINDOW_DAYS (14),
-    SLSKD_OFFLINE_COOLDOWN_MINUTES (60).
+    Client keys: ``ladder_minutes`` (list of positive ints), ``rare_queue_minutes`` (positive int).
+    Env: SLSKD_LADDER_MINUTES (60,360,1440,10080), SLSKD_STRIKE_WINDOW_DAYS (30),
+    SLSKD_RARE_QUEUE_MINUTES (360).
     """
     policy: dict[str, Any] = {
-        "limit": _env_minutes("SLSKD_STRIKE_LIMIT", 3),
-        "first_cooldown": _env_minutes("SLSKD_STRIKE_COOLDOWN_MINUTES", 360),
-        "window_days": _env_minutes("SLSKD_STRIKE_WINDOW_DAYS", 14),
-        "offline_minutes": _env_minutes("SLSKD_OFFLINE_COOLDOWN_MINUTES", 60),
+        "cooldowns_minutes": _env_ladder_minutes("SLSKD_LADDER_MINUTES", SLSKD_LADDER_MINUTES),
+        "window_days": _env_minutes("SLSKD_STRIKE_WINDOW_DAYS", 30),
+        "pinned_queue_minutes": _env_minutes("SLSKD_RARE_QUEUE_MINUTES", 360),
     }
     extra = _parse_extra_settings(client_config, "slskd client")
+    client_name = (client_config or {}).get("name")
+    raw_ladder = extra.get("ladder_minutes")
+    if raw_ladder is not None:
+        parsed_ladder = _parse_ladder_list(raw_ladder)
+        if parsed_ladder is not None:
+            policy["cooldowns_minutes"] = parsed_ladder
+        else:
+            logger.warning("Ignoring invalid ladder_minutes=%r on slskd client %s", raw_ladder, client_name)
     _apply_positive_int_overrides(
         extra,
         policy,
-        (
-            ("strike_limit", "limit"),
-            ("strike_cooldown_minutes", "first_cooldown"),
-            ("offline_cooldown_minutes", "offline_minutes"),
-        ),
+        (("rare_queue_minutes", "pinned_queue_minutes"),),
         "slskd client",
-        (client_config or {}).get("name"),
+        client_name,
     )
-    first = int(policy.pop("first_cooldown"))
-    policy["cooldowns_minutes"] = (first, first * 4)
     return policy
 
 
 def _fail_if_slskd_stalled(
-    driver: Any, item: dict[str, Any], status_dict: dict[str, Any], lookup: str, client_config: dict[str, Any]
+    driver: Any,
+    item: dict[str, Any],
+    status_dict: dict[str, Any],
+    lookup: str,
+    client_config: dict[str, Any],
+    db: Optional[Database] = None,
 ) -> dict[str, Any]:
     """Cancel a stuck Soulseek transfer and return a FAILED status dict; otherwise return ``status_dict`` unchanged."""
-    reason = _slskd_stall_reason(item, status_dict, datetime.now(timezone.utc), _slskd_limits(client_config))
+    limits = _slskd_limits(client_config)
+    download_hash = item.get("download_hash")
+    if db is not None and download_hash:
+        try:
+            if db.get_slskd_pin(str(download_hash)) is not None:
+                limits = {**limits, "queue": _slskd_strike_policy(client_config)["pinned_queue_minutes"]}
+        except sqlite3.Error as exc:
+            logger.warning("Could not check slskd pin for %s: %s", download_hash, exc)
+    reason = _slskd_stall_reason(item, status_dict, datetime.now(timezone.utc), limits)
     if not reason:
         return status_dict
     logger.info("slskd download %s stalled: %s", item["id"], reason)
@@ -255,7 +307,7 @@ def _check_slskd_status(
     client_config: dict[str, Any],
 ) -> dict[str, Any]:
     """Applies stall detection to a Soulseek status and stores the peer's remote transfer state."""
-    status_dict = _fail_if_slskd_stalled(driver, item, status_dict, lookup, client_config)
+    status_dict = _fail_if_slskd_stalled(driver, item, status_dict, lookup, client_config, db=db)
     try:
         db.set_download_remote_state(str(item["id"]), status_dict.get("remote_state"))
     except sqlite3.Error as exc:
@@ -1256,32 +1308,36 @@ class AcquisitionWorker(ImportPipelineMixin):
 
         if is_slskd and is_slskd_peer_failure(err_msg):
             policy = _slskd_strike_policy(client_config)
-            strike_info = db.record_slskd_strike(
-                release_key,
-                err_msg,
-                limit=policy["limit"],
-                cooldowns_minutes=policy["cooldowns_minutes"],
-                window_days=policy["window_days"],
-            )
-            n, limit = strike_info["strikes"], strike_info["limit"]
-            if strike_info["final"]:
-                blocklist_scope = "peer"
-                blocklist_reason = f"{err_msg} (strike {n}/{limit})"
+            err_lower = err_msg.lower()
+            user = Database.slskd_strike_username(release_key)
+            if user and any(token in err_lower for token in _SLSKD_USER_LEVEL_SUBSTRINGS):
+                strike_info = db.record_slskd_user_strike(
+                    user,
+                    err_msg,
+                    cooldowns_minutes=policy["cooldowns_minutes"],
+                    window_days=policy["window_days"],
+                )
             else:
-                status_msg = f"{err_msg}; trying another source (strike {n}/{limit})"
-                notify = False
-                blocklist_scope = None
+                strike_info = db.record_slskd_strike(
+                    release_key,
+                    err_msg,
+                    limit=None,
+                    cooldowns_minutes=policy["cooldowns_minutes"],
+                    window_days=policy["window_days"],
+                )
+            status_msg = f"{err_msg}; trying another source (skipped until {strike_info['retry_after']})"
+            notify = False
+            blocklist_scope = None
 
         db.update_download_status(download_id, status=DownloadStatus.FAILED.value, error_message=status_msg)
         if notify:
             self._notify_download_failed(db, item, err_msg)
         elif strike_info is not None:
             logger.info(
-                "slskd download %s: %s — strike %d/%d, peer file skipped until %s",
+                "slskd download %s: %s — strike %d, peer skipped until %s",
                 download_id,
                 err_msg,
                 strike_info["strikes"],
-                strike_info["limit"],
                 strike_info["retry_after"],
             )
         if is_slskd:

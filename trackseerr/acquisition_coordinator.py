@@ -14,6 +14,7 @@ import sqlite3
 import threading
 import time
 from typing import Any, Callable, Optional, Union
+from urllib.parse import unquote
 import uuid
 from datetime import datetime, timezone
 
@@ -159,11 +160,15 @@ def _skip_reason(
 def candidate_rank(
     cand: AcquisitionSearchResult, res: EvaluationResult, preferred_protocol: Optional[str] = None
 ) -> tuple[Any, ...]:
-    """``rank_key`` for a search result (seeders only count for torrents)."""
+    """``rank_key`` for a search result (seeders only count for torrents).
+
+    Unreliable Soulseek peers (``extra["peer_unreliable"]``) sort after every reliable
+    candidate of the same quality tier without being dropped.
+    """
     is_torrent = cand.protocol == "torrent" or cand.source in ("torznab", "torrent") or bool(cand.magnet_url)
     raw_priority = (cand.extra or {}).get("indexer_priority")
     indexer_priority = raw_priority if isinstance(raw_priority, int) and not isinstance(raw_priority, bool) else None
-    return rank_key(
+    base = rank_key(
         cand.protocol,
         int(cand.seeders or 0) if is_torrent else 0,
         res,
@@ -171,6 +176,8 @@ def candidate_rank(
         indexer_priority,
         peer=_peer_rank(cand),
     )
+    reliable = 0 if (cand.extra or {}).get("peer_unreliable") else 1
+    return (base[0], reliable, *base[1:])
 
 
 CLIENT_BACKOFF_SECONDS = 300.0
@@ -385,6 +392,112 @@ def _slskd_candidate_username(cand: AcquisitionSearchResult) -> Optional[str]:
     if extra_user:
         return str(extra_user).strip()
     return Database.slskd_strike_username(cand.download_id)
+
+
+def _sole_slskd_source(
+    ranked: list[tuple[AcquisitionSearchResult, EvaluationResult]],
+) -> Optional[str]:
+    """Returns the Soulseek username when every ranked candidate is slskd from one user, else None."""
+    if not ranked:
+        return None
+    usernames: dict[str, str] = {}
+    for cand, _ in ranked:
+        if _protocol_group(cand.protocol) != "slskd":
+            return None
+        user = _slskd_candidate_username(cand)
+        if not user:
+            return None
+        usernames.setdefault(user.lower(), user)
+        if len(usernames) > 1:
+            return None
+    return next(iter(usernames.values())) if len(usernames) == 1 else None
+
+
+def _mark_unreliable_slskd_peers(
+    db: Database,
+    ranked: list[tuple[AcquisitionSearchResult, EvaluationResult]],
+) -> None:
+    """Marks chronically unreliable Soulseek peers (``attempts >= 10`` and ``< 10%`` success) unless sole source."""
+    if _sole_slskd_source(ranked) is not None:
+        return
+    cache: dict[str, bool] = {}
+    for candidate, _ in ranked:
+        if _protocol_group(candidate.protocol) != "slskd":
+            continue
+        user = _slskd_candidate_username(candidate)
+        if not user:
+            continue
+        key = user.lower()
+        if key not in cache:
+            try:
+                stats = db.slskd_user_reliability(user)
+            except sqlite3.Error as exc:
+                logger.warning("Could not read slskd reliability for %s: %s", user, exc)
+                cache[key] = False
+            else:
+                attempts = int(stats.get("attempts", 0))
+                successes = int(stats.get("successes", 0))
+                cache[key] = attempts >= 10 and (successes / attempts) < 0.10
+        if cache[key]:
+            if not isinstance(candidate.extra, dict):
+                candidate.extra = {}
+            candidate.extra["peer_unreliable"] = True
+
+
+def _pin_sole_slskd_source(
+    db: Database,
+    ranked: list[tuple[AcquisitionSearchResult, EvaluationResult]],
+    candidate: AcquisitionSearchResult,
+    eval_res: EvaluationResult,
+    *,
+    artist: str,
+    track_id: Optional[str],
+    album_id: Optional[str],
+    request_id: Optional[str],
+) -> None:
+    """Pins a sole Soulseek source so the worker grants extended queue patience."""
+    sole_user = _sole_slskd_source(ranked)
+    if sole_user is None:
+        return
+    extra = candidate.extra or {}
+    filename = str(extra.get("filename") or "")
+    if not filename and "::" in candidate.download_id:
+        _, _, rest = candidate.download_id.partition("::")
+        filename = unquote(rest.removeprefix("dir::"))
+    try:
+        db.pin_slskd_source(
+            release_id=candidate.download_id,
+            track_id=track_id,
+            album_id=album_id,
+            request_id=request_id,
+            username=sole_user,
+            filename=filename,
+            size_bytes=int(candidate.size_bytes or 0),
+            title=candidate.title,
+            artist=artist,
+            quality=eval_res.parsed_quality,
+            score=int(eval_res.score),
+        )
+    except sqlite3.Error as exc:
+        logger.warning("Could not pin sole Soulseek source %s: %s", candidate.download_id, exc)
+
+
+def _record_slskd_dispatch_attempt(
+    db: Database,
+    candidate: AcquisitionSearchResult,
+    client: dict[str, Any],
+    download_hash: str,
+) -> None:
+    """Records a Soulseek dispatch attempt against the peer's rolling reliability stats."""
+    if _protocol_group(candidate.protocol) != "slskd" and str(client.get("driver_type", "")).lower() != "slskd":
+        return
+    slskd_user = _slskd_candidate_username(candidate) or Database.slskd_strike_username(download_hash)
+    if not slskd_user:
+        return
+    try:
+        db.record_slskd_attempt(slskd_user)
+    except sqlite3.Error as stat_err:
+        logger.warning("Could not record slskd attempt for %s: %s", slskd_user, stat_err)
 
 
 def _is_candidate_blocked(db: Database, candidate: AcquisitionSearchResult) -> bool:
@@ -1309,6 +1422,8 @@ class AcquisitionCoordinator:
             if eval_res.is_acceptable:
                 ranked.append((candidate, eval_res))
 
+        if db is not None and ranked:
+            _mark_unreliable_slskd_peers(db, ranked)
         ranked.sort(key=lambda item: candidate_rank(item[0], item[1], preferred_protocol), reverse=True)
         return ranked
 
@@ -1689,6 +1804,16 @@ class AcquisitionCoordinator:
         candidate: Optional[AcquisitionSearchResult] = top_candidate
         ev_res: Optional[EvaluationResult] = eval_res
         result: dict[str, Any] = {"success": False, "message": "No acceptable releases found"}
+        _pin_sole_slskd_source(
+            db,
+            ranked,
+            top_candidate,
+            eval_res,
+            artist=artist,
+            track_id=track_id,
+            album_id=album_id,
+            request_id=request_id,
+        )
         try:
             for attempt in range(3):
                 assert candidate is not None and ev_res is not None
@@ -1824,15 +1949,15 @@ class AcquisitionCoordinator:
             return True
         return False
 
-    def _slskd_offline_minutes(self, db: Database, protocol: str) -> int:
+    def _slskd_strike_policy_for(self, db: Database, protocol: str) -> dict[str, Any]:
         from trackseerr.acquisition_worker import _slskd_strike_policy
 
         try:
             client_cfg = self.find_client_for_protocol(protocol, db)
         except sqlite3.Error as exc:
-            logger.warning("Could not read slskd client config for offline cooldown: %s", exc)
+            logger.warning("Could not read slskd client config for strike policy: %s", exc)
             client_cfg = None
-        return int(_slskd_strike_policy(client_cfg).get("offline_minutes", 60))
+        return _slskd_strike_policy(client_cfg)
 
     def _handle_dispatch_unavailable(
         self,
@@ -1842,17 +1967,26 @@ class AcquisitionCoordinator:
         request_id: Optional[str],
     ) -> dict[str, Any]:
         if isinstance(exc, PeerUnavailableError):
-            offline_min = self._slskd_offline_minutes(db, top_candidate.protocol)
+            policy = self._slskd_strike_policy_for(db, top_candidate.protocol)
+            reason_text = str(exc) or "Peer offline"
+            cooldown_min = int(policy["cooldowns_minutes"][0])
             if exc.username:
                 try:
-                    db.record_slskd_user_strike(exc.username, "Peer offline")
+                    strike_info = db.record_slskd_user_strike(
+                        exc.username,
+                        reason_text,
+                        cooldowns_minutes=policy["cooldowns_minutes"],
+                        window_days=policy["window_days"],
+                    )
+                    cooldown_min = int(strike_info["cooldown_minutes"])
                 except sqlite3.Error as db_err:
-                    logger.warning("Could not record slskd peer offline for %s: %s", exc.username, db_err)
+                    logger.warning("Could not record slskd peer strike for %s: %s", exc.username, db_err)
             logger.info(
-                "Soulseek peer %s is offline for '%s'; cooling down for %d min",
+                "Soulseek peer %s unavailable for '%s' (%s); cooling down for %d min",
                 exc.username,
                 top_candidate.title,
-                offline_min,
+                reason_text,
+                cooldown_min,
             )
             return {
                 "success": False,
@@ -1939,6 +2073,7 @@ class AcquisitionCoordinator:
             }
 
         # 6. Record active download in database
+        _record_slskd_dispatch_attempt(db, top_candidate, client, download_hash)
         download_id = f"dl-{uuid.uuid4().hex[:12]}"
         selected_files_list = None
         if top_candidate.extra and top_candidate.extra.get("file_indices"):
