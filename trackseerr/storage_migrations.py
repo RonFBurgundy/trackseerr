@@ -106,6 +106,7 @@ class MigrationsMixin:
                 (115, self._migration_v115),
                 (116, self._migration_v116),
                 (117, self._migration_v117),
+                (118, self._migration_v118),
             ]
 
             applied = 0
@@ -610,6 +611,27 @@ class MigrationsMixin:
                 logger.info("v116: recomputed %d %s rows", changed, table)
         finally:
             read_cur.close()
+
+    def _migration_v118(self, cur: sqlite3.Cursor) -> None:
+        """v118: add scope to download_blocklist and create slskd_peer_strikes table."""
+        cur.execute("PRAGMA table_info(download_blocklist)")
+        bl_cols = {row[1] for row in cur.fetchall()}
+        if "scope" not in bl_cols:
+            cur.execute("ALTER TABLE download_blocklist ADD COLUMN scope TEXT NOT NULL DEFAULT 'release'")
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS slskd_peer_strikes (
+                strike_key TEXT PRIMARY KEY,
+                username TEXT NOT NULL,
+                strikes INTEGER NOT NULL DEFAULT 0,
+                last_reason TEXT,
+                first_strike_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+                last_strike_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+                retry_after TEXT
+            )
+            """
+        )
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_slskd_strikes_user ON slskd_peer_strikes(username)")
 
     def _migration_v117(self, cur: sqlite3.Cursor) -> None:
         """v117: replace fingerprint_on_weak_match with three-way import_fingerprint and add import_link_musicbrainz."""

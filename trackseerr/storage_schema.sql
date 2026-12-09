@@ -40,6 +40,7 @@ CREATE TABLE download_blocklist (
                 protocol TEXT,
                 indexer TEXT,
                 reason TEXT,
+                scope TEXT NOT NULL DEFAULT 'release',
                 created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
             );
 CREATE TABLE download_clients (
@@ -941,9 +942,20 @@ CREATE TABLE pack_files (
     PRIMARY KEY (pack_id, file_index)
 );
 
+CREATE TABLE slskd_peer_strikes (
+    strike_key TEXT PRIMARY KEY,
+    username TEXT NOT NULL,
+    strikes INTEGER NOT NULL DEFAULT 0,
+    last_reason TEXT,
+    first_strike_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+    last_strike_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+    retry_after TEXT
+);
+
 CREATE INDEX idx_blocklist_hash ON download_blocklist(info_hash);
 CREATE INDEX idx_blocklist_title ON download_blocklist(source_title);
 CREATE INDEX idx_blocklist_guid ON download_blocklist(release_guid);
+CREATE INDEX idx_slskd_strikes_user ON slskd_peer_strikes(username);
 CREATE INDEX idx_active_downloads_track ON active_downloads(track_id);
 CREATE INDEX idx_active_downloads_album ON active_downloads(album_id);
 CREATE INDEX idx_lib_artists_mbid ON library_artists(mbid);

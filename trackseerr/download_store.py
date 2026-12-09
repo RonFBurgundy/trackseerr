@@ -5,6 +5,7 @@ Mixed into ``storage.Database`` (uses ``self._lock`` / ``self.conn``).
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 import json
 import logging
 import sqlite3
@@ -23,6 +24,33 @@ from trackseerr.storage_common import (
 )
 
 logger = logging.getLogger(__name__)
+
+SLSKD_PEER_FAILURE_PREFIXES: tuple[str, ...] = (
+    "Peer never started the transfer",
+    "Transfer stalled at",
+    "Transfer disappeared from slskd",
+)
+_SLSKD_PEER_FAILURE_EXACT_LOWER: frozenset[str] = frozenset(
+    {
+        "soulseek transfer rejected",
+        "soulseek transfer aborted",
+        "soulseek transfer errored",
+        "soulseek transfer timedout",
+        "soulseek transfer cancelled",
+    }
+)
+
+
+def is_slskd_peer_failure(reason: str) -> bool:
+    """True when a blocklist reason reflects peer availability rather than bad content."""
+    if not reason:
+        return False
+    lowered = reason.strip().lower()
+    if any(lowered.startswith(prefix.lower()) for prefix in SLSKD_PEER_FAILURE_PREFIXES):
+        return True
+    if lowered in _SLSKD_PEER_FAILURE_EXACT_LOWER:
+        return True
+    return "appears to be offline" in lowered
 
 
 class DownloadStoreMixin:
@@ -807,12 +835,16 @@ class DownloadStoreMixin:
         download_id: Optional[str] = None,
         track_id: Optional[str] = None,
         album_id: Optional[str] = None,
+        scope: str = "release",
     ) -> dict[str, Any]:
         """Adds a release to the persistent download blocklist.
 
         ``download_id`` (the download the release came from) lets the ``blocklisted`` item event name the item;
         ``track_id`` / ``album_id`` name it directly when the download is gone (the download wins when it resolves).
+        ``scope`` must be ``'release'`` (matched by hash, guid, or title) or ``'peer'`` (matched by hash or guid only).
         """
+        if scope not in {"release", "peer"}:
+            raise ValueError(f"Invalid blocklist scope: {scope!r}")
         item_id = f"bl-{uuid.uuid4().hex[:12]}"
         clean_hash = info_hash.strip().lower() if info_hash else None
         clean_guid = release_guid.strip() if release_guid else None
@@ -821,8 +853,8 @@ class DownloadStoreMixin:
                 """
                 INSERT INTO download_blocklist (
                     id, source_title, artist, album, release_guid, info_hash,
-                    protocol, indexer, reason, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                    protocol, indexer, reason, scope, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
                 """,
                 (
                     item_id,
@@ -834,6 +866,7 @@ class DownloadStoreMixin:
                     str(protocol).strip().lower() if protocol else None,
                     str(indexer).strip() if indexer else None,
                     str(reason).strip() if reason else None,
+                    scope,
                 ),
             )
             self.conn.commit()
@@ -895,7 +928,7 @@ class DownloadStoreMixin:
         info_hash: Optional[str] = None,
     ) -> Optional[dict[str, Any]]:
         """The blocklist row matching a release by info_hash (case-insensitive), guid, exact title, then cleaned title."""
-        cols = "id, source_title, reason, indexer, created_at"
+        cols = "id, source_title, reason, indexer, scope, created_at"
         with self.reader() as conn:
             if info_hash:
                 row = conn.execute(
@@ -916,7 +949,7 @@ class DownloadStoreMixin:
             if release_title:
                 clean_rt = str(release_title).strip()
                 row = conn.execute(
-                    f"SELECT {cols} FROM download_blocklist WHERE LOWER(source_title) = LOWER(?) LIMIT 1",
+                    f"SELECT {cols} FROM download_blocklist WHERE scope = 'release' AND LOWER(source_title) = LOWER(?) LIMIT 1",
                     (clean_rt,),
                 ).fetchone()
                 if row:
@@ -925,7 +958,7 @@ class DownloadStoreMixin:
                 target_clean = clean_library_name(clean_rt)
                 if target_clean:
                     for cand in conn.execute(
-                        f"SELECT {cols} FROM download_blocklist WHERE source_title IS NOT NULL"
+                        f"SELECT {cols} FROM download_blocklist WHERE scope = 'release' AND source_title IS NOT NULL"
                     ).fetchall():
                         if clean_library_name(cand["source_title"] or "") == target_clean:
                             return dict(cand)
@@ -988,4 +1021,185 @@ class DownloadStoreMixin:
             )
             self.conn.commit()
             return cur.rowcount > 0
+
+    # -------------------------------------------------------------------------
+    # Soulseek Peer Strikes & Cooldowns
+    # -------------------------------------------------------------------------
+
+    @staticmethod
+    def slskd_strike_username(release_id: str) -> Optional[str]:
+        """Extracts the Soulseek username before the first '::' in a release ID, or None if absent/empty."""
+        if not release_id or "::" not in release_id:
+            return None
+        user = release_id.split("::", 1)[0].strip()
+        return user or None
+
+    def record_slskd_strike(
+        self,
+        release_id: str,
+        reason: str,
+        *,
+        limit: int,
+        cooldowns_minutes: tuple[int, ...],
+        window_days: int,
+    ) -> dict[str, Any]:
+        """Records a Soulseek transfer strike for a release key and computes its next cooldown."""
+        now = datetime.now(timezone.utc)
+        now_str = now.strftime("%Y-%m-%d %H:%M:%S")
+        cutoff = now - timedelta(days=window_days)
+        username = self.slskd_strike_username(release_id) or ""
+
+        with self._lock:
+            row = self.conn.execute(
+                "SELECT strikes, last_strike_at FROM slskd_peer_strikes WHERE strike_key = ?",
+                (release_id,),
+            ).fetchone()
+            prev_strikes = 0
+            reset_window = False
+            if row is not None:
+                prev_strikes = int(row["strikes"] or 0)
+                last_raw = row["last_strike_at"]
+                if last_raw:
+                    try:
+                        last_dt = datetime.fromisoformat(str(last_raw))
+                        if last_dt.tzinfo is None:
+                            last_dt = last_dt.replace(tzinfo=timezone.utc)
+                        if last_dt < cutoff:
+                            prev_strikes = 0
+                            reset_window = True
+                    except ValueError:
+                        prev_strikes = 0
+                        reset_window = True
+
+            strikes = prev_strikes + 1
+            cooldown_min = (
+                cooldowns_minutes[min(strikes, len(cooldowns_minutes)) - 1]
+                if cooldowns_minutes
+                else 0
+            )
+            retry_after_str = (now + timedelta(minutes=cooldown_min)).strftime("%Y-%m-%d %H:%M:%S")
+
+            self.conn.execute(
+                """
+                INSERT INTO slskd_peer_strikes (
+                    strike_key, username, strikes, last_reason,
+                    first_strike_at, last_strike_at, retry_after
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(strike_key) DO UPDATE SET
+                    username = excluded.username,
+                    strikes = excluded.strikes,
+                    last_reason = excluded.last_reason,
+                    first_strike_at = CASE
+                        WHEN ? THEN excluded.first_strike_at
+                        ELSE slskd_peer_strikes.first_strike_at
+                    END,
+                    last_strike_at = excluded.last_strike_at,
+                    retry_after = excluded.retry_after
+                """,
+                (
+                    release_id,
+                    username,
+                    strikes,
+                    reason,
+                    now_str,
+                    now_str,
+                    retry_after_str,
+                    1 if reset_window else 0,
+                ),
+            )
+            self.conn.commit()
+
+        return {
+            "strikes": strikes,
+            "limit": limit,
+            "final": strikes >= limit,
+            "retry_after": retry_after_str,
+        }
+
+    def record_slskd_peer_offline(self, username: str, minutes: int) -> None:
+        """Sets a peer-wide cooldown for ``<username>::`` without incrementing strikes."""
+        now = datetime.now(timezone.utc)
+        now_str = now.strftime("%Y-%m-%d %H:%M:%S")
+        retry_after_str = (now + timedelta(minutes=minutes)).strftime("%Y-%m-%d %H:%M:%S")
+        peer_key = f"{username}::"
+        with self._lock:
+            self.conn.execute(
+                """
+                INSERT INTO slskd_peer_strikes (
+                    strike_key, username, strikes, last_reason,
+                    first_strike_at, last_strike_at, retry_after
+                ) VALUES (?, ?, 0, ?, ?, ?, ?)
+                ON CONFLICT(strike_key) DO UPDATE SET
+                    last_reason = excluded.last_reason,
+                    last_strike_at = excluded.last_strike_at,
+                    retry_after = excluded.retry_after
+                """,
+                (peer_key, username, "Peer offline", now_str, now_str, retry_after_str),
+            )
+            self.conn.commit()
+
+    def slskd_cooldown(self, release_id: str) -> Optional[dict[str, Any]]:
+        """Returns active cooldown info for the release key or peer key (release key wins), else None."""
+        username = self.slskd_strike_username(release_id)
+        with self.reader() as conn:
+            if username:
+                peer_key = f"{username}::"
+                row = conn.execute(
+                    """
+                    SELECT last_reason, strikes, retry_after
+                    FROM slskd_peer_strikes
+                    WHERE strike_key IN (?, ?)
+                      AND retry_after IS NOT NULL
+                      AND retry_after > CURRENT_TIMESTAMP
+                    ORDER BY CASE WHEN strike_key = ? THEN 0 ELSE 1 END
+                    LIMIT 1
+                    """,
+                    (release_id, peer_key, release_id),
+                ).fetchone()
+            else:
+                row = conn.execute(
+                    """
+                    SELECT last_reason, strikes, retry_after
+                    FROM slskd_peer_strikes
+                    WHERE strike_key = ?
+                      AND retry_after IS NOT NULL
+                      AND retry_after > CURRENT_TIMESTAMP
+                    LIMIT 1
+                    """,
+                    (release_id,),
+                ).fetchone()
+        if row is None:
+            return None
+        return {
+            "reason": row["last_reason"],
+            "strikes": int(row["strikes"] or 0),
+            "retry_after": row["retry_after"],
+        }
+
+    def clear_slskd_strikes(self, release_id: str) -> None:
+        """Deletes the strike row for a release key after a successful transfer."""
+        with self._lock:
+            self.conn.execute(
+                "DELETE FROM slskd_peer_strikes WHERE strike_key = ?",
+                (release_id,),
+            )
+            self.conn.commit()
+
+    def soften_slskd_peer_blocks(self) -> dict[str, int]:
+        """Converts existing Soulseek peer-availability blocklist rows from 'release' to 'peer' scope."""
+        with self._lock:
+            rows = self.conn.execute(
+                "SELECT id, reason FROM download_blocklist WHERE scope = 'release' AND release_guid LIKE '%::%'"
+            ).fetchall()
+            to_soften = [(row["id"],) for row in rows if is_slskd_peer_failure(row["reason"] or "")]
+            if to_soften:
+                self.conn.executemany(
+                    "UPDATE download_blocklist SET scope = 'peer' WHERE id = ?",
+                    to_soften,
+                )
+            kept = self.conn.execute(
+                "SELECT COUNT(*) FROM download_blocklist WHERE scope = 'release' AND release_guid LIKE '%::%'"
+            ).fetchone()[0]
+            self.conn.commit()
+        return {"softened": len(to_soften), "kept": int(kept)}
 
