@@ -11,11 +11,12 @@ from __future__ import annotations
 import logging
 import re
 import sqlite3
+import time
 from datetime import datetime, timedelta
 from typing import Any, Callable, Optional
 
 from trackseerr.clients.acquisition import get_acquisition_driver
-from trackseerr.models import DownloadStatus
+from trackseerr.models import DownloadStatus, RequestStatus
 from trackseerr.redaction import safe_exc
 from trackseerr.storage import Database
 
@@ -24,8 +25,12 @@ logger = logging.getLogger(__name__)
 GATE_DAYS = 7
 UNLOCK_DAYS = 7
 SCAN_INTERVAL_SECONDS = 60
+HOUSEKEEPING_INTERVAL_SECONDS = 50.0
 QUIET_GRACE_MINUTES = 30
 MAX_REPLY_CHARS = 200
+_WRONG_SONG_DISCARD_PREFIX = "Discarded a file that is a different song"
+
+_last_housekeeping_at: float | None = None
 
 _ACTIVE_STATUSES = (
     DownloadStatus.QUEUED.value,
@@ -94,7 +99,7 @@ def _newer_download_state(conn: sqlite3.Connection, dl: dict[str, Any]) -> Optio
     created_at = dl.get("created_at")
     if created_at is not None:
         rows = conn.execute(
-            f"SELECT status FROM active_downloads WHERE {col} = ? AND id != ? "
+            f"SELECT status, item_type, error_message FROM active_downloads WHERE {col} = ? AND id != ? "
             f"AND status IN ({placeholders}) "
             "AND (created_at > ? OR (created_at = ? AND rowid > "
             "COALESCE((SELECT rowid FROM active_downloads WHERE id = ?), 0)))",
@@ -102,30 +107,45 @@ def _newer_download_state(conn: sqlite3.Connection, dl: dict[str, Any]) -> Optio
         ).fetchall()
     else:
         rows = conn.execute(
-            f"SELECT status FROM active_downloads WHERE {col} = ? AND id != ? "
+            f"SELECT status, item_type, error_message FROM active_downloads WHERE {col} = ? AND id != ? "
             f"AND status IN ({placeholders})",
             (val, dl["id"], *_NEWER_STATUSES),
         ).fetchall()
-    statuses = {row[0] for row in rows}
-    if DownloadStatus.IMPORTED.value in statuses:
+    has_imported = False
+    has_active = False
+    for status, item_type, error_message in rows:
+        if (error_message or "").startswith(_WRONG_SONG_DISCARD_PREFIX):
+            continue
+        if status == DownloadStatus.IMPORTED.value:
+            if col != "album_id" or item_type == "album":
+                has_imported = True
+        elif status in _ACTIVE_STATUSES:
+            has_active = True
+    if has_imported:
         return "imported"
-    if any(status in statuses for status in _ACTIVE_STATUSES):
+    if has_active:
         return "active"
     return None
 
 
 def _challenge_item_state(db: Database, download_id: str | None) -> Optional[str]:
-    """Return 'satisfied' when cutoff-met file or imported newer download exists, 'active' when in flight, else None."""
+    """Return 'satisfied', 'active', 'orphan', 'rejected', or None for a challenge's download."""
     if not download_id:
-        return None
+        return "orphan"
     dl = db.get_active_download(download_id)
     if dl is None:
-        return None
+        return "orphan"
     track_id = dl.get("track_id")
     album_id = dl.get("album_id")
     request_id = dl.get("request_id")
     if not (track_id or album_id or request_id):
         return None
+    if not track_id and not album_id and request_id:
+        req = db.get_request(str(request_id))
+        if req is None or req.get("status") in (RequestStatus.REJECTED.value, "cancelled", "denied"):
+            return "rejected"
+        if req.get("status") == RequestStatus.AVAILABLE.value:
+            return "satisfied"
 
     with db.reader() as conn:
         if _has_library_file(conn, track_id, album_id):
@@ -164,26 +184,49 @@ def _has_library_file(conn: sqlite3.Connection, track_id: str | None, album_id: 
     return False
 
 
+def _dismiss_for_state(db: Database, chal: dict[str, Any], state: str | None) -> bool:
+    if state == "satisfied":
+        dismiss_challenge(db, chal["id"])
+        logger.info("Dismissed %s's chat check: the song came from another source", chal["username"])
+        return True
+    if state == "orphan":
+        dismiss_challenge(db, chal["id"])
+        logger.info("Dismissed %s's chat check: the linked download no longer exists", chal["username"])
+        return True
+    if state == "rejected":
+        dismiss_challenge(db, chal["id"])
+        logger.info("Dismissed %s's chat check: the request was cancelled or denied", chal["username"])
+        return True
+    return False
+
+
 def review_hidden_challenges(db: Database, now: datetime) -> None:
     """Auto-dismisses satisfied challenges and surfaces hidden ones past the quiet grace window."""
     grace = timedelta(minutes=QUIET_GRACE_MINUTES)
     for chal in db.list_hidden_open_challenges():
         state = _challenge_item_state(db, chal.get("download_id"))
-        if state == "satisfied":
-            dismiss_challenge(db, chal["id"])
-            logger.info("Dismissed %s's chat check: the song came from another source", chal["username"])
+        if _dismiss_for_state(db, chal, state):
             continue
         if state == "active":
             continue
         received = _parse_timestamp(chal.get("received_at") or "", now)
         if now - received >= grace:
-            db.surface_slskd_challenge(chal["id"])
-            _notify_admins(db, chal)
+            if db.surface_slskd_challenge(chal["id"]):
+                _notify_admins(db, chal)
 
     for chal in db.list_slskd_challenges(status="open"):
-        if _item_satisfied(db, chal.get("download_id")):
-            dismiss_challenge(db, chal["id"])
-            logger.info("Dismissed %s's chat check: the song came from another source", chal["username"])
+        state = _challenge_item_state(db, chal.get("download_id"))
+        _dismiss_for_state(db, chal, state)
+
+
+def _run_housekeeping_if_due(db: Database, now: datetime, now_iso: str) -> None:
+    global _last_housekeeping_at
+    mono_now = time.monotonic()
+    if _last_housekeeping_at is not None and (mono_now - _last_housekeeping_at) < HOUSEKEEPING_INTERVAL_SECONDS:
+        return
+    _last_housekeeping_at = mono_now
+    db.expire_slskd_challenges(now_iso)
+    review_hidden_challenges(db, now)
 
 
 def _record_and_route_challenge(
@@ -196,6 +239,8 @@ def _record_and_route_challenge(
     now: datetime,
     now_iso: str,
     research: ResearchFn,
+    routed_download_ids: set[str] | None = None,
+    notified_sharers: set[str] | None = None,
 ) -> bool:
     text = message.get("message") or ""
     received = _parse_timestamp(message.get("timestamp") or "", now)
@@ -223,10 +268,15 @@ def _record_and_route_challenge(
         db.set_slskd_peer_state(client_id, username, "gated", (now + timedelta(days=GATE_DAYS)).isoformat())
     pinned_ids = {item["id"] for item in pinned_items}
     for item in sharer_items:
-        if item["id"] not in pinned_ids:
+        if item["id"] not in pinned_ids and (routed_download_ids is None or item["id"] not in routed_download_ids):
             _route_around(db, driver, item, username, research)
-    if is_sole_source:
+            if routed_download_ids is not None:
+                routed_download_ids.add(item["id"])
+    sharer_key = username.lower()
+    if is_sole_source and (notified_sharers is None or sharer_key not in notified_sharers):
         _notify_admins(db, row)
+        if notified_sharers is not None:
+            notified_sharers.add(sharer_key)
     return True
 
 
@@ -236,8 +286,7 @@ def scan_client(
     """Scans one slskd client's chat for challenges from sharers we are downloading from; returns new challenges."""
     client_id = str(cfg.get("id"))
     now_iso = now.isoformat()
-    db.expire_slskd_challenges(now_iso)
-    review_hidden_challenges(db, now)
+    _run_housekeeping_if_due(db, now, now_iso)
 
     items_by_sharer: dict[str, list[dict[str, Any]]] = {}
     active = db.list_active_downloads(
@@ -252,6 +301,8 @@ def scan_client(
     if not items_by_sharer:
         return 0
 
+    routed_download_ids: set[str] = set()
+    notified_sharers: set[str] = set()
     new_count = 0
     for conversation in driver.list_conversations():
         username = str(conversation.get("username") or "").strip()
@@ -264,7 +315,8 @@ def scan_client(
             if not looks_like_challenge(message.get("message") or ""):
                 continue
             if _record_and_route_challenge(
-                db, driver, client_id, username, sharer_items, message, now, now_iso, research
+                db, driver, client_id, username, sharer_items, message, now, now_iso, research,
+                routed_download_ids, notified_sharers,
             ):
                 new_count += 1
     return new_count
@@ -329,7 +381,7 @@ def reply_to_challenge(
     if not driver.acknowledge_conversation(username):
         logger.warning("slskd did not mark the conversation with %s as read", username)
     item = db.get_active_download(row["download_id"]) if row.get("download_id") else None
-    if item is not None:
+    if item is not None and item.get("status") not in _ACTIVE_STATUSES:
         research(db, item, "sharer unlocked")
     return updated
 

@@ -79,11 +79,15 @@ class SlskdChallengeStoreMixin:
             ).fetchall()
         return [dict(r) for r in rows]
 
-    def surface_slskd_challenge(self, challenge_id: str) -> None:
-        """Marks a hidden challenge as surfaced so admins see it in Needs review."""
+    def surface_slskd_challenge(self, challenge_id: str) -> bool:
+        """Marks a hidden challenge as surfaced so admins see it in Needs review; True if it changed."""
         with self._lock:
-            self.conn.execute("UPDATE slskd_challenges SET surfaced = 1 WHERE id = ?", (challenge_id,))
+            cur = self.conn.execute(
+                "UPDATE slskd_challenges SET surfaced = 1 WHERE id = ? AND surfaced = 0",
+                (challenge_id,),
+            )
             self.conn.commit()
+            return cur.rowcount > 0
 
     def get_slskd_challenge(self, challenge_id: str) -> Optional[dict[str, Any]]:
         with self._lock:
