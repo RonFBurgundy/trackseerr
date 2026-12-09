@@ -7702,6 +7702,11 @@ export interface components {
             reason?: string | null;
             /** Release Guid */
             release_guid?: string | null;
+            /**
+             * Scope
+             * @default release
+             */
+            scope: string;
             /** Source Title */
             source_title: string;
         };
