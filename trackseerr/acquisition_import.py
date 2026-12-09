@@ -2658,6 +2658,7 @@ class ImportPipelineMixin(ImportCatalogMixin):
             job.download_id,
             status=DownloadStatus.IMPORTED.value,
             error_message=status_msg,
+            credit_slskd=satisfied,
         )
 
         if satisfied:
