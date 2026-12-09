@@ -18,10 +18,13 @@ heading becomes the version and date.
 ### Changed
 
 - Soulseek no longer blocklists a file the first time a user is offline, never starts the upload, or drops it. TrackSeerr moves on to the next source straight away and skips that user's copy for a while (6 hours, then 24 hours); only the third failure in 14 days blocks it, and only that user's copy. An offline user no longer pauses Soulseek for every other download.
+- A brief hiccup from slskd (an error reply or a timeout) no longer fails and blocklists the download; TrackSeerr simply checks again on the next poll. Album downloads from Soulseek where some files failed now count as a strike too.
+- Activity → Blocklist shows which blocks cover one Soulseek user only. Removing a block also clears that user's strikes.
 
 ### Fixed
 
 - A song you have twice in the same folder (for example on an album and a single with the same name) no longer downloads again every day and fails with "Destination escaped music root". It's recognised as already in your library, a better copy replaces the existing file, and a different version is held for you to check instead of failing.
+- A song requested for a quality upgrade is marked done when the better copy is already in your library, instead of being downloaded again on every sweep.
 
 ## [0.9.0] - 2026-12-08
 
