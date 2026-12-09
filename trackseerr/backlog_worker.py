@@ -754,29 +754,70 @@ class WantedBacklogWorker:
             kept.append(t)
         return kept
 
+    @staticmethod
+    def _owned_cutoff_quality(
+        db: Database, owned: dict[str, Any], fallback: Optional[str]
+    ) -> Optional[str]:
+        """Resolve quality_name from an owned track dict or its cutoff-met library file."""
+        quality = owned.get("quality_name")
+        if quality:
+            return str(quality)
+        track_id = owned.get("id")
+        if track_id:
+            try:
+                for f in db.list_library_files_for_track(str(track_id)):
+                    if f.get("cutoff_met") and f.get("quality_name"):
+                        return str(f["quality_name"])
+            except sqlite3.Error as exc:
+                logger.warning("Failed to lookup files for owned track %s: %s", track_id, exc)
+        return fallback
+
+    def _skip_owned_track_request(
+        self, ctx: _SweepCollect, r: dict[str, Any], is_upgrade: bool
+    ) -> bool:
+        """Return True and update request state when a track request is already satisfied at cutoff."""
+        if r.get("item_type", "track") != "track":
+            return False
+        owned = find_owned_for_item(
+            ctx.db,
+            {"artist": r.get("artist")},
+            r.get("title") or "",
+        )
+        if not (owned and owned.get("cutoff_met")):
+            return False
+        if is_upgrade:
+            quality = self._owned_cutoff_quality(ctx.db, owned, r.get("current_quality"))
+            logger.info(
+                "Request %s already at cutoff via %s",
+                r.get("id"),
+                owned.get("title"),
+            )
+            try:
+                ctx.db.update_request_quality(r["id"], current_quality=quality, cutoff_met=1)
+                if r.get("status") != RequestStatus.AVAILABLE.value:
+                    ctx.db.update_request_status(r["id"], RequestStatus.AVAILABLE)
+            except sqlite3.Error as exc:
+                logger.warning("Failed to mark request %s at cutoff: %s", r["id"], exc)
+            return True
+        logger.info(
+            "Request %s already satisfied by owned %s; marking available",
+            r.get("id"),
+            owned.get("title"),
+        )
+        try:
+            ctx.db.update_request_status(r["id"], RequestStatus.AVAILABLE)
+        except sqlite3.Error as exc:
+            logger.warning("Failed to mark request %s available: %s", r["id"], exc)
+        return True
+
     def _append_request_items(
         self, ctx: _SweepCollect, unfulfilled_requests: list[dict[str, Any]]
     ) -> None:
         """Convert unfulfilled requests into search tuples and append to items_to_search."""
         for r in unfulfilled_requests:
             is_upgrade = (r.get("status") == "available" or r.get("cutoff_met") == 0)
-            if r.get("item_type", "track") == "track" and not is_upgrade:
-                owned = find_owned_for_item(
-                    ctx.db,
-                    {"artist": r.get("artist")},
-                    r.get("title") or "",
-                )
-                if owned and owned.get("cutoff_met"):
-                    logger.info(
-                        "Request %s already satisfied by owned %s; marking available",
-                        r.get("id"),
-                        owned.get("title"),
-                    )
-                    try:
-                        ctx.db.update_request_status(r["id"], RequestStatus.AVAILABLE)
-                    except sqlite3.Error as exc:
-                        logger.warning("Failed to mark request %s available: %s", r["id"], exc)
-                    continue
+            if self._skip_owned_track_request(ctx, r, is_upgrade):
+                continue
             min_score = None
             qp_id = r.get("quality_profile_id")
             if is_upgrade:

@@ -912,6 +912,8 @@ class TestNativeWanted:
 
     def test_cutoff_same_album_twin_without_mbid_is_skipped(self, test_db):
         self._seed_twin(test_db, album_b_id="al-a", mbid_a=None, mbid_b=None)
+        test_db.conn.execute("UPDATE library_tracks SET duration_seconds = 288.0 WHERE id IN ('t-a', 't-b')")
+        test_db.conn.commit()
         assert test_db.get_cutoff_unmet_catalog_tracks() == []
         rows, total = test_db.list_wanted("cutoff", 1, 50, "artist", "asc")
         assert rows == [] and total == 0

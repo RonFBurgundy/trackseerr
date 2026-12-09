@@ -40,6 +40,8 @@ _SAME_FOLDER_TWIN_MET = """
         WHERE of2.track_id = o.id AND of2.cutoff_met = 1
           AND o.album_id = t.album_id
           AND o.clean_title = t.clean_title
+          AND o.duration_seconds > 0 AND t.duration_seconds > 0
+          AND ABS(o.duration_seconds - t.duration_seconds) <= 5.0
           AND o.id != t.id AND o.artist_id = t.artist_id
           AND rtrim(of2.file_path, replace(of2.file_path, '/', '')) = rtrim(f.file_path, replace(f.file_path, '/', ''))
     )
