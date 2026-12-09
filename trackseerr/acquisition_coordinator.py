@@ -24,7 +24,11 @@ from trackseerr.clients.acquisition import (
     get_indexer_driver,
     is_torrent_driver_type,
 )
-from trackseerr.clients.acquisition.base import AcquisitionRetryableError, AcquisitionUnavailableError
+from trackseerr.clients.acquisition.base import (
+    AcquisitionRetryableError,
+    AcquisitionUnavailableError,
+    PeerUnavailableError,
+)
 from trackseerr.clients.acquisition.slskd import SlskdNotLoggedInError
 from trackseerr.exclusions import find_exclusion
 from trackseerr.indexer_status import indexer_status
@@ -366,10 +370,49 @@ def _indexer_priority(cfg: dict[str, Any]) -> int:
 _BTIH_RE = re.compile(r"urn:btih:([a-fA-F0-9]{40}|[a-zA-Z2-7]{32})", re.IGNORECASE)
 
 
+def _slskd_cooldown_entry(db: Database, candidate: AcquisitionSearchResult) -> Optional[dict[str, Any]]:
+    """Returns active Soulseek cooldown info for ``candidate``, or None for non-slskd / uncooled candidates."""
+    if _protocol_group(candidate.protocol) != "slskd":
+        return None
+    return db.slskd_cooldown(candidate.download_id)
+
+
+def _slskd_candidate_username(cand: AcquisitionSearchResult) -> Optional[str]:
+    """Extracts the Soulseek username from a candidate's extra metadata or download_id."""
+    if _protocol_group(cand.protocol) != "slskd":
+        return None
+    extra_user = (cand.extra or {}).get("username")
+    if extra_user:
+        return str(extra_user).strip()
+    return Database.slskd_strike_username(cand.download_id)
+
+
+def _is_candidate_blocked(db: Database, candidate: AcquisitionSearchResult) -> bool:
+    """True when ``candidate`` is permanently blocklisted or on an active Soulseek peer cooldown."""
+    btih = _extract_info_hash(candidate)
+    if db.is_blocklisted(
+        release_title=candidate.title,
+        release_guid=candidate.download_id,
+        info_hash=btih,
+    ):
+        logger.info("Skipping blocklisted release candidate during evaluation: '%s'", candidate.title)
+        return True
+    cooldown = _slskd_cooldown_entry(db, candidate)
+    if cooldown is not None:
+        logger.info(
+            "Skipping Soulseek file '%s': peer cooling down (%s) until %s",
+            candidate.title,
+            cooldown.get("reason") or "Peer cooling down",
+            cooldown.get("retry_after"),
+        )
+        return True
+    return False
+
+
 def _apply_blocklist(
     db: Database, candidates: list[AcquisitionSearchResult], include_blocklisted: bool
 ) -> list[AcquisitionSearchResult]:
-    """Drops blocklisted candidates, or keeps them flagged ``extra["blocklisted"]`` when ``include_blocklisted``."""
+    """Drops blocklisted/cooling candidates, or keeps them flagged ``extra["blocklisted"]`` when ``include_blocklisted``."""
     kept: list[AcquisitionSearchResult] = []
     for candidate in candidates:
         entry = db.find_blocklist_entry(
@@ -388,6 +431,29 @@ def _apply_blocklist(
                     "reason": entry.get("reason"),
                     "indexer": entry.get("indexer"),
                     "created_at": entry.get("created_at"),
+                },
+            }
+            kept.append(candidate)
+            continue
+
+        cooldown = _slskd_cooldown_entry(db, candidate)
+        if cooldown is not None:
+            reason = cooldown.get("reason") or "Peer cooling down"
+            if not include_blocklisted:
+                logger.info(
+                    "Skipping Soulseek file '%s': peer cooling down (%s) until %s",
+                    candidate.title,
+                    reason,
+                    cooldown.get("retry_after"),
+                )
+                continue
+            candidate.extra = {
+                **(candidate.extra or {}),
+                "blocklisted": True,
+                "blocklist": {
+                    "reason": f"Cooling down: {reason}",
+                    "created_at": None,
+                    "indexer": None,
                 },
             }
         kept.append(candidate)
@@ -1200,15 +1266,8 @@ class AcquisitionCoordinator:
         ranked: list[tuple[AcquisitionSearchResult, EvaluationResult]] = []
 
         for candidate in candidates:
-            if db is not None:
-                btih = _extract_info_hash(candidate)
-                if db.is_blocklisted(
-                    release_title=candidate.title,
-                    release_guid=candidate.download_id,
-                    info_hash=btih,
-                ):
-                    logger.info("Skipping blocklisted release candidate during evaluation: '%s'", candidate.title)
-                    continue
+            if db is not None and _is_candidate_blocked(db, candidate):
+                continue
 
             skip = _skip_reason(candidate, item_type, duration, tracks)
             if skip:
@@ -1575,24 +1634,78 @@ class AcquisitionCoordinator:
                 }
 
         claimed = decision.claimed if not bypass_delay else None
+        return self._grab_with_peer_fallback(
+            db,
+            ranked=ranked,
+            top_candidate=top_candidate,
+            eval_res=eval_res,
+            artist=artist,
+            album=album,
+            item_type=item_type,
+            request_id=request_id,
+            track_id=track_id,
+            album_id=album_id,
+            min_score=min_score,
+            replacement_issue_id=replacement_issue_id,
+            trigger=trigger,
+            claimed=claimed,
+        )
+
+    def _grab_with_peer_fallback(
+        self,
+        db: Database,
+        *,
+        ranked: list[tuple[AcquisitionSearchResult, EvaluationResult]],
+        top_candidate: AcquisitionSearchResult,
+        eval_res: EvaluationResult,
+        artist: str,
+        album: Optional[str],
+        item_type: str,
+        request_id: Optional[str],
+        track_id: Optional[str],
+        album_id: Optional[str],
+        min_score: Optional[int],
+        replacement_issue_id: Optional[str],
+        trigger: GrabTrigger,
+        claimed: Optional[dict[str, Any]],
+    ) -> dict[str, Any]:
+        """Try grabbing ``top_candidate``; on offline Soulseek peer, drop that user and try up to 3 attempts total."""
         grabbed = False
+        remaining = list(ranked)
+        candidate: Optional[AcquisitionSearchResult] = top_candidate
+        ev_res: Optional[EvaluationResult] = eval_res
+        result: dict[str, Any] = {"success": False, "message": "No acceptable releases found"}
         try:
-            result = self.grab_candidate(
-                db,
-                top_candidate,
-                parsed_quality=eval_res.parsed_quality,
-                score=eval_res.score,
-                artist=artist,
-                album=album,
-                item_type=item_type,
-                request_id=request_id,
-                track_id=track_id,
-                album_id=album_id,
-                upgrade=min_score is not None,
-                replacement_issue_id=replacement_issue_id,
-                trigger=trigger,
-            )
-            grabbed = bool(result.get("success"))
+            for attempt in range(3):
+                assert candidate is not None and ev_res is not None
+                result = self.grab_candidate(
+                    db,
+                    candidate,
+                    parsed_quality=ev_res.parsed_quality,
+                    score=ev_res.score,
+                    artist=artist,
+                    album=album,
+                    item_type=item_type,
+                    request_id=request_id,
+                    track_id=track_id,
+                    album_id=album_id,
+                    upgrade=min_score is not None,
+                    replacement_issue_id=replacement_issue_id,
+                    trigger=trigger,
+                )
+                if result.get("success"):
+                    grabbed = True
+                    return result
+                if not result.get("peer_unavailable") or attempt == 2:
+                    return result
+                failed_user = result.get("peer_username") or _slskd_candidate_username(candidate)
+                if failed_user:
+                    remaining = [(c, r) for c, r in remaining if _slskd_candidate_username(c) != failed_user]
+                else:
+                    remaining = [(c, r) for c, r in remaining if c.download_id != candidate.download_id]
+                candidate, ev_res, _ = self._select_grab_candidate(remaining, db)
+                if candidate is None or ev_res is None:
+                    return result
             return result
         finally:
             if claimed is not None and not grabbed:  # the gate claimed the parked row; a failed grab must not lose it
@@ -1687,6 +1800,63 @@ class AcquisitionCoordinator:
             return True
         return False
 
+    def _slskd_offline_minutes(self, db: Database, protocol: str) -> int:
+        from trackseerr.acquisition_worker import _slskd_strike_policy
+
+        try:
+            client_cfg = self.find_client_for_protocol(protocol, db)
+        except sqlite3.Error as exc:
+            logger.warning("Could not read slskd client config for offline cooldown: %s", exc)
+            client_cfg = None
+        return int(_slskd_strike_policy(client_cfg).get("offline_minutes", 60))
+
+    def _handle_dispatch_unavailable(
+        self,
+        db: Database,
+        top_candidate: AcquisitionSearchResult,
+        exc: AcquisitionUnavailableError | AcquisitionRetryableError,
+        request_id: Optional[str],
+    ) -> dict[str, Any]:
+        if isinstance(exc, PeerUnavailableError):
+            offline_min = self._slskd_offline_minutes(db, top_candidate.protocol)
+            if exc.username:
+                try:
+                    db.record_slskd_peer_offline(exc.username, offline_min)
+                except sqlite3.Error as db_err:
+                    logger.warning("Could not record slskd peer offline for %s: %s", exc.username, db_err)
+            logger.info(
+                "Soulseek peer %s is offline for '%s'; cooling down for %d min",
+                exc.username,
+                top_candidate.title,
+                offline_min,
+            )
+            return {
+                "success": False,
+                "retryable": False,
+                "peer_unavailable": True,
+                "peer_username": exc.username,
+                "reason": exc.reason,
+                "message": f"Download dispatch failed: {exc}",
+            }
+        retryable = isinstance(exc, AcquisitionRetryableError)
+        logger.warning(
+            "Dispatch for '%s' %s: %s",
+            top_candidate.title,
+            "needs a retry" if retryable else "is unavailable",
+            exc,
+        )
+        if request_id:
+            try:  # let the requester see why it is stuck; the request status is unchanged
+                db.set_request_outcome(request_id, exc.reason, str(exc) or None, schedule=False)  # backlog sweep retries it
+            except sqlite3.Error as db_err:
+                logger.warning("Could not record the dispatch outcome for request %s: %s", request_id, db_err)
+        return {
+            "success": False,
+            "retryable": retryable,
+            "reason": exc.reason,
+            "message": f"Download dispatch failed: {exc}",
+        }
+
     def grab_candidate(
         self,
         db: Database,
@@ -1732,24 +1902,7 @@ class AcquisitionCoordinator:
                 "message": f"No enabled download client available for {top_candidate.protocol}",
             }
         except (AcquisitionRetryableError, AcquisitionUnavailableError) as e:
-            retryable = isinstance(e, AcquisitionRetryableError)
-            logger.warning(
-                "Dispatch for '%s' %s: %s",
-                top_candidate.title,
-                "needs a retry" if retryable else "is unavailable",
-                e,
-            )
-            if request_id:
-                try:  # let the requester see why it is stuck; the request status is unchanged
-                    db.set_request_outcome(request_id, e.reason, str(e) or None, schedule=False)  # backlog sweep retries it
-                except sqlite3.Error as exc:
-                    logger.warning("Could not record the dispatch outcome for request %s: %s", request_id, exc)
-            return {
-                "success": False,
-                "retryable": retryable,
-                "reason": e.reason,
-                "message": f"Download dispatch failed: {e}",
-            }
+            return self._handle_dispatch_unavailable(db, top_candidate, e, request_id)
         except Exception as e:
             logger.error(
                 "Dispatch download failed for '%s': %s",

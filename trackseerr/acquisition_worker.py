@@ -60,6 +60,7 @@ from trackseerr.notifications import notification_dispatcher
 from trackseerr.redaction import safe_exc
 from trackseerr import slskd_challenges
 from trackseerr.storage import Database
+from trackseerr.download_store import is_slskd_peer_failure
 from trackseerr.held_song_catalog import add_wanted_song_from_musicbrainz
 from trackseerr.track_matching import (
     candidate_artist_ids,
@@ -147,6 +148,42 @@ def _slskd_stall_reason(
     return None
 
 
+def _parse_extra_settings(client_config: Optional[dict[str, Any]], label: str) -> dict[str, Any]:
+    """Parses ``extra_settings_json`` from a client config dict, returning ``{}`` when absent or invalid."""
+    if not client_config:
+        return {}
+    raw = client_config.get("extra_settings_json")
+    if not raw:
+        return {}
+    try:
+        extra = json.loads(raw) if isinstance(raw, str) else raw
+    except (ValueError, TypeError) as exc:
+        logger.warning(
+            "Invalid extra_settings_json on %s %s; using defaults: %s",
+            label,
+            client_config.get("name"),
+            exc,
+        )
+        return {}
+    return extra if isinstance(extra, dict) else {}
+
+
+def _apply_positive_int_overrides(
+    extra: dict[str, Any],
+    target: dict[str, Any],
+    mapping: tuple[tuple[str, str], ...],
+    label: str,
+    client_name: Any,
+) -> None:
+    """Applies positive integer overrides from ``extra`` onto ``target``, warning on invalid values."""
+    for key, name in mapping:
+        value = extra.get(key)
+        if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+            target[name] = value
+        elif value is not None:
+            logger.warning("Ignoring invalid %s=%r on %s %s", key, value, label, client_name)
+
+
 def _slskd_limits(client_config: dict[str, Any]) -> dict[str, int]:
     """Stall limits in minutes: the client's ``extra_settings_json`` overrides, else the env knobs, else defaults.
 
@@ -158,23 +195,45 @@ def _slskd_limits(client_config: dict[str, Any]) -> dict[str, int]:
         "stall": _env_minutes("SLSKD_STALL_MINUTES", 15),
         "missing": _env_minutes("SLSKD_MISSING_MINUTES", 10),
     }
-    raw = client_config.get("extra_settings_json")
-    if not raw:
-        return limits
-    try:
-        extra = json.loads(raw) if isinstance(raw, str) else raw
-    except (ValueError, TypeError) as exc:
-        logger.warning("Invalid extra_settings_json on slskd client %s; using default timeouts: %s", client_config.get("name"), exc)
-        return limits
-    if not isinstance(extra, dict):
-        return limits
-    for key, name in (("queue_timeout_minutes", "queue"), ("stall_minutes", "stall"), ("missing_minutes", "missing")):
-        value = extra.get(key)
-        if isinstance(value, int) and not isinstance(value, bool) and value > 0:
-            limits[name] = value
-        elif value is not None:
-            logger.warning("Ignoring invalid %s=%r on slskd client %s", key, value, client_config.get("name"))
+    extra = _parse_extra_settings(client_config, "slskd client")
+    _apply_positive_int_overrides(
+        extra,
+        limits,
+        (("queue_timeout_minutes", "queue"), ("stall_minutes", "stall"), ("missing_minutes", "missing")),
+        "slskd client",
+        client_config.get("name"),
+    )
     return limits
+
+
+def _slskd_strike_policy(client_config: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+    """Soulseek peer strike policy: client ``extra_settings_json`` overrides, else env knobs, else defaults.
+
+    Client keys: ``strike_limit``, ``strike_cooldown_minutes`` (1st cooldown; 2nd is 4x), ``offline_cooldown_minutes``.
+    Env: SLSKD_STRIKE_LIMIT (3), SLSKD_STRIKE_COOLDOWN_MINUTES (360), SLSKD_STRIKE_WINDOW_DAYS (14),
+    SLSKD_OFFLINE_COOLDOWN_MINUTES (60).
+    """
+    policy: dict[str, Any] = {
+        "limit": _env_minutes("SLSKD_STRIKE_LIMIT", 3),
+        "first_cooldown": _env_minutes("SLSKD_STRIKE_COOLDOWN_MINUTES", 360),
+        "window_days": _env_minutes("SLSKD_STRIKE_WINDOW_DAYS", 14),
+        "offline_minutes": _env_minutes("SLSKD_OFFLINE_COOLDOWN_MINUTES", 60),
+    }
+    extra = _parse_extra_settings(client_config, "slskd client")
+    _apply_positive_int_overrides(
+        extra,
+        policy,
+        (
+            ("strike_limit", "limit"),
+            ("strike_cooldown_minutes", "first_cooldown"),
+            ("offline_cooldown_minutes", "offline_minutes"),
+        ),
+        "slskd client",
+        (client_config or {}).get("name"),
+    )
+    first = int(policy.pop("first_cooldown"))
+    policy["cooldowns_minutes"] = (first, first * 4)
+    return policy
 
 
 def _fail_if_slskd_stalled(
@@ -951,6 +1010,11 @@ class AcquisitionWorker(ImportPipelineMixin):
             status=DownloadStatus.IMPORTED.value,
             error_message=msg,
         )
+        if satisfied and driver_type == "slskd" and item.get("download_hash"):
+            try:
+                db.clear_slskd_strikes(item["download_hash"])
+            except sqlite3.Error as exc:
+                logger.warning("Failed to clear slskd strikes for %s: %s", item["download_hash"], exc)
         if satisfied and item.get("request_id"):
             db.update_request_status(item["request_id"], RequestStatus.AVAILABLE.value)
 
@@ -1170,6 +1234,88 @@ class AcquisitionWorker(ImportPipelineMixin):
             except sqlite3.Error as exc:
                 logger.warning("Could not record the download failure on request %s: %s", item["request_id"], exc)
 
+    @staticmethod
+    def _clear_slskd_strikes_if_imported(
+        db: Database, download_id: str, download_hash: Optional[str]
+    ) -> None:
+        if not download_hash:
+            return
+        try:
+            row = db.get_active_download(download_id)
+            if row and row.get("status") == DownloadStatus.IMPORTED.value:
+                db.clear_slskd_strikes(download_hash)
+        except sqlite3.Error as exc:
+            logger.warning("Failed to clear slskd strikes for %s: %s", download_hash, exc)
+
+    def _handle_failed_status(
+        self,
+        db: Database,
+        item: dict[str, Any],
+        client_config: dict[str, Any],
+        driver: Any,
+        target_lookup: str,
+        status_dict: dict[str, Any],
+        is_slskd: bool,
+        stats: dict[str, int],
+    ) -> None:
+        """Handles a FAILED poll status, applying strike-and-cooldown for Soulseek peer failures."""
+        download_id = item["id"]
+        err_msg = status_dict.get("error_message") or "Download failed"
+        release_key = item.get("download_hash") or download_id
+        status_msg = err_msg
+        notify = True
+        blocklist_scope: Optional[str] = "release"
+        blocklist_reason = err_msg
+        strike_info: Optional[dict[str, Any]] = None
+
+        if is_slskd and is_slskd_peer_failure(err_msg):
+            policy = _slskd_strike_policy(client_config)
+            strike_info = db.record_slskd_strike(
+                release_key,
+                err_msg,
+                limit=policy["limit"],
+                cooldowns_minutes=policy["cooldowns_minutes"],
+                window_days=policy["window_days"],
+            )
+            n, limit = strike_info["strikes"], strike_info["limit"]
+            if strike_info["final"]:
+                blocklist_scope = "peer"
+                blocklist_reason = f"{err_msg} (strike {n}/{limit})"
+            else:
+                status_msg = f"{err_msg}; trying another source (strike {n}/{limit})"
+                notify = False
+                blocklist_scope = None
+
+        db.update_download_status(download_id, status=DownloadStatus.FAILED.value, error_message=status_msg)
+        if notify:
+            self._notify_download_failed(db, item, err_msg)
+        elif strike_info is not None:
+            logger.info(
+                "slskd download %s: %s — strike %d/%d, peer file skipped until %s",
+                download_id,
+                err_msg,
+                strike_info["strikes"],
+                strike_info["limit"],
+                strike_info["retry_after"],
+            )
+        if is_slskd:
+            _clear_failed_slskd_transfer(driver, target_lookup, status_dict)
+        if blocklist_scope is not None:
+            try:
+                db.add_to_blocklist(
+                    source_title=item.get("title", ""),
+                    artist=item.get("artist"),
+                    release_guid=release_key if is_slskd else download_id,
+                    info_hash=item.get("download_hash"),
+                    reason=blocklist_reason,
+                    download_id=download_id,
+                    scope=blocklist_scope,
+                )
+            except sqlite3.Error as bl_err:
+                logger.warning("Failed to add failed download to blocklist: %s", bl_err)
+        _research_if_failed(db, item, err_msg)
+        stats["failed"] += 1
+
     def _process_item(
         self,
         db: Database,
@@ -1252,24 +1398,7 @@ class AcquisitionWorker(ImportPipelineMixin):
 
         # If failed
         if cur_status == DownloadStatus.FAILED.value:
-            err_msg = status_dict.get("error_message") or "Download failed"
-            db.update_download_status(download_id, status=DownloadStatus.FAILED.value, error_message=err_msg)
-            self._notify_download_failed(db, item, err_msg)
-            if is_slskd:
-                _clear_failed_slskd_transfer(driver, target_lookup, status_dict)
-            try:
-                db.add_to_blocklist(
-                    source_title=item.get("title", ""),
-                    artist=item.get("artist"),
-                    release_guid=(item.get("download_hash") or item.get("id")) if is_slskd else item.get("id"),
-                    info_hash=item.get("download_hash"),
-                    reason=err_msg,
-                    download_id=download_id,
-                )
-            except Exception as bl_err:
-                logger.warning("Failed to add failed download to blocklist: %s", bl_err)
-            _research_if_failed(db, item, err_msg)
-            stats["failed"] += 1
+            self._handle_failed_status(db, item, client_config, driver, target_lookup, status_dict, is_slskd, stats)
             return
 
         # If completed or ready to import
@@ -1295,6 +1424,7 @@ class AcquisitionWorker(ImportPipelineMixin):
 
 
         if is_ready:
+            before_imported = stats["imported"]
             self._import_ready_item(
                 db,
                 ctx,
@@ -1304,6 +1434,8 @@ class AcquisitionWorker(ImportPipelineMixin):
                 status_dict,
                 stats,
             )
+            if is_slskd and stats["imported"] > before_imported:
+                self._clear_slskd_strikes_if_imported(db, download_id, item.get("download_hash"))
         else:
             # Update progress and active status
             db.update_download_status(download_id, status=cur_status)

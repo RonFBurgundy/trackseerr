@@ -10,7 +10,7 @@ from urllib.parse import quote, unquote
 
 import httpx
 
-from trackseerr.clients.acquisition.base import AcquisitionDriver
+from trackseerr.clients.acquisition.base import AcquisitionDriver, PeerUnavailableError
 from trackseerr.models import AcquisitionSearchResult, DownloadStatus
 from trackseerr.security import is_safe_service_url
 
@@ -551,6 +551,18 @@ class SlskdDriver(AcquisitionDriver):
                     results.append(self._build_folder_result(user_resp, directory, dir_files, artist, album))
         return results
 
+    def _post_download_queue(
+        self, username: str, payload: list[dict[str, Any]], context: str
+    ) -> None:
+        """POSTs a transfer queue request to slskd, translating offline-peer responses."""
+        url = f"{self.host_url}/api/v0/transfers/downloads/{quote(username)}"
+        with httpx.Client(timeout=self.timeout) as client:
+            resp = client.post(url, headers=self._headers(), json=payload)
+            if resp.status_code not in (200, 201, 202):
+                if "appears to be offline" in resp.text.lower():
+                    raise PeerUnavailableError(f"Soulseek user {username} is offline", username=username)
+                raise RuntimeError(f"{context} ({resp.status_code}): {resp.text[:120]}")
+
     def download(self, result: AcquisitionSearchResult) -> str:
         """Enqueues track or folder download via slskd."""
         if not is_safe_service_url(self.host_url):
@@ -572,14 +584,11 @@ class SlskdDriver(AcquisitionDriver):
             else:
                 raise ValueError("Missing username or filename for slskd transfer")
 
-        url = f"{self.host_url}/api/v0/transfers/downloads/{quote(username)}"
-        payload = [{"filename": filename, "size": size}]
-
-        with httpx.Client(timeout=self.timeout) as client:
-            resp = client.post(url, headers=self._headers(), json=payload)
-            if resp.status_code not in (200, 201, 202):
-                raise RuntimeError(f"slskd download queue failed ({resp.status_code}): {resp.text[:120]}")
-
+        self._post_download_queue(
+            str(username),
+            [{"filename": filename, "size": size}],
+            "slskd download queue failed",
+        )
         return f"{username}::{quote(filename)}"
 
     def _download_folder(self, result: AcquisitionSearchResult, extra: dict[str, Any]) -> str:
@@ -588,12 +597,8 @@ class SlskdDriver(AcquisitionDriver):
         if not files:
             raise ValueError("slskd folder candidate has no files")
         username = extra.get("username") or self._split_folder_id(result.download_id)[0]
-        url = f"{self.host_url}/api/v0/transfers/downloads/{quote(username)}"
         payload = [{"filename": f["filename"], "size": f["size"]} for f in files]
-        with httpx.Client(timeout=self.timeout) as client:
-            resp = client.post(url, headers=self._headers(), json=payload)
-            if resp.status_code not in (200, 201, 202):
-                raise RuntimeError(f"slskd folder queue failed ({resp.status_code}): {resp.text[:120]}")
+        self._post_download_queue(str(username), payload, "slskd folder queue failed")
         return result.download_id
 
     @staticmethod
