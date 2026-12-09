@@ -175,6 +175,12 @@ You can change the intervals with [environment variables](CONFIGURATION.md#backg
 
 A release that fails (corrupt, password protected, no audio, stalled) is added to the blocklist and is not grabbed again. Manage the blocklist in **Activity > Blocklist**.
 
+Soulseek works differently, because a failed transfer usually means the other user was busy or offline, not that the file is bad. When a user never starts the upload, stops part way, rejects it, or vanishes, TrackSeerr cancels it and tries the next source straight away. That one user's copy gets a strike and is skipped for a while: 6 hours after the first strike, 24 hours after the second. Only after the third strike in 14 days is that user's copy blocklisted, and everyone else's copy of the same file can still be grabbed. A user who is offline when TrackSeerr asks for a file is skipped for an hour.
+
+You can change these with environment variables: `SLSKD_STRIKE_LIMIT` (3), `SLSKD_STRIKE_COOLDOWN_MINUTES` (360; the second wait is four times this), `SLSKD_STRIKE_WINDOW_DAYS` (14) and `SLSKD_OFFLINE_COOLDOWN_MINUTES` (60). The same keys (`strike_limit`, `strike_cooldown_minutes`, `offline_cooldown_minutes`) work per Soulseek client in its extra settings.
+
+Blocks made before this change also stopped every other user's copy. Run **Unblock Other Soulseek Users** on the Tasks page once to keep only the user who failed blocked.
+
 ## How importing works
 
 When a download finishes, TrackSeerr:

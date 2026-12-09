@@ -11,6 +11,18 @@ heading becomes the version and date.
 
 ## [Unreleased]
 
+### Added
+
+- **Unblock Other Soulseek Users** on the Tasks page: old Soulseek blocks caused by one user being offline or slow also blocked everyone else's copy of the same file. This keeps only that user blocked. Run it once; it only runs when you start it.
+
+### Changed
+
+- Soulseek no longer blocklists a file the first time a user is offline, never starts the upload, or drops it. TrackSeerr moves on to the next source straight away and skips that user's copy for a while (6 hours, then 24 hours); only the third failure in 14 days blocks it, and only that user's copy. An offline user no longer pauses Soulseek for every other download.
+
+### Fixed
+
+- A song you have twice in the same folder (for example on an album and a single with the same name) no longer downloads again every day and fails with "Destination escaped music root". It's recognised as already in your library, a better copy replaces the existing file, and a different version is held for you to check instead of failing.
+
 ## [0.9.0] - 2026-12-08
 
 ### Added
