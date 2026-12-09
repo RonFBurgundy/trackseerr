@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import time
+import weakref
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -33,16 +34,22 @@ _PRESENCE_CHECK_INTERVAL_SECONDS = 900.0
 _PRESENCE_CHECK_USER_CAP = 20
 
 _last_presence_check_at: float | None = None
+_presence_cursors: weakref.WeakKeyDictionary[Any, dict[str, int]] = weakref.WeakKeyDictionary()
+_fallback_presence_cursor: dict[str, int] = {}
+_presence_seq: int = 0
 
 
 class _PresenceCache:
-    """Per-run user presence cache that stops probing when the first probe returns None."""
+    """Per-run user presence cache that stops probing only on an explicit unsupported signal."""
 
     def __init__(self, driver: Any) -> None:
         self._driver = driver
         self._cache: dict[str, bool | None] = {}
-        self._checked_any = False
-        self._unsupported = driver is None or not hasattr(driver, "get_user_status")
+        self._unsupported = (
+            driver is None
+            or not hasattr(driver, "get_user_status")
+            or getattr(driver, "user_status_unsupported", False) is True
+        )
 
     @property
     def unsupported(self) -> bool:
@@ -55,11 +62,9 @@ class _PresenceCache:
             return None
         if key in self._cache:
             return self._cache[key]
-        status = _check_user_online(self._driver, clean)
-        if not self._checked_any:
-            self._checked_any = True
-            if status is None:
-                self._unsupported = True
+        status, errored = _probe_user_online(self._driver, clean)
+        if status is None and not errored and bool(getattr(self._driver, "user_status_unsupported", False)):
+            self._unsupported = True
         self._cache[key] = status
         return status
 
@@ -101,8 +106,12 @@ def _active_download_keys(db: Database) -> tuple[set[str], set[str], set[str]]:
     return track_ids, request_ids, release_ids
 
 
+def _slskd_clients(db: Database) -> list[dict[str, Any]]:
+    return acquisition_coordinator.clients_for_protocol("slskd", db)
+
+
 def _slskd_client_config(db: Database) -> dict[str, Any] | None:
-    clients = acquisition_coordinator.clients_for_protocol("slskd", db)
+    clients = _slskd_clients(db)
     return clients[0] if clients else None
 
 
@@ -113,24 +122,66 @@ def _slskd_driver(db: Database) -> Any | None:
     return get_acquisition_driver(client_cfg)
 
 
-def _slskd_cooldowns(client_cfg: dict[str, Any] | None) -> tuple[int, ...]:
+def _gated_slskd_peers(db: Database, clients: list[dict[str, Any]], now_iso: str) -> set[str]:
+    gated: set[str] = set()
+    for client_cfg in clients:
+        cid = client_cfg.get("id")
+        if cid:
+            gated.update(db.excluded_slskd_peers(str(cid), now_iso))
+    return gated
+
+
+def _slskd_cooldowns(clients: list[dict[str, Any]]) -> tuple[int, ...]:
     from trackseerr.acquisition_worker import _slskd_strike_policy
 
-    return tuple(_slskd_strike_policy(client_cfg)["cooldowns_minutes"])
+    default = tuple(_slskd_strike_policy(None)["cooldowns_minutes"])
+    for client_cfg in clients:
+        cooldowns = tuple(_slskd_strike_policy(client_cfg)["cooldowns_minutes"])
+        if cooldowns != default:
+            return cooldowns
+    return default
+
+
+def _probe_user_online(driver: Any, username: str) -> tuple[bool | None, bool]:
+    if driver is None or not username or not hasattr(driver, "get_user_status"):
+        return None, False
+    try:
+        return driver.get_user_status(username), False
+    except (httpx.HTTPError, OSError, RuntimeError, ValueError) as exc:
+        logger.debug("slskd user status check failed for %s: %s", username, exc)
+        return None, True
 
 
 def _check_user_online(driver: Any, username: str) -> bool | None:
-    if driver is None or not username or not hasattr(driver, "get_user_status"):
-        return None
-    try:
-        return driver.get_user_status(username)
-    except (httpx.HTTPError, OSError, RuntimeError, ValueError) as exc:
-        logger.debug("slskd user status check failed for %s: %s", username, exc)
-        return None
+    status, _ = _probe_user_online(driver, username)
+    return status
 
 
 def _is_request_open(req: dict[str, Any] | None) -> bool:
-    return req is not None and str(req.get("status") or "").lower() in _OPEN_REQUEST_STATUSES
+    if req is None:
+        return False
+    status = str(req.get("status") or "").lower()
+    if status in _OPEN_REQUEST_STATUSES:
+        return True
+    return status == RequestStatus.AVAILABLE.value and not req.get("cutoff_met", 1)
+
+
+def _has_open_request_for_track(db: Database, track_id: str) -> bool:
+    with db.reader() as conn:
+        row = conn.execute(
+            """
+            SELECT 1
+            FROM music_requests
+            WHERE catalog_track_id = ?
+              AND (
+                  LOWER(status) IN ('pending', 'approved', 'processing')
+                  OR (LOWER(status) = 'available' AND COALESCE(cutoff_met, 1) = 0)
+              )
+            LIMIT 1
+            """,
+            (track_id,),
+        ).fetchone()
+    return row is not None
 
 
 def _is_unmonitored_library_track(
@@ -152,20 +203,42 @@ def _is_pin_blocklisted_or_excluded(
 ) -> bool:
     release_id = str(pin["release_id"])
     pin_title = str(pin.get("title") or "")
-    if db.is_blocklisted(release_title=pin_title or None, release_guid=release_id, info_hash=None):
+    if db.is_blocklisted(release_title=pin_title or None, release_guid=release_id, info_hash=release_id):
         return True
     excl_title = str((track.get("title") if track else None) or pin_title)
     pin_artist = str(pin.get("artist") or "")
-    return find_exclusion(db, artist=pin_artist or None, title=excl_title or None, album=None) is not None
+    album_id = (track.get("album_id") if track else None) or pin.get("album_id")
+    album = db.get_library_album(str(album_id)) if album_id else None
+    album_title = str(album.get("title") or "") if album else ""
+    album_mbid = (
+        str(album.get("mb_release_group_id") or album.get("foreign_album_id") or "")
+        if album
+        else ""
+    )
+    return (
+        find_exclusion(
+            db,
+            artist=pin_artist or None,
+            title=excl_title or None,
+            album=album_title or None,
+            album_mbid=album_mbid or None,
+        )
+        is not None
+    )
 
 
 def _is_pin_wanted(db: Database, pin: dict[str, Any], track: dict[str, Any] | None) -> bool:
     request_id = pin.get("request_id")
-    if request_id:
-        return _is_request_open(db.get_request(str(request_id)))
-    if pin.get("track_id"):
-        return not _is_unmonitored_library_track(db, track, pin)
-    return True
+    track_id = pin.get("track_id")
+    if not request_id and not track_id:
+        return True
+    if request_id and _is_request_open(db.get_request(str(request_id))):
+        return True
+    if track_id:
+        if not _is_unmonitored_library_track(db, track, pin):
+            return True
+        return _has_open_request_for_track(db, str(track_id))
+    return False
 
 
 def _should_drop_pin(
@@ -195,22 +268,39 @@ def _has_active_download(
     return release_id.lower() in ctx.active_releases
 
 
+def _pending_row_matches_pin(
+    row: dict[str, Any],
+    request_id: str | None,
+    album_id: str | None,
+    track_id: str | None,
+) -> bool:
+    if request_id and str(row.get("request_id") or "") == request_id:
+        return True
+    if track_id and str(row.get("track_id") or "") == track_id:
+        return True
+    if album_id and str(row.get("album_id") or "") == album_id:
+        item_type = str(row.get("item_type") or "").strip().lower()
+        return item_type == "album" or (not item_type and not row.get("track_id"))
+    return False
+
+
 def _should_skip_pin(ctx: _RetryContext, pin: dict[str, Any]) -> bool:
     release_id = str(pin["release_id"])
-    track_id = pin.get("track_id")
-    request_id = pin.get("request_id")
-    album_id = pin.get("album_id")
+    track_id = str(pin["track_id"]) if pin.get("track_id") else None
+    request_id = str(pin["request_id"]) if pin.get("request_id") else None
+    album_id = str(pin["album_id"]) if pin.get("album_id") else None
     username = str(pin.get("username") or "").strip().lower()
 
     if username and username in ctx.gated_peers:
         return True
     if _has_active_download(ctx, release_id, track_id, request_id):
         return True
-    if ctx.db.find_pending_releases(
-        request_id=str(request_id) if request_id else None,
-        album_id=str(album_id) if album_id else None,
-        track_id=str(track_id) if track_id else None,
-    ):
+    pending = ctx.db.find_pending_releases(
+        request_id=request_id,
+        album_id=album_id,
+        track_id=track_id,
+    )
+    if any(_pending_row_matches_pin(row, request_id, album_id, track_id) for row in pending):
         return True
     return ctx.db.slskd_cooldown(release_id) is not None
 
@@ -262,6 +352,7 @@ def _retry_single_pin(ctx: _RetryContext, pin: dict[str, Any]) -> None:
         return
 
     if _should_skip_pin(ctx, pin):
+        db.stamp_slskd_pin_tried(release_id)
         return
 
     if ctx.presence.is_online(username) is False:
@@ -311,10 +402,9 @@ def retry_due_pins(db: Database, *, limit: int = 10) -> dict[str, int]:
         return counts
 
     now = datetime.now(timezone.utc)
-    client_cfg = _slskd_client_config(db)
-    driver = get_acquisition_driver(client_cfg) if client_cfg is not None else None
-    client_id = str(client_cfg["id"]) if client_cfg and client_cfg.get("id") else None
-    gated_peers = db.excluded_slskd_peers(client_id, now.isoformat()) if client_id else set()
+    clients = _slskd_clients(db)
+    driver = get_acquisition_driver(clients[0]) if clients else None
+    gated_peers = _gated_slskd_peers(db, clients, now.isoformat())
     active_tracks, active_requests, active_releases = _active_download_keys(db)
 
     ctx = _RetryContext(
@@ -324,7 +414,7 @@ def retry_due_pins(db: Database, *, limit: int = 10) -> dict[str, int]:
         active_requests=active_requests,
         active_releases=active_releases,
         gated_peers=gated_peers,
-        cooldowns_minutes=_slskd_cooldowns(client_cfg),
+        cooldowns_minutes=_slskd_cooldowns(clients),
         now=now,
         counts=counts,
     )
@@ -334,9 +424,44 @@ def retry_due_pins(db: Database, *, limit: int = 10) -> dict[str, int]:
     return counts
 
 
+def _presence_cursor_for(db: Database) -> dict[str, int]:
+    try:
+        cursor = _presence_cursors.get(db)
+        if cursor is None:
+            cursor = {}
+            _presence_cursors[db] = cursor
+        return cursor
+    except TypeError:
+        return _fallback_presence_cursor
+
+
+def _select_presence_users(db: Database, cursor: dict[str, int]) -> list[str]:
+    with db.reader() as conn:
+        rows = conn.execute(
+            """
+            SELECT MIN(username) AS username
+            FROM slskd_pinned_sources
+            WHERE retry_after IS NOT NULL AND retry_after > CURRENT_TIMESTAMP
+            GROUP BY LOWER(username)
+            ORDER BY MIN(CASE WHEN last_tried_at IS NULL THEN 0 ELSE 1 END) ASC,
+                     MIN(last_tried_at) ASC,
+                     MIN(created_at) ASC
+            """
+        ).fetchall()
+    usernames = [u for row in rows if (u := str(row["username"] or "").strip())]
+    active_keys = {u.lower() for u in usernames}
+    for stale in [k for k in cursor if k not in active_keys]:
+        del cursor[stale]
+    ordered = sorted(
+        usernames,
+        key=lambda u: (0 if u.lower() not in cursor else 1, cursor.get(u.lower(), 0)),
+    )
+    return ordered[:_PRESENCE_CHECK_USER_CAP]
+
+
 def check_pinned_users_online(db: Database) -> int:
     """Checks presence for up to 20 users with cooled-down pins at most once every 15 minutes."""
-    global _last_presence_check_at
+    global _last_presence_check_at, _presence_seq
     if is_read_only():
         log_blocked("slskd pinned presence check")
         return 0
@@ -353,29 +478,16 @@ def check_pinned_users_online(db: Database) -> int:
     if driver is None or not hasattr(driver, "get_user_status"):
         return 0
 
-    with db.reader() as conn:
-        rows = conn.execute(
-            """
-            SELECT MIN(username) AS username
-            FROM slskd_pinned_sources
-            WHERE retry_after IS NOT NULL AND retry_after > CURRENT_TIMESTAMP
-            GROUP BY LOWER(username)
-            ORDER BY MIN(CASE WHEN last_tried_at IS NULL THEN 0 ELSE 1 END) ASC,
-                     MIN(last_tried_at) ASC,
-                     MIN(created_at) ASC
-            LIMIT ?
-            """,
-            (_PRESENCE_CHECK_USER_CAP,),
-        ).fetchall()
-
+    cursor = _presence_cursor_for(db)
+    usernames = _select_presence_users(db, cursor)
     presence = _PresenceCache(driver)
     woken = 0
-    for row in rows:
-        username = str(row["username"] or "").strip()
-        if not username:
-            continue
-        if presence.is_online(username) is True:
-            woken += db.make_slskd_pins_due_for_user(username)
+    for username in usernames:
+        online = presence.is_online(username)
         if presence.unsupported:
             break
+        _presence_seq += 1
+        cursor[username.lower()] = _presence_seq
+        if online is True:
+            woken += db.make_slskd_pins_due_for_user(username)
     return woken

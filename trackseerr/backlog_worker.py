@@ -17,6 +17,8 @@ import time
 from typing import Any, Callable, Optional
 import uuid
 
+import httpx
+
 from trackseerr import delay_gate
 from trackseerr.exclusions import find_exclusion
 from trackseerr.indexer_status import indexer_status
@@ -1094,7 +1096,7 @@ class WantedBacklogWorker:
             stats["pinned_grabbed"] = pinned_counts["grabbed"]
             stats["pinned_struck"] = pinned_counts["struck"]
             stats["pinned_dropped"] = pinned_counts["dropped"]
-        except sqlite3.Error as exc:
+        except (sqlite3.Error, ValueError, RuntimeError, OSError, httpx.HTTPError) as exc:
             logger.warning("Pinned Soulseek retry failed during sweep: %s", exc)
         items = self._collect_sweep_items(db, stats)
         if items is None:
