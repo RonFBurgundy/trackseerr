@@ -1327,17 +1327,7 @@ class ImportPipelineMixin(ImportCatalogMixin):
                 error_message=err_msg,
             )
             self._notify_download_failed(db, job.item, err_msg)
-            try:
-                db.add_to_blocklist(
-                    source_title=job.item.get("title", ""),
-                    artist=job.item.get("artist"),
-                    release_guid=job.item.get("id"),
-                    info_hash=job.item.get("download_hash"),
-                    reason=err_msg,
-                    download_id=job.download_id,
-                )
-            except Exception as bl_err:
-                logger.warning("Failed to add missing-audio download to blocklist: %s", bl_err)
+            self._blocklist_local_failure(db, job, err_msg, "missing-audio")
             stats["failed"] += 1
             return False
         return True
@@ -1957,6 +1947,8 @@ class ImportPipelineMixin(ImportCatalogMixin):
         """Classify whether ``desired_path`` can be written, retargeted, treated as duplicate, held, or blocked."""
         if str(desired_path) in job.imported_paths:
             logger.warning("Two files map to %s; kept the first", desired_path)
+            if af is not None:
+                job.duplicate_files.append(str(af))
             return "block"
         if not desired_path.exists():
             return "place"
@@ -2130,6 +2122,7 @@ class ImportPipelineMixin(ImportCatalogMixin):
             cand_target = Path(build_track_path(metadata, ctx.media_settings)).resolve()
             if str(cand_target) in job.imported_paths:
                 logger.warning("Two files map to %s; kept the first", cand_target)
+                job.duplicate_files.append(str(af))
                 return
             artist_id = _download_artist_id(db, job.item, job.target_album)
             title = metadata.get("title") or ""
@@ -2474,20 +2467,99 @@ class ImportPipelineMixin(ImportCatalogMixin):
                 error_message=err_msg,
             )
             self._notify_download_failed(db, job.item, err_msg)
-            try:
-                db.add_to_blocklist(
-                    source_title=job.item.get("title", ""),
-                    artist=job.item.get("artist"),
-                    release_guid=job.item.get("id"),
-                    info_hash=job.item.get("download_hash"),
-                    reason=err_msg,
-                    download_id=job.download_id,
-                )
-            except Exception as bl_err:
-                logger.warning("Failed to add unplaced download to blocklist: %s", bl_err)
+            self._blocklist_local_failure(db, job, err_msg, "unplaced")
             stats["failed"] += 1
             return False
         return True
+
+    @staticmethod
+    def _blocklist_local_failure(
+        db: Database,
+        job: _ImportJob,
+        reason: str,
+        label: str,
+    ) -> None:
+        """Blocklist a local import failure using peer scope for Soulseek and release scope otherwise."""
+        is_slskd = job.driver_type == "slskd"
+        try:
+            db.add_to_blocklist(
+                source_title=job.item.get("title", ""),
+                artist=job.item.get("artist"),
+                release_guid=(
+                    (job.item.get("download_hash") or job.download_id)
+                    if is_slskd
+                    else job.item.get("id")
+                ),
+                info_hash=job.item.get("download_hash"),
+                reason=reason,
+                download_id=job.download_id,
+                scope="peer" if is_slskd else "release",
+            )
+        except Exception as bl_err:
+            logger.warning("Failed to add %s download to blocklist: %s", label, bl_err)
+
+    def _cleanup_duplicate_sources(self, job: _ImportJob) -> None:
+        """Unlink staged duplicate source files and prune empty parents for slskd or move imports."""
+        if not job.duplicate_files:
+            return
+        if job.driver_type == "slskd" or job.import_mode == "move":
+            for dup in job.duplicate_files:
+                try:
+                    Path(dup).unlink(missing_ok=True)
+                except OSError as e:
+                    logger.warning("Failed to delete duplicate file %s: %s", dup, e)
+            self._prune_source_dirs(job, job.duplicate_files)
+
+    @staticmethod
+    def _cutoff_met_owner_file(
+        db: Database, *track_ids: Optional[str]
+    ) -> Optional[dict[str, Any]]:
+        """Return the first cutoff-met LibraryFile row among candidate owner track IDs."""
+        seen: set[str] = set()
+        for raw_id in track_ids:
+            if not raw_id:
+                continue
+            tid = str(raw_id)
+            if tid in seen:
+                continue
+            seen.add(tid)
+            try:
+                files = db.list_library_files_for_track(tid)
+            except sqlite3.Error as exc:
+                logger.warning("Failed to lookup files for track %s: %s", tid, exc)
+                continue
+            for f in files:
+                if f.get("cutoff_met"):
+                    return f
+        return None
+
+    def _mark_duplicate_request_satisfied(
+        self,
+        db: Database,
+        job: _ImportJob,
+        owned: Optional[dict[str, Any]],
+        track_id: Optional[str],
+    ) -> None:
+        """Mark request AVAILABLE and, when an owned/twin file meets cutoff, mark request cutoff_met."""
+        request_id = job.item.get("request_id")
+        if not request_id:
+            return
+        db.update_request_status(request_id, RequestStatus.AVAILABLE.value)
+        owner_file = self._cutoff_met_owner_file(
+            db,
+            job.duplicate_owned_track_id,
+            str(owned["id"]) if owned and owned.get("id") else None,
+            str(track_id) if track_id else None,
+        )
+        if owner_file is not None:
+            try:
+                db.update_request_quality(
+                    request_id,
+                    current_quality=owner_file.get("quality_name"),
+                    cutoff_met=1,
+                )
+            except sqlite3.Error as exc:
+                logger.warning("Failed to update request %s quality at cutoff: %s", request_id, exc)
 
     def _owned_alias_for_wanted(
         self,
@@ -2542,13 +2614,7 @@ class ImportPipelineMixin(ImportCatalogMixin):
         job: _ImportJob,
     ) -> None:
         """Clears a completed download whose files are already owned in the library."""
-        if job.driver_type == "slskd" or job.import_mode == "move":
-            for dup in job.duplicate_files:
-                try:
-                    Path(dup).unlink(missing_ok=True)
-                except OSError as e:
-                    logger.warning("Failed to delete duplicate file %s: %s", dup, e)
-            self._prune_source_dirs(job, job.duplicate_files)
+        self._cleanup_duplicate_sources(job)
 
         active_dl = db.get_active_download(job.download_id) or job.item
         settle_transfer_after_import(
@@ -2581,7 +2647,7 @@ class ImportPipelineMixin(ImportCatalogMixin):
             alias_owned = self._owned_alias_for_wanted(db, job, title, dur)
             if alias_owned:
                 owned = alias_owned
-        satisfied = has_file or bool(owned and owned.get("cutoff_met"))
+        satisfied = job.duplicate_is_twin or has_file or bool(owned and owned.get("cutoff_met"))
 
         status_msg = (
             "Already in library — duplicate discarded"
@@ -2594,11 +2660,11 @@ class ImportPipelineMixin(ImportCatalogMixin):
             error_message=status_msg,
         )
 
-        if satisfied and job.item.get("request_id"):
-            db.update_request_status(job.item["request_id"], RequestStatus.AVAILABLE.value)
+        if satisfied:
+            self._mark_duplicate_request_satisfied(db, job, owned, track_id)
 
         owned_elsewhere = bool(track_id and not has_file and owned and owned.get("cutoff_met"))
-        if not satisfied or (owned_elsewhere and not job.duplicate_is_twin):
+        if not job.duplicate_is_twin and (not satisfied or owned_elsewhere):
             owned_title = getattr(job, "duplicate_owned_title", None)
             if not owned_title and owned and owned.get("title"):
                 owned_title = owned["title"]
@@ -2713,6 +2779,7 @@ class ImportPipelineMixin(ImportCatalogMixin):
     ) -> None:
         """Decide download settling, seeding retention, issue comments, notifications, and Plex refresh."""
         job.should_keep_seeding = False
+        self._cleanup_duplicate_sources(job)
         # Held files still live in the client's download folder: never remove the transfer while they wait.
         if job.held_files:
             logger.info(
