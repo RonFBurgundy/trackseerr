@@ -83,6 +83,7 @@ class BlocklistRecord(ApiModel):
     indexer: Optional[str] = None
     protocol: Optional[str] = None
     reason: Optional[str] = None
+    scope: str = "release"
     date: Optional[str] = None
 
 

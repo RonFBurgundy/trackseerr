@@ -648,7 +648,7 @@ class TestNativeBlocklist:
         assert [r["artist"] for r in by_artist["records"]] == ["Alpha", "bravo", "charlie"]
         rec = by_artist["records"][0]
         assert set(rec) == {
-            "id", "source", "artist", "album", "title", "release_title", "quality", "indexer", "protocol", "reason", "date",
+            "id", "source", "artist", "album", "title", "release_title", "quality", "indexer", "protocol", "reason", "scope", "date",
         }
         assert rec["release_title"] == "Alpha rel" and rec["reason"] == "bad" and rec["date"] == "2026-10-03T09:00:00Z"
         by_date = api.get("/api/activity/blocklist?page_size=2", headers=admin_h).json()
