@@ -26,6 +26,10 @@ class SlskdNotLoggedInError(RuntimeError):
     """slskd is up but not logged in to the Soulseek network."""
 
 
+class SlskdTransientError(RuntimeError):
+    """Transient slskd API or transport failure; not a peer transfer failure."""
+
+
 class SlskdDriver(AcquisitionDriver):
     """Driver for slskd (Soulseek REST API daemon)."""
 
@@ -739,11 +743,10 @@ class SlskdDriver(AcquisitionDriver):
         try:
             with httpx.Client(timeout=self.timeout) as client:
                 resp = client.get(url, headers=self._headers())
+                if resp.status_code == 404:
+                    return self._missing_status()
                 if resp.status_code != 200:
-                    return {
-                        "status": DownloadStatus.FAILED.value,
-                        "error_message": f"slskd returned HTTP {resp.status_code}",
-                    }
+                    raise SlskdTransientError(f"slskd returned HTTP {resp.status_code}")
                 data = resp.json()
 
             if folder:
@@ -769,9 +772,11 @@ class SlskdDriver(AcquisitionDriver):
                 if status_str == DownloadStatus.COMPLETED.value
                 else None
             )
-            error_message = transfer.get("error")
-            if status_str == DownloadStatus.FAILED.value and not error_message:
-                error_message = state_error
+            raw_error = str(transfer.get("error") or "").strip()
+            if state_error:
+                error_message = f"{state_error} ({raw_error})" if raw_error else state_error
+            else:
+                error_message = raw_error or None
             return {
                 "status": status_str,
                 "progress": round(progress, 1),
@@ -785,15 +790,7 @@ class SlskdDriver(AcquisitionDriver):
             }
         except (httpx.HTTPError, ValueError) as e:
             logger.warning("Error fetching slskd status for %s: %s", download_id, e)
-            return {
-                "status": DownloadStatus.FAILED.value,
-                "progress": 0.0,
-                "size_bytes": 0,
-                "speed_bps": 0,
-                "eta_seconds": 0,
-                "source_path": None,
-                "error_message": str(e),
-            }
+            raise SlskdTransientError(f"Error fetching slskd status: {e}") from e
 
     def _remove_transfers(self, download_id: str, ok_codes: tuple[int, ...]) -> Optional[bool]:
         """DELETE the transfer(s) behind a track or folder id from slskd's list.

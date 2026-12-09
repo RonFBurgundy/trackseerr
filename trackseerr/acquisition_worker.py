@@ -20,6 +20,7 @@ import httpx
 
 
 from trackseerr.clients.acquisition import get_acquisition_driver, is_torrent_driver_type
+from trackseerr.clients.acquisition.slskd import SlskdTransientError
 from trackseerr.clients.plex import PlexClient
 from trackseerr.job_tracker import job_tracker, summarize_result
 from trackseerr.task_manager import TRIGGER_SCHEDULED, record_finished_run
@@ -372,7 +373,7 @@ def _poll_status(
         return {"status": DownloadStatus.COMPLETED.value, "progress": 100.0}
     try:
         status_dict = driver.get_status(target_lookup)
-    except Exception as e:
+    except (SlskdTransientError, httpx.HTTPError, OSError, RuntimeError, ValueError) as e:
         logger.warning("Exception querying driver status for %s: %s", target_lookup, e)
         return None
     return _apply_stall_checks(db, driver, item, status_dict, target_lookup, client_config, is_slskd)
@@ -1010,11 +1011,6 @@ class AcquisitionWorker(ImportPipelineMixin):
             status=DownloadStatus.IMPORTED.value,
             error_message=msg,
         )
-        if satisfied and driver_type == "slskd" and item.get("download_hash"):
-            try:
-                db.clear_slskd_strikes(item["download_hash"])
-            except sqlite3.Error as exc:
-                logger.warning("Failed to clear slskd strikes for %s: %s", item["download_hash"], exc)
         if satisfied and item.get("request_id"):
             db.update_request_status(item["request_id"], RequestStatus.AVAILABLE.value)
 
@@ -1234,19 +1230,6 @@ class AcquisitionWorker(ImportPipelineMixin):
             except sqlite3.Error as exc:
                 logger.warning("Could not record the download failure on request %s: %s", item["request_id"], exc)
 
-    @staticmethod
-    def _clear_slskd_strikes_if_imported(
-        db: Database, download_id: str, download_hash: Optional[str]
-    ) -> None:
-        if not download_hash:
-            return
-        try:
-            row = db.get_active_download(download_id)
-            if row and row.get("status") == DownloadStatus.IMPORTED.value:
-                db.clear_slskd_strikes(download_hash)
-        except sqlite3.Error as exc:
-            logger.warning("Failed to clear slskd strikes for %s: %s", download_hash, exc)
-
     def _handle_failed_status(
         self,
         db: Database,
@@ -1424,7 +1407,6 @@ class AcquisitionWorker(ImportPipelineMixin):
 
 
         if is_ready:
-            before_imported = stats["imported"]
             self._import_ready_item(
                 db,
                 ctx,
@@ -1434,8 +1416,6 @@ class AcquisitionWorker(ImportPipelineMixin):
                 status_dict,
                 stats,
             )
-            if is_slskd and stats["imported"] > before_imported:
-                self._clear_slskd_strikes_if_imported(db, download_id, item.get("download_hash"))
         else:
             # Update progress and active status
             db.update_download_status(download_id, status=cur_status)

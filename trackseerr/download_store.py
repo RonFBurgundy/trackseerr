@@ -8,6 +8,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 import json
 import logging
+import re
 import sqlite3
 import uuid
 from typing import Any, Optional, Union
@@ -30,27 +31,47 @@ SLSKD_PEER_FAILURE_PREFIXES: tuple[str, ...] = (
     "Transfer stalled at",
     "Transfer disappeared from slskd",
 )
-_SLSKD_PEER_FAILURE_EXACT_LOWER: frozenset[str] = frozenset(
-    {
-        "soulseek transfer rejected",
-        "soulseek transfer aborted",
-        "soulseek transfer errored",
-        "soulseek transfer timedout",
-        "soulseek transfer cancelled",
-    }
+_FOLDER_FAILURE_PREFIX_RE = re.compile(r"^\d+ of \d+ files failed:\s*", re.IGNORECASE)
+_SLSKD_PEER_FAILURE_SUBSTRINGS: tuple[str, ...] = (
+    "rejected",
+    "aborted",
+    "errored",
+    "timed out",
+    "timedout",
+    "cancelled",
+    "canceled",
+    "closed the connection",
+    "not shared",
+    "appears to be offline",
+    "connection refused",
+    "transfer failed",
 )
 
 
 def is_slskd_peer_failure(reason: str) -> bool:
-    """True when a blocklist reason reflects peer availability rather than bad content."""
+    """True when a blocklist reason reflects peer availability rather than bad content.
+
+    Peer-availability failures (True, case-insensitive, after stripping any leading
+    ``"<n> of <m> files failed: "`` folder-download prefix):
+    - Starts with any ``SLSKD_PEER_FAILURE_PREFIXES`` entry (queue timeout, stall, missing)
+    - Starts with ``"soulseek transfer "`` (any slskd transfer state text)
+    - Contains any of: ``rejected``, ``aborted``, ``errored``, ``timed out``, ``timedout``,
+      ``cancelled``, ``canceled``, ``closed the connection``, ``not shared``,
+      ``appears to be offline``, ``connection refused``, ``transfer failed``.
+
+    Content/policy verdicts (False):
+    - ``Wrong song …``, ``Different version …``, ``Bitrate check failed …``,
+      ``Already own …``, ``Import security …``, ``Archive limits …``,
+      ``Removed from the queue and blocklisted by an administrator``.
+    """
     if not reason:
         return False
-    lowered = reason.strip().lower()
+    lowered = _FOLDER_FAILURE_PREFIX_RE.sub("", reason.strip().lower())
     if any(lowered.startswith(prefix.lower()) for prefix in SLSKD_PEER_FAILURE_PREFIXES):
         return True
-    if lowered in _SLSKD_PEER_FAILURE_EXACT_LOWER:
+    if lowered.startswith("soulseek transfer "):
         return True
-    return "appears to be offline" in lowered
+    return any(token in lowered for token in _SLSKD_PEER_FAILURE_SUBSTRINGS)
 
 
 class DownloadStoreMixin:
@@ -772,11 +793,18 @@ class DownloadStoreMixin:
         query = f"UPDATE active_downloads SET {', '.join(updates)} WHERE id = ?"
         with self._lock:
             previous = self.conn.execute(
-                "SELECT status FROM active_downloads WHERE id = ?", (str(download_id),)
+                "SELECT status, download_hash FROM active_downloads WHERE id = ?", (str(download_id),)
             ).fetchone()
             cur = self.conn.execute(query, params)
-            self.conn.commit()
             changed = cur.rowcount > 0
+            if changed and new_status == "imported" and previous is not None:
+                download_hash = previous["download_hash"] or ""
+                if "::" in download_hash:
+                    self.conn.execute(
+                        "DELETE FROM slskd_peer_strikes WHERE strike_key = ?",
+                        (download_hash,),
+                    )
+            self.conn.commit()
             # Every terminal transition lands in the append-only history exactly once, whichever worker path made it.
             if (
                 changed
@@ -1013,12 +1041,23 @@ class DownloadStoreMixin:
             return [dict(r) for r in cur.fetchall()]
 
     def remove_from_blocklist(self, blocklist_id: str) -> bool:
-        """Removes a download blocklist entry by ID."""
+        """Removes a download blocklist entry by ID, clearing any Soulseek peer strike for it."""
         with self._lock:
+            row = self.conn.execute(
+                "SELECT release_guid FROM download_blocklist WHERE id = ?",
+                (str(blocklist_id),),
+            ).fetchone()
             cur = self.conn.execute(
                 "DELETE FROM download_blocklist WHERE id = ?",
                 (str(blocklist_id),),
             )
+            if cur.rowcount > 0 and row is not None:
+                guid = row["release_guid"] or ""
+                if "::" in guid:
+                    self.conn.execute(
+                        "DELETE FROM slskd_peer_strikes WHERE strike_key = ?",
+                        (guid,),
+                    )
             self.conn.commit()
             return cur.rowcount > 0
 
@@ -1050,6 +1089,10 @@ class DownloadStoreMixin:
         username = self.slskd_strike_username(release_id) or ""
 
         with self._lock:
+            self.conn.execute(
+                "DELETE FROM slskd_peer_strikes WHERE retry_after < CURRENT_TIMESTAMP AND last_strike_at < datetime('now', ?)",
+                (f"-{window_days} days",),
+            )
             row = self.conn.execute(
                 "SELECT strikes, last_strike_at FROM slskd_peer_strikes WHERE strike_key = ?",
                 (release_id,),
@@ -1187,9 +1230,10 @@ class DownloadStoreMixin:
 
     def soften_slskd_peer_blocks(self) -> dict[str, int]:
         """Converts existing Soulseek peer-availability blocklist rows from 'release' to 'peer' scope."""
+        slskd_where = "scope = 'release' AND (release_guid LIKE '%::%' OR info_hash LIKE '%::%')"
         with self._lock:
             rows = self.conn.execute(
-                "SELECT id, reason FROM download_blocklist WHERE scope = 'release' AND release_guid LIKE '%::%'"
+                f"SELECT id, reason FROM download_blocklist WHERE {slskd_where}"
             ).fetchall()
             to_soften = [(row["id"],) for row in rows if is_slskd_peer_failure(row["reason"] or "")]
             if to_soften:
@@ -1198,7 +1242,7 @@ class DownloadStoreMixin:
                     to_soften,
                 )
             kept = self.conn.execute(
-                "SELECT COUNT(*) FROM download_blocklist WHERE scope = 'release' AND release_guid LIKE '%::%'"
+                f"SELECT COUNT(*) FROM download_blocklist WHERE {slskd_where}"
             ).fetchone()[0]
             self.conn.commit()
         return {"softened": len(to_soften), "kept": int(kept)}
