@@ -1119,7 +1119,7 @@ def test_slskd_stalled_queued_download_fails_and_cancels(test_db, tmp_path):
     )
     assert row["status"] == DownloadStatus.FAILED.value
     assert "Peer never started" in row["error_message"]
-    assert "strike 1/3" in row["error_message"]
+    assert "trying another source (skipped until " in row["error_message"]
     driver.cancel.assert_called_once_with("user1::Music%2Fsong.flac")
     assert test_db.list_blocklist() == []
     cooldown = test_db.slskd_cooldown("user1::Music%2Fsong.flac")

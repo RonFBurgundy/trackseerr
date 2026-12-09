@@ -68,11 +68,11 @@ def test_strike_window_resets_old_strikes(tmp_path: Path) -> None:
 def test_peer_offline_cools_every_file_of_that_user(tmp_path: Path) -> None:
     db = Database(str(tmp_path / "offline.db"))
     try:
-        db.record_slskd_peer_offline("bob", 60)
+        db.record_slskd_user_strike("bob", "Peer offline")
         bob_cd = db.slskd_cooldown("bob::%2Fa.flac")
         assert bob_cd is not None
         assert bob_cd["reason"] == "Peer offline"
-        assert bob_cd["strikes"] == 0
+        assert bob_cd["strikes"] == 1
         assert db.slskd_cooldown("ann::%2Fa.flac") is None
     finally:
         db.close()
@@ -167,15 +167,17 @@ def test_soften_converts_only_peer_failures_and_is_idempotent(tmp_path: Path) ->
             reason="Peer never started the transfer",
         )
 
-        res1 = db.soften_slskd_peer_blocks()
-        assert res1 == {"softened": 2, "kept": 1}
+        res1 = db.convert_slskd_peer_blocks()
+        assert res1 == {"converted": 2, "kept": 1}
 
-        assert db.get_blocklist_item(b1["id"])["scope"] == "peer"
-        assert db.get_blocklist_item(b2["id"])["scope"] == "peer"
+        assert db.get_blocklist_item(b1["id"]) is None
+        assert db.get_blocklist_item(b2["id"]) is None
+        assert db.slskd_cooldown("bob::%2F1.flac") is not None
+        assert db.slskd_cooldown("ann::%2F2.flac") is not None
         assert db.get_blocklist_item(b3["id"])["scope"] == "release"
         assert db.get_blocklist_item(b4["id"])["scope"] == "release"
 
-        res2 = db.soften_slskd_peer_blocks()
-        assert res2 == {"softened": 0, "kept": 1}
+        res2 = db.convert_slskd_peer_blocks()
+        assert res2 == {"converted": 0, "kept": 1}
     finally:
         db.close()

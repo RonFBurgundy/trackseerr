@@ -118,21 +118,22 @@ def test_queue_timeout_strikes_without_blocklist(test_db, tmp_path):
         )
 
     assert row["status"] == DownloadStatus.FAILED.value
-    assert "trying another source (strike 1/3)" in row["error_message"]
+    assert "trying another source (skipped until " in row["error_message"]
     driver.cancel.assert_called_once_with("user1::Music%2Fsong.flac")
     q.assert_called_once()
     assert q.call_args.args[1] == [target]
     assert test_db.list_blocklist() == []
     cooldown = test_db.slskd_cooldown("user1::Music%2Fsong.flac")
     assert cooldown is not None and cooldown["strikes"] == 1
+    assert cooldown["retry_after"] in row["error_message"]
     notify.assert_not_called()
 
 
 def test_third_strike_blocklists_peer_scope_only(test_db, tmp_path):
     _client_row(test_db)
     guid = "user1::Music%2Fsong.flac"
-    test_db.record_slskd_strike(guid, "Peer never started the transfer", limit=3, cooldowns_minutes=(360, 1440), window_days=14)
-    test_db.record_slskd_strike(guid, "Transfer stalled at 5%", limit=3, cooldowns_minutes=(360, 1440), window_days=14)
+    test_db.record_slskd_strike(guid, "Peer never started the transfer")
+    test_db.record_slskd_strike(guid, "Transfer stalled at 5%")
     _dl(test_db, created_min_ago=20, download_hash=guid)
 
     with patch("trackseerr.backlog_worker.backlog_worker.queue_wanted_search", return_value={"queued": 1}), \
@@ -144,15 +145,11 @@ def test_third_strike_blocklists_peer_scope_only(test_db, tmp_path):
 
     assert row["status"] == DownloadStatus.FAILED.value
     driver.cancel.assert_called_once_with(guid)
-    notify.assert_called_once()
-    assert notify.call_args.args[0] == NotificationEvent.DOWNLOAD_FAILED
-
-    entries = test_db.list_blocklist()
-    assert len(entries) == 1
-    assert entries[0]["scope"] == "peer"
-    assert "(strike 3/3)" in entries[0]["reason"]
-    assert test_db.find_blocklist_entry(release_title="Artist - Song [FLAC]", release_guid="other::x") is None
-    assert test_db.find_blocklist_entry(release_title="Artist - Song [FLAC]", release_guid=guid) is not None
+    notify.assert_not_called()
+    assert test_db.list_blocklist() == []
+    cooldown = test_db.slskd_cooldown(guid)
+    assert cooldown is not None and cooldown["strikes"] == 3
+    assert f"trying another source (skipped until {cooldown['retry_after']})" in row["error_message"]
 
 
 def test_non_peer_failure_keeps_release_blocklist(test_db, tmp_path):
@@ -182,26 +179,26 @@ def test_non_peer_failure_keeps_release_blocklist(test_db, tmp_path):
 
 
 def test_strike_window_from_env(test_db, tmp_path, monkeypatch):
-    monkeypatch.setenv("SLSKD_STRIKE_LIMIT", "2")
+    monkeypatch.setenv("SLSKD_LADDER_MINUTES", "15,90")
     _client_row(test_db)
     guid = "user1::Music%2Fsong.flac"
-    test_db.record_slskd_strike(guid, "Peer never started the transfer", limit=2, cooldowns_minutes=(360, 1440), window_days=14)
+    test_db.record_slskd_strike(guid, "Peer never started the transfer", cooldowns_minutes=(15, 90))
     _dl(test_db, created_min_ago=20, download_hash=guid)
 
     with patch("trackseerr.acquisition_worker.notification_dispatcher.dispatch") as notify:
         _, row = _poll(test_db, tmp_path, {"status": "queued", "progress": 0.0})
 
     assert row["status"] == DownloadStatus.FAILED.value
-    notify.assert_called_once()
-    entries = test_db.list_blocklist()
-    assert len(entries) == 1
-    assert entries[0]["scope"] == "peer"
-    assert "(strike 2/2)" in entries[0]["reason"]
+    notify.assert_not_called()
+    assert test_db.list_blocklist() == []
+    cooldown = test_db.slskd_cooldown(guid)
+    assert cooldown is not None and cooldown["strikes"] == 2
+    assert f"trying another source (skipped until {cooldown['retry_after']})" in row["error_message"]
 
 
 def _seed_slskd_candidates(test_db: Database):
     _client_row(test_db, cid="slskd-1", driver_type="slskd")
-    test_db.record_slskd_peer_offline("bob", 60)
+    test_db.record_slskd_user_strike("bob", "Peer offline")
     bob_cand = AcquisitionSearchResult(
         download_id="bob::Music%2Fsong.flac",
         title="Artist - Song [FLAC]",

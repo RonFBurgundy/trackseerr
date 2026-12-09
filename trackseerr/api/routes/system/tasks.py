@@ -971,7 +971,7 @@ def run_scheduled_task(  # noqa: C901, PLR0915
 
     elif task_id == "slskd_soften_peer_blocks":
         def _soften(run: RunHandle) -> None:
-            counts = db.soften_slskd_peer_blocks()
+            counts = db.convert_slskd_peer_blocks()
             run.message = ", ".join(f"{k}={v}" for k, v in counts.items())
 
         _run_manual(db, task_id, "ManualSlskdSoftenPeerBlocksTask", _soften, cancellable=False)

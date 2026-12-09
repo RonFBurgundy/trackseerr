@@ -359,7 +359,7 @@ TASKS: dict[str, TaskSpec] = {
         TaskSpec(
             "slskd_soften_peer_blocks",
             "Unblock Other Soulseek Users",
-            "Old Soulseek blocks made when one user was offline or never started the upload also blocked everyone else's copy of the same file. This keeps that one user blocked and lets the other copies be tried again. Safe to run twice.",
+            "Turns old Soulseek blocks caused by a user being offline or slow into short timeouts, so those copies get tried again and only users who keep failing wait longer. Safe to run twice.",
             KIND_MANUAL,
             group=GROUP_LIBRARY,
         ),

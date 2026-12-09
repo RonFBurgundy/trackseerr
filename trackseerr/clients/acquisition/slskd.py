@@ -57,6 +57,7 @@ class SlskdDriver(AcquisitionDriver):
         self.timeout = timeout
         self._downloads_root: Optional[str] = None
         self._directories: Optional[dict[str, Any]] = None
+        self._user_status_logged: bool = False
         self.peers_filtered = 0
         self.last_response_count = 0
 
@@ -555,16 +556,58 @@ class SlskdDriver(AcquisitionDriver):
                     results.append(self._build_folder_result(user_resp, directory, dir_files, artist, album))
         return results
 
+    def _log_user_status_once(self, detail: str) -> None:
+        """Logs a single DEBUG line per driver instance when user-status probing is unavailable."""
+        if not self._user_status_logged:
+            self._user_status_logged = True
+            logger.debug("slskd user status check unavailable on %s: %s", self.host_url, detail)
+
+    def get_user_status(self, username: str) -> Optional[bool]:
+        """Queries slskd user presence: True (online/away), False (offline), or None (unknown). Never raises."""
+        user = (username or "").strip()
+        if not user or not is_safe_service_url(self.host_url):
+            return None
+        url = f"{self.host_url}/api/v0/users/{quote(user)}/status"
+        try:
+            with httpx.Client(timeout=self.timeout) as client:
+                resp = client.get(url, headers=self._headers())
+        except httpx.HTTPError as exc:
+            self._log_user_status_once(f"{type(exc).__name__}: {exc}")
+            return None
+        if resp.status_code != 200:
+            self._log_user_status_once(f"HTTP {resp.status_code}")
+            return None
+        try:
+            data = resp.json()
+        except (ValueError, TypeError) as exc:
+            self._log_user_status_once(f"invalid JSON: {exc}")
+            return None
+        if not isinstance(data, dict):
+            self._log_user_status_once("non-object JSON response")
+            return None
+        presence = data.get("presence")
+        if isinstance(presence, str):
+            norm = presence.strip().lower()
+            if norm in ("online", "away"):
+                return True
+            if norm == "offline":
+                return False
+        self._log_user_status_once(f"unrecognized presence={presence!r}")
+        return None
+
     def _post_download_queue(
         self, username: str, payload: list[dict[str, Any]], context: str
     ) -> None:
-        """POSTs a transfer queue request to slskd, translating offline-peer responses."""
+        """POSTs a transfer queue request to slskd, translating offline/unresponsive-peer responses."""
         url = f"{self.host_url}/api/v0/transfers/downloads/{quote(username)}"
         with httpx.Client(timeout=self.timeout) as client:
             resp = client.post(url, headers=self._headers(), json=payload)
             if resp.status_code not in (200, 201, 202):
-                if "appears to be offline" in resp.text.lower():
+                body_lower = resp.text.lower()
+                if "appears to be offline" in body_lower:
                     raise PeerUnavailableError(f"Soulseek user {username} is offline", username=username)
+                if "wait timed out" in body_lower:
+                    raise PeerUnavailableError(f"Soulseek user {username} did not answer", username=username)
                 raise RuntimeError(f"{context} ({resp.status_code}): {resp.text[:120]}")
 
     def download(self, result: AcquisitionSearchResult) -> str:

@@ -869,6 +869,7 @@ CREATE TABLE slskd_challenges (
     expires_at TEXT,                     -- ISO-8601 UTC, NULL = unknown
     replied_at TEXT,
     reply_text TEXT,
+    surfaced INTEGER NOT NULL DEFAULT 1,
     UNIQUE (client_id, username, message_id)
 );
 CREATE INDEX idx_slskd_challenges_status ON slskd_challenges(status);
@@ -952,10 +953,37 @@ CREATE TABLE slskd_peer_strikes (
     retry_after TEXT
 );
 
+CREATE TABLE slskd_user_stats (
+    username_lower TEXT PRIMARY KEY,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    successes INTEGER NOT NULL DEFAULT 0,
+    window_started_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+);
+
+CREATE TABLE slskd_pinned_sources (
+    release_id TEXT PRIMARY KEY,
+    track_id TEXT REFERENCES library_tracks(id) ON DELETE CASCADE,
+    album_id TEXT,
+    request_id TEXT,
+    username TEXT NOT NULL,
+    filename TEXT NOT NULL,
+    size_bytes INTEGER NOT NULL DEFAULT 0,
+    title TEXT NOT NULL,
+    artist TEXT,
+    quality TEXT,
+    score INTEGER NOT NULL DEFAULT 0,
+    strikes INTEGER NOT NULL DEFAULT 0,
+    retry_after TEXT,
+    last_tried_at TEXT,
+    created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+);
+
 CREATE INDEX idx_blocklist_hash ON download_blocklist(info_hash);
 CREATE INDEX idx_blocklist_title ON download_blocklist(source_title);
 CREATE INDEX idx_blocklist_guid ON download_blocklist(release_guid);
 CREATE INDEX idx_slskd_strikes_user ON slskd_peer_strikes(username);
+CREATE INDEX idx_slskd_pins_track ON slskd_pinned_sources(track_id);
+CREATE INDEX idx_slskd_pins_retry ON slskd_pinned_sources(retry_after);
 CREATE INDEX idx_active_downloads_track ON active_downloads(track_id);
 CREATE INDEX idx_active_downloads_album ON active_downloads(album_id);
 CREATE INDEX idx_lib_artists_mbid ON library_artists(mbid);

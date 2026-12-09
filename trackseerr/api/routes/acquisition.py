@@ -513,18 +513,9 @@ def _dispatch_manual_grab(
         )
         return client_res, get_acquisition_driver(client_res), download_hash
     except PeerUnavailableError as e:
-        from trackseerr.acquisition_worker import _slskd_strike_policy
-
-        client_cfg = client
-        if client_cfg is None:
-            try:
-                client_cfg = acquisition_coordinator.find_client_for_protocol(search_result.protocol, db)
-            except sqlite3.Error as db_err:
-                logger.warning("Could not read slskd client config for offline cooldown: %s", db_err)
-        minutes = int(_slskd_strike_policy(client_cfg).get("offline_minutes", 60))
         if e.username:
             try:
-                db.record_slskd_peer_offline(e.username, minutes)
+                db.record_slskd_user_strike(e.username, "Peer offline")
             except sqlite3.Error as db_err:
                 logger.warning("Could not record slskd peer offline for %s: %s", e.username, db_err)
         raise HTTPException(
