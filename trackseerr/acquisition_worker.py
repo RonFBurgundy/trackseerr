@@ -376,6 +376,9 @@ def _poll_status(
     except (SlskdTransientError, httpx.HTTPError, OSError, RuntimeError, ValueError) as e:
         logger.warning("Exception querying driver status for %s: %s", target_lookup, e)
         return None
+    except Exception:  # driver bugs or unexpected client payloads must not stop the poll cycle
+        logger.exception("Unexpected error querying driver status for %s", target_lookup)
+        return None
     return _apply_stall_checks(db, driver, item, status_dict, target_lookup, client_config, is_slskd)
 
 
