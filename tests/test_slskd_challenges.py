@@ -161,7 +161,6 @@ def test_reply_sends_text_and_unlocks(test_db):
     driver = FakeDriver({"Sharer": [_msg()]})
     _, chal = _open_challenge(test_db, driver)
     research = Research()
-    test_db.update_download_status("dl-1", status=DownloadStatus.QUEUED.value)
     with patch.object(sc, "get_acquisition_driver", return_value=driver):
         out = sc.reply_to_challenge(test_db, chal["id"], "  typed by admin  ", NOW, research)
     assert driver.sent == [("Sharer", "typed by admin")]
