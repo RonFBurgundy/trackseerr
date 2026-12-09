@@ -412,11 +412,41 @@ def _record_dropped_source(
         dropped.add(_NON_SLSKD_MARKER)
 
 
+def _note_dropped(
+    dropped: set[str] | None,
+    dropped_candidates: list[AcquisitionSearchResult] | None,
+    candidate: AcquisitionSearchResult,
+) -> None:
+    """Records a blocklisted or cooling candidate into ``dropped`` and/or ``dropped_candidates``."""
+    _record_dropped_source(dropped, candidate)
+    if dropped_candidates is not None:
+        dropped_candidates.append(candidate)
+
+
+def _record_valid_dropped(
+    dropped_candidates: list[AcquisitionSearchResult] | None,
+    item_type: str | None,
+    duration: DurationInfo | None,
+    tracks: list[tuple[int, int, str]],
+    eval_dropped: set[str],
+    dropped: set[str] | None,
+) -> None:
+    """Records relevant dropped candidates that also pass kind/folder/duration skip checks."""
+    if not dropped_candidates:
+        return
+    for cand in dropped_candidates:
+        if _skip_reason(cand, item_type, duration, tracks):
+            continue
+        _record_dropped_source(eval_dropped, cand)
+        _record_dropped_source(dropped, cand)
+
+
 def _sole_slskd_source(
     ranked: list[tuple[AcquisitionSearchResult, EvaluationResult]],
     dropped: Optional[set[str]] = None,
 ) -> Optional[str]:
     """Returns the Soulseek username when every ranked candidate is slskd from one user, else None."""
+    # Chat-gated peers filtered inside SlskdDriver are intentionally invisible here; the admin reply flow covers them.
     if not ranked:
         return None
     usernames: dict[str, str] = {}
@@ -561,6 +591,7 @@ def _apply_blocklist(
     candidates: list[AcquisitionSearchResult],
     include_blocklisted: bool,
     dropped: Optional[set[str]] = None,
+    dropped_candidates: list[AcquisitionSearchResult] | None = None,
 ) -> list[AcquisitionSearchResult]:
     """Drops blocklisted/cooling candidates, or keeps them flagged ``extra["blocklisted"]`` when ``include_blocklisted``."""
     kept: list[AcquisitionSearchResult] = []
@@ -572,7 +603,7 @@ def _apply_blocklist(
         )
         if entry is not None:
             if not include_blocklisted:
-                _record_dropped_source(dropped, candidate)
+                _note_dropped(dropped, dropped_candidates, candidate)
                 logger.info("Skipping blocklisted release candidate during search: '%s'", candidate.title)
                 continue
             candidate.extra = {
@@ -591,7 +622,7 @@ def _apply_blocklist(
         if cooldown is not None:
             reason = cooldown.get("reason") or "Peer cooling down"
             if not include_blocklisted:
-                _record_dropped_source(dropped, candidate)
+                _note_dropped(dropped, dropped_candidates, candidate)
                 logger.info(
                     "Skipping Soulseek file '%s': peer cooling down (%s) until %s",
                     candidate.title,
@@ -1198,6 +1229,7 @@ class AcquisitionCoordinator:
         slskd_query_text: Optional[str] = None,
         stats: Optional[SearchStats] = None,
         dropped: Optional[set[str]] = None,
+        dropped_candidates: list[AcquisitionSearchResult] | None = None,
     ) -> list[AcquisitionSearchResult]:
         """Queries all enabled Torznab/Newznab indexers and slskd clients.
 
@@ -1220,7 +1252,9 @@ class AcquisitionCoordinator:
             if current_rung == 1:
                 all_results.extend(_search_pack_index(db, artist, title, album, context, errors))
         all_results.extend(_search_slskd(db, artist, title, album, context, errors, slskd_query_text, stats))
-        return _apply_blocklist(db, all_results, include_blocklisted, dropped=dropped)
+        return _apply_blocklist(
+            db, all_results, include_blocklisted, dropped=dropped, dropped_candidates=dropped_candidates
+        )
 
     @staticmethod
     def _candidate_text(result: AcquisitionSearchResult) -> str:
@@ -1281,6 +1315,26 @@ class AcquisitionCoordinator:
             kept.append(r)
         return kept
 
+    def _commit_rung_dropped(
+        self,
+        rung_dropped: list[AcquisitionSearchResult],
+        number: int,
+        artist: str,
+        title: str | None,
+        album: str | None,
+        dropped: set[str] | None,
+        dropped_candidates: list[AcquisitionSearchResult] | None,
+    ) -> None:
+        """Records only relevant blocklisted/cooling candidates from the winning search rung."""
+        if not rung_dropped or (dropped is None and dropped_candidates is None):
+            return
+        relevant_dropped = self._relevant(rung_dropped, number, artist, title, album)
+        if dropped_candidates is not None:
+            dropped_candidates.extend(relevant_dropped)
+        if dropped is not None:
+            for cand in relevant_dropped:
+                _record_dropped_source(dropped, cand)
+
     def _banned_term_tier(
         self,
         artist: str,
@@ -1291,15 +1345,18 @@ class AcquisitionCoordinator:
         start_rung: int = 4,
         include_blocklisted: bool = False,
         dropped: Optional[set[str]] = None,
+        dropped_candidates: list[AcquisitionSearchResult] | None = None,
     ) -> list[AcquisitionSearchResult]:
         miss_key = (artist, title or album or "")
         if _tier_recently_missed(miss_key):
             return []
 
+        track_dropped = dropped is not None or dropped_candidates is not None
         queries = banned_term_queries(artist, title, album)
         for i, text in enumerate(queries):
             ctx = dataclasses.replace(context or SearchContext(), rung=start_rung + i)
             stats = SearchStats()
+            rung_dropped: list[AcquisitionSearchResult] = []
             results = self.search_all_indexers(
                 artist=artist,
                 title=title,
@@ -1310,12 +1367,13 @@ class AcquisitionCoordinator:
                 slskd_only=True,
                 slskd_query_text=text,
                 stats=stats,
-                dropped=dropped,
+                dropped_candidates=rung_dropped if track_dropped else None,
             )
             if stats.slskd_offline:
                 return []
             kept = self._relevant(results, 2, artist, title, album)
             if kept:
+                self._commit_rung_dropped(rung_dropped, 2, artist, title, album, dropped, dropped_candidates)
                 _mark_artist_banned(artist)
                 logger.info(
                     "Soulseek banned-term search found %d results for %r - %r via %r",
@@ -1338,6 +1396,7 @@ class AcquisitionCoordinator:
         context: Optional[SearchContext] = None,
         include_blocklisted: bool = False,
         dropped: Optional[set[str]] = None,
+        dropped_candidates: list[AcquisitionSearchResult] | None = None,
     ) -> list[AcquisitionSearchResult]:
         """Searches with the raw query, then simpler rungs, returning the first non-empty result list.
 
@@ -1354,15 +1413,18 @@ class AcquisitionCoordinator:
                 start_rung=1,
                 include_blocklisted=include_blocklisted,
                 dropped=dropped,
+                dropped_candidates=dropped_candidates,
             )
             if tier_results:
                 return tier_results
 
+        track_dropped = dropped is not None or dropped_candidates is not None
         rungs = build_query_ladder(artist, title, album)
         rung1_stats = SearchStats()
         for number, (r_artist, r_title, r_album) in enumerate(rungs, start=1):
             started = time.monotonic()
             stats_arg = rung1_stats if number == 1 else SearchStats()
+            rung_dropped: list[AcquisitionSearchResult] = []
             results = self.search_all_indexers(
                 artist=r_artist,
                 title=r_title,
@@ -1371,7 +1433,7 @@ class AcquisitionCoordinator:
                 include_blocklisted=include_blocklisted,
                 context=dataclasses.replace(context or SearchContext(), rung=number),
                 stats=stats_arg,
-                dropped=dropped,
+                dropped_candidates=rung_dropped if track_dropped else None,
             )
             found = len(results)
             results = self._relevant(results, number, artist, title, album)
@@ -1380,6 +1442,7 @@ class AcquisitionCoordinator:
                 number, len(rungs), r_artist, r_title, r_album, found, len(results), time.monotonic() - started,
             )
             if results:
+                self._commit_rung_dropped(rung_dropped, number, artist, title, album, dropped, dropped_candidates)
                 return results
             if stats_arg.slskd_offline:
                 logger.info("Search stopped for %r - %r: Soulseek is not connected", artist, title or album)
@@ -1395,6 +1458,7 @@ class AcquisitionCoordinator:
                 start_rung=len(rungs) + 1,
                 include_blocklisted=include_blocklisted,
                 dropped=dropped,
+                dropped_candidates=dropped_candidates,
             )
             if tier_results:
                 return tier_results
@@ -1413,6 +1477,7 @@ class AcquisitionCoordinator:
         preferred_protocol: Optional[str] = None,
         artist_tags: Optional[list[str]] = None,
         dropped: Optional[set[str]] = None,
+        dropped_candidates: list[AcquisitionSearchResult] | None = None,
     ) -> list[tuple[AcquisitionSearchResult, EvaluationResult]]:
         """Evaluates candidates against the QualityProfile and ranks the acceptable ones.
 
@@ -1445,14 +1510,9 @@ class AcquisitionCoordinator:
                 logger.warning("Could not load tracklist for album %s: %s", album_id, e)
         ranked: list[tuple[AcquisitionSearchResult, EvaluationResult]] = []
         eval_dropped: set[str] = set(dropped) if dropped else set()
+        _record_valid_dropped(dropped_candidates, item_type, duration, tracks, eval_dropped, dropped)
 
         for candidate in candidates:
-            if db is not None and _is_candidate_blocked(db, candidate):
-                _record_dropped_source(eval_dropped, candidate)
-                if dropped is not None:
-                    _record_dropped_source(dropped, candidate)
-                continue
-
             skip = _skip_reason(candidate, item_type, duration, tracks)
             if skip:
                 if _slskd_kind_mismatch(candidate, item_type):
@@ -1461,6 +1521,11 @@ class AcquisitionCoordinator:
                     logger.info("Skipping Soulseek folder '%s': %s", candidate.title, skip)
                 else:
                     logger.info("Skipping Soulseek file '%s': %s", candidate.title, skip)
+                continue
+
+            if db is not None and _is_candidate_blocked(db, candidate):
+                _record_dropped_source(eval_dropped, candidate)
+                _record_dropped_source(dropped, candidate)
                 continue
 
             parsed = parse_release_title(candidate.title)
@@ -1709,15 +1774,16 @@ class AcquisitionCoordinator:
             track_id=track_id,
             album_id=album_id,
         )
-        dropped_sources: set[str] = set()
+        dropped_candidates: list[AcquisitionSearchResult] = []
         candidates = self.search_with_fallback(
-            artist, title, album, db, context=search_context, dropped=dropped_sources
+            artist, title, album, db, context=search_context, dropped_candidates=dropped_candidates
         )
 
         # 3. Evaluate and rank (protocol preference comes from the delay profile that applies to this artist)
         tags = delay_gate.artist_tags(db, artist)
         delay_profile = delay_gate.resolve_delay_profile(db, artist, tags=tags)
         preferred_protocol = delay_profile.get("preferred_protocol")
+        dropped_sources: set[str] = set()
         ranked = self.evaluate_and_rank(
             candidates=candidates,
             profile=profile,
@@ -1728,6 +1794,7 @@ class AcquisitionCoordinator:
             preferred_protocol=preferred_protocol,
             artist_tags=tags,
             dropped=dropped_sources,
+            dropped_candidates=dropped_candidates,
         )
         if min_score is not None:
             ranked = [item for item in ranked if item[1].score > min_score]
