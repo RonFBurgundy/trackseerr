@@ -207,18 +207,12 @@ def reconcile_audio_file_to_track_explained(  # noqa: C901
         if len(num_matches) == 1:
             return num_matches[0], MATCH_STRONG, None
         elif len(num_matches) > 1:
-            clean_title = clean_library_name(file_title)
+            clean_title = clean_library_name(_fold(file_title))
             title_matches = [
                 t
                 for t in num_matches
-                if clean_library_name(t.get("title") or "") == clean_title
+                if clean_library_name(_fold(t.get("title") or "")) == clean_title
             ]
-            if not title_matches:
-                title_matches = [
-                    t
-                    for t in num_matches
-                    if titles_match(t.get("title") or "", file_title)
-                ]
             if len(title_matches) == 1:
                 return title_matches[0], MATCH_STRONG, None
             file_dur = meta.get("duration") or meta.get("duration_seconds")
@@ -234,27 +228,21 @@ def reconcile_audio_file_to_track_explained(  # noqa: C901
     # 2. Clean title similarity match
     meta_title = file_title
     clean_meta = clean_library_name(meta_title)
-    compact_meta = compact_library_name(meta_title)
+    compact_meta = compact_library_name(_fold(meta_title))
     if not clean_meta and meta.get("file_path"):
         stem = Path(meta["file_path"]).stem
         meta_title = stem
         clean_meta = clean_library_name(stem)
-        compact_meta = compact_library_name(stem)
+        compact_meta = compact_library_name(_fold(stem))
 
     if clean_meta:
         file_dur = meta.get("duration") or meta.get("duration_seconds")
-        # Exact compact title match, falling back to normalized titles_match (&/and, noise qualifiers)
+        # Exact folded compact title match (&/and, Pt./Part, Vol./Volume, rmx/remix, letter-adjacent $/s)
         title_hits = [
             t
             for t in candidate_tracks
-            if compact_library_name(t.get("title") or "") == compact_meta
+            if compact_library_name(_fold(t.get("title") or "")) == compact_meta
         ]
-        if not title_hits:
-            title_hits = [
-                t
-                for t in candidate_tracks
-                if titles_match(t.get("title") or "", meta_title)
-            ]
         exact_title_matches = [
             t
             for t in title_hits
@@ -395,12 +383,10 @@ def _pick_title_hit(
     """Selects the first unique title match among good AcoustID matches (best first)."""
     for match in good:
         raw_fp_title = match.get("title") or ""
-        fp_title = clean_library_name(raw_fp_title)
+        fp_title = clean_library_name(_fold(raw_fp_title))
         if not fp_title:
             continue
-        title_hits = [t for t in remaining_tracks if clean_library_name(t.get("title") or "") == fp_title]
-        if not title_hits:
-            title_hits = [t for t in remaining_tracks if titles_match(t.get("title") or "", raw_fp_title)]
+        title_hits = [t for t in remaining_tracks if clean_library_name(_fold(t.get("title") or "")) == fp_title]
         if len(title_hits) == 1:
             return title_hits[0], fp_title
     return None

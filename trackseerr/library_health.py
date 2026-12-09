@@ -38,7 +38,7 @@ from trackseerr.media_servers.refresh_scheduler import request_library_refresh
 from trackseerr.naming import MAX_NAME_BYTES, truncate_utf8_bytes
 from trackseerr.recycle_bin import EXCLUDED_DIRNAMES, is_system_dirname, is_system_filename
 from trackseerr.redaction import safe_exc
-from trackseerr.lidarr_release import titles_match
+from trackseerr.lidarr_release import _fold
 from trackseerr.storage_common import compact_library_name
 
 logger = logging.getLogger(__name__)
@@ -995,11 +995,8 @@ def _is_confident_weak_finding(detail: Any) -> bool:
         title = detail.get("title")
         if not isinstance(file_title, str) or not isinstance(title, str):
             return False
-        compact_file = compact_library_name(file_title)
-        same_title = (bool(compact_file) and compact_file == compact_library_name(title)) or titles_match(
-            file_title, title
-        )
-        if not same_title:
+        compact_file = compact_library_name(_fold(file_title))
+        if not compact_file or compact_file != compact_library_name(_fold(title)):
             return False
         return not (both_dur_positive and abs(file_dur - track_dur) > 3.0)
     if reason == "title_tie_duration":

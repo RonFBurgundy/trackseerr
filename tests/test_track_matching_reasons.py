@@ -205,17 +205,14 @@ def test_titles_match_ampersand_and_is_strong():
     assert reason is None
 
 
-def test_titles_match_noise_qualifier_is_strong():
+def test_remaster_edition_qualifier_does_not_bypass_duplicate_guard():
     cands = [
-        _track("t1", "Midnight City (Remastered 2011)", num=1, dur=243.0),
-        _track("t2", "Reunion", num=2, dur=235.0),
+        _track("t1", "Play in the Sunshine", num=1, dur=243.0),
     ]
-    track, strength, reason = reconcile_audio_file_to_track_explained(
-        {"title": "Midnight City", "duration": 243.0}, cands
+    _, strength, _ = reconcile_audio_file_to_track_explained(
+        {"title": "Play In The Sunshine - 2020 Remaster", "duration": 243.0}, cands
     )
-    assert track is cands[0]
-    assert strength == MATCH_STRONG
-    assert reason is None
+    assert strength != MATCH_STRONG
 
 
 def test_compact_exact_wins_over_titles_match_noise_sibling():
