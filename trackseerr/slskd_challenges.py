@@ -27,12 +27,12 @@ SCAN_INTERVAL_SECONDS = 60
 QUIET_GRACE_MINUTES = 30
 MAX_REPLY_CHARS = 200
 
-_SATISFYING_STATUSES = (
+_ACTIVE_STATUSES = (
     DownloadStatus.QUEUED.value,
     DownloadStatus.DOWNLOADING.value,
     DownloadStatus.IMPORTING.value,
-    DownloadStatus.IMPORTED.value,
 )
+_NEWER_STATUSES = (DownloadStatus.IMPORTED.value, *_ACTIVE_STATUSES)
 
 _MARKERS = ("human check", "reply only with", "antworte nur", "!challenge", "captcha", "verification word")
 _VALIDITY_RE = re.compile(r"valid\s+for\s+(\d+)\s*(minutes?|hours?)", re.IGNORECASE)
@@ -78,61 +78,89 @@ def _parse_timestamp(raw: str, fallback: datetime) -> datetime:
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=fallback.tzinfo)
 
 
-def _item_satisfied(db: Database, download_id: str | None) -> bool:
-    """True when the download's wanted track/album/request has a library file or a newer active download."""
-    if not download_id:
-        return False
-    dl = db.get_active_download(download_id)
-    if dl is None:
-        return False
+def _newer_download_state(conn: sqlite3.Connection, dl: dict[str, Any]) -> Optional[str]:
+    """Return 'imported' when a newer download imported, 'active' when one is in flight, else None."""
     track_id = dl.get("track_id")
     album_id = dl.get("album_id")
     request_id = dl.get("request_id")
     if not (track_id or album_id or request_id):
-        return False
+        return None
+    col, val = (
+        ("track_id", track_id) if track_id
+        else ("album_id", album_id) if album_id
+        else ("request_id", request_id)
+    )
+    placeholders = ", ".join("?" for _ in _NEWER_STATUSES)
+    created_at = dl.get("created_at")
+    if created_at is not None:
+        rows = conn.execute(
+            f"SELECT status FROM active_downloads WHERE {col} = ? AND id != ? "
+            f"AND status IN ({placeholders}) "
+            "AND (created_at > ? OR (created_at = ? AND rowid > "
+            "COALESCE((SELECT rowid FROM active_downloads WHERE id = ?), 0)))",
+            (val, dl["id"], *_NEWER_STATUSES, created_at, created_at, dl["id"]),
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            f"SELECT status FROM active_downloads WHERE {col} = ? AND id != ? "
+            f"AND status IN ({placeholders})",
+            (val, dl["id"], *_NEWER_STATUSES),
+        ).fetchall()
+    statuses = {row[0] for row in rows}
+    if DownloadStatus.IMPORTED.value in statuses:
+        return "imported"
+    if any(status in statuses for status in _ACTIVE_STATUSES):
+        return "active"
+    return None
+
+
+def _challenge_item_state(db: Database, download_id: str | None) -> Optional[str]:
+    """Return 'satisfied' when cutoff-met file or imported newer download exists, 'active' when in flight, else None."""
+    if not download_id:
+        return None
+    dl = db.get_active_download(download_id)
+    if dl is None:
+        return None
+    track_id = dl.get("track_id")
+    album_id = dl.get("album_id")
+    request_id = dl.get("request_id")
+    if not (track_id or album_id or request_id):
+        return None
 
     with db.reader() as conn:
         if _has_library_file(conn, track_id, album_id):
-            return True
-        col, val = (
-            ("track_id", track_id) if track_id
-            else ("album_id", album_id) if album_id
-            else ("request_id", request_id)
-        )
-        placeholders = ", ".join("?" for _ in _SATISFYING_STATUSES)
-        created_at = dl.get("created_at")
-        if created_at is not None:
-            newer = conn.execute(
-                f"SELECT 1 FROM active_downloads WHERE {col} = ? AND id != ? "
-                f"AND status IN ({placeholders}) "
-                "AND (created_at > ? OR (created_at = ? AND rowid > "
-                "COALESCE((SELECT rowid FROM active_downloads WHERE id = ?), 0))) LIMIT 1",
-                (val, dl["id"], *_SATISFYING_STATUSES, created_at, created_at, dl["id"]),
-            ).fetchone()
-        else:
-            newer = conn.execute(
-                f"SELECT 1 FROM active_downloads WHERE {col} = ? AND id != ? "
-                f"AND status IN ({placeholders}) LIMIT 1",
-                (val, dl["id"], *_SATISFYING_STATUSES),
-            ).fetchone()
-        return newer is not None
+            return "satisfied"
+        newer_state = _newer_download_state(conn, dl)
+        if newer_state == "imported":
+            return "satisfied"
+        return newer_state
+
+
+def _item_satisfied(db: Database, download_id: str | None) -> bool:
+    """True when the download's wanted track/album/request has a cutoff-met file or a newer imported download."""
+    return _challenge_item_state(db, download_id) == "satisfied"
 
 
 def _has_library_file(conn: sqlite3.Connection, track_id: str | None, album_id: str | None) -> bool:
     if track_id:
         row = conn.execute(
-            "SELECT 1 FROM library_tracks t WHERE t.id = ? "
-            "AND (t.has_file = 1 OR EXISTS (SELECT 1 FROM library_files f WHERE f.track_id = t.id)) LIMIT 1",
+            "SELECT 1 FROM library_files f WHERE f.track_id = ? AND f.cutoff_met = 1 LIMIT 1",
             (track_id,),
         ).fetchone()
         return row is not None
     if album_id:
-        row = conn.execute(
-            "SELECT 1 FROM library_tracks t WHERE t.album_id = ? "
-            "AND (t.has_file = 1 OR EXISTS (SELECT 1 FROM library_files f WHERE f.track_id = t.id)) LIMIT 1",
+        has_monitored = conn.execute(
+            "SELECT 1 FROM library_tracks t WHERE t.album_id = ? AND t.monitored = 1 LIMIT 1",
             (album_id,),
         ).fetchone()
-        return row is not None
+        if has_monitored is None:
+            return False
+        missing = conn.execute(
+            "SELECT 1 FROM library_tracks t WHERE t.album_id = ? AND t.monitored = 1 "
+            "AND NOT EXISTS (SELECT 1 FROM library_files f WHERE f.track_id = t.id AND f.cutoff_met = 1) LIMIT 1",
+            (album_id,),
+        ).fetchone()
+        return missing is None
     return False
 
 
@@ -140,9 +168,12 @@ def review_hidden_challenges(db: Database, now: datetime) -> None:
     """Auto-dismisses satisfied challenges and surfaces hidden ones past the quiet grace window."""
     grace = timedelta(minutes=QUIET_GRACE_MINUTES)
     for chal in db.list_hidden_open_challenges():
-        if _item_satisfied(db, chal.get("download_id")):
+        state = _challenge_item_state(db, chal.get("download_id"))
+        if state == "satisfied":
             dismiss_challenge(db, chal["id"])
             logger.info("Dismissed %s's chat check: the song came from another source", chal["username"])
+            continue
+        if state == "active":
             continue
         received = _parse_timestamp(chal.get("received_at") or "", now)
         if now - received >= grace:

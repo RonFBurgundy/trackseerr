@@ -85,7 +85,9 @@ def _seed_client(db):
     return {"id": "cl-1"}
 
 
-def _seed_library_track(db, track_id="trk-1", album_id="alb-1", artist_id="art-1", has_file=0):
+def _seed_library_track(
+    db, track_id="trk-1", album_id="alb-1", artist_id="art-1", has_file=0, monitored=1
+):
     with db._lock:
         db.conn.execute(
             "INSERT OR IGNORE INTO library_artists (id, name, clean_name) VALUES (?, 'Artist', 'artist')",
@@ -96,9 +98,20 @@ def _seed_library_track(db, track_id="trk-1", album_id="alb-1", artist_id="art-1
             (album_id, artist_id),
         )
         db.conn.execute(
-            "INSERT OR IGNORE INTO library_tracks (id, album_id, artist_id, title, clean_title, has_file) "
-            "VALUES (?, ?, ?, 'Song', 'song', ?)",
-            (track_id, album_id, artist_id, has_file),
+            "INSERT OR IGNORE INTO library_tracks (id, album_id, artist_id, title, clean_title, has_file, monitored) "
+            "VALUES (?, ?, ?, 'Song', 'song', ?, ?)",
+            (track_id, album_id, artist_id, has_file, monitored),
+        )
+        db.conn.commit()
+
+
+def _seed_library_file(db, file_id="file-1", track_id="trk-1", cutoff_met=1):
+    with db._lock:
+        db.conn.execute(
+            "INSERT INTO library_files "
+            "(id, track_id, file_path, relative_path, codec, quality_name, cutoff_met) "
+            "VALUES (?, ?, ?, ?, 'FLAC', 'FLAC', ?)",
+            (file_id, track_id, f"/music/{file_id}.flac", f"{file_id}.flac", cutoff_met),
         )
         db.conn.commit()
 
@@ -147,7 +160,7 @@ def test_hidden_challenge_dismissed_when_song_arrives_elsewhere(test_db, caplog)
     assert sc.scan_client(test_db, cfg, driver, NOW, Research()) == 1
     assert len(test_db.list_hidden_open_challenges()) == 1
 
-    # Another source starts downloading for the same track.
+    # Another source finishes importing for the same track.
     test_db.create_active_download(
         ActiveDownload(
             id="dl-2",
@@ -155,7 +168,7 @@ def test_hidden_challenge_dismissed_when_song_arrives_elsewhere(test_db, caplog)
             artist="Artist",
             client_id="cl-1",
             download_hash="other::Music/X/a.flac",
-            status=DownloadStatus.DOWNLOADING.value,
+            status=DownloadStatus.IMPORTED.value,
             track_id="trk-1",
         )
     )
@@ -171,8 +184,9 @@ def test_hidden_challenge_dismissed_when_song_arrives_elsewhere(test_db, caplog)
     assert len(dismissed) == 1
     assert "Dismissed Sharer's chat check: the song came from another source" in caplog.text
 
-    # Also verify surfaced open challenges auto-dismiss when a library file arrives.
+    # Also verify surfaced open challenges auto-dismiss when a cutoff-met library file arrives.
     _seed_library_track(test_db, track_id="trk-2", has_file=1)
+    _seed_library_file(test_db, file_id="file-2", track_id="trk-2", cutoff_met=1)
     test_db.create_active_download(
         ActiveDownload(
             id="dl-3",
@@ -331,3 +345,130 @@ def test_never_prefills_or_sends_reply(test_db):
     sc.review_hidden_challenges(test_db, NOW + timedelta(minutes=sc.QUIET_GRACE_MINUTES + 1))
     assert driver.sent == []
     assert driver.acked == []
+
+
+def test_upgrade_sole_source_challenge_not_dismissed_by_old_file(test_db):
+    cfg = _seed_client(test_db)
+    _seed_library_track(test_db, track_id="trk-1", has_file=1)
+    _seed_library_file(test_db, file_id="file-old", track_id="trk-1", cutoff_met=0)
+
+    pinned_hash = "sharer::Music/Rare/upgrade.flac"
+    test_db.pin_slskd_source(
+        release_id=pinned_hash,
+        username="sharer",
+        filename="Music/Rare/upgrade.flac",
+        title="Artist - Rare",
+    )
+    test_db.create_active_download(
+        ActiveDownload(
+            id="dl-upgrade",
+            title="Artist - Rare",
+            artist="Artist",
+            client_id="cl-1",
+            download_hash=pinned_hash,
+            status=DownloadStatus.QUEUED.value,
+            track_id="trk-1",
+        )
+    )
+    driver = FakeDriver({"Sharer": [_msg(ts=NOW.isoformat())]})
+    with patch("trackseerr.notifications.notification_dispatcher.dispatch"):
+        assert sc.scan_client(test_db, cfg, driver, NOW, Research()) == 1
+
+    # One minute later, the old below-cutoff file must NOT auto-dismiss the surfaced challenge.
+    sc.review_hidden_challenges(test_db, NOW + timedelta(minutes=1))
+    open_challenges = test_db.list_slskd_challenges(status="open")
+    assert len(open_challenges) == 1
+    assert open_challenges[0]["download_id"] == "dl-upgrade"
+
+    # Once a cutoff-met file lands, the surfaced challenge auto-dismisses.
+    _seed_library_file(test_db, file_id="file-new", track_id="trk-1", cutoff_met=1)
+    sc.review_hidden_challenges(test_db, NOW + timedelta(minutes=2))
+    assert test_db.list_slskd_challenges(status="open") == []
+    assert test_db.get_slskd_challenge(open_challenges[0]["id"])["status"] == "dismissed"
+
+
+def test_hidden_challenge_waits_while_alternative_downloads(test_db):
+    cfg = _seed_client(test_db)
+    _seed_library_track(test_db, track_id="trk-1", has_file=0)
+    test_db.create_active_download(
+        ActiveDownload(
+            id="dl-1",
+            title="Artist - Song",
+            artist="Artist",
+            client_id="cl-1",
+            download_hash="sharer::Music/X/a.flac",
+            status=DownloadStatus.QUEUED.value,
+            track_id="trk-1",
+        )
+    )
+    driver = FakeDriver({"Sharer": [_msg(ts=NOW.isoformat())]})
+    assert sc.scan_client(test_db, cfg, driver, NOW, Research()) == 1
+
+    test_db.create_active_download(
+        ActiveDownload(
+            id="dl-2",
+            title="Artist - Song",
+            artist="Artist",
+            client_id="cl-1",
+            download_hash="other::Music/X/a.flac",
+            status=DownloadStatus.DOWNLOADING.value,
+            track_id="trk-1",
+        )
+    )
+    # Even past QUIET_GRACE_MINUTES, the hidden challenge stays hidden and is neither dismissed nor surfaced.
+    with patch("trackseerr.notifications.notification_dispatcher.dispatch") as mock_dispatch:
+        sc.review_hidden_challenges(test_db, NOW + timedelta(minutes=sc.QUIET_GRACE_MINUTES + 15))
+        mock_dispatch.assert_not_called()
+
+    assert len(test_db.list_hidden_open_challenges()) == 1
+    assert test_db.list_slskd_challenges(status="open") == []
+    assert test_db.list_slskd_challenges(status="dismissed", include_hidden=True) == []
+
+
+def test_hidden_challenge_surfaces_when_alternative_failed(test_db):
+    cfg = _seed_client(test_db)
+    _seed_library_track(test_db, track_id="trk-1", has_file=0)
+    test_db.create_active_download(
+        ActiveDownload(
+            id="dl-1",
+            title="Artist - Song",
+            artist="Artist",
+            client_id="cl-1",
+            download_hash="sharer::Music/X/a.flac",
+            status=DownloadStatus.QUEUED.value,
+            track_id="trk-1",
+        )
+    )
+    driver = FakeDriver({"Sharer": [_msg(ts=NOW.isoformat())]})
+    assert sc.scan_client(test_db, cfg, driver, NOW, Research()) == 1
+
+    test_db.create_active_download(
+        ActiveDownload(
+            id="dl-2",
+            title="Artist - Song",
+            artist="Artist",
+            client_id="cl-1",
+            download_hash="other::Music/X/a.flac",
+            status=DownloadStatus.DOWNLOADING.value,
+            track_id="trk-1",
+        )
+    )
+    with patch("trackseerr.notifications.notification_dispatcher.dispatch") as mock_dispatch:
+        sc.review_hidden_challenges(test_db, NOW + timedelta(minutes=sc.QUIET_GRACE_MINUTES + 5))
+        mock_dispatch.assert_not_called()
+    assert len(test_db.list_hidden_open_challenges()) == 1
+
+    # Alternative download fails -> hidden challenge now surfaces and notifies admins.
+    test_db.update_download_status("dl-2", DownloadStatus.FAILED.value)
+    with patch("trackseerr.notifications.notification_dispatcher.dispatch") as mock_dispatch:
+        sc.review_hidden_challenges(test_db, NOW + timedelta(minutes=sc.QUIET_GRACE_MINUTES + 6))
+        mock_dispatch.assert_called_once_with(
+            NotificationEvent.SLSKD_CHALLENGE,
+            {"username": "Sharer", "download_title": "Artist - Song"},
+            db=test_db,
+        )
+
+    assert test_db.list_hidden_open_challenges() == []
+    surfaced = test_db.list_slskd_challenges(status="open")
+    assert len(surfaced) == 1
+    assert surfaced[0]["surfaced"] == 1
