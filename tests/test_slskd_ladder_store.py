@@ -361,11 +361,11 @@ def test_convert_peer_blocks_to_strikes_idempotent(tmp_path: Path) -> None:
         with db.reader() as conn:
             bob_row = conn.execute(
                 "SELECT * FROM slskd_peer_strikes WHERE strike_key = ?",
-                ("bob::%2F1.flac",),
+                ("bob::%2f1.flac",),
             ).fetchone()
             ann_row = conn.execute(
                 "SELECT * FROM slskd_peer_strikes WHERE strike_key = ?",
-                ("ann::%2F2.flac",),
+                ("ann::%2f2.flac",),
             ).fetchone()
 
         assert bob_row is not None

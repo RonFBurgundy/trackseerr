@@ -634,8 +634,50 @@ class MigrationsMixin:
         )
         cur.execute("CREATE INDEX IF NOT EXISTS idx_slskd_strikes_user ON slskd_peer_strikes(username)")
 
+    @staticmethod
+    def _normalize_slskd_strike_keys(cur: sqlite3.Cursor) -> None:
+        """Lowercases ``slskd_peer_strikes.strike_key`` idempotently, merging case collisions."""
+        if not cur.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'slskd_peer_strikes'"
+        ).fetchone():
+            return
+        if not cur.execute(
+            "SELECT 1 FROM slskd_peer_strikes WHERE strike_key != LOWER(TRIM(strike_key)) LIMIT 1"
+        ).fetchone():
+            return
+        rows = cur.execute(
+            """
+            SELECT strike_key, username, strikes, last_reason,
+                   first_strike_at, last_strike_at, retry_after
+            FROM slskd_peer_strikes
+            """
+        ).fetchall()
+        grouped: dict[str, list[tuple[Any, ...]]] = {}
+        for row in rows:
+            grouped.setdefault(str(row[0]).strip().lower(), []).append(tuple(row))
+        for norm_key, group in grouped.items():
+            if len(group) == 1 and group[0][0] == norm_key:
+                continue
+            winner = max(group, key=lambda r: (int(r[2] or 0), r[6] or "", r[5] or ""))
+            strikes = max(int(r[2] or 0) for r in group)
+            first_at = min((str(r[4]) for r in group if r[4] is not None), default="")
+            last_at = max((str(r[5]) for r in group if r[5] is not None), default="")
+            retry_after = max((r[6] for r in group if r[6] is not None), default=None)
+            orig_keys = [r[0] for r in group]
+            marks = ",".join("?" for _ in orig_keys)
+            cur.execute(f"DELETE FROM slskd_peer_strikes WHERE strike_key IN ({marks})", orig_keys)
+            cur.execute(
+                """
+                INSERT INTO slskd_peer_strikes (
+                    strike_key, username, strikes, last_reason,
+                    first_strike_at, last_strike_at, retry_after
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (norm_key, winner[1], strikes, winner[3], first_at, last_at, retry_after),
+            )
+
     def _migration_v119(self, cur: sqlite3.Cursor) -> None:
-        """v119: add slskd_user_stats, slskd_pinned_sources, and slskd_challenges.surfaced."""
+        """v119: add slskd_user_stats, slskd_pinned_sources, slskd_challenges.surfaced, request index, and lowercase strike keys."""
         cur.execute(
             """
             CREATE TABLE IF NOT EXISTS slskd_user_stats (
@@ -669,10 +711,12 @@ class MigrationsMixin:
         )
         cur.execute("CREATE INDEX IF NOT EXISTS idx_slskd_pins_track ON slskd_pinned_sources(track_id)")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_slskd_pins_retry ON slskd_pinned_sources(retry_after)")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_active_downloads_request ON active_downloads(request_id)")
         cur.execute("PRAGMA table_info(slskd_challenges)")
         chal_cols = {row[1] for row in cur.fetchall()}
         if "surfaced" not in chal_cols:
             cur.execute("ALTER TABLE slskd_challenges ADD COLUMN surfaced INTEGER NOT NULL DEFAULT 1")
+        self._normalize_slskd_strike_keys(cur)
 
     def _migration_v117(self, cur: sqlite3.Cursor) -> None:
         """v117: replace fingerprint_on_weak_match with three-way import_fingerprint and add import_link_musicbrainz."""

@@ -30,6 +30,11 @@ logger = logging.getLogger(__name__)
 _SLSKD_RELIABILITY_WINDOW_DAYS = 30
 
 
+def _slskd_key(release_id_or_user_key: str) -> str:
+    """Normalizes a Soulseek strike key (release id or ``<user>::``) to stripped lowercase."""
+    return (release_id_or_user_key or "").strip().lower()
+
+
 def _parse_utc_ts(raw: Any) -> Optional[datetime]:
     """Parses a SQLite or ISO-8601 UTC timestamp string into an aware UTC datetime, or None."""
     if not raw:
@@ -793,6 +798,7 @@ class DownloadStoreMixin:
         error_message: Optional[str] = None,
         source_path: Optional[str] = None,
         target_path: Optional[str] = None,
+        credit_slskd: bool = True,
     ) -> bool:
         """Updates status and paths / error for an active download."""
         new_status = str(status).lower()
@@ -817,14 +823,16 @@ class DownloadStoreMixin:
         query = f"UPDATE active_downloads SET {', '.join(updates)} WHERE id = ?"
         with self._lock:
             previous = self.conn.execute(
-                "SELECT status, download_hash, track_id FROM active_downloads WHERE id = ?", (str(download_id),)
+                "SELECT status, download_hash, track_id, request_id FROM active_downloads WHERE id = ?",
+                (str(download_id),),
             ).fetchone()
             cur = self.conn.execute(query, params)
             changed = cur.rowcount > 0
-            if changed and new_status == "imported" and previous is not None:
+            if changed and new_status == "imported" and credit_slskd and previous is not None:
                 self._clear_slskd_state_on_import(
                     previous["download_hash"] or "",
                     previous["track_id"],
+                    previous["request_id"],
                     record_success=previous["status"] != "imported",
                 )
             self.conn.commit()
@@ -1067,7 +1075,7 @@ class DownloadStoreMixin:
         """Removes a download blocklist entry by ID, clearing any Soulseek peer strike for it."""
         with self._lock:
             row = self.conn.execute(
-                "SELECT release_guid FROM download_blocklist WHERE id = ?",
+                "SELECT release_guid, info_hash FROM download_blocklist WHERE id = ?",
                 (str(blocklist_id),),
             ).fetchone()
             cur = self.conn.execute(
@@ -1076,10 +1084,12 @@ class DownloadStoreMixin:
             )
             if cur.rowcount > 0 and row is not None:
                 guid = row["release_guid"] or ""
-                if "::" in guid:
+                ihash = row["info_hash"] or ""
+                key = guid if "::" in guid else (ihash if "::" in ihash else "")
+                if key:
                     self.conn.execute(
                         "DELETE FROM slskd_peer_strikes WHERE strike_key = ?",
-                        (guid,),
+                        (_slskd_key(key),),
                     )
             self.conn.commit()
             return cur.rowcount > 0
@@ -1100,23 +1110,24 @@ class DownloadStoreMixin:
         self,
         download_hash: str,
         track_id: Optional[str],
+        request_id: Optional[str] = None,
         *,
         record_success: bool,
     ) -> None:
         """Clears file/user strikes and pinned sources on import and credits user reliability."""
         user: Optional[str] = None
         if "::" in download_hash:
+            key = _slskd_key(download_hash)
             user = self.slskd_strike_username(download_hash)
-            hash_lower = download_hash.lower()
             if user:
                 self.conn.execute(
-                    "DELETE FROM slskd_peer_strikes WHERE strike_key IN (?, ?, ?)",
-                    (download_hash, hash_lower, f"{user}::"),
+                    "DELETE FROM slskd_peer_strikes WHERE strike_key IN (?, ?)",
+                    (key, _slskd_key(f"{user}::")),
                 )
             else:
                 self.conn.execute(
-                    "DELETE FROM slskd_peer_strikes WHERE strike_key IN (?, ?)",
-                    (download_hash, hash_lower),
+                    "DELETE FROM slskd_peer_strikes WHERE strike_key = ?",
+                    (key,),
                 )
             self.conn.execute(
                 "DELETE FROM slskd_pinned_sources WHERE release_id = ?",
@@ -1126,6 +1137,11 @@ class DownloadStoreMixin:
             self.conn.execute(
                 "DELETE FROM slskd_pinned_sources WHERE track_id = ?",
                 (track_id,),
+            )
+        if request_id:
+            self.conn.execute(
+                "DELETE FROM slskd_pinned_sources WHERE request_id = ?",
+                (request_id,),
             )
         if user and record_success:
             self.record_slskd_success(user)
@@ -1143,6 +1159,7 @@ class DownloadStoreMixin:
         now = datetime.now(timezone.utc)
         now_str = now.strftime("%Y-%m-%d %H:%M:%S")
         cutoff = now - timedelta(days=window_days)
+        strike_key = _slskd_key(release_id)
         username = self.slskd_strike_username(release_id) or ""
 
         with self._lock:
@@ -1152,7 +1169,7 @@ class DownloadStoreMixin:
             )
             row = self.conn.execute(
                 "SELECT strikes, last_strike_at FROM slskd_peer_strikes WHERE strike_key = ?",
-                (release_id,),
+                (strike_key,),
             ).fetchone()
             prev_strikes = 0
             reset_window = False
@@ -1187,7 +1204,7 @@ class DownloadStoreMixin:
                     retry_after = excluded.retry_after
                 """,
                 (
-                    release_id,
+                    strike_key,
                     username,
                     strikes,
                     reason,
@@ -1217,7 +1234,7 @@ class DownloadStoreMixin:
     ) -> dict[str, Any]:
         """Records a peer-wide strike on ``<username>::`` climbing the cooldown ladder."""
         return self.record_slskd_strike(
-            f"{username}::",
+            f"{username.strip().lower()}::",
             reason,
             limit=None,
             cooldowns_minutes=cooldowns_minutes,
@@ -1226,28 +1243,11 @@ class DownloadStoreMixin:
 
     def slskd_cooldown(self, release_id: str) -> Optional[dict[str, Any]]:
         """Returns active cooldown info for the release key or peer key (release key wins), else None."""
-        username = self.slskd_strike_username(release_id)
-        release_lower = release_id.lower()
+        key = _slskd_key(release_id)
+        username = self.slskd_strike_username(key)
         with self.reader() as conn:
             if username:
-                peer_key = f"{username}::"
-                row = conn.execute(
-                    """
-                    SELECT last_reason, strikes, retry_after
-                    FROM slskd_peer_strikes
-                    WHERE strike_key IN (?, ?, ?)
-                      AND retry_after IS NOT NULL
-                      AND retry_after > CURRENT_TIMESTAMP
-                    ORDER BY CASE
-                        WHEN strike_key = ? THEN 0
-                        WHEN strike_key = ? THEN 1
-                        ELSE 2
-                    END
-                    LIMIT 1
-                    """,
-                    (release_id, release_lower, peer_key, release_id, release_lower),
-                ).fetchone()
-            else:
+                peer_key = _slskd_key(f"{username}::")
                 row = conn.execute(
                     """
                     SELECT last_reason, strikes, retry_after
@@ -1258,7 +1258,19 @@ class DownloadStoreMixin:
                     ORDER BY CASE WHEN strike_key = ? THEN 0 ELSE 1 END
                     LIMIT 1
                     """,
-                    (release_id, release_lower, release_id),
+                    (key, peer_key, key),
+                ).fetchone()
+            else:
+                row = conn.execute(
+                    """
+                    SELECT last_reason, strikes, retry_after
+                    FROM slskd_peer_strikes
+                    WHERE strike_key = ?
+                      AND retry_after IS NOT NULL
+                      AND retry_after > CURRENT_TIMESTAMP
+                    LIMIT 1
+                    """,
+                    (key,),
                 ).fetchone()
         if row is None:
             return None
@@ -1272,8 +1284,8 @@ class DownloadStoreMixin:
         """Deletes the strike row for a release key after a successful transfer."""
         with self._lock:
             self.conn.execute(
-                "DELETE FROM slskd_peer_strikes WHERE strike_key IN (?, ?)",
-                (release_id, release_id.lower()),
+                "DELETE FROM slskd_peer_strikes WHERE strike_key = ?",
+                (_slskd_key(release_id),),
             )
             self.conn.commit()
 
@@ -1480,6 +1492,27 @@ class DownloadStoreMixin:
             "cooldown_minutes": cooldown_min,
         }
 
+    def stamp_slskd_pin_tried(self, release_id: str) -> bool:
+        """Stamps a pinned Soulseek source's last_tried_at to now (UTC) so sweeps rotate fairly."""
+        now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+        with self._lock:
+            cur = self.conn.execute(
+                "UPDATE slskd_pinned_sources SET last_tried_at = ? WHERE release_id = ?",
+                (now_str, release_id),
+            )
+            self.conn.commit()
+            return cur.rowcount > 0
+
+    def delete_slskd_pin(self, release_id: str) -> int:
+        """Deletes a single pinned Soulseek source by release ID; returns rows deleted."""
+        with self._lock:
+            cur = self.conn.execute(
+                "DELETE FROM slskd_pinned_sources WHERE release_id = ?",
+                (release_id,),
+            )
+            self.conn.commit()
+            return int(cur.rowcount)
+
     def drop_slskd_pins_for_track(self, track_id: str) -> int:
         """Deletes all pinned Soulseek sources for a library track; returns rows deleted."""
         with self._lock:
@@ -1508,11 +1541,25 @@ class DownloadStoreMixin:
         return [dict(r) for r in rows]
 
     def make_slskd_pins_due_for_user(self, username: str) -> int:
-        """Clears retry_after for a Soulseek user's pinned sources so the next sweep tries them."""
+        """Clears retry_after for a user's pinned sources and drops their user/pin strikes in one transaction."""
+        clean_user = (username or "").strip()
+        if not clean_user:
+            return 0
+        user_key = _slskd_key(f"{clean_user}::")
         with self._lock:
+            pin_rows = self.conn.execute(
+                "SELECT release_id FROM slskd_pinned_sources WHERE LOWER(username) = LOWER(?)",
+                (clean_user,),
+            ).fetchall()
             cur = self.conn.execute(
-                "UPDATE slskd_pinned_sources SET retry_after = NULL WHERE username = ?",
-                (username,),
+                "UPDATE slskd_pinned_sources SET retry_after = NULL WHERE LOWER(username) = LOWER(?)",
+                (clean_user,),
+            )
+            strike_keys = [user_key, *(_slskd_key(r["release_id"]) for r in pin_rows if r["release_id"])]
+            placeholders = ",".join("?" for _ in strike_keys)
+            self.conn.execute(
+                f"DELETE FROM slskd_peer_strikes WHERE strike_key IN ({placeholders})",
+                strike_keys,
             )
             self.conn.commit()
             return int(cur.rowcount)
@@ -1533,8 +1580,11 @@ class DownloadStoreMixin:
                     continue
                 guid = row["release_guid"] or ""
                 ihash = row["info_hash"] or ""
-                release_id = guid if "::" in guid else ihash
-                username = self.slskd_strike_username(release_id) or ""
+                release_id = guid if "::" in guid else (ihash if "::" in ihash else "")
+                username = self.slskd_strike_username(release_id)
+                if not release_id or "::" not in release_id or not username:
+                    continue
+                strike_key = _slskd_key(release_id)
                 created_dt = _parse_utc_ts(row["created_at"]) or now
                 created_str = created_dt.strftime("%Y-%m-%d %H:%M:%S")
                 retry_after_str = (created_dt + timedelta(minutes=first_step_min)).strftime("%Y-%m-%d %H:%M:%S")
@@ -1561,7 +1611,7 @@ class DownloadStoreMixin:
                             ELSE slskd_peer_strikes.retry_after
                         END
                     """,
-                    (release_id, username, reason, created_str, created_str, retry_after_str),
+                    (strike_key, username, reason, created_str, created_str, retry_after_str),
                 )
                 to_delete.append((row["id"],))
             if to_delete:
