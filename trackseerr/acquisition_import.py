@@ -306,6 +306,42 @@ class _ImportJob:
     duplicate_owned_title: Optional[str] = None
     duplicate_owned_track_id: Optional[str] = None
     selected_track_match: Optional[tuple[Path, dict[str, Any]]] = None
+    blocked_destinations: list[str] = field(default_factory=list)
+    blocked_owner_title: Optional[str] = None
+    duplicate_is_twin: bool = False
+    escaped_root: bool = False
+
+
+def _positive_float(val: Any) -> Optional[float]:
+    if val is None:
+        return None
+    try:
+        num = float(val)
+    except (TypeError, ValueError):
+        return None
+    return num if num > 0 else None
+
+
+def _is_recording_twin(owner: Optional[dict[str, Any]], matched: Optional[dict[str, Any]]) -> bool:
+    """True when two distinct catalog track rows represent the same recording."""
+    if not owner or not matched:
+        return False
+    owner_id, matched_id = str(owner.get("id") or ""), str(matched.get("id") or "")
+    if not owner_id or not matched_id or owner_id == matched_id:
+        return False
+    owner_mbid = str(owner.get("mb_recording_id") or "").strip()
+    matched_mbid = str(matched.get("mb_recording_id") or "").strip()
+    if owner_mbid and owner_mbid == matched_mbid and same_song_title(owner.get("title"), matched.get("title")):
+        return True
+    owner_clean = str(owner.get("clean_title") or "").strip()
+    matched_clean = str(matched.get("clean_title") or "").strip()
+    if not owner_clean or owner_clean != matched_clean:
+        return False
+    if not owner.get("album_id") or str(owner.get("album_id")) != str(matched.get("album_id")):
+        return False
+    owner_dur = _positive_float(owner.get("duration_seconds"))
+    matched_dur = _positive_float(matched.get("duration_seconds"))
+    return owner_dur is not None and matched_dur is not None and abs(owner_dur - matched_dur) <= 5.0
 
 
 _LEADING_TRACK_DISC_RE = re.compile(
@@ -1493,6 +1529,10 @@ class ImportPipelineMixin(ImportCatalogMixin):
         job.held_files = []
         job.held_meta = {}
         job.duplicate_files = []
+        job.blocked_destinations = []
+        job.blocked_owner_title = None
+        job.duplicate_is_twin = False
+        job.escaped_root = False
 
     def _apply_matched_track(
         self,
@@ -1657,7 +1697,7 @@ class ImportPipelineMixin(ImportCatalogMixin):
             return False
         if not job.item.get("request_id") and not job.item.get("track_id"):
             return False
-        if job.imported_paths or not job.held_files:
+        if job.imported_paths or not job.held_files or job.blocked_destinations:
             return False
         if download_trigger_kwargs(db, job.download_id).get("trigger") == TRIGGER_MANUAL:
             return False
@@ -1861,6 +1901,50 @@ class ImportPipelineMixin(ImportCatalogMixin):
             job.duplicate_owned_track_id = str(matched["id"])
         return True
 
+    @staticmethod
+    def _book_twin_duplicate(
+        job: _ImportJob,
+        desired_path: Path,
+        owner: dict[str, Any],
+        af: Optional[Path],
+    ) -> None:
+        file_name = af.name if af is not None else desired_path.name
+        logger.info(
+            "Download %s: %s is the same song as '%s' already at %s; discarding as duplicate",
+            job.download_id,
+            file_name,
+            owner.get("title") or desired_path.name,
+            desired_path,
+        )
+        if af is not None:
+            job.duplicate_files.append(str(af))
+        if not job.duplicate_owned_title and owner.get("title"):
+            job.duplicate_owned_title = str(owner["title"])
+        if not job.duplicate_owned_track_id and owner.get("id"):
+            job.duplicate_owned_track_id = str(owner["id"])
+        job.duplicate_is_twin = True
+
+    @staticmethod
+    def _book_destination_hold(
+        job: _ImportJob,
+        desired_path: Path,
+        metadata: dict[str, Any],
+        owner: Optional[dict[str, Any]],
+        af: Optional[Path],
+    ) -> None:
+        owner_label = str(owner["title"]) if owner and owner.get("title") else desired_path.name
+        file_label = af.name if af is not None else desired_path.name
+        logger.warning("Holding %s: destination %s already holds '%s'", file_label, desired_path, owner_label)
+        if af is not None:
+            job.held_files.append(str(af))
+            job.held_meta[str(af)] = metadata
+        job.blocked_destinations.append(str(desired_path))
+        job.blocked_owner_title = owner_label
+        if not job.held_msg:
+            job.held_msg = (
+                f"The file's place in the library already holds '{owner_label}' — check whether it's a different version"
+            )
+
     def _destination_blocks_placement(
         self,
         db: Database,
@@ -1868,20 +1952,72 @@ class ImportPipelineMixin(ImportCatalogMixin):
         desired_path: Path,
         metadata: dict[str, Any],
         matched_expected_track: Optional[dict[str, Any]],
-    ) -> bool:
-        """True when destination already imported in this pass or already exists and is not a strict upgrade."""
+        af: Optional[Path] = None,
+    ) -> str:
+        """Classify whether ``desired_path`` can be written, retargeted, treated as duplicate, held, or blocked."""
         if str(desired_path) in job.imported_paths:
             logger.warning("Two files map to %s; kept the first", desired_path)
-            return True
-        if desired_path.exists():
-            existing = db.get_library_file_by_path(str(desired_path))
-            is_upgrade = False
-            if existing and matched_expected_track and str(existing.get("track_id")) == str(matched_expected_track.get("id")):
-                is_upgrade = self._is_strict_upgrade(db, job, existing, metadata)
-            if not is_upgrade:
+            return "block"
+        if not desired_path.exists():
+            return "place"
+        existing = db.get_library_file_by_path(str(desired_path))
+        owner = (
+            db.get_library_track(str(existing["track_id"]))
+            if existing and existing.get("track_id")
+            else None
+        )
+        if owner is not None and matched_expected_track is not None:
+            if str(owner.get("id") or "") == str(matched_expected_track.get("id") or ""):
+                if existing is not None and self._is_strict_upgrade(db, job, existing, metadata):
+                    return "place"
                 logger.warning("Two files map to %s; kept the first", desired_path)
-                return True
-        return False
+                return "block"
+            if _is_recording_twin(owner, matched_expected_track):
+                if existing is not None and self._is_strict_upgrade(db, job, existing, metadata):
+                    return "retarget"
+                self._book_twin_duplicate(job, desired_path, owner, af)
+                return "duplicate"
+        self._book_destination_hold(job, desired_path, metadata, owner, af)
+        return "hold"
+
+    def _apply_destination_verdict(
+        self,
+        db: Database,
+        job: _ImportJob,
+        target_path: Path,
+        metadata: dict[str, Any],
+        matched_expected_track: Optional[dict[str, Any]],
+        af: Path,
+        *,
+        pre_recycled: Optional[tuple[DisposeResult, dict[str, Any]]] = None,
+        allow_retarget: bool = True,
+        require_unoccupied: bool = False,
+    ) -> tuple[bool, Optional[dict[str, Any]]]:
+        """Classify ``target_path`` and apply retarget/restore side effects; returns (proceed, matched_track)."""
+        verdict = self._destination_blocks_placement(
+            db, job, target_path, metadata, matched_expected_track, af=af
+        )
+        if verdict == "place":
+            if require_unoccupied and target_path.exists():
+                logger.warning("Two files map to %s; kept the first", target_path)
+                if pre_recycled is not None:
+                    restore_recycled(pre_recycled[0])
+                return False, matched_expected_track
+            return True, matched_expected_track
+        if verdict == "retarget" and allow_retarget and not require_unoccupied:
+            existing = db.get_library_file_by_path(str(target_path))
+            owner = (
+                db.get_library_track(str(existing["track_id"]))
+                if existing and existing.get("track_id")
+                else None
+            )
+            if owner is not None:
+                return True, owner
+        if verdict == "retarget" and require_unoccupied:
+            logger.warning("Two files map to %s; kept the first", target_path)
+        if pre_recycled is not None:
+            restore_recycled(pre_recycled[0])
+        return False, matched_expected_track
 
     def _place_one_file(  # noqa: C901, PLR0915
         self,
@@ -2091,7 +2227,10 @@ class ImportPipelineMixin(ImportCatalogMixin):
 
         target_str = build_track_path(metadata, ctx.media_settings)
         desired_path = Path(target_str).resolve()
-        if self._destination_blocks_placement(db, job, desired_path, metadata, matched_expected_track):
+        proceed, matched_expected_track = self._apply_destination_verdict(
+            db, job, desired_path, metadata, matched_expected_track, af
+        )
+        if not proceed:
             return
 
         pre_recycled = self._recycle_in_place_target(
@@ -2100,21 +2239,39 @@ class ImportPipelineMixin(ImportCatalogMixin):
         final_target = desired_path if pre_recycled is not None else resolve_collision(target_str)
         target_path = Path(final_target).resolve()
         if not target_path.is_relative_to(job.root_path):
+            job.escaped_root = True
             logger.error("Destination %s escapes music root %s", target_path, job.root_path)
             if pre_recycled is not None:
                 restore_recycled(pre_recycled[0])
             return
 
-        if str(target_path) != str(desired_path) and self._destination_blocks_placement(
-            db, job, target_path, metadata, matched_expected_track
-        ):
-            if pre_recycled is not None:
-                restore_recycled(pre_recycled[0])
-            return
+        if str(target_path) != str(desired_path):
+            proceed, matched_expected_track = self._apply_destination_verdict(
+                db,
+                job,
+                target_path,
+                metadata,
+                matched_expected_track,
+                af,
+                pre_recycled=pre_recycled,
+                allow_retarget=False,
+            )
+            if not proceed:
+                return
 
         if target_path.exists() and pre_recycled is None:
-            logger.warning("Two files map to %s; kept the first", target_path)
-            return
+            proceed, matched_expected_track = self._apply_destination_verdict(
+                db,
+                job,
+                target_path,
+                metadata,
+                matched_expected_track,
+                af,
+                allow_retarget=False,
+                require_unoccupied=True,
+            )
+            if not proceed:
+                return
 
         try:
             placed_path = place_audio_file(af, target_path, mode=job.import_mode)
@@ -2295,8 +2452,22 @@ class ImportPipelineMixin(ImportCatalogMixin):
             return False
 
         if not job.imported_paths:
+            if job.blocked_destinations:
+                db.set_download_unmatched_files(job.download_id, job.held_files)
+                owner_label = job.blocked_owner_title or Path(job.blocked_destinations[0]).name
+                msg = job.held_msg or (
+                    f"The file's place in the library already holds '{owner_label}' — check whether it's a different version"
+                )
+                db.update_download_status(
+                    job.download_id, status=DownloadStatus.WARNING.value, error_message=msg
+                )
+                return False
             logger.error("No audio files were successfully imported for download %s", job.download_id)
-            err_msg = "Destination escaped music root or placement failed"
+            err_msg = (
+                "Destination escaped music root"
+                if job.escaped_root
+                else "No file could be placed in the library"
+            )
             db.update_download_status(
                 job.download_id,
                 status=DownloadStatus.FAILED.value,
@@ -2427,7 +2598,7 @@ class ImportPipelineMixin(ImportCatalogMixin):
             db.update_request_status(job.item["request_id"], RequestStatus.AVAILABLE.value)
 
         owned_elsewhere = bool(track_id and not has_file and owned and owned.get("cutoff_met"))
-        if not satisfied or owned_elsewhere:
+        if not satisfied or (owned_elsewhere and not job.duplicate_is_twin):
             owned_title = getattr(job, "duplicate_owned_title", None)
             if not owned_title and owned and owned.get("title"):
                 owned_title = owned["title"]
