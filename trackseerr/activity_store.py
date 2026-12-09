@@ -18,6 +18,33 @@ from trackseerr.storage_common import (
 
 logger = logging.getLogger(__name__)
 
+# Excludes a below-cutoff track `t` (with below-cutoff file `f`) when another track `o`
+# by the same artist in the same directory already has a cutoff-met file (`of2`), matched by
+# (mb_recording_id, clean_title) or (album_id, clean_title). Split into two NOT EXISTS with
+# CROSS JOIN so SQLite drives from `library_tracks o` (idx_lib_tracks_mb_rec / idx_lib_tracks_clean_title)
+# and looks up `of2` via idx_lib_files_track_cutoff instead of scanning library_files by cutoff_met.
+_SAME_FOLDER_TWIN_MET = """
+    NOT EXISTS (
+        SELECT 1 FROM library_tracks o
+        CROSS JOIN library_files of2
+        WHERE of2.track_id = o.id AND of2.cutoff_met = 1
+          AND t.mb_recording_id IS NOT NULL AND t.mb_recording_id != ''
+          AND o.mb_recording_id = t.mb_recording_id
+          AND o.clean_title = t.clean_title
+          AND o.id != t.id AND o.artist_id = t.artist_id
+          AND rtrim(of2.file_path, replace(of2.file_path, '/', '')) = rtrim(f.file_path, replace(f.file_path, '/', ''))
+    )
+    AND NOT EXISTS (
+        SELECT 1 FROM library_tracks o
+        CROSS JOIN library_files of2
+        WHERE of2.track_id = o.id AND of2.cutoff_met = 1
+          AND o.album_id = t.album_id
+          AND o.clean_title = t.clean_title
+          AND o.id != t.id AND o.artist_id = t.artist_id
+          AND rtrim(of2.file_path, replace(of2.file_path, '/', '')) = rtrim(f.file_path, replace(f.file_path, '/', ''))
+    )
+"""
+
 
 class ActivityStoreMixin:
     # -------------------------------------------------------------------------
@@ -344,7 +371,7 @@ class ActivityStoreMixin:
         WHERE t.monitored = 1 AND al.monitored = 1 AND ar.monitored = 1
           AND NOT EXISTS (SELECT 1 FROM library_files f WHERE f.track_id = t.id)
     """
-    _WANTED_CUTOFF_FROM = """
+    _WANTED_CUTOFF_FROM = f"""
         FROM library_tracks t
         JOIN library_albums al ON al.id = t.album_id
         JOIN library_artists ar ON ar.id = t.artist_id
@@ -355,6 +382,7 @@ class ActivityStoreMixin:
         LEFT JOIN quality_profiles dp ON dp.id = (SELECT id FROM quality_profiles WHERE is_default = 1 LIMIT 1)
         WHERE t.monitored = 1 AND al.monitored = 1 AND ar.monitored = 1
           AND COALESCE(qp.upgrade_allowed, dp.upgrade_allowed, 1) = 1
+          AND {_SAME_FOLDER_TWIN_MET}
     """
     _WANTED_SELECT = """
         SELECT t.id AS id, t.id AS track_id, t.album_id AS album_id, ar.name AS artist, al.title AS album,
@@ -511,7 +539,7 @@ class ActivityStoreMixin:
 
         Least recently searched first (never-searched first), so successive sweeps rotate through the whole list.
         """
-        sql = """
+        sql = f"""
             SELECT
                 t.id AS track_id,
                 t.title AS track_title,
@@ -532,6 +560,7 @@ class ActivityStoreMixin:
               AND al.monitored = 1
               AND ar.monitored = 1
               AND f.cutoff_met = 0
+              AND {_SAME_FOLDER_TWIN_MET}
             ORDER BY (t.last_searched_at IS NOT NULL) ASC, t.last_searched_at ASC,
                      ar.name ASC, al.year ASC, t.disc_number ASC, t.track_number ASC
             LIMIT ?
