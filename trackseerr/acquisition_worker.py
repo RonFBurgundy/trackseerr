@@ -840,6 +840,12 @@ class AcquisitionWorker(ImportPipelineMixin):
         if last is not None and now - last < slskd_challenges.SCAN_INTERVAL_SECONDS:
             return
         self._last_challenge_scan = now
+        utc_now = datetime.now(timezone.utc)
+        try:
+            db.expire_slskd_challenges(utc_now.isoformat())
+            slskd_challenges.review_hidden_challenges(db, utc_now)
+        except (sqlite3.Error, LookupError, OSError, ValueError, TypeError, AttributeError) as exc:
+            logger.warning("slskd challenge housekeeping failed: %s", safe_exc(exc))
         try:
             clients = db.list_download_clients(enabled_only=True)
         except sqlite3.Error as exc:
@@ -850,8 +856,8 @@ class AcquisitionWorker(ImportPipelineMixin):
                 continue
             try:
                 driver = get_acquisition_driver(cfg)
-                slskd_challenges.scan_client(db, cfg, driver, datetime.now(timezone.utc), _research_after_failure)
-            except (sqlite3.Error, httpx.HTTPError, OSError, ValueError, TypeError, AttributeError) as exc:
+                slskd_challenges.scan_client(db, cfg, driver, utc_now, _research_after_failure)
+            except (sqlite3.Error, httpx.HTTPError, OSError, ValueError, TypeError, AttributeError, LookupError) as exc:
                 logger.warning("slskd challenge scan failed for client %s: %s", cfg.get("name") or cfg.get("id"), safe_exc(exc))
 
     def _sweep_slskd_folders(self, db: Database, media_settings: dict[str, Any]) -> None:

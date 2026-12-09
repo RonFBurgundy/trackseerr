@@ -280,23 +280,27 @@ def test_surface_slskd_challenge_is_atomic_compare_and_set(test_db):
     assert test_db.get_slskd_challenge(chal["id"])["surfaced"] == 1
 
 
-def test_housekeeping_runs_at_most_once_per_50s_cycle(test_db, monkeypatch):
+def test_housekeeping_runs_once_per_scan_cycle(test_db, monkeypatch):
+    from trackseerr.acquisition_worker import AcquisitionWorker
+
     _seed_client(test_db)
     test_db.create_download_client(
         DownloadClientConfig(id="cl-2", name="slskd-2", driver_type=DownloadDriverType.SLSKD, host_url="http://slskd:5031")
     )
-    monkeypatch.setattr(sc, "_last_housekeeping_at", None)
-    times = iter([100.0, 110.0, 150.0])
-    monkeypatch.setattr(sc.time, "monotonic", lambda: next(times))
+    worker = AcquisitionWorker()
+    times = iter([100.0, 110.0, 170.0])
+    monkeypatch.setattr("trackseerr.acquisition_worker.time.monotonic", lambda: next(times))
 
-    with patch.object(test_db, "expire_slskd_challenges", wraps=test_db.expire_slskd_challenges) as mock_expire, patch.object(
+    with patch("trackseerr.acquisition_worker.get_acquisition_driver", return_value=FakeDriver()), patch.object(
+        test_db, "expire_slskd_challenges", wraps=test_db.expire_slskd_challenges
+    ) as mock_expire, patch.object(
         sc, "review_hidden_challenges", wraps=sc.review_hidden_challenges
     ) as mock_review:
-        sc.scan_client(test_db, {"id": "cl-1"}, FakeDriver(), NOW, Research())
-        sc.scan_client(test_db, {"id": "cl-2"}, FakeDriver(), NOW, Research())
+        worker._scan_slskd_challenges(test_db)
+        worker._scan_slskd_challenges(test_db)
         assert mock_expire.call_count == 1
         assert mock_review.call_count == 1
 
-        sc.scan_client(test_db, {"id": "cl-1"}, FakeDriver(), NOW, Research())
+        worker._scan_slskd_challenges(test_db)
         assert mock_expire.call_count == 2
         assert mock_review.call_count == 2

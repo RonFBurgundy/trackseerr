@@ -11,7 +11,6 @@ from __future__ import annotations
 import logging
 import re
 import sqlite3
-import time
 from datetime import datetime, timedelta
 from typing import Any, Callable, Optional
 
@@ -25,12 +24,9 @@ logger = logging.getLogger(__name__)
 GATE_DAYS = 7
 UNLOCK_DAYS = 7
 SCAN_INTERVAL_SECONDS = 60
-HOUSEKEEPING_INTERVAL_SECONDS = 50.0
 QUIET_GRACE_MINUTES = 30
 MAX_REPLY_CHARS = 200
 _WRONG_SONG_DISCARD_PREFIX = "Discarded a file that is a different song"
-
-_last_housekeeping_at: float | None = None
 
 _ACTIVE_STATUSES = (
     DownloadStatus.QUEUED.value,
@@ -144,7 +140,7 @@ def _challenge_item_state(db: Database, download_id: str | None) -> Optional[str
         req = db.get_request(str(request_id))
         if req is None or req.get("status") in (RequestStatus.REJECTED.value, "cancelled", "denied"):
             return "rejected"
-        if req.get("status") == RequestStatus.AVAILABLE.value:
+        if req.get("status") == RequestStatus.AVAILABLE.value and req.get("cutoff_met", 1):
             return "satisfied"
 
     with db.reader() as conn:
@@ -184,20 +180,21 @@ def _has_library_file(conn: sqlite3.Connection, track_id: str | None, album_id: 
     return False
 
 
+_DISMISS_REASONS = {
+    "satisfied": "the song came from another source",
+    "orphan": "the linked download no longer exists",
+    "rejected": "the request was cancelled or denied",
+}
+
+
 def _dismiss_for_state(db: Database, chal: dict[str, Any], state: str | None) -> bool:
-    if state == "satisfied":
-        dismiss_challenge(db, chal["id"])
-        logger.info("Dismissed %s's chat check: the song came from another source", chal["username"])
-        return True
-    if state == "orphan":
-        dismiss_challenge(db, chal["id"])
-        logger.info("Dismissed %s's chat check: the linked download no longer exists", chal["username"])
-        return True
-    if state == "rejected":
-        dismiss_challenge(db, chal["id"])
-        logger.info("Dismissed %s's chat check: the request was cancelled or denied", chal["username"])
-        return True
-    return False
+    reason = _DISMISS_REASONS.get(state or "")
+    if reason is None:
+        return False
+    if db.set_slskd_challenge_status(chal["id"], "dismissed") is None:
+        return False
+    logger.info("Dismissed %s's chat check: %s", chal["username"], reason)
+    return True
 
 
 def review_hidden_challenges(db: Database, now: datetime) -> None:
@@ -217,16 +214,6 @@ def review_hidden_challenges(db: Database, now: datetime) -> None:
     for chal in db.list_slskd_challenges(status="open"):
         state = _challenge_item_state(db, chal.get("download_id"))
         _dismiss_for_state(db, chal, state)
-
-
-def _run_housekeeping_if_due(db: Database, now: datetime, now_iso: str) -> None:
-    global _last_housekeeping_at
-    mono_now = time.monotonic()
-    if _last_housekeeping_at is not None and (mono_now - _last_housekeeping_at) < HOUSEKEEPING_INTERVAL_SECONDS:
-        return
-    _last_housekeeping_at = mono_now
-    db.expire_slskd_challenges(now_iso)
-    review_hidden_challenges(db, now)
 
 
 def _record_and_route_challenge(
@@ -286,7 +273,6 @@ def scan_client(
     """Scans one slskd client's chat for challenges from sharers we are downloading from; returns new challenges."""
     client_id = str(cfg.get("id"))
     now_iso = now.isoformat()
-    _run_housekeeping_if_due(db, now, now_iso)
 
     items_by_sharer: dict[str, list[dict[str, Any]]] = {}
     active = db.list_active_downloads(
