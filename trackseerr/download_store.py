@@ -1507,6 +1507,16 @@ class DownloadStoreMixin:
             ).fetchall()
         return [dict(r) for r in rows]
 
+    def make_slskd_pins_due_for_user(self, username: str) -> int:
+        """Clears retry_after for a Soulseek user's pinned sources so the next sweep tries them."""
+        with self._lock:
+            cur = self.conn.execute(
+                "UPDATE slskd_pinned_sources SET retry_after = NULL WHERE username = ?",
+                (username,),
+            )
+            self.conn.commit()
+            return int(cur.rowcount)
+
     def convert_slskd_peer_blocks(self) -> dict[str, int]:
         """Converts Soulseek peer-availability blocklist rows (any scope) into cooldown strike rows."""
         slskd_where = "(release_guid LIKE '%::%' OR info_hash LIKE '%::%')"
