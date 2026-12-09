@@ -76,7 +76,8 @@ def _dl(
     track_id: str | None = "trk-1",
     request_id: str | None = None,
 ) -> dict:
-    db.conn.execute("PRAGMA foreign_keys = OFF")
+    with db._lock:
+        db.conn.execute("PRAGMA foreign_keys = OFF")
     row = db.create_active_download(
         ActiveDownload(
             id=download_id,
@@ -89,12 +90,13 @@ def _dl(
             request_id=request_id,
         )
     )
-    db.conn.execute(
-        "UPDATE active_downloads SET progress = ?, "
-        "created_at = datetime('now', ?), progress_updated_at = datetime('now', ?) WHERE id = ?",
-        (progress, f"-{created_min_ago} minutes", f"-{created_min_ago} minutes", download_id),
-    )
-    db.conn.commit()
+    with db._lock:
+        db.conn.execute(
+            "UPDATE active_downloads SET progress = ?, "
+            "created_at = datetime('now', ?), progress_updated_at = datetime('now', ?) WHERE id = ?",
+            (progress, f"-{created_min_ago} minutes", f"-{created_min_ago} minutes", download_id),
+        )
+        db.conn.commit()
     return row
 
 
@@ -322,7 +324,8 @@ def test_sole_source_pins_and_gets_longer_queue_patience(test_db, tmp_path):
 
     coordinator = AcquisitionCoordinator()
     with patch.object(coordinator, "search_with_fallback", return_value=[rare_cand]), \
-            patch("trackseerr.acquisition_coordinator.get_acquisition_driver", return_value=grab_driver):
+            patch("trackseerr.acquisition_coordinator.get_acquisition_driver", return_value=grab_driver), \
+            patch("trackseerr.acquisition_coordinator.notification_dispatcher.dispatch"):
         res = coordinator.search_and_grab(
             artist="Artist",
             title="Rare Song",
@@ -345,12 +348,13 @@ def test_sole_source_pins_and_gets_longer_queue_patience(test_db, tmp_path):
     assert test_db.slskd_user_reliability("rareuser") == {"attempts": 1, "successes": 0}
 
     # Queued 20 minutes: NOT failed because pinned source gets 360 min queue patience
-    test_db.conn.execute(
-        "UPDATE active_downloads SET created_at = datetime('now', '-20 minutes'), "
-        "progress_updated_at = datetime('now', '-20 minutes') WHERE id = ?",
-        (dl_id,),
-    )
-    test_db.conn.commit()
+    with test_db._lock:
+        test_db.conn.execute(
+            "UPDATE active_downloads SET created_at = datetime('now', '-20 minutes'), "
+            "progress_updated_at = datetime('now', '-20 minutes') WHERE id = ?",
+            (dl_id,),
+        )
+        test_db.conn.commit()
     driver_20m, row_20m = _poll(
         test_db,
         tmp_path,
@@ -362,13 +366,15 @@ def test_sole_source_pins_and_gets_longer_queue_patience(test_db, tmp_path):
     assert test_db.slskd_cooldown(rare_cand.download_id) is None
 
     # Queued 7 hours (420 minutes > 360): failed with file strike, no blocklist
-    test_db.conn.execute(
-        "UPDATE active_downloads SET created_at = datetime('now', '-420 minutes'), "
-        "progress_updated_at = datetime('now', '-420 minutes') WHERE id = ?",
-        (dl_id,),
-    )
-    test_db.conn.commit()
-    with patch("trackseerr.acquisition_worker.notification_dispatcher.dispatch") as notify:
+    with test_db._lock:
+        test_db.conn.execute(
+            "UPDATE active_downloads SET created_at = datetime('now', '-420 minutes'), "
+            "progress_updated_at = datetime('now', '-420 minutes') WHERE id = ?",
+            (dl_id,),
+        )
+        test_db.conn.commit()
+    with patch("trackseerr.acquisition_worker.notification_dispatcher.dispatch") as notify, \
+            patch("trackseerr.backlog_worker.backlog_worker.queue_wanted_search", return_value={"queued": 1}):
         driver_7h, row_7h = _poll(
             test_db,
             tmp_path,
@@ -396,7 +402,8 @@ def test_two_sources_do_not_pin(test_db):
 
     coordinator = AcquisitionCoordinator()
     with patch.object(coordinator, "search_with_fallback", return_value=[u1, u2]), \
-            patch("trackseerr.acquisition_coordinator.get_acquisition_driver", return_value=grab_driver):
+            patch("trackseerr.acquisition_coordinator.get_acquisition_driver", return_value=grab_driver), \
+            patch("trackseerr.acquisition_coordinator.notification_dispatcher.dispatch"):
         res = coordinator.search_and_grab(
             artist="Artist",
             title="Song",

@@ -394,8 +394,27 @@ def _slskd_candidate_username(cand: AcquisitionSearchResult) -> Optional[str]:
     return Database.slskd_strike_username(cand.download_id)
 
 
+_NON_SLSKD_MARKER = "*non-slskd*"
+
+
+def _record_dropped_source(
+    dropped: Optional[set[str]],
+    candidate: AcquisitionSearchResult,
+) -> None:
+    """Records a blocklisted or cooling candidate's source into ``dropped`` for sole-source checks."""
+    if dropped is None:
+        return
+    if _protocol_group(candidate.protocol) == "slskd":
+        user = _slskd_candidate_username(candidate)
+        if user:
+            dropped.add(user.lower())
+    else:
+        dropped.add(_NON_SLSKD_MARKER)
+
+
 def _sole_slskd_source(
     ranked: list[tuple[AcquisitionSearchResult, EvaluationResult]],
+    dropped: Optional[set[str]] = None,
 ) -> Optional[str]:
     """Returns the Soulseek username when every ranked candidate is slskd from one user, else None."""
     if not ranked:
@@ -410,15 +429,27 @@ def _sole_slskd_source(
         usernames.setdefault(user.lower(), user)
         if len(usernames) > 1:
             return None
-    return next(iter(usernames.values())) if len(usernames) == 1 else None
+    if len(usernames) != 1:
+        return None
+    sole_key, sole_user = next(iter(usernames.items()))
+    if dropped:
+        for item in dropped:
+            low = item.lower()
+            if low == _NON_SLSKD_MARKER or low != sole_key:
+                return None
+    return sole_user
 
 
 def _mark_unreliable_slskd_peers(
     db: Database,
     ranked: list[tuple[AcquisitionSearchResult, EvaluationResult]],
+    dropped: Optional[set[str]] = None,
 ) -> None:
     """Marks chronically unreliable Soulseek peers (``attempts >= 10`` and ``< 10%`` success) unless sole source."""
-    if _sole_slskd_source(ranked) is not None:
+    for candidate, _ in ranked:
+        if isinstance(candidate.extra, dict):
+            candidate.extra.pop("peer_unreliable", None)
+    if _sole_slskd_source(ranked, dropped) is not None:
         return
     cache: dict[str, bool] = {}
     for candidate, _ in ranked:
@@ -454,9 +485,12 @@ def _pin_sole_slskd_source(
     track_id: Optional[str],
     album_id: Optional[str],
     request_id: Optional[str],
+    dropped: Optional[set[str]] = None,
 ) -> None:
     """Pins a sole Soulseek source so the worker grants extended queue patience."""
-    sole_user = _sole_slskd_source(ranked)
+    if candidate.item_type != "track" or "::dir::" in (candidate.download_id or ""):
+        return
+    sole_user = _sole_slskd_source(ranked, dropped)
     if sole_user is None:
         return
     extra = candidate.extra or {}
@@ -523,7 +557,10 @@ def _is_candidate_blocked(db: Database, candidate: AcquisitionSearchResult) -> b
 
 
 def _apply_blocklist(
-    db: Database, candidates: list[AcquisitionSearchResult], include_blocklisted: bool
+    db: Database,
+    candidates: list[AcquisitionSearchResult],
+    include_blocklisted: bool,
+    dropped: Optional[set[str]] = None,
 ) -> list[AcquisitionSearchResult]:
     """Drops blocklisted/cooling candidates, or keeps them flagged ``extra["blocklisted"]`` when ``include_blocklisted``."""
     kept: list[AcquisitionSearchResult] = []
@@ -535,6 +572,7 @@ def _apply_blocklist(
         )
         if entry is not None:
             if not include_blocklisted:
+                _record_dropped_source(dropped, candidate)
                 logger.info("Skipping blocklisted release candidate during search: '%s'", candidate.title)
                 continue
             candidate.extra = {
@@ -553,6 +591,7 @@ def _apply_blocklist(
         if cooldown is not None:
             reason = cooldown.get("reason") or "Peer cooling down"
             if not include_blocklisted:
+                _record_dropped_source(dropped, candidate)
                 logger.info(
                     "Skipping Soulseek file '%s': peer cooling down (%s) until %s",
                     candidate.title,
@@ -1158,6 +1197,7 @@ class AcquisitionCoordinator:
         slskd_only: bool = False,
         slskd_query_text: Optional[str] = None,
         stats: Optional[SearchStats] = None,
+        dropped: Optional[set[str]] = None,
     ) -> list[AcquisitionSearchResult]:
         """Queries all enabled Torznab/Newznab indexers and slskd clients.
 
@@ -1180,7 +1220,7 @@ class AcquisitionCoordinator:
             if current_rung == 1:
                 all_results.extend(_search_pack_index(db, artist, title, album, context, errors))
         all_results.extend(_search_slskd(db, artist, title, album, context, errors, slskd_query_text, stats))
-        return _apply_blocklist(db, all_results, include_blocklisted)
+        return _apply_blocklist(db, all_results, include_blocklisted, dropped=dropped)
 
     @staticmethod
     def _candidate_text(result: AcquisitionSearchResult) -> str:
@@ -1250,6 +1290,7 @@ class AcquisitionCoordinator:
         context: Optional[SearchContext] = None,
         start_rung: int = 4,
         include_blocklisted: bool = False,
+        dropped: Optional[set[str]] = None,
     ) -> list[AcquisitionSearchResult]:
         miss_key = (artist, title or album or "")
         if _tier_recently_missed(miss_key):
@@ -1269,6 +1310,7 @@ class AcquisitionCoordinator:
                 slskd_only=True,
                 slskd_query_text=text,
                 stats=stats,
+                dropped=dropped,
             )
             if stats.slskd_offline:
                 return []
@@ -1295,6 +1337,7 @@ class AcquisitionCoordinator:
         db: Optional[Database],
         context: Optional[SearchContext] = None,
         include_blocklisted: bool = False,
+        dropped: Optional[set[str]] = None,
     ) -> list[AcquisitionSearchResult]:
         """Searches with the raw query, then simpler rungs, returning the first non-empty result list.
 
@@ -1303,7 +1346,14 @@ class AcquisitionCoordinator:
         """
         if _artist_banned(artist):
             tier_results = self._banned_term_tier(
-                artist, title, album, db, context, start_rung=1, include_blocklisted=include_blocklisted
+                artist,
+                title,
+                album,
+                db,
+                context,
+                start_rung=1,
+                include_blocklisted=include_blocklisted,
+                dropped=dropped,
             )
             if tier_results:
                 return tier_results
@@ -1321,6 +1371,7 @@ class AcquisitionCoordinator:
                 include_blocklisted=include_blocklisted,
                 context=dataclasses.replace(context or SearchContext(), rung=number),
                 stats=stats_arg,
+                dropped=dropped,
             )
             found = len(results)
             results = self._relevant(results, number, artist, title, album)
@@ -1343,6 +1394,7 @@ class AcquisitionCoordinator:
                 context,
                 start_rung=len(rungs) + 1,
                 include_blocklisted=include_blocklisted,
+                dropped=dropped,
             )
             if tier_results:
                 return tier_results
@@ -1360,6 +1412,7 @@ class AcquisitionCoordinator:
         item_type: Optional[str] = None,
         preferred_protocol: Optional[str] = None,
         artist_tags: Optional[list[str]] = None,
+        dropped: Optional[set[str]] = None,
     ) -> list[tuple[AcquisitionSearchResult, EvaluationResult]]:
         """Evaluates candidates against the QualityProfile and ranks the acceptable ones.
 
@@ -1391,9 +1444,13 @@ class AcquisitionCoordinator:
             except sqlite3.Error as e:
                 logger.warning("Could not load tracklist for album %s: %s", album_id, e)
         ranked: list[tuple[AcquisitionSearchResult, EvaluationResult]] = []
+        eval_dropped: set[str] = set(dropped) if dropped else set()
 
         for candidate in candidates:
             if db is not None and _is_candidate_blocked(db, candidate):
+                _record_dropped_source(eval_dropped, candidate)
+                if dropped is not None:
+                    _record_dropped_source(dropped, candidate)
                 continue
 
             skip = _skip_reason(candidate, item_type, duration, tracks)
@@ -1423,7 +1480,7 @@ class AcquisitionCoordinator:
                 ranked.append((candidate, eval_res))
 
         if db is not None and ranked:
-            _mark_unreliable_slskd_peers(db, ranked)
+            _mark_unreliable_slskd_peers(db, ranked, eval_dropped or None)
         ranked.sort(key=lambda item: candidate_rank(item[0], item[1], preferred_protocol), reverse=True)
         return ranked
 
@@ -1652,7 +1709,10 @@ class AcquisitionCoordinator:
             track_id=track_id,
             album_id=album_id,
         )
-        candidates = self.search_with_fallback(artist, title, album, db, context=search_context)
+        dropped_sources: set[str] = set()
+        candidates = self.search_with_fallback(
+            artist, title, album, db, context=search_context, dropped=dropped_sources
+        )
 
         # 3. Evaluate and rank (protocol preference comes from the delay profile that applies to this artist)
         tags = delay_gate.artist_tags(db, artist)
@@ -1667,6 +1727,7 @@ class AcquisitionCoordinator:
             item_type=item_type,
             preferred_protocol=preferred_protocol,
             artist_tags=tags,
+            dropped=dropped_sources,
         )
         if min_score is not None:
             ranked = [item for item in ranked if item[1].score > min_score]
@@ -1778,7 +1839,19 @@ class AcquisitionCoordinator:
             replacement_issue_id=replacement_issue_id,
             trigger=trigger,
             claimed=claimed,
+            dropped=dropped_sources,
         )
+
+    def _clear_peer_offline_note(self, db: Database, request_id: Optional[str]) -> None:
+        if not request_id:
+            return
+        try:
+            req_row = db.get_request(request_id)
+        except sqlite3.Error as exc:
+            logger.warning("Could not read request %s after grab: %s", request_id, exc)
+            return
+        if req_row and req_row.get("status_reason") == "peer_offline":
+            self._clear_stale_request_note(db, request_id, req_row)
 
     def _grab_with_peer_fallback(
         self,
@@ -1797,6 +1870,7 @@ class AcquisitionCoordinator:
         replacement_issue_id: Optional[str],
         trigger: GrabTrigger,
         claimed: Optional[dict[str, Any]],
+        dropped: Optional[set[str]] = None,
     ) -> dict[str, Any]:
         """Try grabbing ``top_candidate``; on offline Soulseek peer, drop that user and try up to 3 attempts total."""
         grabbed = False
@@ -1813,6 +1887,7 @@ class AcquisitionCoordinator:
             track_id=track_id,
             album_id=album_id,
             request_id=request_id,
+            dropped=dropped,
         )
         try:
             for attempt in range(3):
@@ -1834,12 +1909,18 @@ class AcquisitionCoordinator:
                 )
                 if result.get("success"):
                     grabbed = True
+                    self._clear_peer_offline_note(db, request_id)
                     return result
                 if not result.get("peer_unavailable") or attempt == 2:
                     break
-                failed_user = result.get("peer_username") or _slskd_candidate_username(candidate)
+                failed_user = (result.get("peer_username") or _slskd_candidate_username(candidate) or "").strip()
                 if failed_user:
-                    remaining = [(c, r) for c, r in remaining if _slskd_candidate_username(c) != failed_user]
+                    failed_key = failed_user.lower()
+                    remaining = [
+                        (c, r)
+                        for c, r in remaining
+                        if (_slskd_candidate_username(c) or "").lower() != failed_key
+                    ]
                 else:
                     remaining = [(c, r) for c, r in remaining if c.download_id != candidate.download_id]
                 candidate, ev_res, _ = self._select_grab_candidate(remaining, db)
@@ -1871,7 +1952,7 @@ class AcquisitionCoordinator:
         """A new grab supersedes an earlier download failure or sync-wait note on the request."""
         if keep_whole_release or not request_id or not req_row:
             return
-        if req_row.get("status_reason") not in ("download_failed", "awaiting_sync", "whole_release"):
+        if req_row.get("status_reason") not in ("download_failed", "awaiting_sync", "whole_release", "peer_offline"):
             return
         try:
             db.set_request_outcome(request_id, None, None, schedule=False)
@@ -1981,6 +2062,10 @@ class AcquisitionCoordinator:
                     cooldown_min = int(strike_info["cooldown_minutes"])
                 except sqlite3.Error as db_err:
                     logger.warning("Could not record slskd peer strike for %s: %s", exc.username, db_err)
+                try:
+                    db.record_slskd_attempt(exc.username)
+                except sqlite3.Error as stat_err:
+                    logger.warning("Could not record slskd attempt for %s: %s", exc.username, stat_err)
             logger.info(
                 "Soulseek peer %s unavailable for '%s' (%s); cooling down for %d min",
                 exc.username,

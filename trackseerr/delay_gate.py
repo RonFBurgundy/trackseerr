@@ -171,7 +171,11 @@ def rank_beats(held: Any, new: Any) -> bool:
 
 
 def candidate_to_dict(candidate: AcquisitionSearchResult) -> dict[str, Any]:
-    return {name: getattr(candidate, name) for name in _CANDIDATE_FIELDS}
+    data = {name: getattr(candidate, name) for name in _CANDIDATE_FIELDS}
+    extra = data.get("extra")
+    if isinstance(extra, dict) and "peer_unreliable" in extra:
+        data["extra"] = {k: v for k, v in extra.items() if k != "peer_unreliable"}
+    return data
 
 
 def candidate_from_dict(data: dict[str, Any]) -> AcquisitionSearchResult:

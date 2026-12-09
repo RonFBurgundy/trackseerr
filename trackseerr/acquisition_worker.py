@@ -1065,6 +1065,7 @@ class AcquisitionWorker(ImportPipelineMixin):
             item["id"],
             status=DownloadStatus.IMPORTED.value,
             error_message=msg,
+            credit_slskd=satisfied,
         )
         if satisfied and item.get("request_id"):
             db.update_request_status(item["request_id"], RequestStatus.AVAILABLE.value)
