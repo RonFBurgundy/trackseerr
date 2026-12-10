@@ -1,5 +1,4 @@
 import React, { useCallback, useState } from 'react';
-import { Disc, Music, Heart } from 'lucide-react';
 import type { ArtistDiscographyAlbum, DiscoveryItem, AudioPreviewTrack } from '@/types/models';
 import {
   ArtistProfileView,
@@ -15,8 +14,6 @@ import { useDiscoveryTrack } from '@/hooks/useDiscoveryTrack';
 import { useForMe } from '@/hooks/useForMe';
 import type { AppRoute, DiscoverRoute } from '@/hooks/useAppRoute';
 import {
-  TabStrip,
-  TapeDeckButton,
   SearchBar,
   CassetteLoader,
 } from '@/components/ui';
@@ -63,7 +60,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   const trackDetail = useDiscoveryTrack();
   const { open: openTrack, close: closeTrack } = trackDetail;
   const [requestingId, setRequestingId] = useState<string | null>(null);
-  const forMe = useForMe(discovery.category === 'for_me' && !route.artistId && !route.forMeRow);
+  const forMe = useForMe(discovery.category === 'feed' && !route.artistId && !route.forMeRow);
 
   const openArtist = useCallback(
     (discoveryId: string): void => {
@@ -203,46 +200,6 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     <PageFrame
       bodyClassName="space-y-6"
       ariaLabel="Discover results"
-      nav={
-        <TabStrip fill>
-          <TapeDeckButton
-            size="sm"
-            active={discovery.category === 'for_me'}
-            onClick={() => {
-              discovery.clearSearch();
-              discovery.setCategory('for_me');
-              if (route.forMeRow) onNavigateUp(DISCOVER_HOME);
-            }}
-            icon={<Heart className="h-3.5 w-3.5" />}
-          >
-            For Me
-          </TapeDeckButton>
-          <TapeDeckButton
-            size="sm"
-            active={discovery.category === 'trending'}
-            onClick={() => {
-              discovery.clearSearch();
-              discovery.setCategory('trending');
-              if (route.forMeRow) onNavigate(DISCOVER_HOME);
-            }}
-            icon={<Disc className="h-3.5 w-3.5" />}
-          >
-            Trending
-          </TapeDeckButton>
-          <TapeDeckButton
-            size="sm"
-            active={discovery.category === 'new_releases'}
-            onClick={() => {
-              discovery.clearSearch();
-              discovery.setCategory('new_releases');
-              if (route.forMeRow) onNavigate(DISCOVER_HOME);
-            }}
-            icon={<Music className="h-3.5 w-3.5" />}
-          >
-            New Releases
-          </TapeDeckButton>
-        </TabStrip>
-      }
       actions={
         <div className="max-w-lg">
           <SearchBar
@@ -256,7 +213,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
         </div>
       }
     >
-      {discovery.category === 'for_me' ? (
+      {discovery.category === 'feed' ? (
         route.forMeRow ? (
           <ForMeRowView
             rowKey={route.forMeRow}

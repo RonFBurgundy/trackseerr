@@ -52,16 +52,6 @@ export async function getForMeRow(key: string, offset: number = 0, limit: number
   return { ...raw, items: normalizeItems(raw.items) };
 }
 
-export async function getTrending(): Promise<DiscoveryItem[]> {
-  const res = await apiRequest<{ items: Schema<'DiscoveryItem'>[] }>('/api/discovery/trending');
-  return normalizeItems(res.items);
-}
-
-export async function getNewReleases(): Promise<DiscoveryItem[]> {
-  const res = await apiRequest<{ items: Schema<'DiscoveryItem'>[] }>('/api/discovery/new-releases');
-  return normalizeItems(res.items);
-}
-
 export async function search(query: string, type: string = 'all'): Promise<DiscoveryItem[]> {
   const params = new URLSearchParams({ q: query });
   if (type && type !== 'all') {

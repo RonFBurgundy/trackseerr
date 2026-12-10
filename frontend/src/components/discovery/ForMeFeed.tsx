@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useRef } from 'react';
-import { ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
+import { FastForward, RefreshCw, Rewind } from 'lucide-react';
 import type { AudioPreviewTrack, DiscoveryItem, ForMeRow } from '@/types/models';
 import { CassetteLoader, TapeDeckButton } from '@/components/ui';
 import { useFocusedRow, useRowPager } from '@/hooks';
@@ -64,78 +64,91 @@ const ForMeRowSection: React.FC<ForMeRowSectionProps> = React.memo(({
       ref={(el) => registerRowRef(row.key, el)}
       className="min-w-0"
     >
-      <div className="flex items-start justify-between gap-2">
-        <h2
-          className={`text-4xl sm:text-5xl lg:text-6xl font-black uppercase tracking-tight leading-none select-none truncate relative transition-[opacity,color,filter] duration-300 ease-out motion-reduce:transition-none ${
-            isFocused
-              ? 'z-0 text-white/10'
-              : 'z-20 text-white/80 [text-shadow:0_2px_12px_rgba(0,0,0,0.85)] pointer-events-none'
-          }`}
-        >
-          {row.title}
-        </h2>
-
-        {overflows && (
-          <div
-            className={`hidden sm:flex items-center gap-1.5 relative z-20 shrink-0 transition-[opacity,color,filter] duration-300 ease-out motion-reduce:transition-none ${
-              isFocused ? 'opacity-100' : 'opacity-40'
-            }`}
-          >
-            <TapeDeckButton
-              size="sm"
-              onClick={() => page('left')}
-              disabled={!canLeft}
-              aria-label={`Scroll ${row.title} left`}
-              icon={<ChevronLeft className="h-4 w-4" />}
-            />
-            <TapeDeckButton
-              size="sm"
-              onClick={() => page('right')}
-              disabled={!canRight}
-              aria-label={`Scroll ${row.title} right`}
-              icon={<ChevronRight className="h-4 w-4" />}
-            />
-          </div>
-        )}
-      </div>
+      <h2
+        className={`text-4xl sm:text-5xl lg:text-6xl font-black uppercase tracking-tight leading-none select-none truncate relative transition-[opacity,color,filter] duration-300 ease-out motion-reduce:transition-none ${
+          isFocused
+            ? 'z-0 text-white/10'
+            : 'z-20 text-white/80 [text-shadow:0_2px_12px_rgba(0,0,0,0.85)] pointer-events-none'
+        }`}
+      >
+        {row.title}
+      </h2>
 
       <div
-        ref={trackRef}
-        className={`grid grid-flow-col gap-3 sm:gap-4 auto-cols-[calc((100%-2*0.75rem)/3)] sm:auto-cols-[calc((100%-3*1rem)/4)] md:auto-cols-[calc((100%-4*1rem)/5)] lg:auto-cols-[calc((100%-5*1rem)/6)] xl:auto-cols-[calc((100%-6*1rem)/7)] 2xl:auto-cols-[calc((100%-7*1rem)/8)] overflow-x-auto overscroll-x-contain snap-x snap-mandatory scroll-smooth motion-reduce:scroll-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden -mt-5 sm:-mt-7 lg:-mt-8 relative z-10 transition-[opacity,color,filter] duration-300 ease-out motion-reduce:transition-none ${
+        className={`flex items-stretch gap-1 min-w-0 max-w-full -mt-5 sm:-mt-7 lg:-mt-8 relative z-10 transition-[opacity,color,filter] duration-300 ease-out motion-reduce:transition-none ${
           isFocused ? 'opacity-100' : 'opacity-40 saturate-50'
         }`}
       >
-        {row.items.slice(0, 10).map((item) => {
-          const isRequested = Boolean(
-            requestedIds.has(item.id) || item.status === 'requested' || item.status === 'pending'
-          );
-          const isProcessing = Boolean(requestingId === item.id || item.status === 'processing');
-          const isPlayingThis = currentPreviewTrackId === item.id && isPreviewPlaying;
+        {overflows && (
+          <TapeDeckButton
+            size="sm"
+            type="button"
+            tabIndex={-1}
+            aria-hidden="true"
+            title={`Scroll ${row.title} left`}
+            disabled={!canLeft}
+            onClick={() => page('left')}
+            icon={<Rewind className="h-4 w-4 fill-current" />}
+            className="hidden sm:inline-flex shrink-0 px-2 self-center"
+          />
+        )}
+        <div className="relative min-w-0 flex-1">
+          <div
+            ref={trackRef}
+            className="grid grid-flow-col gap-3 sm:gap-4 auto-cols-[calc((100%-2*0.75rem)/3)] sm:auto-cols-[calc((100%-3*1rem)/4)] md:auto-cols-[calc((100%-4*1rem)/5)] lg:auto-cols-[calc((100%-5*1rem)/6)] xl:auto-cols-[calc((100%-6*1rem)/7)] 2xl:auto-cols-[calc((100%-7*1rem)/8)] overflow-x-auto overscroll-x-contain snap-x snap-mandatory scroll-smooth motion-reduce:scroll-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          >
+            {row.items.slice(0, 10).map((item) => {
+              const isRequested = Boolean(
+                requestedIds.has(item.id) || item.status === 'requested' || item.status === 'pending'
+              );
+              const isProcessing = Boolean(requestingId === item.id || item.status === 'processing');
+              const isPlayingThis = currentPreviewTrackId === item.id && isPreviewPlaying;
 
-          return (
-            <div key={item.id} className="snap-start min-w-0">
-              <DiscoveryCard
-                item={item}
-                isRequested={isRequested}
-                isProcessing={isProcessing}
-                isPlayingThis={isPlayingThis}
-                onOpen={onOpenItem}
-                onRequest={onRequestClick}
-                onPlay={onPlayTrack}
-                onOpenArtist={onOpenArtist}
-                className="h-full"
-              />
-            </div>
-          );
-        })}
-        {hasMore && (
-          <div className="snap-start min-w-0">
-            <ViewMoreCard
-              onClick={() => onViewMore(row.key)}
-              remaining={remaining}
-              label={row.title}
-            />
+              return (
+                <div key={item.id} className="snap-start min-w-0">
+                  <DiscoveryCard
+                    item={item}
+                    isRequested={isRequested}
+                    isProcessing={isProcessing}
+                    isPlayingThis={isPlayingThis}
+                    onOpen={onOpenItem}
+                    onRequest={onRequestClick}
+                    onPlay={onPlayTrack}
+                    onOpenArtist={onOpenArtist}
+                    className="h-full"
+                  />
+                </div>
+              );
+            })}
+            {hasMore && (
+              <div className="snap-start min-w-0">
+                <ViewMoreCard
+                  onClick={() => onViewMore(row.key)}
+                  remaining={remaining}
+                  label={row.title}
+                />
+              </div>
+            )}
           </div>
+          {canLeft && (
+            <div className="pointer-events-none absolute inset-y-0 left-0 w-8 bg-gradient-to-r from-[#0a0a0a] to-transparent" />
+          )}
+          {canRight && (
+            <div className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-[#0a0a0a] to-transparent" />
+          )}
+        </div>
+        {overflows && (
+          <TapeDeckButton
+            size="sm"
+            type="button"
+            tabIndex={-1}
+            aria-hidden="true"
+            title={`Scroll ${row.title} right`}
+            disabled={!canRight}
+            onClick={() => page('right')}
+            icon={<FastForward className="h-4 w-4 fill-current" />}
+            className="hidden sm:inline-flex shrink-0 px-2 self-center"
+          />
         )}
       </div>
     </section>
@@ -207,7 +220,7 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
 
       {!isLoading && !error && rows.length === 0 && (
         <div className="text-center py-16 text-neutral-500 font-mono text-sm">
-          Nothing to suggest yet. Listen to some music, or link Last.fm or ListenBrainz in Settings &gt; Scrobbling.
+          Nothing to show yet.
         </div>
       )}
 
