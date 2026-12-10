@@ -805,7 +805,11 @@ class TestLockNotHeldAcrossNetwork:
             seen.append(_lock_free_from_other_thread(users["admin"]["id"]))
             return {"success": False}
 
-        with _enable_native(db), patch("trackseerr.request_submission.acquisition_coordinator") as coord:
+        with (
+            _enable_native(db),
+            patch("trackseerr.request_submission.seed_request_catalog"),
+            patch("trackseerr.request_submission.acquisition_coordinator") as coord,
+        ):
             coord.search_and_grab.side_effect = grab
             submit_track_request(db, config, users["admin"], "T", "A")
         assert seen == [True]
@@ -820,9 +824,12 @@ class TestLockNotHeldAcrossNetwork:
             seen.append(_lock_free_from_other_thread(gen_env.uid))
             return {"success": False}
 
-        with _enable_native(gen_env.db), patch(
-            "trackseerr.tailored_mixes.get_item_availability", side_effect=avail_fn(_missing(gen_env))
-        ), patch("trackseerr.request_submission.acquisition_coordinator") as coord:
+        with (
+            _enable_native(gen_env.db),
+            patch("trackseerr.request_submission.seed_request_catalog"),
+            patch("trackseerr.tailored_mixes.get_item_availability", side_effect=avail_fn(_missing(gen_env))),
+            patch("trackseerr.request_submission.acquisition_coordinator") as coord,
+        ):
             coord.search_and_grab.side_effect = grab
             res = generate_and_sync(gen_env.db, fake_plex(), gen_env.disc, mix, gen_env.config)
         assert res.acquisitions_queued == 2
