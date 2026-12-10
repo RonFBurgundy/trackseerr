@@ -1,13 +1,45 @@
 import { useEffect, useState, type RefObject } from 'react';
 
+export type FocusMode = 'hover' | 'scroll';
+
+export interface UseFocusedRowResult {
+  focusedKey: string | null;
+  mode: FocusMode;
+}
+
+const HOVER_MEDIA_QUERY = '(hover: hover) and (pointer: fine)';
+
+function getInitialMode(): FocusMode {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return 'scroll';
+  }
+  return window.matchMedia(HOVER_MEDIA_QUERY).matches ? 'hover' : 'scroll';
+}
+
 export function useFocusedRow(
   containerRef: RefObject<HTMLElement | null>,
   rowRefs: RefObject<Map<string, HTMLElement>>,
   rowKeys: readonly string[] = []
-): string | null {
+): UseFocusedRowResult {
   const keysSignature = rowKeys.join('\0');
   const firstKey = rowKeys[0] ?? null;
   const [focusedKey, setFocusedKey] = useState<string | null>(() => firstKey);
+  const [mode, setMode] = useState<FocusMode>(getInitialMode);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+      return;
+    }
+    const mql = window.matchMedia(HOVER_MEDIA_QUERY);
+    const update = () => setMode(mql.matches ? 'hover' : 'scroll');
+    update();
+    if (typeof mql.addEventListener === 'function') {
+      mql.addEventListener('change', update);
+      return () => mql.removeEventListener('change', update);
+    }
+    mql.addListener(update);
+    return () => mql.removeListener(update);
+  }, []);
 
   useEffect(() => {
     const validKeys = rowKeys.length > 0 ? rowKeys : Array.from(rowRefs.current?.keys() ?? []);
@@ -21,6 +53,26 @@ export function useFocusedRow(
     const container = containerRef.current;
     const rows = rowRefs.current;
     if (!rows || rows.size === 0) return;
+
+    if (mode === 'hover') {
+      const rowCleanups: Array<() => void> = [];
+      for (const [key, el] of rows.entries()) {
+        const focusNow = () => {
+          setFocusedKey((prev) => (prev === key ? prev : key));
+        };
+        el.addEventListener('pointerenter', focusNow);
+        el.addEventListener('focusin', focusNow);
+        rowCleanups.push(() => {
+          el.removeEventListener('pointerenter', focusNow);
+          el.removeEventListener('focusin', focusNow);
+        });
+      }
+      return () => {
+        for (const cleanup of rowCleanups) {
+          cleanup();
+        }
+      };
+    }
 
     const computeClosest = () => {
       if (container) {
@@ -114,10 +166,9 @@ export function useFocusedRow(
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keysSignature tracks rowKeys identity stably
-  }, [containerRef, rowRefs, keysSignature]);
+  }, [containerRef, rowRefs, keysSignature, mode]);
 
-  if (focusedKey && (rowKeys.length === 0 || rowKeys.includes(focusedKey))) {
-    return focusedKey;
-  }
-  return firstKey;
+  const resolvedKey =
+    focusedKey && (rowKeys.length === 0 || rowKeys.includes(focusedKey)) ? focusedKey : firstKey;
+  return { focusedKey: resolvedKey, mode };
 }

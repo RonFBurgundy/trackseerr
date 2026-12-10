@@ -24,6 +24,7 @@ export interface ForMeFeedProps {
   onRequestClick: (e: React.MouseEvent, item: DiscoveryItem) => void;
   onPlayTrack: (track: AudioPreviewTrack) => void;
   onOpenArtist: (discoveryId: string) => void;
+  footer?: React.ReactNode;
 }
 
 interface ForMeRowSectionProps {
@@ -41,6 +42,7 @@ interface ForMeRowSectionProps {
   onRequestClick: (e: React.MouseEvent, item: DiscoveryItem) => void;
   onPlayTrack: (track: AudioPreviewTrack) => void;
   onOpenArtist: (discoveryId: string) => void;
+  footer?: React.ReactNode;
 }
 
 const ForMeRowSection: React.FC<ForMeRowSectionProps> = React.memo(({
@@ -194,6 +196,7 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
   onRequestClick,
   onPlayTrack,
   onOpenArtist,
+  footer,
 }) => {
   const containerRef = useRef<HTMLElement | null>(null);
   const rowRefs = useRef<Map<string, HTMLElement>>(new Map());
@@ -211,10 +214,10 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
   }, []);
 
   const rowKeys = useMemo(() => rows.map((r) => r.key), [rows]);
-  const focusedKey = useFocusedRow(containerRef, rowRefs, rowKeys);
+  const { focusedKey, mode } = useFocusedRow(containerRef, rowRefs, rowKeys);
 
   return (
-    <div ref={setFeedEl} className="space-y-6 pb-[45vh]">
+    <div ref={setFeedEl} className={`space-y-6 ${mode === 'scroll' ? 'pb-[45vh]' : 'pb-6'}`}>
       <div className="flex items-center justify-between gap-3">
         <span className="text-xs font-mono text-neutral-400">
           {builtAt ? `Updated ${relativeTime(builtAt)}` : ''}
@@ -269,6 +272,8 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
           ))}
         </div>
       )}
+
+      {footer ?? null}
     </div>
   );
 };

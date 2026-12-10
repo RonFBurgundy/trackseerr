@@ -484,6 +484,7 @@ NON_TASK_THREADS: dict[str, str] = {
     "BackupRestartThread": "one-shot delay thread before sending SIGTERM after database restore, not a recurring job",
     "ImportFingerprintThread": "per-import queue that fingerprints newly imported files; driven by imports, not a scheduled job",
     "post-import-mb-link": "one-shot per import batch that links newly imported albums to MusicBrainz; not a scheduled job",
+    "lb-discover-charts": "request-driven cache refresh of ListenBrainz discover charts, not a scheduled job",
 }
 
 
