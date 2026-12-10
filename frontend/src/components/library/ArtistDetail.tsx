@@ -309,15 +309,23 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
     [onToggleAlbumMonitored, patchAlbumMonitored, reloadArtist, onToast]
   );
 
-  const toggleArtist = async (val: boolean): Promise<void> => {
-    try {
-      await onToggleArtistMonitored(artistId, val);
-      patchArtistMonitored(val);
-      onChanged();
-    } catch (err: unknown) {
-      onToast(errorMessage(err, 'Failed to update artist monitoring'), 'error');
-    }
-  };
+  const toggleArtist = useCallback(
+    async (val: boolean): Promise<void> => {
+      try {
+        await onToggleArtistMonitored(artistId, val);
+        patchArtistMonitored(val);
+        onChanged();
+        void reloadArtist();
+      } catch (err: unknown) {
+        onToast(errorMessage(err, 'Failed to update artist monitoring'), 'error');
+      }
+    },
+    [onToggleArtistMonitored, artistId, patchArtistMonitored, onChanged, reloadArtist, onToast]
+  );
+
+  const handleAlbumAdded = useCallback((): void => {
+    void reloadArtist();
+  }, [reloadArtist]);
 
   const lidarrSearch = useLidarrSearch(onToast);
   const presetId = useId();
@@ -698,7 +706,7 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
           currentPreviewTrackId={currentPreviewTrackId}
           isPreviewPlaying={isPreviewPlaying}
           requestedIds={requestedIds}
-          onAlbumAdded={() => void reloadArtist()}
+          onAlbumAdded={handleAlbumAdded}
           issuesHook={issuesHook}
         />
       )}

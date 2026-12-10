@@ -112,6 +112,10 @@ function requestStatusToDiscovery(status: string | null | undefined): DiscoveryS
   return 'requested';
 }
 
+function normalizeTitleKey(title: string | null | undefined): string {
+  return (title ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
 const MainApp: React.FC = () => {
   const auth = useAuth();
   const identity = useDeploymentIdentity(auth.tier, auth.isAuthenticated);
@@ -133,16 +137,49 @@ const MainApp: React.FC = () => {
       ));
   const audioPlayer = useAudioPlayer();
   const discovery = useDiscovery(auth.isAuthenticated);
-  // Optimistic request statuses keyed by discovery item id; cleared when rejected or deleted.
+  // Optimistic request statuses keyed by discovery item id; cleared when rejected, deleted, or superseded by server data.
   const [requestStatuses, setRequestStatuses] = useState<Map<string, DiscoveryStatus>>(new Map());
-  const clearRequestStatus = useCallback((foreignId: string) => {
+  const requestItemIdsRef = useRef<Map<string, string>>(new Map());
+  const clearRequestStatus = useCallback((requestId: string, foreignId: string | null) => {
+    const mappedItemId = requestItemIdsRef.current.get(requestId);
+    if (mappedItemId) {
+      requestItemIdsRef.current.delete(requestId);
+    }
     setRequestStatuses((prev) => {
-      if (!prev.has(foreignId)) return prev;
+      const hasMapped = mappedItemId !== undefined && prev.has(mappedItemId);
+      const hasForeign = foreignId !== null && prev.has(foreignId);
+      const hasReq = prev.has(requestId);
+      if (!hasMapped && !hasForeign && !hasReq) return prev;
       const next = new Map(prev);
-      next.delete(foreignId);
+      if (mappedItemId) next.delete(mappedItemId);
+      if (foreignId) next.delete(foreignId);
+      next.delete(requestId);
       return next;
     });
   }, []);
+  const dropRequestStatuses = useCallback((ids: readonly string[]) => {
+    if (ids.length === 0) return;
+    setRequestStatuses((prev) => {
+      let changed = false;
+      for (const id of ids) {
+        if (prev.has(id)) {
+          changed = true;
+          break;
+        }
+      }
+      if (!changed) return prev;
+      const next = new Map(prev);
+      for (const id of ids) {
+        next.delete(id);
+      }
+      return next;
+    });
+  }, []);
+  useEffect(() => {
+    if (discovery.items.length > 0) {
+      dropRequestStatuses(discovery.items.map((item) => item.id));
+    }
+  }, [discovery.items, dropRequestStatuses]);
   const requestsHook = useRequests(auth.isAuthenticated, { onCleared: clearRequestStatus });
   const issuesHook = useIssues(auth.user?.id, auth.isAuthenticated);
   const issueCounts = useIssueCounts(auth.isAuthenticated && !mfaEnrollmentRequired, auth.canUseAdminUi);
@@ -267,6 +304,9 @@ const MainApp: React.FC = () => {
       cover_url: item.cover_url ?? undefined,
       type: item.type,
     });
+    if (created?.id) {
+      requestItemIdsRef.current.set(created.id, item.id);
+    }
     const nextStatus = requestStatusToDiscovery(created?.status);
     setRequestStatuses((prev) => {
       const next = new Map(prev);
@@ -292,18 +332,28 @@ const MainApp: React.FC = () => {
         foreign_id: toRequestForeignId(a.id),
       })),
     });
-    const statusByForeignId = new Map<string, DiscoveryStatus>();
+    const recByForeignId = new Map<string, (typeof result.created)[number]>();
+    const recByTitle = new Map<string, (typeof result.created)[number]>();
     for (const rec of result.created) {
-      if (rec.foreign_id) {
-        statusByForeignId.set(rec.foreign_id, requestStatusToDiscovery(rec.status));
+      if (rec.foreign_id && !recByForeignId.has(rec.foreign_id)) {
+        recByForeignId.set(rec.foreign_id, rec);
+      }
+      const titleKey = normalizeTitleKey(rec.title);
+      if (titleKey && !recByTitle.has(titleKey)) {
+        recByTitle.set(titleKey, rec);
       }
     }
-    const fallbackStatus = requestStatusToDiscovery(result.created[0]?.status);
     setRequestStatuses((prev) => {
       const next = new Map(prev);
       for (const a of batch) {
         const fid = toRequestForeignId(a.id);
-        next.set(a.id, (fid ? statusByForeignId.get(fid) : undefined) ?? fallbackStatus);
+        const matched =
+          (fid ? recByForeignId.get(fid) : undefined) ?? recByTitle.get(normalizeTitleKey(a.title));
+        if (!matched) continue;
+        if (matched.id) {
+          requestItemIdsRef.current.set(matched.id, a.id);
+        }
+        next.set(a.id, requestStatusToDiscovery(matched.status));
       }
       return next;
     });
@@ -549,6 +599,7 @@ const MainApp: React.FC = () => {
                   onRequest={handleRequestItem}
                   onRequestDiscography={handleRequestDiscography}
                   requestedIds={requestStatuses}
+                  onDropOptimistic={dropRequestStatuses}
                   issuesHook={issuesHook}
                 />
               )}
