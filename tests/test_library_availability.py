@@ -920,7 +920,7 @@ class TestCanonicalStatusRegressions:
         resp = client.get("/api/discovery/track/deezer:track:77701", headers=headers)
         assert resp.status_code == 200
         body = resp.json()
-        assert body["status"] == "none"
+        assert body["status"] == "processing"
         assert body["album_status"] == "processing"
 
         # Also verify an owned parent album reports 'available'
@@ -1412,5 +1412,363 @@ class TestCanonicalStatusRegressions:
             resp_art = client.get("/api/discovery/artist/deezer:artist:900", headers=headers)
         assert resp_art.status_code == 200
         assert spy_art_reqs.call_count == 1
+
+    def test_get_track_propagates_album_status_but_preserves_owned_and_active_track_status(
+        self, db: Database, tmp_path
+    ):
+        db.update_media_management_settings({"library_mode": "native"})
+        art, _alb, _tracks = _populate_test_artist_and_album(db, num_tracks=2)
+        # Own "One More Time" on a separate compilation album so "Discovery" itself remains unfiled ('processing')
+        alb_comp = db.upsert_library_album(
+            LibraryAlbum(
+                id="alb-daft-club",
+                artist_id=art["id"],
+                title="Daft Club",
+                monitored=True,
+                total_tracks=1,
+            )
+        )
+        trk_comp = db.upsert_library_track(
+            LibraryTrack(
+                id="trk-comp-omt",
+                album_id=alb_comp["id"],
+                artist_id=art["id"],
+                title="One More Time",
+                track_number=1,
+                monitored=True,
+            )
+        )
+        db.upsert_library_file(
+            LibraryFile(
+                id="f-owned-trk",
+                track_id=trk_comp["id"],
+                file_path="/music/Daft Punk/Daft Club/01.flac",
+                relative_path="01.flac",
+                codec="FLAC",
+                quality_name="FLAC 16bit",
+                cutoff_met=True,
+            )
+        )
+        # Native album with 0 files + monitored=True -> album_status is 'monitored'
+        alb_mon = db.upsert_library_album(
+            LibraryAlbum(
+                id="alb-mon-only",
+                artist_id=art["id"],
+                title="Human After All",
+                monitored=True,
+                total_tracks=2,
+            )
+        )
+        db.upsert_library_track(
+            LibraryTrack(
+                id="trk-mon-unowned",
+                album_id=alb_mon["id"],
+                artist_id=art["id"],
+                title="Robot Rock",
+                track_number=1,
+                monitored=False,
+            )
+        )
+        db.upsert_user(user_id="user-1", username="alice")
+        db.create_request(
+            MusicRequest(
+                id="req-ram",
+                user_id="user-1",
+                item_type="album",
+                title="Random Access Memories",
+                artist="Daft Punk",
+                foreign_id="deezer:album:777",
+                status="pending",
+            )
+        )
+        # Track on Random Access Memories that is already monitored in library without file -> inherits 'requested'
+        alb_ram = db.upsert_library_album(
+            LibraryAlbum(
+                id="alb-ram",
+                artist_id=art["id"],
+                title="Random Access Memories",
+                foreign_album_id="deezer:album:777",
+                monitored=True,
+                total_tracks=2,
+            )
+        )
+        db.upsert_library_track(
+            LibraryTrack(
+                id="trk-ram-mon",
+                album_id=alb_ram["id"],
+                artist_id=art["id"],
+                title="Instant Crush",
+                foreign_track_id="deezer:track:77702",
+                track_number=2,
+                monitored=True,
+            )
+        )
+        # Processing request on Discovery (where track 0 is already 'available')
+        db.create_request(
+            MusicRequest(
+                id="req-disc-proc",
+                user_id="user-1",
+                item_type="album",
+                title="Discovery",
+                artist="Daft Punk",
+                foreign_id="deezer:album:302127",
+                status="processing",
+            )
+        )
+
+        discovery_mock = MagicMock()
+        discovery_mock.get_track_details.side_effect = lambda tid: {
+            "deezer:track:haa1": {
+                "id": "deezer:track:haa1",
+                "item_type": "track",
+                "title": "Robot Rock",
+                "artist": "Daft Punk",
+                "album": "Human After All",
+                "album_discovery_id": "deezer:album:haa",
+            },
+            "deezer:track:77702": {
+                "id": "deezer:track:77702",
+                "item_type": "track",
+                "title": "Instant Crush",
+                "artist": "Daft Punk",
+                "album": "Random Access Memories",
+                "album_discovery_id": "deezer:album:777",
+            },
+            "deezer:track:30212701": {
+                "id": "deezer:track:30212701",
+                "item_type": "track",
+                "title": "One More Time",
+                "artist": "Daft Punk",
+                "album": "Discovery",
+                "album_discovery_id": "deezer:album:302127",
+            },
+        }[tid]
+        client, headers = _make_auth_client(db, tmp_path, discovery_mock)
+
+        # Unowned track inherits parent 'monitored'
+        res_mon = client.get("/api/discovery/track/deezer:track:haa1", headers=headers)
+        assert res_mon.status_code == 200
+        assert res_mon.json()["album_status"] == "monitored"
+        assert res_mon.json()["status"] == "monitored"
+
+        # Monitored track inherits parent 'requested'
+        res_req = client.get("/api/discovery/track/deezer:track:77702", headers=headers)
+        assert res_req.status_code == 200
+        assert res_req.json()["album_status"] == "requested"
+        assert res_req.json()["status"] == "requested"
+
+        # Owned track stays 'available' even when parent album has a 'processing' request
+        res_own = client.get("/api/discovery/track/deezer:track:30212701", headers=headers)
+        assert res_own.status_code == 200
+        assert res_own.json()["album_status"] == "processing"
+        assert res_own.json()["status"] == "available"
+
+    def test_library_album_detail_forwarded_uses_plain_cover_url_and_narrows_gateway_relay(
+        self, db: Database, tmp_path
+    ):
+        from trackseerr.api.routes.discovery import _library_album_detail
+        from trackseerr.clients.core_client import CoreClient
+
+        db.update_media_management_settings({"library_mode": "native"})
+        art = db.upsert_library_artist(LibraryArtist(id="art-cov", name="Daft Punk", monitored=True))
+        db.upsert_library_album(
+            LibraryAlbum(
+                id="alb-cov",
+                artist_id=art["id"],
+                title="Discovery",
+                cover_url="https://cdn.example/discovery.jpg",
+                monitored=True,
+                total_tracks=1,
+            )
+        )
+        db.set_library_art_version("album", "alb-cov", "v42")
+        db.upsert_library_track(
+            LibraryTrack(id="trk-cov", album_id="alb-cov", artist_id=art["id"], title="One More Time", track_number=1)
+        )
+
+        discovery_mock = MagicMock()
+        discovery_mock.get_album_details.return_value = None
+        cfg = Config(
+            plex_url="http://127.0.0.1:32400",
+            plex_token="t",
+            data_dir=str(tmp_path / "core"),
+        )
+        with patch("trackseerr.for_me.artist_discovery_id", return_value=None):
+            direct = _library_album_detail(
+                "library:album:alb-cov",
+                discovery_mock,
+                db,
+                None,
+                cfg,
+                {"id": "user-1", "is_admin": False},
+            )
+            forwarded = _library_album_detail(
+                "library:album:alb-cov",
+                discovery_mock,
+                db,
+                None,
+                cfg,
+                {"id": "user-1", "is_admin": False, "forwarded": True},
+            )
+        assert direct["cover_url"] == "/api/library/albums/alb-cov/cover?v=v42"
+        assert forwarded["cover_url"] == "https://cdn.example/discovery.jpg"
+
+        # Gateway only relays library:album:*, never arbitrary library:* prefixes
+        gw_cfg = Config(
+            plex_url="http://127.0.0.1:32400",
+            plex_token="t",
+            data_dir=str(tmp_path / "gw"),
+            role="gateway",
+            internal_core_secret="s" * 32,
+            trackseerr_core_url="http://core.internal:5251",
+        )
+        db.upsert_user(user_id="user-1", username="alice", email="a@x.tv", is_admin=False)
+        gw_app = create_app(db=db, config=gw_cfg)
+        gw_app.dependency_overrides[get_db] = lambda: db
+        gw_app.dependency_overrides[get_config] = lambda: gw_cfg
+        gw_app.dependency_overrides[get_discovery_client] = lambda: discovery_mock
+        gw_app.dependency_overrides[get_media_client] = lambda: None
+        key = get_or_create_secret_key(data_dir=gw_cfg.data_dir)
+        token = create_session_token(user_id="user-1", username="alice", is_admin=False, secret_key=key)
+        db.create_session(token, "user-1", {"auth": "test"})
+        gw_client = TestClient(gw_app)
+
+        with patch.object(CoreClient, "get_discovery_album") as spy_relay:
+            res = gw_client.get(
+                "/api/discovery/album/library:foo",
+                headers={"Authorization": f"Bearer {token}"},
+            )
+        assert res.status_code == 404
+        assert spy_relay.call_count == 0
+
+    def test_get_album_and_get_artist_coalesce_annotate_item_statuses(self, db: Database, tmp_path):
+        db.update_media_management_settings({"library_mode": "native"})
+        db.upsert_user(user_id="user-1", username="alice")
+        db.create_request(
+            MusicRequest(
+                id="req-alb-c",
+                user_id="user-1",
+                item_type="album",
+                title="Coalesced Album",
+                artist="Coalesced Artist",
+                foreign_id="deezer:album:100",
+                status="processing",
+            )
+        )
+        db.create_request(
+            MusicRequest(
+                id="req-comp-c",
+                user_id="user-1",
+                item_type="album",
+                title="Coalesced Comp",
+                artist="Coalesced Artist",
+                foreign_id="deezer:album:102",
+                status="pending",
+            )
+        )
+
+        discovery_mock = MagicMock()
+        discovery_mock.get_album_details.return_value = {
+            "id": "deezer:album:100",
+            "item_type": "album",
+            "title": "Coalesced Album",
+            "artist": "Coalesced Artist",
+            "tracks": [
+                {"id": "deezer:track:1001", "title": "T1", "artist": "Coalesced Artist"},
+                {"id": "deezer:track:1002", "title": "T2", "artist": "Coalesced Artist"},
+            ],
+        }
+        discovery_mock.get_artist_details.return_value = {
+            "id": "deezer:artist:100",
+            "name": "Coalesced Artist",
+            "albums": [{"id": "deezer:album:100", "title": "Coalesced Album", "artist": "Coalesced Artist"}],
+            "singles_eps": [{"id": "deezer:album:101", "title": "Coalesced Single", "artist": "Coalesced Artist"}],
+            "compilations": [{"id": "deezer:album:102", "title": "Coalesced Comp", "artist": "Coalesced Artist"}],
+        }
+        client, headers = _make_auth_client(db, tmp_path, discovery_mock)
+
+        with patch(
+            "trackseerr.api.routes.discovery.annotate_item_statuses",
+            wraps=annotate_item_statuses,
+        ) as spy_ann:
+            resp_alb = client.get("/api/discovery/album/deezer:album:100", headers=headers)
+        assert resp_alb.status_code == 200
+        assert spy_ann.call_count == 1
+        assert len(spy_ann.call_args.args[0]) == 3
+        alb_body = resp_alb.json()
+        assert alb_body["status"] == "processing"
+        assert [t["status"] for t in alb_body["tracks"]] == ["processing", "processing"]
+
+        with patch(
+            "trackseerr.api.routes.discovery.annotate_item_statuses",
+            wraps=annotate_item_statuses,
+        ) as spy_art_ann:
+            resp_art = client.get("/api/discovery/artist/deezer:artist:100", headers=headers)
+        assert resp_art.status_code == 200
+        assert spy_art_ann.call_count == 1
+        assert len(spy_art_ann.call_args.args[0]) == 3
+        art_body = resp_art.json()
+        assert [a["status"] for a in art_body["albums"]] == ["processing"]
+        assert [a["status"] for a in art_body["singles_eps"]] == ["none"]
+        assert [a["status"] for a in art_body["compilations"]] == ["requested"]
+
+    def test_annotation_context_rebuilds_lookups_for_different_user(self, db: Database):
+        from trackseerr.api.routes.discovery import build_annotation_context
+
+        db.update_media_management_settings({"library_mode": "native"})
+        db.upsert_user(user_id="user-1", username="alice")
+        db.upsert_user(user_id="user-2", username="bob")
+        db.upsert_user(user_id="admin-1", username="root", is_admin=True)
+        db.create_request(
+            MusicRequest(
+                id="req-u1-pend",
+                user_id="user-1",
+                item_type="album",
+                title="Pending Album",
+                artist="Artist One",
+                foreign_id="deezer:album:p1",
+                status="pending",
+            )
+        )
+        db.create_request(
+            MusicRequest(
+                id="req-u1-rej",
+                user_id="user-1",
+                item_type="album",
+                title="Rejected Album",
+                artist="Artist One",
+                foreign_id="deezer:album:r1",
+                status="rejected",
+            )
+        )
+        items = [
+            {"id": "deezer:album:p1", "item_type": "album", "title": "Pending Album", "artist": "Artist One"},
+            {"id": "deezer:album:r1", "item_type": "album", "title": "Rejected Album", "artist": "Artist One"},
+        ]
+
+        with patch.object(db, "list_requests", wraps=db.list_requests) as spy_reqs:
+            ctx = build_annotation_context(db, None, {"id": "user-1", "is_admin": False})
+            assert (ctx.user_id, ctx.can_manage) == ("user-1", False)
+            out_u1 = annotate_item_statuses(
+                items, db=db, user={"id": "user-1", "is_admin": False}, context=ctx
+            )
+            assert [it["status"] for it in out_u1] == ["requested", "rejected"]
+            assert spy_reqs.call_count == 1
+
+            # Reusing ctx for another non-admin user rebuilds lookups and hides user-1's pending/rejected
+            out_u2 = annotate_item_statuses(
+                items, db=db, user={"id": "user-2", "is_admin": False}, context=ctx
+            )
+            assert [it["status"] for it in out_u2] == ["none", "none"]
+            assert (ctx.user_id, ctx.can_manage) == ("user-2", False)
+            assert spy_reqs.call_count == 2
+
+            # Reusing ctx for an admin rebuilds lookups because can_manage changed (sees pending, not rejected)
+            out_admin = annotate_item_statuses(
+                items, db=db, user={"id": "admin-1", "is_admin": True}, context=ctx
+            )
+            assert [it["status"] for it in out_admin] == ["requested", "none"]
+            assert (ctx.user_id, ctx.can_manage) == ("admin-1", True)
+            assert spy_reqs.call_count == 3
 
 

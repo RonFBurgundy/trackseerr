@@ -20,6 +20,7 @@ from trackseerr.request_catalog import (
     _find_album,
     _item_matches_title,
     _match_album_track,
+    _resolve_on_found_edition,
     _seed_track_request,
     seed_pending_request_catalog,
     seed_request_catalog,
@@ -447,12 +448,13 @@ def test_discography_batch_album_outside_catalog_is_unmatched(test_db: Database,
         batch_id=batch_id,
         batch_kind="discography",
     )
+    # Titleless album with unresolvable provider details stays unmatched (album requests with a title fall back to request metadata)
     req_unknown = _create_req(
         test_db,
         req_id="req-unknown",
         artist="Daft Punk",
-        title="Nonexistent Album",
-        album="Nonexistent Album",
+        title="",
+        album=None,
         foreign_id="deezer:album:99999999",
         item_type="album",
         status=RequestStatus.PROCESSING,
@@ -2580,6 +2582,137 @@ def test_bug3_create_missing_album_falls_back_without_foreign_id_and_on_upstream
     assert alb_err["year"] == 2025
     assert alb_err["cover_url"] == "https://img.test/fail.jpg"
     assert alb_err["monitored"] is True
+
+
+def test_create_missing_album_falls_back_when_provider_returns_none(
+    test_db: Database,
+    mock_enricher: MagicMock,
+) -> None:
+    """Audit3 #3: When DiscoveryClient.get_album_details returns None (failure or unsupported id), fall back to request metadata."""
+
+    class _NoneDetailsDiscoveryClient:
+        def get_album_details(self, album_id: str, force: bool = False) -> None:
+            return None
+
+    test_db.upsert_library_artist(
+        LibraryArtist(id="art-none-details", name="Daft Punk", clean_name="daft punk", monitored=True)
+    )
+    req = test_db.create_request(
+        MusicRequest(
+            id="req-audit3-none-details",
+            user_id="user-1",
+            item_type="album",
+            title="Unsupported Id Album",
+            artist="Daft Punk",
+            album="Unsupported Id Album",
+            foreign_id="spotify:album:abc123",
+            release_date="2023-11-17",
+            cover_url="https://img.test/unsupported.jpg",
+            status=RequestStatus.PROCESSING,
+        )
+    )
+    client_stub: Any = _NoneDetailsDiscoveryClient()
+    assert seed_request_catalog(test_db, req, discovery_client=client_stub, enricher=mock_enricher) == "seeded"
+
+    row = test_db.conn.execute(
+        "SELECT catalog_seed_status, catalog_album_id FROM music_requests WHERE id = ?",
+        ("req-audit3-none-details",),
+    ).fetchone()
+    assert row is not None and row[0] == "seeded" and row[1] is not None
+    alb = test_db.get_library_album(row[1])
+    assert alb is not None
+    assert alb["artist_id"] == "art-none-details"
+    assert alb["title"] == "Unsupported Id Album"
+    assert alb["foreign_album_id"] == "spotify:album:abc123"
+    assert alb["release_date"] == "2023-11-17"
+    assert alb["year"] == 2023
+    assert alb["cover_url"] == "https://img.test/unsupported.jpg"
+    assert alb["monitored"] is True
+
+
+def test_resolve_on_found_edition_reuses_existing_edition_without_or_different_foreign_id(
+    test_db: Database,
+    mock_discovery: MagicMock,
+) -> None:
+    """Audit3 #4: _resolve_on_found_edition reuses an existing edition (None or different foreign_id) instead of duplicating it."""
+    test_db.upsert_library_artist(
+        LibraryArtist(id="art-ed", name="Daft Punk", clean_name="daft punk", monitored=True)
+    )
+    alb_std = test_db.upsert_library_album(
+        LibraryAlbum(
+            id="alb-std",
+            artist_id="art-ed",
+            title="Discovery",
+            foreign_album_id="mbid-std",
+            monitored=False,
+        )
+    )
+    test_db.upsert_library_album(
+        LibraryAlbum(
+            id="alb-deluxe-nofid",
+            artist_id="art-ed",
+            title="Discovery (Deluxe)",
+            foreign_album_id=None,
+            monitored=False,
+        )
+    )
+    test_db.upsert_library_album(
+        LibraryAlbum(
+            id="alb-deluxe-mbid",
+            artist_id="art-ed",
+            title="Homework (Deluxe)",
+            foreign_album_id="mbid-hw-deluxe",
+            monitored=False,
+        )
+    )
+
+    mock_discovery.get_album_details.side_effect = lambda album_id, force=False: {
+        "deezer:album:999": {
+            "id": "deezer:album:999",
+            "title": "Discovery (Deluxe)",
+            "artist": "Daft Punk",
+            "tracks": [{"id": "deezer:track:9991", "title": "Bonus Song", "track_number": 1, "disc_number": 1}],
+        },
+        "deezer:album:888": {
+            "id": "deezer:album:888",
+            "title": "Homework (Deluxe)",
+            "artist": "Daft Punk",
+            "tracks": [{"id": "deezer:track:8881", "title": "Remix Bonus", "track_number": 1, "disc_number": 1}],
+        },
+    }.get(album_id)
+
+    trk_nofid = _resolve_on_found_edition(
+        test_db,
+        mock_discovery,
+        "art-ed",
+        alb_std,
+        {
+            "id": "deezer:track:9991",
+            "title": "Bonus Song",
+            "album": "Discovery (Deluxe)",
+            "album_discovery_id": "deezer:album:999",
+        },
+        "Bonus Song",
+    )
+    assert trk_nofid is not None
+    assert trk_nofid["album_id"] == "alb-deluxe-nofid"
+
+    trk_mbid = _resolve_on_found_edition(
+        test_db,
+        mock_discovery,
+        "art-ed",
+        alb_std,
+        {
+            "id": "deezer:track:8881",
+            "title": "Remix Bonus",
+            "album": "Homework (Deluxe)",
+            "album_discovery_id": "deezer:album:888",
+        },
+        "Remix Bonus",
+    )
+    assert trk_mbid is not None
+    assert trk_mbid["album_id"] == "alb-deluxe-mbid"
+    assert len(test_db.list_library_albums(artist_id="art-ed")) == 3
 
 
 

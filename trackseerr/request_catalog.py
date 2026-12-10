@@ -340,9 +340,6 @@ def _create_missing_album(
             details = discovery_client.get_album_details(album_foreign_id)
         except DISCOVERY_ERRORS as exc:
             logger.warning("Failed to fetch album details for %s: %s", album_foreign_id, exc)
-        else:
-            if not details:
-                return None, None
 
     album_title = ((details.get("title") if details else None) or req.get("title") or req.get("album") or "").strip()
     if not album_title:
@@ -609,14 +606,22 @@ def _resolve_on_found_edition(
             strict_version=True,
         )
 
-    edition = db.get_library_album_by_foreign_id(alb_foreign_id, artist_id=artist_id)
+    edition = _find_album(db, artist_id, cand_album, foreign_id=alb_foreign_id)
+    if edition and str(edition["id"]) == str(alb["id"]):
+        edition = None
+    if not edition and cand_album:
+        edition = _upsert_unmonitored_album(db, artist_id, cand_album, alb_foreign_id)
     if not edition:
-        if cand_album:
-            edition = _upsert_unmonitored_album(db, artist_id, cand_album, alb_foreign_id)
-        elif not artist_id:
-            edition = db.get_library_album_by_foreign_id(alb_foreign_id)
-    if not edition or str(edition["id"]) == str(alb["id"]):
         return None
+    if edition.get("foreign_album_id") != alb_foreign_id:
+        _hydrate_album_tracks(
+            db,
+            discovery_client,
+            artist_id,
+            str(edition["id"]),
+            alb_foreign_id,
+            fill_missing=True,
+        )
     return _resolve_track_on_album(
         db,
         discovery_client,
