@@ -140,6 +140,24 @@ class CoreClient:
         resp.raise_for_status()
         return resp.json()
 
+    def annotate_items(
+        self,
+        items: list[dict[str, Any]],
+        user_info: Optional[dict[str, Any]] = None,
+    ) -> list[dict[str, Any]]:
+        """Asks Core to annotate discovery items with library availability and request status."""
+        resp = self._json_call(
+            "POST",
+            "/api/library/availability/annotate",
+            payload={"items": items},
+            user_info=user_info,
+        )
+        resp.raise_for_status()
+        data = resp.json()
+        if not isinstance(data, dict) or not isinstance(data.get("items"), list):
+            raise ValueError("Invalid annotation response from Core")
+        return data["items"]
+
     def forward_request(
         self,
         payload: dict[str, Any],
