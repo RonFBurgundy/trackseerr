@@ -12,6 +12,7 @@ from trackseerr.item_history import HistoryPresenter
 from trackseerr.api.dependencies import (
     get_config,
     get_db,
+    get_media_client,
     require_admin,
     require_core_tier,
     require_user,
@@ -375,11 +376,13 @@ def get_availability(
 @router.post(
     "/availability/annotate",
     summary="Batch-annotate discovery items with library availability and request status",
+    dependencies=[Depends(require_core_tier)],
     response_model=AvailabilityAnnotateResponse,
 )
 def annotate_availability(
     payload: AvailabilityAnnotateRequest,
     db: Database = Depends(get_db),
+    plex_client: Optional[Any] = Depends(get_media_client),
     config: Config = Depends(get_config),
     current_user: dict[str, Any] = Depends(require_user),
 ) -> dict[str, Any]:
@@ -391,7 +394,7 @@ def annotate_availability(
     from trackseerr.api.routes.discovery import annotate_item_statuses
 
     raw_items = [item.model_dump(exclude_none=True) for item in payload.items]
-    annotated = annotate_item_statuses(raw_items, db=db, config=config, user=current_user)
+    annotated = annotate_item_statuses(raw_items, db=db, plex_client=plex_client, config=config, user=current_user)
     return {
         "items": [
             {

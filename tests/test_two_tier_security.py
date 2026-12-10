@@ -420,6 +420,30 @@ def test_core_client_proxy_returns_status_headers_body():
     assert out.headers == {"Location": "/?connected=lastfm"}
 
 
+def test_core_client_get_discovery_album_signs_encoded_path():
+    cc = CoreClient("http://core:5251", secret=SECRET)
+    with patch("httpx.Client") as cls:
+        inst = MagicMock()
+        cls.return_value.__enter__.return_value = inst
+        resp = MagicMock(status_code=200)
+        resp.json.return_value = {"id": "library:album:123", "title": "Homework", "tracks": []}
+        inst.request.return_value = resp
+        out = cc.get_discovery_album("library:album:123", user_info={"id": "u1", "username": "bob"})
+    assert out["id"] == "library:album:123"
+    method, url = inst.request.call_args.args
+    headers = inst.request.call_args.kwargs["headers"]
+    assert method == "GET"
+    assert url == "http://core:5251/api/discovery/album/library%3Aalbum%3A123"
+    verified = internal_auth.verify_assertion(
+        SECRET,
+        "GET",
+        "/api/discovery/album/library%3Aalbum%3A123",
+        headers,
+        internal_auth.body_sha256_hex(b""),
+    )
+    assert verified.user_id == "u1" and verified.user_name == "bob"
+
+
 def test_non_ascii_username_roundtrips():
     h = internal_auth.sign_assertion(SECRET, "GET", "/x", "u1", "Zoë Ünï")
     v = internal_auth.verify_assertion(SECRET, "GET", "/x", h, internal_auth.body_sha256_hex(b""))

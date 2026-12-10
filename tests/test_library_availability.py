@@ -1151,3 +1151,130 @@ class TestCanonicalStatusRegressions:
         assert annotated[5]["status"] == "processing"
         assert annotated[5]["request_id"] == "req-lidarr-ram"
 
+    def test_new2_pending_request_visible_to_managers_rejected_owner_only(self, db: Database):
+        from trackseerr.models import UserPermission
+
+        db.update_media_management_settings({"library_mode": "native"})
+        db.upsert_user(user_id="owner", username="owner")
+        db.upsert_user(user_id="other", username="other")
+        db.create_request(
+            MusicRequest(
+                id="req-pend",
+                user_id="owner",
+                item_type="album",
+                title="Pending LP",
+                artist="Some Artist",
+                foreign_id="deezer:album:p1",
+                status="pending",
+            )
+        )
+        db.create_request(
+            MusicRequest(
+                id="req-rej",
+                user_id="owner",
+                item_type="album",
+                title="Rejected LP",
+                artist="Some Artist",
+                foreign_id="deezer:album:r1",
+                status="rejected",
+            )
+        )
+        items = [
+            {"id": "deezer:album:p1", "type": "album", "title": "Pending LP", "artist": "Some Artist"},
+            {"id": "deezer:album:r1", "type": "album", "title": "Rejected LP", "artist": "Some Artist"},
+        ]
+
+        # Direct admin sees pending, not other user's rejected
+        admin_out = annotate_item_statuses(items, db=db, user={"id": "admin-1", "is_admin": True})
+        assert admin_out[0]["status"] == "requested" and admin_out[0]["request_id"] == "req-pend"
+        assert admin_out[1]["status"] == "none"
+
+        # Non-forwarded request manager sees pending, not other user's rejected
+        mgr_out = annotate_item_statuses(
+            items,
+            db=db,
+            user={"id": "mgr-1", "is_admin": False, "permissions": int(UserPermission.MANAGE_REQUESTS)},
+        )
+        assert mgr_out[0]["status"] == "requested" and mgr_out[0]["request_id"] == "req-pend"
+        assert mgr_out[1]["status"] == "none"
+
+        # Forwarded gateway principal never sees other user's pending or rejected (even if flags set)
+        fwd_out = annotate_item_statuses(
+            items,
+            db=db,
+            user={
+                "id": "other",
+                "is_admin": True,
+                "permissions": int(UserPermission.ADMIN | UserPermission.MANAGE_REQUESTS),
+                "forwarded": True,
+            },
+        )
+        assert fwd_out[0]["status"] == "none"
+        assert fwd_out[1]["status"] == "none"
+
+        # Owner still sees both pending and rejected
+        owner_out = annotate_item_statuses(items, db=db, user={"id": "owner"})
+        assert owner_out[0]["status"] == "requested"
+        assert owner_out[1]["status"] == "rejected"
+
+    def test_new8_ampersand_match_key_and_core_annotate_plex_client(self, db: Database, tmp_path):
+        db.update_media_management_settings({"library_mode": "native"})
+        db.upsert_user(user_id="user-1", username="alice")
+        db.create_request(
+            MusicRequest(
+                id="req-sg",
+                user_id="user-1",
+                item_type="track",
+                title="Rock & Roll",
+                artist="Simon & Garfunkel",
+                foreign_id=None,
+                status="processing",
+            )
+        )
+        annotated = annotate_item_statuses(
+            [{"id": "deezer:track:sg1", "type": "track", "title": "Rock and Roll", "artist": "Simon and Garfunkel"}],
+            db=db,
+            user={"id": "user-1"},
+        )
+        assert annotated[0]["status"] == "processing"
+        assert annotated[0]["request_id"] == "req-sg"
+
+        # Core POST /api/library/availability/annotate injects get_media_client for Plex fallback
+        mock_plex = MagicMock(spec=PlexClient)
+        mock_plex.search_library_tracks.return_value = [
+            {"title": "Bridge Over Troubled Water", "artist": "Simon & Garfunkel"}
+        ]
+        cfg = Config(
+            plex_url="http://127.0.0.1:32400",
+            plex_token="t",
+            data_dir=str(tmp_path),
+            role="core",
+            internal_core_secret="s" * 40,
+        )
+        app = create_app(db=db, config=cfg)
+        app.dependency_overrides[get_db] = lambda: db
+        app.dependency_overrides[get_config] = lambda: cfg
+        app.dependency_overrides[get_media_client] = lambda: mock_plex
+        key = get_or_create_secret_key(data_dir=cfg.data_dir)
+        token = create_session_token(user_id="user-1", username="alice", is_admin=False, secret_key=key)
+        db.create_session(token, "user-1", {"auth": "test"})
+        client = TestClient(app)
+
+        resp = client.post(
+            "/api/library/availability/annotate",
+            json={
+                "items": [
+                    {
+                        "id": "deezer:track:botw",
+                        "item_type": "track",
+                        "title": "Bridge Over Troubled Water",
+                        "artist": "Simon & Garfunkel",
+                    }
+                ]
+            },
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert resp.status_code == 200
+        assert resp.json()["items"][0]["status"] == "in_library"
+        mock_plex.search_library_tracks.assert_called_once()
+

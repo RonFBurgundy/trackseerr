@@ -158,6 +158,23 @@ class CoreClient:
             raise ValueError("Invalid annotation response from Core")
         return data["items"]
 
+    def get_discovery_album(
+        self,
+        album_id: str,
+        user_info: Optional[dict[str, Any]] = None,
+    ) -> dict[str, Any]:
+        """Fetches discovery album details from TrackSeerr Core as the asserted user."""
+        resp = self._json_call(
+            "GET",
+            f"/api/discovery/album/{quote(album_id, safe='')}",
+            user_info=user_info,
+        )
+        resp.raise_for_status()
+        data = resp.json()
+        if not isinstance(data, dict):
+            raise ValueError("Invalid album detail response from Core")
+        return data
+
     def forward_request(
         self,
         payload: dict[str, Any],
