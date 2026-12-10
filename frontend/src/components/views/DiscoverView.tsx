@@ -235,6 +235,8 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             builtAt={forMe.builtAt}
             onRefresh={() => void forMe.refresh()}
             onViewMore={(key) => onNavigate({ tab: 'discover', forMeRow: key })}
+            onLoadMore={(key) => void forMe.loadMore(key)}
+            loadingMoreByRow={forMe.loadingMore}
             requestedIds={requestedIds}
             requestingId={requestingId}
             currentPreviewTrackId={currentPreviewTrackId}

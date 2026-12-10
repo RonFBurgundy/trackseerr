@@ -1,7 +1,7 @@
 import React, { useCallback, useMemo, useRef } from 'react';
 import { FastForward, RefreshCw, Rewind } from 'lucide-react';
 import type { AudioPreviewTrack, DiscoveryItem, ForMeRow } from '@/types/models';
-import { CassetteLoader, TapeDeckButton } from '@/components/ui';
+import { CassetteLoader, MachinedCard, TapeDeckButton } from '@/components/ui';
 import { useFocusedRow, useRowPager } from '@/hooks';
 import { relativeTime } from '@/components/issues/issueFormat';
 import { DiscoveryCard } from './DiscoveryCard';
@@ -14,6 +14,8 @@ export interface ForMeFeedProps {
   builtAt: string | null;
   onRefresh: () => void;
   onViewMore: (rowKey: string) => void;
+  onLoadMore?: (rowKey: string) => void;
+  loadingMoreByRow?: Record<string, boolean>;
   requestedIds: Set<string>;
   requestingId: string | null;
   currentPreviewTrackId?: string;
@@ -29,6 +31,8 @@ interface ForMeRowSectionProps {
   isFocused: boolean;
   registerRowRef: (key: string, el: HTMLElement | null) => void;
   onViewMore: (rowKey: string) => void;
+  onLoadMore?: (rowKey: string) => void;
+  isLoadingMore: boolean;
   requestedIds: Set<string>;
   requestingId: string | null;
   currentPreviewTrackId?: string;
@@ -44,6 +48,8 @@ const ForMeRowSection: React.FC<ForMeRowSectionProps> = React.memo(({
   isFocused,
   registerRowRef,
   onViewMore,
+  onLoadMore,
+  isLoadingMore,
   requestedIds,
   requestingId,
   currentPreviewTrackId,
@@ -54,10 +60,15 @@ const ForMeRowSection: React.FC<ForMeRowSectionProps> = React.memo(({
   onOpenArtist,
 }) => {
   const trackRef = useRef<HTMLDivElement | null>(null);
-  const { canLeft, canRight, overflows, page } = useRowPager(trackRef);
-
   const hasMore = row.total > row.items.length;
-  const remaining = hasMore ? row.total - row.items.length : undefined;
+
+  const handleNearEnd = useCallback(() => {
+    if (hasMore && !isLoadingMore) {
+      onLoadMore?.(row.key);
+    }
+  }, [hasMore, isLoadingMore, onLoadMore, row.key]);
+
+  const { canLeft, canRight, overflows, page } = useRowPager(trackRef, handleNearEnd);
 
   return (
     <section
@@ -97,7 +108,7 @@ const ForMeRowSection: React.FC<ForMeRowSectionProps> = React.memo(({
             ref={trackRef}
             className="grid grid-flow-col gap-3 sm:gap-4 auto-cols-[calc((100%-2*0.75rem)/3)] sm:auto-cols-[calc((100%-3*1rem)/4)] md:auto-cols-[calc((100%-4*1rem)/5)] lg:auto-cols-[calc((100%-5*1rem)/6)] xl:auto-cols-[calc((100%-6*1rem)/7)] 2xl:auto-cols-[calc((100%-7*1rem)/8)] overflow-x-auto overscroll-x-contain snap-x snap-mandatory scroll-smooth motion-reduce:scroll-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           >
-            {row.items.slice(0, 10).map((item) => {
+            {row.items.map((item) => {
               const isRequested = Boolean(
                 requestedIds.has(item.id) || item.status === 'requested' || item.status === 'pending'
               );
@@ -120,12 +131,21 @@ const ForMeRowSection: React.FC<ForMeRowSectionProps> = React.memo(({
                 </div>
               );
             })}
-            {hasMore && (
+            {isLoadingMore && (
+              <div className="snap-start min-w-0">
+                <MachinedCard className="flex flex-col overflow-hidden h-full">
+                  <div className="relative aspect-square w-full bg-[#151515] overflow-hidden flex items-center justify-center">
+                    <CassetteLoader size="sm" />
+                  </div>
+                  <div className="p-3 flex flex-col flex-1 justify-between gap-2" />
+                </MachinedCard>
+              </div>
+            )}
+            {row.total > 10 && (
               <div className="snap-start min-w-0">
                 <ViewMoreCard
                   onClick={() => onViewMore(row.key)}
-                  remaining={remaining}
-                  label={row.title}
+                  label="See all"
                 />
               </div>
             )}
@@ -164,6 +184,8 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
   builtAt,
   onRefresh,
   onViewMore,
+  onLoadMore,
+  loadingMoreByRow,
   requestedIds,
   requestingId,
   currentPreviewTrackId,
@@ -192,7 +214,7 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
   const focusedKey = useFocusedRow(containerRef, rowRefs, rowKeys);
 
   return (
-    <div ref={setFeedEl} className="space-y-6">
+    <div ref={setFeedEl} className="space-y-6 pb-[45vh]">
       <div className="flex items-center justify-between gap-3">
         <span className="text-xs font-mono text-neutral-400">
           {builtAt ? `Updated ${relativeTime(builtAt)}` : ''}
@@ -233,6 +255,8 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
               isFocused={focusedKey === row.key}
               registerRowRef={registerRowRef}
               onViewMore={onViewMore}
+              onLoadMore={onLoadMore}
+              isLoadingMore={Boolean(loadingMoreByRow?.[row.key])}
               requestedIds={requestedIds}
               requestingId={requestingId}
               currentPreviewTrackId={currentPreviewTrackId}

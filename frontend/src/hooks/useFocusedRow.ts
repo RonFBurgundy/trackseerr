@@ -23,6 +23,24 @@ export function useFocusedRow(
     if (!rows || rows.size === 0) return;
 
     const computeClosest = () => {
+      if (container) {
+        const { scrollTop, clientHeight, scrollHeight } = container;
+        if (scrollTop <= 2) {
+          const first = validKeys[0] ?? null;
+          if (first !== null) {
+            setFocusedKey((prev) => (prev === first ? prev : first));
+            return;
+          }
+        }
+        if (scrollTop + clientHeight >= scrollHeight - 2) {
+          const last = validKeys[validKeys.length - 1] ?? null;
+          if (last !== null) {
+            setFocusedKey((prev) => (prev === last ? prev : last));
+            return;
+          }
+        }
+      }
+
       const containerCenter = container
         ? (() => {
             const rect = container.getBoundingClientRect();

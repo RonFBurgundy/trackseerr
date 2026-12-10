@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 
 export type RowPagerDirection = 'left' | 'right';
 
@@ -11,7 +11,10 @@ export interface RowPagerState {
 
 const EDGE_TOLERANCE_PX = 2;
 
-export function useRowPager(ref: RefObject<HTMLElement | null>): RowPagerState {
+export function useRowPager(
+  ref: RefObject<HTMLElement | null>,
+  onNearEnd?: () => void
+): RowPagerState {
   const [state, setState] = useState<{
     canLeft: boolean;
     canRight: boolean;
@@ -21,6 +24,9 @@ export function useRowPager(ref: RefObject<HTMLElement | null>): RowPagerState {
     canRight: false,
     overflows: false,
   });
+
+  const onNearEndRef = useRef(onNearEnd);
+  onNearEndRef.current = onNearEnd;
 
   useEffect(() => {
     const el = ref.current;
@@ -37,15 +43,31 @@ export function useRowPager(ref: RefObject<HTMLElement | null>): RowPagerState {
           ? prev
           : { canLeft, canRight, overflows }
       );
+
+      if (onNearEndRef.current && scrollWidth - (scrollLeft + clientWidth) <= clientWidth + EDGE_TOLERANCE_PX) {
+        onNearEndRef.current();
+      }
+    };
+
+    let rafId: number | null = null;
+    const scheduleUpdate = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        update();
+      });
     };
 
     update();
-    el.addEventListener('scroll', update, { passive: true });
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : null;
+    el.addEventListener('scroll', scheduleUpdate, { passive: true });
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(scheduleUpdate) : null;
     ro?.observe(el);
 
     return () => {
-      el.removeEventListener('scroll', update);
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+      }
+      el.removeEventListener('scroll', scheduleUpdate);
       ro?.disconnect();
     };
   }, [ref]);

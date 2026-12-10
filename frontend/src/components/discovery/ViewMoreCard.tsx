@@ -46,7 +46,7 @@ export const ViewMoreCard: React.FC<ViewMoreCardProps> = React.memo(({
       <div className="p-3 flex flex-col flex-1 justify-between gap-2">
         <div className="min-w-0">
           <h3 className="font-bold text-xs sm:text-sm text-white truncate">
-            View more
+            {label ?? 'View more'}
           </h3>
           {typeof remaining === 'number' && remaining > 0 && (
             <p className="text-tiny sm:text-xs font-mono text-neutral-400 truncate">

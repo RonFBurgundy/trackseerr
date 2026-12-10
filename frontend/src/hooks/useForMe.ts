@@ -10,6 +10,9 @@ export interface UseForMeReturn {
   isLoading: boolean;
   error: string | null;
   builtAt: string | null;
+  loadingMore: Record<string, boolean>;
+  exhausted: Record<string, boolean>;
+  loadMore: (rowKey: string) => Promise<void>;
   refresh: () => Promise<void>;
 }
 
@@ -19,11 +22,15 @@ export function useForMe(enabled: boolean = true): UseForMeReturn {
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [builtAt, setBuiltAt] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState<Record<string, boolean>>({});
 
   const mountedRef = useRef(true);
   const loadedRef = useRef(false);
   const staleTimerRef = useRef<number | null>(null);
   const staleRetriedRef = useRef(false);
+  const rowsRef = useRef<ForMeRow[]>([]);
+  rowsRef.current = rows;
+  const inFlightRowsRef = useRef<Set<string>>(new Set());
 
   const clearStaleTimer = useCallback(() => {
     if (staleTimerRef.current !== null) {
@@ -95,6 +102,8 @@ export function useForMe(enabled: boolean = true): UseForMeReturn {
   const refresh = useCallback(async () => {
     clearStaleTimer();
     staleRetriedRef.current = false;
+    inFlightRowsRef.current.clear();
+    setLoadingMore({});
     setIsLoading(true);
     setError(null);
     try {
@@ -116,7 +125,44 @@ export function useForMe(enabled: boolean = true): UseForMeReturn {
     }
   }, [clearStaleTimer, scheduleStaleRefetch]);
 
-  return { rows, isLoading, error, builtAt, refresh };
+  const loadMore = useCallback(async (rowKey: string) => {
+    if (inFlightRowsRef.current.has(rowKey)) return;
+    const target = rowsRef.current.find((r) => r.key === rowKey);
+    if (!target || target.items.length >= target.total) return;
+
+    inFlightRowsRef.current.add(rowKey);
+    setLoadingMore((prev) => ({ ...prev, [rowKey]: true }));
+    try {
+      const page = await getForMeRow(rowKey, target.items.length, ROW_PAGE_SIZE);
+      if (!mountedRef.current) return;
+      setRows((prev) =>
+        prev.map((r) => {
+          if (r.key !== rowKey) return r;
+          const seen = new Set(r.items.map((item) => item.id));
+          const appended = page.items.filter((item) => !seen.has(item.id));
+          return {
+            ...r,
+            total: page.total,
+            items: [...r.items, ...appended],
+          };
+        })
+      );
+    } catch {
+      // Per-row lazy load is best-effort; user can still open the full-row view.
+    } finally {
+      inFlightRowsRef.current.delete(rowKey);
+      if (mountedRef.current) {
+        setLoadingMore((prev) => ({ ...prev, [rowKey]: false }));
+      }
+    }
+  }, []);
+
+  const exhausted: Record<string, boolean> = {};
+  for (const r of rows) {
+    exhausted[r.key] = r.items.length >= r.total;
+  }
+
+  return { rows, isLoading, error, builtAt, loadingMore, exhausted, loadMore, refresh };
 }
 
 export interface UseForMeRowReturn {
