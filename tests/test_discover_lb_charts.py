@@ -262,3 +262,112 @@ def test_expired_rows_served_while_rebuilding(monkeypatch):
 
     allow_finish.set()
     assert build_finished.wait(timeout=5)
+
+
+def test_duplicate_catalog_ids_dropped(monkeypatch):
+    def fake_fetch(lb_kind: str):
+        if lb_kind == "release_groups":
+            return [
+                {"artist_name": "Portishead", "release_group_name": "Dummy", "release_group_mbid": "rg-1"},
+                {"artist_name": "Portishead", "release_group_name": "Dummy (Deluxe)", "release_group_mbid": "rg-2"},
+                {"artist_name": "Massive Attack", "release_group_name": "Mezzanine", "release_group_mbid": "rg-3"},
+            ]
+        return []
+
+    monkeypatch.setattr(discover_charts, "fetch_sitewide", fake_fetch)
+    monkeypatch.setattr(
+        discover_charts.for_me,
+        "resolve_album_discovery_id",
+        lambda _d, artist, _title: "deezer:album:100" if artist == "Portishead" else "deezer:album:200",
+    )
+
+    items = discover_charts._build_row_items(MagicMock(), "lb_release_groups", "release_groups")
+    assert [item["id"] for item in items] == ["deezer:album:100", "deezer:album:200"]
+    assert [item["title"] for item in items] == ["Dummy", "Mezzanine"]
+
+
+def test_at_most_two_per_artist_in_song_and_album_rows(monkeypatch):
+    def fake_fetch(lb_kind: str):
+        if lb_kind == "recordings":
+            return [
+                {"artist_name": "Radiohead", "track_name": "Track 1"},
+                {"artist_name": "Radiohead", "track_name": "Track 2"},
+                {"artist_name": "radiohead", "track_name": "Track 3"},
+                {"artist_name": "Bjork", "track_name": "Track 4"},
+            ]
+        if lb_kind == "release_groups":
+            return [
+                {"artist_name": "Artist A", "release_group_name": "Album 1", "release_group_mbid": "rg-1"},
+                {"artist_name": "Artist A", "release_group_name": "Album 2", "release_group_mbid": "rg-2"},
+                {"artist_name": "Artist A", "release_group_name": "Album 3", "release_group_mbid": "rg-3"},
+                {"artist_name": "Artist A & Guest", "release_group_name": "Collab", "release_group_mbid": "rg-4"},
+            ]
+        return []
+
+    monkeypatch.setattr(discover_charts, "fetch_sitewide", fake_fetch)
+    monkeypatch.setattr(
+        discover_charts.for_me,
+        "resolve_track_item",
+        lambda _d, artist, title, _album, _src, _rk: {
+            "id": f"track:{title}",
+            "item_type": "track",
+            "title": title,
+            "artist": artist,
+        },
+    )
+    monkeypatch.setattr(
+        discover_charts.for_me,
+        "resolve_album_discovery_id",
+        lambda _d, _artist, _title: None,
+    )
+
+    rec_items = discover_charts._build_row_items(MagicMock(), "lb_recordings", "recordings")
+    assert [item["title"] for item in rec_items] == ["Track 1", "Track 2", "Track 4"]
+
+    rg_items = discover_charts._build_row_items(MagicMock(), "lb_release_groups", "release_groups")
+    assert [item["title"] for item in rg_items] == ["Album 1", "Album 2", "Collab"]
+
+
+def test_artist_row_not_capped(monkeypatch):
+    def fake_fetch(lb_kind: str):
+        if lb_kind == "artists":
+            return [
+                {"artist_name": "Artist 1"},
+                {"artist_name": "Artist 1"},
+                {"artist_name": "Artist 2"},
+            ]
+        return []
+
+    monkeypatch.setattr(discover_charts, "fetch_sitewide", fake_fetch)
+    discovery = MagicMock()
+    discovery.search_artist.side_effect = [
+        {"id": "art-1", "name": "Artist 1"},
+        {"id": "art-1", "name": "Artist 1"},
+        {"id": "art-2", "name": "Artist 2"},
+    ]
+
+    items = discover_charts._build_row_items(discovery, "lb_artists", "artists")
+    assert [item["id"] for item in items] == ["deezer:artist:art-1", "deezer:artist:art-2"]
+
+
+def test_unresolved_release_group_id_uses_mbid(monkeypatch):
+    monkeypatch.setattr(
+        discover_charts.for_me,
+        "resolve_album_discovery_id",
+        lambda _d, _artist, _title: None,
+    )
+
+    with_mbid = discover_charts._resolve_release_group(
+        MagicMock(),
+        {"artist_name": "Portishead", "release_group_name": "Dummy", "release_group_mbid": "rg-mbid-123"},
+    )
+    assert with_mbid is not None
+    assert with_mbid["id"] == "listenbrainz:rg:rg-mbid-123"
+
+    without_mbid = discover_charts._resolve_release_group(
+        MagicMock(),
+        {"artist_name": "Portishead", "release_group_name": "Dummy"},
+    )
+    assert without_mbid is not None
+    assert without_mbid["id"].startswith("listenbrainz:rg:")
+    assert "portishead" in without_mbid["id"]
