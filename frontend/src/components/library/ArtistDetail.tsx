@@ -289,7 +289,7 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
           patchAlbumMonitored(a.id, monitored);
         }
       }
-      onChanged();
+      void reloadArtist();
     }
     return ok;
   };
@@ -301,12 +301,12 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
       try {
         await onToggleAlbumMonitored(albumId, !current);
         patchAlbumMonitored(albumId, !current);
-        onChanged();
+        void reloadArtist();
       } catch (err: unknown) {
         onToast(errorMessage(err, 'Failed to update album monitoring'), 'error');
       }
     },
-    [onToggleAlbumMonitored, patchAlbumMonitored, onChanged, onToast]
+    [onToggleAlbumMonitored, patchAlbumMonitored, reloadArtist, onToast]
   );
 
   const toggleArtist = async (val: boolean): Promise<void> => {
@@ -698,6 +698,7 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
           currentPreviewTrackId={currentPreviewTrackId}
           isPreviewPlaying={isPreviewPlaying}
           requestedIds={requestedIds}
+          onAlbumAdded={() => void reloadArtist()}
           issuesHook={issuesHook}
         />
       )}
