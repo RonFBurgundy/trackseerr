@@ -40,6 +40,7 @@ export interface DiscoverViewProps {
   /** POST /api/requests/batch with kind=discography. Throws the server's quota/duplicate message. */
   onRequestDiscography: (artist: string, albums: ArtistDiscographyAlbum[]) => Promise<void>;
   requestedIds: ReadonlyMap<string, DiscoveryStatus>;
+  onDropOptimistic?: (ids: readonly string[]) => void;
   issuesHook: UseIssuesReturn;
 }
 
@@ -57,6 +58,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   onRequest,
   onRequestDiscography,
   requestedIds,
+  onDropOptimistic,
   issuesHook,
 }) => {
   const album = useDiscoveryAlbum();
@@ -64,6 +66,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   const trackDetail = useDiscoveryTrack();
   const { open: openTrack, close: closeTrack } = trackDetail;
   const [requestingId, setRequestingId] = useState<string | null>(null);
+  const [profileRefreshNonce, setProfileRefreshNonce] = useState<number>(0);
   const { toast, showToast } = useToast();
   const forMe = useForMe(discovery.category === 'feed' && !route.artistId && !route.forMeRow);
 
@@ -132,10 +135,37 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     void openAlbum(item);
   };
 
+  // Drop stale optimistic statuses when fresh server data arrives for For Me, Album modal, or Track modal.
+  useEffect(() => {
+    if (!onDropOptimistic || forMe.rows.length === 0) return;
+    const ids: string[] = [];
+    for (const row of forMe.rows) {
+      for (const item of row.items) {
+        ids.push(item.id);
+      }
+    }
+    onDropOptimistic(ids);
+  }, [forMe.rows, onDropOptimistic]);
+
+  useEffect(() => {
+    if (!onDropOptimistic || album.isLoading || !album.album) return;
+    onDropOptimistic([album.album.id, ...album.tracks.map((t) => t.id)]);
+  }, [album.isLoading, album.album, album.tracks, onDropOptimistic]);
+
+  useEffect(() => {
+    if (!onDropOptimistic || trackDetail.isLoading || !trackDetail.detail) return;
+    const ids = [trackDetail.detail.id];
+    if (trackDetail.detail.album_discovery_id) ids.push(trackDetail.detail.album_discovery_id);
+    onDropOptimistic(ids);
+  }, [trackDetail.isLoading, trackDetail.detail, onDropOptimistic]);
+
   const requestWithBusy = async (item: DiscoveryItem): Promise<void> => {
     setRequestingId(item.id);
     try {
       await onRequest(item);
+      if (route.artistId) {
+        setProfileRefreshNonce((n) => n + 1);
+      }
     } catch (err: unknown) {
       showToast(errorMessage(err, 'Request failed'), 'error');
     } finally {
@@ -209,6 +239,8 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
           onRequest={onRequest}
           onRequestDiscography={onRequestDiscography}
           requestedIds={requestedIds}
+          refreshNonce={profileRefreshNonce}
+          onDropOptimistic={onDropOptimistic}
         />
         {albumModal}
         {trackModal}

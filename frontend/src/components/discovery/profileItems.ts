@@ -21,14 +21,14 @@ export function isActiveStatus(status: DiscoveryStatus | undefined): boolean {
   return status === 'requested' || status === 'pending' || status === 'processing' || status === 'monitored';
 }
 
-/** Status to display: server owned/active statuses win; otherwise the optimistic status for that id, else the server status. */
+/** Status to display: server owned, active, or rejected statuses win; otherwise the optimistic status for that id, else the server status. */
 export function effectiveStatus(
   status: string | null | undefined,
   id: string,
   optimistic: ReadonlyMap<string, DiscoveryStatus>
 ): DiscoveryStatus {
   const base: DiscoveryStatus = isDiscoveryStatus(status) ? status : 'none';
-  if (isOwnedStatus(base) || isActiveStatus(base)) return base;
+  if (isOwnedStatus(base) || isActiveStatus(base) || base === 'rejected') return base;
   return optimistic.get(id) ?? base;
 }
 

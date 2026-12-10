@@ -42,8 +42,8 @@ export function toRequestForeignId(id: string | null | undefined): string | unde
 }
 
 export interface UseRequestsOptions {
-  /** Called with the affected item's `foreign_id` when a request is rejected or deleted. */
-  onCleared?: (foreignId: string) => void;
+  /** Called with the affected request id and `foreign_id` when a request is rejected or deleted. */
+  onCleared?: (requestId: string, foreignId: string | null) => void;
 }
 
 export interface UseRequestsReturn {
@@ -251,7 +251,7 @@ export function useRequests(enabled: boolean = true, options?: UseRequestsOption
         const before = list.getLoadedItems().find((r) => r.id === id);
         const updated = await apiRejectRequest(id, reason);
         const foreignId = updated.foreign_id ?? before?.foreign_id ?? null;
-        if (foreignId) onCleared?.(foreignId);
+        onCleared?.(id, foreignId);
         if (filter === 'pending') {
           list.removeItems(new Set([id]));
         } else {
@@ -275,7 +275,7 @@ export function useRequests(enabled: boolean = true, options?: UseRequestsOption
         const before = list.getLoadedItems().find((r) => r.id === id);
         const foreignId = before?.foreign_id ?? null;
         await apiDeleteRequest(id);
-        if (foreignId) onCleared?.(foreignId);
+        onCleared?.(id, foreignId);
         list.removeItems(new Set([id]));
         await Promise.all([loadSources(), loadQuota()]);
         return foreignId;
