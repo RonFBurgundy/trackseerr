@@ -7,3 +7,6 @@ export * from './ArtistProfileView';
 export * from './DiscoveryAlbumModal';
 export * from './DiscoveryTrackModal';
 export * from './ArtistNameLink';
+export * from './DiscoveryCard';
+export * from './ForMeFeed';
+export * from './ForMeRowView';

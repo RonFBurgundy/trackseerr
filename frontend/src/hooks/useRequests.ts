@@ -163,6 +163,12 @@ export function useRequests(enabled: boolean = true): UseRequestsReturn {
   const submitRequest = useCallback(
     async (item: RequestableItem) => {
       setActionError(null);
+      const isLocalId = Boolean(
+        item.id &&
+          (item.id.startsWith('library:') ||
+            item.id.startsWith('lastfm:') ||
+            item.id.startsWith('listenbrainz:'))
+      );
       try {
         await apiCreateRequest({
           title: item.title,
@@ -170,7 +176,7 @@ export function useRequests(enabled: boolean = true): UseRequestsReturn {
           album: item.album,
           cover_url: item.cover_url,
           item_type: item.type === 'track' ? 'track' : 'album',
-          foreign_id: item.id,
+          foreign_id: isLocalId ? undefined : item.id,
           preview_url: item.preview_url,
           release_date: item.release_date,
         });

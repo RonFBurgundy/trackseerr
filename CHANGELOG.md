@@ -13,6 +13,8 @@ heading becomes the version and date.
 
 ### Added
 
+- **For Me** is the new first tab in Discover, for every user: rows of suggestions you don't have yet, from what you listen to, your Last.fm and ListenBrainz accounts, and the artists in the library, plus albums out soon or just out from any library artist. Tap View more to see a whole row.
+- The "item available" webhook now includes the album folder and the list of imported files, so a separate tool (such as a ReplayGain tagger) can work on exactly the album that was just imported.
 - **Unblock Other Soulseek Users** on the Tasks page turns old Soulseek blocks caused by a user being offline or slow into short timeouts, so those copies get tried again. Run it once; it only runs when you start it.
 - Rare songs on Soulseek: when only one user has a song, TrackSeerr remembers them, waits longer in their queue, and keeps trying them even after they go offline and vanish from search results.
 
