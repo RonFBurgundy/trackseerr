@@ -17,6 +17,7 @@ from trackseerr.models import (
     RequestStatus,
 )
 from trackseerr.request_catalog import (
+    _find_album,
     _item_matches_title,
     _match_album_track,
     _seed_track_request,
@@ -1883,5 +1884,103 @@ def test_discovery_search_rejects_mismatched_version_on_found_edition(
     res = seed_request_catalog(test_db, req, discovery_client=mock_discovery, enricher=mock_enricher)
     assert res == "unmatched"
     assert all(not t["monitored"] for t in test_db.list_library_tracks())
+
+
+def test_find_album_prefers_requested_artist_title_over_foreign_id_elsewhere(test_db: Database) -> None:
+    """When foreign_id matches an album under another artist, prefer the requested artist's title match."""
+    collab_artist = test_db.upsert_library_artist(
+        LibraryArtist(
+            id="art-collab",
+            name="Weiss (UK), Purple Disco Machine",
+            foreign_artist_id="deezer:artist:collab",
+            monitored=False,
+        )
+    )
+    collab_album = test_db.upsert_library_album(
+        LibraryAlbum(
+            id="e49b0f11",
+            artist_id=collab_artist["id"],
+            title="Cosmic Stardust Disco",
+            foreign_album_id="deezer:album:1134772941",
+            monitored=False,
+        )
+    )
+    requested_artist = test_db.upsert_library_artist(
+        LibraryArtist(
+            id="art-pdm",
+            name="Purple Disco Machine",
+            foreign_artist_id="deezer:artist:pdm",
+            monitored=True,
+        )
+    )
+    own_album = test_db.upsert_library_album(
+        LibraryAlbum(
+            id="0f7ecc4c",
+            artist_id=requested_artist["id"],
+            title="Cosmic Stardust Disco",
+            foreign_album_id=None,
+            monitored=False,
+        )
+    )
+
+    found = _find_album(
+        test_db,
+        requested_artist["id"],
+        "Cosmic Stardust Disco",
+        foreign_id="deezer:album:1134772941",
+    )
+    assert found is not None
+    assert found["id"] == own_album["id"]
+    assert found["id"] != collab_album["id"]
+
+    # If the requested artist has no matching title, fall back to the foreign_id hit
+    fallback = _find_album(
+        test_db,
+        requested_artist["id"],
+        "Nonexistent Album Title",
+        foreign_id="deezer:album:1134772941",
+    )
+    assert fallback is not None
+    assert fallback["id"] == collab_album["id"]
+
+
+def test_find_album_foreign_id_same_artist_wins(test_db: Database) -> None:
+    """When foreign_id matches an album belonging to the requested artist, return it immediately."""
+    requested_artist = test_db.upsert_library_artist(
+        LibraryArtist(
+            id="art-pdm",
+            name="Purple Disco Machine",
+            foreign_artist_id="deezer:artist:pdm",
+            monitored=True,
+        )
+    )
+    fid_album = test_db.upsert_library_album(
+        LibraryAlbum(
+            id="alb-fid",
+            artist_id=requested_artist["id"],
+            title="Cosmic Stardust Disco (Deluxe)",
+            foreign_album_id="deezer:album:1134772941",
+            monitored=False,
+        )
+    )
+    test_db.upsert_library_album(
+        LibraryAlbum(
+            id="alb-title",
+            artist_id=requested_artist["id"],
+            title="Cosmic Stardust Disco",
+            foreign_album_id=None,
+            monitored=False,
+        )
+    )
+
+    found = _find_album(
+        test_db,
+        requested_artist["id"],
+        "Cosmic Stardust Disco",
+        foreign_id="deezer:album:1134772941",
+    )
+    assert found is not None
+    assert found["id"] == fid_album["id"]
+
 
 

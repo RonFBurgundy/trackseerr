@@ -2,7 +2,7 @@
 
 import uuid
 from typing import Any
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -292,8 +292,8 @@ class TestDiscoveryRouteAnnotation:
         # 3. Item 3 is neither -> none
         assert annotated[2]["status"] == "none"
 
-        # 4. Item 4 is in catalog but missing file -> missing
-        assert annotated[3]["status"] == "missing"
+        # 4. Item 4 is in catalog (monitored) without file -> processing
+        assert annotated[3]["status"] == "processing"
 
         # In native mode, items in the native library ("One More Time", "Aerodynamic")
         # short-circuit without querying Plex
@@ -327,3 +327,201 @@ class TestDiscoveryRouteAnnotation:
         # In Lidarr mode, Plex was queried and item found
         mock_plex.search_library_tracks.assert_called_once()
         assert annotated[0]["status"] == "in_library"
+
+    def test_catalog_row_without_files_shows_request_status(self, db: Database):
+        db.update_media_management_settings({"library_mode": "native"})
+        art = db.upsert_library_artist(
+            LibraryArtist(
+                id="art-pdm",
+                name="Purple Disco Machine",
+                foreign_artist_id="deezer:artist:pdm",
+                monitored=True,
+            )
+        )
+        db.upsert_library_album(
+            LibraryAlbum(
+                id="0f7ecc4c",
+                artist_id=art["id"],
+                title="Cosmic Stardust Disco",
+                foreign_album_id="deezer:album:1134772941",
+                monitored=False,
+            )
+        )
+        db.upsert_user(user_id="user-1", username="testuser")
+        db.create_request(
+            MusicRequest(
+                id="req-8335557706ab",
+                user_id="user-1",
+                item_type="album",
+                title="Cosmic Stardust Disco",
+                artist="Purple Disco Machine",
+                foreign_id="deezer:album:1134772941",
+                status="processing",
+            )
+        )
+
+        items = [
+            {
+                "id": "deezer:album:1134772941",
+                "type": "album",
+                "title": "Cosmic Stardust Disco",
+                "artist": "Purple Disco Machine",
+            }
+        ]
+        annotated = annotate_item_statuses(items, db=db)
+        assert annotated[0]["status"] == "processing"
+        assert annotated[0]["request_id"] == "req-8335557706ab"
+
+    def test_monitored_catalog_row_without_files_is_processing(self, db: Database):
+        db.update_media_management_settings({"library_mode": "native"})
+        art = db.upsert_library_artist(
+            LibraryArtist(
+                id="art-pdm",
+                name="Purple Disco Machine",
+                foreign_artist_id="deezer:artist:pdm",
+                monitored=True,
+            )
+        )
+        db.upsert_library_album(
+            LibraryAlbum(
+                id="alb-mon",
+                artist_id=art["id"],
+                title="Monitored Album",
+                foreign_album_id="deezer:album:mon1",
+                monitored=True,
+            )
+        )
+
+        items = [
+            {
+                "id": "deezer:album:mon1",
+                "type": "album",
+                "title": "Monitored Album",
+                "artist": "Purple Disco Machine",
+            }
+        ]
+        annotated = annotate_item_statuses(items, db=db)
+        assert annotated[0]["status"] == "processing"
+        assert "request_id" not in annotated[0]
+
+    def test_unmonitored_catalog_row_without_files_is_requestable(self, db: Database):
+        db.update_media_management_settings({"library_mode": "native"})
+        art = db.upsert_library_artist(
+            LibraryArtist(
+                id="art-pdm",
+                name="Purple Disco Machine",
+                foreign_artist_id="deezer:artist:pdm",
+                monitored=False,
+            )
+        )
+        db.upsert_library_album(
+            LibraryAlbum(
+                id="alb-unmon",
+                artist_id=art["id"],
+                title="Unmonitored Album",
+                foreign_album_id="deezer:album:unmon1",
+                monitored=False,
+            )
+        )
+
+        items = [
+            {
+                "id": "deezer:album:unmon1",
+                "type": "album",
+                "title": "Unmonitored Album",
+                "artist": "Purple Disco Machine",
+            }
+        ]
+        annotated = annotate_item_statuses(items, db=db)
+        assert annotated[0]["status"] == "none"
+        assert "request_id" not in annotated[0]
+
+    def test_item_with_files_stays_in_library(self, db: Database):
+        db.update_media_management_settings({"library_mode": "native"})
+        art, alb, tracks = _populate_test_artist_and_album(db)
+        db.upsert_library_file(
+            LibraryFile(
+                id=str(uuid.uuid4()),
+                track_id=tracks[0]["id"],
+                file_path="/music/Daft Punk/Discovery/01.flac",
+                relative_path="01.flac",
+                codec="FLAC",
+                quality_name="FLAC 24bit",
+                cutoff_met=True,
+            )
+        )
+        db.upsert_user(user_id="user-1", username="testuser")
+        db.create_request(
+            MusicRequest(
+                id="req-avail",
+                user_id="user-1",
+                item_type="track",
+                title="One More Time",
+                artist="Daft Punk",
+                foreign_id="disc-track-1",
+                status="processing",
+            )
+        )
+
+        items = [
+            {
+                "id": "disc-track-1",
+                "type": "track",
+                "title": "One More Time",
+                "artist": "Daft Punk",
+            }
+        ]
+        annotated = annotate_item_statuses(items, db=db)
+        assert annotated[0]["status"] == "available"
+        assert annotated[0]["quality"] == "FLAC 24bit"
+        assert annotated[0]["request_id"] == "req-avail"
+
+    def test_gateway_core_avail_without_files_applies_same_rule(self, db: Database):
+        db.upsert_user(user_id="user-1", username="testuser")
+        db.create_request(
+            MusicRequest(
+                id="req-gw-1",
+                user_id="user-1",
+                item_type="album",
+                title="Cosmic Stardust Disco",
+                artist="Purple Disco Machine",
+                foreign_id="deezer:album:1134772941",
+                status="processing",
+            )
+        )
+        items = [
+            {
+                "id": "deezer:album:1134772941",
+                "type": "album",
+                "title": "Cosmic Stardust Disco",
+                "artist": "Purple Disco Machine",
+            },
+            {
+                "id": "deezer:album:mon2",
+                "type": "album",
+                "title": "Monitored No Files",
+                "artist": "Purple Disco Machine",
+            },
+            {
+                "id": "deezer:album:unmon2",
+                "type": "album",
+                "title": "Unmonitored No Files",
+                "artist": "Purple Disco Machine",
+            },
+        ]
+        core_avail = [
+            {"in_library": True, "monitored": False, "status": "missing", "file_count": 0},
+            {"in_library": True, "monitored": True, "status": "missing", "file_count": 0},
+            {"in_library": True, "monitored": False, "status": "missing", "file_count": 0},
+        ]
+        with (
+            patch("trackseerr.api.routes.discovery._gateway_core_client", return_value=MagicMock()),
+            patch("trackseerr.api.routes.discovery._core_availability", return_value=core_avail),
+        ):
+            annotated = annotate_item_statuses(items, db=db)
+
+        assert annotated[0]["status"] == "processing"
+        assert annotated[0]["request_id"] == "req-gw-1"
+        assert annotated[1]["status"] == "processing"
+        assert annotated[2]["status"] == "none"
+

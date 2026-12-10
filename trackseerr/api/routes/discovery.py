@@ -128,6 +128,25 @@ def _library_artist_ids_by_name(
     return found
 
 
+def _has_no_files(avail: dict[str, Any]) -> bool:
+    """Returns True when an in-library availability entry is a catalog row without files."""
+    if avail.get("status") in ("missing", "none"):
+        return True
+    return "file_count" in avail and avail["file_count"] == 0
+
+
+def _request_status_for_item(matched_req: dict[str, Any]) -> str:
+    """Maps a music_requests record status to its discovery annotation status."""
+    req_status = matched_req.get("status")
+    if req_status in ("available", "completed"):
+        return "available"
+    if req_status in ("processing", "approved"):
+        return "processing"
+    if req_status == "rejected":
+        return "rejected"
+    return "requested"
+
+
 def annotate_item_statuses(  # noqa: C901, PLR0915
     items: list[dict[str, Any]],
     db: Database,
@@ -188,23 +207,25 @@ def annotate_item_statuses(  # noqa: C901, PLR0915
                     foreign_id=foreign_id,
                 )
             if avail.get("in_library"):
-                it["status"] = avail["status"]
-                it["quality"] = avail.get("quality")
+                if not _has_no_files(avail):
+                    it["status"] = avail["status"]
+                    it["quality"] = avail.get("quality")
+                    if matched_req:
+                        it["request_id"] = matched_req.get("id")
+                    annotated.append(it)
+                    continue
                 if matched_req:
+                    it["status"] = _request_status_for_item(matched_req)
                     it["request_id"] = matched_req.get("id")
+                elif avail.get("monitored"):
+                    it["status"] = "processing"
+                else:
+                    it["status"] = "none"
                 annotated.append(it)
                 continue
 
         if matched_req:
-            req_status = matched_req.get("status")
-            if req_status in ("available", "completed"):
-                it["status"] = "available"
-            elif req_status in ("processing", "approved"):
-                it["status"] = "processing"
-            elif req_status == "rejected":
-                it["status"] = "rejected"
-            else:
-                it["status"] = "requested"
+            it["status"] = _request_status_for_item(matched_req)
             it["request_id"] = matched_req.get("id")
         else:
             it["status"] = "none"
