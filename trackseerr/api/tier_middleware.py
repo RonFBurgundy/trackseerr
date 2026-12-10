@@ -89,6 +89,10 @@ GATEWAY_FORWARD_ALLOWLIST: tuple[tuple[frozenset[str], str], ...] = (
     (READ, "/api/scrobbles/lastfm/auth-url"),  # begin Last.fm connect
     (frozenset({"POST"}), "/api/scrobbles/lastfm/complete"),  # finish Last.fm connect under the user's own session
     (READ, "/api/scrobbles/lastfm/callback"),  # Last.fm return; core's 303 Location is passed through
+    (READ, "/api/discovery/for-me"),  # personalized For Me discovery feed
+    (READ, "/api/discovery/for-me/rows/{}"),  # paginated slice of a single For Me discovery row
+    (frozenset({"POST"}), "/api/discovery/for-me/refresh"),  # force rebuild of For Me discovery feed
+    (frozenset({"GET", "PUT"}), "/api/discovery/for-me/layout"),  # user's Discover row order and visibility preferences
 )
 
 # Paths a wildcard above would otherwise forward although core serves them to admins only (answered 404 here).
