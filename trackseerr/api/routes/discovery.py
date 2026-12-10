@@ -186,6 +186,19 @@ class _LidarrAvailabilityIndex:
     albums_by_mbid: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
+@dataclass
+class AnnotationContext:
+    """Per-request cache of request lookups, library mode, and Lidarr index for annotate_item_statuses."""
+
+    library_mode: str
+    req_by_foreign_id: dict[tuple[str, str], _RankedRequest]
+    req_by_artist_title: dict[tuple[str, str, str], _RankedRequest]
+    lidarr_index: Optional[_LidarrAvailabilityIndex] = None
+    lidarr_artists_loaded: bool = False
+    lidarr_albums_loaded: bool = False
+    core_client: Optional[CoreClient] = None
+
+
 def _item_type(item: dict[str, Any]) -> str:
     """Returns canonical lowercase discovery item type ('track', 'album', or 'artist')."""
     return str(item.get("item_type") or item.get("type") or "track").strip().lower()
@@ -324,6 +337,17 @@ def _lidarr_album_rank(record: dict[str, Any]) -> tuple[bool, bool, int, bool]:
     return (fc > 0, fc > 0 and (tc <= 0 or fc >= tc), fc, bool(record.get("monitored", False)))
 
 
+def _index_lidarr_artists(index: _LidarrAvailabilityIndex, client: LidarrClient) -> None:
+    for row in lidarr_library.snapshot("artists", client):
+        rec = row.record
+        clean = rec.get("clean_name") or normalize_artist_name(rec.get("name"))
+        if clean:
+            index.artists_by_name.setdefault(clean, rec)
+        mbid = extract_mbid(rec.get("mbid"))
+        if mbid:
+            index.artists_by_mbid.setdefault(mbid, rec)
+
+
 def _index_lidarr_albums(index: _LidarrAvailabilityIndex, client: LidarrClient) -> None:
     for row in lidarr_library.snapshot("albums", client):
         rec = row.record
@@ -342,35 +366,66 @@ def _index_lidarr_albums(index: _LidarrAvailabilityIndex, client: LidarrClient) 
                 index.albums_by_key[key] = rec
 
 
-def _load_lidarr_index(
+def build_annotation_context(
+    db: Database,
+    config: Optional[Config] = None,
+    user: Optional[dict[str, Any]] = None,
+) -> AnnotationContext:
+    """Builds a reusable annotation context (library mode + request lookups) once per HTTP request."""
+    core_client = _gateway_core_client(config)
+    if core_client is not None:
+        return AnnotationContext(
+            library_mode="native",
+            req_by_foreign_id={},
+            req_by_artist_title={},
+            core_client=core_client,
+        )
+    try:
+        media_settings = db.get_media_management_settings()
+        library_mode = media_settings.get("library_mode", "native")
+    except Exception as e:
+        logger.warning("Error loading media management settings for status annotation: %s", e)
+        library_mode = "native"
+    req_by_foreign_id, req_by_artist_title = _build_request_lookups(db, user)
+    lidarr_index = _LidarrAvailabilityIndex() if library_mode == MODE_LIDARR else None
+    return AnnotationContext(
+        library_mode=library_mode,
+        req_by_foreign_id=req_by_foreign_id,
+        req_by_artist_title=req_by_artist_title,
+        lidarr_index=lidarr_index,
+    )
+
+
+def _ensure_lidarr_index(
+    ctx: AnnotationContext,
     db: Database,
     config: Optional[Config],
     items: list[dict[str, Any]],
-) -> _LidarrAvailabilityIndex:
-    """Loads cached Lidarr artist/album snapshots for discovery status annotation."""
-    index = _LidarrAvailabilityIndex()
-    need_artists = any(_item_type(it) == "artist" for it in items)
-    need_albums = any(_item_type(it) == "album" for it in items)
+) -> Optional[_LidarrAvailabilityIndex]:
+    """Lazily loads cached Lidarr artist/album snapshots into ``ctx`` at most once per kind."""
+    if ctx.library_mode != MODE_LIDARR:
+        return None
+    if ctx.lidarr_index is None:
+        ctx.lidarr_index = _LidarrAvailabilityIndex()
+    need_artists = not ctx.lidarr_artists_loaded and any(_item_type(it) == "artist" for it in items)
+    need_albums = not ctx.lidarr_albums_loaded and any(_item_type(it) == "album" for it in items)
     if not (need_artists or need_albums):
-        return index
+        return ctx.lidarr_index
     client = build_lidarr_client(db, config)
     if client is None:
-        return index
+        ctx.lidarr_artists_loaded = ctx.lidarr_artists_loaded or need_artists
+        ctx.lidarr_albums_loaded = ctx.lidarr_albums_loaded or need_albums
+        return ctx.lidarr_index
     try:
         if need_artists:
-            for row in lidarr_library.snapshot("artists", client):
-                rec = row.record
-                clean = rec.get("clean_name") or normalize_artist_name(rec.get("name"))
-                if clean:
-                    index.artists_by_name.setdefault(clean, rec)
-                mbid = extract_mbid(rec.get("mbid"))
-                if mbid:
-                    index.artists_by_mbid.setdefault(mbid, rec)
+            _index_lidarr_artists(ctx.lidarr_index, client)
+            ctx.lidarr_artists_loaded = True
         if need_albums:
-            _index_lidarr_albums(index, client)
+            _index_lidarr_albums(ctx.lidarr_index, client)
+            ctx.lidarr_albums_loaded = True
     except (LidarrApiError, LidarrNotFound, requests.RequestException, httpx.HTTPError) as exc:
         logger.warning("Lidarr snapshot unavailable for discovery status annotation: %s", exc)
-    return index
+    return ctx.lidarr_index
 
 
 def _lidarr_availability(item: dict[str, Any], lidarr_index: _LidarrAvailabilityIndex) -> dict[str, Any]:
@@ -529,34 +584,31 @@ def annotate_item_statuses(
     plex_client: Optional[PlexClient] = None,
     config: Optional[Config] = None,
     user: Optional[dict[str, Any]] = None,
+    *,
+    context: Optional[AnnotationContext] = None,
 ) -> list[dict[str, Any]]:
     """Cross-references discovery items with music_requests and native/Lidarr library or Plex.
 
     On a gateway the local database holds neither the library nor requests, so Core
     annotates the batch through ``CoreClient.annotate_items`` (as ``user``).
     """
-    core_client = _gateway_core_client(config)
-    if core_client is not None:
-        annotated = _annotate_via_core(core_client, items, user)
+    if not items:
+        return []
+
+    ctx = context if context is not None else build_annotation_context(db, config, user)
+    if ctx.core_client is not None:
+        annotated = _annotate_via_core(ctx.core_client, items, user)
         _apply_plex_fallback(annotated, plex_client)
         return annotated
 
-    try:
-        media_settings = db.get_media_management_settings()
-        library_mode = media_settings.get("library_mode", "native")
-    except Exception as e:
-        logger.warning("Error loading media management settings for status annotation: %s", e)
-        library_mode = "native"
-
-    req_by_foreign_id, req_by_artist_title = _build_request_lookups(db, user)
-    lidarr_index = _load_lidarr_index(db, config, items) if library_mode == MODE_LIDARR else None
+    lidarr_index = _ensure_lidarr_index(ctx, db, config, items)
 
     annotated: list[dict[str, Any]] = []
     for item in items:
         it = dict(item)
-        matched_req = _match_request(it, req_by_foreign_id, req_by_artist_title)
+        matched_req = _match_request(it, ctx.req_by_foreign_id, ctx.req_by_artist_title)
         avail: Optional[dict[str, Any]] = None
-        if library_mode == "native":
+        if ctx.library_mode == "native":
             avail = _native_availability(it, db)
         elif lidarr_index is not None:
             avail = _lidarr_availability(it, lidarr_index)
@@ -566,7 +618,7 @@ def annotate_item_statuses(
     # Routing hints: link each item to its library artist (one batched lookup). Admin-only: a library id is a
     # library-management handle. Gateways hold no library and a forwarded call is never admin.
     if _is_admin(user):
-        _attach_admin_library_hints(annotated, db, config, library_mode)
+        _attach_admin_library_hints(annotated, db, config, ctx.library_mode)
 
     _apply_plex_fallback(annotated, plex_client)
     return annotated
@@ -608,9 +660,11 @@ def _annotate_chart_items(
     plex_client: Optional[Any],
     config: Config,
     user: dict[str, Any],
+    *,
+    context: Optional[AnnotationContext] = None,
 ) -> list[dict[str, Any]]:
     """Annotate chart items without filtering owned entries."""
-    annotated = annotate_item_statuses(items, db=db, plex_client=plex_client, config=config, user=user)
+    annotated = annotate_item_statuses(items, db=db, plex_client=plex_client, config=config, user=user, context=context)
     if not _is_admin(user):
         for item in annotated:
             item.pop("library_artist_id", None)
@@ -633,6 +687,10 @@ def _build_chart_row(
     plex_client: Optional[Any],
     config: Config,
     user: dict[str, Any],
+    *,
+    context: Optional[AnnotationContext] = None,
+    slice_offset: int = 0,
+    slice_limit: Optional[int] = None,
 ) -> Optional[dict[str, Any]]:
     """Fetch and annotate a single live chart row, returning None on failure or empty."""
     try:
@@ -643,11 +701,13 @@ def _build_chart_row(
     if not isinstance(raw_items, list) or not raw_items:
         logger.warning("Skipping chart row %s because upstream returned no items", key)
         return None
-    annotated = _annotate_chart_items(raw_items, db, plex_client, config, user)
-    if not annotated:
+    total = len(raw_items)
+    window = raw_items[slice_offset : slice_offset + slice_limit] if slice_limit is not None else raw_items
+    annotated = _annotate_chart_items(window, db, plex_client, config, user, context=context)
+    if window and not annotated:
         logger.warning("Skipping chart row %s because no items remained after annotation", key)
         return None
-    return {"key": key, "title": title, "kind": kind, "items": annotated}
+    return {"key": key, "title": title, "kind": kind, "items": annotated, "total": total}
 
 
 def _chart_rows(
@@ -656,11 +716,26 @@ def _chart_rows(
     plex_client: Optional[Any],
     config: Config,
     user: dict[str, Any],
+    *,
+    context: Optional[AnnotationContext] = None,
+    slice_limit: Optional[int] = 10,
 ) -> list[dict[str, Any]]:
     """Build live global chart rows for Trending and New releases."""
     rows: list[dict[str, Any]] = []
     for key, title, kind, method_name in _CHART_SPECS:
-        row = _build_chart_row(key, title, kind, method_name, discovery, db, plex_client, config, user)
+        row = _build_chart_row(
+            key,
+            title,
+            kind,
+            method_name,
+            discovery,
+            db,
+            plex_client,
+            config,
+            user,
+            context=context,
+            slice_limit=slice_limit,
+        )
         if row is not None:
             rows.append(row)
     return rows
@@ -672,9 +747,11 @@ def _visible_items(
     plex_client: Optional[Any],
     config: Config,
     user: dict[str, Any],
+    *,
+    context: Optional[AnnotationContext] = None,
 ) -> list[dict[str, Any]]:
     """Annotate discovery items, drop already-owned entries, and strip admin-only library hints."""
-    annotated = annotate_item_statuses(items, db=db, plex_client=plex_client, config=config, user=user)
+    annotated = annotate_item_statuses(items, db=db, plex_client=plex_client, config=config, user=user, context=context)
     visible = [item for item in annotated if item.get("status") not in _OWNED_STATUSES]
     if not _is_admin(user):
         for item in visible:
@@ -688,10 +765,12 @@ def _shape_snapshot_row(
     plex_client: Optional[Any],
     config: Config,
     user: dict[str, Any],
+    *,
+    context: Optional[AnnotationContext] = None,
 ) -> Optional[dict[str, Any]]:
     """Shape a cached or now row with ownership filtering and first-10 slicing."""
     stored_items = row.get("items") or []
-    visible = _visible_items(stored_items[:20], db, plex_client, config, user)
+    visible = _visible_items(stored_items[:20], db, plex_client, config, user, context=context)
     if not visible:
         return None
     total = len(visible) if len(stored_items) <= 20 else len(stored_items)
@@ -712,7 +791,7 @@ def _shape_chart_row(row: dict[str, Any]) -> dict[str, Any]:
         "title": row["title"],
         "kind": row["kind"],
         "items": items[:10],
-        "total": len(items),
+        "total": row.get("total", len(items)),
     }
 
 
@@ -722,6 +801,9 @@ def _lb_chart_rows(
     plex_client: Optional[Any],
     config: Config,
     user: dict[str, Any],
+    *,
+    context: Optional[AnnotationContext] = None,
+    slice_limit: Optional[int] = 10,
 ) -> tuple[list[dict[str, Any]], bool]:
     """Return annotated ListenBrainz chart rows and whether a background build is warming."""
     from trackseerr import discover_charts
@@ -729,7 +811,11 @@ def _lb_chart_rows(
     raw_rows, warming = discover_charts.get_rows(discovery)
     annotated_rows: list[dict[str, Any]] = []
     for raw_row in raw_rows:
-        annotated = _annotate_chart_items(list(raw_row.get("items") or []), db, plex_client, config, user)
+        raw_items = list(raw_row.get("items") or [])
+        if not raw_items:
+            continue
+        window = raw_items[:slice_limit] if slice_limit is not None else raw_items
+        annotated = _annotate_chart_items(window, db, plex_client, config, user, context=context)
         if annotated:
             annotated_rows.append(
                 {
@@ -737,6 +823,7 @@ def _lb_chart_rows(
                     "title": raw_row["title"],
                     "kind": raw_row["kind"],
                     "items": annotated,
+                    "total": len(raw_items),
                 }
             )
     return annotated_rows, warming
@@ -749,10 +836,13 @@ def _build_for_me_feed(
     plex_client: Optional[Any],
     config: Config,
     user: dict[str, Any],
+    *,
+    context: Optional[AnnotationContext] = None,
 ) -> dict[str, Any]:
     """Shape the live 'now' row, release rows, chart rows, and remaining snapshot rows."""
     from trackseerr import for_me
 
+    ctx = context if context is not None else build_annotation_context(db, config, user)
     now_row = for_me.build_now_row(db, discovery, user)
     snap_rows = list(snap.get("rows") or [])
     release_rows = [r for r in snap_rows if r.get("key") in ("soon", "new")]
@@ -760,19 +850,19 @@ def _build_for_me_feed(
 
     rows: list[dict[str, Any]] = []
     for raw_row in ([now_row] if now_row else []) + release_rows:
-        shaped = _shape_snapshot_row(raw_row, db, plex_client, config, user)
+        shaped = _shape_snapshot_row(raw_row, db, plex_client, config, user, context=ctx)
         if shaped is not None:
             rows.append(shaped)
 
-    chart_rows = _chart_rows(discovery, db, plex_client, config, user)
-    lb_rows, lb_warming = _lb_chart_rows(discovery, db, plex_client, config, user)
+    chart_rows = _chart_rows(discovery, db, plex_client, config, user, context=ctx, slice_limit=10)
+    lb_rows, lb_warming = _lb_chart_rows(discovery, db, plex_client, config, user, context=ctx, slice_limit=10)
     trending_rows = [r for r in chart_rows if r["key"] == "trending"]
     other_chart_rows = [r for r in chart_rows if r["key"] != "trending"]
     for chart_row in trending_rows + lb_rows + other_chart_rows:
         rows.append(_shape_chart_row(chart_row))
 
     for raw_row in other_rows:
-        shaped = _shape_snapshot_row(raw_row, db, plex_client, config, user)
+        shaped = _shape_snapshot_row(raw_row, db, plex_client, config, user, context=ctx)
         if shaped is not None:
             rows.append(shaped)
 
@@ -817,19 +907,35 @@ def get_for_me_row(
     """Returns a paginated slice of a single For Me discovery row."""
     from trackseerr import for_me
 
+    ctx = build_annotation_context(db, config, user)
     chart_spec = next((spec for spec in _CHART_SPECS if spec[0] == key), None)
     if chart_spec is not None:
-        row = _build_chart_row(*chart_spec, discovery, db, plex_client, config, user)
+        row = _build_chart_row(
+            *chart_spec,
+            discovery,
+            db,
+            plex_client,
+            config,
+            user,
+            context=ctx,
+            slice_offset=offset,
+            slice_limit=limit,
+        )
         if row is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No such row")
-        items = row["items"]
+        page_items = row["items"]
+        total = row.get("total", len(page_items))
     elif key.startswith("lb_"):
         from trackseerr import discover_charts
 
         row = discover_charts.get_row(discovery, key)
         if row is None or not row.get("items"):
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No such row")
-        items = _annotate_chart_items(list(row["items"]), db, plex_client, config, user)
+        raw_items = list(row["items"])
+        total = len(raw_items)
+        page_items = _annotate_chart_items(
+            raw_items[offset : offset + limit], db, plex_client, config, user, context=ctx
+        )
     else:
         if key == "now":
             row = for_me.build_now_row(db, discovery, user)
@@ -838,14 +944,16 @@ def get_for_me_row(
             row = next((r for r in (snap.get("rows") or []) if r.get("key") == key), None)
         if row is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No such row")
-        items = _visible_items(list(row.get("items") or []), db, plex_client, config, user)
+        items = _visible_items(list(row.get("items") or []), db, plex_client, config, user, context=ctx)
+        total = len(items)
+        page_items = items[offset : offset + limit]
 
     return {
         "key": row["key"],
         "title": row["title"],
         "kind": row["kind"],
-        "items": items[offset : offset + limit],
-        "total": len(items),
+        "items": page_items,
+        "total": total,
         "offset": offset,
     }
 
@@ -991,8 +1099,13 @@ def _library_album_detail(
     if artist_discovery_id:
         album_dict["artist_discovery_id"] = artist_discovery_id
 
-    annotated_tracks = annotate_item_statuses(tracks, db=db, plex_client=plex_client, config=config, user=user)
-    annotated_album = annotate_item_statuses([album_dict], db=db, plex_client=plex_client, config=config, user=user)[0]
+    ctx = build_annotation_context(db, config, user)
+    annotated_tracks = annotate_item_statuses(
+        tracks, db=db, plex_client=plex_client, config=config, user=user, context=ctx
+    )
+    annotated_album = annotate_item_statuses(
+        [album_dict], db=db, plex_client=plex_client, config=config, user=user, context=ctx
+    )[0]
     annotated_album["tracks"] = _propagate_album_status_to_tracks(annotated_album, annotated_tracks)
     return annotated_album
 
@@ -1056,8 +1169,13 @@ def get_album(
     if album_artist_ref:
         album_dict.setdefault("artist_discovery_id", album_artist_ref)
 
-    annotated_tracks = annotate_item_statuses(raw_tracks, db=db, plex_client=plex_client, config=config, user=_user)
-    annotated_album = annotate_item_statuses([album_dict], db=db, plex_client=plex_client, config=config, user=_user)[0]
+    ctx = build_annotation_context(db, config, _user)
+    annotated_tracks = annotate_item_statuses(
+        raw_tracks, db=db, plex_client=plex_client, config=config, user=_user, context=ctx
+    )
+    annotated_album = annotate_item_statuses(
+        [album_dict], db=db, plex_client=plex_client, config=config, user=_user, context=ctx
+    )[0]
     annotated_album["tracks"] = _propagate_album_status_to_tracks(annotated_album, annotated_tracks)
     return annotated_album
 
@@ -1122,11 +1240,14 @@ def get_artist(
         )
 
     artist_dict = dict(artist_data)
+    ctx = build_annotation_context(db, config, _user)
     for group_key in ("albums", "singles_eps", "compilations"):
         items = artist_dict.get(group_key, [])
         for it in items:
             it.setdefault("item_type", "album")
-        artist_dict[group_key] = annotate_item_statuses(items, db=db, plex_client=plex_client, config=config, user=_user)
+        artist_dict[group_key] = annotate_item_statuses(
+            items, db=db, plex_client=plex_client, config=config, user=_user, context=ctx
+        )
 
     return artist_dict
 
@@ -1161,8 +1282,10 @@ def get_artist_profile(
     is_gateway = _gateway_core_client(config) is not None
     source = None if is_gateway else artist_profile.make_library_source(db, lidarr)
 
+    ctx = build_annotation_context(db, config, _user)
+
     def _annotate(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        return annotate_item_statuses(items, db=db, plex_client=plex_client, config=config, user=_user)
+        return annotate_item_statuses(items, db=db, plex_client=plex_client, config=config, user=_user, context=ctx)
 
     profile = artist_profile.build_profile(
         db,

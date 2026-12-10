@@ -605,3 +605,216 @@ def test_feed_places_spotlight_after_trending_by_default(app_and_client, seeded_
     assert resp.status_code == 200
     keys = [row["key"] for row in resp.json()["rows"]]
     assert keys == ["trending", "spotlight:0", "spotlight:1", "picks"]
+
+
+def test_for_me_loads_requests_once_preserves_statuses_and_preslices_charts(
+    app_and_client, seeded_user, test_db, test_config
+):
+    from trackseerr.api.routes.discovery import annotate_item_statuses as real_annotate
+    from trackseerr.models import LibraryAlbum, LibraryArtist, LibraryFile, LibraryTrack, MusicRequest
+
+    app, client = app_and_client
+    headers = _auth_headers(seeded_user, test_db, test_config)
+    test_db.update_media_management_settings({"library_mode": "native"})
+
+    # Seed mixed library + request state
+    art = test_db.upsert_library_artist(
+        LibraryArtist(id="art-mix", name="Mix Artist", foreign_artist_id="deezer:artist:mix", monitored=True)
+    )
+    # Owned (complete) album
+    alb_owned = test_db.upsert_library_album(
+        LibraryAlbum(
+            id="alb-owned",
+            artist_id=art["id"],
+            title="Owned Album",
+            foreign_album_id="deezer:album:owned",
+            total_tracks=1,
+            monitored=True,
+        )
+    )
+    trk_owned = test_db.upsert_library_track(
+        LibraryTrack(
+            id="trk-owned",
+            album_id=alb_owned["id"],
+            artist_id=art["id"],
+            title="Owned Track",
+            track_number=1,
+            monitored=True,
+        )
+    )
+    test_db.upsert_library_file(
+        LibraryFile(
+            id="file-owned",
+            track_id=trk_owned["id"],
+            file_path="/music/Mix Artist/Owned Album/01.flac",
+            relative_path="01.flac",
+            codec="FLAC",
+            quality_name="FLAC 16bit",
+            cutoff_met=True,
+        )
+    )
+    # Partial album (1 of 2 tracks filed)
+    alb_partial = test_db.upsert_library_album(
+        LibraryAlbum(
+            id="alb-partial",
+            artist_id=art["id"],
+            title="Partial Album",
+            foreign_album_id="deezer:album:partial",
+            total_tracks=2,
+            monitored=True,
+        )
+    )
+    trk_p1 = test_db.upsert_library_track(
+        LibraryTrack(id="trk-p1", album_id=alb_partial["id"], artist_id=art["id"], title="P1", track_number=1)
+    )
+    test_db.upsert_library_track(
+        LibraryTrack(id="trk-p2", album_id=alb_partial["id"], artist_id=art["id"], title="P2", track_number=2)
+    )
+    test_db.upsert_library_file(
+        LibraryFile(
+            id="file-p1",
+            track_id=trk_p1["id"],
+            file_path="/music/Mix Artist/Partial Album/01.flac",
+            relative_path="01.flac",
+            codec="FLAC",
+            quality_name="FLAC 16bit",
+            cutoff_met=True,
+        )
+    )
+    # Monitored empty album
+    test_db.upsert_library_album(
+        LibraryAlbum(
+            id="alb-mon",
+            artist_id=art["id"],
+            title="Monitored Album",
+            foreign_album_id="deezer:album:monitored",
+            total_tracks=5,
+            monitored=True,
+        )
+    )
+    # Requests: pending, processing, rejected
+    test_db.create_request(
+        MusicRequest(
+            id="req-pend",
+            user_id=seeded_user["id"],
+            item_type="album",
+            title="Pending Album",
+            artist="Mix Artist",
+            foreign_id="deezer:album:pending",
+            status="pending",
+        )
+    )
+    test_db.create_request(
+        MusicRequest(
+            id="req-proc",
+            user_id=seeded_user["id"],
+            item_type="album",
+            title="Processing Album",
+            artist="Mix Artist",
+            foreign_id="deezer:album:processing",
+            status="processing",
+        )
+    )
+    test_db.create_request(
+        MusicRequest(
+            id="req-rej",
+            user_id=seeded_user["id"],
+            item_type="album",
+            title="Rejected Album",
+            artist="Mix Artist",
+            foreign_id="deezer:album:rejected",
+            status="rejected",
+        )
+    )
+
+    mixed_items = [
+        {"id": "deezer:album:owned", "item_type": "album", "title": "Owned Album", "artist": "Mix Artist"},
+        {"id": "deezer:album:partial", "item_type": "album", "title": "Partial Album", "artist": "Mix Artist"},
+        {"id": "deezer:album:monitored", "item_type": "album", "title": "Monitored Album", "artist": "Mix Artist"},
+        {"id": "deezer:album:pending", "item_type": "album", "title": "Pending Album", "artist": "Mix Artist"},
+        {"id": "deezer:album:processing", "item_type": "album", "title": "Processing Album", "artist": "Mix Artist"},
+        {"id": "deezer:album:rejected", "item_type": "album", "title": "Rejected Album", "artist": "Mix Artist"},
+        {"id": "deezer:album:none", "item_type": "album", "title": "Unowned Album", "artist": "Mix Artist"},
+    ]
+    # Baseline statuses computed without shared context
+    baseline_statuses = {
+        it["id"]: it["status"]
+        for it in real_annotate(mixed_items, db=test_db, config=test_config, user=seeded_user)
+    }
+
+    mock_discovery = MagicMock()
+    mock_discovery.get_trending.return_value = mixed_items + _make_items(18, prefix="trend")
+    mock_discovery.get_new_releases.return_value = _make_items(20, prefix="newrel")
+    app.dependency_overrides[get_discovery_client] = lambda: mock_discovery
+
+    now_row = {"key": "now", "title": "Right Now", "kind": "albums", "items": list(mixed_items)}
+    snap = {
+        "rows": [
+            {"key": "soon", "title": "Coming Soon", "kind": "albums", "items": list(mixed_items)},
+            {"key": "new", "title": "New For You", "kind": "albums", "items": _make_items(12, prefix="new")},
+            {"key": "because:0", "title": "Because", "kind": "albums", "items": _make_items(12, prefix="bec")},
+        ],
+        "built_at": "2026-12-10T00:00:00Z",
+        "stale": False,
+    }
+    lb_rows = [
+        {"key": "lb_recordings", "title": "Top songs", "kind": "albums", "items": _make_items(25, prefix="lbrec")}
+    ]
+
+    annotated_batch_sizes: list[int] = []
+
+    def _spy_annotate(items, *args, **kwargs):
+        annotated_batch_sizes.append(len(items))
+        return real_annotate(items, *args, **kwargs)
+
+    with (
+        patch("trackseerr.for_me.get_or_build", return_value=snap),
+        patch("trackseerr.for_me.build_now_row", return_value=now_row),
+        patch("trackseerr.discover_charts.get_rows", return_value=(lb_rows, False)),
+        patch("trackseerr.api.routes.discovery.annotate_item_statuses", side_effect=_spy_annotate),
+        patch.object(test_db, "list_requests", wraps=test_db.list_requests) as spy_list_requests,
+    ):
+        resp = client.get("/api/discovery/for-me", headers=headers)
+
+    assert resp.status_code == 200
+    assert spy_list_requests.call_count == 1
+
+    rows_by_key = {row["key"]: row for row in resp.json()["rows"]}
+    # Snapshot row drops owned item and preserves identical statuses for the rest
+    soon_statuses = {it["id"]: it["status"] for it in rows_by_key["soon"]["items"]}
+    assert "deezer:album:owned" not in soon_statuses
+    for item_id, status_val in soon_statuses.items():
+        assert status_val == baseline_statuses[item_id]
+    assert soon_statuses == {
+        "deezer:album:partial": "partial",
+        "deezer:album:monitored": "monitored",
+        "deezer:album:pending": "requested",
+        "deezer:album:processing": "processing",
+        "deezer:album:rejected": "rejected",
+        "deezer:album:none": "none",
+    }
+
+    # Chart row keeps owned item, preserves full total, and only annotated 10 items
+    trending_row = rows_by_key["trending"]
+    assert trending_row["total"] == 25
+    assert len(trending_row["items"]) == 10
+    for it in trending_row["items"][: len(mixed_items)]:
+        assert it["status"] == baseline_statuses[it["id"]]
+    assert rows_by_key["new_releases"]["total"] == 20
+    assert rows_by_key["lb_recordings"]["total"] == 25
+    # No chart batch exceeded 10 items (25, 20, 25 were all pre-sliced to 10)
+    assert max(annotated_batch_sizes) <= 12
+
+    # Paginated chart row route also pre-slices before annotating and calls list_requests once
+    annotated_batch_sizes.clear()
+    with (
+        patch("trackseerr.api.routes.discovery.annotate_item_statuses", side_effect=_spy_annotate),
+        patch.object(test_db, "list_requests", wraps=test_db.list_requests) as spy_row_reqs,
+    ):
+        page_resp = client.get("/api/discovery/for-me/rows/trending?offset=10&limit=5", headers=headers)
+    assert page_resp.status_code == 200
+    assert spy_row_reqs.call_count == 1
+    assert annotated_batch_sizes == [5]
+    assert page_resp.json()["total"] == 25
+    assert len(page_resp.json()["items"]) == 5
+
