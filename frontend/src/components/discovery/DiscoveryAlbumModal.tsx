@@ -1,5 +1,5 @@
 import React from 'react';
-import { Check, Loader2, Pause, Play, Plus } from 'lucide-react';
+import { Check, Pause, Play } from 'lucide-react';
 import { ObsidianModal, TapeDeckButton, CassetteLoader } from '@/components/ui';
 import { formatCalendarDate } from '@/components/lists';
 import { IssueReportButton } from '@/components/issues';
@@ -51,8 +51,6 @@ export const DiscoveryAlbumModal: React.FC<DiscoveryAlbumModalProps> = ({
   const isInLibrary = isOwnedStatus(albumStatus);
   // Reports are about media we have, so only for items that are (partly) in the library.
   const canReport = isInLibrary || albumStatus === 'partial';
-  const isProcessing = requestingId === album.id || albumStatus === 'processing';
-  const isRequested = isActiveStatus(albumStatus) && !isProcessing;
 
   return (
     <ObsidianModal
@@ -68,23 +66,13 @@ export const DiscoveryAlbumModal: React.FC<DiscoveryAlbumModalProps> = ({
         <div className="flex w-full flex-col items-stretch justify-between gap-2 sm:flex-row sm:items-center">
           <span className="text-center font-mono text-xs text-neutral-400 sm:text-left">{tracks.length} Tracks</span>
           <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center">
-            {isInLibrary ? (
-              <TapeDeckButton variant="default" size="md" disabled className="border-emerald-500/30 bg-emerald-950/20 text-emerald-400" icon={<Check className="h-4 w-4" />}>
-                In Library
-              </TapeDeckButton>
-            ) : isRequested ? (
-              <TapeDeckButton variant="default" size="md" disabled className="border-[#e5a00d]/30 text-[#e5a00d]" icon={<Check className="h-4 w-4" />}>
-                Album Requested
-              </TapeDeckButton>
-            ) : isProcessing ? (
-              <TapeDeckButton variant="default" size="md" disabled className="border-info-500/30 text-info-400" icon={<Loader2 className="h-4 w-4 animate-spin" />}>
-                Processing
-              </TapeDeckButton>
-            ) : (
-              <TapeDeckButton variant="amber" size="md" onClick={onRequestAlbum} icon={<Plus className="h-4 w-4" />}>
-                Request Full Album
-              </TapeDeckButton>
-            )}
+            <ProfileRequestButton
+              size="md"
+              status={albumStatus}
+              busy={requestingId === album.id}
+              label="Request Full Album"
+              onRequest={onRequestAlbum}
+            />
           </div>
         </div>
       }
@@ -168,12 +156,21 @@ export const DiscoveryAlbumModal: React.FC<DiscoveryAlbumModalProps> = ({
                         icon={isPlaying ? <Pause className="h-3 w-3 text-[#e5a00d]" /> : <Play className="h-3 w-3 fill-current" />}
                       />
                     )}
-                    <ProfileRequestButton
-                      status={effectiveStatus(t.status, t.id, requestedIds)}
-                      busy={requestingId === t.id}
-                      label="Request"
-                      onRequest={() => onRequestTrack(trackItem)}
-                    />
+                    {(() => {
+                      const rawTrackStatus = effectiveStatus(t.status, t.id, requestedIds);
+                      const trackStatus: DiscoveryStatus =
+                        !isOwnedStatus(rawTrackStatus) && !isActiveStatus(rawTrackStatus) && isActiveStatus(albumStatus)
+                          ? albumStatus
+                          : rawTrackStatus;
+                      return (
+                        <ProfileRequestButton
+                          status={trackStatus}
+                          busy={requestingId === t.id}
+                          label="Request"
+                          onRequest={() => onRequestTrack(trackItem)}
+                        />
+                      );
+                    })()}
                   </div>
                 </div>
               );

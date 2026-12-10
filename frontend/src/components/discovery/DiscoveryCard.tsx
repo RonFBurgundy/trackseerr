@@ -1,16 +1,14 @@
 import React from 'react';
 import { Play, Pause, Plus, Check, Disc, Loader2 } from 'lucide-react';
-import type { AudioPreviewTrack, DiscoveryItem } from '@/types/models';
-import { isDiscoveryStatus } from '@/types/models';
+import type { AudioPreviewTrack, DiscoveryItem, DiscoveryStatus } from '@/types/models';
 import { MachinedCard, StatusChip, TapeDeckButton } from '@/components/ui';
 import type { StatusTone } from '@/components/ui';
 import { ArtistNameLink } from './ArtistNameLink';
-import { isOwnedStatus } from './profileItems';
+import { isOwnedStatus, isPendingStatus } from './profileItems';
 
 export interface DiscoveryCardProps {
   item: DiscoveryItem;
-  isRequested: boolean;
-  isProcessing: boolean;
+  status: DiscoveryStatus;
   isPlayingThis: boolean;
   onOpen: (item: DiscoveryItem) => void;
   onRequest: (e: React.MouseEvent, item: DiscoveryItem) => void;
@@ -74,8 +72,7 @@ function getReleaseStatusMeta(
 
 export const DiscoveryCard: React.FC<DiscoveryCardProps> = React.memo(({
   item,
-  isRequested,
-  isProcessing,
+  status,
   isPlayingThis,
   onOpen,
   onRequest,
@@ -84,9 +81,10 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = React.memo(({
   className = '',
 }) => {
   const isArtist = item.type === 'artist';
-  const status = isDiscoveryStatus(item.status) ? item.status : undefined;
   const isInLibrary = isOwnedStatus(status);
-  const isMonitored = !isInLibrary && status === 'monitored';
+  const isMonitored = status === 'monitored';
+  const isProcessing = status === 'processing';
+  const isRequested = isPendingStatus(status) || isMonitored;
   const displayTitle = isArtist ? (item.title || item.artist || '') : item.title;
   const releaseBadge = getReleaseStatusMeta(item.release_status, item.release_date);
   const spine: ReleaseBadgeMeta | null = isInLibrary
@@ -199,7 +197,7 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = React.memo(({
               size="sm"
               variant="default"
               disabled
-              className={`w-full ${isMonitored ? 'text-info-400 border-info-500/30' : 'text-[#e5a00d] border-[#e5a00d]/30'}`}
+              className="w-full text-info-400 border-info-500/30"
               icon={<Check className="h-3.5 w-3.5" />}
             >
               {isMonitored ? 'Monitored' : 'Requested'}
