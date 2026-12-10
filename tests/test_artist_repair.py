@@ -705,3 +705,91 @@ def test_realign_skips_various_artists_albums(db: Database) -> None:
     norm_owner = db.conn.execute("SELECT artist_id FROM library_tracks WHERE id = 't-norm'").fetchone()[0]
     assert va_owner == "perf"
     assert norm_owner == "perf"
+
+
+def test_refiles_later_part_of_joined_credit_when_mb_denies_full_name(db: Database) -> None:
+    _artist(db, "pdm", "Purple Disco Machine", "pdm-id")
+    _artist(db, "c1", "Weiss (UK), Purple Disco Machine")
+    _album(db, "alb1", "c1", "Club Heat")
+    _artist(db, "pouya", "Pouya", "pouya-id")
+    _artist(db, "c2", "Pouya &Terror Reid")
+    _album(db, "alb2", "c2", "Hot One")
+    _artist(db, "pink", "PinkPantheress", "pink-id")
+    _artist(db, "c3", "CA7RIEL & Paco Amoroso, PinkPantheress, Fred again.. & Etienne de Crécy")
+    _album(db, "alb3", "c3", "Tonite")
+    enricher = FakeEnricher(
+        {"pdm-id": "Purple Disco Machine", "pouya-id": "Pouya", "pink-id": "PinkPantheress"},
+        {
+            "Weiss (UK), Purple Disco Machine": None,
+            "Pouya &Terror Reid": None,
+            "CA7RIEL & Paco Amoroso, PinkPantheress, Fred again.. & Etienne de Crécy": None,
+        },
+    )
+
+    counts = run_artist_repair(db, enricher)
+
+    assert counts["credits_refiled"] == 3
+    assert counts["errors"] == 0
+    assert _names(db) == ["PinkPantheress", "Pouya", "Purple Disco Machine"]
+    assert db.conn.execute("SELECT artist_id FROM library_albums WHERE id = 'alb1'").fetchone()[0] == "pdm"
+    assert db.conn.execute("SELECT artist_id FROM library_albums WHERE id = 'alb2'").fetchone()[0] == "pouya"
+    assert db.conn.execute("SELECT artist_id FROM library_albums WHERE id = 'alb3'").fetchone()[0] == "pink"
+
+
+def test_later_part_joined_credit_not_refiled_when_mb_finds_full_name(db: Database) -> None:
+    _artist(db, "fire", "Fire", "fire-id")
+    _artist(db, "ewf", "Earth, Wind & Fire")
+    _album(db, "alb", "ewf", "September")
+    enricher = FakeEnricher({"fire-id": "Fire"}, {"Earth, Wind & Fire": "ewf-id"})
+
+    counts = run_artist_repair(db, enricher)
+
+    assert counts["credits_refiled"] == 0
+    assert db.conn.execute("SELECT artist_id FROM library_albums WHERE id = 'alb'").fetchone()[0] == "ewf"
+    assert _count(db, "SELECT COUNT(*) FROM library_artists WHERE id = 'ewf'") == 1
+
+
+def test_later_part_joined_credit_not_refiled_without_mbid_target(db: Database) -> None:
+    _artist(db, "pdm", "Purple Disco Machine")  # no MBID
+    _artist(db, "c1", "Weiss (UK), Purple Disco Machine")
+    _album(db, "alb1", "c1", "Club Heat")
+    _artist(db, "c2", "Reboot, Carloh")  # neither part in library
+    _album(db, "alb2", "c2", "Track")
+    enricher = FakeEnricher({}, {"Weiss (UK), Purple Disco Machine": None, "Reboot, Carloh": None})
+
+    counts = run_artist_repair(db, enricher)
+
+    assert counts["credits_refiled"] == 0
+    assert db.conn.execute("SELECT artist_id FROM library_albums WHERE id = 'alb1'").fetchone()[0] == "c1"
+    assert db.conn.execute("SELECT artist_id FROM library_albums WHERE id = 'alb2'").fetchone()[0] == "c2"
+    assert _names(db) == ["Purple Disco Machine", "Reboot, Carloh", "Weiss (UK), Purple Disco Machine"]
+
+
+def test_joined_credit_refile_merges_same_title_albums_when_safe_and_keeps_conflicts(
+    db: Database, tmp_path: Path
+) -> None:
+    _artist(db, "pdm", "Purple Disco Machine", "pdm-id")
+    _album(db, "pdm-csd", "pdm", "Cosmic Stardust Disco", rg="rg-csd")
+    _tracks(db, tmp_path, "pdm-csd", "pdm", 1, with_file=True)
+    _album(db, "pdm-conf", "pdm", "Conflict Album", rg="rg-conf")
+    _tracks(db, tmp_path, "pdm-conf", "pdm", 1, with_file=True)
+
+    _artist(db, "c1", "Weiss (UK), Purple Disco Machine")
+    _album(db, "c1-csd", "c1", "Cosmic Stardust Disco (Album Version)")
+    _tracks(db, tmp_path, "c1-csd", "c1", 1, with_file=False)
+    _album(db, "c1-conf", "c1", "Conflict Album (Album Version)")
+    _tracks(db, tmp_path, "c1-conf", "c1", 1, with_file=True)
+
+    enricher = FakeEnricher(
+        {"pdm-id": "Purple Disco Machine"},
+        {"Weiss (UK), Purple Disco Machine": None},
+    )
+
+    counts = run_artist_repair(db, enricher)
+
+    assert counts["credits_refiled"] == 1
+    assert counts["errors"] == 0
+    assert _count(db, "SELECT COUNT(*) FROM library_albums WHERE id = 'pdm-csd'") == 1
+    assert _count(db, "SELECT COUNT(*) FROM library_albums WHERE id = 'c1-csd'") == 0
+    assert _count(db, "SELECT COUNT(*) FROM library_albums WHERE id IN ('pdm-conf', 'c1-conf')") == 2
+    assert _count(db, "SELECT COUNT(*) FROM library_tracks WHERE album_id = 'pdm-csd'") == 1

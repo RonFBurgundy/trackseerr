@@ -23,6 +23,8 @@ from typing import Any, Callable, Optional
 from trackseerr.clients.mbid_enricher import VARIOUS_ARTISTS_MBID, artist_name_key
 from trackseerr.compilation_artist import reset_compilation_artist_cache_once
 from trackseerr.library import primary_artist
+from trackseerr.lidarr_release import titles_match
+from trackseerr.media_match import split_artist_credits
 from trackseerr.models import LibraryArtist
 from trackseerr.redaction import safe_exc
 
@@ -144,8 +146,6 @@ def _merge_album_rows(cur: sqlite3.Cursor, keep_album: str, dupe_album: sqlite3.
 def _find_holder_track(
     source_track: sqlite3.Row, holder_tracks: list[sqlite3.Row], used_ids: set[str]
 ) -> Optional[sqlite3.Row]:
-    from trackseerr.lidarr_release import titles_match
-
     available = [ht for ht in holder_tracks if str(ht["id"]) not in used_ids]
     rec_id = str(source_track["mb_recording_id"] or "").strip()
     if rec_id:
@@ -424,8 +424,28 @@ def _merge_artist_into(db: Any, keep_id: str, dupe_id: str) -> int:
             raise
     for album_id in dict.fromkeys(touched):
         db.merge_album_track_twins(album_id)
+    folded += _merge_same_title_albums(db, keep_id)
     _record_merge(db, keep_id, str(dupe["name"]))
     return folded
+
+
+def _merge_same_title_albums(db: Any, artist_id: str) -> int:
+    """Folds any remaining same-title albums under ``artist_id`` using ``merge_single_album_into`` when safe."""
+    albums = _fetchall(
+        db,
+        "SELECT id, title FROM library_albums WHERE artist_id = ? "
+        "ORDER BY CASE WHEN COALESCE(TRIM(mb_release_group_id), '') != '' THEN 0 ELSE 1 END, created_at, rowid",
+        (artist_id,),
+    )
+    holders: list[sqlite3.Row] = []
+    merged = 0
+    for album in albums:
+        holder = next((h for h in holders if titles_match(h["title"], album["title"])), None)
+        if holder is not None and merge_single_album_into(db, str(album["id"]), str(holder["id"])) == "merged":
+            merged += 1
+            continue
+        holders.append(album)
+    return merged
 
 
 def _record_merge(db: Any, keep_id: str, dupe_name: str) -> None:
@@ -637,6 +657,13 @@ def _joined_credit_primary(
     head = primary_credit(name, known)
     if head and any(has_id for _, has_id in _others(index, artist_name_key(head), source_id)):
         return head, True
+    name_key = artist_name_key(name)
+    for part in split_artist_credits(name):
+        key = artist_name_key(part)
+        if not key or key == name_key:
+            continue
+        if any(has_id for _, has_id in _others(index, key, source_id)):
+            return part, True
     return name, False
 
 
