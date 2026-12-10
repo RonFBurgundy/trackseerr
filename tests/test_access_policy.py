@@ -664,3 +664,101 @@ def test_gateway_to_core_annotate_roundtrip_parity(tmp_path):
     finally:
         core_db.close()
         gw_db.close()
+
+
+def test_annotate_endpoint_requires_core_tier(tmp_path):
+    from fastapi import HTTPException
+
+    from trackseerr.api.dependencies import require_core_tier
+    from trackseerr.api.routes.library.tracks import router as tracks_router
+
+    route = next(r for r in tracks_router.routes if getattr(r, "path", "") == "/availability/annotate")
+    dep_calls = {dep.call for dep in route.dependant.dependencies if dep.call is not None}
+    assert require_core_tier in dep_calls
+
+    with pytest.raises(HTTPException) as exc_info:
+        require_core_tier(_config(tmp_path, "gateway"))
+    assert exc_info.value.status_code == 403
+
+
+def test_gateway_library_album_detail_forwards_to_core_roundtrip(tmp_path):
+    """NEW-4: Gateway relays GET /api/discovery/album/library:album:<id> to Core as the signed-in user."""
+    from trackseerr.models import LibraryAlbum, LibraryArtist, LibraryTrack, MusicRequest
+
+    core_db = Database(":memory:")
+    core_db.upsert_user("1001", "alice", "al@x.tv", is_admin=False)
+    core_db.upsert_library_artist(LibraryArtist(id="art-1", name="Daft Punk", monitored=True))
+    core_db.upsert_library_album(
+        LibraryAlbum(id="alb-1", artist_id="art-1", title="Homework", monitored=True, total_tracks=1)
+    )
+    core_db.upsert_library_track(
+        LibraryTrack(id="trk-1", album_id="alb-1", artist_id="art-1", title="Da Funk", track_number=1, monitored=True)
+    )
+    core_db.create_request(
+        MusicRequest(
+            id="req-hw-1",
+            user_id="1001",
+            item_type="album",
+            title="Homework",
+            artist="Daft Punk",
+            status="processing",
+        )
+    )
+    gw_db = Database(":memory:")
+    gw_db.upsert_user("1001", "alice", "al@x.tv", is_admin=False)
+
+    try:
+        core_cfg = _config(tmp_path / "core", "core")
+        core_client = _client(core_db, core_cfg)
+
+        gw_cfg = _config(tmp_path / "gw", "gateway")
+        gw_client = _client(gw_db, gw_cfg)
+        gw_headers = _session(gw_db, gw_cfg, "1001")
+
+        def _relay_call(self, method, path, query=None, body=b"", user_info=None, content_type=None):
+            target = self._target(path, query)
+            hdrs = self._headers(method, target, body, user_info, content_type)
+            return core_client.request(method, target, content=body, headers=hdrs)
+
+        with (
+            patch.object(CoreClient, "_call", _relay_call),
+            patch("trackseerr.for_me.artist_discovery_id", return_value=None),
+        ):
+            res = gw_client.get("/api/discovery/album/library:album:alb-1", headers=gw_headers)
+
+        assert res.status_code == 200
+        body = res.json()
+        assert body["id"] == "library:album:alb-1"
+        assert body["title"] == "Homework"
+        assert body["status"] == "processing"
+        assert body["request_id"] == "req-hw-1"
+        assert "library_artist_id" not in body
+        assert len(body["tracks"]) == 1
+        assert body["tracks"][0]["title"] == "Da Funk"
+        assert body["tracks"][0]["status"] == "processing"
+    finally:
+        core_db.close()
+        gw_db.close()
+
+
+def test_gateway_library_album_detail_propagates_404_and_502(gateway):
+    import httpx
+
+    client, headers = gateway
+    resp_404 = httpx.Response(
+        404,
+        json={"detail": "Album not found"},
+        request=httpx.Request("GET", "http://core.internal:5251/api/discovery/album/library%3Aalbum%3Amissing"),
+    )
+    with patch.object(
+        CoreClient,
+        "get_discovery_album",
+        side_effect=httpx.HTTPStatusError("not found", request=resp_404.request, response=resp_404),
+    ):
+        res_404 = client.get("/api/discovery/album/library:album:missing", headers=headers)
+    assert res_404.status_code == 404
+    assert res_404.json()["detail"] == "Album not found"
+
+    with patch.object(CoreClient, "get_discovery_album", side_effect=httpx.ConnectError("down")):
+        res_502 = client.get("/api/discovery/album/library:album:alb-1", headers=headers)
+    assert res_502.status_code == 502

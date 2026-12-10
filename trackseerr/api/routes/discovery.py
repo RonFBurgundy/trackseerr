@@ -17,6 +17,7 @@ from trackseerr.api.dependencies import (
     get_discovery_client,
     get_lidarr_client,
     get_media_client,
+    has_permission,
     require_user,
 )
 from trackseerr import artist_profile, discover_layout, lidarr_library
@@ -42,6 +43,7 @@ from trackseerr.clients.plex import PlexClient
 from trackseerr.media_servers import as_media_server
 from trackseerr.config import Config
 from trackseerr.library_availability import get_item_availability
+from trackseerr.models import UserPermission
 from trackseerr.storage import Database
 from trackseerr.storage_common import clean_library_name, ts_to_us
 
@@ -121,6 +123,13 @@ def _annotate_via_core(
 def _is_admin(user: Optional[dict[str, Any]]) -> bool:
     """True only for a direct admin session; forwarded (gateway-signed) calls and missing users are never admin."""
     return bool(user and user.get("is_admin") and not user.get("forwarded"))
+
+
+def _can_manage_requests(user: Optional[dict[str, Any]]) -> bool:
+    """True for direct admins and non-forwarded request managers (never forwarded gateway principals)."""
+    if not user or user.get("forwarded"):
+        return False
+    return _is_admin(user) or has_permission(user, UserPermission.MANAGE_REQUESTS)
 
 
 def _library_artist_ids_by_name(
@@ -213,10 +222,17 @@ def _request_status_for_item(matched_req: dict[str, Any]) -> str:
     return "requested"
 
 
-def _request_visible_to_user(req: dict[str, Any], user_id: Optional[str]) -> bool:
-    """Processing/approved/available requests apply globally; pending/rejected belong only to their requester."""
+def _request_visible_to_user(
+    req: dict[str, Any],
+    user_id: Optional[str],
+    *,
+    can_manage: bool = False,
+) -> bool:
+    """Processing/approved/available requests apply globally; pending is also visible to request managers; rejected stays owner-only."""
     req_status = str(req.get("status") or "").strip().lower()
     if req_status in _GLOBAL_REQUEST_STATUSES:
+        return True
+    if can_manage and req_status == "pending":
         return True
     return user_id is not None and str(req.get("user_id") or "") == user_id
 
@@ -236,11 +252,11 @@ def _request_match_key(
     norm_title = (
         artist_profile.normalize_album_title(title)
         if item_type == "album"
-        else clean_library_name(title or "")
+        else clean_library_name((title or "").replace("&", " and "))
     )
     if not norm_title:
         return None
-    return (item_type, clean_library_name(artist or ""), norm_title)
+    return (item_type, clean_library_name((artist or "").replace("&", " and ")), norm_title)
 
 
 def _store_best_request(
@@ -262,6 +278,7 @@ def _build_request_lookups(
     req_by_foreign_id: dict[tuple[str, str], _RankedRequest] = {}
     req_by_artist_title: dict[tuple[str, str, str], _RankedRequest] = {}
     user_id = str(user["id"]) if user and user.get("id") is not None else None
+    can_manage = _can_manage_requests(user)
     try:
         all_requests = db.list_requests()
     except Exception as e:
@@ -269,7 +286,7 @@ def _build_request_lookups(
         return req_by_foreign_id, req_by_artist_title
 
     for idx, req in enumerate(all_requests):
-        if not _request_visible_to_user(req, user_id):
+        if not _request_visible_to_user(req, user_id, can_manage=can_manage):
             continue
         req_type = _item_type(req)
         rank = _request_rank(req, idx)
@@ -980,6 +997,28 @@ def _library_album_detail(
     return annotated_album
 
 
+def _fetch_core_album_detail(
+    core_client: CoreClient,
+    album_id: str,
+    user: dict[str, Any],
+) -> dict[str, Any]:
+    """Relays a library-scoped album detail request from Gateway to Core as ``user``."""
+    try:
+        return core_client.get_discovery_album(album_id, user_info=user)
+    except httpx.HTTPStatusError as exc:
+        try:
+            err_detail = exc.response.json().get("detail", exc.response.text)
+        except (ValueError, AttributeError):
+            err_detail = exc.response.text
+        raise HTTPException(status_code=exc.response.status_code, detail=err_detail) from exc
+    except (httpx.RequestError, ValueError) as exc:
+        logger.error("Failed to forward library album detail request to Core: %s", exc)
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Unable to communicate with TrackSeerr Core engine",
+        ) from exc
+
+
 @router.get("/album/{album_id}", response_model=DiscoveryAlbumDetail, response_model_exclude_unset=True)
 def get_album(
     album_id: str,
@@ -990,6 +1029,9 @@ def get_album(
     _user: dict[str, Any] = Depends(require_user),
 ) -> dict[str, Any]:
     """Retrieves deep album details including tracklist and previews annotated with status."""
+    core_client = _gateway_core_client(config)
+    if core_client is not None and album_id.startswith("library:"):
+        return _fetch_core_album_detail(core_client, album_id, _user)
     if album_id.startswith("library:album:"):
         return _library_album_detail(album_id, discovery, db, plex_client, config, _user)
 
