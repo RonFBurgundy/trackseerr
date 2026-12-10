@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+import json
 from pathlib import Path
+import random
 from unittest.mock import MagicMock
 
 import pytest
@@ -505,7 +507,7 @@ def test_snapshot_roundtrip_and_staleness(db: Database, user: dict) -> None:
     for_me.save_snapshot(db, user["id"], rows, now=t0)
 
     loaded = for_me.load_snapshot(db, user["id"])
-    assert loaded == {"rows": rows, "built_at": t0.isoformat(timespec="seconds")}
+    assert loaded == {"rows": rows, "built_at": t0.isoformat(timespec="seconds"), "meta": {}}
     assert for_me.is_stale(loaded, now=t0 + timedelta(hours=6)) is False
     assert for_me.is_stale(loaded, now=t0 + timedelta(hours=13)) is True
 
@@ -680,3 +682,180 @@ def test_listenbrainz_recommendations_204_returns_empty(db: Database, user: dict
     )
     monkeypatch.setattr(listening_playlists, "get_json", lambda *_a, **_kw: {})
     assert listening_playlists.listenbrainz_recommendations(db, user["id"]) == []
+
+
+def test_spotlight_rows_use_non_top_seeds(db: Database, config: Config, user: dict, monkeypatch) -> None:
+    monkeypatch.setattr(for_me, "lastfm_top_tracks", lambda *_a, **_kw: [])
+    monkeypatch.setattr(for_me, "listenbrainz_picks", lambda *_a, **_kw: [])
+    monkeypatch.setattr(for_me, "listenbrainz_recommendations", lambda *_a, **_kw: [])
+
+    now = datetime.now(timezone.utc)
+    for artist, count in [("Top One", 6), ("Top Two", 5), ("Top Three", 4), ("Spotlight A", 2), ("Spotlight B", 1)]:
+        for i in range(count):
+            db.insert_listen(user["id"], artist, f"T{i}", played_at=now - timedelta(days=i + 1))
+
+    disc = _mock_discovery(
+        artist_ids={"Top One": "1", "Top Two": "2", "Top Three": "3", "Spotlight A": "4", "Spotlight B": "5"},
+        related_map={
+            "1": [{"id": "101", "name": "Rel 1", "picture": None}],
+            "2": [{"id": "102", "name": "Rel 2", "picture": None}],
+            "3": [{"id": "103", "name": "Rel 3", "picture": None}],
+            "4": [{"id": "104", "name": "Rel A", "picture": None}],
+            "5": [{"id": "105", "name": "Rel B", "picture": None}],
+        },
+    )
+    rows = for_me.build_rows(db, config, disc, user, rng=random.Random(0))
+    spotlight_rows = [r for r in rows if r["key"].startswith("spotlight:")]
+    assert [r["key"] for r in spotlight_rows] == ["spotlight:0", "spotlight:1"]
+    titles = {r["title"] for r in spotlight_rows}
+    assert titles == {
+        "You like Spotlight A — check these out",
+        "You like Spotlight B — check these out",
+    }
+    assert all(r["kind"] == "artists" for r in spotlight_rows)
+
+
+def test_spotlight_downloads_only_for_admins(db: Database, user: dict) -> None:
+    admin = db.upsert_user("admin-1", "admin", "admin@example.com", is_admin=True)
+    now = datetime.now(timezone.utc)
+
+    db.upsert_library_artist({"id": "ar-dl", "name": "Recent Download"})
+    db.upsert_library_album({"id": "al-dl", "artist_id": "ar-dl", "title": "New Album"})
+    db.upsert_library_track({"id": "tr-dl", "album_id": "al-dl", "artist_id": "ar-dl", "title": "Track 1"})
+    db.upsert_library_artist({"id": "ar-both", "name": "Played And Downloaded"})
+    db.upsert_library_album({"id": "al-both", "artist_id": "ar-both", "title": "Both Album"})
+    db.upsert_library_track({"id": "tr-both", "album_id": "al-both", "artist_id": "ar-both", "title": "Track 2"})
+
+    recent_iso = (now - timedelta(days=2)).isoformat(timespec="seconds")
+    with db._lock, db.conn:
+        db.conn.execute(
+            "INSERT INTO library_files (id, track_id, file_path, relative_path, codec, quality_name, date_added) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            ("f-dl", "tr-dl", "/music/dl.flac", "dl.flac", "flac", "FLAC", recent_iso),
+        )
+        db.conn.execute(
+            "INSERT INTO library_files (id, track_id, file_path, relative_path, codec, quality_name, date_added) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            ("f-both", "tr-both", "/music/both.flac", "both.flac", "flac", "FLAC", recent_iso),
+        )
+
+    for target_user in (user, admin):
+        db.insert_listen(target_user["id"], "Played And Downloaded", "T1", played_at=now - timedelta(days=1))
+        db.insert_listen(target_user["id"], "Played Only", "T2", played_at=now - timedelta(days=1))
+
+    regular_candidates = dict(for_me._spotlight_candidates(db, user, set()))
+    assert regular_candidates == {"Played And Downloaded": 1, "Played Only": 1}
+
+    admin_candidates = dict(for_me._spotlight_candidates(db, admin, set()))
+    assert admin_candidates == {
+        "Played And Downloaded": 3,
+        "Played Only": 1,
+        "Recent Download": 2,
+    }
+
+
+def test_spotlight_avoids_recent_history(db: Database, config: Config, user: dict, monkeypatch) -> None:
+    monkeypatch.setattr(for_me, "lastfm_top_tracks", lambda *_a, **_kw: [])
+    monkeypatch.setattr(for_me, "listenbrainz_picks", lambda *_a, **_kw: [])
+    monkeypatch.setattr(for_me, "listenbrainz_recommendations", lambda *_a, **_kw: [])
+
+    now = datetime.now(timezone.utc)
+    for artist, count in [("T1", 5), ("T2", 4), ("T3", 3), ("Obvious Seed", 2), ("Fresh Choice", 1)]:
+        for i in range(count):
+            db.insert_listen(user["id"], artist, f"Track {i}", played_at=now - timedelta(days=i + 1))
+
+    disc = _mock_discovery(
+        artist_ids={"T1": "1", "T2": "2", "T3": "3", "Obvious Seed": "4", "Fresh Choice": "5"},
+        related_map={
+            "1": [{"id": "101", "name": "R1", "picture": None}],
+            "2": [{"id": "102", "name": "R2", "picture": None}],
+            "3": [{"id": "103", "name": "R3", "picture": None}],
+            "4": [{"id": "104", "name": "R4", "picture": None}],
+            "5": [{"id": "105", "name": "R5", "picture": None}],
+        },
+    )
+    rows, meta = for_me.build_rows_with_meta(
+        db,
+        config,
+        disc,
+        user,
+        spotlight_history=["obvious seed"],
+        rng=random.Random(1),
+    )
+    spotlight_rows = [r for r in rows if r["key"].startswith("spotlight:")]
+    assert len(spotlight_rows) == 1
+    assert spotlight_rows[0]["title"] == "You like Fresh Choice — check these out"
+    assert meta["spotlight_history"][0] == "fresh choice"
+
+
+def test_spotlight_history_saved_and_capped(db: Database, config: Config, user: dict, monkeypatch) -> None:
+    monkeypatch.setattr(for_me, "lastfm_top_tracks", lambda *_a, **_kw: [])
+    monkeypatch.setattr(for_me, "listenbrainz_picks", lambda *_a, **_kw: [])
+    monkeypatch.setattr(for_me, "listenbrainz_recommendations", lambda *_a, **_kw: [])
+
+    old_history = [f"prev artist {i}" for i in range(for_me._SPOTLIGHT_HISTORY)]
+    old_time = datetime.now(timezone.utc) - timedelta(hours=15)
+    for_me.save_snapshot(db, user["id"], [], now=old_time, meta={"spotlight_history": old_history})
+
+    now = datetime.now(timezone.utc)
+    for artist, count in [("T1", 5), ("T2", 4), ("T3", 3), ("New Spot A", 2), ("New Spot B", 1)]:
+        for i in range(count):
+            db.insert_listen(user["id"], artist, f"Track {i}", played_at=now - timedelta(days=i + 1))
+
+    disc = _mock_discovery(
+        artist_ids={"T1": "1", "T2": "2", "T3": "3", "New Spot A": "4", "New Spot B": "5"},
+        related_map={
+            "1": [{"id": "101", "name": "R1", "picture": None}],
+            "2": [{"id": "102", "name": "R2", "picture": None}],
+            "3": [{"id": "103", "name": "R3", "picture": None}],
+            "4": [{"id": "104", "name": "R4", "picture": None}],
+            "5": [{"id": "105", "name": "R5", "picture": None}],
+        },
+    )
+    for_me.get_or_build(db, config, disc, user, force=True)
+    snap = for_me.load_snapshot(db, user["id"])
+    assert snap is not None
+    history = snap["meta"]["spotlight_history"]
+    assert len(history) == for_me._SPOTLIGHT_HISTORY
+    assert set(history[:2]) == {"new spot a", "new spot b"}
+    assert history[2:] == old_history[: for_me._SPOTLIGHT_HISTORY - 2]
+
+
+def test_spotlight_empty_seed_retries_next(db: Database, config: Config, user: dict, monkeypatch) -> None:
+    monkeypatch.setattr(for_me, "lastfm_top_tracks", lambda *_a, **_kw: [])
+    monkeypatch.setattr(for_me, "listenbrainz_picks", lambda *_a, **_kw: [])
+    monkeypatch.setattr(for_me, "listenbrainz_recommendations", lambda *_a, **_kw: [])
+
+    now = datetime.now(timezone.utc)
+    for artist, count in [("T1", 5), ("T2", 4), ("T3", 3), ("Empty Seed", 2), ("Working Seed", 1)]:
+        for i in range(count):
+            db.insert_listen(user["id"], artist, f"Track {i}", played_at=now - timedelta(days=i + 1))
+
+    disc = _mock_discovery(
+        artist_ids={"T1": "1", "T2": "2", "T3": "3", "Empty Seed": "4", "Working Seed": "5"},
+        related_map={
+            "1": [{"id": "101", "name": "R1", "picture": None}],
+            "2": [{"id": "102", "name": "R2", "picture": None}],
+            "3": [{"id": "103", "name": "R3", "picture": None}],
+            "4": [],
+            "5": [{"id": "105", "name": "Working Related", "picture": None}],
+        },
+    )
+    rows = for_me.build_rows(db, config, disc, user, rng=random.Random(0))
+    spotlight_rows = [r for r in rows if r["key"].startswith("spotlight:")]
+    assert len(spotlight_rows) == 1
+    assert spotlight_rows[0]["key"] == "spotlight:0"
+    assert spotlight_rows[0]["title"] == "You like Working Seed — check these out"
+
+
+def test_load_snapshot_reads_old_bare_list_payload(db: Database, user: dict) -> None:
+    old_rows = [{"key": "because:0", "title": "Because", "kind": "artists", "items": []}]
+    built_at = "2026-12-10T00:00:00+00:00"
+    with db._lock, db.conn:
+        db.conn.execute(
+            "INSERT INTO for_me_snapshots (user_id, payload, built_at) VALUES (?, ?, ?)",
+            (user["id"], json.dumps(old_rows), built_at),
+        )
+
+    loaded = for_me.load_snapshot(db, user["id"])
+    assert loaded == {"rows": old_rows, "built_at": built_at, "meta": {}}

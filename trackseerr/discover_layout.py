@@ -12,6 +12,7 @@ ROW_GROUPS: tuple[tuple[str, str], ...] = (
     ("soon", "Out soon from your artists"),
     ("new", "New from your artists"),
     ("trending", "Trending"),
+    ("spotlight", "Spotlight: you like…"),
     ("lb_recordings", "Top songs on ListenBrainz"),
     ("lb_release_groups", "Top albums on ListenBrainz"),
     ("lb_artists", "Top artists on ListenBrainz"),
@@ -28,7 +29,11 @@ _GROUP_TITLES: dict[str, str] = dict(ROW_GROUPS)
 
 def group_of(row_key: str) -> str:
     """Return the layout group key for a Discover row key."""
-    return "because" if row_key.startswith("because:") else row_key
+    if row_key.startswith("because:"):
+        return "because"
+    if row_key.startswith("spotlight:"):
+        return "spotlight"
+    return row_key
 
 
 def get_layout(db: Database, user_id: str) -> list[dict[str, Any]]:

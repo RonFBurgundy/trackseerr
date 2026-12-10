@@ -116,3 +116,26 @@ def test_save_twice_replaces(db: Database) -> None:
     layout = discover_layout.get_layout(db, "u1")
     assert layout[0]["key"] == "new_releases"
     assert next(entry for entry in layout if entry["key"] == "trending")["hidden"] is False
+
+
+def test_spotlight_group_after_trending_and_hideable(db: Database) -> None:
+    keys = [key for key, _ in discover_layout.ROW_GROUPS]
+    assert keys[keys.index("trending") + 1] == "spotlight"
+    assert discover_layout.group_of("spotlight:0") == "spotlight"
+    assert discover_layout.group_of("spotlight:1") == "spotlight"
+
+    discover_layout.save_layout(
+        db,
+        "u1",
+        [
+            {"key": "spotlight", "hidden": True},
+            {"key": "trending", "hidden": False},
+        ],
+    )
+    rows = [
+        {"key": "trending"},
+        {"key": "spotlight:0"},
+        {"key": "spotlight:1"},
+    ]
+    applied = discover_layout.apply_layout(rows, discover_layout.get_layout(db, "u1"))
+    assert [row["key"] for row in applied] == ["trending"]

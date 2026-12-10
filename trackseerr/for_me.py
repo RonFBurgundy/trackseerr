@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta, timezone
 import json
 import logging
+import random
 import sqlite3
 import threading
 from typing import Any, Optional
@@ -36,6 +37,11 @@ _NEW_PAST_DAYS = 14
 _SOON_FUTURE_DAYS = 90
 _RELATED_FETCH_LIMIT = 25
 _SIMILAR_SEED_LIMIT = 15
+SPOTLIGHT_ROWS = 2
+_SPOTLIGHT_HISTORY = 10
+_SPOTLIGHT_PLAY_DAYS = 90
+_SPOTLIGHT_DOWNLOAD_DAYS = 30
+_SPOTLIGHT_MAX_ATTEMPTS = 4
 
 _USER_LOCKS_GUARD = threading.Lock()
 _USER_LOCKS: dict[str, threading.Lock] = {}
@@ -456,28 +462,184 @@ def _because_seeds(db: Any, config: Any, user_id: str) -> list[str]:
     return fallback
 
 
+def _related_artist_items(
+    db: Any,
+    discovery: Any,
+    seed: str,
+    seed_clean: set[str],
+    seen_clean: Optional[set[str]],
+    row_key: str,
+) -> list[dict[str, Any]]:
+    """Fetch and filter related artist cards for a seed artist."""
+    try:
+        deezer_id = _deezer_id(discovery, seed)
+        related = discovery.get_related_artists(deezer_id, limit=_RELATED_FETCH_LIMIT) if deezer_id else []
+    except (requests.RequestException, ValueError) as exc:
+        logger.warning("For Me row '%s' failed for seed '%s': %s", row_key, seed, exc)
+        return []
+    return _filter_artist_candidates(db, related, seed_clean, seen_clean)
+
+
 def _build_because_rows(
     db: Any,
     config: Any,
     discovery: Any,
     user_id: str,
     seen_clean: set[str],
+    seeds: Optional[list[str]] = None,
 ) -> list[dict[str, Any]]:
-    seeds = _because_seeds(db, config, user_id)
-    seed_clean = {clean_library_name(s) for s in seeds if clean_library_name(s)}
+    resolved_seeds = _because_seeds(db, config, user_id) if seeds is None else seeds
+    seed_clean = {clean_library_name(s) for s in resolved_seeds if clean_library_name(s)}
     rows: list[dict[str, Any]] = []
-    for idx, seed in enumerate(seeds[:_BECAUSE_LIMIT]):
+    for idx, seed in enumerate(resolved_seeds[:_BECAUSE_LIMIT]):
         row_key = f"because:{idx}"
-        try:
-            deezer_id = _deezer_id(discovery, seed)
-            related = discovery.get_related_artists(deezer_id, limit=_RELATED_FETCH_LIMIT) if deezer_id else []
-        except (requests.RequestException, ValueError) as exc:
-            logger.warning("For Me row '%s' failed for seed '%s': %s", row_key, seed, exc)
-            continue
-        items = _filter_artist_candidates(db, related, seed_clean, seen_clean)
+        items = _related_artist_items(db, discovery, seed, seed_clean, seen_clean, row_key)
         if items:
             rows.append({"key": row_key, "title": f"Because you listen to {seed}", "kind": "artists", "items": items})
     return rows
+
+
+def _recent_download_artists(db: Any, since_iso: str, limit: int = 50) -> list[str]:
+    """Return distinct library artist names with files added since ``since_iso``, newest first."""
+    try:
+        with db._lock:
+            rows = db.conn.execute(
+                """
+                SELECT ar.name
+                FROM library_files lf
+                JOIN library_tracks lt ON lt.id = lf.track_id
+                LEFT JOIN library_albums al ON al.id = lt.album_id
+                JOIN library_artists ar ON ar.id = COALESCE(NULLIF(lt.artist_id, ''), al.artist_id)
+                WHERE julianday(lf.date_added) >= julianday(?)
+                GROUP BY ar.id, ar.name
+                ORDER BY MAX(julianday(lf.date_added)) DESC, ar.name COLLATE NOCASE ASC
+                LIMIT ?
+                """,
+                (since_iso, int(limit)),
+            ).fetchall()
+    except sqlite3.Error as exc:
+        logger.warning("Spotlight download candidates query failed: %s", exc)
+        return []
+    return [str(r[0]) for r in rows if r[0]]
+
+
+def _spotlight_candidates(
+    db: Any,
+    user: dict[str, Any],
+    exclude_clean: set[str],
+) -> list[tuple[str, int]]:
+    """Build weighted ``(artist_name, weight)`` spotlight candidates excluding ``exclude_clean``."""
+    now = datetime.now(timezone.utc)
+    play_since = (now - timedelta(days=_SPOTLIGHT_PLAY_DAYS)).isoformat(timespec="seconds")
+    user_id = str(user["id"])
+
+    play_names: dict[str, str] = {}
+    for row in db.top_artists(user_id, play_since, limit=50):
+        name = str(row.get("artist") or "").strip()
+        clean = clean_library_name(name)
+        if clean and clean not in exclude_clean:
+            play_names.setdefault(clean, name)
+
+    download_names: dict[str, str] = {}
+    if user.get("is_admin"):
+        dl_since = (now - timedelta(days=_SPOTLIGHT_DOWNLOAD_DAYS)).isoformat(timespec="seconds")
+        for name in _recent_download_artists(db, dl_since, limit=50):
+            clean = clean_library_name(name)
+            if clean and clean not in exclude_clean:
+                download_names.setdefault(clean, name)
+
+    weights: dict[str, int] = {}
+    names: dict[str, str] = {}
+    for clean, name in play_names.items():
+        weights[clean] = 1
+        names[clean] = name
+    for clean, name in download_names.items():
+        weights[clean] = weights.get(clean, 0) + 2
+        names.setdefault(clean, name)
+
+    return [(names[clean], weights[clean]) for clean in names]
+
+
+def _pick_spotlight_seeds(
+    candidates: list[tuple[str, int]],
+    k: int,
+    rng: random.Random,
+) -> list[str]:
+    """Weighted sample without replacement of up to ``k`` artist names."""
+    if k <= 0 or not candidates:
+        return []
+    pool = [(name, weight) for name, weight in candidates if name and weight > 0]
+    picked: list[str] = []
+    for _ in range(min(k, len(pool))):
+        total = sum(weight for _, weight in pool)
+        if total <= 0:
+            break
+        target = rng.uniform(0, total)
+        upto = 0.0
+        chosen_idx = len(pool) - 1
+        for idx, (_, weight) in enumerate(pool):
+            upto += weight
+            if upto >= target:
+                chosen_idx = idx
+                break
+        name, _ = pool.pop(chosen_idx)
+        picked.append(name)
+    return picked
+
+
+def _build_spotlight_rows(
+    db: Any,
+    discovery: Any,
+    user: dict[str, Any],
+    exclude_clean: set[str],
+    seen_clean: set[str],
+    rng: random.Random,
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Build up to ``SPOTLIGHT_ROWS`` rotating spotlight rows and return ``(rows, used_clean_seeds)``."""
+    remaining = _spotlight_candidates(db, user, exclude_clean)
+    rows: list[dict[str, Any]] = []
+    used_seeds_clean: list[str] = []
+
+    for _ in range(SPOTLIGHT_ROWS):
+        attempts = 0
+        while remaining and attempts < _SPOTLIGHT_MAX_ATTEMPTS:
+            attempts += 1
+            picked = _pick_spotlight_seeds(remaining, 1, rng)
+            if not picked:
+                break
+            seed = picked[0]
+            seed_clean_val = clean_library_name(seed)
+            remaining = [(name, weight) for name, weight in remaining if clean_library_name(name) != seed_clean_val]
+            row_key = f"spotlight:{len(rows)}"
+            items = _related_artist_items(db, discovery, seed, {seed_clean_val}, seen_clean, row_key)
+            if items:
+                rows.append(
+                    {
+                        "key": row_key,
+                        "title": f"You like {seed} — check these out",
+                        "kind": "artists",
+                        "items": items,
+                    }
+                )
+                used_seeds_clean.append(seed_clean_val)
+                break
+
+    return rows, used_seeds_clean
+
+
+def _merge_spotlight_history(used_clean: list[str], previous: Optional[list[str]]) -> list[str]:
+    """Prepend newly used spotlight seeds to ``previous`` history, deduplicated and capped."""
+    merged: list[str] = []
+    seen: set[str] = set()
+    for raw in [*used_clean, *(previous or [])]:
+        clean = clean_library_name(str(raw or ""))
+        if not clean or clean in seen:
+            continue
+        seen.add(clean)
+        merged.append(clean)
+        if len(merged) >= _SPOTLIGHT_HISTORY:
+            break
+    return merged
 
 
 def _similar_library_seeds(db: Any, limit: int = _SIMILAR_SEED_LIMIT) -> list[str]:
@@ -531,8 +693,15 @@ def _build_similar_row(db: Any, discovery: Any, seen_clean: set[str]) -> Optiona
     return {"key": "similar", "title": "Similar to your library", "kind": "artists", "items": items}
 
 
-def build_rows(db: Any, config: Any, discovery: Any, user: dict[str, Any]) -> list[dict[str, Any]]:
-    """Builds the ordered list of non-empty For Me recommendation rows for ``user``."""
+def build_rows_with_meta(
+    db: Any,
+    config: Any,
+    discovery: Any,
+    user: dict[str, Any],
+    spotlight_history: Optional[list[str]] = None,
+    rng: Optional[random.Random] = None,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Build For Me recommendation rows for ``user`` and return ``(rows, meta)``."""
     user_id = str(user["id"])
     is_gateway = _gateway_core_client(config) is not None
     rows: list[dict[str, Any]] = []
@@ -583,13 +752,40 @@ def build_rows(db: Any, config: Any, discovery: Any, user: dict[str, Any]) -> li
         rows.append(recommended_row)
 
     seen_artists: set[str] = set()
-    rows.extend(_build_because_rows(db, config, discovery, user_id, seen_artists))
+    because_seeds = _because_seeds(db, config, user_id)
+    rows.extend(_build_because_rows(db, config, discovery, user_id, seen_artists, seeds=because_seeds))
+
+    exclude_clean = {clean_library_name(s) for s in because_seeds if clean_library_name(s)}
+    exclude_clean.update(clean_library_name(str(h)) for h in (spotlight_history or []) if clean_library_name(str(h)))
+    spotlight_rows, used_spotlight_clean = _build_spotlight_rows(
+        db,
+        discovery,
+        user,
+        exclude_clean,
+        seen_artists,
+        rng or random.Random(),
+    )
+    rows.extend(spotlight_rows)
 
     if not is_gateway:
         similar_row = _build_similar_row(db, discovery, seen_artists)
         if similar_row is not None:
             rows.append(similar_row)
 
+    meta = {"spotlight_history": _merge_spotlight_history(used_spotlight_clean, spotlight_history)}
+    return rows, meta
+
+
+def build_rows(
+    db: Any,
+    config: Any,
+    discovery: Any,
+    user: dict[str, Any],
+    spotlight_history: Optional[list[str]] = None,
+    rng: Optional[random.Random] = None,
+) -> list[dict[str, Any]]:
+    """Builds the ordered list of non-empty For Me recommendation rows for ``user``."""
+    rows, _ = build_rows_with_meta(db, config, discovery, user, spotlight_history=spotlight_history, rng=rng)
     return rows
 
 
@@ -641,11 +837,21 @@ def load_snapshot(db: Any, user_id: str) -> Optional[dict[str, Any]]:
     if row is None:
         return None
     try:
-        rows = json.loads(row[0])
+        decoded = json.loads(row[0])
     except json.JSONDecodeError as exc:
         logger.warning("Corrupt For Me snapshot JSON for user %s: %s", user_id, exc)
         return None
-    return {"rows": rows, "built_at": str(row[1])}
+    if isinstance(decoded, list):
+        return {"rows": decoded, "built_at": str(row[1]), "meta": {}}
+    if isinstance(decoded, dict):
+        rows = decoded.get("rows")
+        meta = decoded.get("meta")
+        return {
+            "rows": rows if isinstance(rows, list) else [],
+            "built_at": str(row[1]),
+            "meta": meta if isinstance(meta, dict) else {},
+        }
+    return None
 
 
 def save_snapshot(
@@ -654,10 +860,11 @@ def save_snapshot(
     rows: list[dict[str, Any]],
     *,
     now: Optional[datetime] = None,
+    meta: Optional[dict[str, Any]] = None,
 ) -> str:
     """Persists a For Me snapshot for ``user_id`` and returns its ISO ``built_at`` timestamp."""
     built_at = (now or datetime.now(timezone.utc)).isoformat(timespec="seconds")
-    payload = json.dumps(rows)
+    payload = json.dumps({"rows": rows, "meta": meta or {}})
     with db._lock:
         db.conn.execute(
             """
@@ -700,10 +907,11 @@ def get_or_build(
             return {"rows": snap["rows"], "built_at": snap["built_at"], "stale": is_stale(snap)}
 
     with _user_lock(user_id):
-        if not force:
-            snap = load_snapshot(db, user_id)
-            if snap is not None:
-                return {"rows": snap["rows"], "built_at": snap["built_at"], "stale": is_stale(snap)}
-        rows = build_rows(db, config, discovery, user)
-        built_at = save_snapshot(db, user_id, rows)
+        prev_snap = load_snapshot(db, user_id)
+        if not force and prev_snap is not None:
+            return {"rows": prev_snap["rows"], "built_at": prev_snap["built_at"], "stale": is_stale(prev_snap)}
+        prev_history = (prev_snap or {}).get("meta", {}).get("spotlight_history")
+        history = list(prev_history) if isinstance(prev_history, list) else []
+        rows, meta = build_rows_with_meta(db, config, discovery, user, spotlight_history=history)
+        built_at = save_snapshot(db, user_id, rows, meta=meta)
         return {"rows": rows, "built_at": built_at, "stale": False}
