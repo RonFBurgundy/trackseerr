@@ -196,47 +196,47 @@ def _find_album(
     foreign_id: str | None = None,
 ) -> dict[str, Any] | None:
     """Resolves a catalog album by foreign ID, exact title, or edition-stripped title match."""
+    foreign_hit: dict[str, Any] | None = None
     if foreign_id and (":album:" in foreign_id or not (":track:" in foreign_id or ":artist:" in foreign_id)):
-        album = db.get_library_album_by_foreign_id(foreign_id)
+        foreign_hit = db.get_library_album_by_foreign_id(foreign_id)
+        if foreign_hit and str(foreign_hit.get("artist_id") or "") == str(artist_id):
+            return foreign_hit
+
+    if album_title:
+        album = db.get_library_album_by_title(artist_id, album_title)
         if album:
             return album
 
-    if not album_title:
-        return None
+        core = title_core(album_title)
+        if core and core != album_title:
+            album = db.get_library_album_by_title(artist_id, core)
+            if album:
+                return album
 
-    album = db.get_library_album_by_title(artist_id, album_title)
-    if album:
-        return album
+        req_base = _base_title_key(album_title)
+        albums = db.list_library_albums(artist_id=artist_id, limit=1000)
+        matches = [
+            alb
+            for alb in albums
+            if (req_base and _base_title_key(alb.get("title") or "") == req_base)
+            or titles_match(alb.get("title") or "", album_title)
+        ]
+        if matches:
+            if len(matches) == 1:
+                return matches[0]
 
-    core = title_core(album_title)
-    if core and core != album_title:
-        album = db.get_library_album_by_title(artist_id, core)
-        if album:
-            return album
+            studio_matches = [alb for alb in matches if _is_primary_studio_release(alb)]
+            candidates = studio_matches or matches
+            candidates.sort(
+                key=lambda alb: (
+                    alb.get("year") is None,
+                    alb.get("year") or 9999,
+                    alb.get("release_date") or "9999",
+                )
+            )
+            return candidates[0]
 
-    req_base = _base_title_key(album_title)
-    albums = db.list_library_albums(artist_id=artist_id, limit=1000)
-    matches = [
-        alb
-        for alb in albums
-        if (req_base and _base_title_key(alb.get("title") or "") == req_base)
-        or titles_match(alb.get("title") or "", album_title)
-    ]
-    if not matches:
-        return None
-    if len(matches) == 1:
-        return matches[0]
-
-    studio_matches = [alb for alb in matches if _is_primary_studio_release(alb)]
-    candidates = studio_matches or matches
-    candidates.sort(
-        key=lambda alb: (
-            alb.get("year") is None,
-            alb.get("year") or 9999,
-            alb.get("release_date") or "9999",
-        )
-    )
-    return candidates[0]
+    return foreign_hit
 
 
 def _upsert_unmonitored_album(
