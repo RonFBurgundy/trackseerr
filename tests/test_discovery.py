@@ -411,3 +411,101 @@ class TestDiscoveryAPI:
         assert status_map["Available Track"] == "available"
         assert status_map["Library Track"] == "in_library"
         assert status_map["New Track"] == "none"
+
+
+class TestLibraryAlbumDetail:
+    def _seed_two_disc_album(self, test_db: Database) -> tuple[str, str]:
+        artist = test_db.upsert_library_artist({"name": "Boards of Canada"})
+        artist_id = artist["id"]
+        album = test_db.upsert_library_album({
+            "artist_id": artist_id,
+            "title": "Geogaddi",
+            "release_date": "2002-02-18",
+            "total_tracks": 3,
+        })
+        album_id = album["id"]
+        # Insert out of order across 2 discs to verify sorting
+        test_db.upsert_library_track({
+            "album_id": album_id,
+            "artist_id": artist_id,
+            "title": "Disc 2 Track 1",
+            "disc_number": 2,
+            "track_number": 1,
+            "duration_seconds": 210,
+            "file_path": "/music/boc/geogaddi/d2t1.flac",
+        })
+        test_db.upsert_library_track({
+            "album_id": album_id,
+            "artist_id": artist_id,
+            "title": "Disc 1 Track 2",
+            "disc_number": 1,
+            "track_number": 2,
+            "duration_seconds": 180,
+            "file_path": "/music/boc/geogaddi/d1t2.flac",
+        })
+        test_db.upsert_library_track({
+            "album_id": album_id,
+            "artist_id": artist_id,
+            "title": "Disc 1 Track 1",
+            "disc_number": 1,
+            "track_number": 1,
+            "duration_seconds": 150,
+            "file_path": "/music/boc/geogaddi/d1t1.flac",
+        })
+        return artist_id, album_id
+
+    def test_library_album_detail_returns_tracks_in_order(self, app_and_client, test_db, test_config, seeded_user):
+        app, client = app_and_client
+        headers = _auth_headers(seeded_user, test_db, test_config)
+        _, album_id = self._seed_two_disc_album(test_db)
+
+        mock_disc = MagicMock(spec=DiscoveryClient)
+        mock_disc.search_artist.return_value = [{"id": "deezer:artist:42", "name": "Boards of Canada"}]
+        app.dependency_overrides[get_discovery_client] = lambda: mock_disc
+
+        resp = client.get(f"/api/discovery/album/library:album:{album_id}", headers=headers)
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["id"] == f"library:album:{album_id}"
+        assert data["item_type"] == "album"
+        assert data["title"] == "Geogaddi"
+        assert data["artist"] == "Boards of Canada"
+        assert data["artist_discovery_id"] == "deezer:artist:42"
+        assert data["track_count"] == 3
+
+        titles = [t["title"] for t in data["tracks"]]
+        assert titles == ["Disc 1 Track 1", "Disc 1 Track 2", "Disc 2 Track 1"]
+        for t in data["tracks"]:
+            assert t["id"].startswith("library:track:")
+            assert t["artist_discovery_id"] == "deezer:artist:42"
+            assert "file_path" not in t
+
+    def test_library_album_detail_missing_404(self, app_and_client, test_db, test_config, seeded_user):
+        _, client = app_and_client
+        headers = _auth_headers(seeded_user, test_db, test_config)
+
+        resp = client.get("/api/discovery/album/library:album:nonexistent-id", headers=headers)
+        assert resp.status_code == 404
+
+    def test_library_album_detail_regular_user_allowed(self, app_and_client, test_db, test_config, seeded_user):
+        app, client = app_and_client
+        assert seeded_user["is_admin"] is False
+        headers = _auth_headers(seeded_user, test_db, test_config)
+        _, album_id = self._seed_two_disc_album(test_db)
+
+        mock_disc = MagicMock(spec=DiscoveryClient)
+        mock_disc.search_artist.return_value = []
+        app.dependency_overrides[get_discovery_client] = lambda: mock_disc
+
+        resp = client.get(f"/api/discovery/album/library:album:{album_id}", headers=headers)
+        assert resp.status_code == 200
+        assert resp.json()["title"] == "Geogaddi"
+
+    def test_library_album_detail_lidarr_mode_404(self, app_and_client, test_db, test_config, seeded_user):
+        _, client = app_and_client
+        headers = _auth_headers(seeded_user, test_db, test_config)
+        _, album_id = self._seed_two_disc_album(test_db)
+
+        with patch("trackseerr.api.routes.discovery.get_library_mode", return_value="lidarr"):
+            resp = client.get(f"/api/discovery/album/library:album:{album_id}", headers=headers)
+        assert resp.status_code == 404
