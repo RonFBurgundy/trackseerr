@@ -73,6 +73,8 @@ GATEWAY_FORWARD_SERVICE_ALLOWLIST: tuple[tuple[frozenset[str], str], ...] = (
 # User-scoped endpoints the gateway relays to core as the signed-in user.
 GATEWAY_FORWARD_ALLOWLIST: tuple[tuple[frozenset[str], str], ...] = (
     (READ, "/api/requests"),  # list the signed-in user's own requests (state lives on core)
+    (READ, "/api/requests/sources"),  # request source filter counts (scoped to caller on core)
+    (READ, "/api/requests/index"),  # request scroll scrubber index (scoped to caller on core)
     (frozenset({"DELETE"}), "/api/requests/{}"),  # cancel own pending request (core checks ownership)
     (ALL_METHODS, "/api/playlists/**"),  # user's own sync playlists (core enforces ownership)
     (frozenset({"GET", "POST"}), "/api/issues"),  # list own issues / report an issue
