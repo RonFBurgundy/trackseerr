@@ -17,11 +17,13 @@ from trackseerr.api.dependencies import (
     get_media_client,
     require_user,
 )
-from trackseerr import artist_profile, lidarr_library
+from trackseerr import artist_profile, discover_layout, lidarr_library
 from trackseerr.api.schemas.discovery import (
     ArtistProfileResponse,
     DiscoveryAlbumDetail,
     DiscoveryArtistDetail,
+    DiscoverLayout,
+    DiscoverLayoutUpdate,
     DiscoveryListResponse,
     DiscoverySearchResponse,
     DiscoveryTrackDetail,
@@ -466,6 +468,8 @@ def _build_for_me_feed(
         if shaped is not None:
             rows.append(shaped)
 
+    rows = discover_layout.apply_layout(rows, discover_layout.get_layout(db, user["id"]))
+
     return {
         "rows": rows,
         "built_at": snap.get("built_at"),
@@ -551,6 +555,33 @@ def refresh_for_me(
 
     snap = for_me.get_or_build(db, config, discovery, user, force=True)
     return _build_for_me_feed(snap, discovery, db, plex_client, config, user)
+
+
+@router.get("/for-me/layout", response_model=DiscoverLayout)
+def get_for_me_layout(
+    db: Database = Depends(get_db),
+    user: dict[str, Any] = Depends(require_user),
+) -> dict[str, Any]:
+    """Returns the signed-in user's Discover row order and visibility preferences."""
+    return {"rows": discover_layout.get_layout(db, user["id"])}
+
+
+@router.put("/for-me/layout", response_model=DiscoverLayout)
+def update_for_me_layout(
+    body: DiscoverLayoutUpdate,
+    db: Database = Depends(get_db),
+    user: dict[str, Any] = Depends(require_user),
+) -> dict[str, Any]:
+    """Replaces the signed-in user's Discover row order and visibility preferences."""
+    try:
+        rows = discover_layout.save_layout(
+            db,
+            user["id"],
+            [{"key": row.key, "hidden": row.hidden} for row in body.rows],
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    return {"rows": rows}
 
 
 @router.get("/search", response_model=DiscoverySearchResponse, response_model_exclude_unset=True)

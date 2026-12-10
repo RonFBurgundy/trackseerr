@@ -474,3 +474,104 @@ def test_lb_row_page(app_and_client, seeded_user, test_db, test_config):
 
     assert resp_missing.status_code == 404
     assert resp_missing.json()["detail"] == "No such row"
+
+
+def test_layout_get_put_roundtrip(app_and_client, seeded_user, test_db, test_config):
+    _, client = app_and_client
+    headers = _auth_headers(seeded_user, test_db, test_config)
+
+    get_resp = client.get("/api/discovery/for-me/layout", headers=headers)
+    assert get_resp.status_code == 200
+    initial_rows = get_resp.json()["rows"]
+    assert initial_rows[0]["key"] == "now"
+    assert all(row["hidden"] is False for row in initial_rows)
+
+    payload = {
+        "rows": [
+            {"key": "similar", "hidden": False},
+            {"key": "now", "hidden": True},
+            {"key": "because", "hidden": False},
+        ]
+    }
+    put_resp = client.put("/api/discovery/for-me/layout", json=payload, headers=headers)
+    assert put_resp.status_code == 200
+    saved_rows = put_resp.json()["rows"]
+    assert [row["key"] for row in saved_rows[:3]] == ["similar", "now", "because"]
+    assert saved_rows[1]["hidden"] is True
+
+    get_after = client.get("/api/discovery/for-me/layout", headers=headers)
+    assert get_after.status_code == 200
+    assert get_after.json() == put_resp.json()
+
+
+def test_layout_put_unknown_key_400(app_and_client, seeded_user, test_db, test_config):
+    _, client = app_and_client
+    headers = _auth_headers(seeded_user, test_db, test_config)
+
+    resp = client.put(
+        "/api/discovery/for-me/layout",
+        json={"rows": [{"key": "bogus_key", "hidden": False}]},
+        headers=headers,
+    )
+    assert resp.status_code == 400
+
+
+def test_layout_is_per_user(app_and_client, seeded_user, seeded_admin, test_db, test_config):
+    _, client = app_and_client
+    user_headers = _auth_headers(seeded_user, test_db, test_config)
+    admin_headers = _auth_headers(seeded_admin, test_db, test_config)
+
+    resp = client.put(
+        "/api/discovery/for-me/layout",
+        json={"rows": [{"key": "similar", "hidden": False}, {"key": "now", "hidden": True}]},
+        headers=user_headers,
+    )
+    assert resp.status_code == 200
+
+    admin_layout = client.get("/api/discovery/for-me/layout", headers=admin_headers)
+    assert admin_layout.status_code == 200
+    admin_rows = admin_layout.json()["rows"]
+    assert admin_rows[0]["key"] == "now"
+    assert admin_rows[0]["hidden"] is False
+
+
+def test_feed_respects_hidden_and_order(app_and_client, seeded_user, test_db, test_config):
+    _, client = app_and_client
+    headers = _auth_headers(seeded_user, test_db, test_config)
+
+    put_resp = client.put(
+        "/api/discovery/for-me/layout",
+        json={
+            "rows": [
+                {"key": "because", "hidden": False},
+                {"key": "picks", "hidden": False},
+                {"key": "new", "hidden": True},
+            ]
+        },
+        headers=headers,
+    )
+    assert put_resp.status_code == 200
+
+    snap = {
+        "rows": [
+            {"key": "new", "title": "New For You", "kind": "album", "items": _make_items(2, "new")},
+            {"key": "picks", "title": "Picks", "kind": "album", "items": _make_items(2, "picks")},
+            {"key": "because:0", "title": "Because A", "kind": "album", "items": _make_items(2, "b0")},
+            {"key": "because:1", "title": "Because B", "kind": "album", "items": _make_items(2, "b1")},
+        ],
+        "built_at": "2026-12-10T00:00:00Z",
+        "stale": False,
+    }
+    with (
+        patch("trackseerr.for_me.get_or_build", return_value=snap),
+        patch("trackseerr.for_me.build_now_row", return_value=None),
+        patch(
+            "trackseerr.api.routes.discovery.annotate_item_statuses",
+            side_effect=lambda items, **_kw: [dict(i) for i in items],
+        ),
+    ):
+        resp = client.get("/api/discovery/for-me", headers=headers)
+
+    assert resp.status_code == 200
+    keys = [row["key"] for row in resp.json()["rows"]]
+    assert keys == ["because:0", "because:1", "picks"]

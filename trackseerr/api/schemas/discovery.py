@@ -59,6 +59,25 @@ class ForMeRowPage(ForMeRow):
     offset: int
 
 
+class DiscoverLayoutRow(ApiModel):
+    key: str
+    title: str
+    hidden: bool
+
+
+class DiscoverLayout(ApiModel):
+    rows: list[DiscoverLayoutRow]
+
+
+class DiscoverLayoutRowUpdate(ApiModel):
+    key: str
+    hidden: bool
+
+
+class DiscoverLayoutUpdate(ApiModel):
+    rows: list[DiscoverLayoutRowUpdate]
+
+
 class DiscoverySearchResponse(DiscoveryListResponse):
     query: str
     type: str

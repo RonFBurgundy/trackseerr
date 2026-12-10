@@ -1142,3 +1142,10 @@ CREATE TABLE for_me_snapshots (
                 payload TEXT NOT NULL,
                 built_at TEXT NOT NULL
             );
+CREATE TABLE discover_row_prefs (
+                user_id TEXT NOT NULL,
+                row_key TEXT NOT NULL,
+                position INTEGER NOT NULL,
+                hidden INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (user_id, row_key)
+            );
