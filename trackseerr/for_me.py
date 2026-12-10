@@ -21,7 +21,7 @@ from trackseerr.library_availability import get_item_availability
 from trackseerr.library_manager import MODE_LIDARR, build_lidarr_client, get_library_mode
 from trackseerr.library_monitoring import album_in_metadata_profile, normalize_secondary_types
 from trackseerr.lidarr_release import titles_match
-from trackseerr.listening_playlists import lastfm_top_tracks, listenbrainz_picks
+from trackseerr.listening_playlists import lastfm_top_tracks, listenbrainz_picks, listenbrainz_recommendations
 from trackseerr.storage_common import clean_library_name
 
 logger = logging.getLogger(__name__)
@@ -506,6 +506,26 @@ def build_rows(db: Any, config: Any, discovery: Any, user: dict[str, Any]) -> li
     )
     if picks_row is not None:
         rows.append(picks_row)
+
+    picks_seen = {
+        (clean_library_name(str(it.get("artist") or "")), clean_library_name(str(it.get("title") or "")))
+        for it in (picks_row["items"] if picks_row is not None else [])
+    }
+    rec_items = [
+        item
+        for item in listenbrainz_recommendations(db, user_id)
+        if (clean_library_name(item.artist_name), clean_library_name(item.track_title)) not in picks_seen
+    ]
+    recommended_row = _build_track_row(
+        db,
+        discovery,
+        rec_items,
+        key="recommended",
+        title="Recommended for you",
+        source_prefix="listenbrainz",
+    )
+    if recommended_row is not None:
+        rows.append(recommended_row)
 
     seen_artists: set[str] = set()
     rows.extend(_build_because_rows(db, config, discovery, user_id, seen_artists))

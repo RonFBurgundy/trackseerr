@@ -11,7 +11,7 @@ import re
 from typing import Any, Optional
 
 from trackseerr.clients.import_lists import lastfm, listenbrainz
-from trackseerr.clients.import_lists.base import ImportListError, ImportListItem
+from trackseerr.clients.import_lists.base import ImportListError, ImportListItem, get_json
 from trackseerr.item_history import TRIGGER_PLAYLIST, GrabTrigger
 from trackseerr.models import Track
 from trackseerr.playlist_policy import LISTENING_SERVICES, user_may_auto_request
@@ -304,6 +304,64 @@ def listenbrainz_picks(db: Any, user_id: str) -> list[ImportListItem]:
     except ImportListError as exc:
         logger.warning("ListenBrainz picks failed for user %s: %s", user_id, exc)
         return []
+
+
+def listenbrainz_recommendations(db: Any, user_id: str, limit: int = 100) -> list[ImportListItem]:
+    """Fetches a user's ListenBrainz recording recommendations, resolving metadata in chunks of 50."""
+    cfg = _scrobble_config(db, str(user_id))
+    username = _lb_username(cfg)
+    if not username:
+        return []
+    headers = listenbrainz._headers(_lb_config(cfg))
+    try:
+        data = get_json(
+            f"{listenbrainz.API_URL}/cf/recommendation/user/{username}/recording",
+            params={"count": limit},
+            headers=headers,
+            ok_statuses=(200, 204),
+        )
+        mbids = [
+            str(entry["recording_mbid"]).strip()
+            for entry in (data.get("payload") or {}).get("mbids") or []
+            if entry.get("recording_mbid")
+        ]
+        if not mbids:
+            return []
+        meta: dict[str, Any] = {}
+        for idx in range(0, len(mbids), 50):
+            chunk = mbids[idx : idx + 50]
+            chunk_data = get_json(
+                f"{listenbrainz.API_URL}/metadata/recording/",
+                params={"recording_mbids": ",".join(chunk), "inc": "artist release"},
+                headers=headers,
+            )
+            if isinstance(chunk_data, dict):
+                meta.update(chunk_data)
+    except ImportListError as exc:
+        logger.warning("ListenBrainz recommendations failed for user %s: %s", user_id, exc)
+        return []
+
+    items: list[ImportListItem] = []
+    for mbid in mbids:
+        entry = meta.get(mbid)
+        if not isinstance(entry, dict):
+            continue
+        rec_name = str((entry.get("recording") or {}).get("name") or "").strip()
+        artist_name = str((entry.get("artist") or {}).get("name") or "").strip()
+        if not rec_name or not artist_name:
+            continue
+        album_title = str((entry.get("release") or {}).get("name") or "").strip() or None
+        items.append(
+            ImportListItem(
+                kind="track",
+                external_key=mbid,
+                artist_name=artist_name,
+                track_title=rec_name,
+                album_title=album_title,
+                mbid=mbid,
+            )
+        )
+    return items
 
 
 def request_missing_tracks(db: Any, config: Any, playlist: dict[str, Any], owner: dict[str, Any]) -> dict[str, int]:
