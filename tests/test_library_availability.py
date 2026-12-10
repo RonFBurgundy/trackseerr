@@ -485,18 +485,11 @@ class TestDiscoveryRouteAnnotation:
         assert annotated[0]["request_id"] == "req-avail"
 
     def test_gateway_core_avail_without_files_applies_same_rule(self, db: Database):
-        db.upsert_user(user_id="user-1", username="testuser")
-        db.create_request(
-            MusicRequest(
-                id="req-gw-1",
-                user_id="user-1",
-                item_type="album",
-                title="Cosmic Stardust Disco",
-                artist="Purple Disco Machine",
-                foreign_id="deezer:album:1134772941",
-                status="processing",
-            )
-        )
+        core_annotations = [
+            {"id": "deezer:album:1134772941", "status": "processing", "request_id": "req-gw-1", "quality": None},
+            {"id": "deezer:album:mon2", "status": "monitored", "request_id": None, "quality": None},
+            {"id": "deezer:album:unmon2", "status": "none", "request_id": None, "quality": None},
+        ]
         items = [
             {
                 "id": "deezer:album:1134772941",
@@ -517,17 +510,12 @@ class TestDiscoveryRouteAnnotation:
                 "artist": "Purple Disco Machine",
             },
         ]
-        core_avail = [
-            {"in_library": True, "monitored": False, "status": "missing", "file_count": 0},
-            {"in_library": True, "monitored": True, "status": "missing", "file_count": 0},
-            {"in_library": True, "monitored": False, "status": "missing", "file_count": 0},
-        ]
-        with (
-            patch("trackseerr.api.routes.discovery._gateway_core_client", return_value=MagicMock()),
-            patch("trackseerr.api.routes.discovery._core_availability", return_value=core_avail),
-        ):
+        mock_core = MagicMock()
+        mock_core.annotate_items.return_value = core_annotations
+        with patch("trackseerr.api.routes.discovery._gateway_core_client", return_value=mock_core):
             annotated = annotate_item_statuses(items, db=db)
 
+        mock_core.annotate_items.assert_called_once()
         assert annotated[0]["status"] == "processing"
         assert annotated[0]["request_id"] == "req-gw-1"
         assert annotated[1]["status"] == "monitored"

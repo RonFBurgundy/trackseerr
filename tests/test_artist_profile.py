@@ -655,8 +655,14 @@ def test_gateway_resolves_availability_on_core_and_has_no_local_library(db, tmp_
     _seed_radiohead(db)  # must be ignored: a gateway has no library
     app.dependency_overrides[get_discovery_client] = lambda: _discovery(_details(albums=[_dalb("2", "Kid A")]))
     headers = _headers(db, cfg, "alice", False)
-    with patch.object(CoreClient, "get_availability",
-                      return_value={"in_library": True, "status": "available", "quality": "FLAC"}) as avail:
+    with patch.object(
+        CoreClient,
+        "annotate_items",
+        side_effect=lambda items, user_info=None: [
+            {"id": it.get("id"), "status": "available", "request_id": None, "quality": "FLAC"}
+            for it in items
+        ],
+    ) as avail:
         body = TestClient(app).get("/api/discovery/artist-profile?discovery_id=deezer:artist:399", headers=headers).json()
     assert avail.called and avail.call_args.kwargs["user_info"]["id"] == "alice"
     assert body["discography"]["albums"][0]["status"] == "available"

@@ -50,7 +50,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
-_CORE_AVAILABILITY_WORKERS = 8
+_CORE_ANNOTATE_BATCH_SIZE = 200
 
 
 def _gateway_core_client(config: Optional[Config]) -> Optional[CoreClient]:
@@ -63,31 +63,59 @@ def _gateway_core_client(config: Optional[Config]) -> Optional[CoreClient]:
     return None
 
 
-def _core_availability(
+def _copy_core_annotations(
+    items: list[dict[str, Any]],
+    annotations: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    if len(annotations) != len(items):
+        raise ValueError(f"Expected {len(items)} annotated items from Core, got {len(annotations)}")
+    annotated: list[dict[str, Any]] = []
+    for item, entry in zip(items, annotations, strict=True):
+        it = dict(item)
+        it["status"] = entry.get("status") or "none"
+        if entry.get("request_id") is not None:
+            it["request_id"] = entry["request_id"]
+        else:
+            it.pop("request_id", None)
+        if entry.get("quality") is not None:
+            it["quality"] = entry["quality"]
+        else:
+            it.pop("quality", None)
+        annotated.append(it)
+    return annotated
+
+
+def _annotate_via_core(
     client: CoreClient,
     items: list[dict[str, Any]],
     user: Optional[dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    """Resolves library availability for each item on core (signed as ``user``); failures read as not in library."""
-
-    def _one(it: dict[str, Any]) -> dict[str, Any]:
-        is_album = (it.get("type") == "album") or (it.get("item_type") == "album")
-        try:
-            return client.get_availability(
-                artist_name=it.get("artist"),
-                album_title=it.get("title") if is_album else None,
-                track_title=it.get("title") if not is_album else None,
-                foreign_id=it.get("id"),
-                user_info=user,
-            )
-        except (httpx.HTTPError, ValueError) as exc:
-            logger.warning("Core availability lookup failed for '%s': %s", it.get("title"), exc)
-            return {"in_library": False}
-
+    """Annotates discovery items in batch via Core (signed as ``user``); failures fall back to ``none``."""
     if not items:
         return []
-    with concurrent.futures.ThreadPoolExecutor(max_workers=min(_CORE_AVAILABILITY_WORKERS, len(items))) as pool:
-        return list(pool.map(_one, items))
+    try:
+        if len(items) <= _CORE_ANNOTATE_BATCH_SIZE:
+            results = client.annotate_items(items, user_info=user)
+        else:
+            results = []
+            for start in range(0, len(items), _CORE_ANNOTATE_BATCH_SIZE):
+                results.extend(
+                    client.annotate_items(
+                        items[start : start + _CORE_ANNOTATE_BATCH_SIZE],
+                        user_info=user,
+                    )
+                )
+        return _copy_core_annotations(items, results)
+    except (httpx.HTTPError, ValueError) as exc:
+        logger.warning("Core batch item annotation failed: %s", exc)
+        fallback: list[dict[str, Any]] = []
+        for item in items:
+            it = dict(item)
+            it["status"] = "none"
+            it.pop("request_id", None)
+            it.pop("quality", None)
+            fallback.append(it)
+        return fallback
 
 
 def _is_admin(user: Optional[dict[str, Any]]) -> bool:
@@ -487,13 +515,15 @@ def annotate_item_statuses(
 ) -> list[dict[str, Any]]:
     """Cross-references discovery items with music_requests and native/Lidarr library or Plex.
 
-    On a gateway the local database holds no library, so availability is resolved on core
-    through the signed ``CoreClient.get_availability`` call (as ``user``).
+    On a gateway the local database holds neither the library nor requests, so Core
+    annotates the batch through ``CoreClient.annotate_items`` (as ``user``).
     """
     core_client = _gateway_core_client(config)
-    core_avail: Optional[list[dict[str, Any]]] = (
-        _core_availability(core_client, items, user) if core_client is not None else None
-    )
+    if core_client is not None:
+        annotated = _annotate_via_core(core_client, items, user)
+        _apply_plex_fallback(annotated, plex_client)
+        return annotated
+
     try:
         media_settings = db.get_media_management_settings()
         library_mode = media_settings.get("library_mode", "native")
@@ -502,20 +532,14 @@ def annotate_item_statuses(
         library_mode = "native"
 
     req_by_foreign_id, req_by_artist_title = _build_request_lookups(db, user)
-    lidarr_index = (
-        _load_lidarr_index(db, config, items)
-        if core_avail is None and library_mode == MODE_LIDARR
-        else None
-    )
+    lidarr_index = _load_lidarr_index(db, config, items) if library_mode == MODE_LIDARR else None
 
     annotated: list[dict[str, Any]] = []
-    for index, item in enumerate(items):
+    for item in items:
         it = dict(item)
         matched_req = _match_request(it, req_by_foreign_id, req_by_artist_title)
         avail: Optional[dict[str, Any]] = None
-        if core_avail is not None:
-            avail = core_avail[index]
-        elif library_mode == "native":
+        if library_mode == "native":
             avail = _native_availability(it, db)
         elif lidarr_index is not None:
             avail = _lidarr_availability(it, lidarr_index)
@@ -524,7 +548,7 @@ def annotate_item_statuses(
 
     # Routing hints: link each item to its library artist (one batched lookup). Admin-only: a library id is a
     # library-management handle. Gateways hold no library and a forwarded call is never admin.
-    if core_client is None and _is_admin(user):
+    if _is_admin(user):
         _attach_admin_library_hints(annotated, db, config, library_mode)
 
     _apply_plex_fallback(annotated, plex_client)

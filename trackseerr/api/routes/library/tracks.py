@@ -18,6 +18,8 @@ from trackseerr.api.dependencies import (
     track_admin_actor,
 )
 from trackseerr.api.schemas.library import (
+    AvailabilityAnnotateRequest,
+    AvailabilityAnnotateResponse,
     AvailabilityResponse,
     ItemHistoryResponse,
     LibraryTrackRecord,
@@ -368,4 +370,37 @@ def get_availability(
         track_title=track_title,
         foreign_id=foreign_id,
     )
+
+
+@router.post(
+    "/availability/annotate",
+    summary="Batch-annotate discovery items with library availability and request status",
+    response_model=AvailabilityAnnotateResponse,
+)
+def annotate_availability(
+    payload: AvailabilityAnnotateRequest,
+    db: Database = Depends(get_db),
+    config: Config = Depends(get_config),
+    current_user: dict[str, Any] = Depends(require_user),
+) -> dict[str, Any]:
+    """Core-only batch annotation endpoint for gateway discovery parity."""
+    role = (config.role or os.getenv("ROLE", "all-in-one")).lower().strip()
+    if role == "gateway":
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
+
+    from trackseerr.api.routes.discovery import annotate_item_statuses
+
+    raw_items = [item.model_dump(exclude_none=True) for item in payload.items]
+    annotated = annotate_item_statuses(raw_items, db=db, config=config, user=current_user)
+    return {
+        "items": [
+            {
+                "id": it.get("id"),
+                "status": it.get("status") or "none",
+                "request_id": it.get("request_id"),
+                "quality": it.get("quality"),
+            }
+            for it in annotated
+        ]
+    }
 
