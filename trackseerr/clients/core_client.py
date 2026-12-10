@@ -271,14 +271,19 @@ class CoreClient:
         user_info: Optional[dict[str, Any]],
         content_type: Optional[str] = None,
     ) -> ProxyResponse:
-        """Relays an allow-listed user call to core and returns status, Content-Type/Location and body.
+        """Relays an allow-listed user call to core and returns status, Content-Type/Location/cache headers and body.
 
         Redirects are never followed so a 3xx ``Location`` reaches the browser untouched.
         """
         resp = self._call(method.upper(), path, query, body or b"", user_info, content_type)
         headers: dict[str, str] = {}
-        for name in ("content-type", "location"):
-            value = resp.headers.get(name)
+        for lower_name, canonical in (
+            ("content-type", "Content-Type"),
+            ("location", "Location"),
+            ("cache-control", "Cache-Control"),
+            ("etag", "ETag"),
+        ):
+            value = resp.headers.get(lower_name)
             if value:
-                headers[name.title()] = value
+                headers[canonical] = value
         return ProxyResponse(status_code=resp.status_code, body=resp.content, headers=headers)

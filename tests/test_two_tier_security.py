@@ -560,6 +560,66 @@ def test_gateway_lastfm_callback_location_passthrough(gateway):
     assert proxy.call_args.args[2] == "state=abc&token=tok"
 
 
+def test_gateway_forwards_library_art_routes_for_signed_in_user(gateway):
+    client, _, headers = gateway
+    png_bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
+    fake = ProxyResponse(
+        200,
+        png_bytes,
+        {
+            "Content-Type": "image/png",
+            "Cache-Control": "private, max-age=31536000, immutable",
+            "ETag": '"art-etag-1"',
+        },
+    )
+    for path in (
+        "/api/library/albums/alb-1/cover?v=abc",
+        "/api/library/artists/art-1/image?v=xyz",
+    ):
+        with patch.object(CoreClient, "proxy", return_value=fake) as proxy:
+            res = client.get(path, headers=headers)
+        assert res.status_code == 200, path
+        assert res.content == png_bytes
+        assert res.headers["content-type"] == "image/png"
+        assert res.headers["cache-control"] == "private, max-age=31536000, immutable"
+        assert res.headers["etag"] == '"art-etag-1"'
+        assert proxy.call_args.args[0] == "GET"
+        assert proxy.call_args.args[1] == path.split("?", 1)[0]
+        assert proxy.call_args.args[4]["id"] == "1001"
+
+
+def test_gateway_library_art_routes_require_session(gateway):
+    client, _, _ = gateway
+    for path in ("/api/library/albums/alb-1/cover", "/api/library/artists/art-1/image"):
+        with patch.object(CoreClient, "proxy") as proxy:
+            res = client.get(path)
+        assert res.status_code == 401, path
+        proxy.assert_not_called()
+
+
+def test_core_client_proxy_preserves_cache_headers_and_binary_body():
+    import httpx
+
+    png_bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
+    raw_resp = httpx.Response(
+        200,
+        content=png_bytes,
+        headers={
+            "Content-Type": "image/png",
+            "Cache-Control": "private, max-age=86400",
+            "ETag": '"v1"',
+        },
+    )
+    cc = CoreClient(core_url="http://core.internal:5251", secret=SECRET)
+    with patch.object(cc, "_call", return_value=raw_resp):
+        proxied = cc.proxy("GET", "/api/library/albums/alb-1/cover", "", b"", {"id": "1001", "username": "alice"})
+    assert proxied.status_code == 200
+    assert proxied.body == png_bytes
+    assert proxied.headers["Content-Type"] == "image/png"
+    assert proxied.headers["Cache-Control"] == "private, max-age=86400"
+    assert proxied.headers["ETag"] == '"v1"'
+
+
 def test_gateway_hides_admin_and_webhook_routes(gateway, db, tmp_path):
     client, cfg, _ = gateway
     admin_headers = _session_headers(db.get_user("admin-1"), db, cfg)

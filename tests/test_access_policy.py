@@ -762,3 +762,30 @@ def test_gateway_library_album_detail_propagates_404_and_502(gateway):
     with patch.object(CoreClient, "get_discovery_album", side_effect=httpx.ConnectError("down")):
         res_502 = client.get("/api/discovery/album/library:album:alb-1", headers=headers)
     assert res_502.status_code == 502
+
+
+def test_library_art_routes_allow_signed_in_user_and_refuse_unauthenticated(env, tmp_path):
+    db = env["db"]
+    client = env["client"]
+    db.update_media_management_settings({"root_folder_path": str(tmp_path / "music")})
+    album_dir = tmp_path / "music" / "Artist" / "Album"
+    album_dir.mkdir(parents=True, exist_ok=True)
+    img_bytes = b"\xff\xd8\xff\xe0\x00\x10JFIF" + b"\x00" * 16
+    (album_dir / "cover.jpg").write_bytes(img_bytes)
+    (album_dir.parent / "folder.jpg").write_bytes(img_bytes)
+
+    db.upsert_library_artist({"id": "art-cov", "name": "Artist", "path": str(album_dir.parent)})
+    db.upsert_library_album({"id": "alb-cov", "artist_id": "art-cov", "title": "Album", "path": str(album_dir)})
+
+    for path in ("/api/library/albums/alb-cov/cover", "/api/library/artists/art-cov/image"):
+        unauth = client.get(path)
+        assert unauth.status_code == 401, path
+
+        user_res = client.get(path, headers=env["alice"])
+        assert user_res.status_code == 200, (path, user_res.status_code, user_res.text)
+        assert user_res.content == img_bytes
+        assert "image/jpeg" in user_res.headers.get("content-type", "")
+
+        admin_res = client.get(path, headers=env["admin"])
+        assert admin_res.status_code == 200, path
+        assert admin_res.content == img_bytes

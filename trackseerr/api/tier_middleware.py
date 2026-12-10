@@ -95,6 +95,8 @@ GATEWAY_FORWARD_ALLOWLIST: tuple[tuple[frozenset[str], str], ...] = (
     (READ, "/api/discovery/for-me/rows/{}"),  # paginated slice of a single For Me discovery row
     (frozenset({"POST"}), "/api/discovery/for-me/refresh"),  # force rebuild of For Me discovery feed
     (frozenset({"GET", "PUT"}), "/api/discovery/for-me/layout"),  # user's Discover row order and visibility preferences
+    (READ, "/api/library/albums/{}/cover"),  # library album cover artwork (relayed to core as signed-in user)
+    (READ, "/api/library/artists/{}/image"),  # library artist image artwork (relayed to core as signed-in user)
 )
 
 # Paths a wildcard above would otherwise forward although core serves them to admins only (answered 404 here).
@@ -434,13 +436,15 @@ class GatewayGuardMiddleware:
 
         headers: dict[str, str] = {}
         for k, v in relayed.headers.items():
-            if k.lower() != "location":
-                continue
-            safe = _safe_location(v, core_url)
-            if safe is None:
-                logger.warning("Dropped non-relative redirect Location from core for %s %s", method, log_path)
-            else:
-                headers["Location"] = safe
+            kl = k.lower()
+            if kl == "location":
+                safe = _safe_location(v, core_url)
+                if safe is None:
+                    logger.warning("Dropped non-relative redirect Location from core for %s %s", method, log_path)
+                else:
+                    headers["Location"] = safe
+            elif kl in ("cache-control", "etag"):
+                headers[k] = v
         content_type = relayed.headers.get("Content-Type")
         body_out = relayed.body
         out = Response(
