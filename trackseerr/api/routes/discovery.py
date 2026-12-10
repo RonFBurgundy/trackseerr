@@ -292,6 +292,70 @@ def get_new_releases(
     return {"items": annotated, "count": len(annotated)}
 
 
+def _annotate_chart_items(
+    items: list[dict[str, Any]],
+    db: Database,
+    plex_client: Optional[Any],
+    config: Config,
+    user: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Annotate chart items without filtering owned entries."""
+    annotated = annotate_item_statuses(items, db=db, plex_client=plex_client, config=config, user=user)
+    if not _is_admin(user):
+        for item in annotated:
+            item.pop("library_artist_id", None)
+    return annotated
+
+
+_CHART_SPECS: tuple[tuple[str, str, str, str], ...] = (
+    ("trending", "Trending", "mixed", "get_trending"),
+    ("new_releases", "New releases", "albums", "get_new_releases"),
+)
+
+
+def _build_chart_row(
+    key: str,
+    title: str,
+    kind: str,
+    method_name: str,
+    discovery: DiscoveryClient,
+    db: Database,
+    plex_client: Optional[Any],
+    config: Config,
+    user: dict[str, Any],
+) -> Optional[dict[str, Any]]:
+    """Fetch and annotate a single live chart row, returning None on failure or empty."""
+    try:
+        raw_items = getattr(discovery, method_name)(limit=50)
+    except DiscoveryUpstreamError as exc:
+        logger.warning("Skipping chart row %s due to upstream error: %s", key, exc)
+        return None
+    if not isinstance(raw_items, list) or not raw_items:
+        logger.warning("Skipping chart row %s because upstream returned no items", key)
+        return None
+    annotated = _annotate_chart_items(raw_items, db, plex_client, config, user)
+    if not annotated:
+        logger.warning("Skipping chart row %s because no items remained after annotation", key)
+        return None
+    return {"key": key, "title": title, "kind": kind, "items": annotated}
+
+
+def _chart_rows(
+    discovery: DiscoveryClient,
+    db: Database,
+    plex_client: Optional[Any],
+    config: Config,
+    user: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Build live global chart rows for Trending and New releases."""
+    rows: list[dict[str, Any]] = []
+    for key, title, kind, method_name in _CHART_SPECS:
+        row = _build_chart_row(key, title, kind, method_name, discovery, db, plex_client, config, user)
+        if row is not None:
+            rows.append(row)
+    return rows
+
+
 def _visible_items(
     items: list[dict[str, Any]],
     db: Database,
@@ -308,6 +372,28 @@ def _visible_items(
     return visible
 
 
+def _shape_snapshot_row(
+    row: dict[str, Any],
+    db: Database,
+    plex_client: Optional[Any],
+    config: Config,
+    user: dict[str, Any],
+) -> Optional[dict[str, Any]]:
+    """Shape a cached or now row with ownership filtering and first-10 slicing."""
+    stored_items = row.get("items") or []
+    visible = _visible_items(stored_items[:20], db, plex_client, config, user)
+    if not visible:
+        return None
+    total = len(visible) if len(stored_items) <= 20 else len(stored_items)
+    return {
+        "key": row["key"],
+        "title": row["title"],
+        "kind": row["kind"],
+        "items": visible[:10],
+        "total": total,
+    }
+
+
 def _build_for_me_feed(
     snap: dict[str, Any],
     discovery: DiscoveryClient,
@@ -316,27 +402,37 @@ def _build_for_me_feed(
     config: Config,
     user: dict[str, Any],
 ) -> dict[str, Any]:
-    """Shape the live 'now' row and cached snapshot rows into a ForMeFeed response."""
+    """Shape the live 'now' row, release rows, chart rows, and remaining snapshot rows."""
     from trackseerr import for_me
 
     now_row = for_me.build_now_row(db, discovery, user)
-    raw_rows = ([now_row] if now_row else []) + list(snap.get("rows") or [])
+    snap_rows = list(snap.get("rows") or [])
+    release_rows = [r for r in snap_rows if r.get("key") in ("soon", "new")]
+    other_rows = [r for r in snap_rows if r.get("key") not in ("soon", "new")]
+
     rows: list[dict[str, Any]] = []
-    for row in raw_rows:
-        stored_items = row.get("items") or []
-        visible = _visible_items(stored_items[:20], db, plex_client, config, user)
-        if not visible:
-            continue
-        total = len(visible) if len(stored_items) <= 20 else len(stored_items)
+    for raw_row in ([now_row] if now_row else []) + release_rows:
+        shaped = _shape_snapshot_row(raw_row, db, plex_client, config, user)
+        if shaped is not None:
+            rows.append(shaped)
+
+    for chart_row in _chart_rows(discovery, db, plex_client, config, user):
+        items = chart_row["items"]
         rows.append(
             {
-                "key": row["key"],
-                "title": row["title"],
-                "kind": row["kind"],
-                "items": visible[:10],
-                "total": total,
+                "key": chart_row["key"],
+                "title": chart_row["title"],
+                "kind": chart_row["kind"],
+                "items": items[:10],
+                "total": len(items),
             }
         )
+
+    for raw_row in other_rows:
+        shaped = _shape_snapshot_row(raw_row, db, plex_client, config, user)
+        if shaped is not None:
+            rows.append(shaped)
+
     return {
         "rows": rows,
         "built_at": snap.get("built_at"),
@@ -376,20 +472,28 @@ def get_for_me_row(
     """Returns a paginated slice of a single For Me discovery row."""
     from trackseerr import for_me
 
-    if key == "now":
-        row = for_me.build_now_row(db, discovery, user)
+    chart_spec = next((spec for spec in _CHART_SPECS if spec[0] == key), None)
+    if chart_spec is not None:
+        row = _build_chart_row(*chart_spec, discovery, db, plex_client, config, user)
+        if row is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No such row")
+        items = row["items"]
     else:
-        snap = for_me.get_or_build(db, config, discovery, user)
-        row = next((r for r in (snap.get("rows") or []) if r.get("key") == key), None)
-    if row is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No such row")
-    visible = _visible_items(list(row.get("items") or []), db, plex_client, config, user)
+        if key == "now":
+            row = for_me.build_now_row(db, discovery, user)
+        else:
+            snap = for_me.get_or_build(db, config, discovery, user)
+            row = next((r for r in (snap.get("rows") or []) if r.get("key") == key), None)
+        if row is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No such row")
+        items = _visible_items(list(row.get("items") or []), db, plex_client, config, user)
+
     return {
         "key": row["key"],
         "title": row["title"],
         "kind": row["kind"],
-        "items": visible[offset : offset + limit],
-        "total": len(visible),
+        "items": items[offset : offset + limit],
+        "total": len(items),
         "offset": offset,
     }
 

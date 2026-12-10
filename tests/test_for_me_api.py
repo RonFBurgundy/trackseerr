@@ -265,3 +265,113 @@ def test_refresh_forces_rebuild(app_and_client, seeded_user, test_db, test_confi
     assert resp.status_code == 200
     assert mock_get_or_build.call_count == 1
     assert mock_get_or_build.call_args.kwargs.get("force") is True
+
+
+def test_feed_includes_chart_rows_after_release_rows(app_and_client, seeded_user, test_db, test_config):
+    app, client = app_and_client
+    headers = _auth_headers(seeded_user, test_db, test_config)
+    mock_discovery = MagicMock()
+    mock_discovery.get_trending.return_value = _make_items(15, prefix="trend")
+    mock_discovery.get_new_releases.return_value = _make_items(12, prefix="rel")
+    app.dependency_overrides[get_discovery_client] = lambda: mock_discovery
+
+    snap = {
+        "rows": [
+            {"key": "soon", "title": "Coming Soon", "kind": "album", "items": _make_items(2, prefix="soon")},
+            {"key": "new", "title": "New For You", "kind": "album", "items": _make_items(2, prefix="new")},
+            {"key": "because:0", "title": "Because You Listen", "kind": "album", "items": _make_items(2, prefix="bec")},
+        ],
+        "built_at": "2026-12-10T00:00:00Z",
+        "stale": False,
+    }
+    with (
+        patch("trackseerr.for_me.get_or_build", return_value=snap),
+        patch("trackseerr.for_me.build_now_row", return_value=None),
+        patch("trackseerr.api.routes.discovery.annotate_item_statuses", side_effect=lambda items, **_kw: [dict(i) for i in items]),
+    ):
+        resp = client.get("/api/discovery/for-me", headers=headers)
+
+    assert resp.status_code == 200
+    rows = resp.json()["rows"]
+    assert [r["key"] for r in rows] == ["soon", "new", "trending", "new_releases", "because:0"]
+    assert len(rows[2]["items"]) == 10
+    assert rows[2]["total"] == 15
+    assert len(rows[3]["items"]) == 10
+    assert rows[3]["total"] == 12
+
+
+def test_chart_rows_keep_in_library_items(app_and_client, seeded_user, test_db, test_config):
+    app, client = app_and_client
+    headers = _auth_headers(seeded_user, test_db, test_config)
+    mock_discovery = MagicMock()
+    mock_discovery.get_trending.return_value = _make_items(2, prefix="trend")
+    mock_discovery.get_new_releases.return_value = []
+    app.dependency_overrides[get_discovery_client] = lambda: mock_discovery
+
+    def _annotate(items, **_kw):
+        out = [dict(i) for i in items]
+        out[0]["status"] = "in_library"
+        out[0]["library_artist_id"] = "plex-123"
+        return out
+
+    snap = {"rows": [], "built_at": "2026-12-10T00:00:00Z", "stale": False}
+    with (
+        patch("trackseerr.for_me.get_or_build", return_value=snap),
+        patch("trackseerr.for_me.build_now_row", return_value=None),
+        patch("trackseerr.api.routes.discovery.annotate_item_statuses", side_effect=_annotate),
+    ):
+        resp = client.get("/api/discovery/for-me", headers=headers)
+
+    assert resp.status_code == 200
+    rows = resp.json()["rows"]
+    assert len(rows) == 1
+    assert rows[0]["key"] == "trending"
+    assert len(rows[0]["items"]) == 2
+    assert rows[0]["items"][0]["status"] == "in_library"
+    assert "library_artist_id" not in rows[0]["items"][0]
+
+
+def test_chart_row_page(app_and_client, seeded_user, test_db, test_config):
+    app, client = app_and_client
+    headers = _auth_headers(seeded_user, test_db, test_config)
+    mock_discovery = MagicMock()
+    mock_discovery.get_trending.return_value = _make_items(25, prefix="trend")
+    app.dependency_overrides[get_discovery_client] = lambda: mock_discovery
+
+    with patch(
+        "trackseerr.api.routes.discovery.annotate_item_statuses",
+        side_effect=lambda items, **_kw: [dict(i) for i in items],
+    ):
+        resp = client.get("/api/discovery/for-me/rows/trending?offset=10&limit=10", headers=headers)
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["key"] == "trending"
+    assert data["offset"] == 10
+    assert data["total"] == 25
+    assert len(data["items"]) == 10
+    assert data["items"][0]["id"] == "trend-10"
+    assert data["items"][-1]["id"] == "trend-19"
+
+
+def test_chart_row_upstream_error_skipped(app_and_client, seeded_user, test_db, test_config):
+    from trackseerr.clients.discovery import DiscoveryUpstreamError
+
+    app, client = app_and_client
+    headers = _auth_headers(seeded_user, test_db, test_config)
+    mock_discovery = MagicMock()
+    mock_discovery.get_trending.side_effect = DiscoveryUpstreamError("upstream down")
+    mock_discovery.get_new_releases.return_value = _make_items(3, prefix="rel")
+    app.dependency_overrides[get_discovery_client] = lambda: mock_discovery
+
+    snap = {"rows": [], "built_at": "2026-12-10T00:00:00Z", "stale": False}
+    with (
+        patch("trackseerr.for_me.get_or_build", return_value=snap),
+        patch("trackseerr.for_me.build_now_row", return_value=None),
+        patch("trackseerr.api.routes.discovery.annotate_item_statuses", side_effect=lambda items, **_kw: [dict(i) for i in items]),
+    ):
+        resp = client.get("/api/discovery/for-me", headers=headers)
+
+    assert resp.status_code == 200
+    rows = resp.json()["rows"]
+    assert [r["key"] for r in rows] == ["new_releases"]
