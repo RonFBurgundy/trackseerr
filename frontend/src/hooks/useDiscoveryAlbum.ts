@@ -80,8 +80,8 @@ export function useDiscoveryAlbum(): UseDiscoveryAlbumReturn {
       console.warn('Cannot open album for a track without album_discovery_id', item.id);
       return;
     }
-    const isLibraryAlbum = item.id.startsWith('library:album:');
-    const detailId = isLibraryAlbum ? item.album_discovery_id : target.id;
+    const isNonCatalog = target.id.startsWith('lastfm:') || target.id.startsWith('listenbrainz:');
+    const detailId = isNonCatalog ? undefined : (item.album_discovery_id ?? target.id);
     const ticket = ++generation.current;
     setAlbum(target);
     setTracks([]);

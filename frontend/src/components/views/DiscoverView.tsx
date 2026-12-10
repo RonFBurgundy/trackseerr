@@ -86,10 +86,6 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   );
 
   const handleOpenItem = (item: DiscoveryItem): void => {
-    if (item.id.startsWith('library:album:')) {
-      void openAlbum(item);
-      return;
-    }
     if (item.id.startsWith('lastfm:') || item.id.startsWith('listenbrainz:')) {
       void openTrack(item);
       return;
@@ -120,16 +116,6 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   };
 
   const current = album.album;
-  const libraryAlbumId =
-    isAdmin && current?.id.startsWith('library:album:')
-      ? current.id.slice('library:album:'.length)
-      : '';
-  const handleViewInLibrary = libraryAlbumId
-    ? (): void => {
-        closeAlbum();
-        onNavigate({ tab: 'library', sub: 'albums', detail: { albumId: libraryAlbumId } });
-      }
-    : undefined;
 
   const albumModal = current && (
     <DiscoveryAlbumModal
@@ -147,7 +133,6 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
       onRequestTrack={(item) => void requestWithBusy(item)}
       onOpenTrack={(item) => void openTrack(item)}
       onOpenArtist={openArtist}
-      onViewInLibrary={handleViewInLibrary}
     />
   );
 

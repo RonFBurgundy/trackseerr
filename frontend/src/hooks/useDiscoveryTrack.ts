@@ -25,7 +25,11 @@ export function useDiscoveryTrack(): UseDiscoveryTrackReturn {
     setTrack(item);
     setDetail(null);
     setError(null);
-    if (item.id.startsWith('lastfm:') || item.id.startsWith('listenbrainz:')) {
+    if (
+      item.id.startsWith('lastfm:') ||
+      item.id.startsWith('listenbrainz:') ||
+      item.id.startsWith('library:')
+    ) {
       setIsLoading(false);
       return;
     }
