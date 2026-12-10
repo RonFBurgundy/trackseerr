@@ -193,7 +193,7 @@ def test_equal_quality_does_not_replace(tmp_path: Path, db: Database):
     assert "file_replaced" not in _events(db, "trk-2")
     row = db.get_active_download("dl-1")
     assert row["status"] == DownloadStatus.IMPORTED.value
-    assert "duplicate" in (row.get("error_message") or "").lower()
+    assert "Not better than the file you already have" in (row.get("error_message") or "")
 
 
 def test_lower_quality_does_not_replace(tmp_path: Path, db: Database):
@@ -214,7 +214,7 @@ def test_duplicate_discard_history_has_message(tmp_path: Path, db: Database):
 
     rows, _ = db.list_download_history(1, 50, "desc", event="imported")
     assert rows, "the discard must be recorded in download history"
-    assert "duplicate discarded" in (rows[0].get("message") or "").lower()
+    assert "not better than the file you already have" in (rows[0].get("message") or "").lower()
 
 
 def test_owned_elsewhere_discard_blocklists_release(tmp_path: Path, db: Database):

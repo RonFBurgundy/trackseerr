@@ -216,7 +216,11 @@ class ActivityStoreMixin:
                     continue
                 row = conn.execute(
                     f"SELECT release_title FROM download_history WHERE event = 'imported' AND {column} = ? "
-                    "AND release_title IS NOT NULL AND release_title <> '' ORDER BY rowid DESC LIMIT 1",
+                    "AND release_title IS NOT NULL AND release_title <> '' "
+                    "AND COALESCE(message, '') NOT LIKE 'Not better than the file you already have%' "
+                    "AND COALESCE(message, '') NOT LIKE 'Already in library — duplicate discarded%' "
+                    "AND COALESCE(message, '') NOT LIKE 'Discarded a file that is a different song%' "
+                    "ORDER BY rowid DESC LIMIT 1",
                     (str(value),),
                 ).fetchone()
                 if row:

@@ -481,10 +481,11 @@ def test_not_better_copy_keeps_upgrade_floor(tmp_path: Path, db: Database) -> No
     )
     with db.reader() as conn:
         dl_imported_rows = conn.execute(
-            "SELECT COUNT(*) FROM download_history WHERE event = 'imported' AND download_id = ?",
+            "SELECT message FROM download_history WHERE event = 'imported' AND download_id = ?",
             ("dl-worse",),
-        ).fetchone()[0]
-    assert dl_imported_rows == 0
+        ).fetchall()
+    assert len(dl_imported_rows) == 1
+    assert dl_imported_rows[0][0] == NOT_BETTER_DISCARD_MESSAGE
 
 
 def test_not_better_copy_blocklisted_not_satisfied(tmp_path: Path, db: Database) -> None:
@@ -939,3 +940,37 @@ def test_not_better_copy_marks_request_satisfied_when_existing_cutoff_met(
     assert req["status"] == RequestStatus.AVAILABLE.value
     assert req["cutoff_met"] == 1
     assert db.list_blocklist()[0]["reason"] == NOT_BETTER_DISCARD_MESSAGE
+
+
+def test_floor_ignores_discarded_history_rows(tmp_path: Path, db: Database) -> None:
+    _seed_track(
+        db,
+        tmp_path,
+        imported_release_title="Crazy P - Heartbreaker (Huxley Remix) [FLAC 16bit] [WEB]",
+        cutoff_met=False,
+    )
+    prof = _to_quality_profile(db.get_default_quality_profile())
+    expected_floor = current_upgrade_floor(
+        db, prof, "FLAC 16bit", track_id="trk-hb", album_id="alb-hb"
+    )
+    for msg in (
+        NOT_BETTER_DISCARD_MESSAGE,
+        "Already in library — duplicate discarded",
+        "Discarded a file that is a different song you already own",
+    ):
+        db.record_download_event(
+            "imported",
+            track_id="trk-hb",
+            album_id="alb-hb",
+            release_title="Crazy P - Heartbreaker (Huxley Remix) [FLAC 16bit]",
+            message=msg,
+        )
+
+    assert (
+        db.get_imported_release_title(track_id="trk-hb", album_id="alb-hb")
+        == "Crazy P - Heartbreaker (Huxley Remix) [FLAC 16bit] [WEB]"
+    )
+    assert (
+        current_upgrade_floor(db, prof, "FLAC 16bit", track_id="trk-hb", album_id="alb-hb")
+        == expected_floor
+    )

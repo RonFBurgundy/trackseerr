@@ -1997,7 +1997,7 @@ class ImportPipelineMixin(ImportCatalogMixin):
             matched.get("title"),
         )
         self._book_duplicate(job, matched, af)
-        if own_track:
+        if wanted_id and track_id == wanted_id:
             job.duplicate_not_upgrade = True
         return True
 
@@ -2076,7 +2076,9 @@ class ImportPipelineMixin(ImportCatalogMixin):
                     matched_expected_track.get("title") or desired_path.name,
                 )
                 self._book_duplicate(job, matched_expected_track, af)
-                job.duplicate_not_upgrade = True
+                wanted_id = str(job.item.get("track_id") or "")
+                if wanted_id and wanted_id == str(matched_expected_track.get("id") or ""):
+                    job.duplicate_not_upgrade = True
                 return "duplicate"
             if _is_recording_twin(owner, matched_expected_track):
                 if existing is not None and self._is_strict_upgrade(db, job, existing, metadata):
@@ -2768,7 +2770,6 @@ class ImportPipelineMixin(ImportCatalogMixin):
             status=DownloadStatus.IMPORTED.value,
             error_message=status_msg,
             credit_slskd=False,
-            record_history=False,
         )
         if (
             self._cutoff_met_owner_file(
