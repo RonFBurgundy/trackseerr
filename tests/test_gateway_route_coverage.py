@@ -19,6 +19,7 @@ from trackseerr.storage import Database
 GATEWAY_NOT_EXPOSED: dict[tuple[str, str], str] = {
     ("GET", "/api/library/{entity}/{entity_id}/history"): "Core-only library audit trail (Depends(require_core_tier)).",
     ("GET", "/api/system/changelog"): "Changelog/build metadata endpoint is not exposed on the gateway.",
+    ("POST", "/api/library/availability/annotate"): "Core-only batch annotation called server-side by the gateway; never served to browsers on the gateway.",
 }
 
 
