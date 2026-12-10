@@ -9,22 +9,27 @@ import { isDiscoveryStatus } from '@/types/models';
 
 /** Statuses meaning the release is already (at least partly) in the library. */
 export function isOwnedStatus(status: DiscoveryStatus | undefined): boolean {
-  return status === 'in_library' || status === 'available';
+  return status === 'in_library' || status === 'available' || status === 'cutoff_unmet';
 }
 
 export function isPendingStatus(status: DiscoveryStatus | undefined): boolean {
   return status === 'requested' || status === 'pending';
 }
 
-/** Status to display: a request made this session wins over a stale `missing`/`none`/`partial`/`rejected` from the server. */
+/** Statuses meaning the release already has an active request or is monitored in the library. */
+export function isActiveStatus(status: DiscoveryStatus | undefined): boolean {
+  return status === 'requested' || status === 'pending' || status === 'processing' || status === 'monitored';
+}
+
+/** Status to display: server owned/active statuses win; otherwise the optimistic status for that id, else the server status. */
 export function effectiveStatus(
   status: string | null | undefined,
   id: string,
-  requestedIds: ReadonlySet<string>
+  optimistic: ReadonlyMap<string, DiscoveryStatus>
 ): DiscoveryStatus {
   const base: DiscoveryStatus = isDiscoveryStatus(status) ? status : 'none';
-  if (requestedIds.has(id) && !isOwnedStatus(base) && base !== 'processing') return 'requested';
-  return base;
+  if (isOwnedStatus(base) || isActiveStatus(base)) return base;
+  return optimistic.get(id) ?? base;
 }
 
 /** The discovery-album shape the tracklist modal and the request flow consume. */
@@ -66,9 +71,12 @@ export function profileAlbumToDiscography(album: ArtistProfileAlbum): ArtistDisc
 }
 
 /** Albums and singles/EPs we do not own and nobody has asked for yet: what "request everything missing" sends. */
-export function missingReleases(albums: readonly ArtistProfileAlbum[], requestedIds: ReadonlySet<string>): ArtistProfileAlbum[] {
+export function missingReleases(
+  albums: readonly ArtistProfileAlbum[],
+  optimistic: ReadonlyMap<string, DiscoveryStatus>
+): ArtistProfileAlbum[] {
   return albums.filter((a) => {
-    const status = effectiveStatus(a.status, a.id, requestedIds);
+    const status = effectiveStatus(a.status, a.id, optimistic);
     return status === 'missing' || status === 'none' || status === 'rejected';
   });
 }

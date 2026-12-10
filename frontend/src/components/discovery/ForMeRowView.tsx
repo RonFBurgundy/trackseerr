@@ -1,14 +1,15 @@
 import React from 'react';
 import { ArrowLeft } from 'lucide-react';
-import type { AudioPreviewTrack, DiscoveryItem } from '@/types/models';
+import type { AudioPreviewTrack, DiscoveryItem, DiscoveryStatus } from '@/types/models';
 import { useForMeRow } from '@/hooks/useForMe';
 import { CassetteLoader, TapeDeckButton } from '@/components/ui';
 import { DiscoveryCard } from './DiscoveryCard';
+import { effectiveStatus, isActiveStatus } from './profileItems';
 
 export interface ForMeRowViewProps {
   rowKey: string;
   onBack: () => void;
-  requestedIds: Set<string>;
+  requestedIds: ReadonlyMap<string, DiscoveryStatus>;
   requestingId: string | null;
   currentPreviewTrackId?: string;
   isPreviewPlaying?: boolean;
@@ -63,10 +64,9 @@ export const ForMeRowView: React.FC<ForMeRowViewProps> = ({
       {items.length > 0 && (
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4">
           {items.map((item) => {
-            const isRequested = Boolean(
-              requestedIds.has(item.id) || item.status === 'requested' || item.status === 'pending'
-            );
-            const isProcessing = Boolean(requestingId === item.id || item.status === 'processing');
+            const status = effectiveStatus(item.status, item.id, requestedIds);
+            const isProcessing = requestingId === item.id || status === 'processing';
+            const isRequested = isActiveStatus(status) && !isProcessing;
             const isPlayingThis = currentPreviewTrackId === item.id && isPreviewPlaying;
 
             return (

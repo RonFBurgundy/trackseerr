@@ -3,12 +3,12 @@ import { Check, Loader2, Pause, Play, Plus } from 'lucide-react';
 import { ObsidianModal, PageLoader, TapeDeckButton } from '@/components/ui';
 import { IssueReportButton } from '@/components/issues';
 import type { UseIssuesReturn } from '@/hooks/useIssues';
-import type { AudioPreviewTrack, DiscoveryItem, DiscoveryTrackDetail } from '@/types/models';
+import type { AudioPreviewTrack, DiscoveryItem, DiscoveryStatus, DiscoveryTrackDetail } from '@/types/models';
 import { MEDIA_ISSUE_TYPES } from '@/types/models';
 import { ArtistNameLink } from './ArtistNameLink';
 import { ProfileRequestButton } from './ProfileRequestButton';
 import { ProfileStatusBadge } from './ProfileStatusBadge';
-import { effectiveStatus } from './profileItems';
+import { effectiveStatus, isActiveStatus } from './profileItems';
 
 export interface DiscoveryTrackModalProps {
   /** The item the modal was opened with; fills the header while `detail` loads or when it fails. */
@@ -16,7 +16,7 @@ export interface DiscoveryTrackModalProps {
   detail: DiscoveryTrackDetail | null;
   isLoading: boolean;
   error: string | null;
-  requestedIds: ReadonlySet<string>;
+  requestedIds: ReadonlyMap<string, DiscoveryStatus>;
   requestingId: string | null;
   currentPreviewTrackId?: string;
   isPreviewPlaying: boolean;
@@ -78,8 +78,9 @@ export const DiscoveryTrackModal: React.FC<DiscoveryTrackModalProps> = ({
 
   const status = effectiveStatus(detail?.status ?? track.status, track.id, requestedIds);
   const trackBusy = requestingId === track.id;
-  const albumRequested = albumId ? requestedIds.has(albumId) : false;
-  const albumBusy = albumId ? requestingId === albumId : false;
+  const albumStatus = albumId ? effectiveStatus(detail?.album_status, albumId, requestedIds) : undefined;
+  const albumBusy = (albumId ? requestingId === albumId : false) || albumStatus === 'processing';
+  const albumRequested = isActiveStatus(albumStatus) && !albumBusy;
   // Reports are about media we have, so only for tracks that are in the library.
   const canReport = status === 'in_library' || status === 'available' || status === 'partial';
   const isPlaying = currentPreviewTrackId === track.id && isPreviewPlaying;
