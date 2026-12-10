@@ -18,6 +18,7 @@ from trackseerr.api.dependencies import (
     get_mbid_enricher,
     require_admin,
     require_core_tier,
+    require_user,
     track_admin_actor,
 )
 from trackseerr.api.schemas.library import (
@@ -139,7 +140,7 @@ def get_album_cover(
     if_none_match: Optional[str] = Header(None),
     size: Optional[int] = Query(None, description="Thumbnail size: 250 or 500; anything else serves the original"),
     v: Optional[str] = Query(None, description="Art version token; the response is immutable only when it equals the served file's version"),
-    _admin: dict[str, Any] = Depends(require_admin),
+    _user: dict[str, Any] = Depends(require_user),
 ) -> Any:
     """Serves local album cover artwork or redirects to remote artwork / placeholder."""
     if _is_lidarr(db):
