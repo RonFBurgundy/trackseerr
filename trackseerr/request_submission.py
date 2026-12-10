@@ -29,6 +29,7 @@ from trackseerr.item_history import (
 from trackseerr.library_availability import get_item_availability
 from trackseerr.library_manager import ModeChanged, dispatch_to_lidarr, native_is_configured, run_for_mode
 from trackseerr.mb_metadata_store import get_shared_discovery_client, get_shared_enricher
+from trackseerr.library_monitoring import request_unreleased_until
 from trackseerr.models import MusicRequest, NotificationEvent, RequestStatus, UserPermission
 from trackseerr.notifications import notification_dispatcher
 from trackseerr.request_catalog import seed_request_catalog
@@ -526,6 +527,9 @@ def run_submission_followups(
             )
         except Exception as e:
             logger.error("Error seeding catalog for approved request %s (%s)", req_id, type(e).__name__)
+        if until := request_unreleased_until(db, created):
+            logger.info("Not released until %s; will search after release", until)
+            return False
         try:
             grab_res = acquisition_coordinator.search_and_grab(
                 artist=clean_artist,
