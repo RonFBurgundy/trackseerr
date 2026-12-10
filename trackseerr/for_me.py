@@ -32,7 +32,7 @@ _BECAUSE_LIMIT = 3
 _LISTEN_WINDOW_DAYS = 30
 _NOW_WINDOW = timedelta(minutes=30)
 _NEW_PAST_DAYS = 14
-_NEW_FUTURE_DAYS = 45
+_SOON_FUTURE_DAYS = 90
 _RELATED_FETCH_LIMIT = 25
 _SIMILAR_SEED_LIMIT = 15
 
@@ -147,51 +147,89 @@ def _filter_artist_candidates(
     return kept
 
 
-def _new_row_sort_key(item: dict[str, Any], today: date) -> tuple[int, int, str, str]:
-    raw_date = str(item.get("release_date") or "")
+def _map_release_entry(item: Any, today: date) -> Optional[tuple[date, dict[str, Any]]]:
+    title = str(item.title or "").strip()
+    if not title or title.lower() == "[unknown]":
+        return None
+    raw_date = str(item.release_date or "")
     try:
         rel_date = date.fromisoformat(raw_date[:10])
-        ordinal = rel_date.toordinal()
-        is_upcoming = rel_date > today
     except ValueError:
-        ordinal = today.toordinal()
-        is_upcoming = item.get("release_status") == "upcoming"
-    bucket = 1 if is_upcoming else 0
-    date_order = ordinal if is_upcoming else -ordinal
-    return (bucket, date_order, str(item.get("artist") or "").lower(), str(item.get("title") or "").lower())
+        return None
+    if abs((rel_date - today).days) > 365:
+        return None
+    return (
+        rel_date,
+        {
+            "id": f"library:album:{item.id}",
+            "item_type": "album",
+            "title": item.title,
+            "artist": item.artist_name,
+            "cover_url": item.cover_url,
+            "release_date": item.release_date,
+            "release_status": item.status,
+            "library_artist_id": item.artist_id,
+        },
+    )
 
 
-def _build_new_row(db: Any, config: Any) -> Optional[dict[str, Any]]:
+def _build_release_rows(db: Any, config: Any) -> list[dict[str, Any]]:
     today = datetime.now(timezone.utc).date()
     start_d = today - timedelta(days=_NEW_PAST_DAYS)
-    end_d = today + timedelta(days=_NEW_FUTURE_DAYS)
+    end_d = today + timedelta(days=_SOON_FUTURE_DAYS)
     try:
         cal_items = _collect_calendar_items(db, build_lidarr_client(db, config), start_d, end_d, unmonitored=True)
     except (LidarrApiError, httpx.HTTPError) as exc:
-        logger.warning("For Me row 'new' failed: %s", exc)
-        return None
+        logger.warning("For Me release rows failed: %s", exc)
+        return []
 
-    mapped: list[dict[str, Any]] = []
+    soon_entries: list[tuple[date, dict[str, Any]]] = []
+    new_entries: list[tuple[date, dict[str, Any]]] = []
     for item in cal_items:
-        if item.status == "downloaded":
+        mapped = _map_release_entry(item, today)
+        if mapped is None:
             continue
-        mapped.append(
+        rel_date, entry = mapped
+        if rel_date > today:
+            soon_entries.append((rel_date, entry))
+        elif item.status != "downloaded":
+            new_entries.append((rel_date, entry))
+
+    soon_entries.sort(
+        key=lambda pair: (
+            pair[0].toordinal(),
+            str(pair[1].get("artist") or "").lower(),
+            str(pair[1].get("title") or "").lower(),
+        )
+    )
+    new_entries.sort(
+        key=lambda pair: (
+            -pair[0].toordinal(),
+            str(pair[1].get("artist") or "").lower(),
+            str(pair[1].get("title") or "").lower(),
+        )
+    )
+
+    rows: list[dict[str, Any]] = []
+    if soon_entries:
+        rows.append(
             {
-                "id": f"library:album:{item.id}",
-                "item_type": "album",
-                "title": item.title,
-                "artist": item.artist_name,
-                "cover_url": item.cover_url,
-                "release_date": item.release_date,
-                "release_status": item.status,
-                "library_artist_id": item.artist_id,
+                "key": "soon",
+                "title": "Out soon from your artists",
+                "kind": "albums",
+                "items": [entry for _, entry in soon_entries[:ROW_LIMIT]],
             }
         )
-    mapped.sort(key=lambda entry: _new_row_sort_key(entry, today))
-    items = mapped[:ROW_LIMIT]
-    if not items:
-        return None
-    return {"key": "new", "title": "New from your artists", "kind": "albums", "items": items}
+    if new_entries:
+        rows.append(
+            {
+                "key": "new",
+                "title": "New from your artists",
+                "kind": "albums",
+                "items": [entry for _, entry in new_entries[:ROW_LIMIT]],
+            }
+        )
+    return rows
 
 
 def _resolve_track_item(
@@ -363,9 +401,7 @@ def build_rows(db: Any, config: Any, discovery: Any, user: dict[str, Any]) -> li
     rows: list[dict[str, Any]] = []
 
     if not is_gateway:
-        new_row = _build_new_row(db, config)
-        if new_row is not None:
-            rows.append(new_row)
+        rows.extend(_build_release_rows(db, config))
 
     played_row = _build_track_row(
         db,

@@ -200,9 +200,7 @@ def test_played_row_keeps_unresolved_as_plain_item(db: Database, config: Config,
     ]
 
 
-def test_new_row_keeps_missing_and_upcoming_not_downloaded(
-    db: Database, config: Config, user: dict, monkeypatch
-) -> None:
+def test_release_rows_split_soon_and_new(db: Database, config: Config, user: dict, monkeypatch) -> None:
     monkeypatch.setattr(for_me, "lastfm_top_tracks", lambda *_a, **_kw: [])
     monkeypatch.setattr(for_me, "listenbrainz_picks", lambda *_a, **_kw: [])
 
@@ -210,13 +208,40 @@ def test_new_row_keeps_missing_and_upcoming_not_downloaded(
     art = db.upsert_library_artist({"id": "art-new", "name": "Cal Artist"})
 
     db.upsert_library_album(
-        {"id": "alb-miss", "artist_id": art["id"], "title": "Missing LP", "release_date": (today - timedelta(days=3)).isoformat(), "total_tracks": 1}
+        {
+            "id": "alb-miss",
+            "artist_id": art["id"],
+            "title": "Missing LP",
+            "release_date": (today - timedelta(days=3)).isoformat(),
+            "total_tracks": 1,
+        }
     )
     db.upsert_library_album(
-        {"id": "alb-up", "artist_id": art["id"], "title": "Upcoming LP", "release_date": (today + timedelta(days=10)).isoformat(), "total_tracks": 1}
+        {
+            "id": "alb-up-10",
+            "artist_id": art["id"],
+            "title": "Upcoming 10d",
+            "release_date": (today + timedelta(days=10)).isoformat(),
+            "total_tracks": 1,
+        }
+    )
+    db.upsert_library_album(
+        {
+            "id": "alb-up-60",
+            "artist_id": art["id"],
+            "title": "Upcoming 60d",
+            "release_date": (today + timedelta(days=60)).isoformat(),
+            "total_tracks": 1,
+        }
     )
     alb_dl = db.upsert_library_album(
-        {"id": "alb-dl", "artist_id": art["id"], "title": "Downloaded LP", "release_date": (today - timedelta(days=5)).isoformat(), "total_tracks": 1}
+        {
+            "id": "alb-dl",
+            "artist_id": art["id"],
+            "title": "Downloaded LP",
+            "release_date": (today - timedelta(days=5)).isoformat(),
+            "total_tracks": 1,
+        }
     )
     trk_dl = db.upsert_library_track({"id": "trk-dl", "album_id": alb_dl["id"], "artist_id": art["id"], "title": "Done"})
     db.upsert_library_file(
@@ -224,10 +249,69 @@ def test_new_row_keeps_missing_and_upcoming_not_downloaded(
     )
 
     rows = for_me.build_rows(db, config, _mock_discovery(), user)
+    keys = [r["key"] for r in rows]
+    assert keys.index("soon") < keys.index("new")
+
+    soon_row = next(r for r in rows if r["key"] == "soon")
+    assert [i["title"] for i in soon_row["items"]] == ["Upcoming 10d", "Upcoming 60d"]
+    assert [i["release_status"] for i in soon_row["items"]] == ["upcoming", "upcoming"]
+
     new_row = next(r for r in rows if r["key"] == "new")
-    assert [i["title"] for i in new_row["items"]] == ["Missing LP", "Upcoming LP"]
+    assert [i["title"] for i in new_row["items"]] == ["Missing LP"]
     assert new_row["items"][0]["release_status"] == "missing"
-    assert new_row["items"][1]["release_status"] == "upcoming"
+
+
+def test_soon_row_survives_busy_past_week(db: Database, config: Config, user: dict, monkeypatch) -> None:
+    monkeypatch.setattr(for_me, "lastfm_top_tracks", lambda *_a, **_kw: [])
+    monkeypatch.setattr(for_me, "listenbrainz_picks", lambda *_a, **_kw: [])
+
+    today = datetime.now(timezone.utc).date()
+    art = db.upsert_library_artist({"id": "art-busy", "name": "Busy Artist"})
+    for idx in range(60):
+        db.upsert_library_album(
+            {
+                "id": f"alb-past-{idx}",
+                "artist_id": art["id"],
+                "title": f"Past LP {idx:02d}",
+                "release_date": (today - timedelta(days=(idx % 14) + 1)).isoformat(),
+                "total_tracks": 1,
+            }
+        )
+    db.upsert_library_album(
+        {
+            "id": "alb-soon-1",
+            "artist_id": art["id"],
+            "title": "Soonest LP",
+            "release_date": (today + timedelta(days=7)).isoformat(),
+            "total_tracks": 1,
+        }
+    )
+
+    rows = for_me.build_rows(db, config, _mock_discovery(), user)
+    soon_row = next(r for r in rows if r["key"] == "soon")
+    assert [i["title"] for i in soon_row["items"]] == ["Soonest LP"]
+    new_row = next(r for r in rows if r["key"] == "new")
+    assert len(new_row["items"]) == for_me.ROW_LIMIT
+
+
+def test_release_rows_skip_unknown_titles(db: Database, config: Config, user: dict, monkeypatch) -> None:
+    monkeypatch.setattr(for_me, "lastfm_top_tracks", lambda *_a, **_kw: [])
+    monkeypatch.setattr(for_me, "listenbrainz_picks", lambda *_a, **_kw: [])
+
+    today = datetime.now(timezone.utc).date()
+    art = db.upsert_library_artist({"id": "art-unk", "name": "Unknown Artist"})
+    db.upsert_library_album(
+        {
+            "id": "alb-unk",
+            "artist_id": art["id"],
+            "title": "[unknown]",
+            "release_date": (today + timedelta(days=20)).isoformat(),
+            "total_tracks": 1,
+        }
+    )
+
+    rows = for_me.build_rows(db, config, _mock_discovery(), user)
+    assert all(r["key"] not in {"soon", "new"} for r in rows)
 
 
 def test_similar_row_scores_by_seed_overlap(db: Database, config: Config, user: dict, monkeypatch) -> None:
