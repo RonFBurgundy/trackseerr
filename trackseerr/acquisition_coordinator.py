@@ -42,6 +42,7 @@ from trackseerr.search_terms import (
     build_query_ladder,
     matches_request,
     primary_artist,
+    release_leads_with_artist,
     soulseek_file_matches_track,
     title_core,
 )
@@ -1298,6 +1299,8 @@ class AcquisitionCoordinator:
         kept = []
         for r in results:
             slskd_file = self._is_slskd_file(r)
+            if not slskd_file and release_leads_with_artist(r.title, artist) is False:
+                continue
             if number == 1 and not slskd_file:
                 if self._release_names_item(r, artist, title, album):
                     kept.append(r)
