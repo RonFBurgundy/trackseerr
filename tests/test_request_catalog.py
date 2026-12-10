@@ -1933,15 +1933,14 @@ def test_find_album_prefers_requested_artist_title_over_foreign_id_elsewhere(tes
     assert found["id"] == own_album["id"]
     assert found["id"] != collab_album["id"]
 
-    # If the requested artist has no matching title, fall back to the foreign_id hit
+    # When the requested artist has no matching title, _find_album must NOT fall back to another artist's album
     fallback = _find_album(
         test_db,
         requested_artist["id"],
         "Nonexistent Album Title",
         foreign_id="deezer:album:1134772941",
     )
-    assert fallback is not None
-    assert fallback["id"] == collab_album["id"]
+    assert fallback is None
 
 
 def test_find_album_foreign_id_same_artist_wins(test_db: Database) -> None:
@@ -2165,11 +2164,10 @@ def test_bug11_resolve_on_found_edition_and_find_track_prefer_own_artist(
     assert found_own is not None
     assert found_own["id"] == "trk-pdm-own"
 
-    # When own artist has no matching track at all, _find_track falls back to foreign_id hit elsewhere
+    # When own artist has no matching track at all, _find_track must NOT fall back to another artist's track
     req_fallback = {"artist": "Purple Disco Machine", "title": "Nonexistent Track", "foreign_id": "deezer:track:777"}
     found_fallback = _find_track(test_db, req_fallback, "art-pdm", mock_discovery, allow_discovery_search=False)
-    assert found_fallback is not None
-    assert found_fallback["id"] == "trk-collab-only"
+    assert found_fallback is None
 
     # _resolve_on_found_edition must create/use requested artist's edition rather than collab's album
     cand = {
@@ -2315,6 +2313,273 @@ def test_bug12b_admin_unmonitor_closes_linked_open_requests_without_deleting(
     monitored_linked, open_requests = test_db.get_request_monitor_lookup()
     assert ("disclosure", "omen") not in monitored_linked
     assert ("disclosure", "omen") not in open_requests
+
+
+def test_bug11_album_request_for_solo_artist_ignores_collab_album_and_creates_own(
+    test_db: Database,
+    mock_discovery: MagicMock,
+    mock_enricher: MagicMock,
+) -> None:
+    """BUG-11: Seeding an album request for a solo artist creates/monitors on solo artist even if collab holds foreign_album_id."""
+    test_db.upsert_library_artist(
+        LibraryArtist(id="art-collab", name="Weiss (UK), Purple Disco Machine", monitored=False)
+    )
+    test_db.upsert_library_album(
+        LibraryAlbum(
+            id="alb-collab",
+            artist_id="art-collab",
+            title="Cosmic Stardust Disco",
+            foreign_album_id="deezer:album:1134772941",
+            monitored=False,
+        )
+    )
+    test_db.upsert_library_artist(
+        LibraryArtist(
+            id="art-pdm",
+            name="Purple Disco Machine",
+            foreign_artist_id="deezer:artist:pdm",
+            monitored=True,
+        )
+    )
+
+    mock_discovery.get_album_details.side_effect = lambda album_id, force=False: (
+        {
+            "id": "deezer:album:1134772941",
+            "title": "Cosmic Stardust Disco",
+            "artist": "Purple Disco Machine",
+            "artist_id": "deezer:artist:pdm",
+            "tracks": [
+                {"id": "deezer:track:101", "title": "Cosmic Intro", "track_number": 1, "disc_number": 1},
+                {"id": "deezer:track:102", "title": "Stardust", "track_number": 2, "disc_number": 1},
+            ],
+        }
+        if album_id == "deezer:album:1134772941"
+        else None
+    )
+
+    req = _create_req(
+        test_db,
+        req_id="req-bug11-solo-alb",
+        artist="Purple Disco Machine",
+        title="Cosmic Stardust Disco",
+        album="Cosmic Stardust Disco",
+        foreign_id="deezer:album:1134772941",
+        item_type="album",
+    )
+    assert seed_request_catalog(test_db, req, discovery_client=mock_discovery, enricher=mock_enricher) == "seeded"
+
+    row = test_db.conn.execute(
+        "SELECT catalog_seed_status, catalog_album_id FROM music_requests WHERE id = ?",
+        ("req-bug11-solo-alb",),
+    ).fetchone()
+    assert row is not None
+    assert row[0] == "seeded"
+    assert row[1] is not None
+    assert row[1] != "alb-collab"
+
+    solo_alb = test_db.get_library_album(row[1])
+    assert solo_alb is not None
+    assert solo_alb["artist_id"] == "art-pdm"
+    assert solo_alb["monitored"] is True
+    solo_tracks = test_db.list_library_tracks(album_id=solo_alb["id"])
+    assert len(solo_tracks) == 2
+    assert all(t["artist_id"] == "art-pdm" and t["monitored"] is True for t in solo_tracks)
+
+    collab_alb = test_db.get_library_album("alb-collab")
+    assert collab_alb is not None
+    assert collab_alb["monitored"] is False
+
+
+def test_bug11_resolve_on_found_edition_and_track_request_do_not_steal_collab_rows(
+    test_db: Database,
+    mock_discovery: MagicMock,
+    mock_enricher: MagicMock,
+) -> None:
+    """BUG-11: _resolve_on_found_edition without album title and _find_track never attach to another artist's row."""
+    from trackseerr.request_catalog import _resolve_on_found_edition
+
+    test_db.upsert_library_artist(
+        LibraryArtist(id="art-collab", name="Weiss (UK), Purple Disco Machine", monitored=False)
+    )
+    test_db.upsert_library_album(
+        LibraryAlbum(
+            id="alb-collab-ed",
+            artist_id="art-collab",
+            title="Collab Edition",
+            foreign_album_id="deezer:album:ed999",
+            monitored=False,
+        )
+    )
+    test_db.upsert_library_track(
+        LibraryTrack(
+            id="trk-collab-777",
+            album_id="alb-collab-ed",
+            artist_id="art-collab",
+            title="Hypnotized",
+            foreign_track_id="deezer:track:777",
+            monitored=False,
+        )
+    )
+    test_db.upsert_library_artist(
+        LibraryArtist(
+            id="art-pdm",
+            name="Purple Disco Machine",
+            foreign_artist_id="deezer:artist:pdm",
+            monitored=True,
+        )
+    )
+    pdm_base = test_db.upsert_library_album(
+        LibraryAlbum(
+            id="alb-pdm-base",
+            artist_id="art-pdm",
+            title="Base Album",
+            foreign_album_id="deezer:album:base1",
+            monitored=False,
+        )
+    )
+
+    cand_no_title = {
+        "id": "deezer:track:888",
+        "title": "Bonus Disco",
+        "album": "",
+        "album_discovery_id": "deezer:album:ed999",
+    }
+    assert _resolve_on_found_edition(test_db, mock_discovery, "art-pdm", pdm_base, cand_no_title, "Bonus Disco") is None
+
+    from trackseerr.request_catalog import _find_track
+
+    mock_discovery.get_track_details.return_value = None
+    assert (
+        _find_track(
+            test_db,
+            {"artist": "Purple Disco Machine", "title": "Hypnotized", "foreign_id": "deezer:track:777"},
+            "art-pdm",
+            mock_discovery,
+            allow_discovery_search=False,
+        )
+        is None
+    )
+
+    mock_discovery.get_track_details.side_effect = lambda tid: (
+        {
+            "id": "deezer:track:777",
+            "title": "Hypnotized",
+            "artist": "Purple Disco Machine",
+            "album": "Solo Edition",
+            "artist_discovery_id": "deezer:artist:pdm",
+            "album_discovery_id": "deezer:album:solo777",
+        }
+        if tid == "deezer:track:777"
+        else None
+    )
+    mock_discovery.get_album_details.side_effect = lambda aid, force=False: (
+        {
+            "id": "deezer:album:solo777",
+            "title": "Solo Edition",
+            "artist": "Purple Disco Machine",
+            "artist_id": "deezer:artist:pdm",
+            "tracks": [{"id": "deezer:track:777", "title": "Hypnotized", "track_number": 1, "disc_number": 1}],
+        }
+        if aid == "deezer:album:solo777"
+        else None
+    )
+
+    req = _create_req(
+        test_db,
+        req_id="req-bug11-solo-trk",
+        artist="Purple Disco Machine",
+        title="Hypnotized",
+        foreign_id="deezer:track:777",
+        item_type="track",
+    )
+    assert seed_request_catalog(test_db, req, discovery_client=mock_discovery, enricher=mock_enricher) == "seeded"
+
+    row = test_db.conn.execute(
+        "SELECT catalog_track_id, catalog_album_id FROM music_requests WHERE id = ?",
+        ("req-bug11-solo-trk",),
+    ).fetchone()
+    assert row is not None
+    assert row[0] is not None and row[0] != "trk-collab-777"
+    assert row[1] is not None and row[1] != "alb-collab-ed"
+    solo_trk = test_db.get_library_track(row[0])
+    assert solo_trk is not None
+    assert solo_trk["artist_id"] == "art-pdm"
+    assert solo_trk["monitored"] is True
+    assert test_db.get_library_track("trk-collab-777")["monitored"] is False
+
+
+def test_bug3_create_missing_album_falls_back_without_foreign_id_and_on_upstream_error(
+    test_db: Database,
+    mock_discovery: MagicMock,
+    mock_enricher: MagicMock,
+) -> None:
+    """BUG-3 edge: Missing foreign_id or transient provider failure still creates and monitors an album from request metadata."""
+    test_db.upsert_library_artist(
+        LibraryArtist(id="art-existing", name="Daft Punk", clean_name="daft punk", monitored=True)
+    )
+
+    req_no_fid = test_db.create_request(
+        MusicRequest(
+            id="req-bug3-nofid",
+            user_id="user-1",
+            item_type="album",
+            title="Local Only Album",
+            artist="Daft Punk",
+            album="Local Only Album",
+            foreign_id=None,
+            release_date="2024-05-01",
+            cover_url="https://img.test/local.jpg",
+            status=RequestStatus.PROCESSING,
+        )
+    )
+    assert seed_request_catalog(test_db, req_no_fid, discovery_client=mock_discovery, enricher=mock_enricher) == "seeded"
+
+    row_no_fid = test_db.conn.execute(
+        "SELECT catalog_seed_status, catalog_album_id FROM music_requests WHERE id = ?",
+        ("req-bug3-nofid",),
+    ).fetchone()
+    assert row_no_fid is not None and row_no_fid[0] == "seeded" and row_no_fid[1] is not None
+    alb_no_fid = test_db.get_library_album(row_no_fid[1])
+    assert alb_no_fid is not None
+    assert alb_no_fid["artist_id"] == "art-existing"
+    assert alb_no_fid["title"] == "Local Only Album"
+    assert alb_no_fid["foreign_album_id"] is None
+    assert alb_no_fid["release_date"] == "2024-05-01"
+    assert alb_no_fid["year"] == 2024
+    assert alb_no_fid["cover_url"] == "https://img.test/local.jpg"
+    assert alb_no_fid["monitored"] is True
+
+    mock_discovery.get_album_details.side_effect = DiscoveryUpstreamError("transient 503")
+    req_err = test_db.create_request(
+        MusicRequest(
+            id="req-bug3-err",
+            user_id="user-1",
+            item_type="album",
+            title="Transient Failure Album",
+            artist="Daft Punk",
+            album="Transient Failure Album",
+            foreign_id="deezer:album:555000",
+            release_date="2025-02-10",
+            cover_url="https://img.test/fail.jpg",
+            status=RequestStatus.PROCESSING,
+        )
+    )
+    assert seed_request_catalog(test_db, req_err, discovery_client=mock_discovery, enricher=mock_enricher) == "seeded"
+
+    row_err = test_db.conn.execute(
+        "SELECT catalog_seed_status, catalog_album_id FROM music_requests WHERE id = ?",
+        ("req-bug3-err",),
+    ).fetchone()
+    assert row_err is not None and row_err[0] == "seeded" and row_err[1] is not None
+    alb_err = test_db.get_library_album(row_err[1])
+    assert alb_err is not None
+    assert alb_err["artist_id"] == "art-existing"
+    assert alb_err["title"] == "Transient Failure Album"
+    assert alb_err["foreign_album_id"] == "deezer:album:555000"
+    assert alb_err["release_date"] == "2025-02-10"
+    assert alb_err["year"] == 2025
+    assert alb_err["cover_url"] == "https://img.test/fail.jpg"
+    assert alb_err["monitored"] is True
 
 
 
