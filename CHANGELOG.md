@@ -29,6 +29,9 @@ heading becomes the version and date.
 
 ### Fixed
 
+- Usenet and torrent results must now start with the artist you want, so a song by The Coup no longer grabs Eminem's *Coup De Grace* every day, and an artist called "16bit" no longer matches every release with "16BIT" in its name.
+- A better copy of a song you already own (same format, higher score) now replaces the old file instead of failing and being blocklisted; a copy that is not better is set aside as a duplicate.
+- The fingerprint check no longer calls a correct file the "Wrong song" when the artist matches and one title is a shorter form of the other (for example "Steamroller" and "Steamroller Blues").
 - Library track badges no longer show FLAC files as "MP3" with a bitrate such as "MP3 731". They show the stored quality, or the file's real format (for example "FLAC 24bit").
 - A song you have twice in the same folder (for example on an album and a single with the same name) no longer downloads again every day and fails with "Destination escaped music root". It's recognised as already in your library, a better copy replaces the existing file, and a different version is held for you to check instead of failing.
 - A song requested for a quality upgrade is marked done when the better copy is already in your library, instead of being downloaded again on every sweep.
