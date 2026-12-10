@@ -27,6 +27,8 @@ export interface DiscoveryAlbumModalProps {
   onOpenTrack: (item: DiscoveryItem) => void;
   /** Open the album artist's profile (only offered when the album carries `artist_discovery_id`). */
   onOpenArtist: (discoveryId: string) => void;
+  /** Admin-only shortcut to jump to this album in the local library. */
+  onViewInLibrary?: () => void;
 }
 
 /** Album tracklist modal: header, full-album request in the footer and per-track preview/request rows. */
@@ -45,6 +47,7 @@ export const DiscoveryAlbumModal: React.FC<DiscoveryAlbumModalProps> = ({
   onRequestTrack,
   onOpenTrack,
   onOpenArtist,
+  onViewInLibrary,
 }) => {
   const isInLibrary = Boolean(album.status === 'in_library' || album.status === 'available');
   // Reports are about media we have, so only for items that are (partly) in the library.
@@ -65,23 +68,30 @@ export const DiscoveryAlbumModal: React.FC<DiscoveryAlbumModalProps> = ({
       footer={
         <div className="flex w-full flex-col items-stretch justify-between gap-2 sm:flex-row sm:items-center">
           <span className="text-center font-mono text-xs text-neutral-400 sm:text-left">{tracks.length} Tracks</span>
-          {isInLibrary ? (
-            <TapeDeckButton variant="default" size="md" disabled className="border-emerald-500/30 bg-emerald-950/20 text-emerald-400" icon={<Check className="h-4 w-4" />}>
-              In Library
-            </TapeDeckButton>
-          ) : isRequested ? (
-            <TapeDeckButton variant="default" size="md" disabled className="border-[#e5a00d]/30 text-[#e5a00d]" icon={<Check className="h-4 w-4" />}>
-              Album Requested
-            </TapeDeckButton>
-          ) : isProcessing ? (
-            <TapeDeckButton variant="default" size="md" disabled className="border-info-500/30 text-info-400" icon={<Loader2 className="h-4 w-4 animate-spin" />}>
-              Processing
-            </TapeDeckButton>
-          ) : (
-            <TapeDeckButton variant="amber" size="md" onClick={onRequestAlbum} icon={<Plus className="h-4 w-4" />}>
-              Request Full Album
-            </TapeDeckButton>
-          )}
+          <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center">
+            {onViewInLibrary && (
+              <TapeDeckButton variant="default" size="md" onClick={onViewInLibrary}>
+                View in library
+              </TapeDeckButton>
+            )}
+            {isInLibrary ? (
+              <TapeDeckButton variant="default" size="md" disabled className="border-emerald-500/30 bg-emerald-950/20 text-emerald-400" icon={<Check className="h-4 w-4" />}>
+                In Library
+              </TapeDeckButton>
+            ) : isRequested ? (
+              <TapeDeckButton variant="default" size="md" disabled className="border-[#e5a00d]/30 text-[#e5a00d]" icon={<Check className="h-4 w-4" />}>
+                Album Requested
+              </TapeDeckButton>
+            ) : isProcessing ? (
+              <TapeDeckButton variant="default" size="md" disabled className="border-info-500/30 text-info-400" icon={<Loader2 className="h-4 w-4 animate-spin" />}>
+                Processing
+              </TapeDeckButton>
+            ) : (
+              <TapeDeckButton variant="amber" size="md" onClick={onRequestAlbum} icon={<Plus className="h-4 w-4" />}>
+                Request Full Album
+              </TapeDeckButton>
+            )}
+          </div>
         </div>
       }
     >
@@ -174,7 +184,7 @@ export const DiscoveryAlbumModal: React.FC<DiscoveryAlbumModalProps> = ({
             })}
           </div>
         ) : (
-          <p className="py-4 font-mono text-xs text-neutral-500">No individual tracklist details available.</p>
+          <p className="py-4 font-mono text-xs text-neutral-500">Track list not available yet.</p>
         )}
       </div>
     </ObsidianModal>

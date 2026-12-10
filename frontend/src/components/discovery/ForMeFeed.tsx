@@ -4,6 +4,33 @@ import type { AudioPreviewTrack, DiscoveryItem, ForMeRow } from '@/types/models'
 import { CassetteLoader, TapeDeckButton } from '@/components/ui';
 import { relativeTime } from '@/components/issues/issueFormat';
 import { DiscoveryCard } from './DiscoveryCard';
+import { ViewMoreCard } from './ViewMoreCard';
+
+const RESERVED_COLUMN_CLASSES = [
+  '',
+  '',
+  'hidden sm:block',
+  'hidden md:block',
+  'hidden lg:block',
+  'hidden xl:block',
+  'hidden 2xl:block',
+] as const;
+
+const FULL_COLUMN_CLASSES = [
+  '',
+  '',
+  '',
+  'hidden sm:block',
+  'hidden md:block',
+  'hidden lg:block',
+  'hidden xl:block',
+  'hidden 2xl:block',
+] as const;
+
+function columnVisibility(index: number, reserveLast: boolean): string {
+  const table = reserveLast ? RESERVED_COLUMN_CLASSES : FULL_COLUMN_CLASSES;
+  return table[index] ?? 'hidden';
+}
 
 export interface ForMeFeedProps {
   rows: ForMeRow[];
@@ -72,50 +99,52 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
       )}
 
       {!isLoading && rows.length > 0 && (
-        <div className="space-y-6">
-          {rows.map((row) => (
-            <section key={row.key} className="space-y-3 min-w-0">
-              <div className="flex items-center justify-between gap-3">
-                <h2 className="text-sm sm:text-base font-bold text-white truncate">
+        <div className="space-y-8">
+          {rows.map((row) => {
+            const hasMore = row.total > row.items.length;
+            const remaining = hasMore ? row.total - row.items.length : undefined;
+
+            return (
+              <section key={row.key} className="min-w-0">
+                <h2 className="text-4xl sm:text-5xl lg:text-6xl font-black uppercase tracking-tight leading-none text-white/10 select-none truncate">
                   {row.title}
                 </h2>
-                {row.total > row.items.length && (
-                  <TapeDeckButton
-                    size="sm"
-                    onClick={() => onViewMore(row.key)}
-                    className="shrink-0"
-                  >
-                    View more
-                  </TapeDeckButton>
-                )}
-              </div>
 
-              <div className="tab-strip !gap-4 snap-x snap-mandatory pb-1">
-                {row.items.map((item) => {
-                  const isRequested = Boolean(
-                    requestedIds.has(item.id) || item.status === 'requested' || item.status === 'pending'
-                  );
-                  const isProcessing = Boolean(requestingId === item.id || item.status === 'processing');
-                  const isPlayingThis = currentPreviewTrackId === item.id && isPreviewPlaying;
+                <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 2xl:grid-cols-8 gap-3 sm:gap-4 -mt-5 sm:-mt-7 lg:-mt-8 relative z-10">
+                  {row.items.map((item, idx) => {
+                    const isRequested = Boolean(
+                      requestedIds.has(item.id) || item.status === 'requested' || item.status === 'pending'
+                    );
+                    const isProcessing = Boolean(requestingId === item.id || item.status === 'processing');
+                    const isPlayingThis = currentPreviewTrackId === item.id && isPreviewPlaying;
 
-                  return (
-                    <DiscoveryCard
-                      key={item.id}
-                      item={item}
-                      isRequested={isRequested}
-                      isProcessing={isProcessing}
-                      isPlayingThis={isPlayingThis}
-                      onOpen={onOpenItem}
-                      onRequest={onRequestClick}
-                      onPlay={onPlayTrack}
-                      onOpenArtist={onOpenArtist}
-                      className="snap-start shrink-0 w-36 sm:w-40 lg:w-44"
+                    return (
+                      <div key={item.id} className={`${columnVisibility(idx, hasMore)} min-w-0`}>
+                        <DiscoveryCard
+                          item={item}
+                          isRequested={isRequested}
+                          isProcessing={isProcessing}
+                          isPlayingThis={isPlayingThis}
+                          onOpen={onOpenItem}
+                          onRequest={onRequestClick}
+                          onPlay={onPlayTrack}
+                          onOpenArtist={onOpenArtist}
+                          className="h-full"
+                        />
+                      </div>
+                    );
+                  })}
+                  {hasMore && (
+                    <ViewMoreCard
+                      onClick={() => onViewMore(row.key)}
+                      remaining={remaining}
+                      label={row.title}
                     />
-                  );
-                })}
-              </div>
-            </section>
-          ))}
+                  )}
+                </div>
+              </section>
+            );
+          })}
         </div>
       )}
     </div>

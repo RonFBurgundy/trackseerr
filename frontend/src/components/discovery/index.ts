@@ -10,3 +10,4 @@ export * from './ArtistNameLink';
 export * from './DiscoveryCard';
 export * from './ForMeFeed';
 export * from './ForMeRowView';
+export * from './ViewMoreCard';

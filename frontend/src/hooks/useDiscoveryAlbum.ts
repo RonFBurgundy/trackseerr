@@ -35,6 +35,7 @@ function isTrackItem(item: DiscoveryItem): boolean {
 
 /** The album to load for `item`: itself, or for a track its parent album built from the track's fields. */
 function resolveAlbumTarget(item: DiscoveryItem): DiscoveryItem | null {
+  if (item.id.startsWith('library:album:')) return item;
   if (!isTrackItem(item)) return item;
   if (!item.album_discovery_id) return null;
   return {
@@ -79,12 +80,18 @@ export function useDiscoveryAlbum(): UseDiscoveryAlbumReturn {
       console.warn('Cannot open album for a track without album_discovery_id', item.id);
       return;
     }
+    const isLibraryAlbum = item.id.startsWith('library:album:');
+    const detailId = isLibraryAlbum ? item.album_discovery_id : target.id;
     const ticket = ++generation.current;
     setAlbum(target);
     setTracks([]);
+    if (!detailId) {
+      setIsLoading(false);
+      return;
+    }
     setIsLoading(true);
     try {
-      const data = await getDiscoveryAlbumDetail(target.id);
+      const data = await getDiscoveryAlbumDetail(detailId);
       if (ticket === generation.current) {
         setTracks(isTrackArray(data.tracks) ? data.tracks : []);
         setAlbum((prev) => (prev ? mergeAlbumHeader(prev, data) : prev));
