@@ -20,6 +20,7 @@ export interface DiscoveryCardProps {
 interface ReleaseBadgeMeta {
   tone: StatusTone;
   label: string;
+  hint: string;
 }
 
 function formatSpineDate(releaseDate: string | null | undefined): string | null {
@@ -49,15 +50,21 @@ function getReleaseStatusMeta(
     case 'upcoming':
       return {
         tone: 'info',
-        label: formattedDate ? `OUT SOON · ${formattedDate}` : 'OUT SOON',
+        label: formattedDate ?? 'OUT SOON',
+        hint: formattedDate ? `Out soon · ${formattedDate}` : 'Out soon',
       };
     case 'missing':
       return {
         tone: 'attention',
-        label: formattedDate ? `NEW · ${formattedDate}` : 'NEW',
+        label: formattedDate ?? 'NEW',
+        hint: formattedDate ? `New · ${formattedDate}` : 'New',
       };
     case 'partial':
-      return { tone: 'attention', label: 'PARTLY HERE' };
+      return {
+        tone: 'attention',
+        label: 'PARTLY HERE',
+        hint: 'Partly in library',
+      };
     default:
       return null;
   }
@@ -79,7 +86,7 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = React.memo(({
   const displayTitle = isArtist ? (item.title || item.artist || '') : item.title;
   const releaseBadge = getReleaseStatusMeta(item.release_status, item.release_date);
   const spine: ReleaseBadgeMeta | null = isInLibrary
-    ? { tone: 'success', label: 'IN LIBRARY' }
+    ? { tone: 'success', label: 'IN LIBRARY', hint: 'In library' }
     : (!isRequested && !isProcessing ? releaseBadge : null);
 
   return (
@@ -94,10 +101,10 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = React.memo(({
           <StatusChip
             tone={spine.tone}
             solid
-            title={isInLibrary ? 'In Library' : (item.release_date ?? undefined)}
+            title={spine.hint}
             className="w-[13px] sm:w-[14px] h-full gap-0 shrink-0 rounded-none border-0 border-r border-black/35 px-0 justify-center overflow-hidden [&>span]:p-0 [&>span]:w-full [&>span]:justify-center [&>span]:gap-0"
           >
-            <span className="[writing-mode:vertical-rl] rotate-180 uppercase font-mono font-bold text-[11px] sm:text-[12px] tracking-wider whitespace-nowrap leading-none">
+            <span className="[writing-mode:vertical-rl] rotate-180 uppercase font-mono font-bold text-[11px] sm:text-[12px] tracking-wider whitespace-nowrap leading-none overflow-hidden text-ellipsis max-h-full">
               {spine.label}
             </span>
           </StatusChip>
