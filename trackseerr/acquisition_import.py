@@ -69,7 +69,7 @@ from trackseerr.lidarr_release import norm_title, titles_match
 from trackseerr.quality import QualityProfile, evaluate_release, parse_release_title
 from trackseerr.upgrade_floor import current_upgrade_floor
 from trackseerr.pack_index import clean_pool_title
-from trackseerr.storage import Database
+from trackseerr.storage import Database, clean_library_name
 from trackseerr.system_paths import is_system_dirname
 
 from trackseerr.import_files import (
@@ -101,6 +101,16 @@ from trackseerr.track_matching import (
 from trackseerr.wrong_files import _is_dj_mix_album
 
 logger = logging.getLogger(__name__)
+
+_VA_ARTIST_NAMES = frozenset({"various artists", "various", "va"})
+
+
+def _non_va_artist(*candidates: Any) -> Optional[str]:
+    """Return the first non-empty artist candidate that is not a Various Artists placeholder."""
+    for candidate in candidates:
+        if candidate and clean_library_name(str(candidate)) not in _VA_ARTIST_NAMES:
+            return str(candidate)
+    return None
 
 
 def _apply_catalog_album(
@@ -1674,8 +1684,19 @@ class ImportPipelineMixin(ImportCatalogMixin):
             if job.db is not None and track.get("artist_id") is not None
             else None
         )
-        artist_name = (artist_row.get("name") if artist_row else None) or job.item.get("artist")
-        result = fingerprint_verdict(af, ctx.media_settings, track, artist_name=artist_name)
+        artist_name = _non_va_artist(
+            artist_row.get("name") if artist_row else None,
+            job.item.get("artist"),
+            metadata.get("artist"),
+        )
+        file_duration = metadata.get("duration") or metadata.get("duration_seconds")
+        result = fingerprint_verdict(
+            af,
+            ctx.media_settings,
+            track,
+            artist_name=artist_name,
+            file_duration=file_duration,
+        )
         if not result:
             return False
         verdict = result.get("wrong_song")
