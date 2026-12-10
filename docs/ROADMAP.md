@@ -7,6 +7,7 @@ To ask for something, [open a feature request](https://github.com/RonFBurgundy/t
 ## Planned
 
 - **First tagged release.** Stable settings, a stable API, and versioned images.
+- **Your own Discover rows** (after the first release). Build rows from sources you choose: Apple Music and Deezer charts by country, a Deezer, YouTube Music or public Spotify playlist, ListenBrainz or Last.fm charts and playlists, a pinned "Because you listen to" artist, a genre or tag, one of your smart collections, or an RSS or JSON feed. Each person keeps their own rows. Billboard has no free API, so it is not on the list.
 - **Spotify account sign-in.** With your own Spotify API keys, sign in to Spotify to sync your private and collaborative playlists and Liked Songs. Public playlists already work with or without keys.
 
 ## Being considered
