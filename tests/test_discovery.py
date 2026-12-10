@@ -460,7 +460,7 @@ class TestLibraryAlbumDetail:
         _, album_id = self._seed_two_disc_album(test_db)
 
         mock_disc = MagicMock(spec=DiscoveryClient)
-        mock_disc.search_artist.return_value = [{"id": "deezer:artist:42", "name": "Boards of Canada"}]
+        mock_disc.search_artist.return_value = {"id": "deezer:artist:4032", "name": "Boards of Canada"}
         app.dependency_overrides[get_discovery_client] = lambda: mock_disc
 
         resp = client.get(f"/api/discovery/album/library:album:{album_id}", headers=headers)
@@ -470,14 +470,14 @@ class TestLibraryAlbumDetail:
         assert data["item_type"] == "album"
         assert data["title"] == "Geogaddi"
         assert data["artist"] == "Boards of Canada"
-        assert data["artist_discovery_id"] == "deezer:artist:42"
+        assert data["artist_discovery_id"] == "deezer:artist:4032"
         assert data["track_count"] == 3
 
         titles = [t["title"] for t in data["tracks"]]
         assert titles == ["Disc 1 Track 1", "Disc 1 Track 2", "Disc 2 Track 1"]
         for t in data["tracks"]:
             assert t["id"].startswith("library:track:")
-            assert t["artist_discovery_id"] == "deezer:artist:42"
+            assert t["artist_discovery_id"] == "deezer:artist:4032"
             assert "file_path" not in t
 
     def test_library_album_detail_missing_404(self, app_and_client, test_db, test_config, seeded_user):
@@ -494,7 +494,7 @@ class TestLibraryAlbumDetail:
         _, album_id = self._seed_two_disc_album(test_db)
 
         mock_disc = MagicMock(spec=DiscoveryClient)
-        mock_disc.search_artist.return_value = []
+        mock_disc.search_artist.return_value = None
         app.dependency_overrides[get_discovery_client] = lambda: mock_disc
 
         resp = client.get(f"/api/discovery/album/library:album:{album_id}", headers=headers)

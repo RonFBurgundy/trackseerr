@@ -63,7 +63,7 @@ def _parse_iso_dt(value: Any) -> Optional[datetime]:
     return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
 
 
-def _artist_discovery_id(
+def artist_discovery_id(
     discovery: Any,
     artist_name: str,
     cache: Optional[dict[str, Optional[str]]] = None,
@@ -288,7 +288,7 @@ def _attach_album_discovery_ids(
                 entry["artist_discovery_id"] = matched["artist_discovery_id"]
             entry.pop("library_artist_id", None)
         else:
-            artist_disc_id = _artist_discovery_id(discovery, artist, artist_cache)
+            artist_disc_id = artist_discovery_id(discovery, artist, artist_cache)
             if artist_disc_id:
                 entry["artist_discovery_id"] = artist_disc_id
     return entries
@@ -391,7 +391,7 @@ def resolve_track_item(
         "artist": artist,
         "album": album,
     }
-    artist_disc_id = _artist_discovery_id(discovery, artist, artist_cache)
+    artist_disc_id = artist_discovery_id(discovery, artist, artist_cache)
     if artist_disc_id:
         item["artist_discovery_id"] = artist_disc_id
     return item

@@ -625,10 +625,10 @@ def _library_album_detail(
 
     artist_discovery_id: Optional[str] = None
     if artist_name:
+        from trackseerr import for_me
+
         try:
-            matches = discovery.search_artist(artist_name)
-            if isinstance(matches, list) and matches and isinstance(matches[0], dict):
-                artist_discovery_id = matches[0].get("id")
+            artist_discovery_id = for_me.artist_discovery_id(discovery, artist_name)
         except DiscoveryUpstreamError as exc:
             logger.warning("Discovery artist lookup for '%s' failed: %s", artist_name, exc)
 
