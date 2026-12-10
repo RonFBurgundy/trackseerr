@@ -431,6 +431,7 @@ def set_artist_monitored(
                 metadata_profile_id=body.metadata_profile_id if profile_given else Database._UNSET,
                 apply_monitor_to_albums=apply_recompute,
                 preserve_monitored=body.preserve_monitored,
+                by_hand=True,
             )
         except ValueError as exc:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
@@ -439,12 +440,18 @@ def set_artist_monitored(
             and not apply_recompute
             and body.monitored != bool(artist.get("monitored", True))
         ):
-            db.set_artist_monitored(artist_id=artist_id, monitored=body.monitored, cascade_children=body.cascade_children)
+            db.set_artist_monitored(
+                artist_id=artist_id,
+                monitored=body.monitored,
+                cascade_children=body.cascade_children,
+                by_hand=True,
+            )
     else:
         db.set_artist_monitored(
             artist_id=artist_id,
             monitored=body.monitored,
             cascade_children=body.cascade_children,
+            by_hand=True,
         )
 
     updated = db.get_library_artist(artist_id)
@@ -563,6 +570,7 @@ def bulk_edit_artists(
             preserve_monitored=body.preserve_monitored,
             add_tag_ids=body.add_tags,
             remove_tag_ids=body.remove_tags,
+            by_hand=True,
         )
     except ValueError as exc:  # includes tag_store.UnknownTag
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
