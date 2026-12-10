@@ -742,3 +742,56 @@ def test_build_profile_fetches_details_and_top_concurrently(db):
     assert res is not None
     assert len(res["top_tracks"]) > 0
     assert res["top_tracks"][0]["title"] == "Creep"
+
+
+def test_inconsistency4_library_only_empty_albums_annotated_with_request_and_monitored_status(
+    api, db, monkeypatch
+):
+    """INCONSISTENCY-4: library_only albums with 0 files reflect requested, processing, monitored, and missing statuses."""
+    from trackseerr.models import MusicRequest, RequestStatus
+
+    app, client, headers = api
+    _artist(db, "a1", "Radiohead", foreign=f"musicbrainz:artist:{MBID}")
+    db.upsert_library_album({"id": "L-pend", "artist_id": "a1", "title": "Pending Tape", "monitored": False})
+    db.upsert_library_album({"id": "L-proc", "artist_id": "a1", "title": "Processing Tape", "monitored": True})
+    db.upsert_library_album({"id": "L-mon", "artist_id": "a1", "title": "Monitored Tape", "monitored": True})
+    db.upsert_library_album({"id": "L-miss", "artist_id": "a1", "title": "Unmonitored Tape", "monitored": False})
+
+    db.upsert_user("u1", "u1", "u1@x.tv", is_admin=False)
+    db.create_request(
+        MusicRequest(
+            id="r-pend",
+            user_id="u1",
+            artist="Radiohead",
+            title="Pending Tape",
+            item_type="album",
+            status=RequestStatus.PENDING,
+        )
+    )
+    db.create_request(
+        MusicRequest(
+            id="r-proc",
+            user_id="u1",
+            artist="Radiohead",
+            title="Processing Tape",
+            item_type="album",
+            status=RequestStatus.PROCESSING,
+        )
+    )
+
+    monkeypatch.setattr(artist_links, "get_enricher", lambda database: _enricher(MBID))
+    app.dependency_overrides[get_discovery_client] = lambda: _discovery(_details(albums=[_dalb("2", "Kid A")]))
+
+    resp = client.get("/api/discovery/artist-profile?discovery_id=deezer:artist:399", headers=headers)
+    assert resp.status_code == 200
+    by_title = {alb["title"]: alb for alb in resp.json()["discography"]["library_only"]}
+
+    assert by_title["Pending Tape"]["status"] == "requested"
+    assert by_title["Pending Tape"]["request_id"] == "r-pend"
+    assert by_title["Processing Tape"]["status"] == "processing"
+    assert by_title["Processing Tape"]["request_id"] == "r-proc"
+    assert by_title["Monitored Tape"]["status"] == "monitored"
+    assert by_title["Monitored Tape"].get("request_id") is None
+    assert by_title["Unmonitored Tape"]["status"] == "missing"
+    assert by_title["Unmonitored Tape"].get("request_id") is None
+

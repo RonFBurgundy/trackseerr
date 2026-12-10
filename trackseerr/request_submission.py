@@ -464,6 +464,18 @@ def submit_batch_requests(  # noqa: C901
     return submissions
 
 
+def _record_unreleased_outcome(db: Database, req: dict[str, Any], until: str) -> None:
+    """Records an unreleased outcome on ``req`` idempotently when search is deferred until release."""
+    req_id = req.get("id")
+    msg = f"Waiting for release on {until}"
+    if not req_id or (req.get("status_reason") == "unreleased" and req.get("status_message") == msg):
+        return
+    try:
+        db.set_request_outcome(str(req_id), "unreleased", msg, schedule=False)
+    except sqlite3.Error as exc:
+        logger.warning("Failed to record unreleased outcome for request %s: %s", req_id, exc)
+
+
 def run_submission_followups(
     db: Database,
     user: dict[str, Any],
@@ -528,6 +540,7 @@ def run_submission_followups(
         except Exception as e:
             logger.error("Error seeding catalog for approved request %s (%s)", req_id, type(e).__name__)
         if until := request_unreleased_until(db, created):
+            _record_unreleased_outcome(db, created, until)
             logger.info("Not released until %s; will search after release", until)
             return False
         try:

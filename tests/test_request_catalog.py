@@ -1983,4 +1983,339 @@ def test_find_album_foreign_id_same_artist_wins(test_db: Database) -> None:
     assert found["id"] == fid_album["id"]
 
 
+def test_bug3_seed_album_request_creates_hydrates_and_monitors_missing_album(
+    test_db: Database,
+    mock_discovery: MagicMock,
+    mock_enricher: MagicMock,
+) -> None:
+    """BUG-3: Seeding an album request for an existing artist whose catalog lacks the album creates, hydrates, and monitors it."""
+    test_db.upsert_library_artist(
+        LibraryArtist(
+            id="art-existing",
+            name="Daft Punk",
+            clean_name="daft punk",
+            monitored=True,
+            path="/music/Daft Punk",
+        )
+    )
+    test_db.upsert_library_album(
+        LibraryAlbum(
+            id="alb-homework",
+            artist_id="art-existing",
+            title="Homework",
+            clean_title="homework",
+            monitored=False,
+            foreign_album_id="deezer:album:99999",
+        )
+    )
+
+    req = _create_req(
+        test_db,
+        req_id="req-bug3-album",
+        artist="Daft Punk",
+        title="Discovery",
+        album="Discovery",
+        foreign_id="deezer:album:302127",
+        item_type="album",
+    )
+    result = seed_request_catalog(test_db, req, discovery_client=mock_discovery, enricher=mock_enricher)
+    assert result == "seeded"
+
+    row = test_db.conn.execute(
+        "SELECT catalog_seed_status, catalog_album_id FROM music_requests WHERE id = ?",
+        ("req-bug3-album",),
+    ).fetchone()
+    assert row is not None
+    assert row[0] == "seeded"
+    assert row[1] is not None
+
+    created_alb = test_db.get_library_album(row[1])
+    assert created_alb is not None
+    assert created_alb["artist_id"] == "art-existing"
+    assert created_alb["title"] == "Discovery"
+    assert created_alb["foreign_album_id"] == "deezer:album:302127"
+    assert created_alb["monitored"] is True
+
+    tracks = test_db.list_library_tracks(album_id=created_alb["id"])
+    assert len(tracks) == 2
+    assert all(t["monitored"] is True for t in tracks)
+
+    # Sibling unrequested album stays unmonitored
+    homework = test_db.get_library_album("alb-homework")
+    assert homework is not None
+    assert homework["monitored"] is False
+
+
+def test_bug11_foreign_id_store_filters_by_artist_id(test_db: Database) -> None:
+    """BUG-11: Optional artist_id filter on foreign-id lookups isolates the requested artist from collab rows."""
+    test_db.upsert_library_artist(LibraryArtist(id="art-collab", name="Weiss (UK), Purple Disco Machine", monitored=False))
+    test_db.upsert_library_artist(LibraryArtist(id="art-pdm", name="Purple Disco Machine", monitored=True))
+    test_db.upsert_library_album(
+        LibraryAlbum(
+            id="alb-collab",
+            artist_id="art-collab",
+            title="Cosmic Stardust Disco",
+            foreign_album_id="deezer:album:1134772941",
+            monitored=False,
+        )
+    )
+    test_db.upsert_library_album(
+        LibraryAlbum(
+            id="alb-pdm",
+            artist_id="art-pdm",
+            title="Cosmic Stardust Disco",
+            foreign_album_id="deezer:album:1134772941",
+            monitored=False,
+        )
+    )
+    test_db.upsert_library_track(
+        LibraryTrack(
+            id="trk-collab",
+            album_id="alb-collab",
+            artist_id="art-collab",
+            title="Hypnotized",
+            foreign_track_id="deezer:track:777",
+            monitored=False,
+        )
+    )
+    test_db.upsert_library_track(
+        LibraryTrack(
+            id="trk-pdm",
+            album_id="alb-pdm",
+            artist_id="art-pdm",
+            title="Hypnotized",
+            foreign_track_id="deezer:track:777",
+            monitored=False,
+        )
+    )
+
+    alb = test_db.get_library_album_by_foreign_id("deezer:album:1134772941", artist_id="art-pdm")
+    assert alb is not None
+    assert alb["id"] == "alb-pdm"
+
+    trk = test_db.get_library_track_by_foreign_id("deezer:track:777", artist_id="art-pdm")
+    assert trk is not None
+    assert trk["id"] == "trk-pdm"
+
+
+def test_bug11_resolve_on_found_edition_and_find_track_prefer_own_artist(
+    test_db: Database,
+    mock_discovery: MagicMock,
+) -> None:
+    """BUG-11: _resolve_on_found_edition and _find_track prefer the requested artist before falling back elsewhere."""
+    from trackseerr.request_catalog import _find_track, _resolve_on_found_edition
+
+    test_db.upsert_library_artist(LibraryArtist(id="art-collab", name="Weiss (UK), Purple Disco Machine", monitored=False))
+    test_db.upsert_library_artist(LibraryArtist(id="art-pdm", name="Purple Disco Machine", monitored=True))
+
+    test_db.upsert_library_album(
+        LibraryAlbum(
+            id="alb-collab-dlx",
+            artist_id="art-collab",
+            title="Cosmic Stardust Disco (Deluxe)",
+            foreign_album_id="deezer:album:ed999",
+            monitored=False,
+        )
+    )
+    test_db.upsert_library_track(
+        LibraryTrack(
+            id="trk-collab-only",
+            album_id="alb-collab-dlx",
+            artist_id="art-collab",
+            title="Hypnotized",
+            foreign_track_id="deezer:track:777",
+            monitored=False,
+        )
+    )
+
+    pdm_base = test_db.upsert_library_album(
+        LibraryAlbum(
+            id="alb-pdm-std",
+            artist_id="art-pdm",
+            title="Cosmic Stardust Disco",
+            foreign_album_id="deezer:album:std1",
+            monitored=False,
+        )
+    )
+    test_db.upsert_library_track(
+        LibraryTrack(
+            id="trk-pdm-own",
+            album_id="alb-pdm-std",
+            artist_id="art-pdm",
+            title="Hypnotized",
+            foreign_track_id=None,
+            monitored=False,
+        )
+    )
+
+    mock_discovery.get_track_details.return_value = None
+    mock_discovery.get_album_details.side_effect = lambda album_id, force=False: (
+        {
+            "id": "deezer:album:ed999",
+            "title": "Cosmic Stardust Disco (Deluxe)",
+            "tracks": [{"id": "deezer:track:888", "title": "Bonus Disco", "track_number": 1, "disc_number": 1}],
+        }
+        if album_id == "deezer:album:ed999"
+        else None
+    )
+
+    # _find_track prefers own artist's title match over collab artist's foreign_track_id hit
+    req_own = {"artist": "Purple Disco Machine", "title": "Hypnotized", "foreign_id": "deezer:track:777"}
+    found_own = _find_track(test_db, req_own, "art-pdm", mock_discovery, allow_discovery_search=False)
+    assert found_own is not None
+    assert found_own["id"] == "trk-pdm-own"
+
+    # When own artist has no matching track at all, _find_track falls back to foreign_id hit elsewhere
+    req_fallback = {"artist": "Purple Disco Machine", "title": "Nonexistent Track", "foreign_id": "deezer:track:777"}
+    found_fallback = _find_track(test_db, req_fallback, "art-pdm", mock_discovery, allow_discovery_search=False)
+    assert found_fallback is not None
+    assert found_fallback["id"] == "trk-collab-only"
+
+    # _resolve_on_found_edition must create/use requested artist's edition rather than collab's album
+    cand = {
+        "id": "deezer:track:888",
+        "title": "Bonus Disco",
+        "album": "Cosmic Stardust Disco (Deluxe)",
+        "album_discovery_id": "deezer:album:ed999",
+    }
+    resolved = _resolve_on_found_edition(test_db, mock_discovery, "art-pdm", pdm_base, cand, "Bonus Disco")
+    assert resolved is not None
+    assert resolved["artist_id"] == "art-pdm"
+    assert resolved["album_id"] != "alb-collab-dlx"
+
+
+def test_nit1_monitoring_album_monitors_unmonitored_artist_without_cascade(test_db: Database, tmp_path: Path) -> None:
+    """NIT-1: Monitoring an album (single or bulk) also monitors its unmonitored parent artist without child cascade."""
+    from fastapi.testclient import TestClient
+
+    from trackseerr.api.app import create_app
+    from trackseerr.api.dependencies import get_config, get_db, get_lidarr_client, require_admin
+    from trackseerr.config import Config
+
+    test_db.upsert_library_artist(LibraryArtist(id="art-nit1", name="Justice", monitored=False))
+    test_db.upsert_library_album(LibraryAlbum(id="alb-cross", artist_id="art-nit1", title="Cross", monitored=False))
+    test_db.upsert_library_album(LibraryAlbum(id="alb-avd", artist_id="art-nit1", title="AVD", monitored=False))
+    test_db.upsert_library_track(
+        LibraryTrack(id="trk-cross-1", album_id="alb-cross", artist_id="art-nit1", title="Genesis", monitored=False)
+    )
+
+    cfg = Config(plex_url="http://127.0.0.1:32400", plex_token="t", data_dir=str(tmp_path))
+    app = create_app(db=test_db, config=cfg)
+    app.dependency_overrides[get_db] = lambda: test_db
+    app.dependency_overrides[get_config] = lambda: cfg
+    app.dependency_overrides[get_lidarr_client] = lambda: None
+    app.dependency_overrides[require_admin] = lambda: {"id": "user-1", "username": "testuser", "is_admin": True}
+    client = TestClient(app)
+
+    resp = client.put("/api/library/albums/alb-cross/monitored", json={"monitored": True, "cascade_tracks": True})
+    assert resp.status_code == 200
+    assert test_db.get_library_artist("art-nit1")["monitored"] is True
+    assert test_db.get_library_album("alb-cross")["monitored"] is True
+    assert test_db.get_library_album("alb-avd")["monitored"] is False
+
+    # Bulk-monitoring an album on another unmonitored artist also monitors its parent artist without cascading siblings
+    test_db.upsert_library_artist(LibraryArtist(id="art-nit1-b", name="Air", monitored=False))
+    test_db.upsert_library_album(LibraryAlbum(id="alb-moon", artist_id="art-nit1-b", title="Moon Safari", monitored=False))
+    test_db.upsert_library_album(LibraryAlbum(id="alb-10k", artist_id="art-nit1-b", title="10 000 Hz Legend", monitored=False))
+    test_db.upsert_library_track(
+        LibraryTrack(id="trk-moon-1", album_id="alb-moon", artist_id="art-nit1-b", title="La Femme d'Argent", monitored=False)
+    )
+    resp_bulk = client.post("/api/library/albums/bulk-edit", json={"album_ids": ["alb-moon"], "monitored": True})
+    assert resp_bulk.status_code == 200
+    assert test_db.get_library_artist("art-nit1-b")["monitored"] is True
+    assert test_db.get_library_album("alb-moon")["monitored"] is True
+    assert test_db.get_library_album("alb-10k")["monitored"] is False
+
+
+def test_bug12b_admin_unmonitor_closes_linked_open_requests_without_deleting(
+    test_db: Database,
+    tmp_path: Path,
+) -> None:
+    """BUG-12 scenario B: Admin unmonitoring an album/track closes linked open requests so they stop showing active."""
+    from fastapi.testclient import TestClient
+
+    from trackseerr.api.app import create_app
+    from trackseerr.api.dependencies import get_config, get_db, get_lidarr_client, require_admin
+    from trackseerr.api.routes.discovery import annotate_item_statuses
+    from trackseerr.config import Config
+
+    test_db.upsert_library_artist(LibraryArtist(id="art-b12", name="Disclosure", monitored=True))
+    test_db.upsert_library_album(
+        LibraryAlbum(id="alb-settle", artist_id="art-b12", title="Settle", monitored=True, foreign_album_id="deezer:album:501")
+    )
+    test_db.upsert_library_album(
+        LibraryAlbum(id="alb-caracal", artist_id="art-b12", title="Caracal", monitored=True, foreign_album_id="deezer:album:502")
+    )
+    test_db.upsert_library_track(
+        LibraryTrack(id="trk-latch", album_id="alb-settle", artist_id="art-b12", title="Latch", monitored=True)
+    )
+    test_db.upsert_library_track(
+        LibraryTrack(id="trk-omen", album_id="alb-caracal", artist_id="art-b12", title="Omen", monitored=True)
+    )
+
+    req_alb = _create_req(
+        test_db, req_id="req-b12-alb", artist="Disclosure", title="Settle", item_type="album", foreign_id="deezer:album:501"
+    )
+    test_db.set_request_catalog(req_alb["id"], status="seeded", album_id="alb-settle")
+
+    req_trk = _create_req(
+        test_db, req_id="req-b12-trk", artist="Disclosure", title="Omen", album="Caracal", item_type="track"
+    )
+    test_db.set_request_catalog(req_trk["id"], status="seeded", track_id="trk-omen", album_id="alb-caracal")
+
+    req_done = _create_req(
+        test_db,
+        req_id="req-b12-done",
+        artist="Disclosure",
+        title="Settle",
+        item_type="album",
+        status=RequestStatus.AVAILABLE,
+    )
+    test_db.set_request_catalog(req_done["id"], status="seeded", album_id="alb-settle")
+
+    cfg = Config(plex_url="http://127.0.0.1:32400", plex_token="t", data_dir=str(tmp_path))
+    app = create_app(db=test_db, config=cfg)
+    app.dependency_overrides[get_db] = lambda: test_db
+    app.dependency_overrides[get_config] = lambda: cfg
+    app.dependency_overrides[get_lidarr_client] = lambda: None
+    app.dependency_overrides[require_admin] = lambda: {"id": "user-1", "username": "testuser", "is_admin": True}
+    client = TestClient(app)
+
+    # Admin unmonitors album Settle -> open album request marked rejected/unmonitored (not deleted), available request untouched
+    resp_alb = client.put("/api/library/albums/alb-settle/monitored", json={"monitored": False, "cascade_tracks": True})
+    assert resp_alb.status_code == 200
+    after_alb = test_db.get_request("req-b12-alb")
+    assert after_alb is not None
+    assert after_alb["status"] == "rejected"
+    assert after_alb["status_reason"] == "unmonitored"
+    assert after_alb["status_message"] == "Unmonitored in library"
+    assert test_db.get_request("req-b12-done")["status"] == "available"
+
+    # Discovery no longer shows Settle as requested or processing
+    ann_alb = annotate_item_statuses(
+        [{"id": "deezer:album:501", "item_type": "album", "artist": "Disclosure", "title": "Settle"}],
+        db=test_db,
+        config=cfg,
+    )
+    assert ann_alb[0]["status"] not in ("requested", "processing")
+
+    # Automated (by_hand=False) track unmonitor does NOT reject open request
+    test_db.set_track_monitored("trk-omen", False)
+    assert test_db.get_request("req-b12-trk")["status"] == "processing"
+
+    # Re-monitor then admin unmonitors track Omen -> linked open track request marked rejected/unmonitored
+    test_db.set_track_monitored("trk-omen", True)
+    resp_trk = client.put("/api/library/tracks/trk-omen/monitored", json={"monitored": False})
+    assert resp_trk.status_code == 200
+    after_trk = test_db.get_request("req-b12-trk")
+    assert after_trk is not None
+    assert after_trk["status"] == "rejected"
+    assert after_trk["status_reason"] == "unmonitored"
+
+    monitored_linked, open_requests = test_db.get_request_monitor_lookup()
+    assert ("disclosure", "omen") not in monitored_linked
+    assert ("disclosure", "omen") not in open_requests
+
+
+
 

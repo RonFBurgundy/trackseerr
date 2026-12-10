@@ -126,3 +126,83 @@ def test_seed_error_still_searches(db: Database, cfg: Config, caplog: pytest.Log
         result.request["id"] in rec.message and "RuntimeError" in rec.message
         for rec in caplog.records
     )
+
+
+def test_bug4_batch_request_seeds_catalog_and_respects_unreleased_date(db: Database, cfg: Config) -> None:
+    """BUG-4: POST /api/requests/batch uses _native_dispatch_one (seed -> unreleased check -> search)."""
+    from datetime import datetime, timedelta, timezone
+    from fastapi.testclient import TestClient
+
+    from trackseerr.api.app import create_app
+    from trackseerr.api.dependencies import get_config, get_db, get_lidarr_client, require_user
+
+    admin = db.get_user("admin-1")
+    assert admin is not None
+    today = datetime.now(timezone.utc).date()
+    past_day = (today - timedelta(days=30)).isoformat()
+    future_day = (today + timedelta(days=45)).isoformat()
+
+    app = create_app(db=db, config=cfg)
+    app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[get_config] = lambda: cfg
+    app.dependency_overrides[get_lidarr_client] = lambda: None
+    app.dependency_overrides[require_user] = lambda: admin
+    client = TestClient(app)
+
+    events: list[tuple[str, str]] = []
+
+    def fake_seed(database, req, *, discovery_client=None, enricher=None):
+        events.append(("seed", req["title"]))
+        return "seeded"
+
+    def fake_search(**kwargs):
+        events.append(("search", kwargs["title"]))
+        return {"success": True}
+
+    with (
+        patch("trackseerr.api.routes.requests.native_is_configured", return_value=True),
+        patch("trackseerr.api.routes.requests.get_shared_discovery_client", return_value=object()),
+        patch("trackseerr.api.routes.requests.get_shared_enricher", return_value=object()),
+        patch("trackseerr.api.routes.requests.seed_request_catalog", side_effect=fake_seed),
+        patch("trackseerr.api.routes.requests.acquisition_coordinator.search_and_grab", side_effect=fake_search),
+    ):
+        resp = client.post(
+            "/api/requests/batch",
+            json={
+                "kind": "discography",
+                "artist": "Daft Punk",
+                "requests": [
+                    {
+                        "item_type": "album",
+                        "artist": "Daft Punk",
+                        "title": "Discovery",
+                        "album": "Discovery",
+                        "foreign_id": "deezer:album:302127",
+                        "release_date": past_day,
+                    },
+                    {
+                        "item_type": "album",
+                        "artist": "Daft Punk",
+                        "title": "Future Alive",
+                        "album": "Future Alive",
+                        "foreign_id": "deezer:album:999001",
+                        "release_date": f"{future_day}T00:00:00Z",
+                    },
+                ],
+            },
+        )
+
+    assert resp.status_code == 201
+    created = {r["title"]: r for r in resp.json()["created"]}
+    assert set(created) == {"Discovery", "Future Alive"}
+    assert events == [
+        ("seed", "Discovery"),
+        ("search", "Discovery"),
+        ("seed", "Future Alive"),
+    ]
+    unreleased_row = db.get_request(created["Future Alive"]["id"])
+    assert unreleased_row is not None
+    assert unreleased_row["status_reason"] == "unreleased"
+    assert unreleased_row["status_message"] == f"Waiting for release on {future_day}"
+    assert unreleased_row["next_attempt_at"] is None
+

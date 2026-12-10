@@ -25,7 +25,7 @@ from trackseerr.storage import Database, clean_library_name
 logger = logging.getLogger(__name__)
 
 TOP_TRACKS_LIMIT = 10
-_REQUEST_STATUSES = ("requested", "processing", "rejected")
+_REQUEST_STATUSES = ("requested", "processing", "rejected", "monitored")
 DISCOGRAPHY_GROUPS = ("albums", "singles_eps", "compilations")
 
 # Words that make a trailing "(...)" / "[...]" / " - ..." an edition marker rather than part of the title.
@@ -128,6 +128,7 @@ class LibrarySource:
                 "track_count": int(alb.get("total_tracks") or stored.get(alb["id"], 0) or 0),
                 "track_file_count": with_files.get(alb["id"], 0),
                 "monitored": bool(alb.get("monitored", True)),
+                "foreign_album_id": alb.get("foreign_album_id"),
             }
             for alb in albums
         ]
@@ -315,6 +316,59 @@ def _fetch_details_and_top(
     return details, top_raw
 
 
+def _annotate_pending_albums(
+    matched: dict[str, list[dict[str, Any]]],
+    library_only: list[dict[str, Any]],
+    library_albums: list[dict[str, Any]],
+    artist_name: str,
+    annotate: Any,
+) -> None:
+    """Annotates unmatched discovery albums and 0-file owned albums (including library_only) with request/monitored status."""
+    pending = [
+        it
+        for items in (*matched.values(), library_only)
+        for it in items
+        if it.get("status") in (None, "missing")
+    ]
+    if not pending:
+        return
+
+    monitored_by_id = {alb["id"]: bool(alb.get("monitored")) for alb in library_albums}
+    foreign_by_id = {alb["id"]: alb.get("foreign_album_id") for alb in library_albums if alb.get("foreign_album_id")}
+
+    annotate_inputs: list[dict[str, Any]] = []
+    for it in pending:
+        probe = dict(it)
+        if artist_name and not probe.get("artist"):
+            probe["artist"] = artist_name
+        lib_alb_id = it.get("library_album_id")
+        if lib_alb_id and str(probe.get("id") or "").startswith("library:album:") and lib_alb_id in foreign_by_id:
+            probe["id"] = foreign_by_id[lib_alb_id]
+        annotate_inputs.append(probe)
+
+    for original, fresh in zip(pending, annotate(annotate_inputs)):
+        fresh_status = fresh.get("status") or "none"
+        lib_alb_id = original.get("library_album_id")
+        if lib_alb_id:
+            if fresh.get("request_id") is not None and fresh_status in _REQUEST_STATUSES:
+                original["status"] = fresh_status
+                original["request_id"] = fresh["request_id"]
+            elif fresh_status in ("requested", "rejected", "monitored"):
+                original["status"] = fresh_status
+            elif fresh_status == "processing" and not monitored_by_id.get(lib_alb_id):
+                original["status"] = fresh_status
+            elif monitored_by_id.get(lib_alb_id):
+                original["status"] = "monitored"
+            if fresh.get("quality") is not None:
+                original["quality"] = fresh["quality"]
+            continue
+        original["status"] = fresh_status
+        if fresh.get("request_id") is not None:
+            original["request_id"] = fresh["request_id"]
+        if fresh.get("quality") is not None:
+            original["quality"] = fresh["quality"]
+
+
 def build_profile(  # noqa: C901
     db: Database,
     discovery: Any,
@@ -371,25 +425,15 @@ def build_profile(  # noqa: C901
             if effective_discovery_id:
                 it.setdefault("artist_discovery_id", effective_discovery_id)
 
-    library_albums = library_data[1] if library_data else []
-    matched, library_only = match_discography(raw_groups, library_albums)
-
-    # Unmatched items, and owned albums with no files, still need request/availability status.
-    pending = [it for items in matched.values() for it in items if it.get("status") in (None, "missing")]
-    if pending:
-        for original, fresh in zip(pending, annotate(pending)):
-            fresh_status = fresh.get("status") or "none"
-            if original.get("library_album_id") and fresh_status not in _REQUEST_STATUSES:
-                continue  # owned but empty: stays "missing"; annotate's name matching must not upgrade it
-            original["status"] = fresh_status
-            if fresh.get("request_id") is not None:
-                original["request_id"] = fresh["request_id"]
-            if fresh.get("quality") is not None:
-                original["quality"] = fresh["quality"]
-
     name = link.name or (details or {}).get("name") or (library_data[0]["name"] if library_data else "")
     image_url = (details or {}).get("image_url") or (library_data[0].get("image_url") if library_data else None)
     summary = library_data[0] if library_data else None
+
+    library_albums = library_data[1] if library_data else []
+    matched, library_only = match_discography(raw_groups, library_albums)
+
+    # Unmatched items, and owned albums with no files (including library_only), still need request/monitored status.
+    _annotate_pending_albums(matched, library_only, library_albums, name, annotate)
 
     return {
         "artist": {
