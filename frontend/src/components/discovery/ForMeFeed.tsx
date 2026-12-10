@@ -72,13 +72,16 @@ const ForMeRowSection: React.FC<ForMeRowSectionProps> = React.memo(({
 
   const { canLeft, canRight, overflows, page } = useRowPager(trackRef, handleNearEnd);
 
+  const titleFontSize = `clamp(1.25rem, calc(100cqi / ${Math.max(row.title.length, 8) * 0.62}), 3.75rem)`;
+
   return (
     <section
       ref={(el) => registerRowRef(row.key, el)}
-      className="min-w-0"
+      className="min-w-0 [container-type:inline-size]"
     >
       <h2
-        className={`text-4xl sm:text-5xl lg:text-6xl font-black uppercase tracking-tight leading-none select-none truncate relative transition-[opacity,color,filter] duration-300 ease-out motion-reduce:transition-none ${
+        style={{ fontSize: titleFontSize }}
+        className={`font-black uppercase tracking-tight leading-none select-none whitespace-nowrap overflow-hidden relative transition-[opacity,color,filter] duration-300 ease-out motion-reduce:transition-none ${
           isFocused
             ? 'z-0 text-white/10'
             : 'z-20 text-white/80 [text-shadow:0_2px_12px_rgba(0,0,0,0.85)] pointer-events-none'
@@ -88,7 +91,8 @@ const ForMeRowSection: React.FC<ForMeRowSectionProps> = React.memo(({
       </h2>
 
       <div
-        className={`flex items-stretch gap-1 min-w-0 max-w-full -mt-5 sm:-mt-7 lg:-mt-8 relative z-10 transition-[opacity,color,filter] duration-300 ease-out motion-reduce:transition-none ${
+        style={{ marginTop: `calc(-0.45 * ${titleFontSize})` }}
+        className={`flex items-stretch gap-1 min-w-0 max-w-full relative z-10 transition-[opacity,color,filter] duration-300 ease-out motion-reduce:transition-none ${
           isFocused ? 'opacity-100' : 'opacity-40 saturate-50'
         }`}
       >
