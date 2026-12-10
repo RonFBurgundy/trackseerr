@@ -63,6 +63,30 @@ def _parse_iso_dt(value: Any) -> Optional[datetime]:
     return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
 
 
+def _artist_discovery_id(
+    discovery: Any,
+    artist_name: str,
+    cache: Optional[dict[str, Optional[str]]] = None,
+) -> Optional[str]:
+    key = clean_library_name(artist_name)
+    if cache is not None and key in cache:
+        return cache[key]
+    try:
+        found = discovery.search_artist(artist_name)
+    except (requests.RequestException, ValueError) as exc:
+        logger.warning("For Me artist Deezer search failed for '%s': %s", artist_name, exc)
+        found = None
+    result: Optional[str] = None
+    if isinstance(found, dict):
+        raw = str(found.get("id") or "")
+        num = raw.rsplit(":", 1)[-1]
+        if num.isdigit():
+            result = f"deezer:artist:{num}"
+    if cache is not None:
+        cache[key] = result
+    return result
+
+
 def _deezer_id(discovery: Any, artist_name: str) -> Optional[str]:
     found = discovery.search_artist(artist_name)
     if not found:
@@ -219,7 +243,7 @@ def _albums_in_profile(db: Any, album_ids: list[str]) -> set[str]:
     return allowed
 
 
-def resolve_album_discovery_id(discovery: Any, artist: str, title: str) -> Optional[str]:
+def resolve_album_discovery(discovery: Any, artist: str, title: str) -> Optional[dict[str, Any]]:
     target_artist = clean_library_name(artist)
     try:
         results = discovery.search(f"{artist} {title}", "album", limit=3) or []
@@ -235,19 +259,38 @@ def resolve_album_discovery_id(discovery: Any, artist: str, title: str) -> Optio
         if clean_library_name(str(res.get("artist") or "")) == target_artist and titles_match(
             res.get("title"), title
         ):
-            return res_id
+            return res
     return None
 
 
-def _attach_album_discovery_ids(entries: list[dict[str, Any]], discovery: Any) -> list[dict[str, Any]]:
+def resolve_album_discovery_id(discovery: Any, artist: str, title: str) -> Optional[str]:
+    matched = resolve_album_discovery(discovery, artist, title)
+    return str(matched["id"]) if matched is not None else None
+
+
+def _attach_album_discovery_ids(
+    entries: list[dict[str, Any]],
+    discovery: Any,
+    artist_cache: Optional[dict[str, Optional[str]]] = None,
+) -> list[dict[str, Any]]:
     for entry in entries:
-        discovery_id = resolve_album_discovery_id(
+        artist = str(entry.get("artist") or "")
+        matched = resolve_album_discovery(
             discovery,
-            str(entry.get("artist") or ""),
+            artist,
             str(entry.get("title") or ""),
         )
-        if discovery_id:
-            entry["album_discovery_id"] = discovery_id
+        if matched is not None:
+            matched_id = str(matched["id"])
+            entry["id"] = matched_id
+            entry["album_discovery_id"] = matched_id
+            if matched.get("artist_discovery_id"):
+                entry["artist_discovery_id"] = matched["artist_discovery_id"]
+            entry.pop("library_artist_id", None)
+        else:
+            artist_disc_id = _artist_discovery_id(discovery, artist, artist_cache)
+            if artist_disc_id:
+                entry["artist_discovery_id"] = artist_disc_id
     return entries
 
 
@@ -293,13 +336,16 @@ def _build_release_rows(db: Any, config: Any, discovery: Any) -> list[dict[str, 
     )
 
     rows: list[dict[str, Any]] = []
+    artist_cache: dict[str, Optional[str]] = {}
     if soon_entries:
         rows.append(
             {
                 "key": "soon",
                 "title": "Out soon from your artists",
                 "kind": "albums",
-                "items": _attach_album_discovery_ids([entry for _, entry in soon_entries[:ROW_LIMIT]], discovery),
+                "items": _attach_album_discovery_ids(
+                    [entry for _, entry in soon_entries[:ROW_LIMIT]], discovery, artist_cache
+                ),
             }
         )
     if new_entries:
@@ -308,7 +354,9 @@ def _build_release_rows(db: Any, config: Any, discovery: Any) -> list[dict[str, 
                 "key": "new",
                 "title": "New from your artists",
                 "kind": "albums",
-                "items": _attach_album_discovery_ids([entry for _, entry in new_entries[:ROW_LIMIT]], discovery),
+                "items": _attach_album_discovery_ids(
+                    [entry for _, entry in new_entries[:ROW_LIMIT]], discovery, artist_cache
+                ),
             }
         )
     return rows
@@ -321,6 +369,7 @@ def resolve_track_item(
     album: Optional[str],
     source_prefix: str,
     row_key: str,
+    artist_cache: Optional[dict[str, Optional[str]]] = None,
 ) -> dict[str, Any]:
     target_artist = clean_library_name(artist)
     try:
@@ -335,13 +384,17 @@ def resolve_track_item(
             res.get("title"), title
         ):
             return res
-    return {
+    item: dict[str, Any] = {
         "id": f"{source_prefix}:{clean_library_name(artist)}:{clean_library_name(title)}",
         "item_type": "track",
         "title": title,
         "artist": artist,
         "album": album,
     }
+    artist_disc_id = _artist_discovery_id(discovery, artist, artist_cache)
+    if artist_disc_id:
+        item["artist_discovery_id"] = artist_disc_id
+    return item
 
 
 def _build_track_row(
@@ -365,6 +418,7 @@ def _build_track_row(
         if len(survivors) >= ROW_LIMIT:
             break
 
+    artist_cache: dict[str, Optional[str]] = {}
     items = [
         resolve_track_item(
             discovery,
@@ -373,6 +427,7 @@ def _build_track_row(
             item.album_title or None,
             source_prefix,
             key,
+            artist_cache,
         )
         for item in survivors
     ]
