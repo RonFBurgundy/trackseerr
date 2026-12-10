@@ -575,3 +575,33 @@ def test_feed_respects_hidden_and_order(app_and_client, seeded_user, test_db, te
     assert resp.status_code == 200
     keys = [row["key"] for row in resp.json()["rows"]]
     assert keys == ["because:0", "because:1", "picks"]
+
+
+def test_feed_places_spotlight_after_trending_by_default(app_and_client, seeded_user, test_db, test_config):
+    _, client = app_and_client
+    headers = _auth_headers(seeded_user, test_db, test_config)
+
+    snap = {
+        "rows": [
+            {"key": "picks", "title": "Picks", "kind": "tracks", "items": _make_items(2, "picks")},
+            {"key": "spotlight:0", "title": "You like Artist A — check these out", "kind": "artists", "items": _make_items(2, "sp0")},
+            {"key": "spotlight:1", "title": "You like Artist B — check these out", "kind": "artists", "items": _make_items(2, "sp1")},
+        ],
+        "built_at": "2026-12-10T00:00:00Z",
+        "stale": False,
+    }
+    trending_row = {"key": "trending", "title": "Trending", "kind": "albums", "items": _make_items(2, "trend")}
+    with (
+        patch("trackseerr.for_me.get_or_build", return_value=snap),
+        patch("trackseerr.for_me.build_now_row", return_value=None),
+        patch("trackseerr.api.routes.discovery._build_chart_row", side_effect=lambda key, *_a, **_kw: trending_row if key == "trending" else None),
+        patch(
+            "trackseerr.api.routes.discovery.annotate_item_statuses",
+            side_effect=lambda items, **_kw: [dict(i) for i in items],
+        ),
+    ):
+        resp = client.get("/api/discovery/for-me", headers=headers)
+
+    assert resp.status_code == 200
+    keys = [row["key"] for row in resp.json()["rows"]]
+    assert keys == ["trending", "spotlight:0", "spotlight:1", "picks"]
