@@ -29,6 +29,10 @@ heading becomes the version and date.
 
 ### Fixed
 
+- Album and artist art from your library now shows for regular users and on the separate Requests site (Discover's "Out soon" and "New from your artists" rows were placeholders).
+- Discover chart cards use the matched album's cover instead of a placeholder when the Cover Art Archive has none.
+- Discover's release strips (Out soon, New, Partly here) are worked out when the page loads instead of up to 12 hours earlier, and in Lidarr mode For Me checks your Lidarr library.
+- Self-Heal files collaboration credits saved as one artist ("Weiss (UK), Purple Disco Machine") under the real artist in the credit when MusicBrainz confirms the full name is not an artist, folding the moved copy into the same release.
 - Requests now show the same state on every page, straight away and after a reload: Discover rows, cards and previews, artist pages, the library, playlists, search and the Requests page agree on Requested, Processing, Monitored and In Library.
 - An album that is monitored in the library but not downloaded yet shows "Monitored" instead of offering a Request button; songs you own below your quality cutoff count as owned.
 - Requests for an album always add and monitor that artist's own copy, including "Request N missing" and "Add all", and an album that was not in the library yet is added.
