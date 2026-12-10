@@ -162,7 +162,7 @@ def _get_native_calendar(
         if not date_info:
             continue
         rdate, min_d, max_d = date_info
-        if not (min_d <= end_date and max_d >= start_date):
+        if min_d != max_d or not (min_d <= end_date and max_d >= start_date):
             continue
         alb_mon = bool(al.get("album_monitored", 1))
         art_mon = bool(al.get("artist_monitored", 1))
@@ -237,7 +237,7 @@ def _get_lidarr_calendar(
         if not date_info:
             continue
         rdate, min_d, max_d = date_info
-        if not (min_d <= end_date and max_d >= start_date):
+        if min_d != max_d or not (min_d <= end_date and max_d >= start_date):
             continue
 
         aid = str(rec.get("id") or getattr(row, "id", ""))

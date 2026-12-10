@@ -412,7 +412,7 @@ class TestCalendarNativeMode:
         assert "alb-unmonitored-artist" in ids
         assert ids["alb-unmonitored-artist"]["monitored"] is True
 
-    def test_year_only_release_date_matching(self, app_and_client, test_db, admin_headers):
+    def test_year_only_release_date_not_on_calendar(self, app_and_client, test_db, admin_headers):
         _, client = app_and_client
         test_db.upsert_library_artist(
             LibraryArtist(id="art-y", name="Year Band", clean_name="year band", monitored=True)
@@ -428,17 +428,56 @@ class TestCalendarNativeMode:
                 total_tracks=10,
             )
         )
-        # When querying within 2026, it should match
+        # Year-only release dates should not appear in any 2026 range or on Jan 1
         resp = client.get("/api/calendar?start=2026-06-01&end=2026-07-01", headers=admin_headers)
         assert resp.status_code == 200
-        items = resp.json()
-        assert any(i["id"] == "alb-y2026" for i in items)
+        assert not any(i["id"] == "alb-y2026" for i in resp.json())
 
-        # When querying outside 2026, it should NOT match
-        resp = client.get("/api/calendar?start=2025-01-01&end=2025-02-01", headers=admin_headers)
+        resp = client.get("/api/calendar?start=2026-01-01&end=2026-01-31", headers=admin_headers)
         assert resp.status_code == 200
-        items = resp.json()
-        assert not any(i["id"] == "alb-y2026" for i in items)
+        assert not any(i["id"] == "alb-y2026" for i in resp.json())
+
+    def test_month_only_release_date_not_on_calendar(self, app_and_client, test_db, admin_headers):
+        _, client = app_and_client
+        test_db.upsert_library_artist(
+            LibraryArtist(id="art-m", name="Month Band", clean_name="month band", monitored=True)
+        )
+        test_db.upsert_library_album(
+            LibraryAlbum(
+                id="alb-m2026",
+                artist_id="art-m",
+                title="Month 2026-10 Album",
+                clean_title="month 2026 10 album",
+                release_date="2026-10",
+                monitored=True,
+                total_tracks=8,
+            )
+        )
+        resp = client.get("/api/calendar?start=2026-10-01&end=2026-10-31", headers=admin_headers)
+        assert resp.status_code == 200
+        assert not any(i["id"] == "alb-m2026" for i in resp.json())
+
+    def test_timestamped_release_date_on_its_day(self, app_and_client, test_db, admin_headers):
+        _, client = app_and_client
+        test_db.upsert_library_artist(
+            LibraryArtist(id="art-ts", name="Timestamp Band", clean_name="timestamp band", monitored=True)
+        )
+        test_db.upsert_library_album(
+            LibraryAlbum(
+                id="alb-ts",
+                artist_id="art-ts",
+                title="Timestamped Album",
+                clean_title="timestamped album",
+                release_date="2026-10-16T07:00:00Z",
+                monitored=True,
+                total_tracks=12,
+            )
+        )
+        resp = client.get("/api/calendar?start=2026-10-01&end=2026-10-31", headers=admin_headers)
+        assert resp.status_code == 200
+        items = [i for i in resp.json() if i["id"] == "alb-ts"]
+        assert len(items) == 1
+        assert items[0]["release_date"] == "2026-10-16"
 
 
 # =========================================================================
@@ -558,6 +597,47 @@ class TestCalendarLidarrMode:
             all_ids = {str(item["id"]): item for item in resp_all.json()}
             assert "104" in all_ids
             assert all_ids["104"]["status"] == "missing"
+
+    def test_lidarr_mode_skips_year_only_release_date(self, app_and_client, test_db, admin_headers):
+        _, client = app_and_client
+        test_db.update_lidarr_settings({"url": "http://lidarr.test:8686", "api_key": LIDARR_API_KEY})
+        test_db.update_media_management_settings({"library_mode": "lidarr"})
+
+        lidarr_artists = [{"id": 1, "artistName": "Daft Punk", "monitored": True}]
+        lidarr_albums = [
+            {
+                "id": 201,
+                "title": "Year Only Album",
+                "artistId": 1,
+                "artist": {"id": 1, "artistName": "Daft Punk"},
+                "releaseDate": "2026",
+                "monitored": True,
+                "albumType": "Album",
+                "statistics": {"trackFileCount": 10, "totalTrackCount": 10},
+                "images": [],
+            },
+            {
+                "id": 202,
+                "title": "Exact Day Album",
+                "artistId": 1,
+                "artist": {"id": 1, "artistName": "Daft Punk"},
+                "releaseDate": "2026-10-16T00:00:00Z",
+                "monitored": True,
+                "albumType": "Album",
+                "statistics": {"trackFileCount": 0, "totalTrackCount": 8},
+                "images": [],
+            },
+        ]
+
+        with patch(
+            "trackseerr.lidarr_library.snapshot",
+            side_effect=lambda entity, *a, **kw: lidarr_albums if entity == "albums" else lidarr_artists,
+        ):
+            resp = client.get("/api/calendar?start=2026-10-01&end=2026-10-31", headers=admin_headers)
+            assert resp.status_code == 200
+            ids = {str(item["id"]) for item in resp.json()}
+            assert "201" not in ids
+            assert "202" in ids
 
 
 # =========================================================================
