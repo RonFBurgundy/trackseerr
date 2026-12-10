@@ -819,7 +819,9 @@ class TestBatchRequestsAPI:
             "trackseerr.api.routes.requests.acquisition_coordinator.search_and_grab"
         ) as mock_grab, patch(
             "trackseerr.lidarr_queue.lidarr_worker.start_trickle"
-        ) as mock_trickle:
+        ) as mock_trickle, patch(
+            "trackseerr.api.routes.requests.seed_request_catalog"
+        ):
             def grab_side_effect(**kwargs):
                 if kwargs.get("title") == "Track 1":
                     return {"success": True, "download_id": "dl-101"}

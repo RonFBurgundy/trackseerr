@@ -319,7 +319,9 @@ class TestRequestRouting:
         with patch(
             "trackseerr.api.routes.requests.acquisition_coordinator.search_and_grab",
             return_value={"success": False, "message": "none"},
-        ) as grab, patch("trackseerr.lidarr_queue.lidarr_worker.start_trickle") as trickle:
+        ) as grab, patch("trackseerr.lidarr_queue.lidarr_worker.start_trickle") as trickle, patch(
+            "trackseerr.api.routes.requests.seed_request_catalog"
+        ):
             resp = client.post("/api/requests/batch", headers=headers, json=body)
         assert resp.status_code == 201
         grab.assert_called_once()
