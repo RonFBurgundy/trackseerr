@@ -863,3 +863,105 @@ def test_for_me_lidarr_outage_tried_once_per_request(app_and_client, seeded_user
     assert mock_snap.call_count == 1
     assert len(resp.json()["rows"]) >= 4
 
+
+def test_release_status_recomputed_at_serve_time(app_and_client, seeded_user, test_db, test_config):
+    from datetime import datetime, timedelta, timezone
+
+    _, client = app_and_client
+    headers = _auth_headers(seeded_user, test_db, test_config)
+    today = datetime.now(timezone.utc).date()
+    yesterday_iso = (today - timedelta(days=1)).isoformat()
+    tomorrow_iso = (today + timedelta(days=1)).isoformat()
+
+    snap = {
+        "rows": [
+            {
+                "key": "soon",
+                "title": "Out soon from your artists",
+                "kind": "albums",
+                "items": [
+                    {
+                        "id": "alb-passed",
+                        "item_type": "album",
+                        "title": "Just Dropped",
+                        "artist": "Artist A",
+                        "release_date": yesterday_iso,
+                        "release_status": "upcoming",
+                    },
+                    {
+                        "id": "alb-future",
+                        "item_type": "album",
+                        "title": "Still Future",
+                        "artist": "Artist B",
+                        "release_date": tomorrow_iso,
+                        "release_status": "upcoming",
+                    },
+                ],
+            },
+            {
+                "key": "new",
+                "title": "New from your artists",
+                "kind": "albums",
+                "items": [
+                    {
+                        "id": "alb-partial",
+                        "item_type": "album",
+                        "title": "Half Downloaded",
+                        "artist": "Artist C",
+                        "release_date": yesterday_iso,
+                        "release_status": "missing",
+                    }
+                ],
+            },
+        ],
+        "built_at": "2026-12-10T00:00:00Z",
+        "stale": False,
+    }
+
+    def _annotate(raw, **_kw):
+        out = [dict(i) for i in raw]
+        for it in out:
+            it["status"] = "partial" if it["id"] == "alb-partial" else "monitored"
+        return out
+
+    with (
+        patch("trackseerr.for_me.get_or_build", return_value=snap),
+        patch("trackseerr.for_me.build_now_row", return_value=None),
+        patch("trackseerr.api.routes.discovery.annotate_item_statuses", side_effect=_annotate),
+    ):
+        resp = client.get("/api/discovery/for-me", headers=headers)
+
+    assert resp.status_code == 200
+    rows_by_key = {r["key"]: r for r in resp.json()["rows"]}
+    assert [i["release_status"] for i in rows_by_key["soon"]["items"]] == ["missing", "upcoming"]
+    assert rows_by_key["new"]["items"][0]["release_status"] == "partial"
+
+
+def test_total_reflects_post_filter_count_beyond_twenty(app_and_client, seeded_user, test_db, test_config):
+    _, client = app_and_client
+    headers = _auth_headers(seeded_user, test_db, test_config)
+    snap = {
+        "rows": [{"key": "picks", "title": "Picks", "kind": "album", "items": _make_items(25)}],
+        "built_at": "2026-12-10T00:00:00Z",
+        "stale": False,
+    }
+    owned_ids = {"item-0", "item-5", "item-10", "item-20", "item-21", "item-22", "item-23"}
+
+    def _annotate(raw, **_kw):
+        out = [dict(i) for i in raw]
+        for it in out:
+            it["status"] = "in_library" if it["id"] in owned_ids else "none"
+        return out
+
+    with (
+        patch("trackseerr.for_me.get_or_build", return_value=snap),
+        patch("trackseerr.for_me.build_now_row", return_value=None),
+        patch("trackseerr.api.routes.discovery.annotate_item_statuses", side_effect=_annotate),
+    ):
+        resp = client.get("/api/discovery/for-me", headers=headers)
+
+    assert resp.status_code == 200
+    row = resp.json()["rows"][0]
+    assert len(row["items"]) == 10
+    assert row["total"] == 18
+

@@ -859,3 +859,129 @@ def test_load_snapshot_reads_old_bare_list_payload(db: Database, user: dict) -> 
 
     loaded = for_me.load_snapshot(db, user["id"])
     assert loaded == {"rows": old_rows, "built_at": built_at, "meta": {}}
+
+
+def test_lidarr_mode_filters_owned_artists_and_tracks_via_snapshot(
+    db: Database, config: Config, user: dict, monkeypatch
+) -> None:
+    from trackseerr import lidarr_library
+
+    db.update_media_management_settings({"library_mode": "lidarr"})
+    db.upsert_library_artist({"id": "nat-1", "name": "Native Only Artist"})
+
+    lidarr_artists = [lidarr_library.artist_row({"id": 1, "artistName": "Lidarr Owned Artist"})]
+    lidarr_albums = [
+        lidarr_library.album_row(
+            {
+                "id": 10,
+                "title": "Owned Album",
+                "artist": {"id": 2, "artistName": "Lidarr Band"},
+                "statistics": {"trackCount": 10, "trackFileCount": 10},
+            }
+        ),
+        lidarr_library.album_row(
+            {
+                "id": 11,
+                "title": "Partial Album",
+                "artist": {"id": 2, "artistName": "Lidarr Band"},
+                "statistics": {"trackCount": 10, "trackFileCount": 3},
+            }
+        ),
+    ]
+
+    monkeypatch.setattr(for_me, "build_lidarr_client", lambda *_a, **_kw: MagicMock())
+    monkeypatch.setattr(
+        lidarr_library,
+        "snapshot",
+        lambda kind, _client: lidarr_artists if kind == "artists" else lidarr_albums,
+    )
+
+    kept_artists = for_me._filter_artist_candidates(
+        db,
+        [
+            {"id": "101", "name": "Lidarr Owned Artist"},
+            {"id": "102", "name": "Native Only Artist"},
+            {"id": "103", "name": "Fresh Artist"},
+        ],
+        seed_clean=set(),
+        seen_clean=None,
+        config=config,
+    )
+    assert [a["artist"] for a in kept_artists] == ["Native Only Artist", "Fresh Artist"]
+
+    disc = _mock_discovery()
+    track_row = for_me._build_track_row(
+        db,
+        disc,
+        [
+            ImportListItem(
+                kind="track",
+                external_key="1",
+                artist_name="Lidarr Band",
+                track_title="Owned Song",
+                album_title="Owned Album",
+            ),
+            ImportListItem(
+                kind="track",
+                external_key="2",
+                artist_name="Lidarr Band",
+                track_title="Missing Song",
+                album_title="Partial Album",
+            ),
+            ImportListItem(
+                kind="track",
+                external_key="3",
+                artist_name="Other Band",
+                track_title="Fresh Song",
+                album_title="Unowned Album",
+            ),
+        ],
+        key="picks",
+        title="Picks",
+        source_prefix="listenbrainz",
+        config=config,
+    )
+    assert track_row is not None
+    assert [t["title"] for t in track_row["items"]] == ["Missing Song", "Fresh Song"]
+
+
+def test_lidarr_mode_snapshot_error_falls_back_to_empty(
+    db: Database, config: Config, monkeypatch
+) -> None:
+    from trackseerr import lidarr_library
+    from trackseerr.clients.lidarr import LidarrApiError
+
+    db.update_media_management_settings({"library_mode": "lidarr"})
+    monkeypatch.setattr(for_me, "build_lidarr_client", lambda *_a, **_kw: MagicMock())
+
+    def _boom(_kind, _client):
+        raise LidarrApiError("lidarr unreachable")
+
+    monkeypatch.setattr(lidarr_library, "snapshot", _boom)
+
+    assert for_me._library_clean_names(db, {"some artist"}, config=config) == set()
+    disc = _mock_discovery()
+    row = for_me._build_track_row(
+        db,
+        disc,
+        [ImportListItem(kind="track", external_key="1", artist_name="Any", track_title="Track", album_title="Alb")],
+        key="picks",
+        title="Picks",
+        source_prefix="listenbrainz",
+        config=config,
+    )
+    assert row is not None
+    assert len(row["items"]) == 1
+
+
+def test_derive_release_status_rules() -> None:
+    from datetime import date
+
+    today = date(2026, 12, 10)
+    assert for_me.derive_release_status("2026-12-20", "upcoming", today=today) == "upcoming"
+    assert for_me.derive_release_status("2026-12-20", "monitored", today=today) == "upcoming"
+    assert for_me.derive_release_status("2026-12-10", "upcoming", today=today) == "missing"
+    assert for_me.derive_release_status("2026-12-09", "none", today=today) == "missing"
+    assert for_me.derive_release_status("2026-12-09", "partial", today=today) == "partial"
+    assert for_me.derive_release_status("2026-12-09", "available", today=today) == "downloaded"
+    assert for_me.derive_release_status("bad-date", "none", today=today) is None

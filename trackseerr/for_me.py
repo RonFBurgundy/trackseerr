@@ -13,6 +13,7 @@ from typing import Any, Optional
 import httpx
 import requests
 
+from trackseerr import lidarr_library
 from trackseerr.api.routes.calendar import _collect_calendar_items
 from trackseerr.api.routes.discovery import _gateway_core_client
 from trackseerr.clients.import_lists.base import ImportListItem
@@ -116,12 +117,33 @@ def _artist_card(rel: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _library_clean_names(db: Any, clean_names: set[str]) -> set[str]:
-    """Batched lookup of clean artist names present in ``library_artists``."""
+def _lidarr_snapshot_rows(db: Any, kind: str, config: Optional[Any] = None) -> list[Any]:
+    """Return cached Lidarr snapshot rows for ``kind`` ('artists' or 'albums'), or ``[]`` on error."""
+    client = build_lidarr_client(db, config)
+    if client is None:
+        return []
+    try:
+        return lidarr_library.snapshot(kind, client)
+    except (LidarrApiError, requests.RequestException, httpx.HTTPError) as exc:
+        logger.warning("Lidarr %s snapshot failed for For Me: %s", kind, exc)
+        return []
+
+
+def _library_clean_names(db: Any, clean_names: set[str], config: Optional[Any] = None) -> set[str]:
+    """Batched lookup of clean artist names present in the active library (native or Lidarr)."""
     names = sorted(n for n in clean_names if n)
     if not names:
         return set()
-    found: set[str] = set()
+    if get_library_mode(db) == MODE_LIDARR:
+        wanted = set(names)
+        found: set[str] = set()
+        for row in _lidarr_snapshot_rows(db, "artists", config=config):
+            rec = row.record
+            clean = str(rec.get("clean_name") or clean_library_name(str(rec.get("name") or "")))
+            if clean and clean in wanted:
+                found.add(clean)
+        return found
+    found = set()
     try:
         with db._lock:
             for start in range(0, len(names), 500):
@@ -143,6 +165,7 @@ def _filter_artist_candidates(
     candidates: list[dict[str, Any]],
     seed_clean: set[str],
     seen_clean: Optional[set[str]],
+    config: Optional[Any] = None,
 ) -> list[dict[str, Any]]:
     clean_by_idx: list[str] = []
     candidate_cleans: set[str] = set()
@@ -151,7 +174,8 @@ def _filter_artist_candidates(
         clean_by_idx.append(clean)
         if clean:
             candidate_cleans.add(clean)
-    lib_cleans = _library_clean_names(db, candidate_cleans)
+    is_lidarr = get_library_mode(db) == MODE_LIDARR
+    lib_cleans = _library_clean_names(db, candidate_cleans, config=config)
 
     kept: list[dict[str, Any]] = []
     local_seen: set[str] = set()
@@ -165,7 +189,7 @@ def _filter_artist_candidates(
         if seen_clean is not None and clean in seen_clean:
             continue
         foreign_id = rel_id if rel_id.startswith("deezer:artist:") else f"deezer:artist:{rel_id}"
-        if db.get_library_artist_by_foreign_id(foreign_id) is not None:
+        if not is_lidarr and db.get_library_artist_by_foreign_id(foreign_id) is not None:
             continue
         if find_exclusion(db, artist=name) is not None:
             continue
@@ -176,6 +200,26 @@ def _filter_artist_candidates(
         if len(kept) >= ROW_LIMIT:
             break
     return kept
+
+
+def derive_release_status(
+    release_date: Any,
+    status: Optional[str],
+    today: Optional[date] = None,
+) -> Optional[str]:
+    """Compute ``release_status`` (downloaded/partial/upcoming/missing) from release date and item status."""
+    norm_status = str(status or "").strip().lower()
+    if norm_status in ("downloaded", "in_library", "available", "cutoff_unmet"):
+        return "downloaded"
+    if norm_status == "partial":
+        return "partial"
+    raw_date = str(release_date or "").strip()
+    try:
+        rel_date = date.fromisoformat(raw_date[:10])
+    except ValueError:
+        return None
+    ref_today = today if today is not None else datetime.now(timezone.utc).date()
+    return "upcoming" if rel_date > ref_today else "missing"
 
 
 def _map_release_entry(item: Any, today: date) -> Optional[tuple[date, dict[str, Any]]]:
@@ -198,7 +242,7 @@ def _map_release_entry(item: Any, today: date) -> Optional[tuple[date, dict[str,
             "artist": item.artist_name,
             "cover_url": item.cover_url,
             "release_date": item.release_date,
-            "release_status": item.status,
+            "release_status": derive_release_status(item.release_date, item.status, today=today),
             "library_artist_id": item.artist_id,
         },
     )
@@ -403,6 +447,22 @@ def resolve_track_item(
     return item
 
 
+def _lidarr_owned_album_keys(db: Any, config: Optional[Any] = None) -> set[tuple[str, str]]:
+    """Return ``(clean_artist, clean_album)`` pairs for albums with downloaded tracks in Lidarr."""
+    owned: set[tuple[str, str]] = set()
+    for row in _lidarr_snapshot_rows(db, "albums", config=config):
+        rec = row.record
+        file_count = int(rec.get("track_file_count") or 0)
+        track_count = int(rec.get("track_count") or rec.get("total_tracks") or 0)
+        if file_count <= 0 or (track_count > 0 and file_count < track_count):
+            continue
+        clean_artist = clean_library_name(str(rec.get("artist_name") or ""))
+        clean_album = str(rec.get("clean_title") or clean_library_name(str(rec.get("title") or "")))
+        if clean_artist and clean_album:
+            owned.add((clean_artist, clean_album))
+    return owned
+
+
 def _build_track_row(
     db: Any,
     discovery: Any,
@@ -410,14 +470,24 @@ def _build_track_row(
     key: str,
     title: str,
     source_prefix: str,
+    config: Optional[Any] = None,
 ) -> Optional[dict[str, Any]]:
+    is_lidarr = get_library_mode(db) == MODE_LIDARR
+    owned_albums = _lidarr_owned_album_keys(db, config=config) if is_lidarr else set()
     survivors: list[ImportListItem] = []
     for item in raw_items:
         if not item.artist_name or not item.track_title:
             continue
-        avail = get_item_availability(db, artist_name=item.artist_name, track_title=item.track_title)
-        if avail.get("in_library"):
-            continue
+        if is_lidarr:
+            if item.album_title and (
+                clean_library_name(item.artist_name),
+                clean_library_name(item.album_title),
+            ) in owned_albums:
+                continue
+        else:
+            avail = get_item_availability(db, artist_name=item.artist_name, track_title=item.track_title)
+            if avail.get("in_library"):
+                continue
         if find_exclusion(db, artist=item.artist_name, title=item.track_title) is not None:
             continue
         survivors.append(item)
@@ -469,6 +539,7 @@ def _related_artist_items(
     seed_clean: set[str],
     seen_clean: Optional[set[str]],
     row_key: str,
+    config: Optional[Any] = None,
 ) -> list[dict[str, Any]]:
     """Fetch and filter related artist cards for a seed artist."""
     try:
@@ -477,7 +548,7 @@ def _related_artist_items(
     except (requests.RequestException, ValueError) as exc:
         logger.warning("For Me row '%s' failed for seed '%s': %s", row_key, seed, exc)
         return []
-    return _filter_artist_candidates(db, related, seed_clean, seen_clean)
+    return _filter_artist_candidates(db, related, seed_clean, seen_clean, config=config)
 
 
 def _build_because_rows(
@@ -493,14 +564,41 @@ def _build_because_rows(
     rows: list[dict[str, Any]] = []
     for idx, seed in enumerate(resolved_seeds[:_BECAUSE_LIMIT]):
         row_key = f"because:{idx}"
-        items = _related_artist_items(db, discovery, seed, seed_clean, seen_clean, row_key)
+        items = _related_artist_items(db, discovery, seed, seed_clean, seen_clean, row_key, config=config)
         if items:
             rows.append({"key": row_key, "title": f"Because you listen to {seed}", "kind": "artists", "items": items})
     return rows
 
 
-def _recent_download_artists(db: Any, since_iso: str, limit: int = 50) -> list[str]:
+def _recent_download_artists(
+    db: Any,
+    since_iso: str,
+    limit: int = 50,
+    config: Optional[Any] = None,
+) -> list[str]:
     """Return distinct library artist names with files added since ``since_iso``, newest first."""
+    if get_library_mode(db) == MODE_LIDARR:
+        since_dt = _parse_iso_dt(since_iso)
+        recent: list[tuple[datetime, str]] = []
+        for row in _lidarr_snapshot_rows(db, "albums", config=config):
+            rec = row.record
+            if int(rec.get("track_file_count") or 0) <= 0:
+                continue
+            added_dt = _parse_iso_dt(rec.get("added_at"))
+            artist_name = str(rec.get("artist_name") or "").strip()
+            if added_dt is not None and since_dt is not None and added_dt >= since_dt and artist_name:
+                recent.append((added_dt, artist_name))
+        recent.sort(key=lambda pair: (-pair[0].timestamp(), pair[1].lower()))
+        seen: set[str] = set()
+        out: list[str] = []
+        for _, name in recent:
+            clean = clean_library_name(name)
+            if clean and clean not in seen:
+                seen.add(clean)
+                out.append(name)
+                if len(out) >= limit:
+                    break
+        return out
     try:
         with db._lock:
             rows = db.conn.execute(
@@ -527,6 +625,7 @@ def _spotlight_candidates(
     db: Any,
     user: dict[str, Any],
     exclude_clean: set[str],
+    config: Optional[Any] = None,
 ) -> list[tuple[str, int]]:
     """Build weighted ``(artist_name, weight)`` spotlight candidates excluding ``exclude_clean``."""
     now = datetime.now(timezone.utc)
@@ -543,7 +642,7 @@ def _spotlight_candidates(
     download_names: dict[str, str] = {}
     if user.get("is_admin"):
         dl_since = (now - timedelta(days=_SPOTLIGHT_DOWNLOAD_DAYS)).isoformat(timespec="seconds")
-        for name in _recent_download_artists(db, dl_since, limit=50):
+        for name in _recent_download_artists(db, dl_since, limit=50, config=config):
             clean = clean_library_name(name)
             if clean and clean not in exclude_clean:
                 download_names.setdefault(clean, name)
@@ -594,9 +693,10 @@ def _build_spotlight_rows(
     exclude_clean: set[str],
     seen_clean: set[str],
     rng: random.Random,
+    config: Optional[Any] = None,
 ) -> tuple[list[dict[str, Any]], list[str]]:
     """Build up to ``SPOTLIGHT_ROWS`` rotating spotlight rows and return ``(rows, used_clean_seeds)``."""
-    remaining = _spotlight_candidates(db, user, exclude_clean)
+    remaining = _spotlight_candidates(db, user, exclude_clean, config=config)
     rows: list[dict[str, Any]] = []
     used_seeds_clean: list[str] = []
 
@@ -611,7 +711,7 @@ def _build_spotlight_rows(
             seed_clean_val = clean_library_name(seed)
             remaining = [(name, weight) for name, weight in remaining if clean_library_name(name) != seed_clean_val]
             row_key = f"spotlight:{len(rows)}"
-            items = _related_artist_items(db, discovery, seed, {seed_clean_val}, seen_clean, row_key)
+            items = _related_artist_items(db, discovery, seed, {seed_clean_val}, seen_clean, row_key, config=config)
             if items:
                 rows.append(
                     {
@@ -716,6 +816,7 @@ def build_rows_with_meta(
         key="played",
         title="Songs you play but don't own",
         source_prefix="lastfm",
+        config=config,
     )
     if played_row is not None:
         rows.append(played_row)
@@ -727,6 +828,7 @@ def build_rows_with_meta(
         key="picks",
         title="ListenBrainz picks for you",
         source_prefix="listenbrainz",
+        config=config,
     )
     if picks_row is not None:
         rows.append(picks_row)
@@ -747,6 +849,7 @@ def build_rows_with_meta(
         key="recommended",
         title="Recommended for you",
         source_prefix="listenbrainz",
+        config=config,
     )
     if recommended_row is not None:
         rows.append(recommended_row)
@@ -764,6 +867,7 @@ def build_rows_with_meta(
         exclude_clean,
         seen_artists,
         rng or random.Random(),
+        config=config,
     )
     rows.extend(spotlight_rows)
 
@@ -795,6 +899,7 @@ def build_now_row(
     user: dict[str, Any],
     *,
     now: Optional[datetime] = None,
+    config: Optional[Any] = None,
 ) -> Optional[dict[str, Any]]:
     """Builds the live 'Because you're playing ...' row when the user listened within 30 minutes."""
     user_id = str(user["id"])
@@ -817,7 +922,7 @@ def build_now_row(
         logger.warning("For Me row 'now' failed for '%s': %s", artist, exc)
         return None
 
-    items = _filter_artist_candidates(db, related, {clean_library_name(artist)}, seen_clean=None)
+    items = _filter_artist_candidates(db, related, {clean_library_name(artist)}, seen_clean=None, config=config)
     if not items:
         return None
     return {"key": "now", "title": f"Because you're playing {artist}", "kind": "artists", "items": items}
