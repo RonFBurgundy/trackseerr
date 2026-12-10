@@ -394,6 +394,44 @@ def _shape_snapshot_row(
     }
 
 
+def _shape_chart_row(row: dict[str, Any]) -> dict[str, Any]:
+    """Slice a chart row to its first 10 items while preserving total count."""
+    items = row["items"]
+    return {
+        "key": row["key"],
+        "title": row["title"],
+        "kind": row["kind"],
+        "items": items[:10],
+        "total": len(items),
+    }
+
+
+def _lb_chart_rows(
+    discovery: DiscoveryClient,
+    db: Database,
+    plex_client: Optional[Any],
+    config: Config,
+    user: dict[str, Any],
+) -> tuple[list[dict[str, Any]], bool]:
+    """Return annotated ListenBrainz chart rows and whether a background build is warming."""
+    from trackseerr import discover_charts
+
+    raw_rows, warming = discover_charts.get_rows(discovery)
+    annotated_rows: list[dict[str, Any]] = []
+    for raw_row in raw_rows:
+        annotated = _annotate_chart_items(list(raw_row.get("items") or []), db, plex_client, config, user)
+        if annotated:
+            annotated_rows.append(
+                {
+                    "key": raw_row["key"],
+                    "title": raw_row["title"],
+                    "kind": raw_row["kind"],
+                    "items": annotated,
+                }
+            )
+    return annotated_rows, warming
+
+
 def _build_for_me_feed(
     snap: dict[str, Any],
     discovery: DiscoveryClient,
@@ -416,17 +454,12 @@ def _build_for_me_feed(
         if shaped is not None:
             rows.append(shaped)
 
-    for chart_row in _chart_rows(discovery, db, plex_client, config, user):
-        items = chart_row["items"]
-        rows.append(
-            {
-                "key": chart_row["key"],
-                "title": chart_row["title"],
-                "kind": chart_row["kind"],
-                "items": items[:10],
-                "total": len(items),
-            }
-        )
+    chart_rows = _chart_rows(discovery, db, plex_client, config, user)
+    lb_rows, lb_warming = _lb_chart_rows(discovery, db, plex_client, config, user)
+    trending_rows = [r for r in chart_rows if r["key"] == "trending"]
+    other_chart_rows = [r for r in chart_rows if r["key"] != "trending"]
+    for chart_row in trending_rows + lb_rows + other_chart_rows:
+        rows.append(_shape_chart_row(chart_row))
 
     for raw_row in other_rows:
         shaped = _shape_snapshot_row(raw_row, db, plex_client, config, user)
@@ -436,7 +469,7 @@ def _build_for_me_feed(
     return {
         "rows": rows,
         "built_at": snap.get("built_at"),
-        "stale": bool(snap.get("stale", False)),
+        "stale": bool(snap.get("stale", False)) or lb_warming,
     }
 
 
@@ -478,6 +511,13 @@ def get_for_me_row(
         if row is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No such row")
         items = row["items"]
+    elif key.startswith("lb_"):
+        from trackseerr import discover_charts
+
+        row = discover_charts.get_row(discovery, key)
+        if row is None or not row.get("items"):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No such row")
+        items = _annotate_chart_items(list(row["items"]), db, plex_client, config, user)
     else:
         if key == "now":
             row = for_me.build_now_row(db, discovery, user)

@@ -219,7 +219,7 @@ def _albums_in_profile(db: Any, album_ids: list[str]) -> set[str]:
     return allowed
 
 
-def _resolve_album_discovery_id(discovery: Any, artist: str, title: str) -> Optional[str]:
+def resolve_album_discovery_id(discovery: Any, artist: str, title: str) -> Optional[str]:
     target_artist = clean_library_name(artist)
     try:
         results = discovery.search(f"{artist} {title}", "album", limit=3) or []
@@ -241,7 +241,7 @@ def _resolve_album_discovery_id(discovery: Any, artist: str, title: str) -> Opti
 
 def _attach_album_discovery_ids(entries: list[dict[str, Any]], discovery: Any) -> list[dict[str, Any]]:
     for entry in entries:
-        discovery_id = _resolve_album_discovery_id(
+        discovery_id = resolve_album_discovery_id(
             discovery,
             str(entry.get("artist") or ""),
             str(entry.get("title") or ""),
@@ -314,7 +314,7 @@ def _build_release_rows(db: Any, config: Any, discovery: Any) -> list[dict[str, 
     return rows
 
 
-def _resolve_track_item(
+def resolve_track_item(
     discovery: Any,
     artist: str,
     title: str,
@@ -366,7 +366,7 @@ def _build_track_row(
             break
 
     items = [
-        _resolve_track_item(
+        resolve_track_item(
             discovery,
             item.artist_name,
             item.track_title,

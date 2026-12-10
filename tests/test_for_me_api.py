@@ -12,6 +12,13 @@ from trackseerr.config import Config
 from trackseerr.storage import Database
 
 
+@pytest.fixture(autouse=True)
+def _mock_lb_charts_default():
+    """Keep existing For Me API tests isolated from live ListenBrainz chart warming."""
+    with patch("trackseerr.discover_charts.get_rows", return_value=([], False)):
+        yield
+
+
 @pytest.fixture
 def test_db():
     """Provides an isolated in-memory Database instance."""
@@ -375,3 +382,95 @@ def test_chart_row_upstream_error_skipped(app_and_client, seeded_user, test_db, 
     assert resp.status_code == 200
     rows = resp.json()["rows"]
     assert [r["key"] for r in rows] == ["new_releases"]
+
+
+def test_feed_places_lb_rows_between_trending_and_new_releases(app_and_client, seeded_user, test_db, test_config):
+    app, client = app_and_client
+    headers = _auth_headers(seeded_user, test_db, test_config)
+    mock_discovery = MagicMock()
+    mock_discovery.get_trending.return_value = _make_items(2, prefix="trend")
+    mock_discovery.get_new_releases.return_value = _make_items(2, prefix="rel")
+    app.dependency_overrides[get_discovery_client] = lambda: mock_discovery
+
+    lb_rows = [
+        {"key": "lb_recordings", "title": "Top songs on ListenBrainz", "kind": "tracks", "items": _make_items(12, prefix="lbrec")},
+        {"key": "lb_release_groups", "title": "Top albums on ListenBrainz", "kind": "albums", "items": _make_items(3, prefix="lbrg")},
+        {"key": "lb_artists", "title": "Top artists on ListenBrainz", "kind": "artists", "items": _make_items(3, prefix="lbart")},
+    ]
+    snap = {
+        "rows": [{"key": "new", "title": "New For You", "kind": "album", "items": _make_items(2, prefix="new")}],
+        "built_at": "2026-12-10T00:00:00Z",
+        "stale": False,
+    }
+    with (
+        patch("trackseerr.for_me.get_or_build", return_value=snap),
+        patch("trackseerr.for_me.build_now_row", return_value=None),
+        patch("trackseerr.discover_charts.get_rows", return_value=(lb_rows, False)),
+        patch("trackseerr.api.routes.discovery.annotate_item_statuses", side_effect=lambda items, **_kw: [dict(i) for i in items]),
+    ):
+        resp = client.get("/api/discovery/for-me", headers=headers)
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["stale"] is False
+    assert [r["key"] for r in data["rows"]] == [
+        "new",
+        "trending",
+        "lb_recordings",
+        "lb_release_groups",
+        "lb_artists",
+        "new_releases",
+    ]
+    assert len(data["rows"][2]["items"]) == 10
+    assert data["rows"][2]["total"] == 12
+
+
+def test_feed_marks_stale_while_lb_rows_warm(app_and_client, seeded_user, test_db, test_config):
+    app, client = app_and_client
+    headers = _auth_headers(seeded_user, test_db, test_config)
+    mock_discovery = MagicMock()
+    mock_discovery.get_trending.return_value = []
+    mock_discovery.get_new_releases.return_value = []
+    app.dependency_overrides[get_discovery_client] = lambda: mock_discovery
+
+    snap = {"rows": [], "built_at": "2026-12-10T00:00:00Z", "stale": False}
+    with (
+        patch("trackseerr.for_me.get_or_build", return_value=snap),
+        patch("trackseerr.for_me.build_now_row", return_value=None),
+        patch("trackseerr.discover_charts.get_rows", return_value=([], True)),
+        patch("trackseerr.api.routes.discovery.annotate_item_statuses", side_effect=lambda items, **_kw: [dict(i) for i in items]),
+    ):
+        resp = client.get("/api/discovery/for-me", headers=headers)
+
+    assert resp.status_code == 200
+    assert resp.json()["stale"] is True
+
+
+def test_lb_row_page(app_and_client, seeded_user, test_db, test_config):
+    _, client = app_and_client
+    headers = _auth_headers(seeded_user, test_db, test_config)
+    lb_row = {
+        "key": "lb_recordings",
+        "title": "Top songs on ListenBrainz",
+        "kind": "tracks",
+        "items": _make_items(25, prefix="lbrec"),
+    }
+
+    with (
+        patch("trackseerr.discover_charts.get_row", return_value=lb_row),
+        patch("trackseerr.api.routes.discovery.annotate_item_statuses", side_effect=lambda items, **_kw: [dict(i) for i in items]),
+    ):
+        resp = client.get("/api/discovery/for-me/rows/lb_recordings?offset=5&limit=5", headers=headers)
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["key"] == "lb_recordings"
+    assert data["offset"] == 5
+    assert data["total"] == 25
+    assert [i["id"] for i in data["items"]] == ["lbrec-5", "lbrec-6", "lbrec-7", "lbrec-8", "lbrec-9"]
+
+    with patch("trackseerr.discover_charts.get_row", return_value=None):
+        resp_missing = client.get("/api/discovery/for-me/rows/lb_artists", headers=headers)
+
+    assert resp_missing.status_code == 404
+    assert resp_missing.json()["detail"] == "No such row"
