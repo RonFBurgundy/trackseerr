@@ -416,7 +416,7 @@ def _fallback_track_cover_from_results(
         same_artist = bool(
             res_artist and target_artist and (res_artist in target_artist or target_artist in res_artist)
         )
-        if same_artist and (titles_match(res.get("title"), title) or res_artist == target_artist):
+        if same_artist and titles_match(res.get("title"), title):
             return res
     return None
 
