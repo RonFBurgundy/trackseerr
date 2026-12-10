@@ -113,9 +113,22 @@ export function useArtistDetail(
   );
 
   const patchAlbumMonitored = useCallback((albumId: number | string, monitored: boolean): void => {
-    setArtist((prev) =>
-      prev ? { ...prev, albums: prev.albums?.map((a) => (a.id === albumId ? { ...a, monitored } : a)) } : prev
-    );
+    setArtist((prev) => {
+      if (!prev) return prev;
+      let delta = 0;
+      const albums = prev.albums?.map((a) => {
+        if (a.id !== albumId) return a;
+        const nextMissing = monitored ? Math.max((a.track_count ?? 0) - (a.track_file_count ?? 0), 0) : 0;
+        const prevMissing = typeof a.missing_track_count === 'number' ? a.missing_track_count : 0;
+        delta = nextMissing - prevMissing;
+        return { ...a, monitored, missing_track_count: nextMissing };
+      });
+      const missing_track_count =
+        typeof prev.missing_track_count === 'number'
+          ? Math.max(prev.missing_track_count + delta, 0)
+          : prev.missing_track_count;
+      return { ...prev, albums, missing_track_count };
+    });
   }, []);
 
   const patchArtistMonitored = useCallback((monitored: boolean): void => {
