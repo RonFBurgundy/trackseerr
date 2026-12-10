@@ -15,7 +15,7 @@ heading becomes the version and date.
 
 - **Discover is now one scrolling page** for every user, with rows of music you don't have yet: albums out soon and just out from any artist in the library (following each artist's metadata profile), Trending and New releases, ListenBrainz's top songs, albums and artists this week, songs you play on Last.fm but don't own, ListenBrainz picks and recommendations for you, "Because you listen to…", rotating **Spotlight** rows ("You like X — check these out") that change every refresh, and artists similar to your library. Rows scroll sideways, load more as you go, and end with **See all**; every card opens the same preview as before.
 - **Customize** on Discover lets each user hide and reorder rows.
-- Cards on Discover show their status as a coloured strip down the left edge: **Out soon** or **New** with the date, **Partly here**, or **In library**.
+- Cards on Discover show their status as a coloured strip down the left edge: the release date for albums out soon or just out (blue or amber), **Partly here**, or **In library**.
 - New **Import completed** webhook event for scripts and tools: it sends the album folder and every imported file after each download or manual import. [Webhooks guide](docs/WEBHOOKS.md), including a ready-made template that runs RSGain (ReplayGain tags) on each new album.
 - **Unblock Other Soulseek Users** on the Tasks page turns old Soulseek blocks caused by a user being offline or slow into short timeouts, so those copies get tried again. Run it once; it only runs when you start it.
 - Rare songs on Soulseek: when only one user has a song, TrackSeerr remembers them, waits longer in their queue, and keeps trying them even after they go offline and vanish from search results.
