@@ -32,7 +32,8 @@ from trackseerr.api.schemas.discovery import (
 )
 from trackseerr.artist_links import normalize_artist_name
 from trackseerr.clients.lidarr import LidarrApiError, LidarrClient, LidarrNotFound
-from trackseerr.library_manager import MODE_LIDARR, build_lidarr_client
+from trackseerr.api.routes.library._shared import _versioned_art_url
+from trackseerr.library_manager import MODE_LIDARR, build_lidarr_client, get_library_mode
 from trackseerr.clients.core_client import CoreClient
 from trackseerr.clients.discovery import DiscoveryClient, DiscoveryUpstreamError
 from trackseerr.clients.plex import PlexClient
@@ -601,6 +602,75 @@ def search_discovery(
     return {"items": annotated, "query": q, "type": type, "count": len(annotated)}
 
 
+def _library_album_detail(
+    album_id: str,
+    discovery: DiscoveryClient,
+    db: Database,
+    plex_client: Optional[Any],
+    config: Config,
+    user: dict[str, Any],
+) -> dict[str, Any]:
+    """Builds a DiscoveryAlbumDetail payload from a native library album and its tracks."""
+    if get_library_mode(db) == MODE_LIDARR:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Album not found")
+
+    lib_id = album_id[len("library:album:"):]
+    album = db.get_library_album(lib_id)
+    if not album:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Album not found")
+
+    artist_obj = db.get_library_artist(album["artist_id"]) if album.get("artist_id") else None
+    artist_name = (artist_obj or {}).get("name") or album.get("artist_name") or ""
+    cover_url = _versioned_art_url("album", lib_id, album.get("art_version"), album.get("cover_url"))
+
+    artist_discovery_id: Optional[str] = None
+    if artist_name:
+        try:
+            matches = discovery.search_artist(artist_name)
+            if isinstance(matches, list) and matches and isinstance(matches[0], dict):
+                artist_discovery_id = matches[0].get("id")
+        except DiscoveryUpstreamError as exc:
+            logger.warning("Discovery artist lookup for '%s' failed: %s", artist_name, exc)
+
+    tracks_raw = db.list_library_tracks(album_id=lib_id, limit=500)
+    tracks_raw.sort(key=lambda t: (t.get("disc_number") or 1, t.get("track_number") or 0, t.get("title") or ""))
+
+    album_title = album.get("title") or ""
+    tracks: list[dict[str, Any]] = []
+    for t in tracks_raw:
+        track_artist = t.get("artist_name") or artist_name
+        track_dict: dict[str, Any] = {
+            "id": f"library:track:{t['id']}",
+            "item_type": "track",
+            "title": t.get("title") or "",
+            "artist": track_artist,
+            "album": album_title,
+            "track_number": t.get("track_number"),
+            "disc_number": t.get("disc_number"),
+            "duration_seconds": t.get("duration_seconds"),
+        }
+        if artist_discovery_id and track_artist == artist_name:
+            track_dict["artist_discovery_id"] = artist_discovery_id
+        tracks.append(track_dict)
+
+    album_dict: dict[str, Any] = {
+        "id": album_id,
+        "item_type": "album",
+        "title": album_title,
+        "artist": artist_name,
+        "cover_url": cover_url,
+        "release_date": album.get("release_date"),
+        "track_count": album.get("track_count") if album.get("track_count") is not None else len(tracks),
+    }
+    if artist_discovery_id:
+        album_dict["artist_discovery_id"] = artist_discovery_id
+
+    annotated_tracks = annotate_item_statuses(tracks, db=db, plex_client=plex_client, config=config, user=user)
+    annotated_album = annotate_item_statuses([album_dict], db=db, plex_client=plex_client, config=config, user=user)[0]
+    annotated_album["tracks"] = annotated_tracks
+    return annotated_album
+
+
 @router.get("/album/{album_id}", response_model=DiscoveryAlbumDetail, response_model_exclude_unset=True)
 def get_album(
     album_id: str,
@@ -611,6 +681,9 @@ def get_album(
     _user: dict[str, Any] = Depends(require_user),
 ) -> dict[str, Any]:
     """Retrieves deep album details including tracklist and previews annotated with status."""
+    if album_id.startswith("library:album:"):
+        return _library_album_detail(album_id, discovery, db, plex_client, config, _user)
+
     album_data = discovery.get_album_details(album_id)
     if not album_data:
         raise HTTPException(
