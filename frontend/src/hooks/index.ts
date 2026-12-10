@@ -2,6 +2,7 @@ export * from './useAuth';
 export * from './useAudioPlayer';
 export * from './useDiscovery';
 export * from './useForMe';
+export * from './useDiscoverLayout';
 export * from './useDiscoveryAlbum';
 export * from './useDiscoveryTrack';
 export * from './useRequests';

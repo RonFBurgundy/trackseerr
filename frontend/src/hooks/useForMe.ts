@@ -14,6 +14,7 @@ export interface UseForMeReturn {
   exhausted: Record<string, boolean>;
   loadMore: (rowKey: string) => Promise<void>;
   refresh: () => Promise<void>;
+  reload: () => Promise<void>;
 }
 
 /** Loads the personalized "For Me" feed when enabled; retries once after 20s if the server marks the feed stale. */
@@ -125,6 +126,32 @@ export function useForMe(enabled: boolean = true): UseForMeReturn {
     }
   }, [clearStaleTimer, scheduleStaleRefetch]);
 
+  const reload = useCallback(async () => {
+    clearStaleTimer();
+    staleRetriedRef.current = false;
+    inFlightRowsRef.current.clear();
+    setLoadingMore({});
+    setIsLoading(true);
+    setError(null);
+    try {
+      const feed = await getForMe();
+      if (!mountedRef.current) return;
+      setRows(feed.rows);
+      setBuiltAt(feed.built_at ?? null);
+      if (feed.stale) {
+        scheduleStaleRefetch();
+      }
+    } catch (err: unknown) {
+      if (!mountedRef.current) return;
+      const msg = err instanceof Error ? err.message : 'Failed to reload For Me feed';
+      setError(msg);
+    } finally {
+      if (mountedRef.current) {
+        setIsLoading(false);
+      }
+    }
+  }, [clearStaleTimer, scheduleStaleRefetch]);
+
   const loadMore = useCallback(async (rowKey: string) => {
     if (inFlightRowsRef.current.has(rowKey)) return;
     const target = rowsRef.current.find((r) => r.key === rowKey);
@@ -162,7 +189,7 @@ export function useForMe(enabled: boolean = true): UseForMeReturn {
     exhausted[r.key] = r.items.length >= r.total;
   }
 
-  return { rows, isLoading, error, builtAt, loadingMore, exhausted, loadMore, refresh };
+  return { rows, isLoading, error, builtAt, loadingMore, exhausted, loadMore, refresh, reload };
 }
 
 export interface UseForMeRowReturn {

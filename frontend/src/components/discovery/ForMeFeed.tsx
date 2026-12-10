@@ -1,9 +1,10 @@
-import React, { useCallback, useMemo, useRef } from 'react';
-import { FastForward, RefreshCw, Rewind } from 'lucide-react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
+import { FastForward, RefreshCw, Rewind, SlidersHorizontal } from 'lucide-react';
 import type { AudioPreviewTrack, DiscoveryItem, ForMeRow } from '@/types/models';
 import { CassetteLoader, MachinedCard, TapeDeckButton } from '@/components/ui';
 import { useFocusedRow, useRowPager } from '@/hooks';
 import { relativeTime } from '@/components/issues/issueFormat';
+import { CustomizeRowsModal } from './CustomizeRowsModal';
 import { DiscoveryCard } from './DiscoveryCard';
 import { ViewMoreCard } from './ViewMoreCard';
 
@@ -13,6 +14,7 @@ export interface ForMeFeedProps {
   error: string | null;
   builtAt: string | null;
   onRefresh: () => void;
+  onReload?: () => void;
   onViewMore: (rowKey: string) => void;
   onLoadMore?: (rowKey: string) => void;
   loadingMoreByRow?: Record<string, boolean>;
@@ -189,6 +191,7 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
   error,
   builtAt,
   onRefresh,
+  onReload,
   onViewMore,
   onLoadMore,
   loadingMoreByRow,
@@ -202,6 +205,7 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
   onOpenArtist,
   footer,
 }) => {
+  const [isCustomizeOpen, setIsCustomizeOpen] = useState(false);
   const containerRef = useRef<HTMLElement | null>(null);
   const rowRefs = useRef<Map<string, HTMLElement>>(new Map());
 
@@ -226,14 +230,29 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
         <span className="text-xs font-mono text-neutral-400">
           {builtAt ? `Updated ${relativeTime(builtAt)}` : ''}
         </span>
-        <TapeDeckButton
-          size="sm"
-          onClick={onRefresh}
-          disabled={isLoading}
-          aria-label="Refresh For Me"
-          icon={<RefreshCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`} />}
-        />
+        <div className="flex items-center gap-1.5">
+          <TapeDeckButton
+            size="sm"
+            onClick={() => setIsCustomizeOpen(true)}
+            aria-label="Customize rows"
+            title="Customize rows"
+            icon={<SlidersHorizontal className="h-3.5 w-3.5" />}
+          />
+          <TapeDeckButton
+            size="sm"
+            onClick={onRefresh}
+            disabled={isLoading}
+            aria-label="Refresh For Me"
+            icon={<RefreshCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`} />}
+          />
+        </div>
       </div>
+
+      <CustomizeRowsModal
+        isOpen={isCustomizeOpen}
+        onClose={() => setIsCustomizeOpen(false)}
+        onSaved={() => onReload?.()}
+      />
 
       {isLoading && (
         <div className="py-20">

@@ -44,6 +44,20 @@ export async function refreshForMe(): Promise<ForMeFeed> {
   return normalizeForMeFeed(raw);
 }
 
+export async function getDiscoverLayout(): Promise<Schema<'DiscoverLayout'>> {
+  return apiRequest<Schema<'DiscoverLayout'>>('/api/discovery/for-me/layout');
+}
+
+export async function saveDiscoverLayout(
+  rows: Schema<'DiscoverLayoutRowUpdate'>[]
+): Promise<Schema<'DiscoverLayout'>> {
+  const payload: Schema<'DiscoverLayoutUpdate'> = { rows };
+  return apiRequest<Schema<'DiscoverLayout'>>('/api/discovery/for-me/layout', {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+}
+
 export async function getForMeRow(key: string, offset: number = 0, limit: number = 20): Promise<ForMeRowPage> {
   const params = new URLSearchParams({ offset: String(offset), limit: String(limit) });
   const raw = await apiRequest<Schema<'ForMeRowPage'>>(
