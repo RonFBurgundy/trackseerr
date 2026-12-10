@@ -29,6 +29,10 @@ heading becomes the version and date.
 
 ### Fixed
 
+- Requests that are approved straight away (for example an admin's own) now add and monitor the album in the library at once, instead of waiting for the next hourly sweep.
+- Albums that are not out yet are no longer searched for. Searching starts on the release day; an approved request for an upcoming album is monitored at once and searched once it is out.
+- Release dates no longer carry a time ("2027-01-29T08:00:00Z" is stored as 2027-01-29), so "monitor future releases" judges those albums by their real day and the Discover preview shows a plain date.
+- The calendar only shows releases with a known day. Albums dated only by year or month no longer pile up on January 1 or the first of the month.
 - Usenet and torrent results must now start with the artist you want, so a song by The Coup no longer grabs Eminem's *Coup De Grace* every day, and an artist called "16bit" no longer matches every release with "16BIT" in its name.
 - A better copy of a song you already own (same format, higher score) now replaces the old file instead of failing and being blocklisted; a copy that is not better is discarded and not grabbed again.
 - The fingerprint check no longer calls a correct file the "Wrong song" when the artist matches and one title is a shorter form of the other (for example "Steamroller" and "Steamroller Blues") and the two are the same length.
