@@ -27,6 +27,8 @@ SCAN_INTERVAL_SECONDS = 60
 QUIET_GRACE_MINUTES = 30
 MAX_REPLY_CHARS = 200
 _WRONG_SONG_DISCARD_PREFIX = "Discarded a file that is a different song"
+_NOT_BETTER_DISCARD_PREFIX = "Not better than the file you already have — discarded"
+_NON_IMPORT_DISCARD_PREFIXES = (_WRONG_SONG_DISCARD_PREFIX, _NOT_BETTER_DISCARD_PREFIX)
 
 _ACTIVE_STATUSES = (
     DownloadStatus.QUEUED.value,
@@ -110,7 +112,7 @@ def _newer_download_state(conn: sqlite3.Connection, dl: dict[str, Any]) -> Optio
     has_imported = False
     has_active = False
     for status, item_type, error_message in rows:
-        if (error_message or "").startswith(_WRONG_SONG_DISCARD_PREFIX):
+        if (error_message or "").startswith(_NON_IMPORT_DISCARD_PREFIXES):
             continue
         if status == DownloadStatus.IMPORTED.value:
             if col != "album_id" or item_type == "album":

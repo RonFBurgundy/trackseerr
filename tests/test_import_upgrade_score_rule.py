@@ -8,8 +8,9 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from trackseerr import backlog_worker
-from trackseerr.acquisition_import import _ImportJob, _PollContext
+from trackseerr import backlog_worker, slskd_challenges
+from trackseerr.acquisition_coordinator import _to_quality_profile
+from trackseerr.acquisition_import import NOT_BETTER_DISCARD_MESSAGE, _ImportJob, _PollContext
 from trackseerr.acquisition_worker import AcquisitionWorker
 from trackseerr.models import (
     ActiveDownload,
@@ -20,9 +21,11 @@ from trackseerr.models import (
     LibraryArtist,
     LibraryFile,
     LibraryTrack,
+    MusicRequest,
     NotificationEvent,
     QualityProfile,
     QualityProfileItem,
+    RequestStatus,
 )
 from trackseerr.storage import Database
 from trackseerr.upgrade_floor import current_upgrade_floor
@@ -255,8 +258,11 @@ def test_not_better_same_track_settles_as_duplicate(tmp_path: Path, db: Database
     dl_row = db.get_active_download("dl-plain")
     assert dl_row is not None
     assert dl_row["status"] == DownloadStatus.IMPORTED.value
-    assert "Already in library" in (dl_row.get("error_message") or "")
-    assert db.list_blocklist() == []
+    assert dl_row.get("error_message") == NOT_BETTER_DISCARD_MESSAGE
+    bl = db.list_blocklist()
+    assert len(bl) == 1
+    assert bl[0]["scope"] == "release"
+    assert bl[0]["reason"] == NOT_BETTER_DISCARD_MESSAGE
     assert not any(
         c.args and c.args[0] == NotificationEvent.DOWNLOAD_FAILED
         for c in mock_dispatch.call_args_list
@@ -321,6 +327,7 @@ def test_destination_blocks_placement_same_track_returns_duplicate(tmp_path: Pat
     assert job.duplicate_owned_title == "Heartbreaker (Huxley Remix)"
     assert job.duplicate_owned_track_id == "trk-hb"
     assert job.duplicate_is_twin is False
+    assert job.duplicate_not_upgrade is True
 
     ctx = _PollContext(
         media_settings=db.get_media_management_settings(),
@@ -336,8 +343,11 @@ def test_destination_blocks_placement_same_track_returns_duplicate(tmp_path: Pat
     settled = db.get_active_download("dl-dest")
     assert settled is not None
     assert settled["status"] == DownloadStatus.IMPORTED.value
-    assert "Already in library" in (settled.get("error_message") or "")
-    assert db.list_blocklist() == []
+    assert settled.get("error_message") == NOT_BETTER_DISCARD_MESSAGE
+    bl = db.list_blocklist()
+    assert len(bl) == 1
+    assert bl[0]["scope"] == "release"
+    assert bl[0]["reason"] == NOT_BETTER_DISCARD_MESSAGE
 
 
 def test_unknown_release_title_keeps_tier_rule(tmp_path: Path, db: Database) -> None:
@@ -377,7 +387,9 @@ def test_unknown_release_title_keeps_tier_rule(tmp_path: Path, db: Database) -> 
     assert stats1["imported"] == 0
     assert stats1["failed"] == 0
     assert existing_path.read_bytes() == original_bytes
-    assert db.list_blocklist() == []
+    bl = db.list_blocklist()
+    assert len(bl) == 1
+    assert bl[0]["reason"] == NOT_BETTER_DISCARD_MESSAGE
 
     # Better tier (FLAC 24bit) with no release title -> tier rule accepts, replaces file
     db.create_active_download(
@@ -414,3 +426,516 @@ def test_unknown_release_title_keeps_tier_rule(tmp_path: Path, db: Database) -> 
 def test_current_upgrade_floor_moved() -> None:
     assert callable(current_upgrade_floor)
     assert not hasattr(backlog_worker, "_current_floor")
+
+
+def test_not_better_copy_keeps_upgrade_floor(tmp_path: Path, db: Database) -> None:
+    _, staging, existing_path = _seed_track(
+        db,
+        tmp_path,
+        imported_release_title="Crazy P - Heartbreaker (Huxley Remix) [FLAC 16bit] [WEB]",
+        cutoff_met=False,
+    )
+    prof = _to_quality_profile(db.get_default_quality_profile())
+    floor_before = current_upgrade_floor(
+        db, prof, "FLAC 16bit", track_id="trk-hb", album_id="alb-hb"
+    )
+    original_bytes = existing_path.read_bytes()
+
+    db.create_active_download(
+        ActiveDownload(
+            id="dl-worse",
+            client_id="c1",
+            title="Crazy P - Heartbreaker (Huxley Remix) [FLAC 16bit]",
+            artist="Crazy P",
+            item_type="track",
+            status=DownloadStatus.DOWNLOADING.value,
+            download_hash="hash-worse",
+            album_id="alb-hb",
+            track_id="trk-hb",
+        )
+    )
+    dl = staging / "Crazy.P.Heartbreaker.FLAC.Worse"
+    staged_file = dl / "01 - Heartbreaker (Huxley Remix).flac"
+    _flac(staged_file, payload=b"worse-16bit")
+    metas = {
+        "01 - Heartbreaker (Huxley Remix).flac": {
+            "title": "Heartbreaker (Huxley Remix)",
+            "track_number": 1,
+            "duration": 410.0,
+            "bits_per_sample": 16,
+        }
+    }
+
+    stats, _, _ = _run_worker(db, dl, staging, metas)
+
+    assert stats["imported"] == 0
+    assert stats["failed"] == 0
+    assert existing_path.read_bytes() == original_bytes
+    floor_after = current_upgrade_floor(
+        db, prof, "FLAC 16bit", track_id="trk-hb", album_id="alb-hb"
+    )
+    assert floor_after == floor_before
+    assert (
+        db.get_imported_release_title(track_id="trk-hb", album_id="alb-hb")
+        == "Crazy P - Heartbreaker (Huxley Remix) [FLAC 16bit] [WEB]"
+    )
+    with db.reader() as conn:
+        dl_imported_rows = conn.execute(
+            "SELECT COUNT(*) FROM download_history WHERE event = 'imported' AND download_id = ?",
+            ("dl-worse",),
+        ).fetchone()[0]
+    assert dl_imported_rows == 0
+
+
+def test_not_better_copy_blocklisted_not_satisfied(tmp_path: Path, db: Database) -> None:
+    _, staging, existing_path = _seed_track(
+        db,
+        tmp_path,
+        imported_release_title="Crazy P - Heartbreaker (Huxley Remix) [FLAC 16bit] [WEB]",
+        cutoff_met=False,
+    )
+    db.create_request(
+        MusicRequest(
+            id="req-unmet",
+            user_id="u1",
+            item_type="track",
+            title="Heartbreaker (Huxley Remix)",
+            artist="Crazy P",
+            album="Heartbreaker",
+            status=RequestStatus.APPROVED,
+            quality_profile_id="qp-score",
+            current_quality="FLAC 16bit",
+            cutoff_met=0,
+        )
+    )
+    # Create an older download linked to a Soulseek challenge to verify the discard does not dismiss it.
+    db.create_active_download(
+        ActiveDownload(
+            id="dl-older-chal",
+            request_id="req-unmet",
+            client_id="c1",
+            title="Crazy P - Heartbreaker (Huxley Remix) [FLAC 24bit] [PeerA]",
+            artist="Crazy P",
+            item_type="track",
+            status=DownloadStatus.FAILED.value,
+            download_hash="peera::/music/hb.flac",
+            album_id="alb-hb",
+            track_id="trk-hb",
+        )
+    )
+    # Mislabeled 24-bit release whose actual audio is 16-bit FLAC (not better than existing 16-bit).
+    db.create_active_download(
+        ActiveDownload(
+            id="dl-mislabeled",
+            request_id="req-unmet",
+            client_id="c1",
+            title="Crazy P - Heartbreaker (Huxley Remix) [FLAC 24bit]",
+            artist="Crazy P",
+            item_type="track",
+            status=DownloadStatus.DOWNLOADING.value,
+            download_hash="hash-mislabeled",
+            album_id="alb-hb",
+            track_id="trk-hb",
+        )
+    )
+    dl = staging / "Crazy.P.Heartbreaker.Mislabeled24"
+    staged_file = dl / "01 - Heartbreaker (Huxley Remix).flac"
+    _flac(staged_file, payload=b"fake-24bit-actually-16bit")
+    metas = {
+        "01 - Heartbreaker (Huxley Remix).flac": {
+            "title": "Heartbreaker (Huxley Remix)",
+            "track_number": 1,
+            "duration": 410.0,
+            "bits_per_sample": 16,
+        }
+    }
+
+    stats, driver, _ = _run_worker(db, dl, staging, metas)
+
+    assert stats["imported"] == 0
+    assert stats["failed"] == 0
+    driver.cleanup_completed.assert_called_once()
+    assert existing_path.read_bytes().endswith(b"original-16bit")
+
+    expected_msg = "Not better than the file you already have — discarded"
+    settled = db.get_active_download("dl-mislabeled")
+    assert settled is not None
+    assert settled["status"] == DownloadStatus.IMPORTED.value
+    assert settled["error_message"] == expected_msg
+
+    bl = db.list_blocklist()
+    assert len(bl) == 1
+    assert bl[0]["scope"] == "release"
+    assert bl[0]["reason"] == expected_msg
+    assert db.is_blocklisted(
+        release_title="Crazy P - Heartbreaker (Huxley Remix) [FLAC 24bit]",
+        info_hash="hash-mislabeled",
+    )
+
+    req = db.get_request("req-unmet")
+    assert req is not None
+    assert req["status"] == RequestStatus.APPROVED.value
+    assert req["cutoff_met"] == 0
+
+    older = db.get_active_download("dl-older-chal")
+    assert older is not None
+    with db.reader() as conn:
+        assert slskd_challenges._newer_download_state(conn, older) is None
+
+
+def test_not_better_copy_keeps_slskd_pin(tmp_path: Path, db: Database) -> None:
+    _, staging, existing_path = _seed_track(
+        db,
+        tmp_path,
+        imported_release_title="Crazy P - Heartbreaker (Huxley Remix) [FLAC 16bit] [WEB]",
+        cutoff_met=False,
+    )
+    pin_id = "rarepeer::/music/Crazy P - Heartbreaker [FLAC 24bit].flac"
+    db.pin_slskd_source(
+        release_id=pin_id,
+        track_id="trk-hb",
+        album_id="alb-hb",
+        username="rarepeer",
+        filename="/music/Crazy P - Heartbreaker [FLAC 24bit].flac",
+        size_bytes=50_000_000,
+        title="Crazy P - Heartbreaker (Huxley Remix) [FLAC 24bit]",
+        artist="Crazy P",
+        quality="FLAC 24bit",
+        score=1000,
+    )
+    db.create_active_download(
+        ActiveDownload(
+            id="dl-slskd-dup",
+            client_id="c1",
+            title="Crazy P - Heartbreaker (Huxley Remix) [FLAC 16bit]",
+            artist="Crazy P",
+            item_type="track",
+            status=DownloadStatus.DOWNLOADING.value,
+            download_hash="otherpeer::/music/hb16.flac",
+            album_id="alb-hb",
+            track_id="trk-hb",
+        )
+    )
+    dl = staging / "slskd-dup"
+    staged_file = dl / "01 - Heartbreaker (Huxley Remix).flac"
+    _flac(staged_file, payload=b"slskd-16bit-dup")
+    metas = {
+        "01 - Heartbreaker (Huxley Remix).flac": {
+            "title": "Heartbreaker (Huxley Remix)",
+            "track_number": 1,
+            "duration": 410.0,
+            "bits_per_sample": 16,
+        }
+    }
+
+    stats, _, _ = _run_worker(db, dl, staging, metas)
+
+    assert stats["imported"] == 0
+    assert stats["failed"] == 0
+    assert existing_path.read_bytes().endswith(b"original-16bit")
+    assert db.get_slskd_pin(pin_id) is not None
+    assert db.slskd_user_reliability("otherpeer")["successes"] == 0
+
+
+def test_request_upgrade_uses_request_history(tmp_path: Path, db: Database) -> None:
+    _, staging, existing_path = _seed_track(
+        db,
+        tmp_path,
+        imported_release_title=None,
+        cutoff_met=False,
+    )
+    db.create_request(
+        MusicRequest(
+            id="req-hist",
+            user_id="u1",
+            item_type="track",
+            title="Heartbreaker (Huxley Remix)",
+            artist="Crazy P",
+            album="Heartbreaker",
+            status=RequestStatus.AVAILABLE,
+            quality_profile_id="qp-score",
+            current_quality="FLAC 16bit",
+            cutoff_met=0,
+        )
+    )
+    # History stored under request_id only (no track_id / album_id).
+    db.record_download_event(
+        "imported",
+        request_id="req-hist",
+        release_title="Crazy P - Heartbreaker (Huxley Remix) [FLAC 16bit]",
+    )
+    db.create_active_download(
+        ActiveDownload(
+            id="dl-req-upg",
+            request_id="req-hist",
+            client_id="c1",
+            title="Crazy P - Heartbreaker (Huxley Remix) [FLAC 16bit] [WEB]",
+            artist="Crazy P",
+            item_type="track",
+            status=DownloadStatus.DOWNLOADING.value,
+            download_hash="hash-req-upg",
+            album_id="alb-hb",
+            track_id="trk-hb",
+        )
+    )
+    dl = staging / "req-upg-web"
+    staged_file = dl / "01 - Heartbreaker (Huxley Remix).flac"
+    _flac(staged_file, payload=b"req-upgraded-web-16bit")
+    metas = {
+        "01 - Heartbreaker (Huxley Remix).flac": {
+            "title": "Heartbreaker (Huxley Remix)",
+            "track_number": 1,
+            "duration": 410.0,
+            "bits_per_sample": 16,
+        }
+    }
+
+    stats, _, _ = _run_worker(db, dl, staging, metas)
+
+    assert stats["imported"] == 1
+    assert stats["failed"] == 0
+    assert existing_path.read_bytes().endswith(b"req-upgraded-web-16bit")
+
+
+def test_request_without_profile_uses_default_like_sweep(tmp_path: Path, db: Database) -> None:
+    music, staging, existing_path = _seed_track(
+        db,
+        tmp_path,
+        imported_release_title="Crazy P - Heartbreaker (Huxley Remix) [FLAC 16bit]",
+        cutoff_met=False,
+    )
+    # Artist has its own profile where WEB has no score bonus (so under artist profile WEB would NOT beat plain).
+    db.upsert_quality_profile(
+        QualityProfile(
+            id="qp-artist-strict",
+            name="Artist Strict",
+            cutoff="FLAC 24bit",
+            items=[
+                QualityProfileItem(quality="FLAC 24bit", allowed=True, weight=1000),
+                QualityProfileItem(quality="FLAC 16bit", allowed=True, weight=900),
+            ],
+            custom_formats=[],
+            min_upgrade_format_score=1,
+            is_default=False,
+        )
+    )
+    db.upsert_library_artist(
+        LibraryArtist(
+            id="art-cp",
+            name="Crazy P",
+            path=str(music / "Crazy P"),
+            quality_profile_id="qp-artist-strict",
+        )
+    )
+    # Request has no quality_profile_id -> must resolve to default profile (qp-score with WEB +50), not artist profile.
+    db.create_request(
+        MusicRequest(
+            id="req-noprof",
+            user_id="u1",
+            item_type="track",
+            title="Heartbreaker (Huxley Remix)",
+            artist="Crazy P",
+            album="Heartbreaker",
+            status=RequestStatus.AVAILABLE,
+            quality_profile_id=None,
+            current_quality="FLAC 16bit",
+            cutoff_met=0,
+        )
+    )
+    db.create_active_download(
+        ActiveDownload(
+            id="dl-req-default",
+            request_id="req-noprof",
+            client_id="c1",
+            title="Crazy P - Heartbreaker (Huxley Remix) [FLAC 16bit] [WEB]",
+            artist="Crazy P",
+            item_type="track",
+            status=DownloadStatus.DOWNLOADING.value,
+            download_hash="hash-req-default",
+            album_id="alb-hb",
+            track_id="trk-hb",
+        )
+    )
+    dl = staging / "req-default-web"
+    staged_file = dl / "01 - Heartbreaker (Huxley Remix).flac"
+    _flac(staged_file, payload=b"default-profile-web-upgrade")
+    metas = {
+        "01 - Heartbreaker (Huxley Remix).flac": {
+            "title": "Heartbreaker (Huxley Remix)",
+            "track_number": 1,
+            "duration": 410.0,
+            "bits_per_sample": 16,
+        }
+    }
+
+    stats, _, _ = _run_worker(db, dl, staging, metas)
+
+    assert stats["imported"] == 1
+    assert stats["failed"] == 0
+    assert existing_path.read_bytes().endswith(b"default-profile-web-upgrade")
+
+
+def test_same_tier_upgrade_uses_protocol_and_indexer_context(tmp_path: Path, db: Database) -> None:
+    _, staging, existing_path = _seed_track(
+        db,
+        tmp_path,
+        imported_release_title="Crazy P - Heartbreaker (Huxley Remix) [FLAC 16bit]",
+        cutoff_met=False,
+    )
+    cf = db.create_custom_format(
+        {
+            "name": "Torrent Bonus",
+            "specifications": [
+                {
+                    "name": "Torrent",
+                    "implementation": "ProtocolSpecification",
+                    "negate": False,
+                    "required": True,
+                    "fields": {"value": "torrent"},
+                }
+            ],
+        }
+    )
+    db.upsert_quality_profile(
+        QualityProfile(
+            id="qp-score",
+            name="Score Profile",
+            cutoff="FLAC 24bit",
+            items=[
+                QualityProfileItem(quality="FLAC 24bit", allowed=True, weight=1000),
+                QualityProfileItem(quality="FLAC 16bit", allowed=True, weight=900),
+            ],
+            format_items=[{"format_id": cf["id"], "score": 50}],
+            min_upgrade_format_score=1,
+            is_default=True,
+        )
+    )
+    # Release profile scoped to indexer idx-1 rejecting "BADTAG" verifies indexer_id is passed.
+    db.create_release_profile(
+        {
+            "name": "Indexer 1 Rule",
+            "enabled": True,
+            "indexer_ids": ["idx-1"],
+            "ignored": ["BADTAG"],
+            "required": [],
+            "tags": [],
+        }
+    )
+    db.create_active_download(
+        ActiveDownload(
+            id="dl-proto-rejected",
+            client_id="c1",
+            title="Crazy P - Heartbreaker (Huxley Remix) [FLAC 16bit] [BADTAG]",
+            artist="Crazy P",
+            item_type="track",
+            status=DownloadStatus.DOWNLOADING.value,
+            download_hash="hash-proto-rejected",
+            album_id="alb-hb",
+            track_id="trk-hb",
+        )
+    )
+    db.set_download_release_meta("dl-proto-rejected", indexer="RED", quality="FLAC 16bit", protocol="torrent")
+    db.set_download_seed_rule("dl-proto-rejected", "idx-1", None, None, None)
+
+    dl_rej = staging / "proto-rejected"
+    staged_rej = dl_rej / "01 - Heartbreaker (Huxley Remix).flac"
+    _flac(staged_rej, payload=b"rejected-by-indexer-rule")
+    metas = {
+        "01 - Heartbreaker (Huxley Remix).flac": {
+            "title": "Heartbreaker (Huxley Remix)",
+            "track_number": 1,
+            "duration": 410.0,
+            "bits_per_sample": 16,
+        }
+    }
+
+    stats_rej, _, _ = _run_worker(db, dl_rej, staging, metas)
+    assert stats_rej["imported"] == 0
+    assert existing_path.read_bytes().endswith(b"original-16bit")
+
+    db.create_active_download(
+        ActiveDownload(
+            id="dl-proto",
+            client_id="c1",
+            title="Crazy P - Heartbreaker (Huxley Remix) [FLAC 16bit]",
+            artist="Crazy P",
+            item_type="track",
+            status=DownloadStatus.DOWNLOADING.value,
+            download_hash="hash-proto",
+            album_id="alb-hb",
+            track_id="trk-hb",
+        )
+    )
+    db.set_download_release_meta("dl-proto", indexer="RED", quality="FLAC 16bit", protocol="torrent")
+    db.set_download_seed_rule("dl-proto", "idx-1", None, None, None)
+
+    dl = staging / "proto-upgrade"
+    staged_file = dl / "01 - Heartbreaker (Huxley Remix).flac"
+    _flac(staged_file, payload=b"torrent-protocol-upgrade")
+
+    stats, _, _ = _run_worker(db, dl, staging, metas)
+
+    assert stats["imported"] == 1
+    assert stats["failed"] == 0
+    assert existing_path.read_bytes().endswith(b"torrent-protocol-upgrade")
+
+
+def test_not_better_copy_marks_request_satisfied_when_existing_cutoff_met(
+    tmp_path: Path, db: Database
+) -> None:
+    _, staging, existing_path = _seed_track(
+        db,
+        tmp_path,
+        imported_release_title="Crazy P - Heartbreaker (Huxley Remix) [FLAC 16bit] [WEB]",
+        cutoff_met=True,
+    )
+    db.create_request(
+        MusicRequest(
+            id="req-met",
+            user_id="u1",
+            item_type="track",
+            title="Heartbreaker (Huxley Remix)",
+            artist="Crazy P",
+            album="Heartbreaker",
+            status=RequestStatus.APPROVED,
+            quality_profile_id="qp-score",
+            current_quality="FLAC 16bit",
+            cutoff_met=0,
+        )
+    )
+    db.create_active_download(
+        ActiveDownload(
+            id="dl-met-dup",
+            request_id="req-met",
+            client_id="c1",
+            title="Crazy P - Heartbreaker (Huxley Remix) [FLAC 16bit]",
+            artist="Crazy P",
+            item_type="track",
+            status=DownloadStatus.DOWNLOADING.value,
+            download_hash="hash-met-dup",
+            album_id="alb-hb",
+            track_id="trk-hb",
+        )
+    )
+    dl = staging / "met-dup"
+    staged_file = dl / "01 - Heartbreaker (Huxley Remix).flac"
+    _flac(staged_file, payload=b"met-dup-16bit")
+    metas = {
+        "01 - Heartbreaker (Huxley Remix).flac": {
+            "title": "Heartbreaker (Huxley Remix)",
+            "track_number": 1,
+            "duration": 410.0,
+            "bits_per_sample": 16,
+        }
+    }
+
+    stats, _, _ = _run_worker(db, dl, staging, metas)
+
+    assert stats["imported"] == 0
+    assert stats["failed"] == 0
+    assert existing_path.read_bytes().endswith(b"original-16bit")
+    req = db.get_request("req-met")
+    assert req is not None
+    assert req["status"] == RequestStatus.AVAILABLE.value
+    assert req["cutoff_met"] == 1
+    assert db.list_blocklist()[0]["reason"] == NOT_BETTER_DISCARD_MESSAGE
