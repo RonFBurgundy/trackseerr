@@ -287,10 +287,6 @@ contributions. Priority: P1 = user-facing bug or data risk, P2 = noticeable fric
     preview does a fuller lookup, so the art appears there. Fix: return the matched Deezer album's cover with its id
     and prefer it over CAA; fall back to CAA, then to the preview's lookup (cached) for unresolved items. Live
     2026-12-10: 8 of 94 For Me items without a cover, all in `lb_recordings` / `lb_release_groups`.
-38. **P2 · Same-title release by the same artist blurs Discover status** (2026-12-10). Death from Above 1979
-    "Private Lives": the upcoming album (2027-01-29, monitored) shows "Partly here" because the September single of
-    the same name has files. Album availability matches by artist + title (`library_availability.get_item_availability`);
-    prefer the foreign id / release date / track count when several library albums share a title.
 39. **P3 · Lidarr mode: For Me library check** (audit BUG-6 remainder). `trackseerr/for_me.py` filters owned artists
     and tracks against native tables only (`_library_clean_names` ~L119); in Lidarr mode use `lidarr_library.snapshot`.
 40. **P3 · For Me release-date strip can be 12 h stale** (audit INC-7.3). `release_status` is baked into the
