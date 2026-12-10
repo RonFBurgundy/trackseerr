@@ -30,6 +30,80 @@ def _artist_row(
     return artist_row
 
 
+def _build_track_availability(db: Database, track_row: dict[str, Any]) -> dict[str, Any]:
+    file_row = db.get_library_file_for_track(track_row["id"])
+    if file_row:
+        cutoff_met = bool(file_row.get("cutoff_met", True))
+        return {
+            "in_library": True,
+            "monitored": bool(track_row.get("monitored", True)),
+            "status": "available" if cutoff_met else "cutoff_unmet",
+            "quality": file_row.get("quality_name"),
+            "file_count": 1,
+            "track_count": 1,
+        }
+    return {
+        "in_library": True,
+        "monitored": bool(track_row.get("monitored", True)),
+        "status": "missing",
+        "quality": None,
+        "file_count": 0,
+        "track_count": 1,
+    }
+
+
+def _build_album_availability(db: Database, album_row: dict[str, Any]) -> dict[str, Any]:
+    tracks = db.list_library_tracks(album_id=album_row["id"], limit=500)
+    track_count = max(len(tracks), int(album_row.get("total_tracks") or 0))
+    file_count = 0
+    first_quality = None
+
+    for t in tracks:
+        fl = db.get_library_file_for_track(t["id"])
+        if fl:
+            file_count += 1
+            if not first_quality and fl.get("quality_name"):
+                first_quality = fl["quality_name"]
+
+    if file_count >= track_count and file_count > 0:
+        status_str = "available"
+    elif 0 < file_count < track_count:
+        status_str = "partial"
+    else:
+        status_str = "missing"
+
+    return {
+        "in_library": True,
+        "monitored": bool(album_row.get("monitored", True)),
+        "status": status_str,
+        "quality": first_quality,
+        "file_count": file_count,
+        "track_count": track_count,
+    }
+
+
+def _row_matches_artist(
+    db: Database,
+    artist_id: Any,
+    target_artist_id: Optional[str],
+    wanted_artist_clean: str,
+) -> bool:
+    if not wanted_artist_clean:
+        return False
+    aid = str(artist_id or "")
+    if not aid:
+        return False
+    if target_artist_id and aid == target_artist_id:
+        return True
+    artist = db.get_library_artist(aid)
+    if not artist:
+        return False
+    return (
+        artist.get("clean_name") == wanted_artist_clean
+        or clean_library_name(artist.get("name") or "") == wanted_artist_clean
+    )
+
+
 def _track_availability(
     db: Database,
     artist_clean: str,
@@ -65,26 +139,7 @@ def _track_availability(
                 track_row = db._map_library_track(r)
 
     if track_row:
-        file_row = db.get_library_file_for_track(track_row["id"])
-        if file_row:
-            cutoff_met = bool(file_row.get("cutoff_met", True))
-            status_str = "available" if cutoff_met else "cutoff_unmet"
-            return {
-                "in_library": True,
-                "monitored": bool(track_row.get("monitored", True)),
-                "status": status_str,
-                "quality": file_row.get("quality_name"),
-                "file_count": 1,
-                "track_count": 1,
-            }
-        return {
-            "in_library": True,
-            "monitored": bool(track_row.get("monitored", True)),
-            "status": "missing",
-            "quality": None,
-            "file_count": 0,
-            "track_count": 1,
-        }
+        return _build_track_availability(db, track_row)
 
     return None
 
@@ -117,33 +172,7 @@ def _album_availability(
                     album_row = db._map_library_album(r)
 
         if album_row:
-            tracks = db.list_library_tracks(album_id=album_row["id"], limit=500)
-            track_count = max(len(tracks), int(album_row.get("total_tracks") or 0))
-            file_count = 0
-            first_quality = None
-
-            for t in tracks:
-                fl = db.get_library_file_for_track(t["id"])
-                if fl:
-                    file_count += 1
-                    if not first_quality and fl.get("quality_name"):
-                        first_quality = fl["quality_name"]
-
-            if file_count >= track_count and file_count > 0:
-                status_str = "available"
-            elif 0 < file_count < track_count:
-                status_str = "partial"
-            else:
-                status_str = "missing"
-
-            return {
-                "in_library": True,
-                "monitored": bool(album_row.get("monitored", True)),
-                "status": status_str,
-                "quality": first_quality,
-                "file_count": file_count,
-                "track_count": track_count,
-            }
+            return _build_album_availability(db, album_row)
 
     return None
 
@@ -167,83 +196,86 @@ def _artist_availability(
     return None
 
 
+def _pick_best_foreign_availability(
+    db: Database,
+    rows: list[dict[str, Any]],
+    builder: Any,
+    target_artist_id: Optional[str],
+    wanted_artist_clean: str,
+) -> dict[str, Any]:
+    ranked = [
+        (
+            (
+                avail["file_count"] > 0,
+                _row_matches_artist(db, row.get("artist_id"), target_artist_id, wanted_artist_clean),
+                avail["file_count"],
+                avail["monitored"],
+            ),
+            avail,
+        )
+        for row in rows
+        for avail in (builder(db, row),)
+    ]
+    return max(ranked, key=lambda pair: pair[0])[1]
+
+
 def _foreign_id_availability(
     db: Database,
     fid: str,
+    artist_clean: str = "",
 ) -> Optional[dict[str, Any]]:
+    wanted_artist_clean = clean_library_name(artist_clean) if artist_clean else ""
+    target_artist = db.get_library_artist_by_name(artist_clean) if artist_clean else None
+    target_artist_id = str(target_artist["id"]) if target_artist else None
+
     with db.reader() as conn:
-        # Foreign track lookup
-        cur = conn.execute(
-            "SELECT * FROM library_tracks WHERE foreign_track_id = ? LIMIT 1",
-            (fid,),
-        )
-        r = cur.fetchone()
-        if r:
-            t = db._map_library_track(r)
-            fl = db.get_library_file_for_track(t["id"])
-            if fl:
-                cutoff_met = bool(fl.get("cutoff_met", True))
-                return {
-                    "in_library": True,
-                    "monitored": bool(t.get("monitored", True)),
-                    "status": "available" if cutoff_met else "cutoff_unmet",
-                    "quality": fl.get("quality_name"),
-                    "file_count": 1,
-                    "track_count": 1,
-                }
-            return {
-                "in_library": True,
-                "monitored": bool(t.get("monitored", True)),
-                "status": "missing",
-                "quality": None,
-                "file_count": 0,
-                "track_count": 1,
-            }
+        track_rows = [
+            db._map_library_track(r)
+            for r in conn.execute(
+                "SELECT * FROM library_tracks WHERE foreign_track_id = ?",
+                (fid,),
+            ).fetchall()
+        ]
+        if track_rows:
+            return _pick_best_foreign_availability(
+                db, track_rows, _build_track_availability, target_artist_id, wanted_artist_clean
+            )
 
-        # Foreign album lookup
-        cur = conn.execute(
-            "SELECT * FROM library_albums WHERE foreign_album_id = ? LIMIT 1",
-            (fid,),
-        )
-        r = cur.fetchone()
-        if r:
-            alb = db._map_library_album(r)
-            tracks = db.list_library_tracks(album_id=alb["id"], limit=500)
-            track_count = max(len(tracks), int(alb.get("total_tracks") or 0))
-            file_count = 0
-            first_quality = None
-            for trk in tracks:
-                fl = db.get_library_file_for_track(trk["id"])
-                if fl:
-                    file_count += 1
-                    if not first_quality and fl.get("quality_name"):
-                        first_quality = fl["quality_name"]
-            if file_count >= track_count and file_count > 0:
-                st = "available"
-            elif 0 < file_count < track_count:
-                st = "partial"
-            else:
-                st = "missing"
-            return {
-                "in_library": True,
-                "monitored": bool(alb.get("monitored", True)),
-                "status": st,
-                "quality": first_quality,
-                "file_count": file_count,
-                "track_count": track_count,
-            }
+        album_rows = [
+            db._map_library_album(r)
+            for r in conn.execute(
+                "SELECT * FROM library_albums WHERE foreign_album_id = ?",
+                (fid,),
+            ).fetchall()
+        ]
+        if album_rows:
+            return _pick_best_foreign_availability(
+                db, album_rows, _build_album_availability, target_artist_id, wanted_artist_clean
+            )
 
-        # Foreign artist lookup
-        cur = conn.execute(
-            "SELECT * FROM library_artists WHERE foreign_artist_id = ? LIMIT 1",
-            (fid,),
-        )
-        r = cur.fetchone()
-        if r:
-            art = db._map_library_artist(r)
+        artist_rows = [
+            db._map_library_artist(r)
+            for r in conn.execute(
+                "SELECT * FROM library_artists WHERE foreign_artist_id = ?",
+                (fid,),
+            ).fetchall()
+        ]
+        if artist_rows:
+            chosen = next(
+                (
+                    art
+                    for art in artist_rows
+                    if wanted_artist_clean
+                    and (
+                        art.get("clean_name") == wanted_artist_clean
+                        or clean_library_name(art.get("name") or "") == wanted_artist_clean
+                    )
+                ),
+                artist_rows[0],
+            )
             return {
                 "in_library": True,
-                "monitored": bool(art.get("monitored", True)),
+                "monitored": bool(chosen.get("monitored", True)),
                 "status": "available",
                 "quality": None,
                 "file_count": 0,
@@ -306,7 +338,7 @@ def get_item_availability(
     # 4. Fallback: Direct foreign_id matching if names did not match
     # -------------------------------------------------------------------------
     if fid:
-        res = _foreign_id_availability(db, fid)
+        res = _foreign_id_availability(db, fid, artist_clean=artist_clean)
         if res is not None:
             return res
 
