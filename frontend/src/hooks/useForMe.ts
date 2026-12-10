@@ -88,6 +88,7 @@ export function useForMe(enabled: boolean = true): UseForMeReturn {
 
     return () => {
       cancelled = true;
+      loadedRef.current = false;
     };
   }, [enabled, scheduleStaleRefetch]);
 
