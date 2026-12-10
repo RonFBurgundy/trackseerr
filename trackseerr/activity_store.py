@@ -11,6 +11,7 @@ import uuid
 from typing import Any, Optional
 
 from trackseerr.item_history import GrabTrigger, trigger_kwargs
+from trackseerr.library_monitoring import album_released_sql
 from trackseerr.list_index import SortDef, build_index
 from trackseerr.storage_common import (
     REPLACEMENT_MESSAGE_PREFIX,
@@ -470,7 +471,10 @@ class ActivityStoreMixin:
             else:
                 if kind not in ("missing", "cutoff"):
                     raise ValueError(f"Unknown wanted list: {kind!r}")
-                frm = self._WANTED_MISSING_FROM if kind == "missing" else self._WANTED_CUTOFF_FROM
+                if kind == "missing":
+                    frm = self._WANTED_MISSING_FROM + f" AND {album_released_sql('al')}"
+                else:
+                    frm = self._WANTED_CUTOFF_FROM
                 cur = conn.execute(
                     select + frm + " ORDER BY ar.name COLLATE NOCASE ASC, t.id ASC LIMIT ?", (int(limit),)
                 )
@@ -500,7 +504,7 @@ class ActivityStoreMixin:
 
         Least recently searched first (never-searched first), so successive sweeps rotate through the whole list.
         """
-        sql = """
+        sql = f"""
             SELECT
                 t.id AS track_id,
                 t.title AS track_title,
@@ -522,6 +526,7 @@ class ActivityStoreMixin:
               AND al.monitored = 1
               AND ar.monitored = 1
               AND f.id IS NULL
+              AND {album_released_sql("al")}
             ORDER BY (t.last_searched_at IS NOT NULL) ASC, t.last_searched_at ASC,
                      ar.name ASC, al.year ASC, t.disc_number ASC, t.track_number ASC
             LIMIT ?

@@ -22,6 +22,7 @@ import httpx
 from trackseerr import delay_gate
 from trackseerr.exclusions import find_exclusion
 from trackseerr.indexer_status import indexer_status
+from trackseerr.library_monitoring import request_unreleased_until
 from trackseerr.acquisition_coordinator import (
     acquisition_coordinator,
     NoClientAvailable,
@@ -797,6 +798,9 @@ class WantedBacklogWorker:
     ) -> None:
         """Convert unfulfilled requests into search tuples and append to items_to_search."""
         for r in unfulfilled_requests:
+            if until := request_unreleased_until(ctx.db, r):
+                logger.info("Skipping request %s: not released until %s", r.get("id"), until)
+                continue
             is_upgrade = (r.get("status") == "available" or r.get("cutoff_met") == 0)
             if self._skip_owned_track_request(ctx, r, is_upgrade):
                 continue

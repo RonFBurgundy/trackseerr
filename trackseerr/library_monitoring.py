@@ -8,7 +8,7 @@ that the two agree.
 from __future__ import annotations
 
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from typing import Any, Mapping, Optional, Sequence
 
 NATIVE_MONITOR_OPTIONS: tuple[str, ...] = (
@@ -192,6 +192,57 @@ def _parse_partial_date(value: object) -> Optional[date]:
         return None
 
 
+def _parse_release_day(release_date: object, year: Optional[int] = None) -> Optional[date]:
+    """Parses a release date (including ISO-8601 timestamps like ``2027-01-29T08:00:00Z``) or year to a calendar date."""
+    if release_date is not None:
+        s = str(release_date).strip()
+        if len(s) >= 10 and s[4:5] == "-" and s[7:8] == "-":
+            parsed = _parse_partial_date(s[:10])
+            if parsed is not None:
+                return parsed
+        parsed = _parse_partial_date(s)
+        if parsed is not None:
+            return parsed
+    return _album_date(None, year)
+
+
+def is_unreleased(
+    release_date: object, year: Optional[int] = None, *, today: Optional[date] = None
+) -> bool:
+    """True when the release's calendar day is strictly after today (UTC). Unknown dates return False."""
+    day = _parse_release_day(release_date, year)
+    if day is None:
+        return False
+    ref = today if today is not None else datetime.now(timezone.utc).date()
+    return day > ref
+
+
+def format_release_day(release_date: object, year: Optional[int] = None) -> Optional[str]:
+    """Returns ISO ``YYYY-MM-DD`` for a parseable release date/year, or None."""
+    day = _parse_release_day(release_date, year)
+    return day.isoformat() if day is not None else None
+
+
+def request_unreleased_until(db: Any, req: Mapping[str, Any]) -> Optional[str]:
+    """Returns the ISO release day if ``req`` (or its linked catalog album) is not out yet, else None."""
+    raw_date = req.get("release_date")
+    if _parse_release_day(raw_date) is not None:
+        return format_release_day(raw_date) if is_unreleased(raw_date) else None
+
+    album_id = req.get("catalog_album_id")
+    track_id = req.get("catalog_track_id")
+    if not album_id and not track_id and req.get("id") and hasattr(db, "get_request_catalog_link"):
+        track_id, album_id = db.get_request_catalog_link(str(req["id"]))
+    if not album_id and track_id and hasattr(db, "get_library_track"):
+        trk = db.get_library_track(str(track_id))
+        album_id = trk.get("album_id") if trk else None
+    if album_id and hasattr(db, "get_library_album"):
+        alb = db.get_library_album(str(album_id))
+        if alb and is_unreleased(alb.get("release_date"), alb.get("year")):
+            return format_release_day(alb.get("release_date"), alb.get("year"))
+    return None
+
+
 def _album_date(release_date: object, year: Optional[int]) -> Optional[date]:
     parsed = _parse_partial_date(release_date)
     if parsed is not None:
@@ -293,6 +344,27 @@ ALBUM_DATE_SQL = (
     "WHEN a.release_date GLOB '[0-9][0-9][0-9][0-9]' AND a.release_date <> '0000' THEN a.release_date || '-01-01' "
     "WHEN a.year IS NOT NULL THEN printf('%04d-01-01', a.year) END"
 )
+
+
+def album_day_sql(alias: str = "al") -> str:
+    """SQL expression resolving an album's release day (including ISO timestamps) to ``YYYY-MM-DD`` or NULL."""
+    d10 = f"substr({alias}.release_date, 1, 10)"
+    return (
+        "CASE "
+        f"WHEN {d10} GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]' AND {d10} NOT GLOB '0000*' "
+        f"AND date({d10}) = {d10} THEN {d10} "
+        f"WHEN {alias}.release_date GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]' AND {alias}.release_date NOT GLOB '0000*' "
+        f"AND date({alias}.release_date || '-01') = {alias}.release_date || '-01' THEN {alias}.release_date || '-01' "
+        f"WHEN {alias}.release_date GLOB '[0-9][0-9][0-9][0-9]' AND {alias}.release_date <> '0000' "
+        f"THEN {alias}.release_date || '-01-01' "
+        f"WHEN {alias}.year IS NOT NULL AND {alias}.year > 0 THEN printf('%04d-01-01', {alias}.year) END"
+    )
+
+
+def album_released_sql(alias: str = "al") -> str:
+    """SQL predicate that is true when the album is released on or before today (UTC), or its date is unknown."""
+    day = album_day_sql(alias)
+    return f"(({day}) IS NULL OR ({day}) <= date('now'))"
 ALBUM_TYPE_SQL = (
     "CASE LOWER(TRIM(COALESCE(NULLIF(a.album_type, ''), 'album'))) "
     "WHEN 'studio' THEN 'album' WHEN 'singles' THEN 'single' WHEN 'eps' THEN 'ep' "

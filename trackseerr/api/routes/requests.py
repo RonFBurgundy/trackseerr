@@ -39,6 +39,7 @@ from trackseerr.clients.lidarr import LidarrClient
 from trackseerr.config import Config
 from trackseerr.item_history import TRIGGER_REQUEST_APPROVED, TRIGGER_RETRY, request_trigger
 from trackseerr.library_manager import ModeChanged, dispatch_to_lidarr, native_is_configured, run_for_mode
+from trackseerr.library_monitoring import request_unreleased_until
 from trackseerr.mb_metadata_store import get_shared_discovery_client, get_shared_enricher
 from trackseerr.models import (
     NotificationEvent,
@@ -384,6 +385,9 @@ def _native_dispatch_one(db: Database, req: dict[str, Any], actor_user_id: Optio
         )
     except Exception as e:
         logger.error("Error seeding catalog for approved request %s (%s)", request_id, type(e).__name__)
+    if until := request_unreleased_until(db, req):
+        logger.info("Not released until %s; will search after release", until)
+        return
     try:
         grab_res = acquisition_coordinator.search_and_grab(
             artist=req["artist"],

@@ -28,6 +28,7 @@ from trackseerr.item_history import (
 )
 from trackseerr.library_availability import get_item_availability
 from trackseerr.library_manager import ModeChanged, dispatch_to_lidarr, native_is_configured, run_for_mode
+from trackseerr.library_monitoring import request_unreleased_until
 from trackseerr.models import MusicRequest, NotificationEvent, RequestStatus, UserPermission
 from trackseerr.notifications import notification_dispatcher
 from trackseerr.storage import Database, clean_library_name
@@ -514,6 +515,9 @@ def run_submission_followups(
 
     def _native_followup() -> bool:
         if not native_is_configured(db):
+            return False
+        if until := request_unreleased_until(db, created):
+            logger.info("Not released until %s; will search after release", until)
             return False
         try:
             grab_res = acquisition_coordinator.search_and_grab(
