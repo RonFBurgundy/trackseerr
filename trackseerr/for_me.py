@@ -15,6 +15,7 @@ import requests
 
 from trackseerr.api.routes.calendar import _collect_calendar_items
 from trackseerr.api.routes.discovery import _gateway_core_client
+from trackseerr.clients.discovery import DiscoveryUpstreamError
 from trackseerr.clients.import_lists.base import ImportListItem
 from trackseerr.clients.lidarr import LidarrApiError
 from trackseerr.exclusions import find_exclusion
@@ -368,6 +369,93 @@ def _build_release_rows(db: Any, config: Any, discovery: Any) -> list[dict[str, 
     return rows
 
 
+def _non_empty_cover(item: Optional[dict[str, Any]]) -> Optional[str]:
+    if not isinstance(item, dict):
+        return None
+    cover = item.get("cover_url")
+    return cover.strip() if isinstance(cover, str) and cover.strip() else None
+
+
+def _fill_resolved_track_cover(
+    discovery: Any,
+    res: dict[str, Any],
+    artist: str,
+    album: Optional[str],
+) -> dict[str, Any]:
+    if _non_empty_cover(res):
+        return res
+    copy = dict(res)
+    album_id = copy.get("album_discovery_id")
+    if isinstance(album_id, str) and album_id.strip():
+        try:
+            details = discovery.get_album_details(album_id.strip())
+        except (requests.RequestException, ValueError, DiscoveryUpstreamError) as exc:
+            logger.debug("Album cover lookup failed for '%s': %s", album_id, exc)
+            details = None
+        cover = _non_empty_cover(details)
+        if cover:
+            copy["cover_url"] = cover
+            return copy
+    album_title = str(copy.get("album") or album or "").strip()
+    if album_title:
+        cover = _non_empty_cover(resolve_album_discovery(discovery, artist, album_title))
+        if cover:
+            copy["cover_url"] = cover
+    return copy
+
+
+def _fallback_track_cover_from_results(
+    results: list[Any],
+    target_artist: str,
+    title: str,
+) -> Optional[dict[str, Any]]:
+    for res in results:
+        if not isinstance(res, dict) or not _non_empty_cover(res):
+            continue
+        res_artist = clean_library_name(str(res.get("artist") or ""))
+        same_artist = bool(
+            res_artist and target_artist and (res_artist in target_artist or target_artist in res_artist)
+        )
+        if same_artist and (titles_match(res.get("title"), title) or res_artist == target_artist):
+            return res
+    return None
+
+
+def _attach_unresolved_track_art(
+    item: dict[str, Any],
+    discovery: Any,
+    results: list[Any],
+    target_artist: str,
+    artist: str,
+    title: str,
+    album: Optional[str],
+    artist_cache: Optional[dict[str, Optional[str]]],
+) -> None:
+    artist_disc_id = artist_discovery_id(discovery, artist, artist_cache)
+    if artist_disc_id:
+        item["artist_discovery_id"] = artist_disc_id
+    if album:
+        matched_album = resolve_album_discovery(discovery, artist, album)
+        if matched_album is not None:
+            item["album_discovery_id"] = str(matched_album["id"])
+            cover = _non_empty_cover(matched_album)
+            if cover:
+                item["cover_url"] = cover
+            if not item.get("artist_discovery_id") and matched_album.get("artist_discovery_id"):
+                item["artist_discovery_id"] = matched_album["artist_discovery_id"]
+            if cover:
+                return
+    fallback = _fallback_track_cover_from_results(results, target_artist, title)
+    if fallback is not None:
+        cover = _non_empty_cover(fallback)
+        if cover:
+            item["cover_url"] = cover
+        if not item.get("album_discovery_id") and fallback.get("album_discovery_id"):
+            item["album_discovery_id"] = fallback["album_discovery_id"]
+        if not item.get("artist_discovery_id") and fallback.get("artist_discovery_id"):
+            item["artist_discovery_id"] = fallback["artist_discovery_id"]
+
+
 def resolve_track_item(
     discovery: Any,
     artist: str,
@@ -389,7 +477,7 @@ def resolve_track_item(
         if clean_library_name(str(res.get("artist") or "")) == target_artist and titles_match(
             res.get("title"), title
         ):
-            return res
+            return _fill_resolved_track_cover(discovery, res, artist, album)
     item: dict[str, Any] = {
         "id": f"{source_prefix}:{clean_library_name(artist)}:{clean_library_name(title)}",
         "item_type": "track",
@@ -397,9 +485,7 @@ def resolve_track_item(
         "artist": artist,
         "album": album,
     }
-    artist_disc_id = artist_discovery_id(discovery, artist, artist_cache)
-    if artist_disc_id:
-        item["artist_discovery_id"] = artist_disc_id
+    _attach_unresolved_track_art(item, discovery, results, target_artist, artist, title, album, artist_cache)
     return item
 
 

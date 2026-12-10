@@ -277,8 +277,10 @@ def test_duplicate_catalog_ids_dropped(monkeypatch):
     monkeypatch.setattr(discover_charts, "fetch_sitewide", fake_fetch)
     monkeypatch.setattr(
         discover_charts.for_me,
-        "resolve_album_discovery_id",
-        lambda _d, artist, _title: "deezer:album:100" if artist == "Portishead" else "deezer:album:200",
+        "resolve_album_discovery",
+        lambda _d, artist, _title: (
+            {"id": "deezer:album:100"} if artist == "Portishead" else {"id": "deezer:album:200"}
+        ),
     )
 
     items = discover_charts._build_row_items(MagicMock(), "lb_release_groups", "release_groups")
@@ -317,7 +319,7 @@ def test_at_most_two_per_artist_in_song_and_album_rows(monkeypatch):
     )
     monkeypatch.setattr(
         discover_charts.for_me,
-        "resolve_album_discovery_id",
+        "resolve_album_discovery",
         lambda _d, _artist, _title: None,
     )
 
@@ -353,7 +355,7 @@ def test_artist_row_not_capped(monkeypatch):
 def test_unresolved_release_group_id_uses_mbid(monkeypatch):
     monkeypatch.setattr(
         discover_charts.for_me,
-        "resolve_album_discovery_id",
+        "resolve_album_discovery",
         lambda _d, _artist, _title: None,
     )
 
@@ -371,3 +373,147 @@ def test_unresolved_release_group_id_uses_mbid(monkeypatch):
     assert without_mbid is not None
     assert without_mbid["id"].startswith("listenbrainz:rg:")
     assert "portishead" in without_mbid["id"]
+
+
+def test_release_group_prefers_provider_cover_over_caa():
+    discovery = MagicMock()
+    discovery.search.return_value = [
+        {
+            "id": "deezer:album:1159475301",
+            "artist": "Portishead",
+            "title": "Dummy",
+            "cover_url": "https://cdn.deezer.com/album/dummy.jpg",
+        }
+    ]
+
+    card = discover_charts._resolve_release_group(
+        discovery,
+        {
+            "artist_name": "Portishead",
+            "release_group_name": "Dummy",
+            "release_group_mbid": "rg-1",
+            "caa_release_mbid": "caa-1",
+        },
+    )
+
+    assert card is not None
+    assert card["id"] == "deezer:album:1159475301"
+    assert card["cover_url"] == "https://cdn.deezer.com/album/dummy.jpg"
+
+
+def test_release_group_uses_caa_when_no_provider_match():
+    discovery = MagicMock()
+    discovery.search.return_value = []
+
+    card = discover_charts._resolve_release_group(
+        discovery,
+        {
+            "artist_name": "Unknown Artist",
+            "release_group_name": "Obscure Tape",
+            "release_group_mbid": "rg-2",
+            "caa_release_mbid": "caa-2",
+        },
+    )
+
+    assert card is not None
+    assert card["id"] == "listenbrainz:rg:rg-2"
+    assert card["cover_url"] == "https://coverartarchive.org/release/caa-2/front-250"
+
+
+def test_recording_resolved_track_missing_cover_copies_album_cover():
+    discovery = MagicMock()
+    discovery.search.return_value = [
+        {
+            "id": "deezer:track:555",
+            "item_type": "track",
+            "title": "Haegeum",
+            "artist": "Agust D",
+            "album": "D-DAY",
+            "album_discovery_id": "deezer:album:42",
+            "cover_url": None,
+        }
+    ]
+    discovery.get_album_details.return_value = {
+        "id": "deezer:album:42",
+        "cover_url": "https://cdn.deezer.com/album/dday.jpg",
+    }
+
+    card = discover_charts._resolve_recording(
+        discovery,
+        {"artist_name": "Agust D", "track_name": "Haegeum", "release_name": "D-DAY"},
+        "lb_recordings",
+    )
+
+    assert card is not None
+    assert card["id"] == "deezer:track:555"
+    assert card["cover_url"] == "https://cdn.deezer.com/album/dday.jpg"
+
+
+def test_unresolved_recording_with_resolved_album_gets_cover():
+    discovery = MagicMock()
+    discovery.search.side_effect = [
+        [],  # track search yields nothing
+        [
+            {
+                "id": "deezer:album:777",
+                "item_type": "album",
+                "artist": "CODE KUNST, Jung Kook",
+                "title": "Prankstar Single",
+                "cover_url": "https://cdn.deezer.com/album/prankstar.jpg",
+            }
+        ],
+    ]
+    discovery.search_artist.return_value = None
+
+    card = discover_charts._resolve_recording(
+        discovery,
+        {
+            "artist_name": "CODE KUNST, Jung Kook",
+            "track_name": "Prankstar",
+            "release_name": "Prankstar Single",
+        },
+        "lb_recordings",
+    )
+
+    assert card is not None
+    assert card["id"] == "listenbrainz:code kunst jung kook:prankstar"
+    assert card["album_discovery_id"] == "deezer:album:777"
+    assert card["cover_url"] == "https://cdn.deezer.com/album/prankstar.jpg"
+
+
+def test_unresolved_recording_falls_back_to_track_search_cover_then_caa():
+    discovery = MagicMock()
+    discovery.search.return_value = [
+        {
+            "id": "deezer:track:888",
+            "item_type": "track",
+            "artist": "CODE KUNST",
+            "title": "Prankstar",
+            "album_discovery_id": "deezer:album:889",
+            "cover_url": "https://cdn.deezer.com/album/prankstar-track.jpg",
+        }
+    ]
+    discovery.search_artist.return_value = None
+
+    card = discover_charts._resolve_recording(
+        discovery,
+        {"artist_name": "CODE KUNST, Jung Kook", "track_name": "Prankstar"},
+        "lb_recordings",
+    )
+
+    assert card is not None
+    assert card["cover_url"] == "https://cdn.deezer.com/album/prankstar-track.jpg"
+    assert card["album_discovery_id"] == "deezer:album:889"
+
+    discovery_empty = MagicMock()
+    discovery_empty.search.return_value = []
+    discovery_empty.search_artist.return_value = None
+
+    card_caa = discover_charts._resolve_recording(
+        discovery_empty,
+        {"artist_name": "Unknown", "track_name": "Song", "caa_release_mbid": "caa-rec-1"},
+        "lb_recordings",
+    )
+
+    assert card_caa is not None
+    assert card_caa["cover_url"] == "https://coverartarchive.org/release/caa-rec-1/front-250"
