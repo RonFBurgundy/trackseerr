@@ -119,6 +119,9 @@ def _resolve_artist(discovery: Any, entry: dict[str, Any]) -> Optional[dict[str,
 def _build_row_items(discovery: Any, row_key: str, lb_kind: str) -> list[dict[str, Any]]:
     raw = fetch_sitewide(lb_kind)
     items: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    artist_counts: dict[str, int] = {}
+    cap_per_artist = lb_kind in ("recordings", "release_groups")
     for entry in raw:
         if lb_kind == "recordings":
             card = _resolve_recording(discovery, entry, row_key)
@@ -126,8 +129,20 @@ def _build_row_items(discovery: Any, row_key: str, lb_kind: str) -> list[dict[st
             card = _resolve_release_group(discovery, entry)
         else:
             card = _resolve_artist(discovery, entry)
-        if card is not None:
-            items.append(card)
+        if card is None:
+            continue
+        item_id = str(card.get("id") or "")
+        if item_id and item_id in seen_ids:
+            continue
+        if cap_per_artist:
+            artist_key = clean_library_name(str(card.get("artist") or ""))
+            if artist_key and artist_counts.get(artist_key, 0) >= 2:
+                continue
+            if artist_key:
+                artist_counts[artist_key] = artist_counts.get(artist_key, 0) + 1
+        if item_id:
+            seen_ids.add(item_id)
+        items.append(card)
     return items
 
 
