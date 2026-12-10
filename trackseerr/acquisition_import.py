@@ -1668,7 +1668,13 @@ class ImportPipelineMixin(ImportCatalogMixin):
         elif _is_dj_mix_album(job.target_album):
             return False
 
-        result = fingerprint_verdict(af, ctx.media_settings, track)
+        artist_row = (
+            job.db.get_library_artist(str(track["artist_id"]))
+            if job.db is not None and track.get("artist_id") is not None
+            else None
+        )
+        artist_name = (artist_row.get("name") if artist_row else None) or job.item.get("artist")
+        result = fingerprint_verdict(af, ctx.media_settings, track, artist_name=artist_name)
         if not result:
             return False
         verdict = result.get("wrong_song")
