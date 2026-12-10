@@ -376,6 +376,58 @@ def test_release_rows_skip_unknown_titles(db: Database, config: Config, user: di
     assert all(r["key"] not in {"soon", "new"} for r in rows)
 
 
+def test_release_rows_attach_deezer_album_id(db: Database, config: Config, user: dict, monkeypatch) -> None:
+    monkeypatch.setattr(for_me, "lastfm_top_tracks", lambda *_a, **_kw: [])
+    monkeypatch.setattr(for_me, "listenbrainz_picks", lambda *_a, **_kw: [])
+
+    today = datetime.now(timezone.utc).date()
+    art = db.upsert_library_artist({"id": "art-dz", "name": "Daft Punk"})
+    db.upsert_library_album(
+        {
+            "id": "alb-dz",
+            "artist_id": art["id"],
+            "title": "Discovery",
+            "release_date": (today + timedelta(days=5)).isoformat(),
+            "total_tracks": 1,
+        }
+    )
+
+    discovery = _mock_discovery()
+    discovery.search.side_effect = None
+    discovery.search.return_value = [{"id": "deezer:album:9", "artist": "Daft Punk", "title": "Discovery"}]
+    rows = for_me.build_rows(db, config, discovery, user)
+    soon_row = next(r for r in rows if r["key"] == "soon")
+    item = soon_row["items"][0]
+    assert item["id"] == "library:album:alb-dz"
+    assert item["album_discovery_id"] == "deezer:album:9"
+
+
+def test_release_rows_skip_non_matching_album(db: Database, config: Config, user: dict, monkeypatch) -> None:
+    monkeypatch.setattr(for_me, "lastfm_top_tracks", lambda *_a, **_kw: [])
+    monkeypatch.setattr(for_me, "listenbrainz_picks", lambda *_a, **_kw: [])
+
+    today = datetime.now(timezone.utc).date()
+    art = db.upsert_library_artist({"id": "art-nomatch", "name": "Daft Punk"})
+    db.upsert_library_album(
+        {
+            "id": "alb-nomatch",
+            "artist_id": art["id"],
+            "title": "Discovery",
+            "release_date": (today + timedelta(days=5)).isoformat(),
+            "total_tracks": 1,
+        }
+    )
+
+    discovery = _mock_discovery()
+    discovery.search.side_effect = None
+    discovery.search.return_value = [{"id": "deezer:album:9", "artist": "Different Artist", "title": "Discovery"}]
+    rows = for_me.build_rows(db, config, discovery, user)
+    soon_row = next(r for r in rows if r["key"] == "soon")
+    item = soon_row["items"][0]
+    assert item["id"] == "library:album:alb-nomatch"
+    assert "album_discovery_id" not in item
+
+
 def test_similar_row_scores_by_seed_overlap(db: Database, config: Config, user: dict, monkeypatch) -> None:
     monkeypatch.setattr(for_me, "lastfm_top_tracks", lambda *_a, **_kw: [])
     monkeypatch.setattr(for_me, "listenbrainz_picks", lambda *_a, **_kw: [])
