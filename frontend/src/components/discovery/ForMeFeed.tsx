@@ -7,7 +7,7 @@ import { relativeTime } from '@/components/issues/issueFormat';
 import { CustomizeRowsModal } from './CustomizeRowsModal';
 import { DiscoveryCard } from './DiscoveryCard';
 import { ViewMoreCard } from './ViewMoreCard';
-import { effectiveStatus, isActiveStatus } from './profileItems';
+import { effectiveStatus } from './profileItems';
 
 export interface ForMeFeedProps {
   rows: ForMeRow[];
@@ -118,17 +118,15 @@ const ForMeRowSection: React.FC<ForMeRowSectionProps> = React.memo(({
             className="grid grid-flow-col gap-3 sm:gap-4 auto-cols-[calc((100%-2*0.75rem)/3)] sm:auto-cols-[calc((100%-3*1rem)/4)] md:auto-cols-[calc((100%-4*1rem)/5)] lg:auto-cols-[calc((100%-5*1rem)/6)] xl:auto-cols-[calc((100%-6*1rem)/7)] 2xl:auto-cols-[calc((100%-7*1rem)/8)] overflow-x-auto overscroll-x-contain snap-x snap-mandatory scroll-smooth motion-reduce:scroll-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           >
             {row.items.map((item) => {
-              const status = effectiveStatus(item.status, item.id, requestedIds);
-              const isProcessing = requestingId === item.id || status === 'processing';
-              const isRequested = isActiveStatus(status) && !isProcessing;
+              const resolved = effectiveStatus(item.status, item.id, requestedIds);
+              const status: DiscoveryStatus = requestingId === item.id ? 'processing' : resolved;
               const isPlayingThis = currentPreviewTrackId === item.id && isPreviewPlaying;
 
               return (
                 <div key={item.id} className="snap-start min-w-0">
                   <DiscoveryCard
                     item={item}
-                    isRequested={isRequested}
-                    isProcessing={isProcessing}
+                    status={status}
                     isPlayingThis={isPlayingThis}
                     onOpen={onOpenItem}
                     onRequest={onRequestClick}

@@ -201,7 +201,7 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
       case 'pending':
       default:
         return (
-          <StatusChip tone="attention">
+          <StatusChip tone="info">
             <span className="inline-flex items-center gap-1">
               <Clock className="h-3 w-3 shrink-0" /> Pending
             </span>
