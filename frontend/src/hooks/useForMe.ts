@@ -5,6 +5,16 @@ import { getForMe, getForMeRow, refreshForMe } from '@/services/discoveryService
 const STALE_RETRY_MS = 20_000;
 const ROW_PAGE_SIZE = 20;
 
+function collectFeedIds(rows: readonly ForMeRow[]): string[] {
+  const ids: string[] = [];
+  for (const row of rows) {
+    for (const item of row.items) {
+      ids.push(item.id);
+    }
+  }
+  return ids;
+}
+
 export interface UseForMeReturn {
   rows: ForMeRow[];
   isLoading: boolean;
@@ -18,7 +28,10 @@ export interface UseForMeReturn {
 }
 
 /** Loads the personalized "For Me" feed when enabled; retries once after 20s if the server marks the feed stale. */
-export function useForMe(enabled: boolean = true): UseForMeReturn {
+export function useForMe(
+  enabled: boolean = true,
+  onItemsFetched?: (ids: readonly string[]) => void
+): UseForMeReturn {
   const [rows, setRows] = useState<ForMeRow[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
@@ -32,6 +45,8 @@ export function useForMe(enabled: boolean = true): UseForMeReturn {
   const rowsRef = useRef<ForMeRow[]>([]);
   rowsRef.current = rows;
   const inFlightRowsRef = useRef<Set<string>>(new Set());
+  const onItemsFetchedRef = useRef(onItemsFetched);
+  onItemsFetchedRef.current = onItemsFetched;
 
   const clearStaleTimer = useCallback(() => {
     if (staleTimerRef.current !== null) {
@@ -59,6 +74,8 @@ export function useForMe(enabled: boolean = true): UseForMeReturn {
           if (!mountedRef.current) return;
           setRows(feed.rows);
           setBuiltAt(feed.built_at ?? null);
+          const ids = collectFeedIds(feed.rows);
+          if (ids.length > 0) onItemsFetchedRef.current?.(ids);
         })
         .catch(() => {
           // Background stale refresh is best-effort; keep currently displayed rows.
@@ -79,6 +96,8 @@ export function useForMe(enabled: boolean = true): UseForMeReturn {
         if (cancelled || !mountedRef.current) return;
         setRows(feed.rows);
         setBuiltAt(feed.built_at ?? null);
+        const ids = collectFeedIds(feed.rows);
+        if (ids.length > 0) onItemsFetchedRef.current?.(ids);
         if (feed.stale) {
           scheduleStaleRefetch();
         }
@@ -112,6 +131,8 @@ export function useForMe(enabled: boolean = true): UseForMeReturn {
       if (!mountedRef.current) return;
       setRows(feed.rows);
       setBuiltAt(feed.built_at ?? null);
+      const ids = collectFeedIds(feed.rows);
+      if (ids.length > 0) onItemsFetchedRef.current?.(ids);
       if (feed.stale) {
         scheduleStaleRefetch();
       }
@@ -138,6 +159,8 @@ export function useForMe(enabled: boolean = true): UseForMeReturn {
       if (!mountedRef.current) return;
       setRows(feed.rows);
       setBuiltAt(feed.built_at ?? null);
+      const ids = collectFeedIds(feed.rows);
+      if (ids.length > 0) onItemsFetchedRef.current?.(ids);
       if (feed.stale) {
         scheduleStaleRefetch();
       }
@@ -174,6 +197,9 @@ export function useForMe(enabled: boolean = true): UseForMeReturn {
           };
         })
       );
+      if (page.items.length > 0) {
+        onItemsFetchedRef.current?.(page.items.map((item) => item.id));
+      }
     } catch {
       // Per-row lazy load is best-effort; user can still open the full-row view.
     } finally {
@@ -202,7 +228,10 @@ export interface UseForMeRowReturn {
 }
 
 /** Paginates a single "For Me" row in pages of 20 items. */
-export function useForMeRow(key: string | undefined): UseForMeRowReturn {
+export function useForMeRow(
+  key: string | undefined,
+  onItemsFetched?: (ids: readonly string[]) => void
+): UseForMeRowReturn {
   const [row, setRow] = useState<ForMeRow | null>(null);
   const [items, setItems] = useState<DiscoveryItem[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(false);
@@ -211,6 +240,8 @@ export function useForMeRow(key: string | undefined): UseForMeRowReturn {
   const mountedRef = useRef(true);
   const activeKeyRef = useRef<string | undefined>(key);
   activeKeyRef.current = key;
+  const onItemsFetchedRef = useRef(onItemsFetched);
+  onItemsFetchedRef.current = onItemsFetched;
 
   useEffect(() => {
     mountedRef.current = true;
@@ -245,6 +276,9 @@ export function useForMeRow(key: string | undefined): UseForMeRowReturn {
           items: page.items,
         });
         setItems(page.items);
+        if (page.items.length > 0) {
+          onItemsFetchedRef.current?.(page.items.map((item) => item.id));
+        }
       })
       .catch((err: unknown) => {
         if (cancelled || !mountedRef.current || activeKeyRef.current !== key) return;
@@ -283,6 +317,9 @@ export function useForMeRow(key: string | undefined): UseForMeRowReturn {
         });
         return next;
       });
+      if (page.items.length > 0) {
+        onItemsFetchedRef.current?.(page.items.map((item) => item.id));
+      }
     } catch (err: unknown) {
       if (!mountedRef.current || activeKeyRef.current !== key) return;
       const msg = err instanceof Error ? err.message : 'Failed to load more items';

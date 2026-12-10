@@ -218,6 +218,9 @@ export const ArtistProfileView: React.FC<ArtistProfileViewProps> = ({
       ...profile.discography.albums.map((a) => a.id),
       ...profile.discography.singles_eps.map((a) => a.id),
       ...profile.discography.compilations.map((a) => a.id),
+      ...profile.discography.library_only
+        .map((a) => a.id)
+        .filter((id): id is string => typeof id === 'string' && id.length > 0),
     ]);
   }, [profile, onDropOptimistic]);
 

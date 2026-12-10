@@ -69,6 +69,7 @@ export interface LibraryViewProps {
   currentPreviewTrackId?: string;
   isPreviewPlaying?: boolean;
   requestedIds: ReadonlyMap<string, DiscoveryStatus>;
+  onDropOptimistic?: (ids: readonly string[]) => void;
   users?: UserModel[];
   currentUserId?: string;
   canTargetUsers?: boolean;
@@ -97,6 +98,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   currentPreviewTrackId,
   isPreviewPlaying = false,
   requestedIds,
+  onDropOptimistic,
   users = [],
   currentUserId,
   canTargetUsers = false,
@@ -470,6 +472,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             currentPreviewTrackId={currentPreviewTrackId}
             isPreviewPlaying={isPreviewPlaying}
             requestedIds={requestedIds}
+            onDropOptimistic={onDropOptimistic}
             issuesHook={issuesHook}
           />
         </PageFrame>

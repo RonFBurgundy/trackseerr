@@ -293,7 +293,7 @@ const MainApp: React.FC = () => {
   }, [auth.isAuthenticated, activeRoute, route, navigate]);
 
   // Request an item from discovery
-  const handleRequestItem = async (item: DiscoveryItem) => {
+  const handleRequestItem = async (item: DiscoveryItem): Promise<DiscoveryStatus> => {
     const created = await requestsHook.submitRequest({
       id: item.id,
       preview_url: item.preview_url ?? undefined,
@@ -314,6 +314,7 @@ const MainApp: React.FC = () => {
       return next;
     });
     void accountHook.refresh();
+    return nextStatus;
   };
 
   // Discography batch: the albums fill one discography quota unit.
@@ -596,7 +597,9 @@ const MainApp: React.FC = () => {
                   onPlayTrack={audioPlayer.play}
                   currentPreviewTrackId={audioPlayer.currentTrack?.id}
                   isPreviewPlaying={audioPlayer.isPlaying}
-                  onRequest={handleRequestItem}
+                  onRequest={async (item) => {
+                    await handleRequestItem(item);
+                  }}
                   onRequestDiscography={handleRequestDiscography}
                   requestedIds={requestStatuses}
                   onDropOptimistic={dropRequestStatuses}
@@ -627,7 +630,9 @@ const MainApp: React.FC = () => {
                   route={activeRoute}
                   onNavigate={handleNavigate}
                   onNavigateUp={navigateUp}
-                  onRequestItem={handleRequestItem}
+                  onRequestItem={async (item) => {
+                    await handleRequestItem(item);
+                  }}
                   onRequestDiscography={handleRequestDiscography}
                   libraryHook={libraryHook}
                   issuesHook={issuesHook}
@@ -636,6 +641,7 @@ const MainApp: React.FC = () => {
                   currentPreviewTrackId={audioPlayer.currentTrack?.id}
                   isPreviewPlaying={audioPlayer.isPlaying}
                   requestedIds={requestStatuses}
+                  onDropOptimistic={dropRequestStatuses}
                   users={users}
                   currentUserId={auth.user?.id}
                   canTargetUsers={mediaServer.allCapabilities.users || mediaServer.kinds.includes('subsonic')}

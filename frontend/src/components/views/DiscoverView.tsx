@@ -61,14 +61,14 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   onDropOptimistic,
   issuesHook,
 }) => {
-  const album = useDiscoveryAlbum();
+  const album = useDiscoveryAlbum(onDropOptimistic);
   const { open: openAlbum, close: closeAlbum } = album;
   const trackDetail = useDiscoveryTrack();
   const { open: openTrack, close: closeTrack } = trackDetail;
   const [requestingId, setRequestingId] = useState<string | null>(null);
   const [profileRefreshNonce, setProfileRefreshNonce] = useState<number>(0);
   const { toast, showToast } = useToast();
-  const forMe = useForMe(discovery.category === 'feed' && !route.artistId && !route.forMeRow);
+  const forMe = useForMe(discovery.category === 'feed' && !route.artistId && !route.forMeRow, onDropOptimistic);
 
   const { category, query, refresh: refreshDiscovery } = discovery;
   const { reload: reloadForMe } = forMe;
@@ -135,23 +135,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     void openAlbum(item);
   };
 
-  // Drop stale optimistic statuses when fresh server data arrives for For Me, Album modal, or Track modal.
-  useEffect(() => {
-    if (!onDropOptimistic || forMe.rows.length === 0) return;
-    const ids: string[] = [];
-    for (const row of forMe.rows) {
-      for (const item of row.items) {
-        ids.push(item.id);
-      }
-    }
-    onDropOptimistic(ids);
-  }, [forMe.rows, onDropOptimistic]);
-
-  useEffect(() => {
-    if (!onDropOptimistic || album.isLoading || !album.album) return;
-    onDropOptimistic([album.album.id, ...album.tracks.map((t) => t.id)]);
-  }, [album.isLoading, album.album, album.tracks, onDropOptimistic]);
-
+  // Drop stale optimistic statuses when fresh server data arrives for the Track modal.
   useEffect(() => {
     if (!onDropOptimistic || trackDetail.isLoading || !trackDetail.detail) return;
     const ids = [trackDetail.detail.id];
@@ -281,6 +265,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             onRequestClick={handleRequestClick}
             onPlayTrack={onPlayTrack}
             onOpenArtist={openArtist}
+            onDropOptimistic={onDropOptimistic}
           />
         ) : (
           <ForMeFeed

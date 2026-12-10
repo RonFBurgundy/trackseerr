@@ -68,11 +68,13 @@ function mergeAlbumHeader(prev: DiscoveryItem, data: Record<string, unknown>): D
 }
 
 /** Album tracklist modal state: which album is open and its lazily loaded tracks. */
-export function useDiscoveryAlbum(): UseDiscoveryAlbumReturn {
+export function useDiscoveryAlbum(onLoaded?: (ids: readonly string[]) => void): UseDiscoveryAlbumReturn {
   const [album, setAlbum] = useState<DiscoveryItem | null>(null);
   const [tracks, setTracks] = useState<DiscoveryAlbumTrack[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const generation = useRef<number>(0);
+  const onLoadedRef = useRef(onLoaded);
+  onLoadedRef.current = onLoaded;
 
   const open = useCallback(async (item: DiscoveryItem): Promise<void> => {
     const target = resolveAlbumTarget(item);
@@ -93,8 +95,12 @@ export function useDiscoveryAlbum(): UseDiscoveryAlbumReturn {
     try {
       const data = await getDiscoveryAlbumDetail(detailId);
       if (ticket === generation.current) {
-        setTracks(isTrackArray(data.tracks) ? data.tracks : []);
+        const loadedTracks = isTrackArray(data.tracks) ? data.tracks : [];
+        setTracks(loadedTracks);
         setAlbum((prev) => (prev ? mergeAlbumHeader(prev, data) : prev));
+        const ids = [target.id, ...loadedTracks.map((t) => t.id)];
+        if (detailId !== target.id) ids.push(detailId);
+        onLoadedRef.current?.(ids);
       }
     } catch (err: unknown) {
       // The modal still shows the album header; the empty tracklist message covers the failure.

@@ -14,7 +14,7 @@ export interface FindTrackPanelProps {
   track: { title: string; artist: string };
   onBack: () => void;
   /** Request a catalog song that is not in the library yet. */
-  onRequest: (item: DiscoveryItem) => Promise<void>;
+  onRequest: (item: DiscoveryItem) => Promise<DiscoveryStatus | void>;
   /** A suggestion or report went through: the modal reloads its tracks. */
   onDone: () => void;
   /** IDs of discovery items requested during this session. */
@@ -76,8 +76,8 @@ export const FindTrackPanel: React.FC<FindTrackPanelProps> = ({
     setRequestError(null);
     setBusyId(item.id);
     try {
-      await onRequest(item);
-      setRequested((prev) => new Map([...prev, [item.id, 'requested']]));
+      const nextStatus = await onRequest(item);
+      setRequested((prev) => new Map([...prev, [item.id, nextStatus ?? 'requested']]));
       onRequested?.();
       await fix.suggest(item, '');
     } catch (err: unknown) {

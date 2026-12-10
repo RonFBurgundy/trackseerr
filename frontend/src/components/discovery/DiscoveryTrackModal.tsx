@@ -8,7 +8,7 @@ import { MEDIA_ISSUE_TYPES } from '@/types/models';
 import { ArtistNameLink } from './ArtistNameLink';
 import { ProfileRequestButton } from './ProfileRequestButton';
 import { ProfileStatusBadge } from './ProfileStatusBadge';
-import { effectiveStatus, isOwnedStatus } from './profileItems';
+import { effectiveStatus, isActiveStatus, isOwnedStatus } from './profileItems';
 
 export interface DiscoveryTrackModalProps {
   /** The item the modal was opened with; fills the header while `detail` loads or when it fails. */
@@ -76,10 +76,14 @@ export const DiscoveryTrackModal: React.FC<DiscoveryTrackModalProps> = ({
   const previewUrl = detail?.preview_url ?? track.preview_url ?? undefined;
   const releaseDate = detail?.release_date ?? track.release_date ?? undefined;
 
-  const status = effectiveStatus(detail?.status ?? track.status, track.id, requestedIds);
+  const rawTrackStatus = effectiveStatus(detail?.status ?? track.status, track.id, requestedIds);
   const trackBusy = requestingId === track.id;
   const albumStatus = albumId ? effectiveStatus(detail?.album_status, albumId, requestedIds) : 'none';
   const albumBusy = albumId ? requestingId === albumId : false;
+  const status: DiscoveryStatus =
+    !isOwnedStatus(rawTrackStatus) && !isActiveStatus(rawTrackStatus) && isActiveStatus(albumStatus)
+      ? albumStatus
+      : rawTrackStatus;
   // Reports are about media we have, so only for tracks that are in the library.
   const canReport = isOwnedStatus(status) || status === 'partial';
   const isPlaying = currentPreviewTrackId === track.id && isPreviewPlaying;

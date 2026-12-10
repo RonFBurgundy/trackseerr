@@ -19,7 +19,7 @@ export interface PlaylistTracksModalProps {
   /** Admins see "Mark unmatchable" on missing rows. */
   isAdmin: boolean;
   /** Request a catalog song that is not in the library yet (from the Fix panel). */
-  onRequest: (item: DiscoveryItem) => Promise<void>;
+  onRequest: (item: DiscoveryItem) => Promise<DiscoveryStatus | void>;
   /** IDs of discovery items requested during this session. */
   requestedIds?: ReadonlyMap<string, DiscoveryStatus>;
   /** Called when the modal closes after a request or track update so the parent can refresh missing tracks. */
