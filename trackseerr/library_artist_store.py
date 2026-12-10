@@ -975,6 +975,8 @@ class LibraryArtistStoreMixin:
                             f"UPDATE library_tracks SET monitored = ?, updated_at = CURRENT_TIMESTAMP WHERE album_id IN ({marks})",
                             [val, *chunk],
                         )
+                    if not monitored and by_hand:
+                        self._close_requests_for_unmonitored_albums(chunk, cascade_tracks=cascade_tracks)
                 self.conn.commit()
             except sqlite3.Error:
                 self.conn.rollback()

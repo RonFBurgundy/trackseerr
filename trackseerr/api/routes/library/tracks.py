@@ -100,7 +100,7 @@ def set_track_monitored(
                 detail=f"{hit.describe()}. Remove the exclusion to monitor it.",
             )
 
-    db.set_track_monitored(track_id=track_id, monitored=body.monitored)
+    db.set_track_monitored(track_id=track_id, monitored=body.monitored, by_hand=True)
     if body.monitored:
         if alb and not alb.get("monitored"):
             db.set_album_monitored(str(alb["id"]), True, cascade_tracks=False)
@@ -192,7 +192,7 @@ def bulk_edit_tracks(
             db, target_ids
         )
 
-    updated = db.bulk_set_tracks_monitored(target_ids, body.monitored) if target_ids else 0
+    updated = db.bulk_set_tracks_monitored(target_ids, body.monitored, by_hand=True) if target_ids else 0
     if body.monitored and updated > 0:
         for alb_id in sorted(unmonitored_albums):
             db.set_album_monitored(alb_id, True, cascade_tracks=False)

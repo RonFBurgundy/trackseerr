@@ -799,7 +799,14 @@ class WantedBacklogWorker:
         """Convert unfulfilled requests into search tuples and append to items_to_search."""
         for r in unfulfilled_requests:
             if until := request_unreleased_until(ctx.db, r):
-                logger.info("Skipping request %s: not released until %s", r.get("id"), until)
+                req_id = r.get("id")
+                msg = f"Waiting for release on {until}"
+                if req_id and (r.get("status_reason") != "unreleased" or r.get("status_message") != msg):
+                    try:
+                        ctx.db.set_request_outcome(str(req_id), "unreleased", msg, schedule=False)
+                    except sqlite3.Error as exc:
+                        logger.warning("Failed to record unreleased outcome for request %s: %s", req_id, exc)
+                logger.info("Skipping request %s: not released until %s", req_id, until)
                 continue
             is_upgrade = (r.get("status") == "available" or r.get("cutoff_met") == 0)
             if self._skip_owned_track_request(ctx, r, is_upgrade):

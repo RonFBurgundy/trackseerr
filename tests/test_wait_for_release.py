@@ -296,3 +296,93 @@ def test_sweep_skips_request_until_release(test_db: Database) -> None:
     unfulfilled2 = worker._collect_unfulfilled_requests(ctx2)
     worker._append_request_items(ctx2, unfulfilled2)
     assert {item[4] for item in ctx2.items_to_search} == {req_released["id"], req_direct["id"]}
+
+
+def test_inconsistency6_unreleased_deferral_records_outcome_idempotently(
+    test_db: Database,
+    test_config: Config,
+) -> None:
+    """INCONSISTENCY-6: All three unreleased deferral paths record status_reason/status_message idempotently."""
+    _setup_native_mode(test_db)
+    admin = test_db.upsert_user("admin-1", "admin_user", "admin@plex.tv", is_admin=True)
+    future_day = (datetime.now(timezone.utc).date() + timedelta(days=35)).isoformat()
+    future_iso = f"{future_day}T08:00:00Z"
+    expected_msg = f"Waiting for release on {future_day}"
+
+    # 1. request_submission._native_followup records outcome
+    with (
+        patch("trackseerr.request_submission.seed_request_catalog"),
+        patch("trackseerr.request_submission.acquisition_coordinator.search_and_grab") as mock_sub_grab,
+    ):
+        sub = submit_track_request(
+            test_db,
+            test_config,
+            admin,
+            title="Upcoming One",
+            artist="Artist Future",
+            album="Upcoming One",
+            item_type="album",
+            release_date=future_iso,
+        )
+        mock_sub_grab.assert_not_called()
+
+    saved_sub = test_db.get_request(sub.request["id"])
+    assert saved_sub is not None
+    assert saved_sub["status_reason"] == "unreleased"
+    assert saved_sub["status_message"] == expected_msg
+    assert saved_sub["next_attempt_at"] is None
+
+    # 2. requests._native_dispatch_one records outcome for manually approved future request
+    manual_req = test_db.create_request(
+        MusicRequest(
+            id="req-inc6-dispatch",
+            user_id=admin["id"],
+            item_type="album",
+            title="Upcoming Two",
+            artist="Artist Future",
+            album="Upcoming Two",
+            status=RequestStatus.PROCESSING,
+            release_date=future_iso,
+        )
+    )
+    with (
+        patch("trackseerr.api.routes.requests.seed_request_catalog"),
+        patch("trackseerr.api.routes.requests.acquisition_coordinator.search_and_grab") as mock_disp_grab,
+    ):
+        _native_dispatch_one(test_db, manual_req, actor_user_id=admin["id"])
+        mock_disp_grab.assert_not_called()
+
+    saved_disp = test_db.get_request(manual_req["id"])
+    assert saved_disp is not None
+    assert saved_disp["status_reason"] == "unreleased"
+    assert saved_disp["status_message"] == expected_msg
+    assert saved_disp["next_attempt_at"] is None
+
+    # 3. backlog_worker._append_request_items records outcome on first sweep, does not rewrite on second sweep
+    sweep_req = test_db.create_request(
+        MusicRequest(
+            id="req-inc6-sweep",
+            user_id=admin["id"],
+            item_type="album",
+            title="Upcoming Three",
+            artist="Artist Future",
+            album="Upcoming Three",
+            status=RequestStatus.PROCESSING,
+            release_date=future_iso,
+        )
+    )
+    worker = WantedBacklogWorker()
+    ctx1 = _SweepCollect(db=test_db, stats={})
+    worker._append_request_items(ctx1, worker._collect_unfulfilled_requests(ctx1))
+    saved_sweep = test_db.get_request(sweep_req["id"])
+    assert saved_sweep is not None
+    assert saved_sweep["status_reason"] == "unreleased"
+    assert saved_sweep["status_message"] == expected_msg
+    assert saved_sweep["next_attempt_at"] is None
+
+    # Second sweep: every unreleased request already has the same outcome, so set_request_outcome is not called
+    with patch.object(test_db, "set_request_outcome", wraps=test_db.set_request_outcome) as spy_outcome:
+        ctx2 = _SweepCollect(db=test_db, stats={})
+        worker._append_request_items(ctx2, worker._collect_unfulfilled_requests(ctx2))
+        spy_outcome.assert_not_called()
+

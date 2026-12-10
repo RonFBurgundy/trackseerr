@@ -3,6 +3,7 @@
 import collections
 import logging
 import os
+import sqlite3
 import threading
 from typing import Any, Literal, Optional
 
@@ -308,33 +309,13 @@ def create_batch_requests(  # noqa: C901
         def _native_batch() -> None:
             if not native_is_configured(db):
                 return
+            actor_user_id = _actor_id(current_user)
+            fallback_username = current_user.get("username")
             for created in processing_items:
-                req_id = created["id"]
-                try:
-                    grab_res = acquisition_coordinator.search_and_grab(
-                        artist=created["artist"],
-                        title=created["title"],
-                        album=created.get("album"),
-                        item_type=created.get("item_type", "track"),
-                        request_id=req_id,
-                        db=db,
-                        trigger=request_trigger(db, {**created, "username": created.get("username") or current_user.get("username")}),
-                    )
-                    if grab_res.get("success"):
-                        logger.info(
-                            "Native acquisition grabbed batch request %s (%s - %s)",
-                            req_id,
-                            created["artist"],
-                            created["title"],
-                        )
-                    else:
-                        logger.info(
-                            "Native acquisition found no match for batch request %s: %s",
-                            req_id,
-                            grab_res.get("message"),
-                        )
-                except Exception as e:  # coordinator drivers raise heterogeneous errors; the request stays approved
-                    logger.error("Error in native acquisition for batch request %s (%s)", req_id, type(e).__name__)
+                req_with_user = (
+                    created if created.get("username") else {**created, "username": fallback_username}
+                )
+                _native_dispatch_one(db, req_with_user, actor_user_id, trigger_kind=None)
 
         try:
             run_for_mode(db, native=_native_batch, lidarr=_lidarr_batch)
@@ -374,7 +355,13 @@ def _lidarr_item(req: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _native_dispatch_one(db: Database, req: dict[str, Any], actor_user_id: Optional[str]) -> None:
+def _native_dispatch_one(
+    db: Database,
+    req: dict[str, Any],
+    actor_user_id: Optional[str],
+    *,
+    trigger_kind: Optional[str] = TRIGGER_REQUEST_APPROVED,
+) -> None:
     request_id = req["id"]
     try:
         seed_request_catalog(
@@ -386,6 +373,12 @@ def _native_dispatch_one(db: Database, req: dict[str, Any], actor_user_id: Optio
     except Exception as e:
         logger.error("Error seeding catalog for approved request %s (%s)", request_id, type(e).__name__)
     if until := request_unreleased_until(db, req):
+        msg = f"Waiting for release on {until}"
+        if req.get("status_reason") != "unreleased" or req.get("status_message") != msg:
+            try:
+                db.set_request_outcome(request_id, "unreleased", msg, schedule=False)
+            except sqlite3.Error as exc:
+                logger.warning("Failed to record unreleased outcome for request %s: %s", request_id, exc)
         logger.info("Not released until %s; will search after release", until)
         return
     try:
@@ -396,7 +389,7 @@ def _native_dispatch_one(db: Database, req: dict[str, Any], actor_user_id: Optio
             item_type=req.get("item_type", "track"),
             request_id=request_id,
             db=db,
-            trigger=request_trigger(db, req, kind=TRIGGER_REQUEST_APPROVED, actor_user_id=actor_user_id),
+            trigger=request_trigger(db, req, kind=trigger_kind, actor_user_id=actor_user_id),
         )
         if grab_res.get("success"):
             logger.info("Native acquisition grabbed approved request %s (%s - %s)", request_id, req["artist"], req["title"])
