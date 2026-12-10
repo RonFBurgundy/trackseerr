@@ -1,36 +1,11 @@
-import React from 'react';
-import { RefreshCw } from 'lucide-react';
+import React, { useCallback, useMemo, useRef } from 'react';
+import { ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
 import type { AudioPreviewTrack, DiscoveryItem, ForMeRow } from '@/types/models';
 import { CassetteLoader, TapeDeckButton } from '@/components/ui';
+import { useFocusedRow, useRowPager } from '@/hooks';
 import { relativeTime } from '@/components/issues/issueFormat';
 import { DiscoveryCard } from './DiscoveryCard';
 import { ViewMoreCard } from './ViewMoreCard';
-
-const RESERVED_COLUMN_CLASSES = [
-  '',
-  '',
-  'hidden sm:block',
-  'hidden md:block',
-  'hidden lg:block',
-  'hidden xl:block',
-  'hidden 2xl:block',
-] as const;
-
-const FULL_COLUMN_CLASSES = [
-  '',
-  '',
-  '',
-  'hidden sm:block',
-  'hidden md:block',
-  'hidden lg:block',
-  'hidden xl:block',
-  'hidden 2xl:block',
-] as const;
-
-function columnVisibility(index: number, reserveLast: boolean): string {
-  const table = reserveLast ? RESERVED_COLUMN_CLASSES : FULL_COLUMN_CLASSES;
-  return table[index] ?? 'hidden';
-}
 
 export interface ForMeFeedProps {
   rows: ForMeRow[];
@@ -49,6 +24,126 @@ export interface ForMeFeedProps {
   onOpenArtist: (discoveryId: string) => void;
 }
 
+interface ForMeRowSectionProps {
+  row: ForMeRow;
+  isFocused: boolean;
+  registerRowRef: (key: string, el: HTMLElement | null) => void;
+  onViewMore: (rowKey: string) => void;
+  requestedIds: Set<string>;
+  requestingId: string | null;
+  currentPreviewTrackId?: string;
+  isPreviewPlaying: boolean;
+  onOpenItem: (item: DiscoveryItem) => void;
+  onRequestClick: (e: React.MouseEvent, item: DiscoveryItem) => void;
+  onPlayTrack: (track: AudioPreviewTrack) => void;
+  onOpenArtist: (discoveryId: string) => void;
+}
+
+const ForMeRowSection: React.FC<ForMeRowSectionProps> = React.memo(({
+  row,
+  isFocused,
+  registerRowRef,
+  onViewMore,
+  requestedIds,
+  requestingId,
+  currentPreviewTrackId,
+  isPreviewPlaying,
+  onOpenItem,
+  onRequestClick,
+  onPlayTrack,
+  onOpenArtist,
+}) => {
+  const trackRef = useRef<HTMLDivElement | null>(null);
+  const { canLeft, canRight, overflows, page } = useRowPager(trackRef);
+
+  const hasMore = row.total > row.items.length;
+  const remaining = hasMore ? row.total - row.items.length : undefined;
+
+  return (
+    <section
+      ref={(el) => registerRowRef(row.key, el)}
+      className="min-w-0"
+    >
+      <div className="flex items-start justify-between gap-2">
+        <h2
+          className={`text-4xl sm:text-5xl lg:text-6xl font-black uppercase tracking-tight leading-none select-none truncate relative transition-[opacity,color,filter] duration-300 ease-out motion-reduce:transition-none ${
+            isFocused
+              ? 'z-0 text-white/10'
+              : 'z-20 text-white/80 [text-shadow:0_2px_12px_rgba(0,0,0,0.85)] pointer-events-none'
+          }`}
+        >
+          {row.title}
+        </h2>
+
+        {overflows && (
+          <div
+            className={`hidden sm:flex items-center gap-1.5 relative z-20 shrink-0 transition-[opacity,color,filter] duration-300 ease-out motion-reduce:transition-none ${
+              isFocused ? 'opacity-100' : 'opacity-40'
+            }`}
+          >
+            <TapeDeckButton
+              size="sm"
+              onClick={() => page('left')}
+              disabled={!canLeft}
+              aria-label={`Scroll ${row.title} left`}
+              icon={<ChevronLeft className="h-4 w-4" />}
+            />
+            <TapeDeckButton
+              size="sm"
+              onClick={() => page('right')}
+              disabled={!canRight}
+              aria-label={`Scroll ${row.title} right`}
+              icon={<ChevronRight className="h-4 w-4" />}
+            />
+          </div>
+        )}
+      </div>
+
+      <div
+        ref={trackRef}
+        className={`grid grid-flow-col gap-3 sm:gap-4 auto-cols-[calc((100%-2*0.75rem)/3)] sm:auto-cols-[calc((100%-3*1rem)/4)] md:auto-cols-[calc((100%-4*1rem)/5)] lg:auto-cols-[calc((100%-5*1rem)/6)] xl:auto-cols-[calc((100%-6*1rem)/7)] 2xl:auto-cols-[calc((100%-7*1rem)/8)] overflow-x-auto overscroll-x-contain snap-x snap-mandatory scroll-smooth motion-reduce:scroll-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden -mt-5 sm:-mt-7 lg:-mt-8 relative z-10 transition-[opacity,color,filter] duration-300 ease-out motion-reduce:transition-none ${
+          isFocused ? 'opacity-100' : 'opacity-40 saturate-50'
+        }`}
+      >
+        {row.items.slice(0, 10).map((item) => {
+          const isRequested = Boolean(
+            requestedIds.has(item.id) || item.status === 'requested' || item.status === 'pending'
+          );
+          const isProcessing = Boolean(requestingId === item.id || item.status === 'processing');
+          const isPlayingThis = currentPreviewTrackId === item.id && isPreviewPlaying;
+
+          return (
+            <div key={item.id} className="snap-start min-w-0">
+              <DiscoveryCard
+                item={item}
+                isRequested={isRequested}
+                isProcessing={isProcessing}
+                isPlayingThis={isPlayingThis}
+                onOpen={onOpenItem}
+                onRequest={onRequestClick}
+                onPlay={onPlayTrack}
+                onOpenArtist={onOpenArtist}
+                className="h-full"
+              />
+            </div>
+          );
+        })}
+        {hasMore && (
+          <div className="snap-start min-w-0">
+            <ViewMoreCard
+              onClick={() => onViewMore(row.key)}
+              remaining={remaining}
+              label={row.title}
+            />
+          </div>
+        )}
+      </div>
+    </section>
+  );
+});
+
+ForMeRowSection.displayName = 'ForMeRowSection';
+
 export const ForMeFeed: React.FC<ForMeFeedProps> = ({
   rows,
   isLoading,
@@ -65,8 +160,26 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
   onPlayTrack,
   onOpenArtist,
 }) => {
+  const containerRef = useRef<HTMLElement | null>(null);
+  const rowRefs = useRef<Map<string, HTMLElement>>(new Map());
+
+  const setFeedEl = useCallback((el: HTMLDivElement | null) => {
+    containerRef.current = el?.closest<HTMLElement>('[data-page-body]') ?? null;
+  }, []);
+
+  const registerRowRef = useCallback((key: string, el: HTMLElement | null) => {
+    if (el) {
+      rowRefs.current.set(key, el);
+    } else {
+      rowRefs.current.delete(key);
+    }
+  }, []);
+
+  const rowKeys = useMemo(() => rows.map((r) => r.key), [rows]);
+  const focusedKey = useFocusedRow(containerRef, rowRefs, rowKeys);
+
   return (
-    <div className="space-y-6">
+    <div ref={setFeedEl} className="space-y-6">
       <div className="flex items-center justify-between gap-3">
         <span className="text-xs font-mono text-neutral-400">
           {builtAt ? `Updated ${relativeTime(builtAt)}` : ''}
@@ -100,51 +213,23 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
 
       {!isLoading && rows.length > 0 && (
         <div className="space-y-8">
-          {rows.map((row) => {
-            const hasMore = row.total > row.items.length;
-            const remaining = hasMore ? row.total - row.items.length : undefined;
-
-            return (
-              <section key={row.key} className="min-w-0">
-                <h2 className="text-4xl sm:text-5xl lg:text-6xl font-black uppercase tracking-tight leading-none text-white/10 select-none truncate">
-                  {row.title}
-                </h2>
-
-                <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 2xl:grid-cols-8 gap-3 sm:gap-4 -mt-5 sm:-mt-7 lg:-mt-8 relative z-10">
-                  {row.items.map((item, idx) => {
-                    const isRequested = Boolean(
-                      requestedIds.has(item.id) || item.status === 'requested' || item.status === 'pending'
-                    );
-                    const isProcessing = Boolean(requestingId === item.id || item.status === 'processing');
-                    const isPlayingThis = currentPreviewTrackId === item.id && isPreviewPlaying;
-
-                    return (
-                      <div key={item.id} className={`${columnVisibility(idx, hasMore)} min-w-0`}>
-                        <DiscoveryCard
-                          item={item}
-                          isRequested={isRequested}
-                          isProcessing={isProcessing}
-                          isPlayingThis={isPlayingThis}
-                          onOpen={onOpenItem}
-                          onRequest={onRequestClick}
-                          onPlay={onPlayTrack}
-                          onOpenArtist={onOpenArtist}
-                          className="h-full"
-                        />
-                      </div>
-                    );
-                  })}
-                  {hasMore && (
-                    <ViewMoreCard
-                      onClick={() => onViewMore(row.key)}
-                      remaining={remaining}
-                      label={row.title}
-                    />
-                  )}
-                </div>
-              </section>
-            );
-          })}
+          {rows.map((row) => (
+            <ForMeRowSection
+              key={row.key}
+              row={row}
+              isFocused={focusedKey === row.key}
+              registerRowRef={registerRowRef}
+              onViewMore={onViewMore}
+              requestedIds={requestedIds}
+              requestingId={requestingId}
+              currentPreviewTrackId={currentPreviewTrackId}
+              isPreviewPlaying={isPreviewPlaying}
+              onOpenItem={onOpenItem}
+              onRequestClick={onRequestClick}
+              onPlayTrack={onPlayTrack}
+              onOpenArtist={onOpenArtist}
+            />
+          ))}
         </div>
       )}
     </div>
