@@ -78,7 +78,9 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = React.memo(({
   const isInLibrary = Boolean(item.status === 'in_library' || item.status === 'available');
   const displayTitle = isArtist ? (item.title || item.artist || '') : item.title;
   const releaseBadge = getReleaseStatusMeta(item.release_status, item.release_date);
-  const showSpine = !isInLibrary && !isRequested && !isProcessing && Boolean(releaseBadge);
+  const spine: ReleaseBadgeMeta | null = isInLibrary
+    ? { tone: 'success', label: 'IN LIBRARY' }
+    : (!isRequested && !isProcessing ? releaseBadge : null);
 
   return (
     <MachinedCard
@@ -88,15 +90,15 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = React.memo(({
     >
       {/* Artwork with optional left release spine, overlay transport controls, and status badges */}
       <div className="relative aspect-square w-full bg-[#1c1c1c] overflow-hidden flex">
-        {showSpine && releaseBadge && (
+        {spine && (
           <StatusChip
-            tone={releaseBadge.tone}
+            tone={spine.tone}
             solid
-            title={item.release_date ?? undefined}
-            className="w-[18px] sm:w-5 h-full shrink-0 rounded-none border-0 border-r border-black/35 px-0 justify-center overflow-hidden"
+            title={isInLibrary ? 'In Library' : (item.release_date ?? undefined)}
+            className="w-[13px] sm:w-[14px] h-full gap-0 shrink-0 rounded-none border-0 border-r border-black/35 px-0 justify-center overflow-hidden [&>span]:p-0 [&>span]:w-full [&>span]:justify-center [&>span]:gap-0"
           >
-            <span className="[writing-mode:vertical-rl] rotate-180 uppercase font-mono text-[10px] sm:text-[11px] tracking-wider whitespace-nowrap leading-none">
-              {releaseBadge.label}
+            <span className="[writing-mode:vertical-rl] rotate-180 uppercase font-mono font-bold text-[11px] sm:text-[12px] tracking-wider whitespace-nowrap leading-none">
+              {spine.label}
             </span>
           </StatusChip>
         )}
@@ -120,11 +122,7 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = React.memo(({
           )}
 
           {/* Top-left Status Badges (non-spine statuses) */}
-          {isInLibrary ? (
-            <span className="absolute top-2 left-2 px-2 py-0.5 rounded-[2px] text-micro font-mono font-bold bg-emerald-500/90 text-black flex items-center gap-1 shadow-md z-10">
-              <Check className="h-3 w-3" /> In Library
-            </span>
-          ) : isRequested ? (
+          {isRequested ? (
             <span className="absolute top-2 left-2 px-2 py-0.5 rounded-[2px] text-micro font-mono font-bold bg-[#e5a00d]/90 text-black shadow-md z-10">
               Requested
             </span>
