@@ -13,7 +13,7 @@ from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import Any, Optional, Union
 
-from trackseerr.album_years import is_placeholder_date, plausible_year
+from trackseerr.album_years import is_placeholder_date, normalize_release_date, plausible_year
 from trackseerr.clients.mbid_enricher import VARIOUS_ARTISTS_MBID
 from trackseerr.exclusions import find_exclusion
 from trackseerr.library_monitoring import (
@@ -49,8 +49,7 @@ class LibraryCatalogStoreMixin:
         clean_title = clean_library_name(d.get("clean_title") or title)
         sort_title = library_sort_key(title)
         foreign_album_id = str(d["foreign_album_id"]) if d.get("foreign_album_id") is not None else None
-        raw_release_date = str(d["release_date"]) if d.get("release_date") is not None else None
-        release_date = raw_release_date if raw_release_date is not None and not is_placeholder_date(raw_release_date) else None
+        release_date = normalize_release_date(d.get("release_date"))
         year = None if is_placeholder_date(d.get("year")) else int(d["year"]) if d.get("year") is not None else None
         album_type = str(d.get("album_type") or "album")
         monitored = 1 if d.get("monitored", True) else 0

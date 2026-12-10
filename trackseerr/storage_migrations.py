@@ -110,6 +110,7 @@ class MigrationsMixin:
                 (119, self._migration_v119),
                 (120, self._migration_v120),
                 (121, self._migration_v121),
+                (122, self._migration_v122),
             ]
 
             applied = 0
@@ -742,6 +743,17 @@ class MigrationsMixin:
                 PRIMARY KEY (user_id, row_key)
             )
             """
+        )
+
+    def _migration_v122(self, cur: sqlite3.Cursor) -> None:
+        """v122: strip ISO time suffixes from release_date in library_albums and music_requests."""
+        cur.execute(
+            "UPDATE library_albums SET release_date = substr(release_date, 1, 10) "
+            "WHERE release_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T*'"
+        )
+        cur.execute(
+            "UPDATE music_requests SET release_date = substr(release_date, 1, 10) "
+            "WHERE release_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T*'"
         )
 
     def _migration_v117(self, cur: sqlite3.Cursor) -> None:

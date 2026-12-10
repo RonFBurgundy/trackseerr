@@ -75,7 +75,7 @@ RELEASE_SECONDARY_TYPES: tuple[str, ...] = (
 _ALBUM_TYPE_ALIASES = {"studio": "album", "singles": "single", "eps": "ep"}
 # Release dates are only trusted in exactly these shapes (the SQL twin GLOBs the same set); anything else
 # falls back to the album's year.
-_DATE_RE = re.compile(r"^([0-9]{4})(?:-([0-9]{2})(?:-([0-9]{2}))?)?$")
+_DATE_RE = re.compile(r"^([0-9]{4})(?:-([0-9]{2})(?:-([0-9]{2})(?:T.*)?)?)?$")
 
 
 def validate_monitor_option(option: object) -> str:
@@ -337,8 +337,11 @@ def hydrated_track_monitored(option: Optional[str], has_file: bool = False) -> b
 # style expressions supplied by the caller via format placeholders {opt} and {art_mon}.
 ALBUM_DATE_SQL = (
     "CASE "
-    "WHEN a.release_date GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]' AND a.release_date NOT GLOB '0000*' "
-    "AND date(a.release_date) = a.release_date THEN a.release_date "
+    "WHEN (a.release_date GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]' "
+    "OR a.release_date GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]T*') "
+    "AND substr(a.release_date, 1, 10) NOT GLOB '0000*' "
+    "AND date(substr(a.release_date, 1, 10)) = substr(a.release_date, 1, 10) "
+    "THEN substr(a.release_date, 1, 10) "
     "WHEN a.release_date GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]' AND a.release_date NOT GLOB '0000*' "
     "AND date(a.release_date || '-01') = a.release_date || '-01' THEN a.release_date || '-01' "
     "WHEN a.release_date GLOB '[0-9][0-9][0-9][0-9]' AND a.release_date <> '0000' THEN a.release_date || '-01-01' "
@@ -351,8 +354,9 @@ def album_day_sql(alias: str = "al") -> str:
     d10 = f"substr({alias}.release_date, 1, 10)"
     return (
         "CASE "
-        f"WHEN {d10} GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]' AND {d10} NOT GLOB '0000*' "
-        f"AND date({d10}) = {d10} THEN {d10} "
+        f"WHEN ({alias}.release_date GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]' "
+        f"OR {alias}.release_date GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]T*') "
+        f"AND {d10} NOT GLOB '0000*' AND date({d10}) = {d10} THEN {d10} "
         f"WHEN {alias}.release_date GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]' AND {alias}.release_date NOT GLOB '0000*' "
         f"AND date({alias}.release_date || '-01') = {alias}.release_date || '-01' THEN {alias}.release_date || '-01' "
         f"WHEN {alias}.release_date GLOB '[0-9][0-9][0-9][0-9]' AND {alias}.release_date <> '0000' "

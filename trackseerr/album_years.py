@@ -1,9 +1,12 @@
-"""Pure helpers for keeping an album's original release year."""
+"""Pure helpers for keeping an album's original release year and plain calendar release date."""
 
+import re
 from datetime import datetime
 from typing import Any, Optional
 
 MIN_PLAUSIBLE_YEAR = 1900
+_FULL_DATE_PREFIX_RE = re.compile(r"^([0-9]{4}-[0-9]{2}-[0-9]{2})(?:T.*)?$")
+_PARTIAL_DATE_RE = re.compile(r"^[0-9]{4}(?:-[0-9]{2})?$")
 
 
 def is_placeholder_date(value: Any) -> bool:
@@ -48,6 +51,26 @@ def merge_album_year(existing: Any, incoming: Any) -> Optional[int]:
     if new is None:
         return old
     return min(old, new)
+
+
+def normalize_release_date(value: Any) -> Optional[str]:
+    """Normalizes a release date to ``YYYY-MM-DD``, ``YYYY-MM``, or ``YYYY``.
+
+    ISO-8601 timestamps (e.g. ``2027-01-29T08:00:00Z``) are trimmed to their first 10 characters,
+    whitespace is stripped, empty/placeholder values return ``None``, and unparseable non-empty
+    strings are returned unchanged (stripped).
+    """
+    if value is None or isinstance(value, bool):
+        return None
+    text = str(value).strip()
+    if not text or is_placeholder_date(text):
+        return None
+    m = _FULL_DATE_PREFIX_RE.match(text)
+    if m:
+        return m.group(1)
+    if _PARTIAL_DATE_RE.match(text):
+        return text
+    return text
 
 
 def merge_release_date(existing: Optional[str], incoming: Optional[str]) -> Optional[str]:
