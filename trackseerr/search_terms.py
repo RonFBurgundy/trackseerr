@@ -11,6 +11,7 @@ from typing import Optional
 
 from trackseerr.decision_engine import phrase_score
 from trackseerr.lidarr_release import _fold, _is_noise, norm_title
+from trackseerr.storage_common import clean_library_name
 from trackseerr.text_limits import cap
 
 _VERSION_KEYWORDS = (
@@ -28,6 +29,8 @@ _TRAILING_DASH_RE = re.compile(r"\s+-\s+.*$")
 _PUNCT_RE = re.compile(r"[^\w\s]")
 _WORD_RE = re.compile(r"[a-z0-9]+")
 _MIN_RELEVANCE = 80
+_VA_LEAD_KEYS = frozenset({"va", "various", "various artists", "soundtrack", "ost"})
+_LEAD_SPLIT_RE = re.compile(r"\s*,\s*|\s+(?:&|and|feat\.?|ft\.?|x|vs\.?|with)\s+", re.IGNORECASE)
 
 Rung = tuple[str, Optional[str], Optional[str]]
 
@@ -190,6 +193,44 @@ def matches_request(
         cand_words = set(_WORD_RE.findall(candidate_lower))
         return all(w in cand_words for w in words)
     return not any("remix" in g.lower() for g in _version_groups(candidate_title))
+
+
+def _leading_release_segments(normalized: str) -> list[str]:
+    """Return candidate leading artist segments before `` - `` and each ``-`` boundary."""
+    segments: list[str] = []
+    if " - " in normalized:
+        first = normalized.split(" - ", 1)[0].strip()
+        if first:
+            segments.append(first)
+    parts = normalized.split("-")
+    for idx in range(1, len(parts)):
+        seg = "-".join(parts[:idx]).strip()
+        if seg and seg not in segments:
+            segments.append(seg)
+    return segments
+
+
+def release_leads_with_artist(release_title: str, artist: str) -> Optional[bool]:
+    """Return True if a release title leads with ``artist``, False if it leads with another, or None if unknown."""
+    normalized = (release_title or "").replace("_", " ").replace(".", " ")
+    if "-" not in normalized:
+        return None
+    base_keys = {k for k in (clean_library_name(artist), clean_library_name(primary_artist(artist))) if k}
+    artist_keys = base_keys | {k[4:] for k in base_keys if k.startswith("the ") and len(k) > 4}
+    if not artist_keys:
+        return None
+    segments = _leading_release_segments(normalized)
+    if not segments:
+        return False
+    if clean_library_name(segments[0]) in _VA_LEAD_KEYS:
+        return None
+    for segment in segments:
+        candidates = [segment, *_LEAD_SPLIT_RE.split(segment)]
+        for part in candidates:
+            part_key = clean_library_name(part)
+            if part_key in artist_keys or (part_key.startswith("the ") and part_key[4:] in artist_keys):
+                return True
+    return False
 
 
 _DIR_SPLIT_RE = re.compile(r"[/\\]")
