@@ -56,6 +56,11 @@ from trackseerr.library_monitoring import (
 )
 from trackseerr.models import (
     DownloadStatus,
+    NotificationEvent,
+)
+from trackseerr.notifications import (
+    build_import_completed_payload,
+    notification_dispatcher,
 )
 from trackseerr.library import (
     AUDIO_EXTENSIONS,
@@ -829,14 +834,18 @@ def manual_import_commit(
     if run.download_row is not None and str(run.download_row.get("status")) == DownloadStatus.WARNING.value:
         download_cleared = _settle_download_after_manual_import(db, run.download_row, run.results, run.media_settings)
 
+    imported_paths = [
+        r["destination_path"]
+        for r in run.results
+        if r.get("status") == "imported" and r.get("destination_path")
+    ]
+    if imported_paths:
+        _dispatch_manual_import_completed(db, run, imported_paths)
+
     request_library_refresh(
         as_media_server(plex_client),
         reason="manual import",
-        paths=[
-            r["destination_path"]
-            for r in run.results
-            if r.get("status") == "imported" and r.get("destination_path")
-        ],
+        paths=imported_paths,
         db=db,
     )
 
@@ -846,6 +855,54 @@ def manual_import_commit(
         "results": run.results,
         "download_cleared": download_cleared,
     }
+
+
+def _dispatch_manual_import_completed(
+    db: Database,
+    run: _CommitRun,
+    imported_paths: list[str],
+) -> None:
+    """Dispatch an IMPORT_COMPLETED notification for a manual import commit."""
+    try:
+        imported_results = [
+            r for r in run.results
+            if r.get("status") == "imported" and r.get("destination_path")
+        ]
+        first_result = imported_results[0] if imported_results else {}
+        artist_id = first_result.get("artist_id")
+        album_id = first_result.get("album_id")
+        artist_row = db.get_library_artist(artist_id) if artist_id else None
+        album_row = db.get_library_album(album_id) if album_id else None
+        first_item = run.body.items[0] if run.body.items else None
+
+        artist = (artist_row.get("name") if artist_row else None) or (
+            first_item.artist_name if first_item else None
+        )
+        album = (album_row.get("title") if album_row else None) or (
+            first_item.album_title if first_item else None
+        )
+        download_id = (
+            run.download_row.get("id") if run.download_row else None
+        ) or run.body.download_id
+        request_id = run.download_row.get("request_id") if run.download_row else None
+
+        notification_dispatcher.dispatch(
+            NotificationEvent.IMPORT_COMPLETED,
+            data=build_import_completed_payload(
+                source="manual_import",
+                artist=artist,
+                album=album,
+                imported_paths=imported_paths,
+                replaced_paths=run.replaced_retired,
+                download_id=download_id,
+                request_id=request_id,
+                artist_mbid=artist_row.get("mbid") if artist_row else None,
+                release_group_mbid=album_row.get("mb_release_group_id") if album_row else None,
+            ),
+            db=db,
+        )
+    except Exception as ex:
+        logger.warning("Failed to dispatch IMPORT_COMPLETED notification for manual import: %s", ex)
 
 def _settle_download_after_manual_import(
     db: Database,

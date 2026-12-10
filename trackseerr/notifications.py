@@ -9,6 +9,7 @@ from email.message import EmailMessage
 import html
 import json
 import logging
+import os
 import smtplib
 import sqlite3
 import ssl
@@ -37,6 +38,7 @@ USER_FACING_EVENTS: frozenset[str] = frozenset({
 ADMIN_DEFAULT_OFF: frozenset[str] = frozenset({
     NotificationEvent.DOWNLOAD_STARTED.value,
     NotificationEvent.ITEM_AVAILABLE.value,
+    NotificationEvent.IMPORT_COMPLETED.value,
     NotificationEvent.REQUEST_APPROVED.value,
     NotificationEvent.REQUEST_REJECTED.value,
     NotificationEvent.ISSUE_UPDATED.value,
@@ -48,6 +50,7 @@ ADMIN_EVENT_LINKS: dict[str, str] = {
     NotificationEvent.HEALTH_RECOVERED.value: "#/settings/system/status",
     NotificationEvent.DOWNLOAD_STALLED.value: "#/activity/queue",
     NotificationEvent.IMPORT_NEEDS_ATTENTION.value: "#/activity/queue",
+    NotificationEvent.IMPORT_COMPLETED.value: "#/activity/history",
     NotificationEvent.DOWNLOAD_FAILED.value: "#/activity/queue",
     NotificationEvent.DOWNLOAD_STARTED.value: "#/activity/queue",
     NotificationEvent.TASK_FAILED.value: "#/settings/system/tasks",
@@ -57,6 +60,49 @@ ADMIN_EVENT_LINKS: dict[str, str] = {
     NotificationEvent.REQUEST_QUOTA_REACHED.value: "#/requests/pending",
     NotificationEvent.SLSKD_CHALLENGE.value: "#/activity/review",
 }
+
+
+def imported_album_folder(paths: list[str]) -> Optional[str]:
+    """Return the common parent folder for imported file paths, or None if empty."""
+    if not paths:
+        return None
+    parents = [os.path.dirname(p) for p in paths]
+    try:
+        return os.path.commonpath(parents)
+    except ValueError:
+        return parents[0]
+
+
+def build_import_completed_payload(
+    *,
+    source: str,
+    artist: Optional[str],
+    album: Optional[str],
+    imported_paths: list[str],
+    replaced_paths: Optional[list[str]] = None,
+    download_id: Optional[str] = None,
+    request_id: Optional[str] = None,
+    artist_mbid: Optional[str] = None,
+    release_group_mbid: Optional[str] = None,
+) -> dict[str, Any]:
+    """Build structured payload for an import_completed notification event."""
+    paths_list = list(imported_paths)
+    replaced_list = list(replaced_paths or [])
+    return {
+        "schema_version": 1,
+        "source": source,
+        "artist": artist,
+        "album": album,
+        "album_folder": imported_album_folder(paths_list),
+        "imported_paths": paths_list,
+        "file_count": len(paths_list),
+        "is_upgrade": bool(replaced_list),
+        "replaced_paths": replaced_list,
+        "download_id": download_id,
+        "request_id": request_id,
+        "artist_mbid": artist_mbid,
+        "release_group_mbid": release_group_mbid,
+    }
 
 
 def admin_pref_default(event: str) -> tuple[bool, bool]:
@@ -98,8 +144,25 @@ def _format_health_notification(
     return None
 
 
+def _format_import_completed_notification(data: dict[str, Any]) -> tuple[str, str]:
+    """Formats an import_completed admin notification."""
+    artist = str(data.get("artist") or "Unknown Artist")
+    album_name = str(data.get("album") or "Unknown Album")
+    file_count = data.get("file_count")
+    if file_count is None:
+        file_count = len(data.get("imported_paths") or [])
+    album_folder = str(data.get("album_folder") or "library")
+    subj = f"Imported: {artist} - {album_name}"
+    body = f"{file_count} file(s) imported into {album_folder}"
+    if data.get("is_upgrade"):
+        body += " (upgrade)"
+    return subj, body
+
+
 def _format_admin_notification(event: str, data: dict[str, Any]) -> Optional[tuple[str, str]]:
-    """Formats admin task, update, user, quota, and challenge notifications."""
+    """Formats admin task, update, user, quota, import, and challenge notifications."""
+    if event == NotificationEvent.IMPORT_COMPLETED.value:
+        return _format_import_completed_notification(data)
     if event == NotificationEvent.TASK_FAILED.value:
         label = data.get("label") or data.get("task_id") or "Task"
         message = str(data.get("message") or "")
@@ -263,8 +326,12 @@ class NotificationDispatcher:
         if not is_safe_service_url(webhook_url, allow_lan=allow_lan):
             raise ValueError(f"Prohibited Discord webhook URL (SSRF protection): '{webhook_url}'")
 
-        # Color: green for available, blue for requested/approved/download_started, red for failed/rejected/issue
-        if event in (NotificationEvent.ITEM_AVAILABLE.value, "available"):
+        # Color: green for available/imported, blue for requested/approved/download_started, red for failed/rejected/issue
+        if event in (
+            NotificationEvent.ITEM_AVAILABLE.value,
+            NotificationEvent.IMPORT_COMPLETED.value,
+            "available",
+        ):
             color = 0x2ECC71  # Green
         elif event in (
             NotificationEvent.DOWNLOAD_FAILED.value,

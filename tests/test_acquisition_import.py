@@ -97,18 +97,18 @@ def test_match_files_other_artist_prefix_not_unique(tmp_path: Path) -> None:
 
 
 def test_imported_album_folder_common_parent() -> None:
-    from trackseerr.acquisition_import import _imported_album_folder
+    from trackseerr.notifications import imported_album_folder
 
-    assert _imported_album_folder(["/m/A/B/01.flac", "/m/A/B/02.flac"]) == "/m/A/B"
+    assert imported_album_folder(["/m/A/B/01.flac", "/m/A/B/02.flac"]) == "/m/A/B"
 
 
 def test_imported_album_folder_multi_disc() -> None:
-    from trackseerr.acquisition_import import _imported_album_folder
+    from trackseerr.notifications import imported_album_folder
 
-    assert _imported_album_folder(["/m/A/B/CD1/x.flac", "/m/A/B/CD2/y.flac"]) == "/m/A/B"
+    assert imported_album_folder(["/m/A/B/CD1/x.flac", "/m/A/B/CD2/y.flac"]) == "/m/A/B"
 
 
 def test_imported_album_folder_empty() -> None:
-    from trackseerr.acquisition_import import _imported_album_folder
+    from trackseerr.notifications import imported_album_folder
 
-    assert _imported_album_folder([]) is None
+    assert imported_album_folder([]) is None
