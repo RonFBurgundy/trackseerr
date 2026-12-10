@@ -65,7 +65,12 @@ def _resolve_recording(discovery: Any, entry: dict[str, Any], row_key: str) -> O
     if not artist or not title:
         return None
     album = str(entry.get("release_name") or "").strip() or None
-    return for_me.resolve_track_item(discovery, artist, title, album, "listenbrainz", row_key)
+    item = for_me.resolve_track_item(discovery, artist, title, album, "listenbrainz", row_key)
+    if not item.get("cover_url"):
+        caa_release_mbid = str(entry.get("caa_release_mbid") or "").strip()
+        if caa_release_mbid:
+            item = {**item, "cover_url": f"{_CAA_BASE_URL}/{caa_release_mbid}/front-250"}
+    return item
 
 
 def _resolve_release_group(discovery: Any, entry: dict[str, Any]) -> Optional[dict[str, Any]]:
@@ -88,10 +93,14 @@ def _resolve_release_group(discovery: Any, entry: dict[str, Any]) -> Optional[di
     }
     if caa_release_mbid:
         card["cover_url"] = f"{_CAA_BASE_URL}/{caa_release_mbid}/front-250"
-    discovery_id = for_me.resolve_album_discovery_id(discovery, artist, title)
-    if discovery_id:
+    matched = for_me.resolve_album_discovery(discovery, artist, title)
+    if matched is not None:
+        discovery_id = str(matched["id"])
         card["album_discovery_id"] = discovery_id
         card["id"] = discovery_id
+        cover_url = matched.get("cover_url")
+        if isinstance(cover_url, str) and cover_url.strip():
+            card["cover_url"] = cover_url.strip()
     return card
 
 
