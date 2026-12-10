@@ -260,6 +260,52 @@ def fetch_listening_tracks(db: Any, config: Any, playlist: dict[str, Any]) -> li
     return tracks
 
 
+def lastfm_top_tracks(
+    db: Any, config: Any, user_id: str, period: str = "3month", limit: int = 200
+) -> list[ImportListItem]:
+    """Fetches a user's Last.fm top tracks, returning [] when unlinked or on provider error."""
+    cfg = _scrobble_config(db, str(user_id))
+    username = _lastfm_username(cfg)
+    if not username:
+        return []
+    api_key = _lastfm_key(db, config)
+    if not api_key:
+        return []
+    try:
+        return lastfm.fetch(
+            {
+                "username": username,
+                "api_key": api_key,
+                "source": "top_tracks",
+                "period": period,
+                "limit": limit,
+            }
+        )
+    except ImportListError as exc:
+        logger.warning("Last.fm top_tracks failed for user %s: %s", user_id, exc)
+        return []
+
+
+def listenbrainz_picks(db: Any, user_id: str) -> list[ImportListItem]:
+    """Fetches a user's ListenBrainz weekly-exploration (or newest created-for) playlist items."""
+    cfg = _scrobble_config(db, str(user_id))
+    username = _lb_username(cfg)
+    if not username:
+        return []
+    lb_cfg = _lb_config(cfg)
+    try:
+        newest = listenbrainz.newest_created_for(username, "weekly-exploration", lb_cfg)
+        if newest is None:
+            entries = listenbrainz.list_created_for(username, lb_cfg)
+            newest = entries[0] if entries else None
+        if newest is None:
+            return []
+        return listenbrainz.playlist_items(newest["mbid"], lb_cfg)
+    except ImportListError as exc:
+        logger.warning("ListenBrainz picks failed for user %s: %s", user_id, exc)
+        return []
+
+
 def request_missing_tracks(db: Any, config: Any, playlist: dict[str, Any], owner: dict[str, Any]) -> dict[str, int]:
     """Requests a playlist's not-yet-applied missing tracks as ``owner`` and stamps each one handled.
 

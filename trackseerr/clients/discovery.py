@@ -406,11 +406,11 @@ class DiscoveryClient:
         return num if num.isdigit() else ""
 
     def get_related_artists(self, deezer_artist_id: Any, limit: int = 20) -> list[dict[str, Any]]:
-        """Keyless Deezer ``/artist/{id}/related``; returns ``[{id, name}]`` (id is the numeric Deezer id)."""
+        """Keyless Deezer ``/artist/{id}/related``; returns ``[{id, name, picture}]`` (id is the numeric Deezer id)."""
         num_id = self._numeric_artist_id(deezer_artist_id)
         if not num_id:
             return []
-        cache_key = f"related_artists:{num_id}:{limit}"
+        cache_key = f"related_artists:v2:{num_id}:{limit}"
         cached = self._get_cached(cache_key)
         if cached is not None:
             return cached
@@ -438,7 +438,8 @@ class DiscoveryClient:
                 continue
             name = str(art.get("name", "")).strip()
             if name:
-                results.append({"id": str(art["id"]), "name": name})
+                picture = art.get("picture_xl") or art.get("picture_big") or art.get("picture_medium") or None
+                results.append({"id": str(art["id"]), "name": name, "picture": picture})
         results = results[: max(0, int(limit))]
         self._set_cached(cache_key, results)
         from trackseerr.mb_metadata_store import TTL_DEEZER_TOP

@@ -108,6 +108,7 @@ class MigrationsMixin:
                 (117, self._migration_v117),
                 (118, self._migration_v118),
                 (119, self._migration_v119),
+                (120, self._migration_v120),
             ]
 
             applied = 0
@@ -715,6 +716,18 @@ class MigrationsMixin:
         if "surfaced" not in chal_cols:
             cur.execute("ALTER TABLE slskd_challenges ADD COLUMN surfaced INTEGER NOT NULL DEFAULT 1")
         self._normalize_slskd_strike_keys(cur)
+
+    def _migration_v120(self, cur: sqlite3.Cursor) -> None:
+        """v120: add for_me_snapshots table for cached per-user For Me recommendation feeds."""
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS for_me_snapshots (
+                user_id TEXT PRIMARY KEY,
+                payload TEXT NOT NULL,
+                built_at TEXT NOT NULL
+            )
+            """
+        )
 
     def _migration_v117(self, cur: sqlite3.Cursor) -> None:
         """v117: replace fingerprint_on_weak_match with three-way import_fingerprint and add import_link_musicbrainz."""

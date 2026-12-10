@@ -1,0 +1,332 @@
+"""Tests for the per-user For Me recommendation engine and snapshot cache."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from unittest.mock import MagicMock
+
+import pytest
+import requests
+
+from trackseerr import for_me
+from trackseerr.clients.discovery import DiscoveryClient
+from trackseerr.clients.import_lists.base import ImportListItem
+from trackseerr.config import Config
+from trackseerr.storage import Database
+
+
+@pytest.fixture
+def db(tmp_path: Path):
+    database = Database(str(tmp_path / "for_me.db"))
+    try:
+        yield database
+    finally:
+        database.close()
+
+
+@pytest.fixture
+def config(tmp_path: Path) -> Config:
+    return Config(plex_url="http://localhost:32400", plex_token="test-token", role="all-in-one")
+
+
+@pytest.fixture
+def user(db: Database) -> dict:
+    return db.upsert_user("user-1", "alice", "alice@example.com", is_admin=False)
+
+
+def _mock_discovery(
+    artist_ids: dict[str, str] | None = None,
+    related_map: dict[str, list[dict]] | None = None,
+    track_search: dict[str, list[dict]] | None = None,
+) -> MagicMock:
+    disc = MagicMock()
+    ids = artist_ids or {}
+    rel = related_map or {}
+    tracks = track_search or {}
+
+    def _search_artist(name: str):
+        aid = ids.get(name)
+        return {"id": f"deezer:artist:{aid}", "name": name} if aid else None
+
+    disc.search_artist.side_effect = _search_artist
+    disc.get_related_artists.side_effect = lambda aid, limit=25: rel.get(str(aid), [])
+    disc.search.side_effect = lambda q, kind, limit=3: tracks.get(q, [])
+    return disc
+
+
+def test_because_rows_use_top_listened_artists(db: Database, config: Config, user: dict, monkeypatch) -> None:
+    monkeypatch.setattr(for_me, "lastfm_top_tracks", lambda *_a, **_kw: [])
+    monkeypatch.setattr(for_me, "listenbrainz_picks", lambda *_a, **_kw: [])
+
+    now = datetime.now(timezone.utc)
+    for i in range(5):
+        db.insert_listen(user["id"], "Radiohead", f"RH {i}", played_at=now - timedelta(minutes=i * 20))
+    for i in range(3):
+        db.insert_listen(user["id"], "Portishead", f"PH {i}", played_at=now - timedelta(hours=1, minutes=i * 20))
+    for i in range(2):
+        db.insert_listen(user["id"], "Massive Attack", f"MA {i}", played_at=now - timedelta(hours=3, minutes=i * 20))
+    db.insert_listen(user["id"], "Bonobo", "Cirrus", played_at=now - timedelta(hours=6))
+
+    disc = _mock_discovery(
+        artist_ids={"Radiohead": "1", "Portishead": "2", "Massive Attack": "3"},
+        related_map={
+            "1": [{"id": "101", "name": "Thom Yorke", "picture": "https://img/101.jpg"}],
+            "2": [{"id": "102", "name": "Beth Gibbons", "picture": None}],
+            "3": [{"id": "103", "name": "Tricky", "picture": None}],
+        },
+    )
+    rows = for_me.build_rows(db, config, disc, user)
+    because_rows = [r for r in rows if r["key"].startswith("because:")]
+    assert [r["key"] for r in because_rows] == ["because:0", "because:1", "because:2"]
+    assert [r["title"] for r in because_rows] == [
+        "Because you listen to Radiohead",
+        "Because you listen to Portishead",
+        "Because you listen to Massive Attack",
+    ]
+    assert because_rows[0]["items"][0]["id"] == "deezer:artist:101"
+    assert because_rows[0]["items"][0]["cover_url"] == "https://img/101.jpg"
+
+
+def test_artist_rows_drop_library_seed_excluded_and_duplicates(
+    db: Database, config: Config, user: dict, monkeypatch
+) -> None:
+    monkeypatch.setattr(for_me, "lastfm_top_tracks", lambda *_a, **_kw: [])
+    monkeypatch.setattr(for_me, "listenbrainz_picks", lambda *_a, **_kw: [])
+
+    db.upsert_library_artist({"id": "lib-1", "name": "Owned Artist"})
+    db.add_exclusion("artist", "Blocked Artist")
+
+    now = datetime.now(timezone.utc)
+    db.insert_listen(user["id"], "Seed One", "T1", played_at=now - timedelta(minutes=30))
+    db.insert_listen(user["id"], "Seed One", "T2", played_at=now - timedelta(minutes=60))
+    db.insert_listen(user["id"], "Seed Two", "T3", played_at=now - timedelta(minutes=90))
+
+    disc = _mock_discovery(
+        artist_ids={"Seed One": "10", "Seed Two": "20"},
+        related_map={
+            "10": [
+                {"id": "201", "name": "Owned Artist", "picture": None},
+                {"id": "202", "name": "Seed Two", "picture": None},
+                {"id": "203", "name": "Blocked Artist", "picture": None},
+                {"id": "204", "name": "Shared Gem", "picture": None},
+            ],
+            "20": [
+                {"id": "204", "name": "Shared Gem", "picture": None},
+                {"id": "205", "name": "Unique Two", "picture": None},
+            ],
+        },
+    )
+    rows = for_me.build_rows(db, config, disc, user)
+    by_key = {r["key"]: r for r in rows}
+    assert [i["artist"] for i in by_key["because:0"]["items"]] == ["Shared Gem"]
+    assert [i["artist"] for i in by_key["because:1"]["items"]] == ["Unique Two"]
+
+
+def test_related_artists_carry_picture() -> None:
+    client = DiscoveryClient()
+    resp = MagicMock()
+    resp.status_code = 200
+    resp.json.return_value = {
+        "data": [
+            {"id": 55, "name": "Boards of Canada", "picture_xl": "https://cdn.deezer.com/xl.jpg"},
+            {"id": 56, "name": "Autechre", "picture_big": "https://cdn.deezer.com/big.jpg"},
+            {"id": 57, "name": "Squarepusher"},
+        ]
+    }
+    client._deezer_get = MagicMock(return_value=resp)
+    out = client.get_related_artists("42", limit=10)
+    assert out == [
+        {"id": "55", "name": "Boards of Canada", "picture": "https://cdn.deezer.com/xl.jpg"},
+        {"id": "56", "name": "Autechre", "picture": "https://cdn.deezer.com/big.jpg"},
+        {"id": "57", "name": "Squarepusher", "picture": None},
+    ]
+
+
+def test_played_row_drops_owned_and_resolves_deezer(db: Database, config: Config, user: dict, monkeypatch) -> None:
+    art = db.upsert_library_artist({"id": "art-1", "name": "Owned Band"})
+    alb = db.upsert_library_album({"id": "alb-1", "artist_id": art["id"], "title": "Owned Album"})
+    trk = db.upsert_library_track({"id": "trk-1", "album_id": alb["id"], "artist_id": art["id"], "title": "Owned Song"})
+    db.upsert_library_file(
+        {"id": "file-1", "track_id": trk["id"], "file_path": "/music/owned.flac", "relative_path": "owned.flac", "codec": "FLAC"}
+    )
+
+    monkeypatch.setattr(
+        for_me,
+        "lastfm_top_tracks",
+        lambda *_a, **_kw: [
+            ImportListItem(kind="track", external_key="1", artist_name="Owned Band", track_title="Owned Song"),
+            ImportListItem(kind="track", external_key="2", artist_name="Fresh Band", track_title="Fresh Song", album_title="Fresh LP"),
+        ],
+    )
+    monkeypatch.setattr(for_me, "listenbrainz_picks", lambda *_a, **_kw: [])
+
+    deezer_hit = {
+        "id": "deezer:track:999",
+        "item_type": "track",
+        "title": "Fresh Song",
+        "artist": "Fresh Band",
+        "album": "Fresh LP",
+        "cover_url": "https://img/fresh.jpg",
+        "artist_discovery_id": "deezer:artist:888",
+    }
+    disc = _mock_discovery(track_search={"Fresh Band Fresh Song": [deezer_hit]})
+    rows = for_me.build_rows(db, config, disc, user)
+    played = next(r for r in rows if r["key"] == "played")
+    assert played["items"] == [deezer_hit]
+
+
+def test_played_row_keeps_unresolved_as_plain_item(db: Database, config: Config, user: dict, monkeypatch) -> None:
+    monkeypatch.setattr(
+        for_me,
+        "lastfm_top_tracks",
+        lambda *_a, **_kw: [
+            ImportListItem(kind="track", external_key="1", artist_name="Obscure Band", track_title="Rare Cut", album_title="Demo"),
+        ],
+    )
+    monkeypatch.setattr(for_me, "listenbrainz_picks", lambda *_a, **_kw: [])
+
+    disc = _mock_discovery(track_search={})
+    rows = for_me.build_rows(db, config, disc, user)
+    played = next(r for r in rows if r["key"] == "played")
+    assert played["items"] == [
+        {
+            "id": "lastfm:obscure band:rare cut",
+            "item_type": "track",
+            "title": "Rare Cut",
+            "artist": "Obscure Band",
+            "album": "Demo",
+        }
+    ]
+
+
+def test_new_row_keeps_missing_and_upcoming_not_downloaded(
+    db: Database, config: Config, user: dict, monkeypatch
+) -> None:
+    monkeypatch.setattr(for_me, "lastfm_top_tracks", lambda *_a, **_kw: [])
+    monkeypatch.setattr(for_me, "listenbrainz_picks", lambda *_a, **_kw: [])
+
+    today = datetime.now(timezone.utc).date()
+    art = db.upsert_library_artist({"id": "art-new", "name": "Cal Artist"})
+
+    db.upsert_library_album(
+        {"id": "alb-miss", "artist_id": art["id"], "title": "Missing LP", "release_date": (today - timedelta(days=3)).isoformat(), "total_tracks": 1}
+    )
+    db.upsert_library_album(
+        {"id": "alb-up", "artist_id": art["id"], "title": "Upcoming LP", "release_date": (today + timedelta(days=10)).isoformat(), "total_tracks": 1}
+    )
+    alb_dl = db.upsert_library_album(
+        {"id": "alb-dl", "artist_id": art["id"], "title": "Downloaded LP", "release_date": (today - timedelta(days=5)).isoformat(), "total_tracks": 1}
+    )
+    trk_dl = db.upsert_library_track({"id": "trk-dl", "album_id": alb_dl["id"], "artist_id": art["id"], "title": "Done"})
+    db.upsert_library_file(
+        {"id": "file-dl", "track_id": trk_dl["id"], "file_path": "/music/done.flac", "relative_path": "done.flac", "codec": "FLAC"}
+    )
+
+    rows = for_me.build_rows(db, config, _mock_discovery(), user)
+    new_row = next(r for r in rows if r["key"] == "new")
+    assert [i["title"] for i in new_row["items"]] == ["Missing LP", "Upcoming LP"]
+    assert new_row["items"][0]["release_status"] == "missing"
+    assert new_row["items"][1]["release_status"] == "upcoming"
+
+
+def test_similar_row_scores_by_seed_overlap(db: Database, config: Config, user: dict, monkeypatch) -> None:
+    monkeypatch.setattr(for_me, "lastfm_top_tracks", lambda *_a, **_kw: [])
+    monkeypatch.setattr(for_me, "listenbrainz_picks", lambda *_a, **_kw: [])
+
+    art1 = db.upsert_library_artist({"id": "s-1", "name": "Lib Alpha"})
+    alb1 = db.upsert_library_album({"id": "la-1", "artist_id": art1["id"], "title": "A1"})
+    trk1 = db.upsert_library_track({"id": "lt-1", "album_id": alb1["id"], "artist_id": art1["id"], "title": "T1"})
+    db.upsert_library_file({"id": "lf-1", "track_id": trk1["id"], "file_path": "/m/1.flac", "relative_path": "1.flac", "codec": "FLAC"})
+
+    art2 = db.upsert_library_artist({"id": "s-2", "name": "Lib Beta"})
+    alb2 = db.upsert_library_album({"id": "la-2", "artist_id": art2["id"], "title": "A2"})
+    trk2 = db.upsert_library_track({"id": "lt-2", "album_id": alb2["id"], "artist_id": art2["id"], "title": "T2"})
+    db.upsert_library_file({"id": "lf-2", "track_id": trk2["id"], "file_path": "/m/2.flac", "relative_path": "2.flac", "codec": "FLAC"})
+
+    disc = _mock_discovery(
+        artist_ids={"Lib Alpha": "1", "Lib Beta": "2"},
+        related_map={
+            "1": [{"id": "501", "name": "One Seed Only"}, {"id": "502", "name": "Both Seeds"}],
+            "2": [{"id": "502", "name": "Both Seeds"}, {"id": "503", "name": "Another Single"}],
+        },
+    )
+    rows = for_me.build_rows(db, config, disc, user)
+    similar = next(r for r in rows if r["key"] == "similar")
+    assert [i["artist"] for i in similar["items"]] == ["Both Seeds", "Another Single", "One Seed Only"]
+
+
+def test_now_row_only_within_30_minutes(db: Database, user: dict) -> None:
+    now = datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc)
+    disc = _mock_discovery(
+        artist_ids={"Current Artist": "77"},
+        related_map={"77": [{"id": "771", "name": "Next Artist", "picture": None}]},
+    )
+
+    db.insert_listen(user["id"], "Current Artist", "Track A", played_at=now - timedelta(minutes=45))
+    assert for_me.build_now_row(db, disc, user, now=now) is None
+
+    db.insert_listen(user["id"], "Current Artist", "Track B", played_at=now - timedelta(minutes=10))
+    row = for_me.build_now_row(db, disc, user, now=now)
+    assert row is not None
+    assert row["key"] == "now"
+    assert row["title"] == "Because you're playing Current Artist"
+    assert [i["artist"] for i in row["items"]] == ["Next Artist"]
+
+
+def test_snapshot_roundtrip_and_staleness(db: Database, user: dict) -> None:
+    assert for_me.load_snapshot(db, user["id"]) is None
+    assert for_me.is_stale(None) is True
+
+    t0 = datetime(2026, 12, 10, 0, 0, tzinfo=timezone.utc)
+    rows = [{"key": "played", "title": "Songs you play but don't own", "kind": "tracks", "items": []}]
+    for_me.save_snapshot(db, user["id"], rows, now=t0)
+
+    loaded = for_me.load_snapshot(db, user["id"])
+    assert loaded == {"rows": rows, "built_at": t0.isoformat(timespec="seconds")}
+    assert for_me.is_stale(loaded, now=t0 + timedelta(hours=6)) is False
+    assert for_me.is_stale(loaded, now=t0 + timedelta(hours=13)) is True
+
+
+def test_get_or_build_returns_stale_flag(db: Database, config: Config, user: dict) -> None:
+    old = datetime.now(timezone.utc) - timedelta(hours=15)
+    cached_rows = [{"key": "cached", "title": "Cached", "kind": "artists", "items": []}]
+    for_me.save_snapshot(db, user["id"], cached_rows, now=old)
+
+    res = for_me.get_or_build(db, config, _mock_discovery(), user)
+    assert res["stale"] is True
+    assert res["rows"] == cached_rows
+
+
+def test_force_rebuilds(db: Database, config: Config, user: dict, monkeypatch) -> None:
+    monkeypatch.setattr(for_me, "lastfm_top_tracks", lambda *_a, **_kw: [])
+    monkeypatch.setattr(for_me, "listenbrainz_picks", lambda *_a, **_kw: [])
+
+    old = datetime.now(timezone.utc) - timedelta(hours=15)
+    for_me.save_snapshot(db, user["id"], [{"key": "stale-row", "title": "Old", "kind": "artists", "items": []}], now=old)
+
+    now = datetime.now(timezone.utc)
+    db.insert_listen(user["id"], "Fresh Seed", "Track", played_at=now - timedelta(hours=2))
+    disc = _mock_discovery(
+        artist_ids={"Fresh Seed": "99"},
+        related_map={"99": [{"id": "991", "name": "Fresh Related", "picture": None}]},
+    )
+
+    res = for_me.get_or_build(db, config, disc, user, force=True)
+    assert res["stale"] is False
+    assert [r["key"] for r in res["rows"]] == ["because:0"]
+
+
+def test_upstream_failure_gives_empty_row_not_error(
+    db: Database, config: Config, user: dict, monkeypatch
+) -> None:
+    monkeypatch.setattr(for_me, "lastfm_top_tracks", lambda *_a, **_kw: [])
+    monkeypatch.setattr(for_me, "listenbrainz_picks", lambda *_a, **_kw: [])
+
+    db.insert_listen(user["id"], "Radiohead", "Creep", played_at=datetime.now(timezone.utc) - timedelta(hours=1))
+    disc = MagicMock()
+    disc.search_artist.return_value = {"id": "deezer:artist:1", "name": "Radiohead"}
+    disc.get_related_artists.side_effect = requests.RequestException("Deezer 503")
+
+    rows = for_me.build_rows(db, config, disc, user)
+    assert rows == []
