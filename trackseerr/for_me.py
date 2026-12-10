@@ -19,6 +19,7 @@ from trackseerr.clients.lidarr import LidarrApiError
 from trackseerr.exclusions import find_exclusion
 from trackseerr.library_availability import get_item_availability
 from trackseerr.library_manager import MODE_LIDARR, build_lidarr_client, get_library_mode
+from trackseerr.library_monitoring import album_in_metadata_profile, normalize_secondary_types
 from trackseerr.lidarr_release import titles_match
 from trackseerr.listening_playlists import lastfm_top_tracks, listenbrainz_picks
 from trackseerr.storage_common import clean_library_name
@@ -173,6 +174,51 @@ def _map_release_entry(item: Any, today: date) -> Optional[tuple[date, dict[str,
     )
 
 
+def _decode_secondary_types(raw: Any) -> Optional[list[str]]:
+    if raw is None:
+        return None
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            return None
+    return normalize_secondary_types(raw)
+
+
+def _albums_in_profile(db: Any, album_ids: list[str]) -> set[str]:
+    if not album_ids:
+        return set()
+    rows: list[Any] = []
+    try:
+        with db._lock:
+            conn = db.conn
+            for i in range(0, len(album_ids), 500):
+                chunk = album_ids[i : i + 500]
+                placeholders = ",".join("?" for _ in chunk)
+                rows.extend(
+                    conn.execute(
+                        f"SELECT al.id, al.album_type, al.secondary_types, ar.metadata_profile_id "
+                        f"FROM library_albums al JOIN library_artists ar ON ar.id = al.artist_id "
+                        f"WHERE al.id IN ({placeholders})",
+                        chunk,
+                    ).fetchall()
+                )
+    except sqlite3.Error as exc:
+        logger.warning("For Me profile filter query failed: %s", exc)
+        return set(album_ids)
+
+    profiles: dict[Optional[str], Any] = {None: None}
+    allowed: set[str] = set()
+    for row in rows:
+        pid = row["metadata_profile_id"]
+        if pid not in profiles:
+            profiles[pid] = db.get_metadata_profile(pid)
+        secondary = _decode_secondary_types(row["secondary_types"])
+        if album_in_metadata_profile(profiles[pid], row["album_type"], secondary):
+            allowed.add(str(row["id"]))
+    return allowed
+
+
 def _build_release_rows(db: Any, config: Any) -> list[dict[str, Any]]:
     today = datetime.now(timezone.utc).date()
     start_d = today - timedelta(days=_NEW_PAST_DAYS)
@@ -182,6 +228,10 @@ def _build_release_rows(db: Any, config: Any) -> list[dict[str, Any]]:
     except (LidarrApiError, httpx.HTTPError) as exc:
         logger.warning("For Me release rows failed: %s", exc)
         return []
+
+    if cal_items and get_library_mode(db) != MODE_LIDARR:
+        allowed_ids = _albums_in_profile(db, [str(item.id) for item in cal_items if item.id is not None])
+        cal_items = [item for item in cal_items if item.id is not None and str(item.id) in allowed_ids]
 
     soon_entries: list[tuple[date, dict[str, Any]]] = []
     new_entries: list[tuple[date, dict[str, Any]]] = []
