@@ -8,7 +8,7 @@ from unittest.mock import patch
 import pytest
 
 from trackseerr.acquisition_coordinator import _to_quality_profile
-from trackseerr.backlog_worker import _current_floor
+from trackseerr.upgrade_floor import current_upgrade_floor
 from trackseerr.decision_engine import DurationInfo, resolve_durations, upgrade_floor
 from trackseerr.quality import evaluate_release, parse_release_title
 from trackseerr.quality_defaults import (
@@ -118,7 +118,7 @@ def test_unknown_current_title_only_better_tier_upgrades(test_db):
     cand_same = evaluate_release(parse_release_title("A - B [MP3 320] [WEB]"), prof)
     cand_plain = evaluate_release(parse_release_title("A - B [MP3 320]"), prof)
     assert cand_same.score > cand_plain.score  # the WEB format gives a same-tier bonus
-    floor = _current_floor(test_db, prof, "MP3 320", request_id="req-unknown")
+    floor = current_upgrade_floor(test_db, prof, "MP3 320", request_id="req-unknown")
     assert not cand_same.score > floor  # no re-grab loop
     assert not cand_plain.score > floor
     better = evaluate_release(parse_release_title("A - B [FLAC 16bit]"), prof)
@@ -130,7 +130,7 @@ def test_unknown_current_title_only_better_tier_upgrades(test_db):
 def test_known_current_title_same_tier_upgrade_still_works(test_db):
     prof = _hq_profile(test_db)
     test_db.record_download_event("imported", request_id="req-1", release_title="A - B [MP3 320] [Vinyl]")
-    floor = _current_floor(test_db, prof, "MP3 320", request_id="req-1")
+    floor = current_upgrade_floor(test_db, prof, "MP3 320", request_id="req-1")
     cand_web = evaluate_release(parse_release_title("A - B [MP3 320] [WEB]"), prof)
     assert cand_web.score > floor
     cur = evaluate_release(parse_release_title("A - B [MP3 320] [Vinyl]"), prof)
@@ -142,7 +142,7 @@ def test_known_current_title_same_tier_upgrade_still_works(test_db):
 def test_known_title_for_other_quality_is_ignored(test_db):
     prof = _hq_profile(test_db)
     test_db.record_download_event("imported", request_id="req-2", release_title="A - B [FLAC 16bit]")
-    floor = _current_floor(test_db, prof, "MP3 320", request_id="req-2")  # file was replaced since
+    floor = current_upgrade_floor(test_db, prof, "MP3 320", request_id="req-2")  # file was replaced since
     cand_web = evaluate_release(parse_release_title("A - B [MP3 320] [WEB]"), prof)
     assert not cand_web.score > floor
 

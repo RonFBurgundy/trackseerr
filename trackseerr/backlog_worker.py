@@ -46,13 +46,13 @@ from trackseerr.models import (
     ActiveDownload,
     DownloadStatus,
     NotificationEvent,
-    QualityProfile,
     RequestStatus,
 )
 from trackseerr.notifications import notification_dispatcher
 from trackseerr.slskd_pinned import check_pinned_users_online, retry_due_pins
 from trackseerr.playlist_policy import creator_may_auto_acquire
-from trackseerr.decision_engine import prepare_profile, upgrade_floor
+from trackseerr.decision_engine import prepare_profile
+from trackseerr.upgrade_floor import current_upgrade_floor
 from trackseerr.quality import evaluate_release, parse_release_title
 from trackseerr.redaction import redact_text
 from trackseerr.job_tracker import tracked
@@ -135,31 +135,6 @@ def _cached_artist_tags(db: Database, cache: dict[str, list[str]], artist_name: 
     if key not in cache:
         cache[key] = delay_gate.artist_tags(db, artist_name)
     return cache[key]
-
-
-def _current_floor(
-    db: Database,
-    prof: QualityProfile,
-    current_quality: str,
-    *,
-    request_id: Optional[str] = None,
-    track_id: Optional[str] = None,
-    album_id: Optional[str] = None,
-    artist_tags: Optional[list[str]] = None,
-) -> int:
-    """Upgrade floor for the file currently held. The current file is scored from the release title it was imported
-    from (download history) so its format score is real; when that title is unknown (or no longer matches the stored
-    quality) only a better quality tier counts as an upgrade, so a same-tier candidate is never re-grabbed in a loop.
-    ``artist_tags`` scope tag-restricted release profiles exactly as they do for the candidate being compared."""
-    bare = parse_release_title(current_quality)
-    if bare.quality == "Unknown":
-        bare.quality = current_quality
-    title = db.get_imported_release_title(request_id=request_id, track_id=track_id, album_id=album_id)
-    if title:
-        titled = parse_release_title(title)
-        if titled.quality in {current_quality, bare.quality}:
-            return upgrade_floor(evaluate_release(titled, prof, artist_tags=artist_tags), prof)
-    return upgrade_floor(evaluate_release(bare, prof, artist_tags=artist_tags), prof, title_known=False)
 
 
 def _matches_request(candidate: AcquisitionSearchResult, req: dict[str, Any]) -> bool:
@@ -588,7 +563,7 @@ class WantedBacklogWorker:
                         profile_dict = db.get_quality_profile(qp_id) if qp_id else db.get_default_quality_profile()
                         min_score = 0
                         if profile_dict:
-                            min_score = _current_floor(
+                            min_score = current_upgrade_floor(
                                 db,
                                 _to_quality_profile(profile_dict),
                                 t["current_quality"],
@@ -829,7 +804,7 @@ class WantedBacklogWorker:
                     prof = _to_quality_profile(profile_dict)
                     cur_q = r.get("current_quality")
                     if cur_q:
-                        min_score = _current_floor(
+                        min_score = current_upgrade_floor(
                             ctx.db,
                             prof,
                             cur_q,
@@ -948,7 +923,7 @@ class WantedBacklogWorker:
                     prof = _to_quality_profile(profile_dict)
                     cur_q = t.get("quality_name")
                     if cur_q:
-                        min_score = _current_floor(
+                        min_score = current_upgrade_floor(
                             ctx.db,
                             prof,
                             cur_q,
@@ -1416,7 +1391,7 @@ class RSSSyncWorker:
                 current_quality = matched_req.get("current_quality")
                 current_score = 0
                 if current_quality:
-                    current_score = _current_floor(
+                    current_score = current_upgrade_floor(
                         db,
                         req_profile,
                         current_quality,

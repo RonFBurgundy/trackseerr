@@ -518,7 +518,7 @@ def _evaluate_commit_quality(
             eval_result = evaluate_release(parsed, qp, size_bytes=fsize, artist_tags=import_artist_tags)
             # A bare quality string scores 0 format points and could never reach ``cutoff_format_score``, so
             # judge the quality tier only; when the imported release title is known (and its quality matches)
-            # score from it instead, exactly as ``backlog_worker._current_floor`` does.
+            # score from it instead, exactly as ``upgrade_floor.current_upgrade_floor`` does.
             bd = eval_result.breakdown
             cutoff_met = bool(bd.quality_cutoff_met if bd is not None else eval_result.meets_cutoff)
             title = run.db.get_imported_release_title(track_id=track_id, album_id=album_id)

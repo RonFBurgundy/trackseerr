@@ -67,6 +67,7 @@ from trackseerr.notifications import (
 from trackseerr.redaction import safe_exc
 from trackseerr.lidarr_release import norm_title, titles_match
 from trackseerr.quality import QualityProfile, evaluate_release, parse_release_title
+from trackseerr.upgrade_floor import current_upgrade_floor
 from trackseerr.pack_index import clean_pool_title
 from trackseerr.storage import Database
 from trackseerr.system_paths import is_system_dirname
@@ -1847,14 +1848,64 @@ class ImportPipelineMixin(ImportCatalogMixin):
         return matched, strength
 
     @staticmethod
+    def _upgrade_profile(
+        db: Database, job: _ImportJob, existing: dict[str, Any]
+    ) -> Optional[QualityProfile]:
+        """Resolve the QualityProfile governing an upgrade check, returning None when none is configured."""
+        profile_dict = None
+        if job.req and job.req.get("quality_profile_id"):
+            profile_dict = db.get_quality_profile(job.req["quality_profile_id"])
+        if not profile_dict and existing.get("track_id"):
+            trk = db.get_library_track(str(existing["track_id"]))
+            if trk and trk.get("artist_id"):
+                art = db.get_library_artist(str(trk["artist_id"]))
+                if art and art.get("quality_profile_id"):
+                    profile_dict = db.get_quality_profile(art["quality_profile_id"])
+        profile_dict = profile_dict or db.get_default_quality_profile()
+        return _to_quality_profile(profile_dict) if profile_dict else None
+
+    @staticmethod
+    def _score_same_quality_upgrade(
+        db: Database,
+        job: _ImportJob,
+        existing: dict[str, Any],
+        metadata: dict[str, Any],
+        profile: QualityProfile,
+        parsed_title: Any,
+        old_quality: str,
+    ) -> bool:
+        """Compare a release whose title matches the file's codec against ``current_upgrade_floor``."""
+        req_artist = job.req.get("artist") if job.req else None
+        artist_name = req_artist or job.item.get("artist") or metadata.get("artist")
+        tags = delay_gate.artist_tags(db, artist_name)
+        new_res = evaluate_release(parsed_title, profile, artist_tags=tags)
+        if not new_res.is_acceptable:
+            return False
+        if not old_quality:
+            return True
+        existing_track_id = str(existing["track_id"]) if existing.get("track_id") else None
+        trk = db.get_library_track(existing_track_id) if existing_track_id else None
+        album_id = str(trk["album_id"]) if trk and trk.get("album_id") else None
+        floor = current_upgrade_floor(
+            db,
+            profile,
+            old_quality,
+            track_id=existing_track_id,
+            album_id=album_id,
+            artist_tags=tags,
+        )
+        return new_res.score > floor
+
+    @classmethod
     def _is_strict_upgrade(
-        db: Database, job: _ImportJob, existing: dict[str, Any], metadata: dict[str, Any]
+        cls, db: Database, job: _ImportJob, existing: dict[str, Any], metadata: dict[str, Any]
     ) -> bool:
         """True when the new file may replace the one on disk for the download's own track.
 
         An explicit issue replacement always may. When the new file's quality or the quality profile cannot be
-        evaluated there is nothing to compare, so the grab replaces as it always did; otherwise the new file must
-        rank strictly better than the old one.
+        evaluated there is nothing to compare, so the grab replaces as it always did. When the download's release
+        title parses to the same quality as the file's codec, score it against ``current_upgrade_floor`` just like
+        the backlog search so same-tier higher-format-score upgrades are accepted; otherwise compare tiers.
         """
         try:
             if db.get_download_replacement_issue(str(job.download_id)):
@@ -1865,18 +1916,33 @@ class ImportPipelineMixin(ImportCatalogMixin):
         old_quality = str(existing.get("quality_name") or "")
         if not new_quality:
             return True
-        profile_dict = None
-        if job.req and job.req.get("quality_profile_id"):
-            profile_dict = db.get_quality_profile(job.req["quality_profile_id"])
-        profile_dict = profile_dict or db.get_default_quality_profile()
-        if not profile_dict:
+        profile = cls._upgrade_profile(db, job, existing)
+        if not profile:
             return True
-        profile = _to_quality_profile(profile_dict)
+        title = str(job.item.get("title") or "").strip()
+        parsed_title = parse_release_title(title) if title else None
+        if parsed_title is not None and parsed_title.quality == new_quality:
+            return cls._score_same_quality_upgrade(
+                db, job, existing, metadata, profile, parsed_title, old_quality
+            )
         new_res = evaluate_release(parse_release_title(new_quality), profile)
         if new_res.tier is None or not new_res.is_acceptable:
             return False
         old_res = evaluate_release(parse_release_title(old_quality), profile)
         return old_res.tier is None or new_res.tier < old_res.tier
+
+    @staticmethod
+    def _book_duplicate(
+        job: _ImportJob,
+        track: dict[str, Any],
+        af: Optional[Path],
+    ) -> None:
+        if af is not None:
+            job.duplicate_files.append(str(af))
+        if not job.duplicate_owned_title and track.get("title"):
+            job.duplicate_owned_title = str(track["title"])
+        if not job.duplicate_owned_track_id and track.get("id"):
+            job.duplicate_owned_track_id = str(track["id"])
 
     def _existing_file_blocks_placement(
         self, db: Database, job: _ImportJob, af: Path, metadata: dict[str, Any], matched: dict[str, Any]
@@ -1896,15 +1962,12 @@ class ImportPipelineMixin(ImportCatalogMixin):
             af.name,
             matched.get("title"),
         )
-        job.duplicate_files.append(str(af))
-        if not job.duplicate_owned_title and matched.get("title"):
-            job.duplicate_owned_title = str(matched["title"])
-        if not job.duplicate_owned_track_id and matched.get("id"):
-            job.duplicate_owned_track_id = str(matched["id"])
+        self._book_duplicate(job, matched, af)
         return True
 
-    @staticmethod
+    @classmethod
     def _book_twin_duplicate(
+        cls,
         job: _ImportJob,
         desired_path: Path,
         owner: dict[str, Any],
@@ -1918,12 +1981,7 @@ class ImportPipelineMixin(ImportCatalogMixin):
             owner.get("title") or desired_path.name,
             desired_path,
         )
-        if af is not None:
-            job.duplicate_files.append(str(af))
-        if not job.duplicate_owned_title and owner.get("title"):
-            job.duplicate_owned_title = str(owner["title"])
-        if not job.duplicate_owned_track_id and owner.get("id"):
-            job.duplicate_owned_track_id = str(owner["id"])
+        cls._book_duplicate(job, owner, af)
         job.duplicate_is_twin = True
 
     @staticmethod
@@ -1974,8 +2032,15 @@ class ImportPipelineMixin(ImportCatalogMixin):
             if str(owner.get("id") or "") == str(matched_expected_track.get("id") or ""):
                 if existing is not None and self._is_strict_upgrade(db, job, existing, metadata):
                     return "place"
-                logger.warning("Two files map to %s; kept the first", desired_path)
-                return "block"
+                file_name = af.name if af is not None else desired_path.name
+                logger.info(
+                    "Download %s: %s would replace the file already on '%s'; discarding as duplicate",
+                    job.download_id,
+                    file_name,
+                    matched_expected_track.get("title") or desired_path.name,
+                )
+                self._book_duplicate(job, matched_expected_track, af)
+                return "duplicate"
             if _is_recording_twin(owner, matched_expected_track):
                 if existing is not None and self._is_strict_upgrade(db, job, existing, metadata):
                     return "retarget"
