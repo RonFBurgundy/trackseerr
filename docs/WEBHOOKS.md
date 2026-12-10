@@ -61,6 +61,8 @@ in your tool's container at the same path, or translate the prefix in your scrip
 with [webhook](https://github.com/adnanh/webhook), a small tool that runs a command when a URL is called. Debian ships
 both, so a three-line image is enough. TrackSeerr keeps existing ReplayGain tags when it retags or renames files.
 
+Ready-to-copy files: [examples/rsgain](examples/rsgain/).
+
 `Dockerfile`:
 
 ```dockerfile
