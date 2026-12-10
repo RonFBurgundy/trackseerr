@@ -281,6 +281,9 @@ def test_surface_slskd_challenge_is_atomic_compare_and_set(test_db):
 
 
 def test_housekeeping_runs_once_per_scan_cycle(test_db, monkeypatch):
+    import time
+    from types import SimpleNamespace
+    from trackseerr import acquisition_worker
     from trackseerr.acquisition_worker import AcquisitionWorker
 
     _seed_client(test_db)
@@ -289,7 +292,11 @@ def test_housekeeping_runs_once_per_scan_cycle(test_db, monkeypatch):
     )
     worker = AcquisitionWorker()
     times = iter([100.0, 110.0, 170.0])
-    monkeypatch.setattr("trackseerr.acquisition_worker.time.monotonic", lambda: next(times))
+    monkeypatch.setattr(
+        acquisition_worker,
+        "time",
+        SimpleNamespace(monotonic=lambda: next(times), time=time.time, time_ns=time.time_ns, sleep=time.sleep),
+    )
 
     with patch("trackseerr.acquisition_worker.get_acquisition_driver", return_value=FakeDriver()), patch.object(
         test_db, "expire_slskd_challenges", wraps=test_db.expire_slskd_challenges

@@ -1,13 +1,15 @@
 """Regression tests for reaudit-fix-challenge: housekeeping, upgrade requests, vanished rows."""
 
 import sqlite3
+import time
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
 
 from tests.test_slskd_challenge_quiet import NOW, REAL, FakeDriver, _seed_client
-from trackseerr import slskd_challenges as sc
+from trackseerr import acquisition_worker, slskd_challenges as sc
 from trackseerr.acquisition_worker import AcquisitionWorker
 from trackseerr.models import (
     ActiveDownload,
@@ -69,7 +71,11 @@ def test_two_clients_run_housekeeping_once_and_recover_from_housekeeping_error(t
     )
     worker = AcquisitionWorker()
     times = iter([100.0, 170.0])
-    monkeypatch.setattr("trackseerr.acquisition_worker.time.monotonic", lambda: next(times))
+    monkeypatch.setattr(
+        acquisition_worker,
+        "time",
+        SimpleNamespace(monotonic=lambda: next(times), time=time.time, time_ns=time.time_ns, sleep=time.sleep),
+    )
 
     with patch("trackseerr.acquisition_worker.get_acquisition_driver", return_value=FakeDriver()), patch.object(
         test_db, "expire_slskd_challenges", side_effect=[sqlite3.OperationalError("busy"), 0]
