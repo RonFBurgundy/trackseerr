@@ -1137,3 +1137,8 @@ CREATE TABLE library_match_suggestions (
                 file_count INTEGER NOT NULL,
                 computed_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
             );
+CREATE TABLE for_me_snapshots (
+                user_id TEXT PRIMARY KEY,
+                payload TEXT NOT NULL,
+                built_at TEXT NOT NULL
+            );

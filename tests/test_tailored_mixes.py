@@ -123,7 +123,10 @@ class TestDeezerParsing:
             {"data": [{"id": 5, "name": "Foo"}, {"id": 6, "name": " Bar "}, {"name": "NoId"}, {"id": 7, "name": ""}]}
         )
         out = client.get_related_artists("deezer:artist:42", limit=5)
-        assert out == [{"id": "5", "name": "Foo"}, {"id": "6", "name": "Bar"}]
+        assert out == [
+            {"id": "5", "name": "Foo", "picture": None},
+            {"id": "6", "name": "Bar", "picture": None},
+        ]
         assert "artist/42/related" in client.session.get.call_args[0][0]
         client.get_related_artists("42", limit=5)
         assert client.session.get.call_count == 1
