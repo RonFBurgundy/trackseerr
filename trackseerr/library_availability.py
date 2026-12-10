@@ -53,17 +53,36 @@ def _build_track_availability(db: Database, track_row: dict[str, Any]) -> dict[s
 
 
 def _build_album_availability(db: Database, album_row: dict[str, Any]) -> dict[str, Any]:
-    tracks = db.list_library_tracks(album_id=album_row["id"], limit=500)
-    track_count = max(len(tracks), int(album_row.get("total_tracks") or 0))
-    file_count = 0
-    first_quality = None
+    with db.reader() as conn:
+        rows = conn.execute(
+            """
+            SELECT t.id, f.id AS file_id, f.quality_name
+            FROM (
+                SELECT id, disc_number, track_number
+                FROM library_tracks
+                WHERE album_id = ?
+                ORDER BY disc_number ASC, track_number ASC
+                LIMIT 500
+            ) t
+            LEFT JOIN library_files f ON f.track_id = t.id
+            ORDER BY t.disc_number ASC, t.track_number ASC
+            """,
+            (str(album_row["id"]),),
+        ).fetchall()
 
-    for t in tracks:
-        fl = db.get_library_file_for_track(t["id"])
-        if fl:
-            file_count += 1
-            if not first_quality and fl.get("quality_name"):
-                first_quality = fl["quality_name"]
+    seen_tracks: set[str] = set()
+    tracks_with_files: set[str] = set()
+    first_quality: Optional[str] = None
+    for track_id, file_id, quality_name in rows:
+        tid = str(track_id)
+        seen_tracks.add(tid)
+        if file_id is not None and tid not in tracks_with_files:
+            tracks_with_files.add(tid)
+            if not first_quality and quality_name:
+                first_quality = quality_name
+
+    track_count = max(len(seen_tracks), int(album_row.get("total_tracks") or 0))
+    file_count = len(tracks_with_files)
 
     if file_count >= track_count and file_count > 0:
         status_str = "available"

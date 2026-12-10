@@ -1278,3 +1278,139 @@ class TestCanonicalStatusRegressions:
         assert resp.json()["items"][0]["status"] == "in_library"
         mock_plex.search_library_tracks.assert_called_once()
 
+    def test_build_album_availability_uses_single_joined_query(self, db: Database):
+        from trackseerr.library_availability import _build_album_availability
+
+        _art, alb, tracks = _populate_test_artist_and_album(db, num_tracks=10)
+        for i in range(4):
+            db.upsert_library_file(
+                LibraryFile(
+                    id=f"f-join-{i}",
+                    track_id=tracks[i]["id"],
+                    file_path=f"/music/Daft Punk/Discovery/0{i + 1}.flac",
+                    relative_path=f"0{i + 1}.flac",
+                    codec="FLAC",
+                    quality_name="FLAC 16bit",
+                    cutoff_met=True,
+                )
+            )
+        # Add a second file for track 0 to verify replacement rows do not inflate file_count
+        db.upsert_library_file(
+            LibraryFile(
+                id="f-join-0-dup",
+                track_id=tracks[0]["id"],
+                file_path="/music/Daft Punk/Discovery/01-dup.flac",
+                relative_path="01-dup.flac",
+                codec="FLAC",
+                quality_name="FLAC 24bit",
+                cutoff_met=True,
+            )
+        )
+
+        queries: list[str] = []
+        with db.reader() as conn:
+            conn.set_trace_callback(queries.append)
+        try:
+            with patch.object(db, "get_library_file_for_track", wraps=db.get_library_file_for_track) as spy_file:
+                avail = _build_album_availability(db, alb)
+        finally:
+            with db.reader() as conn:
+                conn.set_trace_callback(None)
+
+        assert spy_file.call_count == 0
+        assert len(queries) == 1
+        assert avail["in_library"] is True
+        assert avail["status"] == "partial"
+        assert avail["file_count"] == 4
+        assert avail["track_count"] == 10
+        assert avail["quality"] == "FLAC 16bit"
+
+    def test_annotation_context_reuses_lidarr_snapshots_and_detail_routes_load_requests_once(
+        self, db: Database, tmp_path
+    ):
+        from trackseerr.api.routes.discovery import build_annotation_context
+
+        # 1. Lidarr mode: shared context fetches each snapshot kind at most once across calls
+        db.update_media_management_settings({"library_mode": "lidarr"})
+        artist_rows = [
+            lidarr_library.artist_row(
+                {"id": 10, "artistName": "Daft Punk", "monitored": True, "statistics": {"trackFileCount": 10}}
+            )
+        ]
+        album_rows = [
+            lidarr_library.album_row(
+                {
+                    "id": 101,
+                    "artistId": 10,
+                    "artist": {"id": 10, "artistName": "Daft Punk"},
+                    "title": "Discovery",
+                    "monitored": True,
+                    "statistics": {"trackCount": 14, "trackFileCount": 14},
+                }
+            )
+        ]
+
+        with (
+            patch("trackseerr.api.routes.discovery.build_lidarr_client", return_value=MagicMock()),
+            patch(
+                "trackseerr.api.routes.discovery.lidarr_library.snapshot",
+                side_effect=lambda kind, _c: artist_rows if kind == "artists" else album_rows,
+            ) as mock_snap,
+            patch.object(db, "list_requests", wraps=db.list_requests) as spy_reqs,
+        ):
+            ctx = build_annotation_context(db, None, {"id": "user-1"})
+            out1 = annotate_item_statuses(
+                [{"id": "deezer:album:1", "type": "album", "title": "Discovery", "artist": "Daft Punk"}],
+                db=db,
+                user={"id": "user-1"},
+                context=ctx,
+            )
+            out2 = annotate_item_statuses(
+                [
+                    {"id": "deezer:album:2", "type": "album", "title": "Discovery", "artist": "Daft Punk"},
+                    {"id": "deezer:artist:1", "type": "artist", "title": "Daft Punk", "artist": "Daft Punk"},
+                ],
+                db=db,
+                user={"id": "user-1"},
+                context=ctx,
+            )
+
+        assert spy_reqs.call_count == 1
+        assert [c.args[0] for c in mock_snap.call_args_list] == ["albums", "artists"]
+        assert out1[0]["status"] == "in_library"
+        assert out2[0]["status"] == "in_library"
+        assert out2[1]["status"] == "in_library"
+
+        # 2. Album and artist detail routes each call db.list_requests exactly once
+        db.update_media_management_settings({"library_mode": "native"})
+        discovery_mock = MagicMock()
+        discovery_mock.get_album_details.return_value = {
+            "id": "deezer:album:900",
+            "item_type": "album",
+            "title": "Some Album",
+            "artist": "Some Artist",
+            "tracks": [
+                {"id": "deezer:track:901", "title": "Track 1", "artist": "Some Artist"},
+                {"id": "deezer:track:902", "title": "Track 2", "artist": "Some Artist"},
+            ],
+        }
+        discovery_mock.get_artist_details.return_value = {
+            "id": "deezer:artist:900",
+            "name": "Some Artist",
+            "albums": [{"id": "deezer:album:900", "title": "Some Album", "artist": "Some Artist"}],
+            "singles_eps": [{"id": "deezer:album:901", "title": "Some Single", "artist": "Some Artist"}],
+            "compilations": [{"id": "deezer:album:902", "title": "Some Comp", "artist": "Some Artist"}],
+        }
+        client, headers = _make_auth_client(db, tmp_path, discovery_mock)
+
+        with patch.object(db, "list_requests", wraps=db.list_requests) as spy_album_reqs:
+            resp_alb = client.get("/api/discovery/album/deezer:album:900", headers=headers)
+        assert resp_alb.status_code == 200
+        assert spy_album_reqs.call_count == 1
+
+        with patch.object(db, "list_requests", wraps=db.list_requests) as spy_art_reqs:
+            resp_art = client.get("/api/discovery/artist/deezer:artist:900", headers=headers)
+        assert resp_art.status_code == 200
+        assert spy_art_reqs.call_count == 1
+
+
