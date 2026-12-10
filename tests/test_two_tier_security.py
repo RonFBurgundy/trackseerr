@@ -481,6 +481,39 @@ def test_gateway_forward_requires_session(gateway):
     proxy.assert_not_called()
 
 
+def test_gateway_forwards_for_me_routes_for_signed_in_user(gateway):
+    client, _, headers = gateway
+    fake = ProxyResponse(200, b'{"rows": []}', {"Content-Type": "application/json"})
+    for method, path, kwargs in (
+        ("GET", "/api/discovery/for-me", {}),
+        ("GET", "/api/discovery/for-me/rows/trending?offset=0&limit=10", {}),
+        ("POST", "/api/discovery/for-me/refresh", {}),
+        ("GET", "/api/discovery/for-me/layout", {}),
+        ("PUT", "/api/discovery/for-me/layout", {"json": {"rows": [{"key": "now", "hidden": False}]}}),
+    ):
+        with patch.object(CoreClient, "proxy", return_value=fake) as proxy:
+            res = client.request(method, path, headers=headers, **kwargs)
+        assert res.status_code == 200, (method, path)
+        assert proxy.call_args.args[0] == method
+        assert proxy.call_args.args[1] == path.split("?", 1)[0]
+        assert proxy.call_args.args[4]["id"] == "1001"
+
+
+def test_gateway_for_me_routes_require_session(gateway):
+    client, _, _ = gateway
+    for method, path in (
+        ("GET", "/api/discovery/for-me"),
+        ("GET", "/api/discovery/for-me/rows/trending"),
+        ("POST", "/api/discovery/for-me/refresh"),
+        ("GET", "/api/discovery/for-me/layout"),
+        ("PUT", "/api/discovery/for-me/layout"),
+    ):
+        with patch.object(CoreClient, "proxy") as proxy:
+            res = client.request(method, path)
+        assert res.status_code == 401, (method, path)
+        proxy.assert_not_called()
+
+
 def test_gateway_lastfm_callback_location_passthrough(gateway):
     client, _, headers = gateway
     fake = ProxyResponse(303, b"", {"Location": "/?connected=lastfm"})
