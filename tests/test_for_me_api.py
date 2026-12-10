@@ -1,0 +1,267 @@
+"""API tests for the Discover 'For Me' feed endpoints."""
+
+from unittest.mock import MagicMock, patch
+
+import pytest
+from fastapi.testclient import TestClient
+
+from trackseerr.api.app import create_app
+from trackseerr.api.dependencies import get_config, get_db, get_discovery_client, get_media_client
+from trackseerr.auth import create_session_token, get_or_create_secret_key
+from trackseerr.config import Config
+from trackseerr.storage import Database
+
+
+@pytest.fixture
+def test_db():
+    """Provides an isolated in-memory Database instance."""
+    db = Database(":memory:")
+    yield db
+    db.close()
+
+
+@pytest.fixture
+def test_config(tmp_path):
+    """Provides a test Config pointing to tmp_path."""
+    return Config(
+        plex_url="http://127.0.0.1:32400",
+        plex_token="test-plex-token",
+        data_dir=str(tmp_path),
+    )
+
+
+@pytest.fixture
+def seeded_user(test_db):
+    """Seeds a regular non-admin user."""
+    return test_db.upsert_user("user-test", "testuser", "test@plex.tv", is_admin=False)
+
+
+@pytest.fixture
+def seeded_admin(test_db):
+    """Seeds an admin user."""
+    return test_db.upsert_user("admin-test", "adminuser", "admin@plex.tv", is_admin=True)
+
+
+@pytest.fixture
+def app_and_client(test_db, test_config):
+    """Creates a FastAPI test client with injected test database, config, and mocked clients."""
+    app = create_app(db=test_db, config=test_config)
+    app.dependency_overrides[get_db] = lambda: test_db
+    app.dependency_overrides[get_config] = lambda: test_config
+    app.dependency_overrides[get_discovery_client] = lambda: MagicMock()
+    app.dependency_overrides[get_media_client] = lambda: None
+
+    client = TestClient(app)
+    return app, client
+
+
+def _auth_headers(user: dict, test_db: Database, config: Config) -> dict[str, str]:
+    """Generates an authenticated Bearer header for a given user."""
+    secret = get_or_create_secret_key(data_dir=config.data_dir)
+    token = create_session_token(
+        user_id=user["id"],
+        username=user["username"],
+        is_admin=user["is_admin"],
+        secret_key=secret,
+    )
+    test_db.create_session(token, user["id"], {"auth": "test"})
+    return {"Authorization": f"Bearer {token}"}
+
+
+def _make_items(count: int, prefix: str = "item") -> list[dict]:
+    return [
+        {
+            "id": f"{prefix}-{i}",
+            "item_type": "album",
+            "title": f"Album {i}",
+            "artist": f"Artist {i}",
+        }
+        for i in range(count)
+    ]
+
+
+def test_for_me_requires_sign_in(app_and_client):
+    _, client = app_and_client
+    resp = client.get("/api/discovery/for-me")
+    assert resp.status_code == 401
+
+
+def test_regular_user_gets_feed_rows_capped_at_ten(app_and_client, seeded_user, test_db, test_config):
+    _, client = app_and_client
+    headers = _auth_headers(seeded_user, test_db, test_config)
+    snap = {
+        "rows": [{"key": "new", "title": "New For You", "kind": "album", "items": _make_items(25)}],
+        "built_at": "2026-12-10T00:00:00Z",
+        "stale": False,
+    }
+    with (
+        patch("trackseerr.for_me.get_or_build", return_value=snap),
+        patch("trackseerr.for_me.build_now_row", return_value=None),
+        patch("trackseerr.api.routes.discovery.annotate_item_statuses", side_effect=lambda items, **_kw: [dict(i) for i in items]),
+    ):
+        resp = client.get("/api/discovery/for-me", headers=headers)
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert len(data["rows"]) == 1
+    assert len(data["rows"][0]["items"]) == 10
+    assert data["rows"][0]["total"] == 25
+
+
+def test_owned_items_filtered_at_serve_time(app_and_client, seeded_user, test_db, test_config):
+    _, client = app_and_client
+    headers = _auth_headers(seeded_user, test_db, test_config)
+    items = _make_items(3)
+    snap = {
+        "rows": [{"key": "picks", "title": "Picks", "kind": "album", "items": items}],
+        "built_at": "2026-12-10T00:00:00Z",
+        "stale": False,
+    }
+
+    def _annotate(raw, **_kw):
+        out = [dict(i) for i in raw]
+        out[1]["status"] = "in_library"
+        return out
+
+    with (
+        patch("trackseerr.for_me.get_or_build", return_value=snap),
+        patch("trackseerr.for_me.build_now_row", return_value=None),
+        patch("trackseerr.api.routes.discovery.annotate_item_statuses", side_effect=_annotate),
+    ):
+        resp = client.get("/api/discovery/for-me", headers=headers)
+
+    assert resp.status_code == 200
+    row = resp.json()["rows"][0]
+    ids = [i["id"] for i in row["items"]]
+    assert ids == ["item-0", "item-2"]
+    assert row["total"] == 2
+
+
+def test_library_artist_id_hidden_from_non_admin_kept_for_admin(
+    app_and_client, seeded_user, seeded_admin, test_db, test_config
+):
+    _, client = app_and_client
+    user_headers = _auth_headers(seeded_user, test_db, test_config)
+    admin_headers = _auth_headers(seeded_admin, test_db, test_config)
+    snap = {
+        "rows": [{"key": "picks", "title": "Picks", "kind": "album", "items": _make_items(1)}],
+        "built_at": "2026-12-10T00:00:00Z",
+        "stale": False,
+    }
+
+    def _annotate(raw, **_kw):
+        out = [dict(i) for i in raw]
+        out[0]["library_artist_id"] = "lib-42"
+        return out
+
+    with (
+        patch("trackseerr.for_me.get_or_build", return_value=snap),
+        patch("trackseerr.for_me.build_now_row", return_value=None),
+        patch("trackseerr.api.routes.discovery.annotate_item_statuses", side_effect=_annotate),
+    ):
+        user_resp = client.get("/api/discovery/for-me", headers=user_headers)
+        admin_resp = client.get("/api/discovery/for-me", headers=admin_headers)
+
+    assert user_resp.status_code == 200
+    assert "library_artist_id" not in user_resp.json()["rows"][0]["items"][0]
+    assert admin_resp.status_code == 200
+    assert admin_resp.json()["rows"][0]["items"][0]["library_artist_id"] == "lib-42"
+
+
+def test_now_row_comes_first(app_and_client, seeded_user, test_db, test_config):
+    _, client = app_and_client
+    headers = _auth_headers(seeded_user, test_db, test_config)
+    now_row = {"key": "now", "title": "Right Now", "kind": "track", "items": _make_items(2, prefix="now")}
+    snap = {
+        "rows": [{"key": "picks", "title": "Picks", "kind": "album", "items": _make_items(2, prefix="pick")}],
+        "built_at": "2026-12-10T00:00:00Z",
+        "stale": False,
+    }
+
+    with (
+        patch("trackseerr.for_me.get_or_build", return_value=snap),
+        patch("trackseerr.for_me.build_now_row", return_value=now_row),
+        patch("trackseerr.api.routes.discovery.annotate_item_statuses", side_effect=lambda items, **_kw: [dict(i) for i in items]),
+    ):
+        resp = client.get("/api/discovery/for-me", headers=headers)
+
+    assert resp.status_code == 200
+    keys = [r["key"] for r in resp.json()["rows"]]
+    assert keys == ["now", "picks"]
+
+
+def test_stale_snapshot_schedules_background_rebuild(app_and_client, seeded_user, test_db, test_config):
+    _, client = app_and_client
+    headers = _auth_headers(seeded_user, test_db, test_config)
+    snap = {
+        "rows": [{"key": "picks", "title": "Picks", "kind": "album", "items": _make_items(2)}],
+        "built_at": "2026-12-10T00:00:00Z",
+        "stale": True,
+    }
+
+    with (
+        patch("trackseerr.for_me.get_or_build", return_value=snap) as mock_get_or_build,
+        patch("trackseerr.for_me.build_now_row", return_value=None),
+        patch("trackseerr.api.routes.discovery.annotate_item_statuses", side_effect=lambda items, **_kw: [dict(i) for i in items]),
+    ):
+        resp = client.get("/api/discovery/for-me", headers=headers)
+
+    assert resp.status_code == 200
+    assert resp.json()["stale"] is True
+    assert mock_get_or_build.call_count == 2
+    assert mock_get_or_build.call_args_list[1].kwargs.get("force") is True
+
+
+def test_row_page_offset_and_limit(app_and_client, seeded_user, test_db, test_config):
+    _, client = app_and_client
+    headers = _auth_headers(seeded_user, test_db, test_config)
+    snap = {
+        "rows": [{"key": "picks", "title": "Picks", "kind": "album", "items": _make_items(15)}],
+        "built_at": "2026-12-10T00:00:00Z",
+        "stale": False,
+    }
+
+    with (
+        patch("trackseerr.for_me.get_or_build", return_value=snap),
+        patch("trackseerr.api.routes.discovery.annotate_item_statuses", side_effect=lambda items, **_kw: [dict(i) for i in items]),
+    ):
+        resp = client.get("/api/discovery/for-me/rows/picks?offset=5&limit=4", headers=headers)
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["offset"] == 5
+    assert data["total"] == 15
+    assert [i["id"] for i in data["items"]] == ["item-5", "item-6", "item-7", "item-8"]
+
+
+def test_unknown_row_404(app_and_client, seeded_user, test_db, test_config):
+    _, client = app_and_client
+    headers = _auth_headers(seeded_user, test_db, test_config)
+    snap = {"rows": [], "built_at": "2026-12-10T00:00:00Z", "stale": False}
+
+    with patch("trackseerr.for_me.get_or_build", return_value=snap):
+        resp = client.get("/api/discovery/for-me/rows/nonexistent", headers=headers)
+
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "No such row"
+
+
+def test_refresh_forces_rebuild(app_and_client, seeded_user, test_db, test_config):
+    _, client = app_and_client
+    headers = _auth_headers(seeded_user, test_db, test_config)
+    snap = {
+        "rows": [{"key": "picks", "title": "Picks", "kind": "album", "items": _make_items(2)}],
+        "built_at": "2026-12-10T00:00:00Z",
+        "stale": False,
+    }
+
+    with (
+        patch("trackseerr.for_me.get_or_build", return_value=snap) as mock_get_or_build,
+        patch("trackseerr.for_me.build_now_row", return_value=None),
+        patch("trackseerr.api.routes.discovery.annotate_item_statuses", side_effect=lambda items, **_kw: [dict(i) for i in items]),
+    ):
+        resp = client.post("/api/discovery/for-me/refresh", headers=headers)
+
+    assert resp.status_code == 200
+    assert mock_get_or_build.call_count == 1
+    assert mock_get_or_build.call_args.kwargs.get("force") is True

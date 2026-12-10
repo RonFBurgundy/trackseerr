@@ -7,7 +7,7 @@ import sqlite3
 from typing import Any, Optional
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 
 from trackseerr.api.dependencies import (
     get_config,
@@ -25,6 +25,8 @@ from trackseerr.api.schemas.discovery import (
     DiscoveryListResponse,
     DiscoverySearchResponse,
     DiscoveryTrackDetail,
+    ForMeFeed,
+    ForMeRowPage,
 )
 from trackseerr.artist_links import normalize_artist_name
 from trackseerr.clients.lidarr import LidarrApiError, LidarrClient, LidarrNotFound
@@ -288,6 +290,123 @@ def get_new_releases(
     raw_items = discovery.get_new_releases(limit=limit)
     annotated = annotate_item_statuses(raw_items, db=db, plex_client=plex_client, config=config, user=_user)
     return {"items": annotated, "count": len(annotated)}
+
+
+def _visible_items(
+    items: list[dict[str, Any]],
+    db: Database,
+    plex_client: Optional[Any],
+    config: Config,
+    user: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Annotate discovery items, drop already-owned entries, and strip admin-only library hints."""
+    annotated = annotate_item_statuses(items, db=db, plex_client=plex_client, config=config, user=user)
+    visible = [item for item in annotated if item.get("status") not in ("in_library", "available")]
+    if not _is_admin(user):
+        for item in visible:
+            item.pop("library_artist_id", None)
+    return visible
+
+
+def _build_for_me_feed(
+    snap: dict[str, Any],
+    discovery: DiscoveryClient,
+    db: Database,
+    plex_client: Optional[Any],
+    config: Config,
+    user: dict[str, Any],
+) -> dict[str, Any]:
+    """Shape the live 'now' row and cached snapshot rows into a ForMeFeed response."""
+    from trackseerr import for_me
+
+    now_row = for_me.build_now_row(db, discovery, user)
+    raw_rows = ([now_row] if now_row else []) + list(snap.get("rows") or [])
+    rows: list[dict[str, Any]] = []
+    for row in raw_rows:
+        stored_items = row.get("items") or []
+        visible = _visible_items(stored_items[:20], db, plex_client, config, user)
+        if not visible:
+            continue
+        total = len(visible) if len(stored_items) <= 20 else len(stored_items)
+        rows.append(
+            {
+                "key": row["key"],
+                "title": row["title"],
+                "kind": row["kind"],
+                "items": visible[:10],
+                "total": total,
+            }
+        )
+    return {
+        "rows": rows,
+        "built_at": snap.get("built_at"),
+        "stale": bool(snap.get("stale", False)),
+    }
+
+
+@router.get("/for-me", response_model=ForMeFeed, response_model_exclude_unset=True)
+def get_for_me(
+    background_tasks: BackgroundTasks,
+    discovery: DiscoveryClient = Depends(get_discovery_client),
+    db: Database = Depends(get_db),
+    plex_client: Optional[Any] = Depends(get_media_client),
+    config: Config = Depends(get_config),
+    user: dict[str, Any] = Depends(require_user),
+) -> dict[str, Any]:
+    """Returns the personalized For Me discovery feed for the signed-in user."""
+    from trackseerr import for_me
+
+    snap = for_me.get_or_build(db, config, discovery, user)
+    if snap.get("stale"):
+        background_tasks.add_task(for_me.get_or_build, db, config, discovery, user, force=True)
+    return _build_for_me_feed(snap, discovery, db, plex_client, config, user)
+
+
+@router.get("/for-me/rows/{key}", response_model=ForMeRowPage, response_model_exclude_unset=True)
+def get_for_me_row(
+    key: str,
+    offset: int = Query(0, ge=0),
+    limit: int = Query(20, ge=1, le=50),
+    discovery: DiscoveryClient = Depends(get_discovery_client),
+    db: Database = Depends(get_db),
+    plex_client: Optional[Any] = Depends(get_media_client),
+    config: Config = Depends(get_config),
+    user: dict[str, Any] = Depends(require_user),
+) -> dict[str, Any]:
+    """Returns a paginated slice of a single For Me discovery row."""
+    from trackseerr import for_me
+
+    if key == "now":
+        row = for_me.build_now_row(db, discovery, user)
+    else:
+        snap = for_me.get_or_build(db, config, discovery, user)
+        row = next((r for r in (snap.get("rows") or []) if r.get("key") == key), None)
+    if row is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No such row")
+    visible = _visible_items(list(row.get("items") or []), db, plex_client, config, user)
+    return {
+        "key": row["key"],
+        "title": row["title"],
+        "kind": row["kind"],
+        "items": visible[offset : offset + limit],
+        "total": len(visible),
+        "offset": offset,
+    }
+
+
+@router.post("/for-me/refresh", response_model=ForMeFeed, response_model_exclude_unset=True)
+def refresh_for_me(
+    discovery: DiscoveryClient = Depends(get_discovery_client),
+    db: Database = Depends(get_db),
+    plex_client: Optional[Any] = Depends(get_media_client),
+    config: Config = Depends(get_config),
+    user: dict[str, Any] = Depends(require_user),
+) -> dict[str, Any]:
+    """Forces a fresh rebuild of the personalized For Me discovery feed."""
+    from trackseerr import for_me
+
+    snap = for_me.get_or_build(db, config, discovery, user, force=True)
+    return _build_for_me_feed(snap, discovery, db, plex_client, config, user)
 
 
 @router.get("/search", response_model=DiscoverySearchResponse, response_model_exclude_unset=True)
