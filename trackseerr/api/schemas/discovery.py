@@ -33,11 +33,30 @@ class DiscoveryItem(ApiModel):
     album_discovery_id: Optional[str] = None
     record_type: Optional[str] = None  # artist discography entries
     track_count: Optional[int] = None  # artist discography entries
+    release_status: Optional[str] = None  # missing / partial / upcoming (set on "new" row)
 
 
 class DiscoveryListResponse(ApiModel):
     items: list[DiscoveryItem]
     count: int
+
+
+class ForMeRow(ApiModel):
+    key: str
+    title: str
+    kind: str
+    items: list[DiscoveryItem]
+    total: int
+
+
+class ForMeFeed(ApiModel):
+    rows: list[ForMeRow]
+    built_at: Optional[str] = None
+    stale: bool = False
+
+
+class ForMeRowPage(ForMeRow):
+    offset: int
 
 
 class DiscoverySearchResponse(DiscoveryListResponse):
