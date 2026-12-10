@@ -15,7 +15,7 @@ from trackseerr.library import (
 )
 from trackseerr.lidarr_release import _BRACKETED, _DASH_SPLIT, _fold, _is_noise, _squash, norm_title, titles_match
 from trackseerr.rename_verification import _same_song
-from trackseerr.search_terms import primary_artist
+from trackseerr.search_terms import primary_artist, title_core
 from trackseerr.storage import Database, clean_library_name
 from trackseerr.storage_common import compact_library_name
 
@@ -476,6 +476,7 @@ def fingerprint_verdict(
     file_path: Path,
     media_settings: dict[str, Any],
     track: Optional[dict[str, Any]],
+    artist_name: Optional[str] = None,
 ) -> Optional[dict[str, Any]]:
     """Checks AcoustID matches against a matched catalog track; returns {wrong_song, acoustid_id} or None."""
     if track is None:
@@ -522,6 +523,18 @@ def fingerprint_verdict(
     )
     if title_match is not None:
         return {"wrong_song": None, "acoustid_id": title_match.get("acoustid_id")}
+
+    related_match = next(
+        (
+            m
+            for m in good
+            if _same_artist_related_title(m.get("artist"), artist_name, m.get("title"), track_title)
+        ),
+        None,
+    )
+    if related_match is not None:
+        logger.info("Fingerprint title differs but same artist and related title; accepting")
+        return {"wrong_song": None, "acoustid_id": related_match.get("acoustid_id")}
 
     best = good[0]
     if not best.get("title"):
@@ -689,6 +702,32 @@ def same_song_title(owned_title: Any, wanted_title: Any) -> bool:
             return True
 
     return False
+
+
+def _same_artist_related_title(
+    match_artist: Optional[str],
+    expected_artist: Optional[str],
+    match_title: Optional[str],
+    expected_title: Optional[str],
+) -> bool:
+    """True when match_artist matches expected_artist and the shorter title core is a whole-word prefix of the longer."""
+    if not match_artist or not expected_artist or not match_title or not expected_title:
+        return False
+    clean_match = clean_library_name(match_artist)
+    clean_expected = clean_library_name(expected_artist)
+    clean_primary = clean_library_name(primary_artist(expected_artist))
+    if not clean_match or (clean_match != clean_expected and clean_match != clean_primary):
+        return False
+    match_words = norm_title(title_core(match_title)).split()
+    expected_words = norm_title(title_core(expected_title)).split()
+    if not match_words or not expected_words:
+        return False
+    short, long = (
+        (match_words, expected_words)
+        if len(match_words) <= len(expected_words)
+        else (expected_words, match_words)
+    )
+    return long[: len(short)] == short
 
 
 def match_owned_equivalent(

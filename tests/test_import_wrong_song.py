@@ -198,6 +198,114 @@ def test_fingerprint_wrong_song_none_for_other_version_same_title(tmp_path: Path
     assert verdict == {"wrong_song": None, "acoustid_id": ACOUSTID_2}
 
 
+def test_fingerprint_same_artist_prefix_title_accepted(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    audio = tmp_path / "steamroller.flac"
+    _flac(audio)
+    track = {"id": "t1", "title": "Steamroller Blues - 2019 Remaster"}
+    settings = {"import_fingerprint": "all", "acoustid_api_key": "k"}
+    fp_result = {
+        "status": "ok",
+        "matches": [
+            {
+                "acoustid_id": ACOUSTID_1,
+                "recording_id": REC_1,
+                "title": "Steamroller",
+                "artist": "James Taylor",
+                "score": 0.95,
+            }
+        ],
+    }
+    with caplog.at_level(logging.INFO, logger="trackseerr.track_matching"), \
+         patch("trackseerr.track_matching.fingerprint_and_lookup", return_value=fp_result):
+        verdict = fingerprint_verdict(audio, settings, track, artist_name="James Taylor")
+    assert verdict == {"wrong_song": None, "acoustid_id": ACOUSTID_1}
+    assert "Fingerprint title differs but same artist and related title; accepting" in caplog.text
+
+
+def test_fingerprint_same_artist_parenthetical_title_accepted(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    audio = tmp_path / "rockstar.flac"
+    _flac(audio)
+    track = {"id": "t1", "title": "Rock Star (Olympia)"}
+    settings = {"import_fingerprint": "all", "acoustid_api_key": "k"}
+    fp_result = {
+        "status": "ok",
+        "matches": [
+            {
+                "acoustid_id": ACOUSTID_1,
+                "recording_id": REC_1,
+                "title": "Rock Star",
+                "artist": "Hole",
+                "score": 0.95,
+            }
+        ],
+    }
+    with caplog.at_level(logging.INFO, logger="trackseerr.track_matching"), \
+         patch("trackseerr.track_matching.fingerprint_and_lookup", return_value=fp_result):
+        verdict = fingerprint_verdict(audio, settings, track, artist_name="Hole")
+    assert verdict == {"wrong_song": None, "acoustid_id": ACOUSTID_1}
+    assert "Fingerprint title differs but same artist and related title; accepting" in caplog.text
+
+
+def test_fingerprint_same_artist_unrelated_title_rejected(tmp_path: Path) -> None:
+    audio = tmp_path / "celebrity.flac"
+    _flac(audio)
+    track = {"id": "t1", "title": "Rock Star"}
+    settings = {"import_fingerprint": "all", "acoustid_api_key": "k"}
+    fp_result = {
+        "status": "ok",
+        "matches": [
+            {
+                "acoustid_id": ACOUSTID_2,
+                "recording_id": REC_2,
+                "title": "Celebrity Skin",
+                "artist": "Hole",
+                "score": 0.94,
+            }
+        ],
+    }
+    with patch("trackseerr.track_matching.fingerprint_and_lookup", return_value=fp_result):
+        verdict = fingerprint_verdict(audio, settings, track, artist_name="Hole")
+    assert verdict == {
+        "wrong_song": {
+            "title": "Celebrity Skin",
+            "artist": "Hole",
+            "score": 0.94,
+            "recording_id": REC_2,
+        },
+        "acoustid_id": None,
+    }
+
+
+def test_fingerprint_other_artist_prefix_title_rejected(tmp_path: Path) -> None:
+    audio = tmp_path / "other.flac"
+    _flac(audio)
+    track = {"id": "t1", "title": "Steamroller Blues - 2019 Remaster"}
+    settings = {"import_fingerprint": "all", "acoustid_api_key": "k"}
+    fp_result = {
+        "status": "ok",
+        "matches": [
+            {
+                "acoustid_id": ACOUSTID_2,
+                "recording_id": REC_2,
+                "title": "Steamroller",
+                "artist": "Other Artist",
+                "score": 0.95,
+            }
+        ],
+    }
+    with patch("trackseerr.track_matching.fingerprint_and_lookup", return_value=fp_result):
+        verdict = fingerprint_verdict(audio, settings, track, artist_name="James Taylor")
+    assert verdict == {
+        "wrong_song": {
+            "title": "Steamroller",
+            "artist": "Other Artist",
+            "score": 0.95,
+            "recording_id": REC_2,
+        },
+        "acoustid_id": None,
+    }
+
+
 def test_fingerprint_wrong_song_flags_different_song(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     audio = tmp_path / "wrong.flac"
     _flac(audio)
