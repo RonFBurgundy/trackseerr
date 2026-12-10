@@ -73,7 +73,7 @@ const ForMeRowSection: React.FC<ForMeRowSectionProps> = React.memo(({
     }
   }, [hasMore, isLoadingMore, onLoadMore, row.key]);
 
-  const { canLeft, canRight, overflows, page } = useRowPager(trackRef, handleNearEnd);
+  const { canLeft, canRight, page } = useRowPager(trackRef, handleNearEnd);
 
   const titleFontSize = `clamp(1.25rem, calc(100cqi / ${Math.max(row.title.length, 8) * 0.62}), 3.75rem)`;
 
@@ -99,19 +99,17 @@ const ForMeRowSection: React.FC<ForMeRowSectionProps> = React.memo(({
           isFocused ? 'opacity-100' : 'opacity-40 saturate-50'
         }`}
       >
-        {overflows && (
-          <TapeDeckButton
-            size="sm"
-            type="button"
-            tabIndex={-1}
-            aria-hidden="true"
-            title={`Scroll ${row.title} left`}
-            disabled={!canLeft}
-            onClick={() => page('left')}
-            icon={<Rewind className="h-4 w-4 fill-current" />}
-            className="hidden sm:inline-flex shrink-0 px-2 self-center"
-          />
-        )}
+        <TapeDeckButton
+          size="sm"
+          type="button"
+          tabIndex={-1}
+          aria-hidden="true"
+          title={`Scroll ${row.title} left`}
+          disabled={!canLeft}
+          onClick={() => page('left')}
+          icon={<Rewind className="h-4 w-4 fill-current" />}
+          className="hidden sm:inline-flex shrink-0 px-2 self-center"
+        />
         <div className="relative min-w-0 flex-1">
           <div
             ref={trackRef}
@@ -163,19 +161,17 @@ const ForMeRowSection: React.FC<ForMeRowSectionProps> = React.memo(({
             <div className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-[#0a0a0a] to-transparent" />
           )}
         </div>
-        {overflows && (
-          <TapeDeckButton
-            size="sm"
-            type="button"
-            tabIndex={-1}
-            aria-hidden="true"
-            title={`Scroll ${row.title} right`}
-            disabled={!canRight}
-            onClick={() => page('right')}
-            icon={<FastForward className="h-4 w-4 fill-current" />}
-            className="hidden sm:inline-flex shrink-0 px-2 self-center"
-          />
-        )}
+        <TapeDeckButton
+          size="sm"
+          type="button"
+          tabIndex={-1}
+          aria-hidden="true"
+          title={`Scroll ${row.title} right`}
+          disabled={!canRight}
+          onClick={() => page('right')}
+          icon={<FastForward className="h-4 w-4 fill-current" />}
+          className="hidden sm:inline-flex shrink-0 px-2 self-center"
+        />
       </div>
     </section>
   );
