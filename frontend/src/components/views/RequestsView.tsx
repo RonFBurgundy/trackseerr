@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Check, X, Trash2, Clock, CheckCircle2, AlertTriangle, Info, RotateCw, Search, Flag } from 'lucide-react';
+import { Check, X, Trash2, Clock, CheckCircle2, AlertTriangle, Info, RotateCw, Search, Flag, Loader2 } from 'lucide-react';
 import type { UseRequestsReturn, RequestFilter } from '@/hooks/useRequests';
 import type { RequestItem } from '@/types/models';
 import { MEDIA_ISSUE_TYPES, REQUEST_ISSUE_TYPES } from '@/types/models';
@@ -26,7 +26,8 @@ import { QuotaBars } from '@/components/account';
 import type { RequestsSub, NavigateOptions } from '@/hooks/useAppRoute';
 
 const noop = (): void => undefined;
-const isInfoNote = (r: RequestItem): boolean => r.status_reason === 'whole_release';
+const isInfoNote = (r: RequestItem): boolean =>
+  r.status_reason === 'whole_release' || r.status_reason === 'unreleased';
 
 export interface RequestsViewProps {
   /** Route sub-page: a request filter, or 'issues'. */
@@ -165,11 +166,18 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
   const getStatusBadge = (status: RequestItem['status']) => {
     switch (status) {
       case 'approved':
-      case 'processing':
         return (
           <StatusChip tone="info">
             <span className="inline-flex items-center gap-1">
               <CheckCircle2 className="h-3 w-3 shrink-0" /> Approved
+            </span>
+          </StatusChip>
+        );
+      case 'processing':
+        return (
+          <StatusChip tone="info">
+            <span className="inline-flex items-center gap-1">
+              <Loader2 className="h-3 w-3 shrink-0 animate-spin" /> Processing
             </span>
           </StatusChip>
         );

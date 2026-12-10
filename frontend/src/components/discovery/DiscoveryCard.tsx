@@ -1,9 +1,11 @@
 import React from 'react';
 import { Play, Pause, Plus, Check, Disc, Loader2 } from 'lucide-react';
 import type { AudioPreviewTrack, DiscoveryItem } from '@/types/models';
+import { isDiscoveryStatus } from '@/types/models';
 import { MachinedCard, StatusChip, TapeDeckButton } from '@/components/ui';
 import type { StatusTone } from '@/components/ui';
 import { ArtistNameLink } from './ArtistNameLink';
+import { isOwnedStatus } from './profileItems';
 
 export interface DiscoveryCardProps {
   item: DiscoveryItem;
@@ -82,12 +84,14 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = React.memo(({
   className = '',
 }) => {
   const isArtist = item.type === 'artist';
-  const isInLibrary = Boolean(item.status === 'in_library' || item.status === 'available');
+  const status = isDiscoveryStatus(item.status) ? item.status : undefined;
+  const isInLibrary = isOwnedStatus(status);
+  const isMonitored = !isInLibrary && status === 'monitored';
   const displayTitle = isArtist ? (item.title || item.artist || '') : item.title;
   const releaseBadge = getReleaseStatusMeta(item.release_status, item.release_date);
   const spine: ReleaseBadgeMeta | null = isInLibrary
     ? { tone: 'success', label: 'IN LIBRARY', hint: 'In library' }
-    : (!isRequested && !isProcessing ? releaseBadge : null);
+    : releaseBadge;
 
   return (
     <MachinedCard
@@ -129,11 +133,11 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = React.memo(({
           )}
 
           {/* Top-left Status Badges (non-spine statuses) */}
-          {isRequested ? (
-            <span className="absolute top-2 left-2 px-2 py-0.5 rounded-[2px] text-micro font-mono font-bold bg-[#e5a00d]/90 text-black shadow-md z-10">
-              Requested
+          {!isInLibrary && isRequested ? (
+            <span className="absolute top-2 left-2 px-2 py-0.5 rounded-[2px] text-micro font-mono font-bold bg-status-info/90 text-black shadow-md z-10">
+              {isMonitored ? 'Monitored' : 'Requested'}
             </span>
-          ) : isProcessing ? (
+          ) : !isInLibrary && isProcessing ? (
             <span className="absolute top-2 left-2 px-2 py-0.5 rounded-[2px] text-micro font-mono font-bold bg-info-500/90 text-white flex items-center gap-1 shadow-md z-10">
               <span className="w-1.5 h-1.5 rounded-full bg-white animate-ping" /> Processing
             </span>
@@ -195,10 +199,10 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = React.memo(({
               size="sm"
               variant="default"
               disabled
-              className="w-full text-[#e5a00d] border-[#e5a00d]/30"
+              className={`w-full ${isMonitored ? 'text-info-400 border-info-500/30' : 'text-[#e5a00d] border-[#e5a00d]/30'}`}
               icon={<Check className="h-3.5 w-3.5" />}
             >
-              Requested
+              {isMonitored ? 'Monitored' : 'Requested'}
             </TapeDeckButton>
           ) : isProcessing ? (
             <TapeDeckButton

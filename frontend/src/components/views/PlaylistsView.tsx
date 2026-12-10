@@ -1144,6 +1144,9 @@ const SyncPlaylistsPanel: React.FC<PlaylistsViewProps> = ({
         playlistName={tracksModalPlaylist?.name ?? ''}
         isAdmin={isAdmin}
         requestedIds={requestedIds}
+        onTracksChanged={() => {
+          void missingHook.reload();
+        }}
         onRequest={
           onRequestItem ??
           (async () => {
