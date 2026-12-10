@@ -1316,6 +1316,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/discovery/for-me/layout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get For Me Layout
+         * @description Returns the signed-in user's Discover row order and visibility preferences.
+         */
+        get: operations["get_for_me_layout_api_discovery_for_me_layout_get"];
+        /**
+         * Update For Me Layout
+         * @description Replaces the signed-in user's Discover row order and visibility preferences.
+         */
+        put: operations["update_for_me_layout_api_discovery_for_me_layout_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/discovery/for-me/refresh": {
         parameters: {
             query?: never;
@@ -8344,6 +8368,32 @@ export interface components {
         DeleteAdminUserBody: {
             /** Confirm Username */
             confirm_username: string;
+        };
+        /** DiscoverLayout */
+        DiscoverLayout: {
+            /** Rows */
+            rows: components["schemas"]["DiscoverLayoutRow"][];
+        };
+        /** DiscoverLayoutRow */
+        DiscoverLayoutRow: {
+            /** Hidden */
+            hidden: boolean;
+            /** Key */
+            key: string;
+            /** Title */
+            title: string;
+        };
+        /** DiscoverLayoutRowUpdate */
+        DiscoverLayoutRowUpdate: {
+            /** Hidden */
+            hidden: boolean;
+            /** Key */
+            key: string;
+        };
+        /** DiscoverLayoutUpdate */
+        DiscoverLayoutUpdate: {
+            /** Rows */
+            rows: components["schemas"]["DiscoverLayoutRowUpdate"][];
         };
         /** DiscoveryAlbumDetail */
         DiscoveryAlbumDetail: {
@@ -18710,6 +18760,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ForMeFeed"];
+                };
+            };
+        };
+    };
+    get_for_me_layout_api_discovery_for_me_layout_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiscoverLayout"];
+                };
+            };
+        };
+    };
+    update_for_me_layout_api_discovery_for_me_layout_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DiscoverLayoutUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiscoverLayout"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
