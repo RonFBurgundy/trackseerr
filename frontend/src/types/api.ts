@@ -2683,6 +2683,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/library/availability/annotate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Batch-annotate discovery items with library availability and request status
+         * @description Core-only batch annotation endpoint for gateway discovery parity.
+         */
+        post: operations["annotate_availability_api_library_availability_annotate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/library/collections": {
         parameters: {
             query?: never;
@@ -7553,6 +7573,20 @@ export interface components {
             /** Skipped Excluded */
             skipped_excluded?: number | null;
         };
+        /**
+         * AnnotatedItemStatus
+         * @description Per-item availability and request status returned by Core batch annotation.
+         */
+        AnnotatedItemStatus: {
+            /** Id */
+            id?: string | null;
+            /** Quality */
+            quality?: string | null;
+            /** Request Id */
+            request_id?: string | null;
+            /** Status */
+            status: string;
+        };
         /** ApiKeyRegenerateResponse */
         ApiKeyRegenerateResponse: {
             /** Api Key */
@@ -7692,6 +7726,40 @@ export interface components {
             discographies: boolean;
             /** Tracks */
             tracks: boolean;
+        };
+        /**
+         * AvailabilityAnnotateItem
+         * @description DiscoveryItem-like input payload for batch availability and request annotation.
+         */
+        AvailabilityAnnotateItem: {
+            /** Album */
+            album?: string | null;
+            /** Artist */
+            artist?: string | null;
+            /** Id */
+            id?: string | null;
+            /** Item Type */
+            item_type?: string | null;
+            /** Title */
+            title?: string | null;
+            /** Type */
+            type?: string | null;
+        };
+        /**
+         * AvailabilityAnnotateRequest
+         * @description Batch request for annotating discovery items on Core.
+         */
+        AvailabilityAnnotateRequest: {
+            /** Items */
+            items: components["schemas"]["AvailabilityAnnotateItem"][];
+        };
+        /**
+         * AvailabilityAnnotateResponse
+         * @description Batch annotation response containing per-item statuses in input order.
+         */
+        AvailabilityAnnotateResponse: {
+            /** Items */
+            items: components["schemas"]["AnnotatedItemStatus"][];
         };
         /** AvailabilityResponse */
         AvailabilityResponse: {
@@ -21279,6 +21347,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AvailabilityResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    annotate_availability_api_library_availability_annotate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AvailabilityAnnotateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AvailabilityAnnotateResponse"];
                 };
             };
             /** @description Validation Error */
