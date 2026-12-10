@@ -29,6 +29,12 @@ heading becomes the version and date.
 
 ### Fixed
 
+- Requests now show the same state on every page, straight away and after a reload: Discover rows, cards and previews, artist pages, the library, playlists, search and the Requests page agree on Requested, Processing, Monitored and In Library.
+- An album that is monitored in the library but not downloaded yet shows "Monitored" instead of offering a Request button; songs you own below your quality cutoff count as owned.
+- Requests for an album always add and monitor that artist's own copy, including "Request N missing" and "Add all", and an album that was not in the library yet is added.
+- Unmonitoring an album or track by hand closes its open requests with "Unmonitored in library", so they are not searched again.
+- Requests waiting for an album's release say "Waiting for release on …" on the Requests page.
+- On the separate Requests site, Discover, its Customize and refresh, and the Requests page filters work again, and request states survive a reload.
 - Requests that are approved straight away (for example an admin's own) now add and monitor the album in the library at once, instead of waiting for the next hourly sweep.
 - Albums that are not out yet are no longer searched for. Searching starts on the release day; an approved request for an upcoming album is monitored at once and searched once it is out.
 - Release dates no longer carry a time ("2027-01-29T08:00:00Z" is stored as 2027-01-29), so "monitor future releases" judges those albums by their real day and the Discover preview shows a plain date.
