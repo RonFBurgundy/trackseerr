@@ -799,6 +799,7 @@ class DownloadStoreMixin:
         source_path: Optional[str] = None,
         target_path: Optional[str] = None,
         credit_slskd: bool = True,
+        record_history: bool = True,
     ) -> bool:
         """Updates status and paths / error for an active download."""
         new_status = str(status).lower()
@@ -839,6 +840,7 @@ class DownloadStoreMixin:
             # Every terminal transition lands in the append-only history exactly once, whichever worker path made it.
             if (
                 changed
+                and record_history
                 and previous is not None
                 and previous["status"] != new_status
                 and new_status in ("failed", "imported", "warning")
