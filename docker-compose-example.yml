@@ -15,9 +15,15 @@ services:
     environment:
       - PUID=1000
       - PGID=1000
+      - UMASK=022
+      - TZ=Etc/UTC
       - PORT=5250
+      # Optional: public address, used for links in notifications and Plex sign-in
+      # - APPLICATION_URL=https://trackseerr.yourdomain.com
       # Non-Plex setups: uncomment to create the initial admin user ("admin") on first start
       # - ADMIN_PASSWORD=change-me-to-12-or-more-characters
+      # Name of the first admin (default: admin)
+      # - ADMIN_USERNAME=admin
       # Plex: connect to Plex Media Server (use LAN IP, not localhost)
       # - PLEX_URL=http://192.168.1.100:32400
       # - PLEX_TOKEN=your_plex_token_here
@@ -27,12 +33,17 @@ services:
       # - MEDIA_SERVER=jellyfin
       # - JELLYFIN_URL=http://192.168.1.100:8096
       # - JELLYFIN_API_KEY=your_jellyfin_api_key
+      # Account that gets playlists with no target user (default: first admin)
+      # - JELLYFIN_USER=
       # Subsonic: connect to Navidrome, Gonic, Airsonic, or Subsonic server
       # - MEDIA_SERVER=subsonic
       # - SUBSONIC_URL=http://192.168.1.100:4533
       # - SUBSONIC_USER=your_subsonic_username
       # - SUBSONIC_PASSWORD=your_subsonic_password
-      - FEED_TOKEN=my_feed_secret_123
+      # OpenSubsonic API key, instead of user and password
+      # - SUBSONIC_API_KEY=
+      # Optional: token for the missing-track feeds
+      # - FEED_TOKEN=
       - SECONDS_TO_WAIT=14400
       - SEARCH_SIMILARITY_THRESHOLD=0.9
       - APPEND_SERVICE_SUFFIX=1
