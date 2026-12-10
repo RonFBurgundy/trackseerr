@@ -102,7 +102,7 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = React.memo(({
             tone={spine.tone}
             solid
             title={spine.hint}
-            className="w-[13px] sm:w-[14px] h-full gap-0 shrink-0 rounded-none border-0 border-r border-black/35 px-0 justify-center overflow-hidden [&>span]:p-0 [&>span]:w-full [&>span]:justify-center [&>span]:gap-0"
+            className="w-[13px] sm:w-[14px] !h-full !gap-0 shrink-0 rounded-none border-0 border-r border-black/35 !px-0 !py-0 justify-center overflow-hidden [&>span]:p-0 [&>span]:w-full [&>span]:h-full [&>span]:items-center [&>span]:justify-center [&>span]:gap-0"
           >
             <span className="[writing-mode:vertical-rl] rotate-180 uppercase font-mono font-bold text-[11px] sm:text-[12px] tracking-wider whitespace-nowrap leading-none overflow-hidden text-ellipsis max-h-full">
               {spine.label}
