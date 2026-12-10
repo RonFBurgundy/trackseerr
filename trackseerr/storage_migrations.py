@@ -109,6 +109,7 @@ class MigrationsMixin:
                 (118, self._migration_v118),
                 (119, self._migration_v119),
                 (120, self._migration_v120),
+                (121, self._migration_v121),
             ]
 
             applied = 0
@@ -725,6 +726,20 @@ class MigrationsMixin:
                 user_id TEXT PRIMARY KEY,
                 payload TEXT NOT NULL,
                 built_at TEXT NOT NULL
+            )
+            """
+        )
+
+    def _migration_v121(self, cur: sqlite3.Cursor) -> None:
+        """v121: add discover_row_prefs table for per-user Discover feed row order and visibility."""
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS discover_row_prefs (
+                user_id TEXT NOT NULL,
+                row_key TEXT NOT NULL,
+                position INTEGER NOT NULL,
+                hidden INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (user_id, row_key)
             )
             """
         )
