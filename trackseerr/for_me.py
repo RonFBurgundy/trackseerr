@@ -219,7 +219,39 @@ def _albums_in_profile(db: Any, album_ids: list[str]) -> set[str]:
     return allowed
 
 
-def _build_release_rows(db: Any, config: Any) -> list[dict[str, Any]]:
+def _resolve_album_discovery_id(discovery: Any, artist: str, title: str) -> Optional[str]:
+    target_artist = clean_library_name(artist)
+    try:
+        results = discovery.search(f"{artist} {title}", "album", limit=3) or []
+    except (requests.RequestException, ValueError) as exc:
+        logger.warning("For Me album Deezer search failed for '%s - %s': %s", artist, title, exc)
+        return None
+    for res in results:
+        if not isinstance(res, dict):
+            continue
+        res_id = str(res.get("id") or "")
+        if not (res_id.startswith("deezer:album:") or res_id.startswith("itunes:album:")):
+            continue
+        if clean_library_name(str(res.get("artist") or "")) == target_artist and titles_match(
+            res.get("title"), title
+        ):
+            return res_id
+    return None
+
+
+def _attach_album_discovery_ids(entries: list[dict[str, Any]], discovery: Any) -> list[dict[str, Any]]:
+    for entry in entries:
+        discovery_id = _resolve_album_discovery_id(
+            discovery,
+            str(entry.get("artist") or ""),
+            str(entry.get("title") or ""),
+        )
+        if discovery_id:
+            entry["album_discovery_id"] = discovery_id
+    return entries
+
+
+def _build_release_rows(db: Any, config: Any, discovery: Any) -> list[dict[str, Any]]:
     today = datetime.now(timezone.utc).date()
     start_d = today - timedelta(days=_NEW_PAST_DAYS)
     end_d = today + timedelta(days=_SOON_FUTURE_DAYS)
@@ -267,7 +299,7 @@ def _build_release_rows(db: Any, config: Any) -> list[dict[str, Any]]:
                 "key": "soon",
                 "title": "Out soon from your artists",
                 "kind": "albums",
-                "items": [entry for _, entry in soon_entries[:ROW_LIMIT]],
+                "items": _attach_album_discovery_ids([entry for _, entry in soon_entries[:ROW_LIMIT]], discovery),
             }
         )
     if new_entries:
@@ -276,7 +308,7 @@ def _build_release_rows(db: Any, config: Any) -> list[dict[str, Any]]:
                 "key": "new",
                 "title": "New from your artists",
                 "kind": "albums",
-                "items": [entry for _, entry in new_entries[:ROW_LIMIT]],
+                "items": _attach_album_discovery_ids([entry for _, entry in new_entries[:ROW_LIMIT]], discovery),
             }
         )
     return rows
@@ -451,7 +483,7 @@ def build_rows(db: Any, config: Any, discovery: Any, user: dict[str, Any]) -> li
     rows: list[dict[str, Any]] = []
 
     if not is_gateway:
-        rows.extend(_build_release_rows(db, config))
+        rows.extend(_build_release_rows(db, config, discovery))
 
     played_row = _build_track_row(
         db,
