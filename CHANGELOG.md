@@ -22,6 +22,7 @@ heading becomes the version and date.
 
 ### Changed
 
+- The compose examples and Unraid templates list more optional settings (admin username, Jellyfin user, Subsonic API key, log level, update check), and the minimal compose example no longer ships a sample feed token.
 - Soulseek never blocks a user or file because they were offline, busy or slow. Each failure starts a timeout that grows (1 hour, 6 hours, 1 day, 1 week), and a successful download from that user clears it. Users who almost never deliver are tried last instead of being blocked.
 - Chat "human check" messages from Soulseek users only reach you when no other source can be found; otherwise TrackSeerr moves on quietly, and the message clears itself once the song arrives.
 - A brief hiccup from slskd (an error reply or a timeout) no longer fails and blocklists the download; TrackSeerr simply checks again on the next poll. Album downloads from Soulseek where some files failed get the same timeout instead of a block.
