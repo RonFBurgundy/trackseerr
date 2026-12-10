@@ -28,8 +28,10 @@ from trackseerr.item_history import (
 )
 from trackseerr.library_availability import get_item_availability
 from trackseerr.library_manager import ModeChanged, dispatch_to_lidarr, native_is_configured, run_for_mode
+from trackseerr.mb_metadata_store import get_shared_discovery_client, get_shared_enricher
 from trackseerr.models import MusicRequest, NotificationEvent, RequestStatus, UserPermission
 from trackseerr.notifications import notification_dispatcher
+from trackseerr.request_catalog import seed_request_catalog
 from trackseerr.storage import Database, clean_library_name
 from trackseerr.track_matching import find_owned_for_item
 
@@ -515,6 +517,15 @@ def run_submission_followups(
     def _native_followup() -> bool:
         if not native_is_configured(db):
             return False
+        try:
+            seed_request_catalog(
+                db,
+                created,
+                discovery_client=get_shared_discovery_client(db),
+                enricher=get_shared_enricher(db),
+            )
+        except Exception as e:
+            logger.error("Error seeding catalog for approved request %s (%s)", req_id, type(e).__name__)
         try:
             grab_res = acquisition_coordinator.search_and_grab(
                 artist=clean_artist,
