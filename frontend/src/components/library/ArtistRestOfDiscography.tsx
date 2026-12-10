@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo } from 'react';
 import { Compass, Disc, Loader2, Plus } from 'lucide-react';
 import { MachinedCard, StatusMessage, TapeDeckButton } from '@/components/ui';
 import { CoverImage } from './CoverImage';
@@ -30,6 +30,7 @@ export interface ArtistRestOfDiscographyProps {
   currentPreviewTrackId?: string;
   isPreviewPlaying: boolean;
   requestedIds: ReadonlyMap<string, DiscoveryStatus>;
+  onDropOptimistic?: (ids: readonly string[]) => void;
   onAlbumAdded?: () => void;
   issuesHook: UseIssuesReturn;
 }
@@ -52,6 +53,7 @@ export const ArtistRestOfDiscography: React.FC<ArtistRestOfDiscographyProps> = (
   currentPreviewTrackId,
   isPreviewPlaying,
   requestedIds,
+  onDropOptimistic,
   onAlbumAdded,
   issuesHook,
 }) => {
@@ -63,10 +65,30 @@ export const ArtistRestOfDiscography: React.FC<ArtistRestOfDiscographyProps> = (
   }, [refetch, onAlbumAdded]);
   const requests = useProfileRequests({ onRequest: onRequestItem, onRequestDiscography, onDone: handleDone });
   const { requestItem, requestMany, busyIds } = requests;
-  const albumDetail = useDiscoveryAlbum();
+  const albumDetail = useDiscoveryAlbum(onDropOptimistic);
   const { open: openAlbum, close: closeAlbum } = albumDetail;
   const trackDetail = useDiscoveryTrack();
   const { open: openTrack, close: closeTrack } = trackDetail;
+
+  useEffect(() => {
+    if (!onDropOptimistic || !profile) return;
+    onDropOptimistic([
+      ...profile.top_tracks.map((t) => t.id),
+      ...profile.discography.albums.map((a) => a.id),
+      ...profile.discography.singles_eps.map((a) => a.id),
+      ...profile.discography.compilations.map((a) => a.id),
+      ...profile.discography.library_only
+        .map((a) => a.id)
+        .filter((id): id is string => typeof id === 'string' && id.length > 0),
+    ]);
+  }, [profile, onDropOptimistic]);
+
+  useEffect(() => {
+    if (!onDropOptimistic || trackDetail.isLoading || !trackDetail.detail) return;
+    const ids = [trackDetail.detail.id];
+    if (trackDetail.detail.album_discovery_id) ids.push(trackDetail.detail.album_discovery_id);
+    onDropOptimistic(ids);
+  }, [trackDetail.isLoading, trackDetail.detail, onDropOptimistic]);
 
   const releases = useMemo<ArtistProfileAlbum[]>(() => {
     if (!profile) return [];

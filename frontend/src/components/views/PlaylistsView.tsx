@@ -108,7 +108,7 @@ export interface PlaylistsViewProps {
   /** False when the server has no mixes (Subsonic): the Mixes section is hidden. */
   mixesEnabled?: boolean;
   /** Request a catalog song found through a playlist's Fix panel. */
-  onRequestItem?: (item: DiscoveryItem) => Promise<void>;
+  onRequestItem?: (item: DiscoveryItem) => Promise<DiscoveryStatus | void>;
   /** IDs of discovery items requested during this session. */
   requestedIds?: ReadonlyMap<string, DiscoveryStatus>;
 }

@@ -91,6 +91,7 @@ export interface ArtistDetailProps {
   currentPreviewTrackId?: string;
   isPreviewPlaying: boolean;
   requestedIds: ReadonlyMap<string, DiscoveryStatus>;
+  onDropOptimistic?: (ids: readonly string[]) => void;
   issuesHook: UseIssuesReturn;
 }
 
@@ -160,6 +161,7 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
   currentPreviewTrackId,
   isPreviewPlaying,
   requestedIds,
+  onDropOptimistic,
   issuesHook,
 }) => {
   const detail = useArtistDetail(artistId, onToast, onChanged);
@@ -706,6 +708,7 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
           currentPreviewTrackId={currentPreviewTrackId}
           isPreviewPlaying={isPreviewPlaying}
           requestedIds={requestedIds}
+          onDropOptimistic={onDropOptimistic}
           onAlbumAdded={handleAlbumAdded}
           issuesHook={issuesHook}
         />
