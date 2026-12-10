@@ -78,6 +78,7 @@ ENTRYPOINT ["webhook", "-hooks", "/config/hooks.json", "-verbose", "-port", "900
   {
     "id": "rsgain",
     "execute-command": "/usr/bin/rsgain",
+    "trigger-rule-mismatch-http-response-code": 403,
     "pass-arguments-to-command": [
       { "source": "string", "name": "easy" },
       { "source": "payload", "name": "data.album_folder" }

@@ -3,14 +3,39 @@
     "id": "rsgain",
     "execute-command": "/usr/bin/rsgain",
     "pass-arguments-to-command": [
-      { "source": "string", "name": "easy" },
-      { "source": "payload", "name": "data.album_folder" }
+      {
+        "source": "string",
+        "name": "easy"
+      },
+      {
+        "source": "payload",
+        "name": "data.album_folder"
+      }
     ],
     "trigger-rule": {
       "and": [
-        { "match": { "type": "value", "value": "import_completed", "parameter": { "source": "payload", "name": "event" } } },
-        { "match": { "type": "value", "value": "change-me", "parameter": { "source": "header", "name": "X-TrackSeerr-Secret" } } }
+        {
+          "match": {
+            "type": "value",
+            "value": "import_completed",
+            "parameter": {
+              "source": "payload",
+              "name": "event"
+            }
+          }
+        },
+        {
+          "match": {
+            "type": "value",
+            "value": "change-me",
+            "parameter": {
+              "source": "header",
+              "name": "X-TrackSeerr-Secret"
+            }
+          }
+        }
       ]
-    }
+    },
+    "trigger-rule-mismatch-http-response-code": 403
   }
 ]
