@@ -215,7 +215,8 @@ def release_leads_with_artist(release_title: str, artist: str) -> Optional[bool]
     normalized = (release_title or "").replace("_", " ").replace(".", " ")
     if "-" not in normalized:
         return None
-    artist_keys = {k for k in (clean_library_name(artist), clean_library_name(primary_artist(artist))) if k}
+    base_keys = {k for k in (clean_library_name(artist), clean_library_name(primary_artist(artist))) if k}
+    artist_keys = base_keys | {k[4:] for k in base_keys if k.startswith("the ") and len(k) > 4}
     if not artist_keys:
         return None
     segments = _leading_release_segments(normalized)
@@ -225,8 +226,10 @@ def release_leads_with_artist(release_title: str, artist: str) -> Optional[bool]
         return None
     for segment in segments:
         candidates = [segment, *_LEAD_SPLIT_RE.split(segment)]
-        if any(clean_library_name(part) in artist_keys for part in candidates):
-            return True
+        for part in candidates:
+            part_key = clean_library_name(part)
+            if part_key in artist_keys or (part_key.startswith("the ") and part_key[4:] in artist_keys):
+                return True
     return False
 
 

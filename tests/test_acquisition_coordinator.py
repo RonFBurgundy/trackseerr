@@ -668,6 +668,15 @@ def test_release_leads_with_artist_returns_none_without_hyphen(title: str):
     assert release_leads_with_artist(title, "The Coup") is None
 
 
+def test_release_leads_with_artist_ignores_leading_the():
+    from trackseerr.search_terms import release_leads_with_artist
+
+    assert release_leads_with_artist("The Black Eyed Peas-I Gotta Feeling-CDS-FLAC-2009-MAHOU", "Black Eyed Peas") is True
+    assert release_leads_with_artist("Black Eyed Peas-I Gotta Feeling-CDS-FLAC-2009-MAHOU", "The Black Eyed Peas") is True
+    assert release_leads_with_artist("The Coup De Grave-No Stone Unturned-CD-FLAC-2026-FATHEAD", "The Coup") is False
+    assert release_leads_with_artist("Coup-X-WEB-FLAC-2020-Y", "The Coup") is True
+
+
 def test_rung1_keeps_album_release_for_track_request():
     res = AcquisitionSearchResult(
         download_id="xx-album",
