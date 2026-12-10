@@ -517,3 +517,28 @@ def test_unresolved_recording_falls_back_to_track_search_cover_then_caa():
 
     assert card_caa is not None
     assert card_caa["cover_url"] == "https://coverartarchive.org/release/caa-rec-1/front-250"
+
+
+def test_unresolved_recording_fallback_ignores_different_title_same_artist():
+    discovery = MagicMock()
+    discovery.search.return_value = [
+        {
+            "id": "deezer:track:999",
+            "item_type": "track",
+            "artist": "CODE KUNST",
+            "title": "Completely Different Song",
+            "album_discovery_id": "deezer:album:999",
+            "cover_url": "https://cdn.deezer.com/album/other.jpg",
+        }
+    ]
+    discovery.search_artist.return_value = None
+
+    card = discover_charts._resolve_recording(
+        discovery,
+        {"artist_name": "CODE KUNST", "track_name": "Prankstar"},
+        "lb_recordings",
+    )
+
+    assert card is not None
+    assert not card.get("cover_url")
+    assert not card.get("album_discovery_id")
