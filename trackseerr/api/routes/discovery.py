@@ -1,12 +1,14 @@
 """Discovery REST API endpoints for trending charts, new releases, and unified multi-source search."""
 
 import concurrent.futures
+from dataclasses import dataclass, field
 import logging
 import os
 import sqlite3
 from typing import Any, Optional
 
 import httpx
+import requests
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 
 from trackseerr.api.dependencies import (
@@ -30,7 +32,7 @@ from trackseerr.api.schemas.discovery import (
     ForMeFeed,
     ForMeRowPage,
 )
-from trackseerr.artist_links import normalize_artist_name
+from trackseerr.artist_links import extract_mbid, normalize_artist_name
 from trackseerr.clients.lidarr import LidarrApiError, LidarrClient, LidarrNotFound
 from trackseerr.api.routes.library._shared import _versioned_art_url
 from trackseerr.library_manager import MODE_LIDARR, build_lidarr_client, get_library_mode
@@ -41,6 +43,7 @@ from trackseerr.media_servers import as_media_server
 from trackseerr.config import Config
 from trackseerr.library_availability import get_item_availability
 from trackseerr.storage import Database
+from trackseerr.storage_common import clean_library_name, ts_to_us
 
 logger = logging.getLogger(__name__)
 
@@ -128,10 +131,45 @@ def _library_artist_ids_by_name(
     return found
 
 
-def _has_no_files(avail: dict[str, Any]) -> bool:
+_ACTIVE_REQUEST_STATUSES = frozenset({"processing", "approved", "pending"})
+_GLOBAL_REQUEST_STATUSES = frozenset({"processing", "approved", "available", "completed"})
+_OWNED_STATUSES = frozenset({"in_library", "available", "cutoff_unmet"})
+_ALBUM_INHERITED_STATUSES = frozenset({"requested", "processing", "monitored"})
+_TRACK_INHERITABLE_STATUSES = frozenset({None, "none", "rejected"})
+
+_RequestRank = tuple[bool, int, int]
+_RankedRequest = tuple[_RequestRank, dict[str, Any]]
+
+
+@dataclass
+class _LidarrAvailabilityIndex:
+    artists_by_name: dict[str, dict[str, Any]] = field(default_factory=dict)
+    artists_by_mbid: dict[str, dict[str, Any]] = field(default_factory=dict)
+    albums_by_key: dict[tuple[str, str], dict[str, Any]] = field(default_factory=dict)
+    albums_by_mbid: dict[str, dict[str, Any]] = field(default_factory=dict)
+
+
+def _item_type(item: dict[str, Any]) -> str:
+    """Returns canonical lowercase discovery item type ('track', 'album', or 'artist')."""
+    return str(item.get("item_type") or item.get("type") or "track").strip().lower()
+
+
+def _item_artist_name(item: dict[str, Any]) -> str:
+    """Returns the artist name associated with a discovery item (falling back to title for artists)."""
+    artist = item.get("artist")
+    if artist:
+        return str(artist)
+    if _item_type(item) == "artist" and item.get("title"):
+        return str(item["title"])
+    return ""
+
+
+def _has_no_files(avail: dict[str, Any], *, item_type: str = "") -> bool:
     """Returns True when an in-library availability entry is a catalog row without files."""
     if avail.get("status") in ("missing", "none"):
         return True
+    if item_type == "artist":
+        return False
     return "file_count" in avail and avail["file_count"] == 0
 
 
@@ -147,14 +185,307 @@ def _request_status_for_item(matched_req: dict[str, Any]) -> str:
     return "requested"
 
 
-def annotate_item_statuses(  # noqa: C901, PLR0915
+def _request_visible_to_user(req: dict[str, Any], user_id: Optional[str]) -> bool:
+    """Processing/approved/available requests apply globally; pending/rejected belong only to their requester."""
+    req_status = str(req.get("status") or "").strip().lower()
+    if req_status in _GLOBAL_REQUEST_STATUSES:
+        return True
+    return user_id is not None and str(req.get("user_id") or "") == user_id
+
+
+def _request_rank(req: dict[str, Any], order_index: int) -> _RequestRank:
+    """Ranks requests so active statuses beat terminal ones and ties pick the newest row."""
+    req_status = str(req.get("status") or "").strip().lower()
+    return (req_status in _ACTIVE_REQUEST_STATUSES, ts_to_us(req.get("created_at")), -order_index)
+
+
+def _request_match_key(
+    item_type: str,
+    artist: Optional[str],
+    title: Optional[str],
+) -> Optional[tuple[str, str, str]]:
+    """Builds a normalized (item_type, artist, title) key for request matching."""
+    norm_title = (
+        artist_profile.normalize_album_title(title)
+        if item_type == "album"
+        else clean_library_name(title or "")
+    )
+    if not norm_title:
+        return None
+    return (item_type, clean_library_name(artist or ""), norm_title)
+
+
+def _store_best_request(
+    table: dict[Any, _RankedRequest],
+    key: Any,
+    rank: _RequestRank,
+    req: dict[str, Any],
+) -> None:
+    existing = table.get(key)
+    if existing is None or rank > existing[0]:
+        table[key] = (rank, req)
+
+
+def _build_request_lookups(
+    db: Database,
+    user: Optional[dict[str, Any]],
+) -> tuple[dict[tuple[str, str], _RankedRequest], dict[tuple[str, str, str], _RankedRequest]]:
+    """Loads visible requests indexed by (type, foreign_id) and normalized (type, artist, title)."""
+    req_by_foreign_id: dict[tuple[str, str], _RankedRequest] = {}
+    req_by_artist_title: dict[tuple[str, str, str], _RankedRequest] = {}
+    user_id = str(user["id"]) if user and user.get("id") is not None else None
+    try:
+        all_requests = db.list_requests()
+    except Exception as e:
+        logger.warning("Error loading requests for status annotation: %s", e)
+        return req_by_foreign_id, req_by_artist_title
+
+    for idx, req in enumerate(all_requests):
+        if not _request_visible_to_user(req, user_id):
+            continue
+        req_type = _item_type(req)
+        rank = _request_rank(req, idx)
+        fid = req.get("foreign_id")
+        if fid:
+            _store_best_request(req_by_foreign_id, (req_type, str(fid)), rank, req)
+        key = _request_match_key(req_type, _item_artist_name(req), req.get("title"))
+        if key is not None:
+            _store_best_request(req_by_artist_title, key, rank, req)
+
+    return req_by_foreign_id, req_by_artist_title
+
+
+def _match_request(
+    item: dict[str, Any],
+    req_by_foreign_id: dict[tuple[str, str], _RankedRequest],
+    req_by_artist_title: dict[tuple[str, str, str], _RankedRequest],
+) -> Optional[dict[str, Any]]:
+    """Returns the highest-priority matching request for a discovery item."""
+    item_type = _item_type(item)
+    foreign_id = item.get("id") or None
+    by_fid = req_by_foreign_id.get((item_type, str(foreign_id))) if foreign_id else None
+    key = _request_match_key(item_type, _item_artist_name(item), item.get("title"))
+    by_key = req_by_artist_title.get(key) if key is not None else None
+    if by_fid is None:
+        return by_key[1] if by_key else None
+    if by_key is None:
+        return by_fid[1]
+    return by_fid[1] if by_fid[0] >= by_key[0] else by_key[1]
+
+
+def _lidarr_album_rank(record: dict[str, Any]) -> tuple[bool, bool, int, bool]:
+    tc = int(record.get("track_count") or record.get("total_tracks") or 0)
+    fc = int(record.get("track_file_count") or 0)
+    return (fc > 0, fc > 0 and (tc <= 0 or fc >= tc), fc, bool(record.get("monitored", False)))
+
+
+def _index_lidarr_albums(index: _LidarrAvailabilityIndex, client: LidarrClient) -> None:
+    for row in lidarr_library.snapshot("albums", client):
+        rec = row.record
+        rec_rank = _lidarr_album_rank(rec)
+        mbid = extract_mbid(rec.get("mbid"))
+        if mbid:
+            prev = index.albums_by_mbid.get(mbid)
+            if prev is None or rec_rank > _lidarr_album_rank(prev):
+                index.albums_by_mbid[mbid] = rec
+        norm_title = artist_profile.normalize_album_title(rec.get("title"))
+        norm_artist = clean_library_name(rec.get("artist_name") or "")
+        if norm_title:
+            key = (norm_artist, norm_title)
+            prev = index.albums_by_key.get(key)
+            if prev is None or rec_rank > _lidarr_album_rank(prev):
+                index.albums_by_key[key] = rec
+
+
+def _load_lidarr_index(
+    db: Database,
+    config: Optional[Config],
+    items: list[dict[str, Any]],
+) -> _LidarrAvailabilityIndex:
+    """Loads cached Lidarr artist/album snapshots for discovery status annotation."""
+    index = _LidarrAvailabilityIndex()
+    need_artists = any(_item_type(it) == "artist" for it in items)
+    need_albums = any(_item_type(it) == "album" for it in items)
+    if not (need_artists or need_albums):
+        return index
+    client = build_lidarr_client(db, config)
+    if client is None:
+        return index
+    try:
+        if need_artists:
+            for row in lidarr_library.snapshot("artists", client):
+                rec = row.record
+                clean = rec.get("clean_name") or normalize_artist_name(rec.get("name"))
+                if clean:
+                    index.artists_by_name.setdefault(clean, rec)
+                mbid = extract_mbid(rec.get("mbid"))
+                if mbid:
+                    index.artists_by_mbid.setdefault(mbid, rec)
+        if need_albums:
+            _index_lidarr_albums(index, client)
+    except (LidarrApiError, LidarrNotFound, requests.RequestException, httpx.HTTPError) as exc:
+        logger.warning("Lidarr snapshot unavailable for discovery status annotation: %s", exc)
+    return index
+
+
+def _lidarr_availability(item: dict[str, Any], lidarr_index: _LidarrAvailabilityIndex) -> dict[str, Any]:
+    """Resolves availability for an artist or album against cached Lidarr snapshots."""
+    item_type = _item_type(item)
+    mbid = extract_mbid(item.get("id"))
+    if item_type == "artist":
+        art = (mbid and lidarr_index.artists_by_mbid.get(mbid)) or lidarr_index.artists_by_name.get(
+            normalize_artist_name(_item_artist_name(item))
+        )
+        return {"in_library": True, "status": "in_library"} if art else {"in_library": False}
+    if item_type == "album":
+        norm_title = artist_profile.normalize_album_title(item.get("title"))
+        norm_artist = clean_library_name(item.get("artist") or "")
+        alb = (mbid and lidarr_index.albums_by_mbid.get(mbid)) or (
+            lidarr_index.albums_by_key.get((norm_artist, norm_title)) if norm_title else None
+        )
+        if alb:
+            track_count = int(alb.get("track_count") or alb.get("total_tracks") or 0)
+            file_count = int(alb.get("track_file_count") or 0)
+            if file_count > 0 and (track_count <= 0 or file_count >= track_count):
+                status_str = "in_library"
+            elif 0 < file_count < track_count:
+                status_str = "partial"
+            else:
+                status_str = "missing"
+            return {
+                "in_library": True,
+                "monitored": bool(alb.get("monitored", False)),
+                "status": status_str,
+                "quality": None,
+                "file_count": file_count,
+                "track_count": track_count,
+            }
+    return {"in_library": False}
+
+
+def _native_availability(item: dict[str, Any], db: Database) -> dict[str, Any]:
+    """Resolves availability for a discovery item against the native library tables."""
+    item_type = _item_type(item)
+    foreign_id = item.get("id") or None
+    if item_type == "artist":
+        lib_art = db.get_library_artist_by_foreign_id(foreign_id) if foreign_id else None
+        if not lib_art:
+            artist_name = _item_artist_name(item)
+            if artist_name:
+                lib_art = db.get_library_artist_by_name(artist_name)
+        return {"in_library": True, "status": "in_library"} if lib_art else {"in_library": False}
+
+    is_album = item_type == "album"
+    return get_item_availability(
+        db,
+        artist_name=item.get("artist"),
+        album_title=item.get("title") if is_album else None,
+        track_title=item.get("title") if not is_album else None,
+        foreign_id=foreign_id,
+    )
+
+
+def _apply_item_status(
+    it: dict[str, Any],
+    avail: Optional[dict[str, Any]],
+    matched_req: Optional[dict[str, Any]],
+) -> None:
+    """Applies canonical library/request/monitored status fields to a single discovery item dict."""
+    if avail and avail.get("in_library"):
+        if not _has_no_files(avail, item_type=_item_type(it)):
+            it["status"] = avail["status"]
+            it["quality"] = avail.get("quality")
+            if matched_req:
+                it["request_id"] = matched_req.get("id")
+            return
+        if matched_req:
+            it["status"] = _request_status_for_item(matched_req)
+            it["request_id"] = matched_req.get("id")
+        elif avail.get("monitored"):
+            it["status"] = "monitored"
+        else:
+            it["status"] = "none"
+        return
+
+    if matched_req:
+        it["status"] = _request_status_for_item(matched_req)
+        it["request_id"] = matched_req.get("id")
+    else:
+        it["status"] = "none"
+
+
+def _attach_admin_library_hints(
+    annotated: list[dict[str, Any]],
+    db: Database,
+    config: Optional[Config],
+    library_mode: str,
+) -> None:
+    """Attaches admin-only library_artist_id routing hints via a single batched lookup."""
+    clean_names = {
+        normalize_artist_name(_item_artist_name(it))
+        for it in annotated
+        if _item_artist_name(it)
+    }
+    hints = _library_artist_ids_by_name(db, config, library_mode, clean_names)
+    if not hints:
+        return
+    for it in annotated:
+        artist_name = _item_artist_name(it)
+        lib_id = hints.get(normalize_artist_name(artist_name)) if artist_name else None
+        if lib_id:
+            it["library_artist_id"] = lib_id
+
+
+def _apply_plex_fallback(
+    annotated: list[dict[str, Any]],
+    plex_client: Optional[PlexClient],
+) -> None:
+    """Checks Plex for small unannotated lists (<= 5 items) when status is still none."""
+    server = as_media_server(plex_client)
+    if server is None or len(annotated) > 5:
+        return
+    plex_lookups: list[tuple[int, str, str]] = []
+    for idx, it in enumerate(annotated):
+        if it.get("status") in (None, "none") and not it.get("request_id"):
+            art = (it.get("artist") or "").lower().strip()
+            tit = (it.get("title") or "").lower().strip()
+            if tit:
+                plex_lookups.append((idx, art, tit))
+    if not plex_lookups:
+        return
+
+    def _check_plex(entry: tuple[int, str, str]) -> tuple[int, bool]:
+        i, a, t = entry
+        try:
+            plex_matches = server.search_tracks(t, limit=5)
+            for pm in plex_matches:
+                pm_artist = (pm.get("artist") or "").lower().strip()
+                pm_title = (pm.get("title") or "").lower().strip()
+                if (pm_artist and (a in pm_artist or pm_artist in a)) and (pm_title == t):
+                    return i, True
+        except Exception as exc:
+            logger.debug("Plex library check error for '%s': %s", t, exc)
+        return i, False
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(5, len(plex_lookups))) as executor:
+        futures = [executor.submit(_check_plex, entry) for entry in plex_lookups]
+        for fut in concurrent.futures.as_completed(futures):
+            try:
+                idx_found, is_match = fut.result(timeout=2.0)
+                if is_match:
+                    annotated[idx_found]["status"] = "in_library"
+            except Exception as exc:
+                logger.debug("Plex check future error: %s", exc)
+
+
+def annotate_item_statuses(
     items: list[dict[str, Any]],
     db: Database,
     plex_client: Optional[PlexClient] = None,
     config: Optional[Config] = None,
     user: Optional[dict[str, Any]] = None,
 ) -> list[dict[str, Any]]:
-    """Cross-references discovery items with music_requests and native library or Plex.
+    """Cross-references discovery items with music_requests and native/Lidarr library or Plex.
 
     On a gateway the local database holds no library, so availability is resolved on core
     through the signed ``CoreClient.get_availability`` call (as ``user``).
@@ -170,119 +501,33 @@ def annotate_item_statuses(  # noqa: C901, PLR0915
         logger.warning("Error loading media management settings for status annotation: %s", e)
         library_mode = "native"
 
-    try:
-        all_requests = db.list_requests()
-        req_by_foreign_id = {r["foreign_id"]: r for r in all_requests if r.get("foreign_id")}
-        req_by_artist_title = {
-            ((r.get("artist") or "").lower().strip(), (r.get("title") or "").lower().strip()): r
-            for r in all_requests
-        }
-    except Exception as e:
-        logger.warning("Error loading requests for status annotation: %s", e)
-        req_by_foreign_id = {}
-        req_by_artist_title = {}
+    req_by_foreign_id, req_by_artist_title = _build_request_lookups(db, user)
+    lidarr_index = (
+        _load_lidarr_index(db, config, items)
+        if core_avail is None and library_mode == MODE_LIDARR
+        else None
+    )
 
     annotated: list[dict[str, Any]] = []
     for index, item in enumerate(items):
         it = dict(item)
-        foreign_id = it.get("id")
-        artist = (it.get("artist") or "").lower().strip()
-        title = (it.get("title") or "").lower().strip()
-
-        matched_req = req_by_foreign_id.get(foreign_id) or req_by_artist_title.get((artist, title))
-
-        if core_avail is not None or library_mode == "native":
-            if core_avail is not None:
-                avail = core_avail[index]
-            elif it.get("item_type") == "artist" or it.get("type") == "artist":
-                lib_art = db.get_library_artist_by_foreign_id(foreign_id) if foreign_id else None
-                avail = {"in_library": True, "status": "in_library"} if lib_art else {"in_library": False}
-            else:
-                is_album = (it.get("type") == "album") or (it.get("item_type") == "album")
-                avail = get_item_availability(
-                    db,
-                    artist_name=it.get("artist"),
-                    album_title=it.get("title") if is_album else None,
-                    track_title=it.get("title") if not is_album else None,
-                    foreign_id=foreign_id,
-                )
-            if avail.get("in_library"):
-                if not _has_no_files(avail):
-                    it["status"] = avail["status"]
-                    it["quality"] = avail.get("quality")
-                    if matched_req:
-                        it["request_id"] = matched_req.get("id")
-                    annotated.append(it)
-                    continue
-                if matched_req:
-                    it["status"] = _request_status_for_item(matched_req)
-                    it["request_id"] = matched_req.get("id")
-                elif avail.get("monitored"):
-                    it["status"] = "processing"
-                else:
-                    it["status"] = "none"
-                annotated.append(it)
-                continue
-
-        if matched_req:
-            it["status"] = _request_status_for_item(matched_req)
-            it["request_id"] = matched_req.get("id")
-        else:
-            it["status"] = "none"
-
+        matched_req = _match_request(it, req_by_foreign_id, req_by_artist_title)
+        avail: Optional[dict[str, Any]] = None
+        if core_avail is not None:
+            avail = core_avail[index]
+        elif library_mode == "native":
+            avail = _native_availability(it, db)
+        elif lidarr_index is not None:
+            avail = _lidarr_availability(it, lidarr_index)
+        _apply_item_status(it, avail, matched_req)
         annotated.append(it)
 
     # Routing hints: link each item to its library artist (one batched lookup). Admin-only: a library id is a
     # library-management handle. Gateways hold no library and a forwarded call is never admin.
     if core_client is None and _is_admin(user):
-        hints = _library_artist_ids_by_name(
-            db,
-            config,
-            library_mode,
-            {normalize_artist_name(it.get("artist")) for it in annotated if it.get("artist")},
-        )
-        if hints:
-            for it in annotated:
-                lib_id = hints.get(normalize_artist_name(it.get("artist")))
-                if lib_id:
-                    it["library_artist_id"] = lib_id
+        _attach_admin_library_hints(annotated, db, config, library_mode)
 
-    # For items without matches, skip individual per-track network round trips on batch discovery lists (> 5 items).
-    # For small sets (<= 5 items) when plex_client is provided, resolve concurrently via ThreadPoolExecutor.
-    server = as_media_server(plex_client)
-    if server is not None and len(items) <= 5:
-        plex_lookups: list[tuple[int, str, str]] = []
-        for idx, it in enumerate(annotated):
-            if it.get("status") in (None, "none") and not it.get("request_id"):
-                art = (it.get("artist") or "").lower().strip()
-                tit = (it.get("title") or "").lower().strip()
-                if tit:
-                    plex_lookups.append((idx, art, tit))
-
-        if plex_lookups:
-            def _check_plex(entry: tuple[int, str, str]) -> tuple[int, bool]:
-                i, a, t = entry
-                try:
-                    plex_matches = server.search_tracks(t, limit=5)
-                    for pm in plex_matches:
-                        pm_artist = (pm.get("artist") or "").lower().strip()
-                        pm_title = (pm.get("title") or "").lower().strip()
-                        if (pm_artist and (a in pm_artist or pm_artist in a)) and (pm_title == t):
-                            return i, True
-                except Exception as exc:
-                    logger.debug("Plex library check error for '%s': %s", t, exc)
-                return i, False
-
-            with concurrent.futures.ThreadPoolExecutor(max_workers=min(5, len(plex_lookups))) as executor:
-                futures = [executor.submit(_check_plex, entry) for entry in plex_lookups]
-                for fut in concurrent.futures.as_completed(futures):
-                    try:
-                        idx_found, is_match = fut.result(timeout=2.0)
-                        if is_match:
-                            annotated[idx_found]["status"] = "in_library"
-                    except Exception as exc:
-                        logger.debug("Plex check future error: %s", exc)
-
+    _apply_plex_fallback(annotated, plex_client)
     return annotated
 
 
@@ -389,7 +634,7 @@ def _visible_items(
 ) -> list[dict[str, Any]]:
     """Annotate discovery items, drop already-owned entries, and strip admin-only library hints."""
     annotated = annotate_item_statuses(items, db=db, plex_client=plex_client, config=config, user=user)
-    visible = [item for item in annotated if item.get("status") not in ("in_library", "available")]
+    visible = [item for item in annotated if item.get("status") not in _OWNED_STATUSES]
     if not _is_admin(user):
         for item in visible:
             item.pop("library_artist_id", None)
@@ -623,6 +868,25 @@ def search_discovery(
     return {"items": annotated, "query": q, "type": type, "count": len(annotated)}
 
 
+def _propagate_album_status_to_tracks(
+    annotated_album: dict[str, Any],
+    annotated_tracks: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Propagates an active album request or monitored status onto unowned tracks."""
+    album_status = annotated_album.get("status")
+    if album_status not in _ALBUM_INHERITED_STATUSES:
+        return annotated_tracks
+    inheritable = (
+        _TRACK_INHERITABLE_STATUSES | {"monitored"}
+        if album_status in ("requested", "processing")
+        else _TRACK_INHERITABLE_STATUSES
+    )
+    for track in annotated_tracks:
+        if track.get("status") in inheritable:
+            track["status"] = album_status
+    return annotated_tracks
+
+
 def _library_album_detail(
     album_id: str,
     discovery: DiscoveryClient,
@@ -688,7 +952,7 @@ def _library_album_detail(
 
     annotated_tracks = annotate_item_statuses(tracks, db=db, plex_client=plex_client, config=config, user=user)
     annotated_album = annotate_item_statuses([album_dict], db=db, plex_client=plex_client, config=config, user=user)[0]
-    annotated_album["tracks"] = annotated_tracks
+    annotated_album["tracks"] = _propagate_album_status_to_tracks(annotated_album, annotated_tracks)
     return annotated_album
 
 
@@ -728,7 +992,7 @@ def get_album(
 
     annotated_tracks = annotate_item_statuses(raw_tracks, db=db, plex_client=plex_client, config=config, user=_user)
     annotated_album = annotate_item_statuses([album_dict], db=db, plex_client=plex_client, config=config, user=_user)[0]
-    annotated_album["tracks"] = annotated_tracks
+    annotated_album["tracks"] = _propagate_album_status_to_tracks(annotated_album, annotated_tracks)
     return annotated_album
 
 
@@ -755,7 +1019,23 @@ def get_track(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Track '{track_id}' not found",
         )
-    return annotate_item_statuses([dict(track)], db=db, plex_client=plex_client, config=config, user=_user)[0]
+    track_dict = dict(track)
+    track_dict.setdefault("item_type", "track")
+    album_id = track_dict.get("album_discovery_id")
+    album_title = track_dict.get("album")
+    if album_id or album_title:
+        parent_album: dict[str, Any] = {
+            "id": album_id or "",
+            "item_type": "album",
+            "title": album_title or "",
+            "artist": track_dict.get("artist"),
+        }
+        annotated_track, annotated_album = annotate_item_statuses(
+            [track_dict, parent_album], db=db, plex_client=plex_client, config=config, user=_user
+        )
+        annotated_track["album_status"] = annotated_album.get("status")
+        return annotated_track
+    return annotate_item_statuses([track_dict], db=db, plex_client=plex_client, config=config, user=_user)[0]
 
 
 @router.get("/artist/{artist_id}", response_model=DiscoveryArtistDetail, response_model_exclude_unset=True)
