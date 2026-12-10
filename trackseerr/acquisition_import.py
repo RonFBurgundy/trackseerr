@@ -59,7 +59,11 @@ from trackseerr.models import (
 from trackseerr.naming import build_track_path
 from trackseerr.artist_folders import resolve_artist_folder
 from trackseerr.track_credits import naming_credits
-from trackseerr.notifications import notification_dispatcher
+from trackseerr.notifications import (
+    build_import_completed_payload,
+    imported_album_folder,
+    notification_dispatcher,
+)
 from trackseerr.redaction import safe_exc
 from trackseerr.lidarr_release import norm_title, titles_match
 from trackseerr.quality import QualityProfile, evaluate_release, parse_release_title
@@ -2854,7 +2858,7 @@ class ImportPipelineMixin(ImportCatalogMixin):
                     "request_id": job.item.get("request_id"),
                     "download_id": job.download_id,
                     "target_path": job.target_summary,
-                    "album_folder": _imported_album_folder(job.imported_paths),
+                    "album_folder": imported_album_folder(job.imported_paths),
                     "imported_paths": list(job.imported_paths),
                     "cover_url": job.req.get("cover_url") if job.req else None,
                     "username": job.req.get("username") if job.req else None,
@@ -2865,6 +2869,37 @@ class ImportPipelineMixin(ImportCatalogMixin):
         except Exception as ex:
             logger.warning("Failed to dispatch ITEM_AVAILABLE notification for native import: %s", ex)
 
+        if job.imported_paths:
+            try:
+                album_title = (
+                    job.item.get("title")
+                    if job.item.get("item_type") == "album"
+                    else (
+                        job.item.get("album")
+                        or (job.target_album.get("title") if job.target_album else None)
+                    )
+                )
+                release_group_mbid = (
+                    job.target_album.get("mb_release_group_id") if job.target_album else None
+                )
+                notification_dispatcher.dispatch(
+                    NotificationEvent.IMPORT_COMPLETED,
+                    data=build_import_completed_payload(
+                        source="download",
+                        artist=job.item.get("artist"),
+                        album=album_title,
+                        imported_paths=job.imported_paths,
+                        replaced_paths=job.replaced_retired,
+                        download_id=job.download_id,
+                        request_id=job.item.get("request_id"),
+                        artist_mbid=None,
+                        release_group_mbid=release_group_mbid,
+                    ),
+                    db=db,
+                )
+            except Exception as ex:
+                logger.warning("Failed to dispatch IMPORT_COMPLETED notification for native import: %s", ex)
+
         # Trigger library refresh ping
         request_library_refresh(
             as_media_server(ctx.plex_client),
@@ -2872,16 +2907,3 @@ class ImportPipelineMixin(ImportCatalogMixin):
             paths=job.imported_paths,
             db=db,
         )
-
-
-
-
-def _imported_album_folder(paths: list[str]) -> Optional[str]:
-    """Return the common parent folder for imported file paths, or None if empty."""
-    if not paths:
-        return None
-    parents = [os.path.dirname(p) for p in paths]
-    try:
-        return os.path.commonpath(parents)
-    except ValueError:
-        return parents[0]
