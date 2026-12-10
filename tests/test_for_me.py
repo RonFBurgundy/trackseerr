@@ -186,7 +186,7 @@ def test_played_row_keeps_unresolved_as_plain_item(db: Database, config: Config,
     )
     monkeypatch.setattr(for_me, "listenbrainz_picks", lambda *_a, **_kw: [])
 
-    disc = _mock_discovery(track_search={})
+    disc = _mock_discovery(artist_ids={"Obscure Band": "99"}, track_search={})
     rows = for_me.build_rows(db, config, disc, user)
     played = next(r for r in rows if r["key"] == "played")
     assert played["items"] == [
@@ -196,6 +196,7 @@ def test_played_row_keeps_unresolved_as_plain_item(db: Database, config: Config,
             "title": "Rare Cut",
             "artist": "Obscure Band",
             "album": "Demo",
+            "artist_discovery_id": "deezer:artist:99",
         }
     ]
 
@@ -394,12 +395,21 @@ def test_release_rows_attach_deezer_album_id(db: Database, config: Config, user:
 
     discovery = _mock_discovery()
     discovery.search.side_effect = None
-    discovery.search.return_value = [{"id": "deezer:album:9", "artist": "Daft Punk", "title": "Discovery"}]
+    discovery.search.return_value = [
+        {
+            "id": "deezer:album:9",
+            "artist": "Daft Punk",
+            "title": "Discovery",
+            "artist_discovery_id": "deezer:artist:27",
+        }
+    ]
     rows = for_me.build_rows(db, config, discovery, user)
     soon_row = next(r for r in rows if r["key"] == "soon")
     item = soon_row["items"][0]
-    assert item["id"] == "library:album:alb-dz"
+    assert item["id"] == "deezer:album:9"
     assert item["album_discovery_id"] == "deezer:album:9"
+    assert item["artist_discovery_id"] == "deezer:artist:27"
+    assert "library_artist_id" not in item
 
 
 def test_release_rows_skip_non_matching_album(db: Database, config: Config, user: dict, monkeypatch) -> None:
@@ -418,7 +428,7 @@ def test_release_rows_skip_non_matching_album(db: Database, config: Config, user
         }
     )
 
-    discovery = _mock_discovery()
+    discovery = _mock_discovery(artist_ids={"Daft Punk": "27"})
     discovery.search.side_effect = None
     discovery.search.return_value = [{"id": "deezer:album:9", "artist": "Different Artist", "title": "Discovery"}]
     rows = for_me.build_rows(db, config, discovery, user)
@@ -426,6 +436,20 @@ def test_release_rows_skip_non_matching_album(db: Database, config: Config, user
     item = soon_row["items"][0]
     assert item["id"] == "library:album:alb-nomatch"
     assert "album_discovery_id" not in item
+    assert item["artist_discovery_id"] == "deezer:artist:27"
+
+
+def test_search_artist_cached_per_artist_per_build(db: Database) -> None:
+    raw_items = [
+        ImportListItem(kind="track", external_key="1", artist_name="Repeat Artist", track_title="Track A"),
+        ImportListItem(kind="track", external_key="2", artist_name="Repeat Artist", track_title="Track B"),
+    ]
+    disc = _mock_discovery(artist_ids={"Repeat Artist": "55"}, track_search={})
+    row = for_me._build_track_row(db, disc, raw_items, "played", "Played", "lastfm")
+    assert row is not None
+    assert len(row["items"]) == 2
+    assert all(it["artist_discovery_id"] == "deezer:artist:55" for it in row["items"])
+    assert disc.search_artist.call_count == 1
 
 
 def test_similar_row_scores_by_seed_overlap(db: Database, config: Config, user: dict, monkeypatch) -> None:
