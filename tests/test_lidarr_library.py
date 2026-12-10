@@ -708,9 +708,7 @@ LIDARR_ENDPOINTS = [
     ("get", "/api/library/tracks/paged?album_id=100"),
     ("get", "/api/library/artists/1"),
     ("get", "/api/library/albums/100"),
-    ("get", "/api/library/artists/1/image"),
     ("get", "/api/library/artists/1/banner"),
-    ("get", "/api/library/albums/100/cover"),
     ("put", "/api/library/artists/1/monitored"),
     ("put", "/api/library/albums/100/monitored"),
     ("post", "/api/library/artists/1/search"),
@@ -727,6 +725,13 @@ class TestAuthAndFailures:
         assert getattr(api, method)(path, headers=alice, **kw).status_code == 403
         assert getattr(api, method)(path, **kw).status_code in (401, 403)
         assert lidarr.calls == []
+
+    @pytest.mark.parametrize("path", ["/api/library/artists/1/image", "/api/library/albums/100/cover"])
+    def test_signed_in_user_gets_image_and_anonymous_rejected(self, api, test_db, test_config, users, lidarr, path):
+        lidarr.stream_image()
+        alice = _headers(users["alice"], test_db, test_config)
+        assert api.get(path, headers=alice).status_code == 200
+        assert api.get(path).status_code in (401, 403)
 
     @pytest.mark.parametrize("method,path", LIDARR_ENDPOINTS[:2] + LIDARR_ENDPOINTS[10:])
     def test_gateway_tier_denies(self, test_db, tmp_path, users, lidarr, method, path):
@@ -1047,9 +1052,7 @@ class TestGatewayDenial:
     PATHS = [
         "/api/library/artists/1",
         "/api/library/albums/101",
-        "/api/library/artists/1/image",
         "/api/library/artists/1/banner",
-        "/api/library/albums/101/cover",
     ]
 
     @pytest.mark.parametrize("path", PATHS)
@@ -1063,6 +1066,26 @@ class TestGatewayDenial:
         app.dependency_overrides[get_config] = lambda: cfg
         res = TestClient(app).get(path, headers=_headers(users["admin"], test_db, cfg), follow_redirects=False)
         assert res.status_code in (403, 404)  # the gateway guard answers first; the route dependency is the backstop
+        lidarr.http.stream.assert_not_called()
+
+    @pytest.mark.parametrize("path", ["/api/library/artists/1/image", "/api/library/albums/101/cover"])
+    def test_gateway_relays_images_to_core_without_local_lidarr(self, test_db, tmp_path, users, lidarr, path):
+        from unittest.mock import patch
+
+        from trackseerr.clients.core_client import CoreClient, ProxyResponse
+
+        cfg = Config(
+            plex_url="http://p", plex_token="t", data_dir=str(tmp_path), role="gateway",
+            internal_core_secret="s" * 40, trackseerr_core_url="http://core.internal:5251",
+        )
+        app = create_app(db=test_db, config=cfg)
+        app.dependency_overrides[get_db] = lambda: test_db
+        app.dependency_overrides[get_config] = lambda: cfg
+        fake = ProxyResponse(200, b"\x89PNG\r\n\x1a\n", {"Content-Type": "image/png"})
+        with patch.object(CoreClient, "proxy", return_value=fake) as proxy:
+            res = TestClient(app).get(path, headers=_headers(users["alice"], test_db, cfg), follow_redirects=False)
+        assert res.status_code == 200
+        proxy.assert_called_once()
         lidarr.http.stream.assert_not_called()
 
     @pytest.mark.parametrize("pattern", ["/artists/{artist_id}", "/albums/{album_id}", "/artists/{artist_id}/image",
