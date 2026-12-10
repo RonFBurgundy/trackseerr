@@ -873,6 +873,7 @@ class ImportPipelineMixin(ImportCatalogMixin):
             )
         except Exception as ev_err:
             logger.warning("Failed to record Lidarr item_available event: %s", ev_err)
+
         try:
             notification_dispatcher.dispatch(
                 NotificationEvent.ITEM_AVAILABLE,
@@ -2853,6 +2854,8 @@ class ImportPipelineMixin(ImportCatalogMixin):
                     "request_id": job.item.get("request_id"),
                     "download_id": job.download_id,
                     "target_path": job.target_summary,
+                    "album_folder": _imported_album_folder(job.imported_paths),
+                    "imported_paths": list(job.imported_paths),
                     "cover_url": job.req.get("cover_url") if job.req else None,
                     "username": job.req.get("username") if job.req else None,
                     "user_id": job.req.get("user_id") if job.req else None,
@@ -2871,3 +2874,14 @@ class ImportPipelineMixin(ImportCatalogMixin):
         )
 
 
+
+
+def _imported_album_folder(paths: list[str]) -> Optional[str]:
+    """Return the common parent folder for imported file paths, or None if empty."""
+    if not paths:
+        return None
+    parents = [os.path.dirname(p) for p in paths]
+    try:
+        return os.path.commonpath(parents)
+    except ValueError:
+        return parents[0]
