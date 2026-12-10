@@ -273,6 +273,8 @@ class TestRequestRouting:
         _configure_lidarr(test_db)  # configured, but the mode is native
         headers = _headers(seeded_users["admin"], test_db, test_config)
         with patch(
+            "trackseerr.request_submission.seed_request_catalog"
+        ), patch(
             "trackseerr.request_submission.acquisition_coordinator.search_and_grab",
             return_value={"success": False, "message": "none"},
         ) as grab, patch("trackseerr.lidarr_queue.lidarr_worker.start_trickle") as trickle, patch(

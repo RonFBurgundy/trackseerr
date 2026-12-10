@@ -1958,6 +1958,8 @@ def test_requests_api_native_grab_precedence(app_and_client, test_db, test_confi
     )
 
     with patch(
+        "trackseerr.request_submission.seed_request_catalog"
+    ), patch(
         "trackseerr.api.routes.requests.acquisition_coordinator.search_and_grab",
         return_value={"success": True, "download_id": "dl-12345", "download_hash": "hash123"},
     ) as mock_grab, patch(
@@ -2009,6 +2011,8 @@ def test_requests_api_no_lidarr_fallback_when_native_unmatched(app_and_client, t
 
     try:
         with patch(
+            "trackseerr.request_submission.seed_request_catalog"
+        ), patch(
             "trackseerr.api.routes.requests.acquisition_coordinator.search_and_grab",
             return_value={"success": False, "message": "No acceptable releases found"},
         ) as mock_grab, patch(
