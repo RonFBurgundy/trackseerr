@@ -1294,13 +1294,15 @@ class AcquisitionCoordinator:
         album: Optional[str],
     ) -> list[AcquisitionSearchResult]:
         """Relevance filter for one rung. Rung 1 requires usenet/torrent results to name the artist and the title or album, and filters Soulseek files by track name; later rungs filter all."""
+        results = [
+            r for r in results
+            if self._is_slskd_file(r) or release_leads_with_artist(r.title, artist) is not False
+        ]
         if number == 1 and not title:
             return results
         kept = []
         for r in results:
             slskd_file = self._is_slskd_file(r)
-            if not slskd_file and release_leads_with_artist(r.title, artist) is False:
-                continue
             if number == 1 and not slskd_file:
                 if self._release_names_item(r, artist, title, album):
                     kept.append(r)

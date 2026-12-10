@@ -59,6 +59,7 @@ from trackseerr.job_tracker import tracked
 from trackseerr.task_manager import TRIGGER_SCHEDULED, TRIGGER_STARTUP, record_task_run, wait_for_next_cycle
 from trackseerr.library_manager import MODE_NATIVE, ModeChanged, work_guard
 from trackseerr.request_catalog import seed_pending_request_catalog
+from trackseerr.search_terms import release_leads_with_artist
 from trackseerr.seed_rules import apply_seed_rules_at_grab
 from trackseerr.storage import Database
 
@@ -148,6 +149,9 @@ def _matches_request(candidate: AcquisitionSearchResult, req: dict[str, Any]) ->
     req_album = (req.get("album") or "").lower().strip()
 
     if not req_artist or not (req_title or req_album):
+        return False
+
+    if release_leads_with_artist(candidate.title, req["artist"]) is False:
         return False
 
     # 1. Direct substring checks against raw candidate release title

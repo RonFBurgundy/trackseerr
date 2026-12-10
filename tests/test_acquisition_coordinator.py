@@ -690,6 +690,57 @@ def test_rung1_keeps_album_release_for_track_request():
     assert kept == [res]
 
 
+def test_release_leads_dotted_and_spaced_names():
+    from trackseerr.search_terms import release_leads_with_artist
+
+    assert release_leads_with_artist("R.E.M.-Automatic For The People-CD-FLAC-1992-X", "R.E.M.") is True
+    assert release_leads_with_artist("R.E.M. - Automatic for the People (1992) [FLAC]", "R.E.M.") is True
+    assert release_leads_with_artist("M.I.A. - Arular [FLAC]", "M.I.A.") is True
+    assert release_leads_with_artist("B.B. King - Live at the Regal [FLAC]", "B.B. King") is True
+    assert release_leads_with_artist("K.Flay - Every Where Is Some Where [FLAC]", "K.Flay") is True
+    assert release_leads_with_artist("Jay Z - The Blueprint [FLAC]", "Jay-Z") is True
+    assert release_leads_with_artist("The Coup De Grave-No Stone Unturned-CD-FLAC-2026-FATHEAD", "The Coup") is False
+
+
+def test_release_leads_featured_after_dash_is_false():
+    from trackseerr.search_terms import release_leads_with_artist
+
+    assert release_leads_with_artist("Other Artist - Forever feat. Drake - 2024 - FLAC", "Drake") is False
+    assert release_leads_with_artist("Other Artist-Forever feat. Drake-2024-FLAC", "Drake") is False
+    assert release_leads_with_artist("Other Artist - Forever feat. Drake - 2024 - FLAC", "Other Artist") is True
+
+
+def test_release_leads_leading_brackets_year_catalog():
+    from trackseerr.search_terms import release_leads_with_artist
+
+    assert release_leads_with_artist("[2024] The Coup - Steal This Album [FLAC]", "The Coup") is True
+    assert release_leads_with_artist("2024 - The Coup - Steal This Album", "The Coup") is None
+    assert release_leads_with_artist("WARP001 - Aphex Twin - Syro", "Aphex Twin") is None
+    assert release_leads_with_artist("VA (2024) - Hip Hop Classics", "The Coup") is None
+
+
+def test_relevant_album_search_drops_other_artist():
+    wrong_artist = AcquisitionSearchResult(
+        download_id="wrong-album",
+        title="Other Artist - Steal This Album [FLAC]",
+        artist="The Coup",
+        protocol="usenet",
+        source="newznab",
+        item_type="album",
+    )
+    right_artist = AcquisitionSearchResult(
+        download_id="right-album",
+        title="[2024] The Coup - Steal This Album [FLAC]",
+        artist="The Coup",
+        protocol="usenet",
+        source="newznab",
+        item_type="album",
+    )
+    assert AcquisitionCoordinator()._relevant(
+        [wrong_artist, right_artist], 1, "The Coup", None, "Steal This Album"
+    ) == [right_artist]
+
+
 def test_rung1_keeps_single_release_named_after_track():
     res = AcquisitionSearchResult(
         download_id="bryan-1",
