@@ -60,8 +60,19 @@ def _artist(db: Database, aid: str, name: str, mbid: Optional[str] = None) -> No
     db.upsert_library_artist(LibraryArtist(id=aid, name=name, mbid=mbid, monitored=False))
 
 
-def _album(db: Database, alb: str, aid: str, title: str, rg: Optional[str] = None) -> None:
-    db.upsert_library_album(LibraryAlbum(id=alb, artist_id=aid, title=title, mb_release_group_id=rg, mb_release_id=rg and "rel-" + rg))
+def _album(
+    db: Database, alb: str, aid: str, title: str, rg: Optional[str] = None, album_type: str = "album"
+) -> None:
+    db.upsert_library_album(
+        LibraryAlbum(
+            id=alb,
+            artist_id=aid,
+            title=title,
+            album_type=album_type,
+            mb_release_group_id=rg,
+            mb_release_id=rg and "rel-" + rg,
+        )
+    )
 
 
 def _tracks(db: Database, tmp_path: Path, alb: str, aid: str, n: int, with_file: bool, prefix: str = "") -> None:
@@ -765,19 +776,23 @@ def test_later_part_joined_credit_not_refiled_without_mbid_target(db: Database) 
     assert _names(db) == ["Purple Disco Machine", "Reboot, Carloh", "Weiss (UK), Purple Disco Machine"]
 
 
-def test_joined_credit_refile_merges_same_title_albums_when_safe_and_keeps_conflicts(
+def test_joined_credit_refile_merges_same_release_and_keeps_conflicts(
     db: Database, tmp_path: Path
 ) -> None:
     _artist(db, "pdm", "Purple Disco Machine", "pdm-id")
-    _album(db, "pdm-csd", "pdm", "Cosmic Stardust Disco", rg="rg-csd")
-    _tracks(db, tmp_path, "pdm-csd", "pdm", 1, with_file=True)
-    _album(db, "pdm-conf", "pdm", "Conflict Album", rg="rg-conf")
+    _album(db, "pdm-csd", "pdm", "Cosmic Stardust Disco", rg="rg-csd", album_type="single")
+    _tracks(db, tmp_path, "pdm-csd", "pdm", 2, with_file=True)
+    _album(db, "pdm-rg", "pdm", "Same Release Group", rg="rg-same", album_type="album")
+    _tracks(db, tmp_path, "pdm-rg", "pdm", 1, with_file=False)
+    _album(db, "pdm-conf", "pdm", "Conflict Album", rg="rg-conf", album_type="album")
     _tracks(db, tmp_path, "pdm-conf", "pdm", 1, with_file=True)
 
     _artist(db, "c1", "Weiss (UK), Purple Disco Machine")
-    _album(db, "c1-csd", "c1", "Cosmic Stardust Disco (Album Version)")
-    _tracks(db, tmp_path, "c1-csd", "c1", 1, with_file=False)
-    _album(db, "c1-conf", "c1", "Conflict Album (Album Version)")
+    _album(db, "c1-csd", "c1", "Cosmic Stardust Disco (Album Version)", album_type="single")
+    _tracks(db, tmp_path, "c1-csd", "c1", 2, with_file=False)
+    _album(db, "c1-rg", "c1", "Completely Different Title", rg="rg-same", album_type="album")
+    _tracks(db, tmp_path, "c1-rg", "c1", 1, with_file=True)
+    _album(db, "c1-conf", "c1", "Conflict Album (Album Version)", album_type="album")
     _tracks(db, tmp_path, "c1-conf", "c1", 1, with_file=True)
 
     enricher = FakeEnricher(
@@ -791,5 +806,66 @@ def test_joined_credit_refile_merges_same_title_albums_when_safe_and_keeps_confl
     assert counts["errors"] == 0
     assert _count(db, "SELECT COUNT(*) FROM library_albums WHERE id = 'pdm-csd'") == 1
     assert _count(db, "SELECT COUNT(*) FROM library_albums WHERE id = 'c1-csd'") == 0
+    assert _count(db, "SELECT COUNT(*) FROM library_albums WHERE id = 'pdm-rg'") == 1
+    assert _count(db, "SELECT COUNT(*) FROM library_albums WHERE id = 'c1-rg'") == 0
     assert _count(db, "SELECT COUNT(*) FROM library_albums WHERE id IN ('pdm-conf', 'c1-conf')") == 2
-    assert _count(db, "SELECT COUNT(*) FROM library_tracks WHERE album_id = 'pdm-csd'") == 1
+    assert _count(db, "SELECT COUNT(*) FROM library_tracks WHERE album_id = 'pdm-csd'") == 2
+
+
+def test_joined_credit_refile_keeps_preexisting_target_albums_separate(
+    db: Database, tmp_path: Path
+) -> None:
+    _artist(db, "pp", "PinkPantheress", "pp-id")
+    _album(db, "pp-alb", "pp", "Illegal", rg="rg-ill-alb", album_type="album")
+    _tracks(db, tmp_path, "pp-alb", "pp", 2, with_file=False)
+    _album(db, "pp-sgl", "pp", "Illegal (Single)", album_type="single")
+    _tracks(db, tmp_path, "pp-sgl", "pp", 1, with_file=False)
+
+    _artist(db, "c1", "PinkPantheress & Other")
+    _album(db, "c1-other", "c1", "Unrelated Track", album_type="single")
+    _tracks(db, tmp_path, "c1-other", "c1", 1, with_file=False)
+
+    enricher = FakeEnricher({"pp-id": "PinkPantheress"}, {"PinkPantheress & Other": None})
+
+    counts = run_artist_repair(db, enricher)
+
+    assert counts["credits_refiled"] == 1
+    assert _count(db, "SELECT COUNT(*) FROM library_albums WHERE id IN ('pp-alb', 'pp-sgl', 'c1-other')") == 3
+
+
+def test_joined_credit_refile_does_not_merge_different_album_types(
+    db: Database, tmp_path: Path
+) -> None:
+    _artist(db, "pdm", "Purple Disco Machine", "pdm-id")
+    _album(db, "pdm-alb", "pdm", "Cosmic Stardust Disco", rg="rg-csd", album_type="album")
+    _tracks(db, tmp_path, "pdm-alb", "pdm", 2, with_file=False)
+
+    _artist(db, "c1", "Weiss (UK), Purple Disco Machine")
+    _album(db, "c1-sgl", "c1", "Cosmic Stardust Disco (Album Version)", album_type="single")
+    _tracks(db, tmp_path, "c1-sgl", "c1", 2, with_file=False)
+
+    enricher = FakeEnricher(
+        {"pdm-id": "Purple Disco Machine"},
+        {"Weiss (UK), Purple Disco Machine": None},
+    )
+
+    counts = run_artist_repair(db, enricher)
+
+    assert counts["credits_refiled"] == 1
+    assert _count(db, "SELECT COUNT(*) FROM library_albums WHERE id IN ('pdm-alb', 'c1-sgl')") == 2
+
+
+def test_duplicate_mbid_pass_does_not_merge_same_title_albums(
+    db: Database, tmp_path: Path
+) -> None:
+    _artist(db, "a1", "Jay Z", JAYZ)
+    _artist(db, "a2", "JAY-Z", JAYZ)
+    _album(db, "a2-alb", "a2", "Illegal", rg="rg-ill-alb", album_type="album")
+    _tracks(db, tmp_path, "a2-alb", "a2", 2, with_file=False)
+    _album(db, "a1-sgl", "a1", "Illegal (Single)", album_type="single")
+    _tracks(db, tmp_path, "a1-sgl", "a1", 1, with_file=False)
+
+    counts = run_artist_repair(db, FakeEnricher({JAYZ: "JAY-Z"}))
+
+    assert counts["artists_merged"] == 1
+    assert _count(db, "SELECT COUNT(*) FROM library_albums WHERE id IN ('a2-alb', 'a1-sgl') AND artist_id = 'a2'") == 2
