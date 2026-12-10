@@ -191,7 +191,7 @@ def _albums_in_profile(db: Any, album_ids: list[str]) -> set[str]:
     rows: list[Any] = []
     try:
         with db._lock:
-            conn = db._conn
+            conn = db.conn
             for i in range(0, len(album_ids), 500):
                 chunk = album_ids[i : i + 500]
                 placeholders = ",".join("?" for _ in chunk)
