@@ -8568,6 +8568,8 @@ export interface components {
             album?: string | null;
             /** Album Discovery Id */
             album_discovery_id?: string | null;
+            /** Album Status */
+            album_status?: string | null;
             /** Artist */
             artist?: string | null;
             /** Artist Discovery Id */
