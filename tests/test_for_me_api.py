@@ -818,3 +818,48 @@ def test_for_me_loads_requests_once_preserves_statuses_and_preslices_charts(
     assert page_resp.json()["total"] == 25
     assert len(page_resp.json()["items"]) == 5
 
+
+def test_for_me_lidarr_outage_tried_once_per_request(app_and_client, seeded_user, test_db, test_config):
+    """Audit3 #8: A Lidarr outage during /for-me is attempted once per request, not per row."""
+    from trackseerr.clients.lidarr import LidarrApiError
+
+    app, client = app_and_client
+    headers = _auth_headers(seeded_user, test_db, test_config)
+    test_db.update_media_management_settings({"library_mode": "lidarr"})
+
+    disc_mock = MagicMock()
+    disc_mock.get_trending.return_value = _make_items(5, prefix="tr")
+    disc_mock.get_new_releases.return_value = _make_items(5, prefix="nr")
+    app.dependency_overrides[get_discovery_client] = lambda: disc_mock
+
+    now_row = {"key": "now", "title": "Right Now", "kind": "albums", "items": _make_items(2, prefix="now")}
+    snap = {
+        "rows": [
+            {"key": "soon", "title": "Coming Soon", "kind": "albums", "items": _make_items(2, prefix="soon")},
+            {"key": "new", "title": "New For You", "kind": "albums", "items": _make_items(2, prefix="new")},
+            {
+                "key": "artists",
+                "title": "Artists",
+                "kind": "artists",
+                "items": [{"id": "deezer:artist:1", "item_type": "artist", "title": "Artist 1", "artist": "Artist 1"}],
+            },
+        ],
+        "built_at": "2026-12-10T00:00:00Z",
+        "stale": False,
+    }
+
+    with (
+        patch("trackseerr.for_me.get_or_build", return_value=snap),
+        patch("trackseerr.for_me.build_now_row", return_value=now_row),
+        patch("trackseerr.api.routes.discovery.build_lidarr_client", return_value=MagicMock()),
+        patch(
+            "trackseerr.api.routes.discovery.lidarr_library.snapshot",
+            side_effect=LidarrApiError("lidarr down"),
+        ) as mock_snap,
+    ):
+        resp = client.get("/api/discovery/for-me", headers=headers)
+
+    assert resp.status_code == 200
+    assert mock_snap.call_count == 1
+    assert len(resp.json()["rows"]) >= 4
+

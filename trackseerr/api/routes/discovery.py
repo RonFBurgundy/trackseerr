@@ -132,6 +132,12 @@ def _can_manage_requests(user: Optional[dict[str, Any]]) -> bool:
     return _is_admin(user) or has_permission(user, UserPermission.MANAGE_REQUESTS)
 
 
+def _user_scope(user: Optional[dict[str, Any]]) -> tuple[Optional[str], bool]:
+    """Returns the canonical (user_id, can_manage) pair for request-visibility scoping."""
+    user_id = str(user["id"]) if user and user.get("id") is not None else None
+    return user_id, _can_manage_requests(user)
+
+
 def _library_artist_ids_by_name(
     db: Database, config: Optional[Config], library_mode: str, clean_names: set[str]
 ) -> dict[str, str]:
@@ -193,9 +199,12 @@ class AnnotationContext:
     library_mode: str
     req_by_foreign_id: dict[tuple[str, str], _RankedRequest]
     req_by_artist_title: dict[tuple[str, str, str], _RankedRequest]
+    user_id: Optional[str] = None
+    can_manage: bool = False
     lidarr_index: Optional[_LidarrAvailabilityIndex] = None
     lidarr_artists_loaded: bool = False
     lidarr_albums_loaded: bool = False
+    lidarr_failed: bool = False
     core_client: Optional[CoreClient] = None
 
 
@@ -290,8 +299,7 @@ def _build_request_lookups(
     """Loads visible requests indexed by (type, foreign_id) and normalized (type, artist, title)."""
     req_by_foreign_id: dict[tuple[str, str], _RankedRequest] = {}
     req_by_artist_title: dict[tuple[str, str, str], _RankedRequest] = {}
-    user_id = str(user["id"]) if user and user.get("id") is not None else None
-    can_manage = _can_manage_requests(user)
+    user_id, can_manage = _user_scope(user)
     try:
         all_requests = db.list_requests()
     except Exception as e:
@@ -372,12 +380,15 @@ def build_annotation_context(
     user: Optional[dict[str, Any]] = None,
 ) -> AnnotationContext:
     """Builds a reusable annotation context (library mode + request lookups) once per HTTP request."""
+    user_id, can_manage = _user_scope(user)
     core_client = _gateway_core_client(config)
     if core_client is not None:
         return AnnotationContext(
             library_mode="native",
             req_by_foreign_id={},
             req_by_artist_title={},
+            user_id=user_id,
+            can_manage=can_manage,
             core_client=core_client,
         )
     try:
@@ -392,6 +403,8 @@ def build_annotation_context(
         library_mode=library_mode,
         req_by_foreign_id=req_by_foreign_id,
         req_by_artist_title=req_by_artist_title,
+        user_id=user_id,
+        can_manage=can_manage,
         lidarr_index=lidarr_index,
     )
 
@@ -407,6 +420,8 @@ def _ensure_lidarr_index(
         return None
     if ctx.lidarr_index is None:
         ctx.lidarr_index = _LidarrAvailabilityIndex()
+    if ctx.lidarr_failed:
+        return ctx.lidarr_index
     need_artists = not ctx.lidarr_artists_loaded and any(_item_type(it) == "artist" for it in items)
     need_albums = not ctx.lidarr_albums_loaded and any(_item_type(it) == "album" for it in items)
     if not (need_artists or need_albums):
@@ -425,6 +440,7 @@ def _ensure_lidarr_index(
             ctx.lidarr_albums_loaded = True
     except (LidarrApiError, LidarrNotFound, requests.RequestException, httpx.HTTPError) as exc:
         logger.warning("Lidarr snapshot unavailable for discovery status annotation: %s", exc)
+        ctx.lidarr_failed = True
     return ctx.lidarr_index
 
 
@@ -600,6 +616,11 @@ def annotate_item_statuses(
         annotated = _annotate_via_core(ctx.core_client, items, user)
         _apply_plex_fallback(annotated, plex_client)
         return annotated
+
+    user_scope = _user_scope(user)
+    if (ctx.user_id, ctx.can_manage) != user_scope:
+        ctx.req_by_foreign_id, ctx.req_by_artist_title = _build_request_lookups(db, user)
+        ctx.user_id, ctx.can_manage = user_scope
 
     lidarr_index = _ensure_lidarr_index(ctx, db, config, items)
 
@@ -1055,7 +1076,11 @@ def _library_album_detail(
 
     artist_obj = db.get_library_artist(album["artist_id"]) if album.get("artist_id") else None
     artist_name = (artist_obj or {}).get("name") or album.get("artist_name") or ""
-    cover_url = _versioned_art_url("album", lib_id, album.get("art_version"), album.get("cover_url"))
+    cover_url = (
+        album.get("cover_url")
+        if user.get("forwarded")
+        else _versioned_art_url("album", lib_id, album.get("art_version"), album.get("cover_url"))
+    )
 
     artist_discovery_id: Optional[str] = None
     if artist_name:
@@ -1099,13 +1124,11 @@ def _library_album_detail(
     if artist_discovery_id:
         album_dict["artist_discovery_id"] = artist_discovery_id
 
-    ctx = build_annotation_context(db, config, user)
-    annotated_tracks = annotate_item_statuses(
-        tracks, db=db, plex_client=plex_client, config=config, user=user, context=ctx
+    annotated_all = annotate_item_statuses(
+        [album_dict, *tracks], db=db, plex_client=plex_client, config=config, user=user
     )
-    annotated_album = annotate_item_statuses(
-        [album_dict], db=db, plex_client=plex_client, config=config, user=user, context=ctx
-    )[0]
+    annotated_album = annotated_all[0]
+    annotated_tracks = annotated_all[1:]
     annotated_album["tracks"] = _propagate_album_status_to_tracks(annotated_album, annotated_tracks)
     return annotated_album
 
@@ -1143,7 +1166,7 @@ def get_album(
 ) -> dict[str, Any]:
     """Retrieves deep album details including tracklist and previews annotated with status."""
     core_client = _gateway_core_client(config)
-    if core_client is not None and album_id.startswith("library:"):
+    if core_client is not None and album_id.startswith("library:album:"):
         return _fetch_core_album_detail(core_client, album_id, _user)
     if album_id.startswith("library:album:"):
         return _library_album_detail(album_id, discovery, db, plex_client, config, _user)
@@ -1169,13 +1192,11 @@ def get_album(
     if album_artist_ref:
         album_dict.setdefault("artist_discovery_id", album_artist_ref)
 
-    ctx = build_annotation_context(db, config, _user)
-    annotated_tracks = annotate_item_statuses(
-        raw_tracks, db=db, plex_client=plex_client, config=config, user=_user, context=ctx
+    annotated_all = annotate_item_statuses(
+        [album_dict, *raw_tracks], db=db, plex_client=plex_client, config=config, user=_user
     )
-    annotated_album = annotate_item_statuses(
-        [album_dict], db=db, plex_client=plex_client, config=config, user=_user, context=ctx
-    )[0]
+    annotated_album = annotated_all[0]
+    annotated_tracks = annotated_all[1:]
     annotated_album["tracks"] = _propagate_album_status_to_tracks(annotated_album, annotated_tracks)
     return annotated_album
 
@@ -1218,6 +1239,7 @@ def get_track(
             [track_dict, parent_album], db=db, plex_client=plex_client, config=config, user=_user
         )
         annotated_track["album_status"] = annotated_album.get("status")
+        _propagate_album_status_to_tracks(annotated_album, [annotated_track])
         return annotated_track
     return annotate_item_statuses([track_dict], db=db, plex_client=plex_client, config=config, user=_user)[0]
 
@@ -1240,14 +1262,24 @@ def get_artist(
         )
 
     artist_dict = dict(artist_data)
-    ctx = build_annotation_context(db, config, _user)
-    for group_key in ("albums", "singles_eps", "compilations"):
-        items = artist_dict.get(group_key, [])
+    group_keys = ("albums", "singles_eps", "compilations")
+    combined: list[dict[str, Any]] = []
+    group_slices: list[tuple[str, int, int]] = []
+    for group_key in group_keys:
+        items = artist_dict.get(group_key) or []
         for it in items:
             it.setdefault("item_type", "album")
-        artist_dict[group_key] = annotate_item_statuses(
-            items, db=db, plex_client=plex_client, config=config, user=_user, context=ctx
-        )
+        start = len(combined)
+        combined.extend(items)
+        group_slices.append((group_key, start, len(combined)))
+
+    annotated_all = (
+        annotate_item_statuses(combined, db=db, plex_client=plex_client, config=config, user=_user)
+        if combined
+        else []
+    )
+    for group_key, start, end in group_slices:
+        artist_dict[group_key] = annotated_all[start:end]
 
     return artist_dict
 
