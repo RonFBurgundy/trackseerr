@@ -1296,6 +1296,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/discovery/for-me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get For Me
+         * @description Returns the personalized For Me discovery feed for the signed-in user.
+         */
+        get: operations["get_for_me_api_discovery_for_me_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/discovery/for-me/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Refresh For Me
+         * @description Forces a fresh rebuild of the personalized For Me discovery feed.
+         */
+        post: operations["refresh_for_me_api_discovery_for_me_refresh_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/discovery/for-me/rows/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get For Me Row
+         * @description Returns a paginated slice of a single For Me discovery row.
+         */
+        get: operations["get_for_me_row_api_discovery_for_me_rows__key__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/discovery/new-releases": {
         parameters: {
             query?: never;
@@ -8319,6 +8379,8 @@ export interface components {
             record_type?: string | null;
             /** Release Date */
             release_date?: string | null;
+            /** Release Status */
+            release_status?: string | null;
             /** Request Id */
             request_id?: string | null;
             /** Status */
@@ -8360,6 +8422,8 @@ export interface components {
             record_type?: string | null;
             /** Release Date */
             release_date?: string | null;
+            /** Release Status */
+            release_status?: string | null;
             /** Request Id */
             request_id?: string | null;
             /** Status */
@@ -8419,6 +8483,8 @@ export interface components {
             record_type?: string | null;
             /** Release Date */
             release_date?: string | null;
+            /** Release Status */
+            release_status?: string | null;
             /** Request Id */
             request_id?: string | null;
             /** Status */
@@ -8490,6 +8556,8 @@ export interface components {
             record_type?: string | null;
             /** Release Date */
             release_date?: string | null;
+            /** Release Status */
+            release_status?: string | null;
             /** Request Id */
             request_id?: string | null;
             /** Status */
@@ -8962,6 +9030,46 @@ export interface components {
             ignored?: boolean | null;
             /** Owner */
             owner?: ("user" | "trackseerr") | null;
+        };
+        /** ForMeFeed */
+        ForMeFeed: {
+            /** Built At */
+            built_at?: string | null;
+            /** Rows */
+            rows: components["schemas"]["ForMeRow"][];
+            /**
+             * Stale
+             * @default false
+             */
+            stale: boolean;
+        };
+        /** ForMeRow */
+        ForMeRow: {
+            /** Items */
+            items: components["schemas"]["DiscoveryItem"][];
+            /** Key */
+            key: string;
+            /** Kind */
+            kind: string;
+            /** Title */
+            title: string;
+            /** Total */
+            total: number;
+        };
+        /** ForMeRowPage */
+        ForMeRowPage: {
+            /** Items */
+            items: components["schemas"]["DiscoveryItem"][];
+            /** Key */
+            key: string;
+            /** Kind */
+            kind: string;
+            /** Offset */
+            offset: number;
+            /** Title */
+            title: string;
+            /** Total */
+            total: number;
         };
         /** FormatDeletedResponse */
         FormatDeletedResponse: {
@@ -18573,6 +18681,80 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DiscoveryArtistDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_for_me_api_discovery_for_me_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ForMeFeed"];
+                };
+            };
+        };
+    };
+    refresh_for_me_api_discovery_for_me_refresh_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ForMeFeed"];
+                };
+            };
+        };
+    };
+    get_for_me_row_api_discovery_for_me_rows__key__get: {
+        parameters: {
+            query?: {
+                offset?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ForMeRowPage"];
                 };
             };
             /** @description Validation Error */
