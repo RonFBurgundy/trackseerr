@@ -277,6 +277,19 @@ contributions. Priority: P1 = user-facing bug or data risk, P2 = noticeable fric
     ISRC → recording lookups. Also feeds Missing detection (a song already owned under a different title stops
     showing as missing) and the same path works for Jellyfin/Subsonic once the media-server match is by file path.
 
+42. **P2 · Tracks tab with an iTunes-style list feel** (Ron, 2026-12-10). Decided: no unified all-tabs Library mode;
+    make Tracks the "whole library as a list" view instead. Desktop only; phone keeps today's ListRow rows.
+    Today `frontend/src/components/library/TracksPanel.tsx` has 6 columns (title, artist, album, quality, size,
+    added) and 7 sort keys (`SORT_OPTIONS` ~L30). Wanted:
+    - **More columns**, mostly from fields the track record already carries: track/disc #, duration, year, genre,
+      format/bitrate, date added, size, plus popularity. Year/genre/bitrate may need joins in the paged track query.
+    - **Column picker** (show/hide, saved per user) and an **art on/off** toggle (small album thumb per row).
+    - **Click a header to sort, click again to reverse**; every visible column sortable on the server (allowlisted
+      sort keys + indexes). Sorting by album keeps disc/track order inside the album.
+    - **Live filter box**: debounced text filter on title/artist/album, on top of the existing filter sheet.
+    - **Denser rows** with zebra striping in this view; reuse existing widgets (no new UI vocabulary).
+    Split: backend (sort keys, extra fields, saved column prefs) → frontend (columns, picker, art toggle, filter).
+
 ## From the 2026-12-10 request-state round
 
 37. **P2 · Discover chart cards show placeholder art that the preview has** (Ron, 2026-12-10). ListenBrainz chart

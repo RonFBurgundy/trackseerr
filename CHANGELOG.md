@@ -29,6 +29,7 @@ heading becomes the version and date.
 
 ### Fixed
 
+- Discover rows stay lined up when a row's albums all fit on screen: its rewind and fast-forward buttons now stay in place, greyed out, instead of disappearing.
 - Album and artist art from your library now shows for regular users and on the separate Requests site (Discover's "Out soon" and "New from your artists" rows were placeholders).
 - Discover chart cards use the matched album's cover instead of a placeholder when the Cover Art Archive has none.
 - Discover's release strips (Out soon, New, Partly here) are worked out when the page loads instead of up to 12 hours earlier, and in Lidarr mode For Me checks your Lidarr library.

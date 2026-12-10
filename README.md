@@ -8,7 +8,7 @@
 [![Docker](https://github.com/RonFBurgundy/trackseerr/actions/workflows/docker-publish.yml/badge.svg)](https://github.com/RonFBurgundy/trackseerr/actions/workflows/docker-publish.yml)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE.md)
 [![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)](https://www.python.org/downloads/release/python-3120/)
-[![Status: Work in Progress](https://img.shields.io/badge/status-active%20development-orange.svg)](#status)
+[![Status: 1.0.0 cued up](https://img.shields.io/badge/status-1.0.0%20cued%20up-brightgreen.svg)](#status)
 
 TrackSeerr is a self-hosted music request and library manager. Your users find music and ask for it. TrackSeerr gets it, files it, and puts it on your media server, along with their playlists.
 
@@ -43,7 +43,7 @@ All pictures are in [docs/screenshots](docs/screenshots/).
 
 ## Status
 
-TrackSeerr is in active development. 0.7.7 is the first tagged release; features, settings, and the API can still change between releases. Version 1.0.0 will follow once TrackSeerr has official access to the BrainzMash MusicBrainz mirror.
+1.0.0 is cued up. TrackSeerr now has official access to the BrainzMash MusicBrainz mirror, which was the last thing 1.0.0 was waiting on. The newest tagged release is 0.9.0, and the `:dev` image has what is coming next. Until 1.0.0, features, settings, and the API can still change between releases.
 
 ## What it does
 
