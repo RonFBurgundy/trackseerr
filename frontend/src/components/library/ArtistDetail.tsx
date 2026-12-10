@@ -16,7 +16,7 @@ import {
   Tag,
   User,
 } from 'lucide-react';
-import type { AlbumItem, ArtistDiscographyAlbum, AudioPreviewTrack, DiscoveryItem } from '@/types/models';
+import type { AlbumItem, ArtistDiscographyAlbum, AudioPreviewTrack, DiscoveryItem, DiscoveryStatus } from '@/types/models';
 import type { UseIssuesReturn } from '@/hooks/useIssues';
 import { MONITOR_OPTIONS } from '@/types/monitoring';
 import type { MetadataProfilePreview } from '@/types/metadataProfiles';
@@ -90,7 +90,7 @@ export interface ArtistDetailProps {
   onPlayTrack: (track: AudioPreviewTrack) => void;
   currentPreviewTrackId?: string;
   isPreviewPlaying: boolean;
-  requestedIds: ReadonlySet<string>;
+  requestedIds: ReadonlyMap<string, DiscoveryStatus>;
   issuesHook: UseIssuesReturn;
 }
 

@@ -5,7 +5,7 @@ import { usePlaylistTracks } from '@/hooks/usePlaylistTracks';
 import { createTrackAlias } from '@/services/trackFixService';
 import { errorMessage } from '@/services/apiClient';
 import type { Schema } from '@/types/apiSchema';
-import type { DiscoveryItem } from '@/types/models';
+import type { DiscoveryItem, DiscoveryStatus } from '@/types/models';
 import { FindTrackPanel } from './FindTrackPanel';
 import { MONITOR_STATE_BADGES, MONITOR_STATE_TONE } from './monitorStateBadges';
 
@@ -21,7 +21,7 @@ export interface PlaylistTracksModalProps {
   /** Request a catalog song that is not in the library yet (from the Fix panel). */
   onRequest: (item: DiscoveryItem) => Promise<void>;
   /** IDs of discovery items requested during this session. */
-  requestedIds?: ReadonlySet<string>;
+  requestedIds?: ReadonlyMap<string, DiscoveryStatus>;
 }
 
 type TrackFilter = 'all' | 'missing';

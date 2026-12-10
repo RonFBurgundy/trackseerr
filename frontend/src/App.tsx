@@ -1,12 +1,13 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense } from 'react';
 import { Loader2, LogIn } from 'lucide-react';
-import type { ArtistDiscographyAlbum, DiscoveryItem, Playlist, User } from '@/types/models';
+import type { ArtistDiscographyAlbum, DiscoveryItem, DiscoveryStatus, Playlist, User } from '@/types/models';
 import type { ListMonitorMode } from '@/types/importLists';
 import {
   useAuth,
   useAudioPlayer,
   useDiscovery,
   useRequests,
+  toRequestForeignId,
   useIssues,
   useIssueCounts,
   useUserNotifications,
@@ -105,6 +106,12 @@ export function parseInviteToken(pathname: string): string | null {
   }
 }
 
+function requestStatusToDiscovery(status: string | null | undefined): DiscoveryStatus {
+  if (status === 'processing' || status === 'approved') return 'processing';
+  if (status === 'available') return 'available';
+  return 'requested';
+}
+
 const MainApp: React.FC = () => {
   const auth = useAuth();
   const identity = useDeploymentIdentity(auth.tier, auth.isAuthenticated);
@@ -126,7 +133,17 @@ const MainApp: React.FC = () => {
       ));
   const audioPlayer = useAudioPlayer();
   const discovery = useDiscovery(auth.isAuthenticated);
-  const requestsHook = useRequests(auth.isAuthenticated);
+  // Optimistic request statuses keyed by discovery item id; cleared when rejected or deleted.
+  const [requestStatuses, setRequestStatuses] = useState<Map<string, DiscoveryStatus>>(new Map());
+  const clearRequestStatus = useCallback((foreignId: string) => {
+    setRequestStatuses((prev) => {
+      if (!prev.has(foreignId)) return prev;
+      const next = new Map(prev);
+      next.delete(foreignId);
+      return next;
+    });
+  }, []);
+  const requestsHook = useRequests(auth.isAuthenticated, { onCleared: clearRequestStatus });
   const issuesHook = useIssues(auth.user?.id, auth.isAuthenticated);
   const issueCounts = useIssueCounts(auth.isAuthenticated && !mfaEnrollmentRequired, auth.canUseAdminUi);
   const userNotifications = useUserNotifications(auth.isAuthenticated && !mfaEnrollmentRequired);
@@ -164,9 +181,6 @@ const MainApp: React.FC = () => {
   const [users, setUsers] = useState<User[]>([]);
   const [isPlaylistsLoading, setIsPlaylistsLoading] = useState<boolean>(false);
   const { playlistServers, enabledServers } = usePlaylistServers(auth.canUseAdminUi);
-
-  // Set of requested IDs to update UI state
-  const [requestedIds, setRequestedIds] = useState<Set<string>>(new Set());
 
   const loadPlaylistsAndUsers = useCallback(async () => {
     setIsPlaylistsLoading(true);
@@ -243,7 +257,7 @@ const MainApp: React.FC = () => {
 
   // Request an item from discovery
   const handleRequestItem = async (item: DiscoveryItem) => {
-    await requestsHook.submitRequest({
+    const created = await requestsHook.submitRequest({
       id: item.id,
       preview_url: item.preview_url ?? undefined,
       release_date: item.release_date ?? undefined,
@@ -253,26 +267,46 @@ const MainApp: React.FC = () => {
       cover_url: item.cover_url ?? undefined,
       type: item.type,
     });
-    setRequestedIds((prev) => new Set([...prev, item.id]));
+    const nextStatus = requestStatusToDiscovery(created?.status);
+    setRequestStatuses((prev) => {
+      const next = new Map(prev);
+      next.set(item.id, nextStatus);
+      return next;
+    });
     void accountHook.refresh();
   };
 
   // Discography batch: the albums fill one discography quota unit.
   const handleRequestDiscography = async (artist: string, albums: ArtistDiscographyAlbum[]) => {
-    await createDiscographyRequest({
+    const batch = albums.slice(0, MAX_BATCH_ITEMS);
+    const result = await createDiscographyRequest({
       kind: 'discography',
       artist,
-      requests: albums.slice(0, MAX_BATCH_ITEMS).map((a) => ({
+      requests: batch.map((a) => ({
         item_type: 'album' as const,
         title: a.title,
         artist: a.artist || artist,
         album: a.title,
         cover_url: a.cover_url,
         release_date: a.release_date,
-        foreign_id: a.id,
+        foreign_id: toRequestForeignId(a.id),
       })),
     });
-    setRequestedIds((prev) => new Set([...prev, ...albums.map((a) => a.id)]));
+    const statusByForeignId = new Map<string, DiscoveryStatus>();
+    for (const rec of result.created) {
+      if (rec.foreign_id) {
+        statusByForeignId.set(rec.foreign_id, requestStatusToDiscovery(rec.status));
+      }
+    }
+    const fallbackStatus = requestStatusToDiscovery(result.created[0]?.status);
+    setRequestStatuses((prev) => {
+      const next = new Map(prev);
+      for (const a of batch) {
+        const fid = toRequestForeignId(a.id);
+        next.set(a.id, (fid ? statusByForeignId.get(fid) : undefined) ?? fallbackStatus);
+      }
+      return next;
+    });
     void requestsHook.refresh();
     void accountHook.refresh();
   };
@@ -514,7 +548,7 @@ const MainApp: React.FC = () => {
                   isPreviewPlaying={audioPlayer.isPlaying}
                   onRequest={handleRequestItem}
                   onRequestDiscography={handleRequestDiscography}
-                  requestedIds={requestedIds}
+                  requestedIds={requestStatuses}
                   issuesHook={issuesHook}
                 />
               )}
@@ -550,7 +584,7 @@ const MainApp: React.FC = () => {
                   onPlayTrack={audioPlayer.play}
                   currentPreviewTrackId={audioPlayer.currentTrack?.id}
                   isPreviewPlaying={audioPlayer.isPlaying}
-                  requestedIds={requestedIds}
+                  requestedIds={requestStatuses}
                   users={users}
                   currentUserId={auth.user?.id}
                   canTargetUsers={mediaServer.allCapabilities.users || mediaServer.kinds.includes('subsonic')}
@@ -582,7 +616,7 @@ const MainApp: React.FC = () => {
                   canTargetUsers={mediaServer.allCapabilities.users || mediaServer.kinds.includes('subsonic')}
                   mixesEnabled={mediaServer.hasMediaServer}
                   onRequestItem={handleRequestItem}
-                  requestedIds={requestedIds}
+                  requestedIds={requestStatuses}
                 />
               )}
 

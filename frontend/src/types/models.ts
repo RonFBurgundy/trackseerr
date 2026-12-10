@@ -48,6 +48,8 @@ export const DISCOVERY_STATUSES = [
   'in_library',
   'available',
   'partial',
+  'cutoff_unmet',
+  'monitored',
   'missing',
   'requested',
   'pending',

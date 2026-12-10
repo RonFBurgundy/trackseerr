@@ -1,5 +1,5 @@
-import React, { useCallback, useState } from 'react';
-import type { ArtistDiscographyAlbum, DiscoveryItem, AudioPreviewTrack } from '@/types/models';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import type { ArtistDiscographyAlbum, DiscoveryItem, DiscoveryStatus, AudioPreviewTrack } from '@/types/models';
 import {
   ArtistProfileView,
   DiscoveryAlbumModal,
@@ -7,17 +7,22 @@ import {
   DiscoveryTrackModal,
   ForMeFeed,
   ForMeRowView,
+  effectiveStatus,
+  isActiveStatus,
 } from '@/components/discovery';
 import type { UseDiscoveryReturn } from '@/hooks/useDiscovery';
 import { useDiscoveryAlbum } from '@/hooks/useDiscoveryAlbum';
 import { useDiscoveryTrack } from '@/hooks/useDiscoveryTrack';
 import { useForMe } from '@/hooks/useForMe';
+import { useToast } from '@/hooks/useToast';
 import type { AppRoute, DiscoverRoute } from '@/hooks/useAppRoute';
+import { errorMessage } from '@/services/apiClient';
 import {
   SearchBar,
   CassetteLoader,
+  ToastBanner,
 } from '@/components/ui';
-import { PageFrame } from '@/components/layout';
+import { PageFrame, RefreshBinding } from '@/components/layout';
 import type { UseIssuesReturn } from '@/hooks/useIssues';
 
 export interface DiscoverViewProps {
@@ -35,7 +40,7 @@ export interface DiscoverViewProps {
   onRequest: (item: DiscoveryItem) => Promise<void>;
   /** POST /api/requests/batch with kind=discography. Throws the server's quota/duplicate message. */
   onRequestDiscography: (artist: string, albums: ArtistDiscographyAlbum[]) => Promise<void>;
-  requestedIds: Set<string>;
+  requestedIds: ReadonlyMap<string, DiscoveryStatus>;
   issuesHook: UseIssuesReturn;
 }
 
@@ -60,7 +65,34 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   const trackDetail = useDiscoveryTrack();
   const { open: openTrack, close: closeTrack } = trackDetail;
   const [requestingId, setRequestingId] = useState<string | null>(null);
+  const { toast, showToast } = useToast();
   const forMe = useForMe(discovery.category === 'feed' && !route.artistId && !route.forMeRow);
+
+  const { category, query, refresh: refreshDiscovery } = discovery;
+  const { reload: reloadForMe } = forMe;
+
+  // Re-fetch active search when returning to the Discover tab (useDiscovery lives in App.tsx).
+  const initialSearchRef = useRef(category === 'search' && Boolean(query.trim()));
+  useEffect(() => {
+    if (initialSearchRef.current) {
+      initialSearchRef.current = false;
+      void refreshDiscovery();
+    }
+  }, [refreshDiscovery]);
+
+  // Re-fetch active search or For Me feed when stepping back from an artist profile or row view.
+  const isSubView = Boolean(route.artistId || route.forMeRow);
+  const wasSubViewRef = useRef(isSubView);
+  useEffect(() => {
+    if (wasSubViewRef.current && !isSubView) {
+      if (category === 'feed') {
+        void reloadForMe();
+      } else if (query.trim()) {
+        void refreshDiscovery();
+      }
+    }
+    wasSubViewRef.current = isSubView;
+  }, [isSubView, category, query, reloadForMe, refreshDiscovery]);
 
   const openArtist = useCallback(
     (discoveryId: string): void => {
@@ -105,6 +137,8 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     setRequestingId(item.id);
     try {
       await onRequest(item);
+    } catch (err: unknown) {
+      showToast(errorMessage(err, 'Request failed'), 'error');
     } finally {
       setRequestingId(null);
     }
@@ -157,6 +191,8 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     />
   );
 
+  const toastBanner = toast && <ToastBanner message={toast.message} tone={toast.tone} />;
+
   if (route.artistId) {
     return (
       <>
@@ -177,6 +213,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
         />
         {albumModal}
         {trackModal}
+        {toastBanner}
       </>
     );
   }
@@ -198,6 +235,8 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
         </div>
       }
     >
+      {discovery.category === 'feed' && !route.forMeRow && <RefreshBinding onRefresh={forMe.reload} />}
+      {toastBanner}
       {discovery.category === 'feed' ? (
         route.forMeRow ? (
           <ForMeRowView
@@ -259,8 +298,9 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
           {!discovery.isLoading && discovery.items.length > 0 && (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4">
               {discovery.items.map((item) => {
-                const isRequested = Boolean(requestedIds.has(item.id) || item.status === 'requested' || item.status === 'pending');
-                const isProcessing = Boolean(requestingId === item.id || item.status === 'processing');
+                const status = effectiveStatus(item.status, item.id, requestedIds);
+                const isProcessing = requestingId === item.id || status === 'processing';
+                const isRequested = isActiveStatus(status) && !isProcessing;
                 const isPlayingThis = currentPreviewTrackId === item.id && isPreviewPlaying;
 
                 return (

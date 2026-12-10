@@ -15,6 +15,7 @@ import type {
   ArtistProfileTrack,
   AudioPreviewTrack,
   DiscoveryItem,
+  DiscoveryStatus,
 } from '@/types/models';
 import { ItemOriginCaption } from '@/components/library/ItemOriginCaption';
 import { ProfileAlbumCard } from './ProfileAlbumCard';
@@ -43,7 +44,7 @@ export interface ArtistProfileViewProps {
   isPreviewPlaying: boolean;
   onRequest: (item: DiscoveryItem) => Promise<void>;
   onRequestDiscography: (artist: string, albums: ArtistDiscographyAlbum[]) => Promise<void>;
-  requestedIds: ReadonlySet<string>;
+  requestedIds: ReadonlyMap<string, DiscoveryStatus>;
 }
 
 type GroupKey = 'albums' | 'singles_eps' | 'compilations';

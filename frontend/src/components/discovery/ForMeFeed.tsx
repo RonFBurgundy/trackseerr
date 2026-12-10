@@ -1,12 +1,13 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { FastForward, RefreshCw, Rewind, SlidersHorizontal } from 'lucide-react';
-import type { AudioPreviewTrack, DiscoveryItem, ForMeRow } from '@/types/models';
+import type { AudioPreviewTrack, DiscoveryItem, DiscoveryStatus, ForMeRow } from '@/types/models';
 import { CassetteLoader, MachinedCard, TapeDeckButton } from '@/components/ui';
 import { useFocusedRow, useRowPager } from '@/hooks';
 import { relativeTime } from '@/components/issues/issueFormat';
 import { CustomizeRowsModal } from './CustomizeRowsModal';
 import { DiscoveryCard } from './DiscoveryCard';
 import { ViewMoreCard } from './ViewMoreCard';
+import { effectiveStatus, isActiveStatus } from './profileItems';
 
 export interface ForMeFeedProps {
   rows: ForMeRow[];
@@ -18,7 +19,7 @@ export interface ForMeFeedProps {
   onViewMore: (rowKey: string) => void;
   onLoadMore?: (rowKey: string) => void;
   loadingMoreByRow?: Record<string, boolean>;
-  requestedIds: Set<string>;
+  requestedIds: ReadonlyMap<string, DiscoveryStatus>;
   requestingId: string | null;
   currentPreviewTrackId?: string;
   isPreviewPlaying?: boolean;
@@ -36,7 +37,7 @@ interface ForMeRowSectionProps {
   onViewMore: (rowKey: string) => void;
   onLoadMore?: (rowKey: string) => void;
   isLoadingMore: boolean;
-  requestedIds: Set<string>;
+  requestedIds: ReadonlyMap<string, DiscoveryStatus>;
   requestingId: string | null;
   currentPreviewTrackId?: string;
   isPreviewPlaying: boolean;
@@ -117,10 +118,9 @@ const ForMeRowSection: React.FC<ForMeRowSectionProps> = React.memo(({
             className="grid grid-flow-col gap-3 sm:gap-4 auto-cols-[calc((100%-2*0.75rem)/3)] sm:auto-cols-[calc((100%-3*1rem)/4)] md:auto-cols-[calc((100%-4*1rem)/5)] lg:auto-cols-[calc((100%-5*1rem)/6)] xl:auto-cols-[calc((100%-6*1rem)/7)] 2xl:auto-cols-[calc((100%-7*1rem)/8)] overflow-x-auto overscroll-x-contain snap-x snap-mandatory scroll-smooth motion-reduce:scroll-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           >
             {row.items.map((item) => {
-              const isRequested = Boolean(
-                requestedIds.has(item.id) || item.status === 'requested' || item.status === 'pending'
-              );
-              const isProcessing = Boolean(requestingId === item.id || item.status === 'processing');
+              const status = effectiveStatus(item.status, item.id, requestedIds);
+              const isProcessing = requestingId === item.id || status === 'processing';
+              const isRequested = isActiveStatus(status) && !isProcessing;
               const isPlayingThis = currentPreviewTrackId === item.id && isPreviewPlaying;
 
               return (

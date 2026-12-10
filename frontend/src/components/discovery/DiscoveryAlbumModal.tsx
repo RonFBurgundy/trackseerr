@@ -5,17 +5,17 @@ import { formatCalendarDate } from '@/components/lists';
 import { IssueReportButton } from '@/components/issues';
 import type { UseIssuesReturn } from '@/hooks/useIssues';
 import type { DiscoveryAlbumTrack } from '@/hooks/useDiscoveryAlbum';
-import type { AudioPreviewTrack, DiscoveryItem } from '@/types/models';
+import type { AudioPreviewTrack, DiscoveryItem, DiscoveryStatus } from '@/types/models';
 import { MEDIA_ISSUE_TYPES } from '@/types/models';
 import { ArtistNameLink } from './ArtistNameLink';
 import { ProfileRequestButton } from './ProfileRequestButton';
-import { effectiveStatus } from './profileItems';
+import { effectiveStatus, isActiveStatus, isOwnedStatus } from './profileItems';
 
 export interface DiscoveryAlbumModalProps {
   album: DiscoveryItem;
   tracks: DiscoveryAlbumTrack[];
   isLoading: boolean;
-  requestedIds: ReadonlySet<string>;
+  requestedIds: ReadonlyMap<string, DiscoveryStatus>;
   requestingId: string | null;
   currentPreviewTrackId?: string;
   isPreviewPlaying: boolean;
@@ -47,11 +47,12 @@ export const DiscoveryAlbumModal: React.FC<DiscoveryAlbumModalProps> = ({
   onOpenTrack,
   onOpenArtist,
 }) => {
-  const isInLibrary = Boolean(album.status === 'in_library' || album.status === 'available');
+  const albumStatus = effectiveStatus(album.status, album.id, requestedIds);
+  const isInLibrary = isOwnedStatus(albumStatus);
   // Reports are about media we have, so only for items that are (partly) in the library.
-  const canReport = isInLibrary || album.status === 'partial';
-  const isRequested = Boolean(requestedIds.has(album.id) || album.status === 'requested' || album.status === 'pending');
-  const isProcessing = requestingId === album.id || album.status === 'processing';
+  const canReport = isInLibrary || albumStatus === 'partial';
+  const isProcessing = requestingId === album.id || albumStatus === 'processing';
+  const isRequested = isActiveStatus(albumStatus) && !isProcessing;
 
   return (
     <ObsidianModal

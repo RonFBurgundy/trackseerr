@@ -16,7 +16,7 @@ import { useDiscoveryAlbum } from '@/hooks/useDiscoveryAlbum';
 import { useDiscoveryTrack } from '@/hooks/useDiscoveryTrack';
 import { useProfileRequests } from '@/hooks/useProfileRequests';
 import type { UseIssuesReturn } from '@/hooks/useIssues';
-import type { ArtistDiscographyAlbum, ArtistProfileAlbum, AudioPreviewTrack, DiscoveryItem } from '@/types/models';
+import type { ArtistDiscographyAlbum, ArtistProfileAlbum, AudioPreviewTrack, DiscoveryItem, DiscoveryStatus } from '@/types/models';
 
 export interface ArtistRestOfDiscographyProps {
   /** Library artist id of the page this renders on (admin-only endpoint). */
@@ -28,7 +28,7 @@ export interface ArtistRestOfDiscographyProps {
   onPlayTrack: (track: AudioPreviewTrack) => void;
   currentPreviewTrackId?: string;
   isPreviewPlaying: boolean;
-  requestedIds: ReadonlySet<string>;
+  requestedIds: ReadonlyMap<string, DiscoveryStatus>;
   issuesHook: UseIssuesReturn;
 }
 
