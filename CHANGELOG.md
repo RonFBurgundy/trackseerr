@@ -11,6 +11,8 @@ heading becomes the version and date.
 
 ## [Unreleased]
 
+## [0.10.17] - 2026-12-10
+
 ### Added
 
 - **Discover is now one scrolling page** for every user, with rows of music you don't have yet: albums out soon and just out from any artist in the library (following each artist's metadata profile), Trending and New releases, ListenBrainz's top songs, albums and artists this week, songs you play on Last.fm but don't own, ListenBrainz picks and recommendations for you, "Because you listen to…", rotating **Spotlight** rows ("You like X — check these out") that change every refresh, and artists similar to your library. Rows scroll sideways, load more as you go, and end with **See all**; every card opens the same preview as before.
