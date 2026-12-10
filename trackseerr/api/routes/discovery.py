@@ -2,6 +2,7 @@
 
 import concurrent.futures
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 import logging
 import os
 import sqlite3
@@ -780,6 +781,19 @@ def _visible_items(
     return visible
 
 
+def _refresh_release_statuses(items: list[dict[str, Any]]) -> None:
+    """Recompute ``release_status`` on release items from UTC today and freshly annotated ``status``."""
+    from trackseerr.for_me import derive_release_status
+
+    today = datetime.now(timezone.utc).date()
+    for item in items:
+        if "release_status" not in item:
+            continue
+        recomputed = derive_release_status(item.get("release_date"), item.get("status"), today=today)
+        if recomputed is not None:
+            item["release_status"] = recomputed
+
+
 def _shape_snapshot_row(
     row: dict[str, Any],
     db: Database,
@@ -791,16 +805,16 @@ def _shape_snapshot_row(
 ) -> Optional[dict[str, Any]]:
     """Shape a cached or now row with ownership filtering and first-10 slicing."""
     stored_items = row.get("items") or []
-    visible = _visible_items(stored_items[:20], db, plex_client, config, user, context=context)
+    visible = _visible_items(list(stored_items), db, plex_client, config, user, context=context)
     if not visible:
         return None
-    total = len(visible) if len(stored_items) <= 20 else len(stored_items)
+    _refresh_release_statuses(visible)
     return {
         "key": row["key"],
         "title": row["title"],
         "kind": row["kind"],
         "items": visible[:10],
-        "total": total,
+        "total": len(visible),
     }
 
 
@@ -864,7 +878,7 @@ def _build_for_me_feed(
     from trackseerr import for_me
 
     ctx = context if context is not None else build_annotation_context(db, config, user)
-    now_row = for_me.build_now_row(db, discovery, user)
+    now_row = for_me.build_now_row(db, discovery, user, config=config)
     snap_rows = list(snap.get("rows") or [])
     release_rows = [r for r in snap_rows if r.get("key") in ("soon", "new")]
     other_rows = [r for r in snap_rows if r.get("key") not in ("soon", "new")]
@@ -959,13 +973,14 @@ def get_for_me_row(
         )
     else:
         if key == "now":
-            row = for_me.build_now_row(db, discovery, user)
+            row = for_me.build_now_row(db, discovery, user, config=config)
         else:
             snap = for_me.get_or_build(db, config, discovery, user)
             row = next((r for r in (snap.get("rows") or []) if r.get("key") == key), None)
         if row is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No such row")
         items = _visible_items(list(row.get("items") or []), db, plex_client, config, user, context=ctx)
+        _refresh_release_statuses(items)
         total = len(items)
         page_items = items[offset : offset + limit]
 
