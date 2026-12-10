@@ -27,6 +27,8 @@ heading becomes the version and date.
 
 ### Fixed
 
+- Library track badges no longer show FLAC files as "MP3" with a bitrate such as "MP3 731". They show the stored quality, or the file's real format (for example "FLAC 24bit").
+
 - A song you have twice in the same folder (for example on an album and a single with the same name) no longer downloads again every day and fails with "Destination escaped music root". It's recognised as already in your library, a better copy replaces the existing file, and a different version is held for you to check instead of failing.
 - A song requested for a quality upgrade is marked done when the better copy is already in your library, instead of being downloaded again on every sweep.
 
