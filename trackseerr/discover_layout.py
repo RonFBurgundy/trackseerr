@@ -18,6 +18,7 @@ ROW_GROUPS: tuple[tuple[str, str], ...] = (
     ("new_releases", "New releases"),
     ("played", "Songs you play but don't own"),
     ("picks", "ListenBrainz picks for you"),
+    ("recommended", "Recommended for you"),
     ("because", "Because you listen to…"),
     ("similar", "Similar to your library"),
 )

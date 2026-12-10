@@ -528,3 +528,131 @@ def test_upstream_failure_gives_empty_row_not_error(
 
     rows = for_me.build_rows(db, config, disc, user)
     assert rows == []
+
+
+def test_recommended_row_built_from_lb_recommendations(
+    db: Database, config: Config, user: dict, monkeypatch
+) -> None:
+    from trackseerr.clients.import_lists.base import ImportListItem
+
+    monkeypatch.setattr(for_me, "lastfm_top_tracks", lambda *_a, **_kw: [])
+    monkeypatch.setattr(for_me, "listenbrainz_picks", lambda *_a, **_kw: [])
+    monkeypatch.setattr(
+        for_me,
+        "listenbrainz_recommendations",
+        lambda *_a, **_kw: [
+            ImportListItem(
+                kind="track",
+                external_key="mbid-1",
+                artist_name="Boards of Canada",
+                track_title="Roygbiv",
+                album_title="Music Has the Right to Children",
+                mbid="mbid-1",
+            )
+        ],
+    )
+
+    rows = for_me.build_rows(db, config, _mock_discovery(), user)
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["key"] == "recommended"
+    assert row["title"] == "Recommended for you"
+    assert row["kind"] == "tracks"
+    assert len(row["items"]) == 1
+    assert row["items"][0]["artist"] == "Boards of Canada"
+    assert row["items"][0]["title"] == "Roygbiv"
+
+
+def test_recommended_row_skips_tracks_already_in_picks(
+    db: Database, config: Config, user: dict, monkeypatch
+) -> None:
+    from trackseerr.clients.import_lists.base import ImportListItem
+
+    monkeypatch.setattr(for_me, "lastfm_top_tracks", lambda *_a, **_kw: [])
+    monkeypatch.setattr(
+        for_me,
+        "listenbrainz_picks",
+        lambda *_a, **_kw: [
+            ImportListItem(
+                kind="track",
+                external_key="pick-1",
+                artist_name="Boards of Canada",
+                track_title="Roygbiv",
+                mbid="pick-1",
+            )
+        ],
+    )
+    monkeypatch.setattr(
+        for_me,
+        "listenbrainz_recommendations",
+        lambda *_a, **_kw: [
+            ImportListItem(
+                kind="track",
+                external_key="rec-1",
+                artist_name="Boards of Canada",
+                track_title="Roygbiv",
+                mbid="rec-1",
+            ),
+            ImportListItem(
+                kind="track",
+                external_key="rec-2",
+                artist_name="Aphex Twin",
+                track_title="Xtal",
+                mbid="rec-2",
+            ),
+        ],
+    )
+
+    rows = for_me.build_rows(db, config, _mock_discovery(), user)
+    by_key = {r["key"]: r for r in rows}
+    assert [it["title"] for it in by_key["picks"]["items"]] == ["Roygbiv"]
+    assert [it["title"] for it in by_key["recommended"]["items"]] == ["Xtal"]
+
+
+def test_listenbrainz_recommendations_resolves_names_in_chunks(db: Database, user: dict, monkeypatch) -> None:
+    from trackseerr import listening_playlists
+
+    monkeypatch.setattr(
+        listening_playlists,
+        "_scrobble_config",
+        lambda *_a, **_kw: {"listenbrainz_username": "alice", "listenbrainz_token": "tok"},
+    )
+    mbids = [f"00000000-0000-0000-0000-{i:012d}" for i in range(60)]
+    meta_calls: list[list[str]] = []
+
+    def fake_get_json(url: str, *, params=None, headers=None, ok_statuses=(200,)):
+        if "/cf/recommendation/user/" in url:
+            assert ok_statuses == (200, 204)
+            return {"payload": {"mbids": [{"recording_mbid": m, "score": 1.0} for m in mbids]}}
+        assert "/metadata/recording/" in url
+        chunk = params["recording_mbids"].split(",")
+        meta_calls.append(chunk)
+        return {
+            m: {
+                "recording": {"name": f"Track {m[-2:]}"},
+                "artist": {"name": "Artist"},
+                "release": {"name": "Album"},
+            }
+            for m in chunk
+        }
+
+    monkeypatch.setattr(listening_playlists, "get_json", fake_get_json)
+    items = listening_playlists.listenbrainz_recommendations(db, user["id"])
+    assert len(meta_calls) == 2
+    assert len(meta_calls[0]) == 50
+    assert len(meta_calls[1]) == 10
+    assert len(items) == 60
+    assert items[0].mbid == mbids[0]
+    assert items[0].track_title == "Track 00"
+
+
+def test_listenbrainz_recommendations_204_returns_empty(db: Database, user: dict, monkeypatch) -> None:
+    from trackseerr import listening_playlists
+
+    monkeypatch.setattr(
+        listening_playlists,
+        "_scrobble_config",
+        lambda *_a, **_kw: {"listenbrainz_username": "alice"},
+    )
+    monkeypatch.setattr(listening_playlists, "get_json", lambda *_a, **_kw: {})
+    assert listening_playlists.listenbrainz_recommendations(db, user["id"]) == []
