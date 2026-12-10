@@ -12,7 +12,7 @@ import uuid
 import requests
 
 from trackseerr import art_pipeline
-from trackseerr.album_years import merge_album_year, merge_release_date, plausible_year
+from trackseerr.album_years import merge_album_year, merge_release_date, normalize_release_date, plausible_year
 from trackseerr.mb_metadata_store import get_shared_discovery_client, get_shared_enricher
 from trackseerr.track_matching import (
     reconcile_audio_file_to_track,
@@ -87,10 +87,10 @@ def _queue_release_date_update(
     """Queues an update of an existing album's release date / year when MusicBrainz has an earlier (original) one."""
     rdate = _rg_release_date(rg)
     if rdate:
-        merged_date = merge_release_date(existing_alb.get("release_date"), str(rdate))
+        merged_date = normalize_release_date(merge_release_date(existing_alb.get("release_date"), str(rdate)))
         if merged_date != existing_alb.get("release_date"):
             upd_album.append("release_date = ?")
-            upd_params.append(str(merged_date))
+            upd_params.append(merged_date)
     merged_year = merge_album_year(existing_alb.get("year"), rg.get("year"))
     if merged_year is not None and merged_year != existing_alb.get("year"):
         upd_album.append("year = ?")

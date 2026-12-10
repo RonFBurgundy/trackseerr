@@ -190,7 +190,10 @@ def test_auto_approved_request_for_future_album_skips_search(
     future_iso = f"{future_day}T08:00:00Z"
 
     caplog.set_level("INFO")
-    with patch("trackseerr.request_submission.acquisition_coordinator.search_and_grab") as mock_sub_grab:
+    with (
+        patch("trackseerr.request_submission.seed_request_catalog"),
+        patch("trackseerr.request_submission.acquisition_coordinator.search_and_grab") as mock_sub_grab,
+    ):
         sub = submit_track_request(
             test_db,
             test_config,

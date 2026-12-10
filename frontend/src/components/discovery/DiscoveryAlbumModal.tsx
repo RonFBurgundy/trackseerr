@@ -1,6 +1,7 @@
 import React from 'react';
 import { Check, Loader2, Pause, Play, Plus } from 'lucide-react';
 import { ObsidianModal, TapeDeckButton, CassetteLoader } from '@/components/ui';
+import { formatCalendarDate } from '@/components/lists';
 import { IssueReportButton } from '@/components/issues';
 import type { UseIssuesReturn } from '@/hooks/useIssues';
 import type { DiscoveryAlbumTrack } from '@/hooks/useDiscoveryAlbum';
@@ -102,7 +103,9 @@ export const DiscoveryAlbumModal: React.FC<DiscoveryAlbumModalProps> = ({
             <p className="flex min-w-0 text-sm text-neutral-400">
               <ArtistNameLink name={album.artist} discoveryId={album.artist_discovery_id} onOpen={onOpenArtist} />
             </p>
-            {album.release_date && <p className="font-mono text-xs text-neutral-500">Released: {album.release_date}</p>}
+            {album.release_date && (
+              <p className="font-mono text-xs text-neutral-500">Released: {formatCalendarDate(album.release_date)}</p>
+            )}
             {isInLibrary && (
               <span className="inline-flex items-center gap-1 rounded-[2px] bg-emerald-500/90 px-2 py-0.5 font-mono text-micro font-bold text-black">
                 <Check className="h-3 w-3" /> In Library
