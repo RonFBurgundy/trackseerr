@@ -261,6 +261,68 @@ def test_release_rows_split_soon_and_new(db: Database, config: Config, user: dic
     assert new_row["items"][0]["release_status"] == "missing"
 
 
+def test_release_rows_follow_artist_metadata_profile(db: Database, config: Config, user: dict, monkeypatch) -> None:
+    monkeypatch.setattr(for_me, "lastfm_top_tracks", lambda *_a, **_kw: [])
+    monkeypatch.setattr(for_me, "listenbrainz_picks", lambda *_a, **_kw: [])
+
+    profile = db.create_metadata_profile(
+        name="Studio Only", primary_types=["album"], secondary_types=["studio"]
+    )
+    art = db.upsert_library_artist(
+        {"id": "art-prof", "name": "Profiled Artist", "metadata_profile_id": profile["id"]}
+    )
+    today = datetime.now(timezone.utc).date()
+    db.upsert_library_album(
+        {
+            "id": "alb-studio",
+            "artist_id": art["id"],
+            "title": "Studio Upcoming",
+            "album_type": "album",
+            "secondary_types": [],
+            "release_date": (today + timedelta(days=10)).isoformat(),
+            "total_tracks": 1,
+        }
+    )
+    db.upsert_library_album(
+        {
+            "id": "alb-live",
+            "artist_id": art["id"],
+            "title": "Live Upcoming",
+            "album_type": "album",
+            "secondary_types": ["live"],
+            "release_date": (today + timedelta(days=12)).isoformat(),
+            "total_tracks": 1,
+        }
+    )
+
+    rows = for_me.build_rows(db, config, _mock_discovery(), user)
+    soon_row = next(r for r in rows if r["key"] == "soon")
+    assert [i["title"] for i in soon_row["items"]] == ["Studio Upcoming"]
+
+
+def test_release_rows_no_profile_allows_everything(db: Database, config: Config, user: dict, monkeypatch) -> None:
+    monkeypatch.setattr(for_me, "lastfm_top_tracks", lambda *_a, **_kw: [])
+    monkeypatch.setattr(for_me, "listenbrainz_picks", lambda *_a, **_kw: [])
+
+    art = db.upsert_library_artist({"id": "art-noprof", "name": "No Profile Artist"})
+    today = datetime.now(timezone.utc).date()
+    db.upsert_library_album(
+        {
+            "id": "alb-live-ok",
+            "artist_id": art["id"],
+            "title": "Live Allowed",
+            "album_type": "album",
+            "secondary_types": ["live"],
+            "release_date": (today + timedelta(days=10)).isoformat(),
+            "total_tracks": 1,
+        }
+    )
+
+    rows = for_me.build_rows(db, config, _mock_discovery(), user)
+    soon_row = next(r for r in rows if r["key"] == "soon")
+    assert [i["title"] for i in soon_row["items"]] == ["Live Allowed"]
+
+
 def test_soon_row_survives_busy_past_week(db: Database, config: Config, user: dict, monkeypatch) -> None:
     monkeypatch.setattr(for_me, "lastfm_top_tracks", lambda *_a, **_kw: [])
     monkeypatch.setattr(for_me, "listenbrainz_picks", lambda *_a, **_kw: [])
