@@ -477,6 +477,7 @@ def fingerprint_verdict(
     media_settings: dict[str, Any],
     track: Optional[dict[str, Any]],
     artist_name: Optional[str] = None,
+    file_duration: Optional[float] = None,
 ) -> Optional[dict[str, Any]]:
     """Checks AcoustID matches against a matched catalog track; returns {wrong_song, acoustid_id} or None."""
     if track is None:
@@ -524,17 +525,18 @@ def fingerprint_verdict(
     if title_match is not None:
         return {"wrong_song": None, "acoustid_id": title_match.get("acoustid_id")}
 
-    related_match = next(
-        (
-            m
-            for m in good
-            if _same_artist_related_title(m.get("artist"), artist_name, m.get("title"), track_title)
-        ),
-        None,
-    )
-    if related_match is not None:
-        logger.info("Fingerprint title differs but same artist and related title; accepting")
-        return {"wrong_song": None, "acoustid_id": related_match.get("acoustid_id")}
+    if _durations_within(file_duration, track.get("duration_seconds"), 10.0):
+        related_match = next(
+            (
+                m
+                for m in good
+                if _same_artist_related_title(m.get("artist"), artist_name, m.get("title"), track_title)
+            ),
+            None,
+        )
+        if related_match is not None:
+            logger.info("Fingerprint title differs but same artist and related title; accepting")
+            return {"wrong_song": None, "acoustid_id": related_match.get("acoustid_id")}
 
     best = good[0]
     if not best.get("title"):
@@ -704,19 +706,46 @@ def same_song_title(owned_title: Any, wanted_title: Any) -> bool:
     return False
 
 
+_SEQUEL_MARKERS = frozenset({"ii", "iii", "iv", "2", "3", "part", "pt", "vol", "volume", "reprise"})
+
+
+def _durations_within(a: Any, b: Any, max_diff: float = 10.0) -> bool:
+    """True when both durations are positive numbers within max_diff seconds."""
+    if a is None or b is None:
+        return False
+    try:
+        fa = float(a)
+        fb = float(b)
+    except (TypeError, ValueError):
+        return False
+    if fa <= 0 or fb <= 0:
+        return False
+    return abs(fa - fb) <= max_diff
+
+
+def _artist_forms(name: str) -> set[str]:
+    """Folded artist name variants: full and primary_artist, with and without leading 'the'."""
+    forms: set[str] = set()
+    for raw in (name, primary_artist(name)):
+        cleaned = clean_library_name(raw)
+        if not cleaned:
+            continue
+        forms.add(cleaned)
+        if cleaned.startswith("the ") and len(cleaned) > 4:
+            forms.add(cleaned[4:].strip())
+    return forms
+
+
 def _same_artist_related_title(
     match_artist: Optional[str],
     expected_artist: Optional[str],
     match_title: Optional[str],
     expected_title: Optional[str],
 ) -> bool:
-    """True when match_artist matches expected_artist and the shorter title core is a whole-word prefix of the longer."""
+    """True when match_artist matches expected_artist and the shorter title core is a non-sequel prefix of the longer."""
     if not match_artist or not expected_artist or not match_title or not expected_title:
         return False
-    clean_match = clean_library_name(match_artist)
-    clean_expected = clean_library_name(expected_artist)
-    clean_primary = clean_library_name(primary_artist(expected_artist))
-    if not clean_match or (clean_match != clean_expected and clean_match != clean_primary):
+    if not (_artist_forms(match_artist) & _artist_forms(expected_artist)):
         return False
     match_words = norm_title(title_core(match_title)).split()
     expected_words = norm_title(title_core(expected_title)).split()
@@ -727,7 +756,10 @@ def _same_artist_related_title(
         if len(match_words) <= len(expected_words)
         else (expected_words, match_words)
     )
-    return long[: len(short)] == short
+    if long[: len(short)] != short:
+        return False
+    extra = long[len(short) :]
+    return not any(w in _SEQUEL_MARKERS for w in extra)
 
 
 def match_owned_equivalent(
