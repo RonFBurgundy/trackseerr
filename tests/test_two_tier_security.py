@@ -514,6 +514,18 @@ def test_gateway_for_me_routes_require_session(gateway):
         proxy.assert_not_called()
 
 
+def test_gateway_forwards_requests_sources_and_index_for_signed_in_user(gateway):
+    client, _, headers = gateway
+    fake = ProxyResponse(200, b"{}", {"Content-Type": "application/json"})
+    for path in ("/api/requests/sources", "/api/requests/index"):
+        with patch.object(CoreClient, "proxy", return_value=fake) as proxy:
+            res = client.get(path, headers=headers)
+        assert res.status_code == 200, path
+        assert proxy.call_args.args[0] == "GET"
+        assert proxy.call_args.args[1] == path
+        assert proxy.call_args.args[4]["id"] == "1001"
+
+
 def test_gateway_lastfm_callback_location_passthrough(gateway):
     client, _, headers = gateway
     fake = ProxyResponse(303, b"", {"Location": "/?connected=lastfm"})

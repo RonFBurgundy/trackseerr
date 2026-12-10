@@ -17,8 +17,6 @@ from trackseerr.storage import Database
 # require_user routes intentionally NOT exposed on the gateway, with a reason per entry.
 # Adding a new require_user route without adding it to a gateway allowlist or here fails CI.
 GATEWAY_NOT_EXPOSED: dict[tuple[str, str], str] = {
-    ("GET", "/api/requests/sources"): "Request source counts are not yet exposed on the gateway.",
-    ("GET", "/api/requests/index"): "Request scrubber index is not yet exposed on the gateway.",
     ("GET", "/api/library/{entity}/{entity_id}/history"): "Core-only library audit trail (Depends(require_core_tier)).",
     ("GET", "/api/system/changelog"): "Changelog/build metadata endpoint is not exposed on the gateway.",
 }
