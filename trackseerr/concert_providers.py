@@ -25,12 +25,14 @@ logger = logging.getLogger(__name__)
 
 TICKETMASTER_URL = "https://app.ticketmaster.com/discovery/v2/events.json"
 SHOWPASS_URL = "https://www.showpass.com/api/public/discovery/"
+SEATGEEK_URL = "https://api.seatgeek.com/2/events"
 MUSICBRAINZ_EVENT_URL = "https://musicbrainz.org/ws/2/event"
 MUSICBRAINZ_PLACE_URL = "https://musicbrainz.org/ws/2/place/"
 
 _RETRY_STATUSES = (429, 502, 503, 504)
 _TM_PAGE_SIZE = 200
 _TM_DEEP_PAGE_LIMIT = 1000
+_SG_PAGE_SIZE = 100
 
 _mb_lock = threading.Lock()
 _mb_last_call = 0.0
@@ -62,7 +64,7 @@ def _scrub(text: str) -> str:
 
 
 def _redact(params: dict[str, Any] | None) -> dict[str, Any]:
-    return {k: ("***" if k.lower() in ("apikey", "api_key") else v) for k, v in (params or {}).items()}
+    return {k: ("***" if k.lower() in ("apikey", "api_key", "client_id") else v) for k, v in (params or {}).items()}
 
 
 def _retry_after_seconds(resp: Any) -> float | None:
@@ -241,6 +243,90 @@ def fetch_ticketmaster(
         total_pages = int((data.get("page") or {}).get("totalPages") or 0)
         page += 1
         if page >= total_pages:
+            break
+    return events
+
+
+# --------------------------------------------------------------------------- SeatGeek
+
+
+def _sg_performers(performers: list[Any]) -> list[dict[str, Any]]:
+    rows = [p for p in performers if isinstance(p, dict) and p.get("name")]
+    rows.sort(key=lambda p: not p.get("primary"))  # stable: primary first, rest keep order
+    return _performers([(str(p["name"]), None) for p in rows])
+
+
+def _sg_starts_at(raw: dict[str, Any]) -> str | None:
+    utc = raw.get("datetime_utc")
+    if not utc or raw.get("datetime_tbd") or raw.get("time_tbd"):
+        return None
+    text = str(utc)
+    return text if text.endswith("Z") or "+" in text[10:] else f"{text}Z"
+
+
+def _map_seatgeek_event(raw: dict[str, Any]) -> dict[str, Any] | None:
+    local = raw.get("datetime_local")
+    event_id = raw.get("id")
+    if not local or event_id is None:
+        return None
+    venue = raw.get("venue") if isinstance(raw.get("venue"), dict) else {}
+    loc = venue.get("location") if isinstance(venue.get("location"), dict) else {}
+    country = venue.get("country")
+    performers = raw.get("performers") if isinstance(raw.get("performers"), list) else []
+    first = next((p for p in performers if isinstance(p, dict)), None)
+    return _event(
+        "seatgeek",
+        str(event_id),
+        str(local)[:10],
+        name=raw.get("title") or raw.get("short_title"),
+        starts_at=_sg_starts_at(raw),
+        venue_name=venue.get("name"),
+        city=venue.get("city"),
+        region=venue.get("state"),
+        country_code=str(country).upper() if country else None,
+        latitude=_to_float(loc.get("lat")),
+        longitude=_to_float(loc.get("lon")),
+        ticket_url=raw.get("url"),
+        image_url=(first or {}).get("image"),
+        performers=_sg_performers(performers),
+    )
+
+
+def fetch_seatgeek(
+    client_id: str,
+    latitude: float,
+    longitude: float,
+    radius_km: float,
+    start_date: date,
+    end_date: date,
+    *,
+    max_pages: int = 5,
+    session: Any = None,
+    sleep: Callable[[float], None] = time.sleep,
+) -> list[dict[str, Any]]:
+    """Fetch concerts around a point from the SeatGeek v2 events API."""
+    if not client_id:
+        raise ProviderAuthError("SeatGeek client id is missing")
+    sess = session or requests
+    events: list[dict[str, Any]] = []
+    for page in range(1, max_pages + 1):
+        params = {
+            "client_id": client_id,
+            "lat": latitude,
+            "lon": longitude,
+            "range": f"{int(radius_km)}km",
+            "taxonomies.name": "concert",
+            "datetime_utc.gte": f"{start_date.isoformat()}T00:00:00",
+            "datetime_utc.lte": f"{end_date.isoformat()}T23:59:59",
+            "per_page": _SG_PAGE_SIZE,
+            "page": page,
+            "sort": "datetime_utc.asc",
+        }
+        data = _get_json(sess, SEATGEEK_URL, params, None, sleep=sleep)
+        raws = data.get("events") if isinstance(data.get("events"), list) else []
+        events.extend(m for r in raws if isinstance(r, dict) and (m := _map_seatgeek_event(r)))
+        total = _to_float((data.get("meta") or {}).get("total"))
+        if len(raws) < _SG_PAGE_SIZE or (total is not None and page * _SG_PAGE_SIZE >= total):
             break
     return events
 
