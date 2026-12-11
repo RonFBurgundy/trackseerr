@@ -198,3 +198,15 @@ def test_summary_line() -> None:
     assert r.summary() == (
         "142 shows by your artists near 1 area (Ticketmaster 120, Showpass 18, MusicBrainz 4); Ticketmaster: no key"
     )
+
+
+def test_provider_error_with_key_in_message_is_scrubbed(db: Database) -> None:
+    _artist(db, "a1", "Hedex")
+    _loc(db)
+
+    def sp(*a: Any, **k: Any) -> list[dict[str, Any]]:
+        raise ConcertProviderError("failed url /events.json?apikey=SECRET123&latlong=1,2")
+
+    result = cr.run_concert_refresh(db, today=TODAY, fetchers=_fetchers(sp=sp))
+    assert "SECRET123" not in result.errors["showpass"]
+    assert "SECRET123" not in result.summary()

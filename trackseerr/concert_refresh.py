@@ -12,6 +12,7 @@ from typing import Any, Callable, Optional
 from trackseerr.concert_providers import (
     ConcertProviderError,
     ProviderAuthError,
+    _scrub,
     fetch_musicbrainz_artist_events,
     fetch_showpass,
     fetch_ticketmaster,
@@ -194,7 +195,7 @@ class _Collector:
             return []
         except ConcertProviderError as exc:
             logger.warning("Concert refresh: %s failed: %s", provider, safe_exc(exc))
-            self.result.errors[provider] = str(exc) or type(exc).__name__
+            self.result.errors[provider] = _scrub(str(exc)) or type(exc).__name__
             return []
         self.result.fetched[provider] = self.result.fetched.get(provider, 0) + len(got)
         return got

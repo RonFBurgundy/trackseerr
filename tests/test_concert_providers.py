@@ -2,7 +2,10 @@
 
 from datetime import date
 
+import logging
+
 import pytest
+import requests
 
 from trackseerr import concert_providers as cp
 
@@ -214,3 +217,30 @@ def test_musicbrainz_place_lookup_cached():
     s = FakeSession([FakeResp(body={"events": [_mb_event(1), _mb_event(2)]}), FakeResp(body=PLACE)])
     out = cp.fetch_musicbrainz_artist_events("a1", START, END, session=s, min_interval=0, sleep=_noop)
     assert len(out) == 2 and len(s.calls) == 2
+
+
+_LEAKY = (
+    "HTTPSConnectionPool(host='app.ticketmaster.com', port=443): Max retries exceeded with url: "
+    "/discovery/v2/events.json?apikey=SECRET123&latlong=1,2"
+)
+
+
+class _RaisingSession:
+    def get(self, url, params=None, headers=None, timeout=None):
+        raise requests.ConnectionError(_LEAKY)
+
+
+def test_scrub_masks_secret_params():
+    out = cp._scrub("u?apikey=ABC&x=1 (client_id=DEF) 'API_KEY=GHI' key=JKL")
+    assert "ABC" not in out and "DEF" not in out and "GHI" not in out and "JKL" not in out
+    assert "apikey=***&x=1" in out and "client_id=***)" in out
+    assert cp._scrub("no secrets here") == "no secrets here"
+
+
+def test_connection_error_message_hides_api_key(caplog):
+    with caplog.at_level(logging.DEBUG):
+        with pytest.raises(cp.ConcertProviderError) as ei:
+            cp.fetch_ticketmaster("SECRET123", 1, 1, 50, START, END, session=_RaisingSession(), sleep=_noop)
+    assert "SECRET123" not in str(ei.value)
+    assert "SECRET123" not in caplog.text
+    assert "apikey=***" in str(ei.value)

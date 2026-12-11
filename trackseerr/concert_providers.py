@@ -8,6 +8,7 @@ no matching: the refresh task calls these and does the rest.
 from __future__ import annotations
 
 import logging
+import re
 import threading
 import time
 from collections.abc import Callable
@@ -52,6 +53,14 @@ class ProviderRateLimited(ConcertProviderError):
         self.retry_after = retry_after
 
 
+_SECRET_PARAM_RE = re.compile(r"\b(apikey|api_key|client_id|key)=[^&\s'\")]*", re.IGNORECASE)
+
+
+def _scrub(text: str) -> str:
+    """Mask secret query-parameter values (apikey=..., key=...) in free text."""
+    return _SECRET_PARAM_RE.sub(lambda m: f"{m.group(1)}=***", str(text))
+
+
 def _redact(params: dict[str, Any] | None) -> dict[str, Any]:
     return {k: ("***" if k.lower() in ("apikey", "api_key") else v) for k, v in (params or {}).items()}
 
@@ -80,8 +89,8 @@ def _get_json(
         try:
             resp = session.get(url, params=params, headers=headers, timeout=timeout)
         except requests.RequestException as exc:
-            logger.warning("Concert provider request failed url=%s params=%s: %s", url, safe, exc)
-            raise ConcertProviderError(f"request to {url} failed: {exc}") from exc
+            logger.warning("Concert provider request failed url=%s params=%s: %s", url, safe, _scrub(str(exc)))
+            raise ConcertProviderError(_scrub(f"request to {url} failed: {exc}")) from exc
         status = resp.status_code
         if status in _RETRY_STATUSES:
             retry_after = _retry_after_seconds(resp)
@@ -101,8 +110,8 @@ def _get_json(
         try:
             data = resp.json()
         except ValueError as exc:
-            logger.warning("Concert provider %s returned invalid JSON: %s", url, exc)
-            raise ConcertProviderError(f"{url} returned invalid JSON: {exc}") from exc
+            logger.warning("Concert provider %s returned invalid JSON: %s", url, _scrub(str(exc)))
+            raise ConcertProviderError(f"{url} returned invalid JSON: {_scrub(str(exc))}") from exc
         if not isinstance(data, dict):
             raise ConcertProviderError(f"{url} returned unexpected JSON type {type(data).__name__}")
         return data
@@ -351,7 +360,7 @@ def _mb_place(
     try:
         data = _mb_get(session, MUSICBRAINZ_PLACE_URL + place_id, {"fmt": "json"}, min_interval, sleep)
     except ConcertProviderError as exc:
-        logger.warning("MusicBrainz place lookup failed for %s: %s", place_id, exc)
+        logger.warning("MusicBrainz place lookup failed for %s: %s", place_id, _scrub(str(exc)))
         return info  # not cached: retry next refresh
     coords = data.get("coordinates") or {}
     info = {
