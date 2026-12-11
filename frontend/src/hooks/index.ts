@@ -155,3 +155,4 @@ export * from './useRowPager';
 export * from './useFocusedRow';
 export * from './useStoreLinks';
 export * from './useConcertLocation';
+export * from './useConcerts';

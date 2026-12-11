@@ -30,6 +30,8 @@ import { useAlbumStatusFilter } from '@/hooks/useAlbumStatusFilter';
 import { useBulkSelection } from '@/hooks/useBulkSelection';
 import { useAlbumBulkEdit, type AlbumPhysicalChange } from '@/hooks/useAlbumBulkEdit';
 import { useStoreLinks } from '@/hooks/useStoreLinks';
+import { useArtistShows } from '@/hooks/useConcerts';
+import { ShowsRow } from '@/components/concerts';
 import { errorMessage } from '@/services/apiClient';
 import { deleteExclusion } from '@/services/exclusionsService';
 import { ConfirmDialog, MachinedCard, MonitorLed, TactileSwitch, TapeDeckButton, TabStrip, CassetteLoader, OverflowMenu, deriveStatusLed, type OverflowMenuItem } from '@/components/ui';
@@ -169,6 +171,8 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
   issuesHook,
 }) => {
   const detail = useArtistDetail(artistId, onToast, onChanged);
+  const showsTarget = useMemo(() => (isAdmin ? { artistId } : null), [isAdmin, artistId]);
+  const artistShows = useArtistShows(showsTarget, onToast);
   const { artist, loading, refreshing, patchAlbumMonitored, patchArtistMonitored, patchArtistTags, reloadArtist } = detail;
   const { links: artistStoreLinks } = useStoreLinks(
     { artistMbid: artist?.mbid, artist: artist?.name },
@@ -705,6 +709,10 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
           </div>
         )}
       </MachinedCard>
+
+      {!loading && (
+        <ShowsRow title="On tour" shows={artistShows.items} limit={6} onToggleSaved={(show) => void artistShows.toggleSaved(show)} onToast={onToast} />
+      )}
 
       {loading ? (
         <div className="py-20">

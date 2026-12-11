@@ -25,3 +25,4 @@ export * from './playlists';
 export * from './calendar';
 export * from './manualSearch';
 export * from './requests';
+export * from './concerts';

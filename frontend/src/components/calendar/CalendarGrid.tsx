@@ -1,6 +1,8 @@
 import React from 'react';
 import type { CalendarItem } from '@/types/calendar';
+import type { ConcertShow } from '@/types/concerts';
 import { CalendarAlbumChip } from './CalendarAlbumChip';
+import { CalendarShowChip } from './CalendarShowChip';
 import { StatusChip } from '@/components/ui';
 import { toDateKey } from '@/hooks/useCalendar';
 
@@ -8,6 +10,8 @@ export interface CalendarGridProps {
   currentDate: Date;
   itemsByDate: Map<string, CalendarItem[]>;
   onNavigateToAlbum?: (item: CalendarItem) => void;
+  showsByDate?: Map<string, ConcertShow[]>;
+  onOpenShow?: (show: ConcertShow) => void;
 }
 
 const WEEK_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -16,6 +20,8 @@ export const CalendarGrid: React.FC<CalendarGridProps> = ({
   currentDate,
   itemsByDate,
   onNavigateToAlbum,
+  showsByDate,
+  onOpenShow,
 }) => {
   const currentYear = currentDate.getFullYear();
   const currentMonth = currentDate.getMonth();
@@ -95,6 +101,10 @@ export const CalendarGrid: React.FC<CalendarGridProps> = ({
                 {dayItems.map((item) => (
                   <CalendarAlbumChip key={item.id} item={item} onClick={onNavigateToAlbum} />
                 ))}
+                {onOpenShow &&
+                  (showsByDate?.get(dateKey) ?? []).map((show) => (
+                    <CalendarShowChip key={show.id} show={show} onClick={onOpenShow} />
+                  ))}
               </div>
             </div>
           );

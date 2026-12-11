@@ -1,8 +1,10 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Loader2, Rss } from 'lucide-react';
 import { PageFrame } from '@/components/layout';
 import { TactileSwitch, TapeDeckButton, ToastBanner } from '@/components/ui';
-import { CalendarAgenda, CalendarGrid, CalendarSubscribeModal } from '@/components/calendar';
+import { CalendarAgenda, CalendarGrid, CalendarShowDetail, CalendarSubscribeModal } from '@/components/calendar';
+import { useSavedShows } from '@/hooks/useConcerts';
+import type { ConcertShow } from '@/types/concerts';
 import { useCalendar } from '@/hooks/useCalendar';
 import { useRefreshHandler } from '@/hooks/useRefreshHandler';
 import { useToast } from '@/hooks/useToast';
@@ -15,7 +17,8 @@ export interface CalendarViewProps {
 }
 
 export const CalendarView: React.FC<CalendarViewProps> = ({ onNavigate, tabs }) => {
-  const { toast } = useToast();
+  const { toast, showToast } = useToast();
+  const [openShow, setOpenShow] = useState<ConcertShow | null>(null);
   const [isSubscribeOpen, setIsSubscribeOpen] = useState(false);
 
   const {
@@ -30,10 +33,27 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onNavigate, tabs }) 
     goToNextMonth,
     goToToday,
     toggleUnmonitored,
+    startDate,
+    endDate,
     refetch,
   } = useCalendar();
+  const savedShows = useSavedShows(true, showToast);
+  const { reload: reloadShows } = savedShows;
+  const visibleShows = useMemo(
+    () => savedShows.items.filter((s) => s.local_date >= startDate && s.local_date <= endDate),
+    [savedShows.items, startDate, endDate]
+  );
+  const showsByDate = useMemo(() => {
+    const map = new Map<string, ConcertShow[]>();
+    for (const show of visibleShows) {
+      const list = map.get(show.local_date);
+      if (list) list.push(show);
+      else map.set(show.local_date, [show]);
+    }
+    return map;
+  }, [visibleShows]);
 
-  useRefreshHandler(() => void refetch());
+  useRefreshHandler(() => void Promise.all([refetch(), reloadShows()]));
 
   const handleOpenAlbum = (item: CalendarItem) => {
     if (onNavigate) {
@@ -113,13 +133,21 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onNavigate, tabs }) 
           currentDate={currentDate}
           itemsByDate={itemsByDate}
           onNavigateToAlbum={handleOpenAlbum}
+          showsByDate={showsByDate}
+          onOpenShow={setOpenShow}
         />
       </div>
 
       {/* Mobile View: Agenda List */}
       <div className="block md:hidden">
-        <CalendarAgenda items={items} onNavigateToAlbum={handleOpenAlbum} />
+        <CalendarAgenda items={items} onNavigateToAlbum={handleOpenAlbum} shows={visibleShows} onOpenShow={setOpenShow} />
       </div>
+
+      <CalendarShowDetail
+        show={openShow}
+        onClose={() => setOpenShow(null)}
+        onRemove={(show) => void savedShows.toggleSaved(show)}
+      />
 
       {/* Subscribe Modal */}
       <CalendarSubscribeModal
