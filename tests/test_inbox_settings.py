@@ -94,6 +94,34 @@ def test_validate_storage_paths_accepts_sibling_inbox(tmp_path: Path) -> None:
     assert warnings == []
 
 
+def test_validate_storage_paths_rejects_library_inside_inbox(tmp_path: Path) -> None:
+    inbox = tmp_path / "inbox"
+    lib = inbox / "library"
+    errors, _warnings = validate_storage_paths(
+        {"root_folder_path": str(lib), "inbox_folder_path": str(inbox)}, [inbox.resolve()]
+    )
+    assert "Inbox folder must not contain the library folder" in errors
+
+
+def test_validate_storage_paths_rejects_inbox_inside_client_root(tmp_path: Path) -> None:
+    lib = tmp_path / "library"
+    dl = tmp_path / "downloads"
+    other = tmp_path / "other"
+    errors, _warnings = validate_storage_paths(
+        {"root_folder_path": str(lib), "inbox_folder_path": str(dl / "inbox")}, [dl.resolve(), other.resolve()]
+    )
+    assert "Inbox folder must not be a download client folder, or inside or around one" in errors
+
+
+def test_validate_storage_paths_rejects_inbox_equal_to_staging(tmp_path: Path) -> None:
+    lib = tmp_path / "library"
+    staging = tmp_path / "staging"
+    errors, _warnings = validate_storage_paths(
+        {"root_folder_path": str(lib), "inbox_folder_path": str(staging), "staging_folder_path": str(staging)}, []
+    )
+    assert any("extra import folder" in err for err in errors)
+
+
 def test_api_media_management_inbox_settings(tmp_path: Path) -> None:
     db = Database(str(tmp_path / "api_inbox.db"))
     config = Config(

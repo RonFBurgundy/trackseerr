@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, HTTPException, status
 
 from trackseerr.api.dependencies import get_config, get_db, require_admin, require_core_tier
 from trackseerr.api.response_models import ApiModel
@@ -32,6 +32,11 @@ def scan_inbox(
     config: Config = Depends(get_config),
 ) -> InboxScanResponse:
     """Scans the Inbox folder now. Point a ripper's after-rip hook or webhook here."""
+    if not str(db.get_media_management_settings().get("inbox_folder_path") or "").strip():
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="No inbox folder set. Set one in Settings > Media Management.",
+        )
     started = start_inbox_import_async(db, config)
     return InboxScanResponse(
         started=started,

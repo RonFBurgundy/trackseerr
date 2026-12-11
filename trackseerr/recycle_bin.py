@@ -650,8 +650,10 @@ def _nearest_existing(path: Path) -> Optional[Path]:
     return None
 
 
-def _inbox_path_errors(mm: dict[str, Any], lib: Optional[Path]) -> list[str]:
-    """Validation errors for ``inbox_folder_path`` against the library, recycle, and quarantine folders."""
+def _inbox_path_errors(
+    mm: dict[str, Any], lib: Optional[Path], client_roots: Iterable[Path] = (), staging: Optional[Path] = None
+) -> list[str]:
+    """Validation errors for ``inbox_folder_path`` against the library, recycle, quarantine, client and staging folders."""
     raw = str(mm.get("inbox_folder_path") or "").strip()
     if not raw:
         return []
@@ -661,6 +663,12 @@ def _inbox_path_errors(mm: dict[str, Any], lib: Optional[Path]) -> list[str]:
     errors: list[str] = []
     if lib is not None and _under(p, lib):
         errors.append("Inbox folder must not be the library folder or inside it")
+    elif lib is not None and _under(lib, p):
+        errors.append("Inbox folder must not contain the library folder")
+    if any(r != p and (_under(p, r) or _under(r, p)) for r in client_roots):
+        errors.append("Inbox folder must not be a download client folder, or inside or around one")
+    if staging is not None and (_under(p, staging) or _under(staging, p)):
+        errors.append("Inbox folder must not be the extra import folder, or inside or around it")
     eff_r, eff_q = effective_recycle_path(mm), effective_quarantine_path(mm)
     if any(other is not None and (_under(p, other) or _under(other, p)) for other in (eff_r, eff_q)):
         errors.append("Inbox folder must not be inside the recycle bin or quarantine folder, or contain them")
@@ -708,5 +716,7 @@ def validate_storage_paths(
     if eff_r is not None and eff_q is not None and (configured.get("recycle_bin_path") or configured.get("quarantine_folder_path")):
         if _under(eff_r, eff_q) or _under(eff_q, eff_r):
             errors.append("The recycle bin and quarantine folders must not be inside each other")
-    errors.extend(_inbox_path_errors(mm, lib))
+    staging_raw = str(mm.get("staging_folder_path") or "").strip()
+    staging = _resolved(staging_raw) if staging_raw and os.path.isabs(staging_raw) else None
+    errors.extend(_inbox_path_errors(mm, lib, roots, staging))
     return errors, warnings

@@ -142,7 +142,7 @@ def test_release_group_store_urls_parses_purchase_relations(db: Database) -> Non
 
 def test_release_group_store_urls_404_returns_empty(db: Database) -> None:
     store = MbMetadataStore(db)
-    client = MbidEnricherClient(base_url="https://api.brainzmash.cc", store=store)
+    client = MbidEnricherClient(base_url="https://musicbrainz.org", store=store)
 
     mock_resp = MagicMock(status_code=404)
     rg_mbid = "22222222-2222-2222-2222-222222222222"
@@ -152,8 +152,69 @@ def test_release_group_store_urls_404_returns_empty(db: Database) -> None:
         second = client.get_release_group_store_urls(rg_mbid)
         assert first == []
         assert second == []
+        mock_req.assert_called_once()  # second call served by the short in-memory cache
+
+
+def test_release_group_store_urls_404_is_not_persisted(db: Database) -> None:
+    store = MbMetadataStore(db)
+    rg_mbid = "22222222-2222-2222-2222-222222222222"
+    client = MbidEnricherClient(base_url="https://musicbrainz.org", store=store)
+    with patch.object(client, "_request", return_value=MagicMock(status_code=404)):
+        assert client.get_release_group_store_urls(rg_mbid) == []
+
+    fresh = MbidEnricherClient(base_url="https://musicbrainz.org", store=store)
+    ok = MagicMock(status_code=200)
+    ok.json.return_value = {
+        "releases": [
+            {"relations": [{"type": "purchase for download", "url": {"resource": "https://a.bandcamp.com/album/x"}}]}
+        ]
+    }
+    with patch.object(fresh, "_request", return_value=ok) as mock_req:
+        assert fresh.get_release_group_store_urls(rg_mbid) == ["https://a.bandcamp.com/album/x"]
         mock_req.assert_called_once()
 
+
+def test_release_group_store_urls_mirror_404_retries_musicbrainz(db: Database) -> None:
+    client = MbidEnricherClient(base_url="https://api.brainzmash.cc", store=MbMetadataStore(db))
+    ok = MagicMock(status_code=200)
+    ok.json.return_value = {
+        "releases": [
+            {"relations": [{"type": "purchase for download", "url": {"resource": "https://a.bandcamp.com/album/x"}}]}
+        ]
+    }
+    with patch.object(client, "_request", side_effect=[MagicMock(status_code=404), ok]) as mock_req:
+        urls = client.get_release_group_store_urls("33333333-3333-3333-3333-333333333333")
+    assert urls == ["https://a.bandcamp.com/album/x"]
+    assert mock_req.call_count == 2
+    assert mock_req.call_args_list[0].args[0].startswith("https://api.brainzmash.cc/")
+    assert mock_req.call_args_list[1].args[0].startswith("https://musicbrainz.org/")
+
+
+def test_release_group_store_urls_paging_stops_on_short_page(db: Database) -> None:
+    client = MbidEnricherClient(base_url="https://musicbrainz.org", store=MbMetadataStore(db))
+
+    def _page(n: int, count: int) -> MagicMock:
+        resp = MagicMock(status_code=200)
+        resp.json.return_value = {
+            "releases": [
+                {"relations": [{"type": "purchase for download", "url": {"resource": f"https://s{n}-{i}.example/x"}}]}
+                for i in range(count)
+            ]
+        }
+        return resp
+
+    with patch.object(client, "_request", side_effect=[_page(0, 100), _page(1, 3), _page(2, 100)]) as mock_req:
+        urls = client.get_release_group_store_urls("44444444-4444-4444-4444-444444444444")
+    assert mock_req.call_count == 2
+    assert [c.kwargs["params"]["offset"] for c in mock_req.call_args_list] == [0, 100]
+    assert len(urls) == 103
+
+
+def test_build_store_links_one_link_per_store() -> None:
+    links = build_store_links(
+        ["https://a.bandcamp.com/album/one", "https://b.bandcamp.com/album/one"], artist="A", album="One"
+    )
+    assert [link.store for link in links].count("bandcamp") == 1
 
 def test_artist_store_urls_parses_relations(db: Database) -> None:
     store = MbMetadataStore(db)
