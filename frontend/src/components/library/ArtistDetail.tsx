@@ -27,6 +27,7 @@ import { useMetadataProfileDryRun, useMetadataProfilePreview, useMetadataProfile
 import { useDiscographyFilter } from '@/hooks/useDiscographyFilter';
 import { useBulkSelection } from '@/hooks/useBulkSelection';
 import { useAlbumBulkEdit } from '@/hooks/useAlbumBulkEdit';
+import { useStoreLinks } from '@/hooks/useStoreLinks';
 import { errorMessage } from '@/services/apiClient';
 import { deleteExclusion } from '@/services/exclusionsService';
 import { ConfirmDialog, MachinedCard, MonitorLed, TactileSwitch, TapeDeckButton, TabStrip, CassetteLoader, OverflowMenu, deriveStatusLed, type OverflowMenuItem } from '@/components/ui';
@@ -166,6 +167,10 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
 }) => {
   const detail = useArtistDetail(artistId, onToast, onChanged);
   const { artist, loading, refreshing, patchAlbumMonitored, patchArtistMonitored, patchArtistTags, reloadArtist } = detail;
+  const { links: artistStoreLinks } = useStoreLinks(
+    { artistMbid: artist?.mbid, artist: artist?.name },
+    !!artist
+  );
   const { isArtistActive, settledVersion } = useLibraryInProgressView();
   const lastSettledRef = useRef<number>(settledVersion);
   useEffect(() => {
@@ -410,6 +415,16 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
         onSelect: () => setExcludeOpen(true),
       });
     }
+  }
+  for (const link of artistStoreLinks) {
+    artistToolItems.push({
+      key: `store-${link.store}-${link.url}`,
+      label: link.kind === 'direct' ? `Buy on ${link.label}` : link.label,
+      icon: <ExternalLink className="h-3.5 w-3.5" />,
+      onSelect: () => {
+        window.open(link.url, '_blank', 'noopener,noreferrer');
+      },
+    });
   }
 
   return (

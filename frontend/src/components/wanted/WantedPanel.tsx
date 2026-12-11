@@ -6,7 +6,7 @@ import { errorMessage } from '@/services/apiClient';
 import { pagedFetcher, useVirtualPagedList } from '@/hooks/useVirtualPagedList';
 import { useGroupIndex } from '@/hooks/useGroupIndex';
 import { useListSelection } from '@/hooks/useListSelection';
-import { ConfirmDangerButton, TapeDeckButton, type OverflowMenuItem } from '@/components/ui';
+import { ConfirmDangerButton, StatusChip, TapeDeckButton, type OverflowMenuItem } from '@/components/ui';
 import { ExcludeConfirm } from '@/components/library/ExcludeConfirm';
 import { ManualImportModal } from '@/components/manualImport';
 import { ManualSearchModal } from '@/components/manualSearch';
@@ -103,7 +103,23 @@ export const WantedPanel: React.FC<WantedPanelProps> = ({ list: listName, onToas
   const columns = useMemo<FlatListColumn<WantedRow>[]>(() => {
     const cols: FlatListColumn<WantedRow>[] = [
       { key: 'artist', label: 'Artist', sortable: true, width: 'minmax(0,1.1fr)', mobile: 'title', render: (r) => orDash(r.artist) },
-      { key: 'album', label: 'Album', sortable: true, width: 'minmax(0,1.1fr)', mobile: 'sub', render: (r) => orDash(r.album) },
+      {
+        key: 'album',
+        label: 'Album',
+        sortable: true,
+        width: 'minmax(0,1.1fr)',
+        mobile: 'sub',
+        render: (r) => (
+          <>
+            {orDash(r.album)}
+            {r.collecting && (
+              <StatusChip tone="info" className="ml-2 align-middle">
+                Getting it myself
+              </StatusChip>
+            )}
+          </>
+        ),
+      },
       { key: 'title', label: 'Title', sortable: true, width: 'minmax(0,1.2fr)', mobile: 'sub', render: (r) => (r.item_type === 'album' ? '-' : orDash(r.title)) },
       { key: 'release_date', label: 'Release date', sortable: true, width: '120px', mobile: 'meta', render: (r) => formatCalendarDate(r.release_date) },
       // Lidarr has no sort key for last search time or added time, so these columns stay plain in lidarr mode.

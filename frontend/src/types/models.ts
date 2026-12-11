@@ -80,6 +80,8 @@ export type ArtistItem = Schema<'LibraryArtistRecord'>;
 
 export type AlbumItem = Schema<'LibraryAlbumRecord'>;
 
+export type StoreLinkItem = Schema<'StoreLinkRecord'>;
+
 export type TrackItem = Schema<'LibraryTrackRecord'>;
 
 export type LibraryStats = Schema<'LibraryStats'>;
