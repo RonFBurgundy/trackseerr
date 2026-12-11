@@ -10501,6 +10501,10 @@ export interface components {
             exclusion_id?: string | null;
             /** Exclusion Reason */
             exclusion_reason?: string | null;
+            /** File Source Stores */
+            file_source_stores?: string[];
+            /** File Sources */
+            file_sources?: string[];
             /** Foreign Album Id */
             foreign_album_id?: string | null;
             /** Genres */
@@ -10701,6 +10705,8 @@ export interface components {
             physical_formats?: components["schemas"]["FacetCount"][];
             /** Popularity Max */
             popularity_max?: number | null;
+            /** Sources */
+            sources?: components["schemas"]["FacetCount"][];
             /** Year Max */
             year_max?: number | null;
             /** Year Min */
@@ -10735,6 +10741,10 @@ export interface components {
             sample_rate?: number | null;
             /** Size Bytes */
             size_bytes?: number | null;
+            /** Source */
+            source?: string | null;
+            /** Source Store */
+            source_store?: string | null;
             /** Track Id */
             track_id?: string | null;
             /** Updated At */
@@ -15590,6 +15600,8 @@ export interface components {
              * @enum {string}
              */
             sort: "random" | "year_desc" | "year_asc" | "popularity_desc" | "added_desc" | "artist";
+            /** Sources */
+            sources?: string[];
             /** Tag Ids */
             tag_ids?: number[];
             /** Year From */
@@ -15634,6 +15646,8 @@ export interface components {
              * @enum {string}
              */
             sort: "random" | "year_desc" | "year_asc" | "popularity_desc" | "added_desc" | "artist";
+            /** Sources */
+            sources?: string[];
             /** Tag Ids */
             tag_ids?: number[];
             /** Year From */
@@ -20642,6 +20656,7 @@ export interface operations {
                 popularity_max?: number | null;
                 tag?: number[];
                 physical_format?: string[];
+                source?: string[];
             };
             header?: never;
             path?: never;
@@ -20698,6 +20713,7 @@ export interface operations {
                 popularity_max?: number | null;
                 tag?: number[];
                 physical_format?: string[];
+                source?: string[];
             };
             header?: never;
             path?: never;
@@ -21155,6 +21171,7 @@ export interface operations {
                 popularity_max?: number | null;
                 tag?: number[];
                 physical_format?: string[];
+                source?: string[];
             };
             header?: never;
             path?: never;
@@ -21241,6 +21258,7 @@ export interface operations {
                 popularity_max?: number | null;
                 tag?: number[];
                 physical_format?: string[];
+                source?: string[];
             };
             header?: never;
             path?: never;
@@ -23138,6 +23156,7 @@ export interface operations {
                 popularity_max?: number | null;
                 tag?: number[];
                 physical_format?: string[];
+                source?: string[];
             };
             header?: never;
             path?: never;
@@ -23195,6 +23214,7 @@ export interface operations {
                 popularity_max?: number | null;
                 tag?: number[];
                 physical_format?: string[];
+                source?: string[];
             };
             header?: never;
             path?: never;
