@@ -791,10 +791,14 @@ class MigrationsMixin:
 
         cur.execute(
             "SELECT track_id, trigger_ref FROM item_events WHERE event = 'imported' AND \"trigger\" = ? "
-            "AND track_id IS NOT NULL ORDER BY id",
+            "AND track_id IS NOT NULL ORDER BY id DESC",
             (TRIGGER_MANUAL_IMPORT,),
         )
+        done_tracks: set[str] = set()
         for track_id, ref in cur.fetchall():
+            if str(track_id) in done_tracks:
+                continue  # the newest manual import per track wins
+            done_tracks.add(str(track_id))
             source, store = source_from_provenance(GrabTrigger(kind=TRIGGER_MANUAL_IMPORT, ref=ref))
             cur.execute(
                 "UPDATE library_files SET source = ?, source_store = ? WHERE track_id = ? AND source IS NULL",

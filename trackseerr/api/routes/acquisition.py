@@ -805,7 +805,7 @@ def drop_pending(
     dependencies=[Depends(require_core_tier)],
 )
 def grab_pending_now(
-    pending_id: int, db: Database = Depends(get_db), _admin: dict[str, Any] = Depends(require_admin)
+    pending_id: int, db: Database = Depends(get_db), admin: dict[str, Any] = Depends(require_admin)
 ) -> dict[str, Any]:
     from trackseerr.pending_worker import grab_pending  # local: pending_worker imports the coordinator
 
@@ -813,7 +813,12 @@ def grab_pending_now(
     if not row:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Pending release not found")
     try:
-        result = grab_pending(db, row, count_failure=False)
+        trigger = GrabTrigger(
+            TRIGGER_MANUAL,
+            label=str(admin.get("username") or "") or None,
+            actor_user_id=str(admin["id"]) if admin.get("id") and admin["id"] != "api_key_user" else None,
+        )
+        result = grab_pending(db, row, count_failure=False, trigger_override=trigger)
     except ModeChanged as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,

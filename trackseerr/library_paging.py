@@ -30,12 +30,15 @@ _IP_SQL = "(" + ", ".join(f"'{s}'" for s in IN_PROGRESS_STATUSES) + ")"
 # - active: items with in-progress downloads (unchanged).
 # - upcoming: for albums & tracks, future-dated releases of monitored artists only.
 # - ended: artists with end_year set (unchanged).
-_COLLECTING_ALBUMS_SUBQUERY = "SELECT id FROM library_albums WHERE collecting_since IS NOT NULL"
+_COLLECTING_ALBUMS_SUBQUERY = "SELECT id FROM library_albums WHERE collecting_since IS NOT NULL AND monitored = 1"
 _TRACK_UPGRADE_SUBQUERY = "SELECT track_id FROM library_files WHERE cutoff_met = 0 AND track_id IS NOT NULL"
 _TRACK_STATUS_CLAUSES: dict[str, str] = {
     "monitored": "t.monitored = 1",
     "unmonitored": "t.monitored = 0 AND t.has_file = 1",
-    "collecting": f"t.monitored = 1 AND t.has_file = 0 AND t.album_id IN ({_COLLECTING_ALBUMS_SUBQUERY})",
+    "collecting": (
+        "t.monitored = 1 AND t.has_file = 0 "
+        f"AND t.album_id IN ({_COLLECTING_ALBUMS_SUBQUERY})"
+    ),
     "missing": (
         "t.monitored = 1 AND t.has_file = 0 "
         f"AND (t.album_id IS NULL OR t.album_id NOT IN ({_COLLECTING_ALBUMS_SUBQUERY}))"
@@ -61,7 +64,10 @@ _ALBUM_STATUS_CLAUSES: dict[str, str] = {
         "al.monitored = 0 AND al.id IN ("
         "SELECT album_id FROM library_tracks WHERE has_file = 1 AND album_id IS NOT NULL)"
     ),
-    "collecting": "al.collecting_since IS NOT NULL",
+    "collecting": (
+        "al.collecting_since IS NOT NULL AND al.monitored = 1 AND al.id IN ("
+        "SELECT album_id FROM library_tracks WHERE monitored = 1 AND +has_file = 0 AND album_id IS NOT NULL)"
+    ),
     "missing": (
         "al.monitored = 1 AND al.collecting_since IS NULL AND al.id IN ("
         "SELECT t.album_id FROM library_albums y JOIN library_tracks t ON t.album_id = y.id "
@@ -100,7 +106,7 @@ _ARTIST_UPGRADE_SUBQUERY = (
 _ARTIST_STATUS_CLAUSES: dict[str, str] = {
     "monitored": "a.monitored = 1",
     "unmonitored": "a.monitored = 0",
-    "collecting": "a.id IN (SELECT artist_id FROM library_albums WHERE collecting_since IS NOT NULL AND artist_id IS NOT NULL)",
+    "collecting": f"a.id IN ({_ARTIST_COLLECTING_MISSING_SUBQUERY})",
     "missing": f"a.monitored = 1 AND a.id IN ({_ARTIST_MISSING_SUBQUERY})",
     "upgrade": f"a.monitored = 1 AND a.id IN ({_ARTIST_UPGRADE_SUBQUERY})",
     "done": (
