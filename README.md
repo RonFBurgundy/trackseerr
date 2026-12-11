@@ -53,7 +53,7 @@ Settings and the API have held steady since 0.7.7. Until 1.0.0 that is not a pro
 - **Request.** Users request a track, an album, or a whole discography. You set quotas and approve requests, or let trusted users skip approval.
 - **Playlists.** Import playlists from Spotify, Deezer, YouTube Music, Last.fm, ListenBrainz, or plain text. TrackSeerr matches them to your library, keeps them in sync, and pushes them to your media server for each user.
 - **Get the music.** Search Usenet and torrent indexers, or Soulseek, and download through SABnzbd, NZBGet, qBittorrent, Deluge, Transmission, rTorrent, or slskd. Or send requests to Lidarr.
-- **Buy it or rip it, too.** Every album has **Where to buy** links, artist-direct stores like Bandcamp first. Mark an album **Getting it myself** and TrackSeerr won't download it. Drop store downloads and CD rips from any ripper into the inbox folder, and they're imported like everything else.
+- **Buy it or rip it, too.** Every album has **Where to buy** links, artist-direct stores like Bandcamp first. Mark an album **Getting it myself** and TrackSeerr won't download it. Note the CDs, vinyl and tapes you own **At home**, and filter the library by format or by where each album came from. Drop store downloads and CD rips from any ripper into the inbox folder, and they're imported like everything else.
 - **Manage the library.** Scan and import files. Track quality and upgrade it over time. Find files your media server missed.
 - **Tags and file names.** Write MusicBrainz tags and album art to your files, and rename files and folders to your own naming format. You see every change side by side before anything happens. AcoustID listens to the audio, so a file linked to the wrong song is flagged before it gets renamed. Files that are still seeding as torrents are protected.
 - **Keeps itself tidy.** A weekly Library Self-Heal links albums to MusicBrainz, joins artists listed twice under different spellings, fills in missing IDs from AcoustID, and applies only the renames it is sure about. It never rewrites tags on its own.
@@ -182,7 +182,7 @@ Using TrackSeerr:
 - [Users and requests](docs/USERS_AND_REQUESTS.md): sign-in, local accounts, permissions, quotas, approval
 - [Playlists](docs/PLAYLISTS.md): importing, syncing, and per-user playlists
 - [Downloading music](docs/ACQUISITION.md): download clients, indexers, profiles, seeding, Lidarr
-- [Buy it, rip it, or download it](docs/COLLECT_YOUR_WAY.md): where to buy, Getting it myself, the inbox folder, CD rippers
+- [Buy it, rip it, or download it](docs/COLLECT_YOUR_WAY.md): where to buy, Getting it myself, At home, the inbox folder, CD rippers
 - [Library management](docs/LIBRARY.md): scanning, importing, tagging, renaming, MusicBrainz linking, quality, cleanup
 
 Reference:

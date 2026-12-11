@@ -6,7 +6,7 @@ Where you can, buy from the artist. Bandcamp sends most of each sale to the arti
 
 ## Where to buy
 
-Open an album and use **Where to buy** next to the MusicBrainz link. It lists the stores MusicBrainz knows for that album. Stores that sell direct from the artist or sell lossless files (Bandcamp, Qobuz, HDtracks, 7digital, Beatport, Juno Download, Boomkat) come first. Apple Music and Amazon come last. When MusicBrainz has no Bandcamp link, the list ends with **Search Bandcamp**.
+Open an album and use the pink **Where to buy** key next to **View on MusicBrainz**. Pink always means the link leaves TrackSeerr. Album previews on Discover have the same key. It lists the stores MusicBrainz knows for that album. Stores that sell direct from the artist or sell lossless files (Bandcamp, Qobuz, HDtracks, 7digital, Beatport, Juno Download, Boomkat) come first. Apple Music and Amazon come last. When MusicBrainz has no Bandcamp link, the list ends with **Search Bandcamp**.
 
 An artist page's tools menu (**⋯**) has the artist's own store links, such as their Bandcamp page.
 
@@ -22,7 +22,29 @@ If you plan to buy or rip an album, turn on **Getting it myself** in the album's
 - The album stays on **Wanted > Missing** with a **Getting it myself** badge, so you don't lose track of it.
 - You can still pick a release by hand with **Manual search** if you change your mind.
 
-It turns itself off once every monitored song on the album has a file. You can also turn it off yourself.
+Turning it on also monitors the album. The album and its missing songs get a steady **violet** status light, and the library legend lists it. Use the eye filter (**Getting it myself**) on the Artists, Albums and Tracks tabs or on an artist page to see everything you've promised yourself to buy or rip.
+
+It turns itself off once every monitored song on the album has a file. You can also turn it off yourself, and unmonitoring the album turns it off too.
+
+On **Discover**, albums you're getting yourself show a violet **GETTING IT** strip. Admins can switch it on from an album preview even if the album isn't in the library yet: TrackSeerr adds it without searching for it.
+
+## At home: CDs, vinyl and tapes
+
+Open an album's **⋯** menu (or its **Where to buy** menu) and choose **At home…**. Tick the copies you own (CD, Vinyl, Cassette, Other) and pick what to do about a digital copy:
+
+- **I'll rip it**: the album becomes **Getting it myself** (violet light, no downloads) until your rip arrives through the inbox.
+- **Download one too**: the album is monitored as usual and TrackSeerr downloads it.
+- **No digital copy**: the album is unmonitored. It just shows that you own it.
+
+Album cards show a small chip such as **CD · VINYL**. To mark many albums at once, use **Select albums** and **Add CD** (or another format) in the selection bar. That adds the format and keeps the ones already there.
+
+A copy on your shelf doesn't count as "in the library" for requests and playlists. Only files do.
+
+## Where it came from
+
+Every import records where the file came from: **Downloaded**, **Bought** (with the store when the inbox folder names it), **Ripped**, **From inbox** or **Imported by hand**. Files TrackSeerr downloaded before this was added are marked **Downloaded**. Files that were already in your library show no source.
+
+The album window shows it in the header, for example **Bought · Bandcamp** or **Mixed sources**. In the library filters, **At home** and **Got it from** narrow any list, and smart collections can save them: a "My vinyl" or "Bought on Bandcamp" collection is one filter away.
 
 ## The inbox folder
 

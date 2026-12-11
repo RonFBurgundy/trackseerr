@@ -14,8 +14,16 @@ heading becomes the version and date.
 ### Added
 
 - **Where to buy**: album details list the stores MusicBrainz knows for the album, artist-direct and lossless stores like Bandcamp and Qobuz first, with a Bandcamp search when there's no link. Artist pages list the artist's own store links in the tools menu.
-- **Getting it myself** on an album stops automatic searches and downloads for it while you buy or rip it. The album keeps a badge on Wanted, and the setting turns itself off once the files arrive.
+- **Getting it myself** on an album stops automatic searches and downloads for it while you buy or rip it, including RSS and delayed grabs. It also monitors the album, gives it a steady violet status light and a "Getting it myself" filter in the library and on artist pages, and turns itself off once the files arrive. Your own Search clicks still work.
+- **Getting it myself on Discover**: album cards show a violet GETTING IT strip, and admins can start it from an album preview even when the album isn't in the library yet. It's added without a search.
+- **At home**: mark the CDs, vinyl and tapes you own on an album and choose what to do about a digital copy: rip it yourself, download one too, or none. Albums show a small format chip, and you can mark many albums at once.
+- **Where your music came from**: every new import records whether it was downloaded, bought (and from which store), ripped, or imported by hand, and files TrackSeerr downloaded before are marked too. The album window shows it, and the library filters and smart collections can use **At home** and **Got it from**.
 - **Inbox folder** for CD rips and music you bought. Folders that clearly match one album are imported every 15 minutes, and the rest wait for Manual import. Subfolders like `rips/` or `purchases/bandcamp/` record where the music came from, and scripts or rippers can call `POST /api/inbox/scan` to import right away. See the new guide, [Buy it, rip it, or download it](docs/COLLECT_YOUR_WAY.md).
+
+### Changed
+
+- Links that leave TrackSeerr are pink everywhere: the album window now has a labelled **View on MusicBrainz** key next to a pink **Where to buy** key.
+- Settings switches no longer show their label twice.
 
 ## [0.10.17] - 2026-12-11
 
