@@ -57,6 +57,9 @@ class AlbumMonitoredRequest(BaseModel):
     monitored: bool
     cascade_tracks: bool = True
 
+class AlbumCollectingRequest(BaseModel):
+    collecting: bool
+
 class ArtistBulkEditRequest(BaseModel):
     artist_ids: Optional[list[str]] = None
     all: bool = False

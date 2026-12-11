@@ -111,6 +111,7 @@ class MigrationsMixin:
                 (120, self._migration_v120),
                 (121, self._migration_v121),
                 (122, self._migration_v122),
+                (123, self._migration_v123),
             ]
 
             applied = 0
@@ -755,6 +756,13 @@ class MigrationsMixin:
             "UPDATE music_requests SET release_date = substr(release_date, 1, 10) "
             "WHERE release_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T*'"
         )
+
+    def _migration_v123(self, cur: sqlite3.Cursor) -> None:
+        """v123: library_albums.collecting_since marks an album the admin is getting themselves (no automatic grabs)."""
+        cur.execute("PRAGMA table_info(library_albums)")
+        cols = {row[1] for row in cur.fetchall()}
+        if "collecting_since" not in cols:
+            cur.execute("ALTER TABLE library_albums ADD COLUMN collecting_since TEXT")
 
     def _migration_v117(self, cur: sqlite3.Cursor) -> None:
         """v117: replace fingerprint_on_weak_match with three-way import_fingerprint and add import_link_musicbrainz."""

@@ -31,6 +31,7 @@ from trackseerr.clients.acquisition.base import (
     PeerUnavailableError,
 )
 from trackseerr.clients.acquisition.slskd import SlskdNotLoggedInError
+from trackseerr.collecting import blocks_automatic_grab
 from trackseerr.exclusions import find_exclusion
 from trackseerr.indexer_status import indexer_status
 from trackseerr.item_history import GrabTrigger, emit, emit_named, trigger_kwargs
@@ -1719,6 +1720,26 @@ class AcquisitionCoordinator:
         if hit is not None:
             logger.info("Search and grab skipped for '%s - %s': %s", artist, title, hit.describe())
             return {"success": False, "excluded": True, "message": hit.describe()}
+        collecting_hit = blocks_automatic_grab(
+            db,
+            trigger,
+            album_id=album_id,
+            track_id=track_id,
+            artist=artist,
+            album=album if item_type == "track" else title,
+        )
+        if collecting_hit is not None:
+            logger.info(
+                "Search and grab skipped for '%s - %s': getting it myself (%s)",
+                artist,
+                title,
+                collecting_hit["collecting_since"],
+            )
+            return {
+                "success": False,
+                "collecting": True,
+                "message": "Getting it myself: automatic grabs are off for this album",
+            }
         try:
             with work_guard(db, MODE_NATIVE):
                 return self._search_and_grab(
@@ -2193,6 +2214,27 @@ class AcquisitionCoordinator:
         if is_read_only():
             log_blocked("candidate grab")
             raise ReadOnlyBlocked()
+
+        collecting_hit = blocks_automatic_grab(
+            db,
+            trigger,
+            album_id=album_id,
+            track_id=track_id,
+            artist=artist,
+            album=album,
+        )
+        if collecting_hit is not None:
+            logger.info(
+                "Candidate grab skipped for '%s - %s': getting it myself (%s)",
+                artist,
+                album or top_candidate.title,
+                collecting_hit["collecting_since"],
+            )
+            return {
+                "success": False,
+                "collecting": True,
+                "message": "Getting it myself: automatic grabs are off for this album",
+            }
 
         whole_release = self._choose_track_file(
             db, top_candidate, item_type, artist, request_id, track_id

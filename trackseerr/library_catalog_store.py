@@ -437,6 +437,60 @@ class LibraryCatalogStoreMixin:
                 )
             return True
 
+    def set_album_collecting(self, album_id: str, collecting: bool) -> bool:
+        """Marks or clears an album's 'getting it myself' flag and drops parked delayed grabs when setting."""
+        aid = str(album_id)
+        with self._lock:
+            if collecting:
+                cur = self.conn.execute(
+                    "UPDATE library_albums SET collecting_since = COALESCE(collecting_since, CURRENT_TIMESTAMP), "
+                    "updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                    (aid,),
+                )
+            else:
+                cur = self.conn.execute(
+                    "UPDATE library_albums SET collecting_since = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                    (aid,),
+                )
+            if cur.rowcount == 0:
+                return False
+            if collecting:
+                self.conn.execute(
+                    "DELETE FROM pending_releases WHERE album_id = ? "
+                    "OR track_id IN (SELECT id FROM library_tracks WHERE album_id = ?)",
+                    (aid, aid),
+                )
+            self.conn.commit()
+            return True
+
+    def clear_collected_albums(self) -> int:
+        """Clears collecting_since on albums whose monitored tracks all have files."""
+        with self._lock:
+            cur = self.conn.execute(
+                """
+                UPDATE library_albums
+                SET collecting_since = NULL
+                WHERE collecting_since IS NOT NULL
+                  AND NOT EXISTS (
+                      SELECT 1 FROM library_tracks t
+                      WHERE t.album_id = library_albums.id
+                        AND t.monitored = 1
+                        AND NOT EXISTS (SELECT 1 FROM library_files f WHERE f.track_id = t.id)
+                  )
+                """
+            )
+            self.conn.commit()
+            return cur.rowcount
+
+    def album_collecting_since(self, album_id: str) -> Optional[str]:
+        """Returns the collecting_since timestamp for an album, or None if not set or missing."""
+        with self._lock:
+            row = self.conn.execute(
+                "SELECT collecting_since FROM library_albums WHERE id = ?",
+                (str(album_id),),
+            ).fetchone()
+            return row["collecting_since"] if row is not None else None
+
     def upsert_library_track(
         self, track_data: Union[LibraryTrack, dict[str, Any]], preserve_monitoring: bool = False
     ) -> dict[str, Any]:

@@ -59,7 +59,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 from ._shared import (_is_lidarr, native_only, _lidarr_fetch, _lidarr_mutation, _lidarr_image, _versioned_art_url, _art_media_type, _native_art, _unlink_library_file, _enrich_albums, _cutoff_unmet_counts, _missing_monitored_counts)
-from .models import (AlbumMonitoredRequest, AlbumBulkEditRequest)
+from .models import (AlbumCollectingRequest, AlbumMonitoredRequest, AlbumBulkEditRequest)
 
 # Most albums whose tracklists one bulk "monitor" request will fetch on demand.
 BULK_HYDRATE_LIMIT = 25
@@ -87,6 +87,28 @@ def list_albums(
     annotate_exclusions(db, "album", enriched)
     return enriched
 
+def _build_native_album_record(db: Database, album_id: str, album: dict[str, Any]) -> dict[str, Any]:
+    result = dict(album)
+    art = db.get_library_artist(result["artist_id"]) if result.get("artist_id") else None
+    artist_name = art["name"] if art else None
+    result["artist_name"] = artist_name
+    result["cover_url"] = _versioned_art_url("album", album_id, album.get("art_version"), album.get("cover_url"))
+    tracks = db.list_library_tracks(album_id=album_id, limit=500)
+    for t in tracks:
+        t["file"] = db.get_library_file_for_track(t["id"])
+        if not t.get("artist_name"):
+            t["artist_name"] = artist_name
+        if not t.get("album_title"):
+            t["album_title"] = result.get("title")
+    artist_map = {result["artist_id"]: artist_name} if result.get("artist_id") and artist_name else None
+    annotate_exclusions(db, "album", [result], artist_name_by_id=artist_map)
+    annotate_exclusions(db, "track", tracks, artist_name_by_id=artist_map)
+    result["cutoff_unmet_track_count"] = _cutoff_unmet_counts(db, "album_id", [album_id]).get(str(album_id), 0)
+    result["missing_track_count"] = _missing_monitored_counts(db, "album_id", [album_id]).get(str(album_id), 0)
+    result["tracks"] = tracks
+    return result
+
+
 @router.get("/albums/{album_id}", dependencies=[Depends(require_core_tier)], response_model=LibraryAlbumRecord, response_model_exclude_unset=True)
 def get_album(
     album_id: str,
@@ -102,35 +124,7 @@ def get_album(
     album = db.get_library_album(album_id)
     if album is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Album not found")
-    result = dict(album)
-    art = db.get_library_artist(result["artist_id"]) if result.get("artist_id") else None
-    artist_name = art["name"] if art else None
-    result["artist_name"] = artist_name
-    result["cover_url"] = _versioned_art_url("album", album_id, album.get("art_version"), album.get("cover_url"))
-    tracks = db.list_library_tracks(album_id=album_id, limit=500)
-    for t in tracks:
-        file_info = db.get_library_file_for_track(t["id"])
-        t["file"] = file_info
-        if not t.get("artist_name"):
-            t["artist_name"] = artist_name
-        if not t.get("album_title"):
-            t["album_title"] = result.get("title")
-    annotate_exclusions(
-        db,
-        "album",
-        [result],
-        artist_name_by_id={result["artist_id"]: artist_name} if result.get("artist_id") and artist_name else None,
-    )
-    annotate_exclusions(
-        db,
-        "track",
-        tracks,
-        artist_name_by_id={result["artist_id"]: artist_name} if result.get("artist_id") and artist_name else None,
-    )
-    result["cutoff_unmet_track_count"] = _cutoff_unmet_counts(db, "album_id", [album_id]).get(str(album_id), 0)
-    result["missing_track_count"] = _missing_monitored_counts(db, "album_id", [album_id]).get(str(album_id), 0)
-    result["tracks"] = tracks
-    return result
+    return _build_native_album_record(db, album_id, album)
 
 @router.get("/albums/{album_id}/cover", dependencies=[Depends(require_core_tier)])
 def get_album_cover(
@@ -222,6 +216,33 @@ def set_album_monitored(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Album not found")
     annotate_exclusions(db, "album", [updated])
     return updated
+
+
+@router.put(
+    "/albums/{album_id}/collecting",
+    dependencies=[Depends(require_core_tier), Depends(native_only), Depends(track_admin_actor)],
+    response_model=LibraryAlbumRecord,
+    response_model_exclude_unset=True,
+)
+def set_album_collecting(
+    album_id: str,
+    body: AlbumCollectingRequest,
+    db: Database = Depends(get_db),
+    _admin: dict[str, Any] = Depends(require_admin),
+) -> dict[str, Any]:
+    """Marks an album as one you are getting yourself (buying or ripping): automatic searches and grabs skip it until its files arrive."""
+    if not db.set_album_collecting(album_id, body.collecting):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Album not found")
+    updated = db.get_library_album(album_id)
+    if updated is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Album not found")
+    logger.info(
+        "Album %s (%s) collecting state set to %s",
+        album_id,
+        updated.get("title"),
+        body.collecting,
+    )
+    return _build_native_album_record(db, album_id, updated)
 
 def _monitor_parent_artists_for_albums(db: Database, album_ids: list[str]) -> None:
     """Monitors any unmonitored parent artists of ``album_ids`` without cascading to sibling albums."""
