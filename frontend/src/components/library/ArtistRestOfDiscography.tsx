@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { Compass, Disc, Loader2, Plus } from 'lucide-react';
 import { MachinedCard, StatusMessage, TapeDeckButton } from '@/components/ui';
 import { CoverImage } from './CoverImage';
@@ -65,15 +65,21 @@ export const ArtistRestOfDiscography: React.FC<ArtistRestOfDiscographyProps> = (
 }) => {
   const target = useMemo(() => ({ libraryArtistId }), [libraryArtistId]);
   const { profile, isLoading, error, refetch } = useArtistProfile(target);
+  const refreshAlbumRef = useRef<() => Promise<void>>(async () => {});
   const handleDone = useCallback(async (): Promise<void> => {
     await refetch();
     onAlbumAdded?.();
   }, [refetch, onAlbumAdded]);
-  const collecting = useAlbumCollecting({ onRequest: onRequestItem, onToast, onDone: handleDone });
+  const handleCollectingDone = useCallback(async (): Promise<void> => {
+    await handleDone();
+    await refreshAlbumRef.current();
+  }, [handleDone]);
+  const collecting = useAlbumCollecting({ onRequest: onRequestItem, onToast, onDone: handleCollectingDone });
   const requests = useProfileRequests({ onRequest: onRequestItem, onRequestDiscography, onDone: handleDone });
   const { requestItem, requestMany, busyIds } = requests;
   const albumDetail = useDiscoveryAlbum(onDropOptimistic);
   const { open: openAlbum, close: closeAlbum } = albumDetail;
+  refreshAlbumRef.current = albumDetail.refresh;
   const trackDetail = useDiscoveryTrack();
   const { open: openTrack, close: closeTrack } = trackDetail;
 

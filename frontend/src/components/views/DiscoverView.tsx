@@ -71,17 +71,25 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   const [profileRefreshNonce, setProfileRefreshNonce] = useState<number>(0);
   const { toast, showToast } = useToast();
   const manager = useLibraryManager(isAdmin);
+  const afterCollectingRef = useRef<() => Promise<void>>(async () => {});
   const collecting = useAlbumCollecting({
     onRequest,
     onToast: showToast,
-    onDone: () => {
-      if (route.artistId) setProfileRefreshNonce((n) => n + 1);
-    },
+    onDone: () => afterCollectingRef.current(),
   });
   const forMe = useForMe(discovery.category === 'feed' && !route.artistId && !route.forMeRow, onDropOptimistic);
 
   const { category, query, refresh: refreshDiscovery } = discovery;
   const { reload: reloadForMe } = forMe;
+  const { refresh: refreshAlbum } = album;
+  const isFeedHome = category === 'feed' && !route.artistId && !route.forMeRow;
+  const hasArtistRoute = Boolean(route.artistId);
+  // After "Getting it myself" changes: reload the open album (library id + status) and the feed cards behind it.
+  afterCollectingRef.current = async (): Promise<void> => {
+    if (hasArtistRoute) setProfileRefreshNonce((n) => n + 1);
+    await refreshAlbum();
+    if (isFeedHome) await reloadForMe();
+  };
 
   // Re-fetch active search when returning to the Discover tab (useDiscovery lives in App.tsx).
   const initialSearchRef = useRef(category === 'search' && Boolean(query.trim()));
