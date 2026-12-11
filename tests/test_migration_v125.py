@@ -59,6 +59,11 @@ def test_format_check_constraint_and_cascade(tmp_path: Path) -> None:
         db.close()
 
 
+def _defs(db: Database, table: str) -> dict[str, tuple]:
+    """Column definitions by name (type, notnull, default, pk); ALTER TABLE migrations append, so order is ignored."""
+    return {r[1]: (r[2], r[3], r[4], r[5]) for r in db.conn.execute(f"PRAGMA table_info({table})").fetchall()}
+
+
 def test_fresh_schema_matches_migration_v125(tmp_path: Path) -> None:
     fresh = Database(str(tmp_path / "fresh.db"))
     migrated = Database(str(tmp_path / "migrated.db"))
@@ -67,7 +72,7 @@ def test_fresh_schema_matches_migration_v125(tmp_path: Path) -> None:
         migrated._migration_v125(migrated.conn.cursor())
         migrated.conn.commit()
         for table in ("library_albums", "library_files", "album_physical_copies"):
-            assert _cols(fresh, table) == _cols(migrated, table), table
+            assert _defs(fresh, table) == _defs(migrated, table), table
     finally:
         fresh.close()
         migrated.close()

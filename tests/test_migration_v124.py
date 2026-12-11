@@ -31,6 +31,11 @@ def test_migration_v124_adds_inbox_columns_and_is_idempotent(tmp_path: Path) -> 
         db.close()
 
 
+def _defs(db: Database, table: str) -> dict[str, tuple]:
+    """Column definitions by name (type, notnull, default, pk); ALTER TABLE migrations append, so order is ignored."""
+    return {r[1]: (r[2], r[3], r[4], r[5]) for r in db.conn.execute(f"PRAGMA table_info({table})").fetchall()}
+
+
 def test_fresh_schema_matches_migration_v124(tmp_path: Path) -> None:
     fresh = Database(str(tmp_path / "fresh.db"))
     migrated = Database(str(tmp_path / "migrated.db"))
@@ -41,9 +46,7 @@ def test_fresh_schema_matches_migration_v124(tmp_path: Path) -> None:
         migrated._migration_v124(cur)
         migrated.conn.commit()
 
-        fresh_info = [tuple(r) for r in fresh.conn.execute("PRAGMA table_info(media_management_settings)").fetchall()]
-        mig_info = [tuple(r) for r in migrated.conn.execute("PRAGMA table_info(media_management_settings)").fetchall()]
-        assert fresh_info == mig_info
+        assert _defs(fresh, "media_management_settings") == _defs(migrated, "media_management_settings")
     finally:
         fresh.close()
         migrated.close()
