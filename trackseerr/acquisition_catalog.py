@@ -321,6 +321,7 @@ class ImportCatalogMixin:
                     quality_name=quality_str,
                     size_bytes=file_size,
                     cutoff_met=cutoff_met,
+                    source="download",
                 )
             )
             logger.info(

@@ -11,6 +11,8 @@ from collections import Counter
 from dataclasses import dataclass
 from typing import Any, Optional
 
+from trackseerr.file_source import SOURCES
+
 
 PHYSICAL_FORMATS = ("cd", "vinyl", "cassette", "other")
 
@@ -19,6 +21,13 @@ def _clean_physical(f: Any) -> str:
     cleaned = str(f).strip().lower()
     if cleaned not in PHYSICAL_FORMATS:
         raise ValueError(f"Invalid physical format: {f!r}")
+    return cleaned
+
+
+def _clean_source(s: Any) -> str:
+    cleaned = str(s).strip().lower()
+    if cleaned not in SOURCES:
+        raise ValueError(f"Invalid file source: {s!r}")
     return cleaned
 
 
@@ -46,6 +55,7 @@ class LibraryFacetFilter:
     popularity_max: Optional[int] = None
     tag_ids: tuple[int, ...] = ()
     physical_formats: tuple[str, ...] = ()
+    sources: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "genres", tuple(_clean_genre(g) for g in self.genres))
@@ -65,6 +75,7 @@ class LibraryFacetFilter:
             "physical_formats",
             tuple(_clean_physical(p) for p in self.physical_formats if str(p).strip()),
         )
+        object.__setattr__(self, "sources", tuple(_clean_source(s) for s in self.sources if str(s).strip()))
 
     def is_empty(self) -> bool:
         return not (
@@ -83,6 +94,7 @@ class LibraryFacetFilter:
             or self.popularity_max is not None
             or self.tag_ids
             or self.physical_formats
+            or self.sources
         )
 
     @classmethod
@@ -118,6 +130,7 @@ class LibraryFacetFilter:
             popularity_max=_opt_int(d.get("popularity_max")),
             tag_ids=_tuple_int(d.get("tag_ids")),
             physical_formats=_tuple_str(d.get("physical_formats")),
+            sources=_tuple_str(d.get("sources")),
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -137,6 +150,7 @@ class LibraryFacetFilter:
             "popularity_max": self.popularity_max,
             "tag_ids": list(self.tag_ids),
             "physical_formats": list(self.physical_formats),
+            "sources": list(self.sources),
         }
 
 
@@ -258,6 +272,25 @@ def _physical_clauses(f: LibraryFacetFilter, kind: str) -> tuple[list[str], list
     return [clause], list(f.physical_formats)
 
 
+def _source_clauses(f: LibraryFacetFilter, kind: str) -> tuple[list[str], list[Any]]:
+    if not f.sources:
+        return [], []
+    marks = ", ".join("?" for _ in f.sources)
+    if kind == "artists":
+        clause = (
+            "EXISTS (SELECT 1 FROM library_tracks y JOIN library_files sf ON sf.track_id = y.id "
+            f"WHERE y.artist_id = a.id AND sf.source IN ({marks}))"
+        )
+    elif kind == "albums":
+        clause = (
+            "EXISTS (SELECT 1 FROM library_tracks y JOIN library_files sf ON sf.track_id = y.id "
+            f"WHERE y.album_id = al.id AND sf.source IN ({marks}))"
+        )
+    else:
+        clause = f"t.id IN (SELECT track_id FROM library_files WHERE source IN ({marks}))"
+    return [clause], list(f.sources)
+
+
 def facet_clauses(f: LibraryFacetFilter, kind: str) -> tuple[list[str], list[Any]]:
     if f.is_empty():
         return [], []
@@ -277,6 +310,7 @@ def facet_clauses(f: LibraryFacetFilter, kind: str) -> tuple[list[str], list[Any
         _range_clauses(f, artist_alias),
         _tag_clauses(f, artist_alias),
         _physical_clauses(f, kind),
+        _source_clauses(f, kind),
     ):
         clauses.extend(helper_clauses)
         params.extend(helper_params)
@@ -368,6 +402,12 @@ def library_facets(db: Any) -> dict[str, Any]:
         ).fetchall()
         physical_facet = [{"value": row[0], "count": int(row[1])} for row in physical_rows]
 
+        source_rows = db.conn.execute(
+            "SELECT source, COUNT(*) FROM library_files WHERE source IS NOT NULL "
+            "GROUP BY source ORDER BY COUNT(*) DESC, source ASC"
+        ).fetchall()
+        sources_facet = [{"value": row[0], "count": int(row[1])} for row in source_rows]
+
         return {
             "genres": genres_facet,
             "countries": countries_facet,
@@ -381,4 +421,5 @@ def library_facets(db: Any) -> dict[str, Any]:
             "members_max": members_max,
             "popularity_max": popularity_max,
             "physical_formats": physical_facet,
+            "sources": sources_facet,
         }

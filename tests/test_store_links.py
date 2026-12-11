@@ -311,3 +311,17 @@ def test_store_links_route_unauthenticated(db: Database, config: Config) -> None
 
     res = client.get("/api/store-links", params={"artist": "Röyksopp"})
     assert res.status_code == 401
+
+
+def test_classify_store_matches_registered_domain_on_any_subdomain() -> None:
+    assert classify_store("https://open.qobuz.com/album/abc") == ("qobuz", "Qobuz")
+    assert classify_store("https://play.qobuz.com/album/abc") == ("qobuz", "Qobuz")
+    assert classify_store("https://www.beatport.com/release/x/1") == ("beatport", "Beatport")
+    assert classify_store("https://pro.beatport.com/release/x/1") == ("beatport", "Beatport")
+    assert classify_store("https://us.7digital.com/artist/x") == ("7digital", "7digital")
+    assert classify_store("https://shop.hdtracks.com/x") == ("hdtracks", "HDtracks")
+    assert classify_store("https://www.junodownload.com/x") == ("juno", "Juno Download")
+    assert classify_store("https://m.boomkat.com/x") == ("boomkat", "Boomkat")
+    assert classify_store("https://geo.music.apple.com/us/album/x/1") == ("apple", "Apple Music")
+    # A different domain that merely ends with the same letters is not the store.
+    assert classify_store("https://notqobuz.com/x") == ("notqobuz.com", "notqobuz.com")

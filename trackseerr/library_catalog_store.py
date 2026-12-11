@@ -16,6 +16,8 @@ from typing import Any, Optional, Union
 from trackseerr.album_years import is_placeholder_date, normalize_release_date, plausible_year
 from trackseerr.clients.mbid_enricher import VARIOUS_ARTISTS_MBID
 from trackseerr.exclusions import find_exclusion
+from trackseerr.file_source import source_from_provenance
+from trackseerr.item_history import current_provenance
 from trackseerr.library_monitoring import (
     normalize_secondary_types,
 )
@@ -490,6 +492,27 @@ class LibraryCatalogStoreMixin:
                 for row in rows:
                     out.setdefault(str(row[0]), []).append(str(row[1]))
         return out
+
+    def get_album_file_sources(self, album_ids: list[str]) -> dict[str, tuple[list[str], list[str]]]:
+        """Returns each album's ``(sources, stores)`` of its files (distinct, sorted), batched; unknown ones left out."""
+        ids = [str(a) for a in album_ids]
+        sources: dict[str, set[str]] = {}
+        stores: dict[str, set[str]] = {}
+        with self._lock:
+            for start in range(0, len(ids), 500):
+                chunk = ids[start : start + 500]
+                marks = ",".join("?" for _ in chunk)
+                rows = self.conn.execute(
+                    "SELECT t.album_id, f.source, f.source_store FROM library_files f "
+                    f"JOIN library_tracks t ON t.id = f.track_id WHERE t.album_id IN ({marks}) "
+                    "AND f.source IS NOT NULL",
+                    chunk,
+                ).fetchall()
+                for album_id, source, store in rows:
+                    sources.setdefault(str(album_id), set()).add(str(source))
+                    if store:
+                        stores.setdefault(str(album_id), set()).add(str(store))
+        return {aid: (sorted(found), sorted(stores.get(aid, set()))) for aid, found in sources.items()}
 
     def set_album_collecting(self, album_id: str, collecting: bool) -> bool:
         """Marks or clears an album's 'getting it myself' flag and drops parked delayed grabs when setting."""
@@ -1910,14 +1933,15 @@ class LibraryCatalogStoreMixin:
             size_bytes = int(d.get("size_bytes", 0))
             cutoff_met = 1 if d.get("cutoff_met", True) else 0
             date_added = d.get("date_added")
+            source, source_store = self._file_source_values(d)
 
             self.conn.execute(
                 """
                 INSERT INTO library_files (
                     id, track_id, file_path, relative_path, codec, bitrate,
                     sample_rate, bits_per_sample, quality_name, size_bytes,
-                    cutoff_met, date_added, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), CURRENT_TIMESTAMP)
+                    cutoff_met, date_added, updated_at, source, source_store
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), CURRENT_TIMESTAMP, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET
                     track_id = excluded.track_id,
                     file_path = excluded.file_path,
@@ -1929,6 +1953,8 @@ class LibraryCatalogStoreMixin:
                     quality_name = excluded.quality_name,
                     size_bytes = excluded.size_bytes,
                     cutoff_met = excluded.cutoff_met,
+                    source_store = CASE WHEN excluded.source IS NOT NULL THEN excluded.source_store ELSE library_files.source_store END,
+                    source = COALESCE(excluded.source, library_files.source),
                     updated_at = CURRENT_TIMESTAMP
                 """,
                 (
@@ -1944,6 +1970,8 @@ class LibraryCatalogStoreMixin:
                     size_bytes,
                     cutoff_met,
                     date_added,
+                    source,
+                    source_store,
                 ),
             )
             if newly_linked:
@@ -1954,6 +1982,13 @@ class LibraryCatalogStoreMixin:
         if fl is None:
             raise RuntimeError(f"Failed to upsert library file {file_id}")
         return fl
+
+    @staticmethod
+    def _file_source_values(d: dict[str, Any]) -> tuple[Optional[str], Optional[str]]:
+        """Explicit source on the record wins; otherwise it comes from the ambient grab provenance."""
+        if d.get("source"):
+            return str(d["source"]), (str(d["source_store"]) if d.get("source_store") else None)
+        return source_from_provenance(current_provenance())
 
     def upsert_library_files_batch(
         self, files: list[Union[LibraryFile, dict[str, Any]]]
@@ -1986,14 +2021,15 @@ class LibraryCatalogStoreMixin:
                 size_bytes = int(d.get("size_bytes", 0))
                 cutoff_met = 1 if d.get("cutoff_met", True) else 0
                 date_added = d.get("date_added")
+                source, source_store = self._file_source_values(d)
 
                 self.conn.execute(
                     """
                     INSERT INTO library_files (
                         id, track_id, file_path, relative_path, codec, bitrate,
                         sample_rate, bits_per_sample, quality_name, size_bytes,
-                        cutoff_met, date_added, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), CURRENT_TIMESTAMP)
+                        cutoff_met, date_added, updated_at, source, source_store
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), CURRENT_TIMESTAMP, ?, ?)
                     ON CONFLICT(id) DO UPDATE SET
                         track_id = excluded.track_id,
                         file_path = excluded.file_path,
@@ -2005,6 +2041,8 @@ class LibraryCatalogStoreMixin:
                         quality_name = excluded.quality_name,
                         size_bytes = excluded.size_bytes,
                         cutoff_met = excluded.cutoff_met,
+                        source_store = CASE WHEN excluded.source IS NOT NULL THEN excluded.source_store ELSE library_files.source_store END,
+                        source = COALESCE(excluded.source, library_files.source),
                         updated_at = CURRENT_TIMESTAMP
                     """,
                     (
@@ -2020,6 +2058,8 @@ class LibraryCatalogStoreMixin:
                         size_bytes,
                         cutoff_met,
                         date_added,
+                        source,
+                        source_store,
                     ),
                 )
                 if newly_linked:

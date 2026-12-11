@@ -34,6 +34,8 @@ class LibraryFileRecord(ApiModel):
     cutoff_met: Optional[bool] = None
     date_added: Optional[str] = None
     updated_at: Optional[str] = None
+    source: Optional[str] = None  # native: download, purchase, rip, manual or inbox (empty = unknown)
+    source_store: Optional[str] = None  # native: the store a purchase came from
     quality: Optional[str] = None  # Lidarr mode only: the quality name of the track file
 
 
@@ -239,6 +241,8 @@ class LibraryAlbumRecord(ApiModel):
     collecting_since: Optional[str] = None
     physical_formats: list[str] = Field(default_factory=list)  # native: copies you own (cd, vinyl, cassette, other)
     physical_plan: Optional[str] = None  # native: rip, download or none
+    file_sources: list[str] = Field(default_factory=list)  # native: where this album's files came from
+    file_source_stores: list[str] = Field(default_factory=list)  # native: stores its purchased files came from
     compilation_artist: Optional[str] = None
     path: Optional[str] = None
     cover_url: Optional[str] = None
@@ -367,6 +371,7 @@ class LibraryFacetsResponse(ApiModel):
     album_types: list[FacetCount]
     artist_types: list[FacetCount]
     physical_formats: list[FacetCount] = Field(default_factory=list)
+    sources: list[FacetCount] = Field(default_factory=list)
     year_min: Optional[int] = None
     year_max: Optional[int] = None
     formed_min: Optional[int] = None

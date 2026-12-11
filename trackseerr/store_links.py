@@ -73,8 +73,10 @@ def classify_store(url: str) -> Optional[tuple[str, str]]:
 
     if host in _HOST_MAP:
         return _HOST_MAP[host]
-    if host.endswith(".bandcamp.com"):
-        return ("bandcamp", "Bandcamp")
+    # Known stores match on their registered domain, so any subdomain (open.qobuz.com, geo.music.apple.com) counts.
+    for domain, found in _HOST_MAP.items():
+        if host.endswith("." + domain):
+            return found
     if host.startswith("amazon.") and len(host) > len("amazon."):
         return ("amazon", "Amazon")
     return (host, host)
