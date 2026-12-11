@@ -25,7 +25,7 @@ class DiscoveryItem(ApiModel):
     cover_url: Optional[str] = None
     preview_url: Optional[str] = None
     release_date: Optional[str] = None
-    status: Optional[str] = None  # available | in_library | partial | cutoff_unmet | monitored | processing | requested | rejected | none
+    status: Optional[str] = None  # available | in_library | partial | cutoff_unmet | collecting | monitored | processing | requested | rejected | none
     quality: Optional[str] = None
     request_id: Optional[str] = None
     library_artist_id: Optional[str] = None  # admin sessions only (see annotate_item_statuses)
@@ -173,7 +173,7 @@ class ProfileAlbum(ApiModel):
     release_date: Optional[str] = None
     record_type: Optional[str] = None
     track_count: Optional[int] = None
-    status: Optional[str] = None  # available | in_library | partial | cutoff_unmet | monitored | processing | requested | rejected | none
+    status: Optional[str] = None  # available | in_library | partial | cutoff_unmet | collecting | monitored | processing | requested | rejected | none
     request_id: Optional[str] = None
     quality: Optional[str] = None  # admin-only
     year: Optional[int] = None

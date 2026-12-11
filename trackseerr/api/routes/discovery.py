@@ -509,6 +509,12 @@ def _apply_item_status(
 ) -> None:
     """Applies canonical library/request/monitored status fields to a single discovery item dict."""
     if avail and avail.get("in_library"):
+        if avail.get("collecting") and avail.get("status") not in ("available", "in_library"):
+            it["status"] = "collecting"
+            it["quality"] = avail.get("quality")
+            if matched_req:
+                it["request_id"] = matched_req.get("id")
+            return
         if not _has_no_files(avail, item_type=_item_type(it)):
             it["status"] = avail["status"]
             it["quality"] = avail.get("quality")

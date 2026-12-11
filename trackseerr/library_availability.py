@@ -32,6 +32,8 @@ def _artist_row(
 
 def _build_track_availability(db: Database, track_row: dict[str, Any]) -> dict[str, Any]:
     file_row = db.get_library_file_for_track(track_row["id"])
+    album_id = track_row.get("album_id")
+    collecting = bool(album_id and db.album_collecting_since(str(album_id)))
     if file_row:
         cutoff_met = bool(file_row.get("cutoff_met", True))
         return {
@@ -41,6 +43,7 @@ def _build_track_availability(db: Database, track_row: dict[str, Any]) -> dict[s
             "quality": file_row.get("quality_name"),
             "file_count": 1,
             "track_count": 1,
+            "collecting": collecting,
         }
     return {
         "in_library": True,
@@ -49,6 +52,7 @@ def _build_track_availability(db: Database, track_row: dict[str, Any]) -> dict[s
         "quality": None,
         "file_count": 0,
         "track_count": 1,
+        "collecting": collecting,
     }
 
 
@@ -98,6 +102,7 @@ def _build_album_availability(db: Database, album_row: dict[str, Any]) -> dict[s
         "quality": first_quality,
         "file_count": file_count,
         "track_count": track_count,
+        "collecting": bool(album_row.get("collecting_since")),
     }
 
 

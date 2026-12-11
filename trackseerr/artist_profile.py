@@ -128,6 +128,7 @@ class LibrarySource:
                 "track_count": int(alb.get("total_tracks") or stored.get(alb["id"], 0) or 0),
                 "track_file_count": with_files.get(alb["id"], 0),
                 "monitored": bool(alb.get("monitored", True)),
+                "collecting": bool(alb.get("collecting_since")),
                 "foreign_album_id": alb.get("foreign_album_id"),
             }
             for alb in albums
@@ -194,6 +195,14 @@ def ownership_status(have: int, total: int) -> str:
     return "partial"
 
 
+def _album_status(have: int, total: int, collecting: bool) -> str:
+    """Ownership status, or ``collecting`` when the admin is getting a not fully owned album themselves."""
+    status = ownership_status(have, total)
+    if collecting and status != "in_library":
+        return "collecting"
+    return status
+
+
 def match_discography(
     groups: dict[str, list[dict[str, Any]]], library_albums: list[dict[str, Any]]
 ) -> tuple[dict[str, list[dict[str, Any]]], list[dict[str, Any]]]:
@@ -227,7 +236,7 @@ def match_discography(
                     library_album_id=best["id"],
                     have_tracks=have,
                     total_tracks=total,
-                    status=ownership_status(have, total),
+                    status=_album_status(have, total, bool(best.get("collecting"))),
                 )
             items.append(item)
         out[group] = items
@@ -250,7 +259,7 @@ def match_discography(
                 "library_album_id": alb["id"],
                 "have_tracks": have,
                 "total_tracks": total,
-                "status": ownership_status(have, total),
+                "status": _album_status(have, total, bool(alb.get("collecting"))),
             }
         )
     return out, library_only
