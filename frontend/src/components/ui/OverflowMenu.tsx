@@ -32,6 +32,8 @@ export interface OverflowMenuProps {
   triggerIcon?: React.ReactNode;
   /** When set, renders a full-width labelled TapeDeck-style trigger button instead of the icon-only button. */
   triggerLabel?: string;
+  /** `external` colours the labelled trigger as an out-link key (pink): the menu opens other sites. */
+  triggerTone?: 'default' | 'external';
   triggerBadge?: React.ReactNode;
   className?: string;
 }
@@ -43,6 +45,7 @@ export const OverflowMenu: React.FC<OverflowMenuProps> = ({
   attention = false,
   triggerIcon,
   triggerLabel,
+  triggerTone = 'default',
   triggerBadge,
   className = '',
 }) => {
@@ -180,7 +183,11 @@ export const OverflowMenu: React.FC<OverflowMenuProps> = ({
         }}
         className={
           triggerLabel
-            ? "tape-deck-btn relative inline-flex w-full items-center justify-center gap-1.5 sm:gap-2 font-semibold after:absolute after:content-[''] after:inset-x-0 after:-inset-y-[2px] sm:after:hidden uppercase tracking-wider select-none rounded-[3px] transition-all duration-75 active:translate-y-[2px] text-xs px-2.5 py-1 min-h-[36px] sm:py-1.5 sm:min-h-[32px] text-neutral-300 hover:text-white focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
+            ? `tape-deck-btn relative inline-flex w-full items-center justify-center gap-1.5 sm:gap-2 font-semibold after:absolute after:content-[''] after:inset-x-0 after:-inset-y-[2px] sm:after:hidden uppercase tracking-wider select-none rounded-[3px] transition-all duration-75 active:translate-y-[2px] text-xs px-2.5 py-1 min-h-[36px] sm:py-1.5 sm:min-h-[32px] focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d] ${
+                triggerTone === 'external'
+                  ? 'border-[#ba478f]/40 bg-[#ba478f]/20 text-[#e599cf] hover:bg-[#ba478f]/30'
+                  : 'text-neutral-300 hover:text-white'
+              }`
             : 'relative inline-flex h-9 w-9 items-center justify-center rounded-[3px] text-neutral-400 hover:text-white hover:bg-[#1c1c1c] focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]'
         }
       >

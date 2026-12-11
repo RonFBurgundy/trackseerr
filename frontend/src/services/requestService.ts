@@ -55,6 +55,8 @@ export interface CreateRequestPayload {
   foreign_id?: string;
   preview_url?: string;
   release_date?: string;
+  /** Admin album requests only: add to the library as "Getting it myself" without searching. */
+  collecting?: boolean;
 }
 
 export async function createRequest(payload: CreateRequestPayload): Promise<RequestItem> {

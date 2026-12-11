@@ -18,7 +18,13 @@ export function isPendingStatus(status: DiscoveryStatus | undefined): boolean {
 
 /** Statuses meaning the release already has an active request or is monitored in the library. */
 export function isActiveStatus(status: DiscoveryStatus | undefined): boolean {
-  return status === 'requested' || status === 'pending' || status === 'processing' || status === 'monitored';
+  return (
+    status === 'requested' ||
+    status === 'pending' ||
+    status === 'processing' ||
+    status === 'monitored' ||
+    status === 'collecting'
+  );
 }
 
 /** Status to display: server owned or active statuses win; otherwise the optimistic status for that id, else the server status. */
@@ -43,7 +49,15 @@ export function profileAlbumToItem(album: ArtistProfileAlbum, status: DiscoveryS
     type: 'album',
     status,
     artist_discovery_id: album.artist_discovery_id ?? undefined,
+    library_album_id: album.library_album_id ?? undefined,
   };
+}
+
+/** Library album id of a Discover album, from the item or a `library:album:<id>` Discover id; null for catalog-only albums. */
+export function libraryAlbumIdOf(item: DiscoveryItem): string | null {
+  if (item.library_album_id) return item.library_album_id;
+  const prefix = 'library:album:';
+  return item.id.startsWith(prefix) ? item.id.slice(prefix.length) : null;
 }
 
 export function profileTrackToItem(track: ArtistProfileTrack, artist: string, cover?: string): DiscoveryItem {

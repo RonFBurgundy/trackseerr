@@ -17,7 +17,7 @@ import {
   Tag,
   User,
 } from 'lucide-react';
-import type { AlbumItem, ArtistDiscographyAlbum, AudioPreviewTrack, DiscoveryItem, DiscoveryStatus } from '@/types/models';
+import type { AlbumItem, ArtistDiscographyAlbum, AudioPreviewTrack, DiscoveryItem, DiscoveryStatus, RequestItemOptions } from '@/types/models';
 import type { UseIssuesReturn } from '@/hooks/useIssues';
 import { MONITOR_OPTIONS } from '@/types/monitoring';
 import type { MetadataProfilePreview } from '@/types/metadataProfiles';
@@ -87,7 +87,7 @@ export interface ArtistDetailProps {
   onToggleTrackMonitored: (trackId: number | string, monitored: boolean) => Promise<void>;
   onToast: (msg: string, tone?: 'ok' | 'error') => void;
   /** Request flow shared with Discover, for the admin-only rest-of-discography section. */
-  onRequestItem: (item: DiscoveryItem) => Promise<void>;
+  onRequestItem: (item: DiscoveryItem, options?: RequestItemOptions) => Promise<void>;
   onRequestDiscography: (artist: string, albums: ArtistDiscographyAlbum[]) => Promise<void>;
   onViewInDiscover: (discoveryId: string) => void;
   /** Release detail modal wiring for the rest-of-discography section. */
@@ -433,7 +433,7 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
       children: artistStoreLinks.map((link) => ({
         key: `store-${link.store}-${link.url}`,
         label: link.label,
-        icon: <ExternalLink className="h-3.5 w-3.5" />,
+        icon: <ExternalLink className="h-3.5 w-3.5 text-[#e599cf]" />,
         onSelect: () => {
           window.open(link.url, '_blank', 'noopener,noreferrer');
         },
@@ -748,6 +748,8 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
           onDropOptimistic={onDropOptimistic}
           onAlbumAdded={handleAlbumAdded}
           issuesHook={issuesHook}
+          onToast={onToast}
+          canCollect={!lidarrMode}
         />
       )}
       <ConfirmDialog

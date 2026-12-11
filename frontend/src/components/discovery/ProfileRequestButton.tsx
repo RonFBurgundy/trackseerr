@@ -26,6 +26,13 @@ export const ProfileRequestButton: React.FC<ProfileRequestButtonProps> = React.m
         </TapeDeckButton>
       );
     }
+    if (status === 'collecting') {
+      return (
+        <TapeDeckButton size={size} disabled className={`text-status-collecting border-status-collecting/30 ${className}`} icon={<Check className={iconClass} />}>
+          Getting it myself
+        </TapeDeckButton>
+      );
+    }
     if (status === 'monitored') {
       return (
         <TapeDeckButton size={size} disabled className={`text-info-400 border-info-500/30 ${className}`} icon={<Check className={iconClass} />}>

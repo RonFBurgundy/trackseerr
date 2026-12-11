@@ -1,6 +1,7 @@
-import React from 'react';
-import { Check, Pause, Play } from 'lucide-react';
-import { ObsidianModal, TapeDeckButton, CassetteLoader } from '@/components/ui';
+import React, { useState } from 'react';
+import { Check, ExternalLink, Pause, Play, ShoppingBag } from 'lucide-react';
+import { CassetteLoader, MonitorLed, ObsidianModal, OverflowMenu, TapeDeckButton, type OverflowMenuItem } from '@/components/ui';
+import { useStoreLinks } from '@/hooks/useStoreLinks';
 import { formatCalendarDate } from '@/components/lists';
 import { IssueReportButton } from '@/components/issues';
 import type { UseIssuesReturn } from '@/hooks/useIssues';
@@ -9,7 +10,8 @@ import type { AudioPreviewTrack, DiscoveryItem, DiscoveryStatus } from '@/types/
 import { MEDIA_ISSUE_TYPES } from '@/types/models';
 import { ArtistNameLink } from './ArtistNameLink';
 import { ProfileRequestButton } from './ProfileRequestButton';
-import { effectiveStatus, isActiveStatus, isOwnedStatus } from './profileItems';
+import { ProfileStatusBadge } from './ProfileStatusBadge';
+import { effectiveStatus, isActiveStatus, isOwnedStatus, libraryAlbumIdOf } from './profileItems';
 
 export interface DiscoveryAlbumModalProps {
   album: DiscoveryItem;
@@ -28,6 +30,12 @@ export interface DiscoveryAlbumModalProps {
   onOpenTrack: (item: DiscoveryItem) => void;
   /** Open the album artist's profile (only offered when the album carries `artist_discovery_id`). */
   onOpenArtist: (discoveryId: string) => void;
+  /** Admin in native mode: offer the "Getting it myself" toggle in the Where to buy menu. */
+  canCollect?: boolean;
+  /** A collecting change is in flight. */
+  collectingBusy?: boolean;
+  /** Turn "Getting it myself" on or off; resolves true when the change went through. */
+  onSetCollecting?: (collecting: boolean) => Promise<boolean>;
 }
 
 /** Album tracklist modal: header, full-album request in the footer and per-track preview/request rows. */
@@ -46,8 +54,55 @@ export const DiscoveryAlbumModal: React.FC<DiscoveryAlbumModalProps> = ({
   onRequestTrack,
   onOpenTrack,
   onOpenArtist,
+  canCollect = false,
+  collectingBusy = false,
+  onSetCollecting,
 }) => {
-  const albumStatus = effectiveStatus(album.status, album.id, requestedIds);
+  const serverStatus = effectiveStatus(album.status, album.id, requestedIds);
+  // The toggle answers at once; the server status catches up the next time the album opens.
+  const [collectingOverride, setCollectingOverride] = useState<boolean | null>(null);
+  const albumStatus: DiscoveryStatus =
+    collectingOverride === null ? serverStatus : collectingOverride ? 'collecting' : serverStatus === 'collecting' ? 'monitored' : serverStatus;
+  const isCollecting = albumStatus === 'collecting';
+  const { links: storeLinks, loading: storeLinksLoading } = useStoreLinks(
+    { releaseGroupMbid: null, artist: album.artist, album: album.title },
+    true
+  );
+
+  const buyItems: OverflowMenuItem[] = [];
+  if (canCollect && onSetCollecting) {
+    // An album added from the catalog has no library id here yet, so it can only be switched off from the library.
+    const cannotUndo = isCollecting && libraryAlbumIdOf(album) === null;
+    buyItems.push({
+      key: 'collecting',
+      label: 'Getting it myself',
+      icon: <MonitorLed state="collecting" />,
+      checked: isCollecting,
+      disabled: collectingBusy || cannotUndo,
+      title: cannotUndo
+        ? 'Turn this off from the album in your library'
+        : 'Add it to your library without automatic downloads while you buy or rip it',
+      onSelect: () => {
+        void onSetCollecting(!isCollecting).then((ok) => {
+          if (ok) setCollectingOverride(!isCollecting);
+        });
+      },
+    });
+  }
+  if (storeLinksLoading) {
+    buyItems.push({ key: 'loading-stores', label: 'Loading stores…', disabled: true, onSelect: () => {} });
+  } else {
+    for (const link of storeLinks) {
+      buyItems.push({
+        key: `store-${link.store}-${link.url}`,
+        label: link.label,
+        icon: <ExternalLink className="h-3.5 w-3.5 text-[#e599cf]" />,
+        onSelect: () => {
+          window.open(link.url, '_blank', 'noopener,noreferrer');
+        },
+      });
+    }
+  }
   const isInLibrary = isOwnedStatus(albumStatus);
   // Reports are about media we have, so only for items that are (partly) in the library.
   const canReport = isInLibrary || albumStatus === 'partial';
@@ -66,6 +121,14 @@ export const DiscoveryAlbumModal: React.FC<DiscoveryAlbumModalProps> = ({
         <div className="flex w-full flex-col items-stretch justify-between gap-2 sm:flex-row sm:items-center">
           <span className="text-center font-mono text-xs text-neutral-400 sm:text-left">{tracks.length} Tracks</span>
           <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center">
+            <OverflowMenu
+              label="Where to buy"
+              triggerLabel="Where to buy"
+              triggerTone="external"
+              triggerIcon={<ShoppingBag className="h-3.5 w-3.5" />}
+              items={buyItems}
+              className="w-full sm:w-auto"
+            />
             <ProfileRequestButton
               size="md"
               status={albumStatus}
@@ -100,6 +163,7 @@ export const DiscoveryAlbumModal: React.FC<DiscoveryAlbumModalProps> = ({
                 <Check className="h-3 w-3" /> In Library
               </span>
             )}
+            {isCollecting && <ProfileStatusBadge status="collecting" />}
             {canReport && (
               <div>
                 <IssueReportButton

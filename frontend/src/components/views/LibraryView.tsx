@@ -3,7 +3,7 @@ import { CheckSquare, Disc, FileText, FileWarning, Copy, FolderInput, HardDrive,
 import type { UseLibraryReturn, LibraryTab } from '@/hooks/useLibrary';
 import type { AppRoute, LibraryRoute, NavigateOptions } from '@/hooks/useAppRoute';
 import { useLibraryDrilldown } from '@/hooks/useLibraryDrilldown';
-import type { AlbumItem, ArtistDiscographyAlbum, AudioPreviewTrack, DiscoveryItem, DiscoveryStatus, User as UserModel } from '@/types/models';
+import type { AlbumItem, ArtistDiscographyAlbum, AudioPreviewTrack, DiscoveryItem, DiscoveryStatus, RequestItemOptions, User as UserModel } from '@/types/models';
 import { useAddToCollection } from '@/hooks/useAddToCollection';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { useLibraryManager } from '@/hooks/useLibraryManager';
@@ -60,7 +60,7 @@ export interface LibraryViewProps {
   /** Step up to `parent`: history back when the previous entry is that parent, otherwise replace with it. */
   onNavigateUp: (parent: AppRoute) => void;
   /** Request flow shared with Discover (rest-of-discography requests on the artist page). */
-  onRequestItem: (item: DiscoveryItem) => Promise<void>;
+  onRequestItem: (item: DiscoveryItem, options?: RequestItemOptions) => Promise<void>;
   onRequestDiscography: (artist: string, albums: ArtistDiscographyAlbum[]) => Promise<void>;
   /** Admin report keys on the album modal. */
   issuesHook: UseIssuesReturn;

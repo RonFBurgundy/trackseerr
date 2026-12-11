@@ -30,6 +30,8 @@ export interface RequestableItem {
   type?: string;
   preview_url?: string;
   release_date?: string;
+  /** Admin album requests only: add as "Getting it myself" without searching. */
+  collecting?: boolean;
 }
 
 const LOCAL_ID_PREFIXES = ['library:', 'lastfm:', 'listenbrainz:'] as const;
@@ -188,6 +190,7 @@ export function useRequests(enabled: boolean = true, options?: UseRequestsOption
           foreign_id: toRequestForeignId(item.id),
           preview_url: item.preview_url,
           release_date: item.release_date,
+          ...(item.collecting ? { collecting: true } : {}),
         });
         await refresh();
         return created;

@@ -1,9 +1,9 @@
 import { useCallback, useState } from 'react';
-import type { ArtistDiscographyAlbum, DiscoveryItem } from '@/types/models';
+import type { ArtistDiscographyAlbum, DiscoveryItem, RequestItemOptions } from '@/types/models';
 import { errorMessage } from '@/services/apiClient';
 
 export interface UseProfileRequestsOptions {
-  onRequest: (item: DiscoveryItem) => Promise<void>;
+  onRequest: (item: DiscoveryItem, options?: RequestItemOptions) => Promise<void>;
   onRequestDiscography: (artist: string, albums: ArtistDiscographyAlbum[]) => Promise<void>;
   /** Called after a successful request so the profile picks up the new statuses. */
   onDone: () => Promise<void>;

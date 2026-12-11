@@ -26,6 +26,9 @@ export const ProfileStatusBadge: React.FC<ProfileStatusBadgeProps> = React.memo(
     const counts = have != null && total != null ? ` ${have}/${total}` : '';
     return <StatusChip solid tone="attention" className={className}>Partial{counts}</StatusChip>;
   }
+  if (status === 'collecting') {
+    return <StatusChip solid tone="collecting" className={className}>Getting it myself</StatusChip>;
+  }
   if (status === 'monitored') {
     return <StatusChip solid tone="info" className={className}>Monitored</StatusChip>;
   }
