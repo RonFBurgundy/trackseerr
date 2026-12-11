@@ -650,6 +650,23 @@ def _nearest_existing(path: Path) -> Optional[Path]:
     return None
 
 
+def _inbox_path_errors(mm: dict[str, Any], lib: Optional[Path]) -> list[str]:
+    """Validation errors for ``inbox_folder_path`` against the library, recycle, and quarantine folders."""
+    raw = str(mm.get("inbox_folder_path") or "").strip()
+    if not raw:
+        return []
+    if not os.path.isabs(raw):
+        return ["Inbox folder path must be absolute"]
+    p = _resolved(raw)
+    errors: list[str] = []
+    if lib is not None and _under(p, lib):
+        errors.append("Inbox folder must not be the library folder or inside it")
+    eff_r, eff_q = effective_recycle_path(mm), effective_quarantine_path(mm)
+    if any(other is not None and (_under(p, other) or _under(other, p)) for other in (eff_r, eff_q)):
+        errors.append("Inbox folder must not be inside the recycle bin or quarantine folder, or contain them")
+    return errors
+
+
 def validate_storage_paths(
     mm: dict[str, Any], client_roots: Iterable[Path]
 ) -> tuple[list[str], list[str]]:
@@ -691,4 +708,5 @@ def validate_storage_paths(
     if eff_r is not None and eff_q is not None and (configured.get("recycle_bin_path") or configured.get("quarantine_folder_path")):
         if _under(eff_r, eff_q) or _under(eff_q, eff_r):
             errors.append("The recycle bin and quarantine folders must not be inside each other")
+    errors.extend(_inbox_path_errors(mm, lib))
     return errors, warnings

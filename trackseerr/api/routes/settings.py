@@ -195,6 +195,12 @@ class MediaManagementSettingsModel(ApiModel):
         description="Keep the same song from more than one release; off skips songs already owned on another release",
     )
     staging_folder_path: str = Field("", description="Optional extra allowed import folder; empty means download clients' folders only")
+    inbox_folder_path: str = Field(
+        "", description="Folder for CD rips and store downloads; files there are imported into the library"
+    )
+    inbox_auto_import: bool = Field(
+        True, description="Import inbox files automatically when every file matches one album"
+    )
     import_mode: Literal["move", "hardlink", "copy"] = Field(
         "move", description="Import mode: move, hardlink or copy (hardlink and copy keep the source so torrents keep seeding)"
     )
@@ -275,6 +281,8 @@ class MediaManagementUpdateModel(BaseModel):
     rename_artist_folders: bool | None = None
     allow_multiple_editions: bool | None = None
     staging_folder_path: str | None = None
+    inbox_folder_path: str | None = None
+    inbox_auto_import: bool | None = None
     import_mode: Literal["move", "hardlink", "copy"] | None = None
     torrent_hardlink_tags: Literal["copy_and_tag", "keep_hardlink"] | None = None
     write_audio_tags: bool | None = None
@@ -331,6 +339,8 @@ class PreviewRequestModel(BaseModel):
     rename_artist_folders: bool | None = None
     allow_multiple_editions: bool | None = None
     staging_folder_path: str | None = None
+    inbox_folder_path: str | None = None
+    inbox_auto_import: bool | None = None
     import_mode: Literal["move", "hardlink", "copy"] | None = None
     torrent_hardlink_tags: Literal["copy_and_tag", "keep_hardlink"] | None = None
     seed_complete_action: Literal["keep", "remove", "remove_and_delete"] | None = None
@@ -531,7 +541,13 @@ def _handle_secret_key_update(
         updates[field_name] = key.strip() or None
 
 
-_STORAGE_PATH_KEYS = ("recycle_bin_path", "quarantine_folder_path", "root_folder_path", "staging_folder_path")
+_STORAGE_PATH_KEYS = (
+    "recycle_bin_path",
+    "quarantine_folder_path",
+    "root_folder_path",
+    "staging_folder_path",
+    "inbox_folder_path",
+)
 
 
 @router.get(
