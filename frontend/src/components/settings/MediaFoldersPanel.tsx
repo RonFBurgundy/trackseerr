@@ -30,6 +30,7 @@ export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const rootId = useId();
   const stagingId = useId();
+  const inboxId = useId();
   const importModeId = useId();
   const hardlinkTagsId = useId();
   const seedActionId = useId();
@@ -174,6 +175,41 @@ export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({
             </SettingHelp>
           </div>
         </AdvancedSetting>
+
+        <div className="col-span-full space-y-4">
+          <div>
+            <label htmlFor={inboxId} className={labelClass}>Inbox folder</label>
+            <input
+              id={inboxId}
+              name="inbox_folder_path"
+              type="text"
+              value={settings?.inbox_folder_path || ''}
+              onChange={(e) => onChange((prev) => (prev ? { ...prev, inbox_folder_path: e.target.value } : null))}
+              placeholder="Optional, for example /inbox"
+              className={`${inputClass} font-mono`}
+            />
+            <SettingHelp more="Files there go through the same matching, tagging and naming as downloads. Folders that don't clearly match one album wait for Manual import. It can never be inside your library.">
+              For CD rips and music you bought. Checked every 15 minutes.
+            </SettingHelp>
+          </div>
+
+          <div className="flex flex-col justify-end">
+            <div className="flex items-center justify-between pb-2">
+              <span className="text-xs font-mono text-neutral-300">Import the inbox automatically</span>
+              <TactileSwitch
+                checked={settings?.inbox_auto_import ?? true}
+                onChange={(val) =>
+                  onChange((prev) => (prev ? { ...prev, inbox_auto_import: val } : null))
+                }
+                disabled={!settings?.inbox_folder_path?.trim()}
+                label="Import the inbox automatically"
+              />
+            </div>
+            <SettingHelp>
+              Off: every inbox folder waits for Manual import.
+            </SettingHelp>
+          </div>
+        </div>
 
         <div className="col-span-full">
           <NamingFormatsEditor
