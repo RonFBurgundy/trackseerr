@@ -70,6 +70,17 @@ contributions. Priority: P1 = user-facing bug or data risk, P2 = noticeable fric
       cookies, storing others' credentials) or taking payment in TrackSeerr.
     Split: upload + quarantine API and gateway rules → review queue → requester UI.
 
+## From the 2026-12-11 concerts round
+
+46. **P3 · Settings search can't find the concert keys.** Add Ticketmaster / SeatGeek / Edmtrain entries to
+    `frontend/src/components/layout/navSearchIndex.ts` (next to the AcoustID ones, leaf `metadata`).
+47. **P3 · Flaky test: `tests/test_pending_hardening.py::test_dead_request_is_dropped[available]`.** Failed once in CI
+    (2026-12-11, run 48850854177: `park()` got no `delayed` result) and passed on every local and later CI run. The same
+    log shows background threads hitting a closed DB (`no such table: user_notification_prefs`), so suspect a thread from
+    another test leaking state. Find the leaking thread before it hides a real failure.
+48. **P3 · Concerts follow-ups.** SeatGeek and Edmtrain clients (keys are stored, nothing fetches yet); put the Discover
+    "Upcoming shows near you" row into the hide/reorder layout.
+
 ## Done
 
 Shipped items, one line each. Details are in the commit and in `CHANGELOG.md`.
