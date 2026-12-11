@@ -44,7 +44,7 @@ export const ShowCard: React.FC<ShowCardProps> = React.memo(({ show, onToggleSav
   ];
 
   return (
-    <MachinedCard className={`flex flex-col overflow-hidden ${className}`}>
+    <MachinedCard className={`flex flex-col overflow-hidden [container-type:inline-size] ${className}`}>
       <div className="relative aspect-square w-full bg-[#1c1c1c] overflow-hidden">
         {show.image_url ? (
           <img
@@ -83,24 +83,26 @@ export const ShowCard: React.FC<ShowCardProps> = React.memo(({ show, onToggleSav
 
         <div className="flex flex-col gap-1.5">
           {show.ticket_url && (
-            <a href={show.ticket_url} target="_blank" rel="noopener noreferrer" className={OUT_LINK_CLASS}>
-              <ExternalLink className="h-3.5 w-3.5" />
-              {showLinkLabel(show)}
+            <a href={show.ticket_url} target="_blank" rel="noopener noreferrer" className={`${OUT_LINK_CLASS} w-full min-w-0`}>
+              <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+              <span className="min-w-0 truncate">{showLinkLabel(show)}</span>
             </a>
           )}
-          <div className="flex items-center gap-1.5">
+          <div className="flex min-w-0 items-center gap-1.5">
             <TapeDeckButton
               type="button"
               size="sm"
               variant={show.saved ? 'default' : 'amber'}
               aria-pressed={show.saved}
               onClick={() => onToggleSaved(show)}
-              className="min-w-0 flex-1 whitespace-nowrap"
+              className="min-w-0 flex-1 overflow-hidden whitespace-nowrap !px-1"
               aria-label={show.saved ? 'Remove from calendar' : 'Add to calendar'}
               title={show.saved ? 'Remove from calendar' : 'Add to calendar'}
               icon={show.saved ? <CalendarCheck className="h-3.5 w-3.5" /> : <CalendarPlus className="h-3.5 w-3.5" />}
             >
-              {show.saved ? 'Saved' : 'Calendar'}
+              <span className="hidden truncate [@container(min-width:9.5rem)]:inline">
+                {show.saved ? 'Saved' : 'Calendar'}
+              </span>
             </TapeDeckButton>
             <OverflowMenu items={menuItems} label={`More actions for ${headliner}`} />
           </div>
