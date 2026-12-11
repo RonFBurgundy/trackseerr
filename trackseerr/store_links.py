@@ -1,0 +1,136 @@
+"""Where-to-buy store link classification, ranking, and Bandcamp search fallback."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Iterable, Optional
+from urllib.parse import quote_plus, urlsplit
+
+STORE_ORDER: tuple[str, ...] = (
+    "bandcamp",
+    "qobuz",
+    "hdtracks",
+    "7digital",
+    "beatport",
+    "juno",
+    "boomkat",
+)
+
+_STORE_INDEX: dict[str, int] = {store: idx for idx, store in enumerate(STORE_ORDER)}
+
+_HOST_MAP: dict[str, tuple[str, str]] = {
+    "bandcamp.com": ("bandcamp", "Bandcamp"),
+    "qobuz.com": ("qobuz", "Qobuz"),
+    "hdtracks.com": ("hdtracks", "HDtracks"),
+    "7digital.com": ("7digital", "7digital"),
+    "beatport.com": ("beatport", "Beatport"),
+    "junodownload.com": ("juno", "Juno Download"),
+    "boomkat.com": ("boomkat", "Boomkat"),
+    "music.apple.com": ("apple", "Apple Music"),
+    "itunes.apple.com": ("apple", "Apple Music"),
+}
+
+_MAX_LINKS_PER_STORE = 2
+_MAX_TOTAL_LINKS = 8
+
+
+@dataclass(frozen=True)
+class StoreLink:
+    """A purchase or search link for an album or artist."""
+
+    store: str
+    label: str
+    url: str
+    kind: str  # "direct" | "search"
+
+    def to_dict(self) -> dict[str, str]:
+        """Serialize this store link to a JSON-friendly dictionary."""
+        return {
+            "store": self.store,
+            "label": self.label,
+            "url": self.url,
+            "kind": self.kind,
+        }
+
+
+def classify_store(url: str) -> Optional[tuple[str, str]]:
+    """Map an HTTP(S) store URL to ``(store_key, label)``, or ``None`` if invalid."""
+    if not isinstance(url, str) or not url.strip():
+        return None
+    try:
+        parsed = urlsplit(url.strip())
+    except ValueError:
+        return None
+
+    if parsed.scheme.lower() not in ("http", "https"):
+        return None
+
+    host = (parsed.hostname or "").lower()
+    if host.startswith("www."):
+        host = host[4:]
+    if not host:
+        return None
+
+    if host in _HOST_MAP:
+        return _HOST_MAP[host]
+    if host.endswith(".bandcamp.com"):
+        return ("bandcamp", "Bandcamp")
+    if host.startswith("amazon.") and len(host) > len("amazon."):
+        return ("amazon", "Amazon")
+    return (host, host)
+
+
+def _rank_key(link: StoreLink) -> tuple[int, int, str]:
+    if link.store in _STORE_INDEX:
+        return (0, _STORE_INDEX[link.store], "")
+    if link.store == "apple":
+        return (2, 0, "")
+    if link.store == "amazon":
+        return (3, 0, "")
+    return (1, 0, link.store)
+
+
+def build_store_links(
+    urls: Iterable[str],
+    artist: Optional[str],
+    album: Optional[str],
+) -> list[StoreLink]:
+    """Classify, deduplicate, rank, and cap store URLs, appending a Bandcamp search if absent."""
+    seen_urls: set[str] = set()
+    store_counts: dict[str, int] = {}
+    links: list[StoreLink] = []
+
+    for raw_url in urls:
+        if not isinstance(raw_url, str):
+            continue
+        clean_url = raw_url.strip()
+        if not clean_url or clean_url in seen_urls:
+            continue
+        classified = classify_store(clean_url)
+        if classified is None:
+            continue
+        store_key, label = classified
+        if store_counts.get(store_key, 0) >= _MAX_LINKS_PER_STORE:
+            continue
+        seen_urls.add(clean_url)
+        store_counts[store_key] = store_counts.get(store_key, 0) + 1
+        links.append(StoreLink(store=store_key, label=label, url=clean_url, kind="direct"))
+
+    links = sorted(links, key=_rank_key)[:_MAX_TOTAL_LINKS]
+
+    artist_clean = (artist or "").strip()
+    album_clean = (album or "").strip()
+    if artist_clean and not any(link.store == "bandcamp" for link in links):
+        query = f"{artist_clean} {album_clean}" if album_clean else artist_clean
+        item_type = "&item_type=a" if album_clean else "&item_type=b"
+        search_url = f"https://bandcamp.com/search?q={quote_plus(query)}{item_type}"
+        links.append(
+            StoreLink(
+                store="bandcamp",
+                label="Search Bandcamp",
+                url=search_url,
+                kind="search",
+            )
+        )
+
+    return links

@@ -1,0 +1,252 @@
+"""Tests for store link classification, MusicBrainz lookup, and /api/store-links."""
+
+from __future__ import annotations
+
+from collections.abc import Generator
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+import pytest
+from fastapi.testclient import TestClient
+
+from trackseerr.api.app import create_app
+from trackseerr.api.dependencies import get_config, get_db, get_mbid_enricher
+from trackseerr.auth import create_session_token, get_or_create_secret_key
+from trackseerr.clients.mbid_enricher import MbidEnricherClient
+from trackseerr.config import Config
+from trackseerr.mb_metadata_store import MbMetadataStore
+from trackseerr.storage import Database
+from trackseerr.store_links import build_store_links, classify_store
+
+
+@pytest.fixture
+def db(tmp_path: Path) -> Generator[Database, None, None]:
+    d = Database(str(tmp_path / "store_links.db"))
+    yield d
+    d.close()
+
+
+@pytest.fixture
+def config(tmp_path: Path) -> Config:
+    return Config(plex_url="http://127.0.0.1:32400", plex_token="t", data_dir=str(tmp_path))
+
+
+def _auth_headers(db: Database, config: Config, *, admin: bool = True) -> dict[str, str]:
+    user = db.upsert_user(
+        "a-1" if admin else "u-1",
+        "admin_user" if admin else "user",
+        "u@example.com",
+        is_admin=admin,
+    )
+    secret = get_or_create_secret_key(data_dir=config.data_dir)
+    token = create_session_token(
+        user_id=user["id"],
+        username=user["username"],
+        is_admin=admin,
+        secret_key=secret,
+    )
+    db.create_session(token, user["id"], {"auth": "test"})
+    return {"Authorization": f"Bearer {token}"}
+
+
+def test_classify_store_hosts() -> None:
+    assert classify_store("https://royksopp.bandcamp.com/album/melody-am") == ("bandcamp", "Bandcamp")
+    assert classify_store("https://www.qobuz.com/gb-en/album/melody-am/1234") == ("qobuz", "Qobuz")
+    assert classify_store("https://www.amazon.co.uk/dp/B00005YW4H") == ("amazon", "Amazon")
+    assert classify_store("https://music.apple.com/us/album/melody-a-m/123") == ("apple", "Apple Music")
+    assert classify_store("https://bleep.com/release/123") == ("bleep.com", "bleep.com")
+    assert classify_store("ftp://example.com/file") is None
+    assert classify_store("not a url") is None
+
+
+def test_build_store_links_ranks_and_dedupes() -> None:
+    urls = [
+        "https://www.amazon.co.uk/dp/B001",
+        "https://artist.bandcamp.com/album/one",
+        "https://www.qobuz.com/us-en/album/one/1",
+        "https://artist.bandcamp.com/album/one",
+        "https://bleep.com/release/1",
+    ]
+    links = build_store_links(urls, artist="Artist", album="One")
+    assert [link.store for link in links] == ["bandcamp", "qobuz", "bleep.com", "amazon"]
+    assert all(link.kind == "direct" for link in links)
+
+
+def test_build_store_links_adds_bandcamp_search_when_missing() -> None:
+    links = build_store_links(
+        ["https://www.qobuz.com/us-en/album/melody/1"],
+        artist="Röyksopp",
+        album="Melody A.M.",
+    )
+    assert len(links) == 2
+    assert links[0].store == "qobuz"
+    search = links[-1]
+    assert search.store == "bandcamp"
+    assert search.kind == "search"
+    assert search.label == "Search Bandcamp"
+    assert "q=R%C3%B6yksopp+Melody+A.M." in search.url
+    assert "item_type=a" in search.url
+
+
+def test_release_group_store_urls_parses_purchase_relations(db: Database) -> None:
+    store = MbMetadataStore(db)
+    client = MbidEnricherClient(base_url="https://api.brainzmash.cc", store=store)
+
+    resp_data = {
+        "releases": [
+            {
+                "id": "rel-1",
+                "relations": [
+                    {
+                        "type": "purchase for download",
+                        "url": {"resource": "https://artist.bandcamp.com/album/test"},
+                    },
+                    {
+                        "type": "streaming",
+                        "url": {"resource": "https://open.spotify.com/album/123"},
+                    },
+                    {
+                        "type": "download for free",
+                        "url": {"resource": "https://archive.org/details/test"},
+                    },
+                ],
+            },
+            {
+                "id": "rel-2",
+                "relations": [
+                    {
+                        "type": "purchase for download",
+                        "url": {"resource": "https://artist.bandcamp.com/album/test"},
+                    },
+                    {
+                        "type": "purchase for mail-order",
+                        "url": {"resource": "https://boomkat.com/products/test"},
+                    },
+                ],
+            },
+        ]
+    }
+
+    mock_resp = MagicMock(status_code=200)
+    mock_resp.json.return_value = resp_data
+
+    with patch.object(client, "_request", return_value=mock_resp) as mock_req:
+        urls = client.get_release_group_store_urls("11111111-1111-1111-1111-111111111111")
+        assert urls == [
+            "https://artist.bandcamp.com/album/test",
+            "https://archive.org/details/test",
+            "https://boomkat.com/products/test",
+        ]
+        mock_req.assert_called_once()
+
+
+def test_release_group_store_urls_404_returns_empty(db: Database) -> None:
+    store = MbMetadataStore(db)
+    client = MbidEnricherClient(base_url="https://api.brainzmash.cc", store=store)
+
+    mock_resp = MagicMock(status_code=404)
+    rg_mbid = "22222222-2222-2222-2222-222222222222"
+
+    with patch.object(client, "_request", return_value=mock_resp) as mock_req:
+        first = client.get_release_group_store_urls(rg_mbid)
+        second = client.get_release_group_store_urls(rg_mbid)
+        assert first == []
+        assert second == []
+        mock_req.assert_called_once()
+
+
+def test_artist_store_urls_parses_relations(db: Database) -> None:
+    store = MbMetadataStore(db)
+    client = MbidEnricherClient(base_url="https://api.brainzmash.cc", store=store)
+
+    resp_data = {
+        "id": "33333333-3333-3333-3333-333333333333",
+        "relations": [
+            {
+                "type": "bandcamp",
+                "url": {"resource": "https://artist.bandcamp.com"},
+            },
+            {
+                "type": "official homepage",
+                "url": {"resource": "https://artist.example.com"},
+            },
+            {
+                "type": "purchase for mail-order",
+                "url": {"resource": "https://boomkat.com/artist"},
+            },
+        ],
+    }
+
+    mock_resp = MagicMock(status_code=200)
+    mock_resp.json.return_value = resp_data
+
+    with patch.object(client, "_request", return_value=mock_resp) as mock_req:
+        urls = client.get_artist_store_urls("33333333-3333-3333-3333-333333333333")
+        assert urls == [
+            "https://artist.bandcamp.com",
+            "https://boomkat.com/artist",
+        ]
+        mock_req.assert_called_once()
+
+
+class _FakeEnricher:
+    def get_release_group_store_urls(self, rg_mbid: str, force: bool = False) -> list[str]:
+        return [
+            "https://www.amazon.com/dp/B001",
+            "https://www.qobuz.com/us-en/album/test/1",
+        ]
+
+    def get_artist_store_urls(self, artist_mbid: str, force: bool = False) -> list[str]:
+        return ["https://artist.bandcamp.com"]
+
+
+def test_store_links_route_album(db: Database, config: Config) -> None:
+    app = create_app(db=db, config=config)
+    app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[get_config] = lambda: config
+    app.dependency_overrides[get_mbid_enricher] = lambda: _FakeEnricher()
+    client = TestClient(app)
+    headers = _auth_headers(db, config, admin=True)
+
+    res = client.get(
+        "/api/store-links",
+        params={
+            "release_group_mbid": "44444444-4444-4444-4444-444444444444",
+            "artist": "Röyksopp",
+            "album": "Melody A.M.",
+        },
+        headers=headers,
+    )
+    assert res.status_code == 200
+    data = res.json()
+    assert [item["store"] for item in data["links"]] == ["qobuz", "amazon", "bandcamp"]
+    assert data["links"][-1]["kind"] == "search"
+    assert "item_type=a" in data["links"][-1]["url"]
+
+
+def test_store_links_route_invalid_mbid(db: Database, config: Config) -> None:
+    app = create_app(db=db, config=config)
+    app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[get_config] = lambda: config
+    app.dependency_overrides[get_mbid_enricher] = lambda: _FakeEnricher()
+    client = TestClient(app)
+    headers = _auth_headers(db, config, admin=True)
+
+    res = client.get(
+        "/api/store-links",
+        params={"release_group_mbid": "not-a-valid-mbid"},
+        headers=headers,
+    )
+    assert res.status_code == 422
+    assert res.json()["detail"] == "Invalid MBID"
+
+
+def test_store_links_route_unauthenticated(db: Database, config: Config) -> None:
+    app = create_app(db=db, config=config)
+    app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[get_config] = lambda: config
+    app.dependency_overrides[get_mbid_enricher] = lambda: _FakeEnricher()
+    client = TestClient(app)
+
+    res = client.get("/api/store-links", params={"artist": "Röyksopp"})
+    assert res.status_code == 401
