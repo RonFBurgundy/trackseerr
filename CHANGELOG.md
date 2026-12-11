@@ -11,6 +11,12 @@ heading becomes the version and date.
 
 ## [Unreleased]
 
+### Added
+
+- **Where to buy**: album details list the stores MusicBrainz knows for the album, artist-direct and lossless stores like Bandcamp and Qobuz first, with a Bandcamp search when there's no link. Artist pages list the artist's own store links in the tools menu.
+- **Getting it myself** on an album stops automatic searches and downloads for it while you buy or rip it. The album keeps a badge on Wanted, and the setting turns itself off once the files arrive.
+- **Inbox folder** for CD rips and music you bought. Folders that clearly match one album are imported every 15 minutes, and the rest wait for Manual import. Subfolders like `rips/` or `purchases/bandcamp/` record where the music came from, and scripts or rippers can call `POST /api/inbox/scan` to import right away. See the new guide, [Buy it, rip it, or download it](docs/COLLECT_YOUR_WAY.md).
+
 ## [0.10.17] - 2026-12-11
 
 ### Added

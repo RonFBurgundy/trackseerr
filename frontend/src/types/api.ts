@@ -1723,6 +1723,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/inbox/scan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Scan Inbox
+         * @description Scans the Inbox folder now. Point a ripper's after-rip hook or webhook here.
+         */
+        post: operations["scan_inbox_api_inbox_scan_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/internal/auth/local/verify": {
         parameters: {
             query?: never;
@@ -9730,6 +9750,16 @@ export interface components {
             unsupported: boolean;
             /** Updated At */
             updated_at?: string | null;
+        };
+        /**
+         * InboxScanResponse
+         * @description Response from triggering an inbox scan.
+         */
+        InboxScanResponse: {
+            /** Message */
+            message: string;
+            /** Started */
+            started: boolean;
         };
         /** IndexGroup */
         IndexGroup: {
@@ -19692,6 +19722,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    scan_inbox_api_inbox_scan_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxScanResponse"];
                 };
             };
         };
