@@ -17,6 +17,7 @@ export * from './SelectionCheckbox';
 export * from './MonitorOptionSelect';
 export * from './MonitorModeSelect';
 export * from './OverflowMenu';
+export * from './ExternalLinkKey';
 export * from './SortableList';
 export * from './TokenInput';
 export * from './TagPicker';
