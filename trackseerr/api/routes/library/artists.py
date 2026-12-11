@@ -76,7 +76,7 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
-from ._shared import (validate_media_path, NATIVE_ONLY_DETAIL, _is_lidarr, native_only, _lidarr_fetch, _lidarr_mutation, _lidarr_image, _versioned_art_url, artist_tile_image_url, _art_media_type, _native_art, _with_discovery_ids, _enrich_artists, _unlink_library_file, _artist_track_counts, _cutoff_unmet_counts, _missing_monitored_counts)
+from ._shared import (validate_media_path, NATIVE_ONLY_DETAIL, _is_lidarr, native_only, _lidarr_fetch, _lidarr_mutation, _lidarr_image, _versioned_art_url, artist_tile_image_url, _art_media_type, _native_art, _with_discovery_ids, _enrich_artists, _unlink_library_file, _artist_track_counts, _cutoff_unmet_counts, _missing_monitored_counts, _collecting_missing_counts)
 from .models import (
     ArtistBulkEditRequest,
     ArtistMonitoredRequest,
@@ -208,11 +208,13 @@ def get_artist(
     result["track_file_count"] = tfc
     result["cutoff_unmet_track_count"] = _cutoff_unmet_counts(db, "artist_id", [artist_id]).get(str(artist_id), 0)
     result["missing_track_count"] = _missing_monitored_counts(db, "artist_id", [artist_id]).get(str(artist_id), 0)
+    result["collecting_missing_track_count"] = _collecting_missing_counts(db, "artist_id", [artist_id]).get(str(artist_id), 0)
     profile = db.get_metadata_profile(artist["metadata_profile_id"]) if artist.get("metadata_profile_id") else None
     stored, with_files = _album_track_counts(db, artist_id)
     album_ids = [str(alb["id"]) for alb in albums if alb.get("id") is not None]
     album_cutoff_counts = _cutoff_unmet_counts(db, "album_id", album_ids)
     album_missing_counts = _missing_monitored_counts(db, "album_id", album_ids)
+    album_collecting_counts = _collecting_missing_counts(db, "album_id", album_ids)
     for alb in albums:
         # Informational only: albums outside the profile stay in the catalog and can be monitored manually.
         alb["artist_name"] = artist.get("name")
@@ -223,6 +225,7 @@ def get_artist(
         alb["track_file_count"] = with_files.get(alb["id"], 0)
         alb["cutoff_unmet_track_count"] = album_cutoff_counts.get(str(alb["id"]), 0)
         alb["missing_track_count"] = album_missing_counts.get(str(alb["id"]), 0)
+        alb["collecting_missing_track_count"] = album_collecting_counts.get(str(alb["id"]), 0)
     result["metadata_profile_id"] = profile["id"] if profile else None
     result["tags"] = db.get_artist_tag_ids(artist_id)
     result["albums"] = albums
