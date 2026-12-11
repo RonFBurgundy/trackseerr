@@ -8,7 +8,7 @@ import { useMbSubmit } from '@/hooks/useMbSubmit';
 import { useStoreLinks } from '@/hooks/useStoreLinks';
 import { errorMessage } from '@/services/apiClient';
 import { setAlbumCollecting } from '@/services/libraryService';
-import { MonitorLed, ObsidianModal, StatusChip, OverflowMenu, TapeDeckButton, type ListRowAction, type OverflowMenuItem } from '@/components/ui';
+import { ExternalLinkKey, MonitorLed, ObsidianModal, StatusChip, OverflowMenu, TapeDeckButton, type ListRowAction, type OverflowMenuItem } from '@/components/ui';
 import { IssueDetailModal, IssueReportButton, IssueStatusChip, ReportIssueModal } from '@/components/issues';
 import { CoverImage } from './CoverImage';
 import type { UseIssuesReturn } from '@/hooks/useIssues';
@@ -259,16 +259,11 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
               </TapeDeckButton>
             )}
             {mbAlbumUrl && (
-              <a
+              <ExternalLinkKey
                 href={mbAlbumUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[3px] bg-[#ba478f]/20 text-[#e599cf] border border-[#ba478f]/40 hover:bg-[#ba478f]/30 transition-colors after:absolute after:-inset-1 after:content-['']"
-                title="Open on MusicBrainz"
-                aria-label="Open on MusicBrainz"
-              >
-                <ExternalLink className="h-4 w-4" />
-              </a>
+                label="View on MusicBrainz"
+                icon={<ExternalLink className="h-3.5 w-3.5" />}
+              />
             )}
             {album && buyMenuItems.length > 0 && (
               <OverflowMenu
