@@ -535,6 +535,18 @@ def test_gateway_forwards_store_links_for_signed_in_user(gateway):
     proxy.assert_not_called()
 
 
+def test_gateway_forwards_concerts_for_signed_in_user(gateway):
+    client, _, headers = gateway
+    fake = ProxyResponse(200, b'{"items": []}', {"Content-Type": "application/json"})
+    with patch.object(CoreClient, "proxy", return_value=fake) as proxy:
+        res = client.get("/api/concerts/near-me", headers=headers)
+    assert res.status_code == 200
+    assert proxy.call_args.args[1] == "/api/concerts/near-me"
+    with patch.object(CoreClient, "proxy") as proxy:
+        assert client.get("/api/concerts/near-me").status_code in (401, 403)
+    proxy.assert_not_called()
+
+
 def test_gateway_for_me_routes_require_session(gateway):
     client, _, _ = gateway
     for method, path in (

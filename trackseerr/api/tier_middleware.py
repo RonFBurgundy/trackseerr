@@ -96,6 +96,11 @@ GATEWAY_FORWARD_ALLOWLIST: tuple[tuple[frozenset[str], str], ...] = (
     (frozenset({"POST"}), "/api/discovery/for-me/refresh"),  # force rebuild of For Me discovery feed
     (frozenset({"GET", "PUT"}), "/api/discovery/for-me/layout"),  # user's Discover row order and visibility preferences
     (READ, "/api/store-links"),  # read-only public store URLs for the Discover album preview
+    (READ, "/api/concerts/near-me"),  # upcoming shows near the signed-in user (location lives on core)
+    (READ, "/api/concerts/artist"),  # upcoming shows for one library artist
+    (READ, "/api/concerts/saved"),  # the user's saved shows
+    (frozenset({"PUT", "DELETE"}), "/api/concerts/saved/{}"),  # save / unsave a show
+    (READ, "/api/concerts/{}/calendar.ics"),  # single-show .ics download
     (READ, "/api/library/albums/{}/cover"),  # library album cover artwork (relayed to core as signed-in user)
     (READ, "/api/library/artists/{}/image"),  # library artist image artwork (relayed to core as signed-in user)
 )
