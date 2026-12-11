@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import type { ArtistDiscographyAlbum, DiscoveryItem, DiscoveryStatus, AudioPreviewTrack } from '@/types/models';
+import type { ArtistDiscographyAlbum, DiscoveryItem, DiscoveryStatus, AudioPreviewTrack, RequestItemOptions } from '@/types/models';
 import {
   ArtistProfileView,
   DiscoveryAlbumModal,
@@ -10,7 +10,9 @@ import {
   effectiveStatus,
 } from '@/components/discovery';
 import type { UseDiscoveryReturn } from '@/hooks/useDiscovery';
+import { useAlbumCollecting } from '@/hooks/useAlbumCollecting';
 import { useDiscoveryAlbum } from '@/hooks/useDiscoveryAlbum';
+import { useLibraryManager } from '@/hooks/useLibraryManager';
 import { useDiscoveryTrack } from '@/hooks/useDiscoveryTrack';
 import { useForMe } from '@/hooks/useForMe';
 import { useToast } from '@/hooks/useToast';
@@ -36,7 +38,7 @@ export interface DiscoverViewProps {
   onPlayTrack: (track: AudioPreviewTrack) => void;
   currentPreviewTrackId?: string;
   isPreviewPlaying?: boolean;
-  onRequest: (item: DiscoveryItem) => Promise<void>;
+  onRequest: (item: DiscoveryItem, options?: RequestItemOptions) => Promise<void>;
   /** POST /api/requests/batch with kind=discography. Throws the server's quota/duplicate message. */
   onRequestDiscography: (artist: string, albums: ArtistDiscographyAlbum[]) => Promise<void>;
   requestedIds: ReadonlyMap<string, DiscoveryStatus>;
@@ -68,6 +70,14 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   const [requestingId, setRequestingId] = useState<string | null>(null);
   const [profileRefreshNonce, setProfileRefreshNonce] = useState<number>(0);
   const { toast, showToast } = useToast();
+  const manager = useLibraryManager(isAdmin);
+  const collecting = useAlbumCollecting({
+    onRequest,
+    onToast: showToast,
+    onDone: () => {
+      if (route.artistId) setProfileRefreshNonce((n) => n + 1);
+    },
+  });
   const forMe = useForMe(discovery.category === 'feed' && !route.artistId && !route.forMeRow, onDropOptimistic);
 
   const { category, query, refresh: refreshDiscovery } = discovery;
@@ -180,6 +190,9 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
       onRequestTrack={(item) => void requestWithBusy(item)}
       onOpenTrack={(item) => void openTrack(item)}
       onOpenArtist={openArtist}
+      canCollect={isAdmin && manager.state?.mode === 'native'}
+      collectingBusy={collecting.busy}
+      onSetCollecting={(next) => collecting.setCollecting(current, next)}
     />
   );
 

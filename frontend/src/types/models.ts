@@ -32,7 +32,16 @@ export type AuthPinResponse = Schema<'PlexPinResponse'>;
 
 export type AuthVerifyResponse = Schema<'PlexVerifyResponse'>;
 
-export type DiscoveryItem = Schema<'DiscoveryItem'> & { type: 'album' | 'track' | 'artist' };
+/** `library_album_id` is set client-side when the item is known to be a library album (artist profile rows). */
+export type DiscoveryItem = Schema<'DiscoveryItem'> & {
+  type: 'album' | 'track' | 'artist';
+  library_album_id?: string | null;
+};
+
+/** Extra request options for admin album requests; `collecting` adds the album as "Getting it myself" without searching. */
+export interface RequestItemOptions {
+  collecting?: boolean;
+}
 
 export type ForMeRow = Omit<Schema<'ForMeRow'>, 'items'> & { items: DiscoveryItem[] };
 
@@ -49,6 +58,7 @@ export const DISCOVERY_STATUSES = [
   'available',
   'partial',
   'cutoff_unmet',
+  'collecting',
   'monitored',
   'missing',
   'requested',

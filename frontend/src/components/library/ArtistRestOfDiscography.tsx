@@ -13,16 +13,17 @@ import {
   releaseYear,
 } from '@/components/discovery';
 import { useArtistProfile } from '@/hooks/useArtistProfile';
+import { useAlbumCollecting } from '@/hooks/useAlbumCollecting';
 import { useDiscoveryAlbum } from '@/hooks/useDiscoveryAlbum';
 import { useDiscoveryTrack } from '@/hooks/useDiscoveryTrack';
 import { useProfileRequests } from '@/hooks/useProfileRequests';
 import type { UseIssuesReturn } from '@/hooks/useIssues';
-import type { ArtistDiscographyAlbum, ArtistProfileAlbum, AudioPreviewTrack, DiscoveryItem, DiscoveryStatus } from '@/types/models';
+import type { ArtistDiscographyAlbum, ArtistProfileAlbum, AudioPreviewTrack, DiscoveryItem, DiscoveryStatus, RequestItemOptions } from '@/types/models';
 
 export interface ArtistRestOfDiscographyProps {
   /** Library artist id of the page this renders on (admin-only endpoint). */
   libraryArtistId: string;
-  onRequestItem: (item: DiscoveryItem) => Promise<void>;
+  onRequestItem: (item: DiscoveryItem, options?: RequestItemOptions) => Promise<void>;
   onRequestDiscography: (artist: string, albums: ArtistDiscographyAlbum[]) => Promise<void>;
   onViewInDiscover: (discoveryId: string) => void;
   /** Release detail modal wiring, shared with Discover. */
@@ -33,6 +34,9 @@ export interface ArtistRestOfDiscographyProps {
   onDropOptimistic?: (ids: readonly string[]) => void;
   onAlbumAdded?: () => void;
   issuesHook: UseIssuesReturn;
+  onToast: (message: string, tone?: 'ok' | 'error') => void;
+  /** Admin in native mode: the album window offers "Getting it myself". */
+  canCollect: boolean;
 }
 
 /** Statuses that still offer the add button (and join the bulk add). */
@@ -56,6 +60,8 @@ export const ArtistRestOfDiscography: React.FC<ArtistRestOfDiscographyProps> = (
   onDropOptimistic,
   onAlbumAdded,
   issuesHook,
+  onToast,
+  canCollect,
 }) => {
   const target = useMemo(() => ({ libraryArtistId }), [libraryArtistId]);
   const { profile, isLoading, error, refetch } = useArtistProfile(target);
@@ -63,6 +69,7 @@ export const ArtistRestOfDiscography: React.FC<ArtistRestOfDiscographyProps> = (
     await refetch();
     onAlbumAdded?.();
   }, [refetch, onAlbumAdded]);
+  const collecting = useAlbumCollecting({ onRequest: onRequestItem, onToast, onDone: handleDone });
   const requests = useProfileRequests({ onRequest: onRequestItem, onRequestDiscography, onDone: handleDone });
   const { requestItem, requestMany, busyIds } = requests;
   const albumDetail = useDiscoveryAlbum(onDropOptimistic);
@@ -246,6 +253,9 @@ export const ArtistRestOfDiscography: React.FC<ArtistRestOfDiscographyProps> = (
           onRequestTrack={addRelease}
           onOpenTrack={(item) => void openTrack(item)}
           onOpenArtist={viewInDiscover}
+          canCollect={canCollect}
+          collectingBusy={collecting.busy}
+          onSetCollecting={(next) => albumDetail.album ? collecting.setCollecting(albumDetail.album, next) : Promise.resolve(false)}
         />
       )}
       {openedTrack && (

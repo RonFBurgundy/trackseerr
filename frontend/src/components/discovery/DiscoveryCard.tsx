@@ -89,7 +89,9 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = React.memo(({
   const releaseBadge = getReleaseStatusMeta(item.release_status, item.release_date);
   const spine: ReleaseBadgeMeta | null = isInLibrary
     ? { tone: 'success', label: 'IN LIBRARY', hint: 'In library' }
-    : releaseBadge;
+    : status === 'collecting'
+      ? { tone: 'collecting', label: 'GETTING IT', hint: 'Getting it myself' }
+      : releaseBadge;
 
   return (
     <MachinedCard

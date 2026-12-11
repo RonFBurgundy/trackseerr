@@ -163,7 +163,7 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
       buyMenuItems.push({
         key: `store-${link.store}-${link.url}`,
         label: link.label,
-        icon: <ExternalLink className="h-3.5 w-3.5" />,
+        icon: <ExternalLink className="h-3.5 w-3.5 text-[#e599cf]" />,
         onSelect: () => {
           window.open(link.url, '_blank', 'noopener,noreferrer');
         },
@@ -261,6 +261,7 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
               <OverflowMenu
                 label="Where to buy"
                 triggerLabel="Where to buy"
+                triggerTone="external"
                 triggerIcon={<ShoppingBag className="h-3.5 w-3.5" />}
                 items={buyMenuItems}
                 className="w-full sm:w-auto"
