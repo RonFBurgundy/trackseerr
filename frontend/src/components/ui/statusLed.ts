@@ -14,9 +14,16 @@ export interface StatusLedInput {
   collectingMissing?: number | null;
 }
 
-/** True while a collecting item still lacks files, or when its counts are unknown. */
+/**
+ * True while a collecting item still lacks files, or when its tracklist is not loaded yet.
+ * A `missing` count of 0 with no known total (unknown or 0) counts as a gap, so a just-marked
+ * album with no stored tracks stays violet instead of showing done/monitored.
+ */
 function isCollectingGap(i: StatusLedInput): boolean {
-  if (typeof i.missing === 'number') return i.missing > 0;
+  if (typeof i.missing === 'number') {
+    if (i.missing > 0) return true;
+    return !(typeof i.total === 'number' && i.total > 0);
+  }
   if (typeof i.total === 'number' && i.total > 0 && typeof i.files === 'number') return i.files < i.total;
   return true;
 }
