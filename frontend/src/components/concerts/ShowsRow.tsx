@@ -2,6 +2,7 @@ import React from 'react';
 import { MapPin } from 'lucide-react';
 import type { ConcertShow } from '@/types/concerts';
 import { MachinedCard, TapeDeckButton } from '@/components/ui';
+import { relativeTime } from '@/components/issues/issueFormat';
 import { ShowCard } from './ShowCard';
 
 const TRACK_CLASS =
@@ -14,12 +15,22 @@ export interface ShowsRowProps {
   onToast?: (message: string, tone?: 'ok' | 'error') => void;
   /** Cap on cards shown (artist pages show 6). */
   limit?: number;
+  /** Shown instead of nothing when `shows` is empty (Discover row with a saved city). Omit to render nothing. */
+  empty?: ShowsEmptyInfo;
 }
 
-/** A horizontal strip of show cards. Renders nothing when there are no shows. */
-export const ShowsRow: React.FC<ShowsRowProps> = ({ title, shows, onToggleSaved, onToast, limit }) => {
+export interface ShowsEmptyInfo {
+  radiusKm: number | null;
+  locationLabel: string | null;
+  lastCheckedAt: string | null;
+  /** Admins get a link to the Tasks page to run Concert Refresh. */
+  onOpenTasks?: () => void;
+}
+
+/** A horizontal strip of show cards. With no shows it renders nothing, or the `empty` line when given. */
+export const ShowsRow: React.FC<ShowsRowProps> = ({ title, shows, onToggleSaved, onToast, limit, empty }) => {
   const visible = limit ? shows.slice(0, limit) : shows;
-  if (visible.length === 0) return null;
+  if (visible.length === 0) return empty ? <ShowsEmptyLine title={title} info={empty} /> : null;
   return (
     <section aria-label={title} className="min-w-0">
       <h2 className="mb-2 flex items-baseline gap-2 text-sm font-bold uppercase tracking-wider text-white">
@@ -33,6 +44,36 @@ export const ShowsRow: React.FC<ShowsRowProps> = ({ title, shows, onToggleSaved,
           </div>
         ))}
       </div>
+    </section>
+  );
+};
+
+const ShowsEmptyLine: React.FC<{ title: string; info: ShowsEmptyInfo }> = ({ title, info }) => {
+  const where = info.locationLabel ? ` of ${info.locationLabel}` : '';
+  const within = info.radiusKm ? ` within ${info.radiusKm} km${where}` : where;
+  return (
+    <section aria-label={title} className="min-w-0">
+      <h2 className="mb-2 text-sm font-bold uppercase tracking-wider text-white">{title}</h2>
+      <MachinedCard className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 p-3">
+        <div className="flex min-w-0 items-center gap-2 text-sm text-neutral-300">
+          <MapPin className="h-4 w-4 shrink-0 text-neutral-500" />
+          <span>
+            No upcoming shows by your artists{within} yet.{' '}
+            <span className="text-neutral-500">
+              {info.lastCheckedAt ? `Checked ${relativeTime(info.lastCheckedAt)}` : 'Not checked yet'}
+            </span>
+          </span>
+        </div>
+        {info.onOpenTasks && (
+          <button
+            type="button"
+            onClick={info.onOpenTasks}
+            className="text-xs text-neutral-400 underline underline-offset-2 hover:text-white"
+          >
+            Run Concert Refresh
+          </button>
+        )}
+      </MachinedCard>
     </section>
   );
 };

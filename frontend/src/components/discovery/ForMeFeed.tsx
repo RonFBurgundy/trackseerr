@@ -31,10 +31,18 @@ export interface ForMeFeedProps {
   onOpenArtist: (discoveryId: string) => void;
   footer?: React.ReactNode;
   /** "Upcoming shows near you" row content, rendered where the layout places the `shows` row. Omit to hide it. */
-  shows?: { items: ConcertShow[]; locationSet: boolean };
+  shows?: {
+    items: ConcertShow[];
+    locationSet: boolean;
+    radiusKm?: number | null;
+    locationLabel?: string | null;
+    lastCheckedAt?: string | null;
+  };
   onToggleShow?: (show: ConcertShow) => void;
   onToast?: (message: string, tone?: 'ok' | 'error') => void;
   onOpenAccount?: () => void;
+  /** Admins only: jumps to Settings, Tasks (shown in the empty shows row). */
+  onOpenTasks?: () => void;
 }
 
 interface ForMeRowSectionProps {
@@ -209,6 +217,7 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
   onToggleShow,
   onToast,
   onOpenAccount,
+  onOpenTasks,
 }) => {
   const [isCustomizeOpen, setIsCustomizeOpen] = useState(false);
   const containerRef = useRef<HTMLElement | null>(null);
@@ -232,7 +241,15 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
 
   const showsRow = shows && onToggleShow
     ? shows.locationSet
-      ? <ShowsRow key="__shows" title="Upcoming shows near you" shows={shows.items} onToggleSaved={onToggleShow} onToast={onToast} />
+      ? <ShowsRow key="__shows" title="Upcoming shows near you" shows={shows.items} onToggleSaved={onToggleShow}
+          onToast={onToast}
+          empty={{
+            radiusKm: shows.radiusKm ?? null,
+            locationLabel: shows.locationLabel ?? null,
+            lastCheckedAt: shows.lastCheckedAt ?? null,
+            onOpenTasks,
+          }}
+        />
       : onOpenAccount
         ? <SetCityPrompt key="__shows" onOpenAccount={onOpenAccount} />
         : null

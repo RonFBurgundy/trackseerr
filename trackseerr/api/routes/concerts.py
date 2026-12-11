@@ -78,6 +78,14 @@ def _saved_ids(db: Database, user: dict[str, Any]) -> set[str]:
     return {e["id"] for e in db.list_saved_concert_shows(str(user["id"]))}
 
 
+def _last_refresh_finished(db: Database) -> Optional[str]:
+    """When Concert Refresh last finished successfully, or None if it never has."""
+    for row in db.list_task_runs("concert_refresh", "1970-01-01", limit=50):
+        if row.get("status") == "success" and row.get("finished_at"):
+            return str(row["finished_at"])
+    return None
+
+
 @router.get("/near-me", response_model=ConcertShowList)
 def shows_near_me(
     days: int = Query(90, ge=1, le=365),
@@ -100,7 +108,11 @@ def shows_near_me(
     )
     saved = _saved_ids(db, user)
     return ConcertShowList(
-        items=[_shape(e, user, saved) for e in events], location_set=True, location_label=loc.get("label")
+        items=[_shape(e, user, saved) for e in events],
+        location_set=True,
+        location_label=loc.get("label"),
+        radius_km=int(loc["radius_km"]),
+        last_checked_at=_last_refresh_finished(db),
     )
 
 

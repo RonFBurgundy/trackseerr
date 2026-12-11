@@ -254,7 +254,7 @@ def run_concert_refresh(
     *,
     today: Optional[date] = None,
     horizon_days: int = 180,
-    mb_artist_limit: int = 40,
+    mb_artist_limit: int = 200,
     fetchers: Optional[dict[str, Callable[..., list[dict[str, Any]]]]] = None,
 ) -> RefreshResult:
     result = RefreshResult()
