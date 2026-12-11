@@ -2361,6 +2361,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/library/albums/{album_id}/physical": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Album Physical
+         * @description Records the physical copies you own (CD, vinyl, cassette) and what you want to do about a digital copy.
+         */
+        put: operations["set_album_physical_api_library_albums__album_id__physical_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/library/albums/{album_id}/search": {
         parameters: {
             query?: never;
@@ -7597,7 +7617,11 @@ export interface components {
             /** Album Ids */
             album_ids: string[];
             /** Monitored */
-            monitored: boolean;
+            monitored?: boolean | null;
+            /** Physical Formats */
+            physical_formats?: ("cd" | "vinyl" | "cassette" | "other")[] | null;
+            /** Physical Plan */
+            physical_plan?: ("rip" | "download" | "none") | null;
         };
         /** AlbumCollectingRequest */
         AlbumCollectingRequest: {
@@ -7613,6 +7637,13 @@ export interface components {
             cascade_tracks: boolean;
             /** Monitored */
             monitored: boolean;
+        };
+        /** AlbumPhysicalRequest */
+        AlbumPhysicalRequest: {
+            /** Formats */
+            formats?: ("cd" | "vinyl" | "cassette" | "other")[];
+            /** Plan */
+            plan?: ("rip" | "download" | "none") | null;
         };
         /** AlbumsPage */
         AlbumsPage: {
@@ -10497,6 +10528,10 @@ export interface components {
             order_index?: number | null;
             /** Path */
             path?: string | null;
+            /** Physical Formats */
+            physical_formats?: string[];
+            /** Physical Plan */
+            physical_plan?: string | null;
             /** Release Date */
             release_date?: string | null;
             /** Secondary Types */
@@ -10662,6 +10697,8 @@ export interface components {
             genres: components["schemas"]["FacetCount"][];
             /** Members Max */
             members_max?: number | null;
+            /** Physical Formats */
+            physical_formats?: components["schemas"]["FacetCount"][];
             /** Popularity Max */
             popularity_max?: number | null;
             /** Year Max */
@@ -15541,6 +15578,8 @@ export interface components {
             members_max?: number | null;
             /** Members Min */
             members_min?: number | null;
+            /** Physical Formats */
+            physical_formats?: string[];
             /** Popularity Max */
             popularity_max?: number | null;
             /** Popularity Min */
@@ -15583,6 +15622,8 @@ export interface components {
             members_max?: number | null;
             /** Members Min */
             members_min?: number | null;
+            /** Physical Formats */
+            physical_formats?: string[];
             /** Popularity Max */
             popularity_max?: number | null;
             /** Popularity Min */
@@ -20600,6 +20641,7 @@ export interface operations {
                 popularity_min?: number | null;
                 popularity_max?: number | null;
                 tag?: number[];
+                physical_format?: string[];
             };
             header?: never;
             path?: never;
@@ -20655,6 +20697,7 @@ export interface operations {
                 popularity_min?: number | null;
                 popularity_max?: number | null;
                 tag?: number[];
+                physical_format?: string[];
             };
             header?: never;
             path?: never;
@@ -20922,6 +20965,41 @@ export interface operations {
             };
         };
     };
+    set_album_physical_api_library_albums__album_id__physical_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                album_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlbumPhysicalRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryAlbumRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     search_album_api_library_albums__album_id__search_post: {
         parameters: {
             query?: never;
@@ -21076,6 +21154,7 @@ export interface operations {
                 popularity_min?: number | null;
                 popularity_max?: number | null;
                 tag?: number[];
+                physical_format?: string[];
             };
             header?: never;
             path?: never;
@@ -21161,6 +21240,7 @@ export interface operations {
                 popularity_min?: number | null;
                 popularity_max?: number | null;
                 tag?: number[];
+                physical_format?: string[];
             };
             header?: never;
             path?: never;
@@ -23057,6 +23137,7 @@ export interface operations {
                 popularity_min?: number | null;
                 popularity_max?: number | null;
                 tag?: number[];
+                physical_format?: string[];
             };
             header?: never;
             path?: never;
@@ -23113,6 +23194,7 @@ export interface operations {
                 popularity_min?: number | null;
                 popularity_max?: number | null;
                 tag?: number[];
+                physical_format?: string[];
             };
             header?: never;
             path?: never;
