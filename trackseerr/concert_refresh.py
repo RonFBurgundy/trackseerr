@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import sqlite3
 import threading
 from dataclasses import dataclass, field
@@ -22,7 +23,7 @@ from trackseerr.concert_providers import (
     fetch_seatgeek,
     fetch_ticketmaster,
 )
-from trackseerr.concert_store import _haversine_km
+from trackseerr.concert_store import PROVIDER_PRIORITY, _haversine_km
 from trackseerr.read_only import is_read_only, log_blocked
 from trackseerr.redaction import safe_exc
 from trackseerr.storage_common import clean_library_name
@@ -43,10 +44,16 @@ WORKER_INITIAL_DELAY_SECONDS = 10 * 60.0
 NO_LOCATIONS_MESSAGE = "No one has set a location for concerts yet"
 
 _PROVIDER_LABELS = {"ticketmaster": "Ticketmaster", "seatgeek": "SeatGeek", "edmtrain": "Edmtrain", "showpass": "Showpass", "musicbrainz": "MusicBrainz"}
-_PROVIDER_PRIORITY = {"ticketmaster": 0, "seatgeek": 1, "edmtrain": 2, "showpass": 3, "musicbrainz": 4}
 EDMTRAIN_MAX_AGE = timedelta(hours=24)  # Edmtrain terms: no showing their data >24 h after fetching
 _TITLE_STOPLIST = frozenset({"various artists", "unknown artist", "the band", "orchestra", "live"})
 _MIN_TITLE_NAME_LEN = 5
+_TITLE_GENERIC = frozenset({"tour", "live", "presents", "night", "tickets"})
+_TITLE_VENUE_SPLIT = re.compile(r"\s+@\s+")
+_TITLE_ACT_SPLIT = re.compile(
+    r"\s+(?:with support from|presented by|featuring|presents|feat\.|with|ft\.|b2b|w\.|w/|vs\.?|\+|&|/|\||-|\u2013|\u2014|x)\s+"
+    r"|\s*[,:]\s*",
+    re.IGNORECASE,
+)
 
 Link = tuple[str, str, str]
 ProgressFn = Callable[[int, int, str, int, Optional[int]], None]  # stage, stages, label, current, total
@@ -150,6 +157,13 @@ def build_artist_index(db: Any) -> ArtistIndex:
     return index
 
 
+def title_acts(name: str) -> list[str]:
+    """Split an event title into its bill segments, ignoring the venue after ' @ '."""
+    bill = _TITLE_VENUE_SPLIT.split(name, maxsplit=1)[0]
+    acts = [seg.strip() for seg in _TITLE_ACT_SPLIT.split(bill)]
+    return [a for a in acts if a and a.lower() not in _TITLE_GENERIC]
+
+
 def match_event(event: dict[str, Any], index: ArtistIndex) -> list[Link]:
     links: dict[str, Link] = {}
     performers = event.get("performers") or []
@@ -162,9 +176,11 @@ def match_event(event: dict[str, Any], index: ArtistIndex) -> list[Link]:
         if artist_id and artist_id not in links:
             links[artist_id] = (artist_id, name, role)
     if not performers:
-        title = f" {clean_library_name(str(event.get('name') or ''))} "
-        for clean, display_name in index.title_names.items():
-            if f" {clean} " in title:
+        bill = _TITLE_VENUE_SPLIT.split(str(event.get("name") or ""), maxsplit=1)[0].strip()
+        for act in [bill, *title_acts(bill)]:
+            clean = clean_library_name(act)
+            display_name = index.title_names.get(clean)
+            if display_name is not None:
                 artist_id = index.by_name[clean]
                 links.setdefault(artist_id, (artist_id, display_name, "headliner"))
     return list(links.values())
@@ -181,7 +197,7 @@ def dedupe(events_with_links: list[tuple[dict[str, Any], list[Link]]]) -> list[t
 
 
 def _rank(event: dict[str, Any]) -> tuple[int, int]:
-    return (_PROVIDER_PRIORITY.get(str(event.get("provider")), 99), 0 if event.get("ticket_url") else 1)
+    return (PROVIDER_PRIORITY.get(str(event.get("provider")), 99), 0 if event.get("ticket_url") else 1)
 
 
 def _within_areas(event: dict[str, Any], areas: list[tuple[float, float, int]]) -> bool:
@@ -359,6 +375,9 @@ def run_concert_refresh(
         db.set_concert_event_artists(event_id, links)
     result.stored = len(final)
     result.pruned = db.prune_past_concert_events(today.isoformat())
+    keep_ids = {str(e.get("id") or f"{e['provider']}:{e['provider_event_id']}") for e, _ in final}
+    for provider in sorted(set(result.fetched) - set(result.errors)):
+        result.pruned += db.delete_provider_events_except(provider, keep_ids, today.isoformat())
     stale_cutoff = (datetime.now(timezone.utc) - EDMTRAIN_MAX_AGE).strftime("%Y-%m-%d %H:%M:%S")
     result.pruned += db.prune_stale_provider_events("edmtrain", stale_cutoff)
     logger.info("Concert refresh: %s", result.summary())

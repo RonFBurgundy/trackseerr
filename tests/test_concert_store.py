@@ -63,6 +63,7 @@ def _make_event(
     longitude: float | None = -114.07,
     city: str | None = "Calgary",
     performers: list | None = None,
+    venue: str = "Scotiabank Saddledome",
 ) -> dict:
     return {
         "provider": provider,
@@ -70,7 +71,7 @@ def _make_event(
         "name": name,
         "starts_at": starts_at,
         "local_date": local_date,
-        "venue_name": "Scotiabank Saddledome",
+        "venue_name": venue,
         "city": city,
         "region": "AB",
         "country_code": "CA",
@@ -143,8 +144,8 @@ def test_near_filters_by_distance(db: Database) -> None:
     db.upsert_concert_events(
         [
             _make_event("calgary", latitude=51.05, longitude=-114.07, city="Calgary"),
-            _make_event("edmonton", latitude=53.55, longitude=-113.49, city="Edmonton"),
-            _make_event("banff", latitude=51.18, longitude=-115.57, city="Banff"),
+            _make_event("edmonton", venue="edmonton hall", latitude=53.55, longitude=-113.49, city="Edmonton"),
+            _make_event("banff", venue="banff hall", latitude=51.18, longitude=-115.57, city="Banff"),
         ]
     )
     for eid in ("ticketmaster:calgary", "ticketmaster:edmonton", "ticketmaster:banff"):
@@ -310,3 +311,20 @@ def test_feed_token_lookup(db: Database) -> None:
 
     db.clear_calendar_feed("u-1")
     assert db.get_user_id_for_feed_token_hash("hash-2") is None
+
+
+def test_read_time_dedupe(db: Database) -> None:
+    _seed_album(db)
+    db.upsert_concert_events(
+        [
+            _make_event("a", provider="showpass"),
+            _make_event("b", provider="ticketmaster"),
+            _make_event("c", provider="showpass", local_date="2027-08-01"),
+        ]
+    )
+    for eid in ("showpass:a", "ticketmaster:b", "showpass:c"):
+        db.set_concert_event_artists(eid, [("art-1", "Radiohead", "headliner")])
+    rows = db.list_concert_events_for_artist("art-1", "2027-01-01")
+    assert [r["id"] for r in rows] == ["ticketmaster:b", "showpass:c"]
+    near = db.list_concert_events_near(51.05, -114.07, 50, "2027-01-01")
+    assert [r["id"] for r in near] == ["ticketmaster:b", "showpass:c"]

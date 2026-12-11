@@ -29,14 +29,14 @@ def _headers(db, cfg, user):
     return {"Authorization": f"Bearer {token}"}
 
 
-def _event(pid, *, name="Radiohead Live", lat=51.05, lng=-114.07, local_date=NEAR, starts_at=None):
+def _event(pid, *, name="Radiohead Live", lat=51.05, lng=-114.07, local_date=NEAR, starts_at=None, venue="Saddledome, Main"):
     return {
         "provider": "ticketmaster",
         "provider_event_id": pid,
         "name": name,
         "starts_at": starts_at,
         "local_date": local_date,
-        "venue_name": "Saddledome, Main",
+        "venue_name": venue,
         "city": "Calgary",
         "region": "AB",
         "country_code": "CA",
@@ -62,7 +62,7 @@ def env(tmp_path):
     db.upsert_library_artist({"id": "art-1", "name": "Radiohead", "monitored": True})
     db.upsert_library_artist({"id": "art-2", "name": "Twin", "monitored": True})
     db.upsert_library_artist({"id": "art-3", "name": "Twin", "monitored": True})
-    db.upsert_concert_events([_event("near"), _event("far", lat=45.5, lng=-73.5), _event("later", local_date=FAR_DATE)])
+    db.upsert_concert_events([_event("near"), _event("far", lat=45.5, lng=-73.5, venue="Bell Centre"), _event("later", local_date=FAR_DATE)])
     for pid in ("near", "far", "later"):
         db.set_concert_event_artists(f"ticketmaster:{pid}", [("art-1", "Radiohead", "headliner")])
     return SimpleNamespace(

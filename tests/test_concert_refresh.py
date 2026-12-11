@@ -218,7 +218,8 @@ def test_stale_edmtrain_events_pruned_after_24h(db: Database) -> None:
         "UPDATE concert_events SET fetched_at = datetime('now', '-25 hours') WHERE id IN ('edmtrain:old', 'showpass:sp')"
     )
     db.conn.commit()
-    result = cr.run_concert_refresh(db, today=TODAY, fetchers=_fetchers())
+    sp = [_ev("showpass", "sp", "Hedex", [])]
+    result = cr.run_concert_refresh(db, today=TODAY, fetchers=_fetchers(sp=lambda *a, **k: sp))
     ids = {r[0] for r in db.conn.execute("SELECT id FROM concert_events")}
     assert ids == {"edmtrain:fresh", "showpass:sp"}
     assert result.pruned == 1
@@ -442,3 +443,77 @@ def test_manual_run_is_cancellable_while_running(db: Database, monkeypatch: pyte
     row = db.conn.execute("SELECT * FROM task_runs WHERE task_id = 'concert_refresh'").fetchone()
     assert row is not None and "cancel" in str(dict(row)).lower()
     assert db.conn.execute("SELECT COUNT(*) FROM concert_events").fetchone()[0] == 0
+
+
+def test_title_venue_after_at_is_ignored(db: Database) -> None:
+    _artist(db, "a1", "Common")
+    _artist(db, "a2", "Joluca")
+    idx = cr.build_artist_index(db)
+    title = "TONY H + JOLUCA @ THE COMMON PRESENTED BY NIGHT VISION"
+    assert [m[0] for m in cr.match_event(_ev("showpass", "1", title, []), idx)] == ["a2"]
+    idx2 = cr.build_artist_index(db)
+    assert cr.match_event(_ev("showpass", "2", "TONY H @ THE COMMON", []), idx2) == []
+
+
+def test_title_partial_name_not_matched(db: Database) -> None:
+    _artist(db, "a1", "Campbell")
+    idx = cr.build_artist_index(db)
+    title = "Daniel James MacFayden w. Kieran Campbell @ The Aviary!"
+    assert cr.match_event(_ev("showpass", "1", title, []), idx) == []
+
+
+def test_title_acts_split() -> None:
+    assert cr.title_acts("Revera w. Sakes, Aviator, Live A Life & Pioneers @ The Aviary!") == [
+        "Revera", "Sakes", "Aviator", "Live A Life", "Pioneers",
+    ]
+    assert cr.title_acts("TONY H + JOLUCA @ THE COMMON PRESENTED BY NIGHT VISION") == ["TONY H", "JOLUCA"]
+    assert cr.title_acts("Hedex - Nu Era Tour - Calgary") == ["Hedex", "Nu Era Tour", "Calgary"]
+
+
+def test_hedex_still_matches(db: Database) -> None:
+    _artist(db, "a1", "Hedex")
+    _artist(db, "a2", "Sakes!")
+    _artist(db, "a3", "Pioneers")
+    _artist(db, "a4", "Aviator")
+    idx = cr.build_artist_index(db)
+    assert [m[0] for m in cr.match_event(_ev("showpass", "1", "Hedex - Nu Era Tour - Calgary", []), idx)] == ["a1"]
+    got = cr.match_event(_ev("showpass", "2", "Revera w. Sakes!, Aviator, Live A Life & Pioneers @ The Aviary!", []), idx)
+    assert sorted(m[0] for m in got) == ["a2", "a3", "a4"]
+
+
+def test_stale_provider_rows_removed_after_successful_run(db: Database) -> None:
+    _artist(db, "a1", "Hedex")
+    _loc(db)
+    first = [_ev("showpass", "s1", "Hedex", [_perf("Hedex")]), _ev("showpass", "s2", "Hedex", [_perf("Hedex")], date_="2027-02-01")]
+    cr.run_concert_refresh(db, today=TODAY, fetchers=_fetchers(sp=lambda *a, **k: first))
+    assert len(db.list_concert_events_for_artist("a1", "2026-12-11")) == 2
+    second = [first[0]]
+    result = cr.run_concert_refresh(db, today=TODAY, fetchers=_fetchers(sp=lambda *a, **k: second))
+    assert result.pruned == 1
+    assert [r["id"] for r in db.list_concert_events_for_artist("a1", "2026-12-11")] == ["showpass:s1"]
+
+
+def test_errored_provider_rows_kept(db: Database) -> None:
+    _artist(db, "a1", "Hedex")
+    _loc(db)
+    first = [_ev("showpass", "s1", "Hedex", [_perf("Hedex")])]
+    cr.run_concert_refresh(db, today=TODAY, fetchers=_fetchers(sp=lambda *a, **k: first))
+
+    def boom(*a: Any, **k: Any) -> list[dict[str, Any]]:
+        raise ConcertProviderError("down")
+
+    result = cr.run_concert_refresh(db, today=TODAY, fetchers=_fetchers(sp=boom))
+    assert result.pruned == 0
+    assert len(db.list_concert_events_for_artist("a1", "2026-12-11")) == 1
+
+
+def test_same_provider_duplicates_merged(db: Database) -> None:
+    _artist(db, "a1", "Hedex")
+    _loc(db)
+    evs = [
+        _ev("showpass", "s1", "Hedex", [_perf("Hedex")], ticket_url=None),
+        _ev("showpass", "s2", "Hedex", [_perf("Hedex")]),
+    ]
+    result = cr.run_concert_refresh(db, today=TODAY, fetchers=_fetchers(sp=lambda *a, **k: evs))
+    assert result.stored == 1
+    assert [r["id"] for r in db.list_concert_events_for_artist("a1", "2026-12-11")] == ["showpass:s2"]
