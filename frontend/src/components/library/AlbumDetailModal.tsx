@@ -259,8 +259,10 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
             {album && buyMenuItems.length > 0 && (
               <OverflowMenu
                 label="Where to buy"
-                triggerIcon={<ShoppingBag className="h-4 w-4" />}
+                triggerLabel="Where to buy"
+                triggerIcon={<ShoppingBag className="h-3.5 w-3.5" />}
                 items={buyMenuItems}
+                className="w-full sm:w-auto"
               />
             )}
             {isAdmin && !lidarrMode && album && !mbAlbumUrl && (
