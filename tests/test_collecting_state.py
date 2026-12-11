@@ -12,10 +12,14 @@ from trackseerr.activity_service import native_wanted
 from trackseerr.api.app import create_app
 from trackseerr.api.dependencies import get_config, get_db
 from trackseerr.auth import create_session_token, get_or_create_secret_key
+from trackseerr.collecting import blocks_automatic_grab
 from trackseerr.config import Config
 from trackseerr.item_history import (
+    TRIGGER_ISSUE,
     TRIGGER_MANUAL,
     TRIGGER_REQUEST,
+    TRIGGER_REQUEST_APPROVED,
+    TRIGGER_RETRY,
     TRIGGER_RSS,
     TRIGGER_WANTED,
     GrabTrigger,
@@ -340,3 +344,76 @@ def test_put_collecting_route_non_admin_403(db: Database, config: Config) -> Non
 
     res = client.put("/api/library/albums/alb-1/collecting", json={"collecting": True}, headers=headers)
     assert res.status_code == 403
+
+def test_setting_collecting_monitors_album_and_tracks(db: Database) -> None:
+    _seed_album(db, monitored=False)
+    assert db.set_album_collecting("alb-1", True) is True
+    assert db.get_library_album("alb-1")["monitored"] is True
+    rows = db.conn.execute("SELECT monitored FROM library_tracks WHERE album_id = 'alb-1'").fetchall()
+    assert rows and all(int(r["monitored"]) == 1 for r in rows)
+
+
+def test_unmonitoring_album_clears_collecting(db: Database) -> None:
+    _seed_album(db)
+    db.set_album_collecting("alb-1", True)
+    assert db.album_collecting_since("alb-1") is not None
+    assert db.set_album_monitored("alb-1", False) is True
+    assert db.album_collecting_since("alb-1") is None
+
+
+def test_clear_collected_skips_album_without_monitored_tracks(db: Database) -> None:
+    _seed_album(db, track_ids=())
+    db.set_album_collecting("alb-1", True)
+    assert db.clear_collected_albums() == 0
+    assert db.album_collecting_since("alb-1") is not None
+
+
+def test_setting_collecting_drops_idless_pending_rows_matched_by_name(db: Database) -> None:
+    _seed_album(db)
+    base = {"added_at": "2026-01-01T00:00:00Z", "release_at": "2099-01-01T00:00:00Z"}
+    db.upsert_pending_release(
+        {**base, "item_key": "n:1", "item_type": "album", "artist_name": "RADIOHEAD", "title": "ok computer"}
+    )
+    db.upsert_pending_release(
+        {**base, "item_key": "n:2", "item_type": "track", "artist_name": "Radiohead", "title": "Karma Police",
+         "album": "OK Computer"}
+    )
+    db.upsert_pending_release(
+        {**base, "item_key": "n:3", "item_type": "album", "artist_name": "Radiohead", "title": "Kid A"}
+    )
+    db.set_album_collecting("alb-1", True)
+    keys = [r["item_key"] for r in db.conn.execute("SELECT item_key FROM pending_releases").fetchall()]
+    assert keys == ["n:3"]
+
+
+def test_retry_issue_and_admin_wanted_search_bypass(db: Database) -> None:
+    _seed_album(db)
+    db.set_album_collecting("alb-1", True)
+    for trig in (
+        GrabTrigger(TRIGGER_RETRY),
+        GrabTrigger(TRIGGER_ISSUE),
+        GrabTrigger(TRIGGER_WANTED, actor_user_id="a-1"),
+    ):
+        assert blocks_automatic_grab(db, trig, album_id="alb-1") is None
+
+
+def test_scheduled_wanted_and_request_approved_blocked(db: Database) -> None:
+    _seed_album(db)
+    db.set_album_collecting("alb-1", True)
+    for trig in (GrabTrigger(TRIGGER_WANTED), GrabTrigger(TRIGGER_REQUEST_APPROVED)):
+        hit = blocks_automatic_grab(db, trig, album_id="alb-1")
+        assert hit is not None and hit["album_id"] == "alb-1"
+
+
+def test_by_name_hits_any_collecting_edition(db: Database) -> None:
+    _seed_album(db, album_id="alb-1", track_ids=("trk-1",))
+    db.upsert_library_album(
+        {"id": "alb-2", "artist_id": "art-1", "title": "OK Computer", "year": 2017, "monitored": True}
+    )
+    db.upsert_library_track(
+        {"id": "trk-9", "album_id": "alb-2", "artist_id": "art-1", "title": "T", "track_number": 1,
+         "disc_number": 1, "monitored": True}
+    )
+    db.set_album_collecting("alb-2", True)
+    hit = blocks_automatic_grab(db, GrabTrigger(TRIGGER_RSS), artist="Radiohead", album="OK Computer")
+    assert hit is not None and hit["album_id"] == "alb-2"
