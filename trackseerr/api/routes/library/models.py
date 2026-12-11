@@ -104,6 +104,7 @@ class AlbumBulkEditRequest(BaseModel):
     monitored: Optional[bool] = None
     physical_formats: Optional[list[Literal["cd", "vinyl", "cassette", "other"]]] = None
     physical_plan: Optional[Literal["rip", "download", "none"]] = None
+    physical_mode: Literal["replace", "add"] = "replace"
 
 class TrackMonitoredRequest(BaseModel):
     monitored: bool
