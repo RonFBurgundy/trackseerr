@@ -440,6 +440,57 @@ class LibraryCatalogStoreMixin:
                 )
             return True
 
+    def set_album_physical(self, album_id: str, formats: list[str], plan: Optional[str]) -> bool:
+        """Replaces the physical copies an album has at home and applies the digital plan.
+
+        ``rip`` marks it "Getting it myself", ``download`` monitors it for normal grabs, ``none`` stops
+        collecting and unmonitors it by hand. With no formats the plan is cleared and monitoring is left alone.
+        Returns False when the album does not exist.
+        """
+        aid = str(album_id)
+        wanted = sorted({str(f).strip().lower() for f in formats if str(f).strip()})
+        if wanted and plan not in ("rip", "download", "none"):
+            raise ValueError("A plan (rip, download or none) is required when an album has physical copies")
+        stored_plan = plan if wanted else None
+        with self._lock:
+            if self.conn.execute("SELECT 1 FROM library_albums WHERE id = ?", (aid,)).fetchone() is None:
+                return False
+            self.conn.execute("DELETE FROM album_physical_copies WHERE album_id = ?", (aid,))
+            self.conn.executemany(
+                "INSERT INTO album_physical_copies (album_id, format) VALUES (?, ?)", [(aid, f) for f in wanted]
+            )
+            self.conn.execute(
+                "UPDATE library_albums SET physical_plan = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (stored_plan, aid),
+            )
+            self.conn.commit()
+            if stored_plan == "rip":
+                self.set_album_collecting(aid, True)
+            elif stored_plan == "download":
+                self.set_album_collecting(aid, False)
+                self.set_album_monitored(aid, True, cascade_tracks=True, by_hand=True)
+            elif stored_plan == "none":
+                self.set_album_collecting(aid, False)
+                self.set_album_monitored(aid, False, cascade_tracks=True, by_hand=True)
+            return True
+
+    def get_album_physical(self, album_ids: list[str]) -> dict[str, list[str]]:
+        """Returns each album's physical formats (sorted), batched; albums with none are left out."""
+        ids = [str(a) for a in album_ids]
+        out: dict[str, list[str]] = {}
+        with self._lock:
+            for start in range(0, len(ids), 500):
+                chunk = ids[start : start + 500]
+                marks = ",".join("?" for _ in chunk)
+                rows = self.conn.execute(
+                    f"SELECT album_id, format FROM album_physical_copies WHERE album_id IN ({marks}) "
+                    "ORDER BY album_id, format",
+                    chunk,
+                ).fetchall()
+                for row in rows:
+                    out.setdefault(str(row[0]), []).append(str(row[1]))
+        return out
+
     def set_album_collecting(self, album_id: str, collecting: bool) -> bool:
         """Marks or clears an album's 'getting it myself' flag and drops parked delayed grabs when setting."""
         aid = str(album_id)

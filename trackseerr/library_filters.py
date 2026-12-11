@@ -12,6 +12,16 @@ from dataclasses import dataclass
 from typing import Any, Optional
 
 
+PHYSICAL_FORMATS = ("cd", "vinyl", "cassette", "other")
+
+
+def _clean_physical(f: Any) -> str:
+    cleaned = str(f).strip().lower()
+    if cleaned not in PHYSICAL_FORMATS:
+        raise ValueError(f"Invalid physical format: {f!r}")
+    return cleaned
+
+
 def _clean_genre(g: Any) -> str:
     cleaned = str(g).strip().lower()
     if any(ch in cleaned for ch in (",", "%", "_")):
@@ -35,6 +45,7 @@ class LibraryFacetFilter:
     popularity_min: Optional[int] = None
     popularity_max: Optional[int] = None
     tag_ids: tuple[int, ...] = ()
+    physical_formats: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "genres", tuple(_clean_genre(g) for g in self.genres))
@@ -49,6 +60,11 @@ class LibraryFacetFilter:
             self, "artist_types", tuple(str(t).strip().lower() for t in self.artist_types if str(t).strip())
         )
         object.__setattr__(self, "tag_ids", tuple(int(t) for t in self.tag_ids))
+        object.__setattr__(
+            self,
+            "physical_formats",
+            tuple(_clean_physical(p) for p in self.physical_formats if str(p).strip()),
+        )
 
     def is_empty(self) -> bool:
         return not (
@@ -66,6 +82,7 @@ class LibraryFacetFilter:
             or self.popularity_min is not None
             or self.popularity_max is not None
             or self.tag_ids
+            or self.physical_formats
         )
 
     @classmethod
@@ -100,6 +117,7 @@ class LibraryFacetFilter:
             popularity_min=_opt_int(d.get("popularity_min")),
             popularity_max=_opt_int(d.get("popularity_max")),
             tag_ids=_tuple_int(d.get("tag_ids")),
+            physical_formats=_tuple_str(d.get("physical_formats")),
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -118,6 +136,7 @@ class LibraryFacetFilter:
             "popularity_min": self.popularity_min,
             "popularity_max": self.popularity_max,
             "tag_ids": list(self.tag_ids),
+            "physical_formats": list(self.physical_formats),
         }
 
 
@@ -225,6 +244,20 @@ def _tag_clauses(f: LibraryFacetFilter, artist_alias: str) -> tuple[list[str], l
     return [clause], list(f.tag_ids)
 
 
+def _physical_clauses(f: LibraryFacetFilter, kind: str) -> tuple[list[str], list[Any]]:
+    if not f.physical_formats:
+        return [], []
+    marks = ", ".join("?" for _ in f.physical_formats)
+    if kind == "artists":
+        clause = (
+            "EXISTS (SELECT 1 FROM library_albums y JOIN album_physical_copies pc ON pc.album_id = y.id "
+            f"WHERE y.artist_id = a.id AND pc.format IN ({marks}))"
+        )
+    else:
+        clause = f"al.id IN (SELECT album_id FROM album_physical_copies WHERE format IN ({marks}))"
+    return [clause], list(f.physical_formats)
+
+
 def facet_clauses(f: LibraryFacetFilter, kind: str) -> tuple[list[str], list[Any]]:
     if f.is_empty():
         return [], []
@@ -243,6 +276,7 @@ def facet_clauses(f: LibraryFacetFilter, kind: str) -> tuple[list[str], list[Any
         _in_clause(f"{artist_alias}.artist_type", f.artist_types),
         _range_clauses(f, artist_alias),
         _tag_clauses(f, artist_alias),
+        _physical_clauses(f, kind),
     ):
         clauses.extend(helper_clauses)
         params.extend(helper_params)
@@ -329,6 +363,11 @@ def library_facets(db: Any) -> dict[str, Any]:
         members_max = int(row_artists[2]) if row_artists and row_artists[2] is not None else None
         popularity_max = int(row_artists[3]) if row_artists and row_artists[3] is not None else None
 
+        physical_rows = db.conn.execute(
+            "SELECT format, COUNT(*) FROM album_physical_copies GROUP BY format ORDER BY COUNT(*) DESC, format ASC"
+        ).fetchall()
+        physical_facet = [{"value": row[0], "count": int(row[1])} for row in physical_rows]
+
         return {
             "genres": genres_facet,
             "countries": countries_facet,
@@ -341,4 +380,5 @@ def library_facets(db: Any) -> dict[str, Any]:
             "formed_max": formed_max,
             "members_max": members_max,
             "popularity_max": popularity_max,
+            "physical_formats": physical_facet,
         }

@@ -237,6 +237,8 @@ class LibraryAlbumRecord(ApiModel):
     monitored: Optional[bool] = None
     monitored_by_hand: bool = False
     collecting_since: Optional[str] = None
+    physical_formats: list[str] = Field(default_factory=list)  # native: copies you own (cd, vinyl, cassette, other)
+    physical_plan: Optional[str] = None  # native: rip, download or none
     compilation_artist: Optional[str] = None
     path: Optional[str] = None
     cover_url: Optional[str] = None
@@ -364,6 +366,7 @@ class LibraryFacetsResponse(ApiModel):
     decades: list[DecadeCount]
     album_types: list[FacetCount]
     artist_types: list[FacetCount]
+    physical_formats: list[FacetCount] = Field(default_factory=list)
     year_min: Optional[int] = None
     year_max: Optional[int] = None
     formed_min: Optional[int] = None

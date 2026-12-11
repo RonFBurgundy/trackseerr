@@ -59,7 +59,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 from ._shared import (_is_lidarr, native_only, _lidarr_fetch, _lidarr_mutation, _lidarr_image, _versioned_art_url, _art_media_type, _native_art, _unlink_library_file, _enrich_albums, _cutoff_unmet_counts, _missing_monitored_counts, _collecting_missing_counts)
-from .models import (AlbumCollectingRequest, AlbumMonitoredRequest, AlbumBulkEditRequest)
+from .models import (AlbumPhysicalRequest, AlbumCollectingRequest, AlbumMonitoredRequest, AlbumBulkEditRequest)
 
 # Most albums whose tracklists one bulk "monitor" request will fetch on demand.
 BULK_HYDRATE_LIMIT = 25
@@ -106,6 +106,7 @@ def _build_native_album_record(db: Database, album_id: str, album: dict[str, Any
     result["cutoff_unmet_track_count"] = _cutoff_unmet_counts(db, "album_id", [album_id]).get(str(album_id), 0)
     result["missing_track_count"] = _missing_monitored_counts(db, "album_id", [album_id]).get(str(album_id), 0)
     result["collecting_missing_track_count"] = _collecting_missing_counts(db, "album_id", [album_id]).get(str(album_id), 0)
+    result["physical_formats"] = db.get_album_physical([str(album_id)]).get(str(album_id), [])
     result["tracks"] = tracks
     return result
 
@@ -245,6 +246,32 @@ def set_album_collecting(
     )
     return _build_native_album_record(db, album_id, updated)
 
+@router.put(
+    "/albums/{album_id}/physical",
+    dependencies=[Depends(require_core_tier), Depends(native_only), Depends(track_admin_actor)],
+    response_model=LibraryAlbumRecord,
+    response_model_exclude_unset=True,
+)
+def set_album_physical(
+    album_id: str,
+    body: AlbumPhysicalRequest,
+    db: Database = Depends(get_db),
+    _admin: dict[str, Any] = Depends(require_admin),
+) -> dict[str, Any]:
+    """Records the physical copies you own (CD, vinyl, cassette) and what you want to do about a digital copy."""
+    if body.formats and body.plan is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Choose a plan (rip, download or none) when an album is at home",
+        )
+    if not db.set_album_physical(album_id, list(body.formats), body.plan):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Album not found")
+    updated = db.get_library_album(album_id)
+    if updated is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Album not found")
+    logger.info("Album %s (%s) at home as %s, plan %s", album_id, updated.get("title"), body.formats, body.plan)
+    return _build_native_album_record(db, album_id, updated)
+
 def _monitor_parent_artists_for_albums(db: Database, album_ids: list[str]) -> None:
     """Monitors any unmonitored parent artists of ``album_ids`` without cascading to sibling albums."""
     if not album_ids:
@@ -320,6 +347,12 @@ def _filter_lidarr_excluded_albums(db: Database, lidarr: LidarrClient, album_ids
     return allowed, skipped
 
 
+def _apply_bulk_physical(db: Database, album_ids: list[str], body: AlbumBulkEditRequest) -> int:
+    """Sets the physical copies and plan on each album; returns how many albums were found."""
+    formats = list(body.physical_formats or [])
+    return sum(1 for alb_id in album_ids if db.set_album_physical(alb_id, formats, body.physical_plan))
+
+
 @router.post("/albums/bulk-edit", dependencies=[Depends(require_core_tier), Depends(track_admin_actor)], response_model=AlbumsUpdatedResponse, response_model_exclude_unset=True)
 def bulk_edit_albums(
     body: AlbumBulkEditRequest,
@@ -333,10 +366,23 @@ def bulk_edit_albums(
     if not body.album_ids:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="album_ids must not be empty")
 
+    if body.monitored is None and body.physical_formats is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Give monitored or physical_formats to change"
+        )
+    if body.physical_formats and body.physical_plan is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Choose a plan (rip, download or none) when albums are at home",
+        )
     target_ids = list(body.album_ids)
     skipped_excluded = 0
 
     if _is_lidarr(db):
+        if body.monitored is None or body.physical_formats is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT, detail="Physical copies are only available in native mode"
+            )
         lidarr = require_lidarr(client)
         if body.monitored:
             target_ids, skipped_excluded = _filter_lidarr_excluded_albums(db, lidarr, target_ids)
@@ -350,6 +396,8 @@ def bulk_edit_albums(
             res["skipped_excluded"] = skipped_excluded
         return res
 
+    if body.monitored is None:
+        return {"albums_updated": _apply_bulk_physical(db, target_ids, body)}
     if body.monitored:
         target_ids, skipped_excluded = _filter_excluded_albums(db, target_ids)
         deadline = time.monotonic() + BULK_HYDRATE_DEADLINE_SECONDS
@@ -361,6 +409,8 @@ def bulk_edit_albums(
     updated_count = db.bulk_set_albums_monitored(target_ids, body.monitored, by_hand=True) if target_ids else 0
     if body.monitored and updated_count > 0:
         _monitor_parent_artists_for_albums(db, target_ids)
+    if body.physical_formats is not None:
+        _apply_bulk_physical(db, target_ids, body)
     res_albums: dict[str, Any] = {"albums_updated": updated_count}
     if skipped_excluded > 0:
         res_albums["skipped_excluded"] = skipped_excluded

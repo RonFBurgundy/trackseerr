@@ -404,6 +404,7 @@ def facet_query(
     popularity_min: Optional[int] = Query(default=None, ge=0),
     popularity_max: Optional[int] = Query(default=None, ge=0),
     tag: list[int] = Query(default=[]),
+    physical_format: list[str] = Query(default=[]),
 ) -> LibraryFacetFilter:
     repeatable_fields = (
         ("genre", genre),
@@ -412,6 +413,7 @@ def facet_query(
         ("album_type", album_type),
         ("artist_type", artist_type),
         ("tag", tag),
+        ("physical_format", physical_format),
     )
     for name, items in repeatable_fields:
         if len(items) > 20:
@@ -435,6 +437,7 @@ def facet_query(
             popularity_min=popularity_min,
             popularity_max=popularity_max,
             tag_ids=tuple(tag),
+            physical_formats=tuple(physical_format),
         )
     except ValueError as exc:
         raise HTTPException(
@@ -744,6 +747,7 @@ def _enrich_albums(db: Database, albums: list[dict[str, Any]]) -> list[dict[str,
     cutoff_counts = _cutoff_unmet_counts(db, "album_id", str_album_ids)
     missing_counts = _missing_monitored_counts(db, "album_id", str_album_ids)
     collecting_counts = _collecting_missing_counts(db, "album_id", str_album_ids)
+    physical_by_album = db.get_album_physical(str_album_ids)
 
     results: list[dict[str, Any]] = []
     for album in albums:
@@ -758,6 +762,7 @@ def _enrich_albums(db: Database, albums: list[dict[str, Any]]) -> list[dict[str,
         a_dict["cutoff_unmet_track_count"] = cutoff_counts.get(str(album["id"]), 0)
         a_dict["missing_track_count"] = missing_counts.get(str(album["id"]), 0)
         a_dict["collecting_missing_track_count"] = collecting_counts.get(str(album["id"]), 0)
+        a_dict["physical_formats"] = physical_by_album.get(str(album["id"]), [])
         a_dict["cover_url"] = _versioned_art_url("album", album["id"], a_dict.get("art_version"), a_dict.get("cover_url"))
         results.append(a_dict)
     return results
