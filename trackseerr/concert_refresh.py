@@ -12,7 +12,9 @@ from typing import Any, Callable, Optional
 from trackseerr.concert_providers import (
     ConcertProviderError,
     ProviderAuthError,
+    ProviderRateLimited,
     _scrub,
+    reset_mb_run_state,
     fetch_musicbrainz_artist_events,
     fetch_showpass,
     fetch_seatgeek,
@@ -42,6 +44,11 @@ _TITLE_STOPLIST = frozenset({"various artists", "unknown artist", "the band", "o
 _MIN_TITLE_NAME_LEN = 5
 
 Link = tuple[str, str, str]
+ProgressFn = Callable[[int, int, str, int, Optional[int]], None]  # stage, stages, label, current, total
+MB_BUSY_LIMIT = 3
+MB_BUSY_MESSAGE = "MusicBrainz was busy; skipped the rest this run"
+STAGE_COUNT = 3
+STAGE_LABELS = ("Listing sources", "MusicBrainz artists", "Saving")
 
 _run_lock = threading.Lock()
 _status_lock = threading.Lock()
@@ -183,6 +190,7 @@ class _Collector:
         self.result = result
         self.dead: set[str] = set()
         self.events: list[dict[str, Any]] = []
+        self.mb_busy = 0
 
     def call(self, provider: str, fn: Callable[[], list[dict[str, Any]]]) -> list[dict[str, Any]]:
         if provider in self.dead:
@@ -197,9 +205,22 @@ class _Collector:
         except ConcertProviderError as exc:
             logger.warning("Concert refresh: %s failed: %s", provider, safe_exc(exc))
             self.result.errors[provider] = _scrub(str(exc)) or type(exc).__name__
+            self._note_outcome(provider, busy=isinstance(exc, ProviderRateLimited))
             return []
+        self._note_outcome(provider, busy=False)
         self.result.fetched[provider] = self.result.fetched.get(provider, 0) + len(got)
         return got
+
+
+    def _note_outcome(self, provider: str, busy: bool) -> None:
+        """Circuit breaker: stop calling MusicBrainz after repeated consecutive busy answers."""
+        if provider != "musicbrainz":
+            return
+        self.mb_busy = self.mb_busy + 1 if busy else 0
+        if self.mb_busy >= MB_BUSY_LIMIT and provider not in self.dead:
+            logger.warning("Concert refresh: MusicBrainz busy %d times in a row; skipping it for this run", self.mb_busy)
+            self.dead.add(provider)
+            self.result.errors[provider] = MB_BUSY_MESSAGE
 
 
 def _default_fetchers() -> dict[str, Callable[..., list[dict[str, Any]]]]:
@@ -219,7 +240,16 @@ def _pull_all(
     mb_artist_limit: int,
     fetchers: dict[str, Callable[..., list[dict[str, Any]]]],
     result: RefreshResult,
+    progress: Optional[ProgressFn] = None,
+    should_stop: Optional[Callable[[], bool]] = None,
 ) -> list[dict[str, Any]]:
+    def report(stage: int, current: int, total: Optional[int]) -> None:
+        if progress is not None:
+            progress(stage, STAGE_COUNT, STAGE_LABELS[stage - 1], current, total)
+
+    def stopping() -> bool:
+        return should_stop is not None and should_stop()
+
     collector = _Collector(result)
     settings = db.get_media_management_settings()
     api_key = str(settings.get("ticketmaster_api_key") or "").strip()
@@ -228,7 +258,10 @@ def _pull_all(
         result.skipped["ticketmaster"] = "no key"
     if not sg_id:
         result.skipped["seatgeek"] = "no key"
-    for lat, lng, radius in areas:
+    report(1, 0, len(areas))
+    for area_no, (lat, lng, radius) in enumerate(areas, start=1):
+        if stopping():
+            return collector.events
         if api_key:
             collector.events += collector.call(
                 "ticketmaster",
@@ -242,9 +275,15 @@ def _pull_all(
         collector.events += collector.call(
             "showpass", lambda: fetchers["showpass"](lat, lng, radius, start, end)
         )
-    for mbid in _mb_artist_mbids(db, mb_artist_limit):
+        report(1, area_no, len(areas))
+    mbids = _mb_artist_mbids(db, mb_artist_limit)
+    report(2, 0, len(mbids))
+    for n, mbid in enumerate(mbids, start=1):
+        if stopping() or "musicbrainz" in collector.dead:
+            break
         got = collector.call("musicbrainz", lambda: fetchers["musicbrainz"](mbid, start, end))
         collector.events += [e for e in got if _within_areas(e, areas)]
+        report(2, n, len(mbids))
     return collector.events
 
 
@@ -256,8 +295,11 @@ def run_concert_refresh(
     horizon_days: int = 180,
     mb_artist_limit: int = 200,
     fetchers: Optional[dict[str, Callable[..., list[dict[str, Any]]]]] = None,
+    progress: Optional[ProgressFn] = None,
+    should_stop: Optional[Callable[[], bool]] = None,
 ) -> RefreshResult:
     result = RefreshResult()
+    reset_mb_run_state()
     locations = db.list_concert_locations()
     if not locations:
         result.message = NO_LOCATIONS_MESSAGE
@@ -266,7 +308,14 @@ def run_concert_refresh(
     areas = pull_areas(locations)
     result.areas = len(areas)
     funcs = {**_default_fetchers(), **(fetchers or {})}
-    events = _pull_all(db, areas, today, today + timedelta(days=horizon_days), mb_artist_limit, funcs, result)
+    events = _pull_all(
+        db, areas, today, today + timedelta(days=horizon_days), mb_artist_limit, funcs, result, progress, should_stop
+    )
+    if should_stop is not None and should_stop():
+        result.message = "Cancelled before saving"
+        return result
+    if progress is not None:
+        progress(3, STAGE_COUNT, STAGE_LABELS[2], 0, None)
 
     index = build_artist_index(db)
     matched = [(e, links) for e in events if (links := match_event(e, index))]
@@ -296,15 +345,34 @@ def get_status() -> dict[str, Any]:
         return {"running": _running or _run_lock.locked(), "last_run": dict(_last_run) or None}
 
 
-def _run_locked(db: Any, config: Any) -> RefreshResult:
+def _run_progress(run: Any) -> ProgressFn:
+    def report(stage: int, count: int, label: str, current: int, total: Optional[int]) -> None:
+        if current == 0:
+            run.set_stage(stage, count, label)
+        if total is not None or current:
+            run.set_progress(current, total if total is not None else run.progress_total)
+
+    return report
+
+
+def _run_locked(db: Any, config: Any, run: Any = None) -> RefreshResult:
     if is_read_only():
         log_blocked("concert refresh")
+        if run is not None:
+            run.discard = True
         return RefreshResult(message="Skipped: read-only mode")
     if not _run_lock.acquire(blocking=False):
+        if run is not None:
+            run.discard = True  # a no-op, not a success: keep it out of the history and "last checked"
         return RefreshResult(message="A concert refresh is already running")
     try:
         try:
-            result = run_concert_refresh(db, config)
+            result = run_concert_refresh(
+                db,
+                config,
+                progress=_run_progress(run) if run is not None else None,
+                should_stop=run.should_stop if run is not None else None,
+            )
         except sqlite3.Error as exc:
             logger.error("Concert refresh database error: %s", safe_exc(exc))
             result = RefreshResult(message=f"Database error: {safe_exc(exc)}")
@@ -316,8 +384,10 @@ def _run_locked(db: Any, config: Any) -> RefreshResult:
 
 def _run_recorded(db: Any, trigger: str, config: Any = None) -> RefreshResult:
     with record_task_run(db, "concert_refresh", trigger) as run:
-        result = _run_locked(db, config)
+        result = _run_locked(db, config, run)
         run.message = result.summary()
+        if run.should_stop() and not run.discard:
+            run.cancelled = True
         return result
 
 

@@ -37,6 +37,9 @@ _SG_PAGE_SIZE = 100
 _mb_lock = threading.Lock()
 _mb_last_call = 0.0
 _mb_place_cache: dict[str, dict[str, Any]] = {}
+_mb_place_misses: set[str] = set()  # failed lookups: not retried until reset_mb_run_state()
+MB_MIN_INTERVAL = 1.1
+_MB_BACKOFF = (5.0, 15.0)
 
 
 class ConcertProviderError(Exception):
@@ -84,9 +87,17 @@ def _get_json(
     timeout: float = 15.0,
     retries: int = 2,
     sleep: Callable[[float], None] = time.sleep,
+    backoff: tuple[float, ...] | None = None,
+    busy_is_rate_limit: bool = False,
 ) -> dict[str, Any]:
-    """GET JSON with backoff on 429/502/503/504; map failures to provider errors."""
+    """GET JSON with backoff on 429/502/503/504; map failures to provider errors.
+
+    ``backoff`` replaces the default 1 s / 2 s waits; ``busy_is_rate_limit`` makes a final 503 raise
+    ``ProviderRateLimited`` like a 429 (MusicBrainz answers 503 when over its rate limit).
+    """
     safe = _redact(params)
+    if backoff is not None:
+        retries = len(backoff)
     for attempt in range(retries + 1):
         try:
             resp = session.get(url, params=params, headers=headers, timeout=timeout)
@@ -98,10 +109,11 @@ def _get_json(
             retry_after = _retry_after_seconds(resp)
             logger.warning("Concert provider %s returned %s (attempt %d)", url, status, attempt + 1)
             if attempt < retries:
-                sleep(retry_after if retry_after is not None else float(2**attempt))
+                default_wait = backoff[attempt] if backoff is not None else float(2**attempt)
+                sleep(retry_after if retry_after is not None else default_wait)
                 continue
-            if status == 429:
-                raise ProviderRateLimited(f"{url} rate limited (429)", retry_after)
+            if status == 429 or (status == 503 and busy_is_rate_limit):
+                raise ProviderRateLimited(f"{url} rate limited ({status})", retry_after)
             raise ConcertProviderError(f"{url} returned HTTP {status}")
         if status in (401, 403):
             logger.warning("Concert provider %s rejected credentials (HTTP %s)", url, status)
@@ -431,9 +443,22 @@ def _mb_get(
         if wait > 0:
             sleep(wait)
         try:
-            return _get_json(session, url, params, {"User-Agent": MB_USER_AGENT}, sleep=sleep)
+            return _get_json(
+                session,
+                url,
+                params,
+                {"User-Agent": MB_USER_AGENT},
+                sleep=sleep,
+                backoff=_MB_BACKOFF,
+                busy_is_rate_limit=True,
+            )
         finally:
             _mb_last_call = time.monotonic()
+
+
+def reset_mb_run_state() -> None:
+    """Forget failed place lookups so a new refresh run tries them again (successes stay cached)."""
+    _mb_place_misses.clear()
 
 
 def _mb_place(
@@ -443,11 +468,16 @@ def _mb_place(
     if cached is not None:
         return cached
     info: dict[str, Any] = {"name": fallback_name, "latitude": None, "longitude": None, "city": None}
+    if place_id in _mb_place_misses:
+        return info
     try:
         data = _mb_get(session, MUSICBRAINZ_PLACE_URL + place_id, {"fmt": "json"}, min_interval, sleep)
     except ConcertProviderError as exc:
         logger.warning("MusicBrainz place lookup failed for %s: %s", place_id, _scrub(str(exc)))
-        return info  # not cached: retry next refresh
+        _mb_place_misses.add(place_id)  # not cached across runs, but not repeated within this one
+        if isinstance(exc, ProviderRateLimited):
+            raise  # MusicBrainz is busy: let the caller's circuit breaker see it
+        return info
     coords = data.get("coordinates") or {}
     info = {
         "name": data.get("name") or fallback_name,
@@ -492,7 +522,7 @@ def fetch_musicbrainz_artist_events(
     end_date: date,
     *,
     session: Any = None,
-    min_interval: float = 1.0,
+    min_interval: float = MB_MIN_INTERVAL,
     sleep: Callable[[float], None] = time.sleep,
 ) -> list[dict[str, Any]]:
     """Fetch an artist's upcoming events from MusicBrainz (fallback source)."""
