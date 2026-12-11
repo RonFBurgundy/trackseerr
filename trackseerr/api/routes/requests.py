@@ -54,6 +54,7 @@ from trackseerr.request_submission import (
     MAX_BATCH_ITEMS,
     RequestRejected,
     record_request_event,
+    start_collecting_request,
     submit_batch_requests,
     submit_track_request,
 )
@@ -74,6 +75,7 @@ class CreateMusicRequestBody(BaseModel):
     release_date: Optional[str] = None
     foreign_id: Optional[str] = None
     preview_url: Optional[str] = None
+    collecting: bool = False  # admin only, albums only, native mode only: "Getting it myself", no search
 
 
 class BatchCreateMusicRequestBody(BaseModel):
@@ -206,6 +208,7 @@ def create_request(
             foreign_id=body.foreign_id,
             preview_url=body.preview_url,
             lidarr_client=lidarr_client,
+            collecting=body.collecting,
         )
     except RequestRejected as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
@@ -271,6 +274,7 @@ def create_batch_requests(  # noqa: C901
     except RequestRejected as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
     created_items: list[dict[str, Any]] = [sub.request for sub in submissions]
+    collecting_ids = {str(sub.request["id"]) for sub in submissions if sub.collecting}
 
     for created in created_items:
         # Dispatch notification events
@@ -317,7 +321,13 @@ def create_batch_requests(  # noqa: C901
                 req_with_user = (
                     created if created.get("username") else {**created, "username": fallback_username}
                 )
-                _native_dispatch_one(db, req_with_user, actor_user_id, trigger_kind=None)
+                _native_dispatch_one(
+                    db,
+                    req_with_user,
+                    actor_user_id,
+                    trigger_kind=None,
+                    collecting=str(created["id"]) in collecting_ids,
+                )
 
         try:
             run_for_mode(db, native=_native_batch, lidarr=_lidarr_batch)
@@ -363,6 +373,7 @@ def _native_dispatch_one(
     actor_user_id: Optional[str],
     *,
     trigger_kind: Optional[str] = TRIGGER_REQUEST_APPROVED,
+    collecting: bool = False,
 ) -> None:
     request_id = req["id"]
     try:
@@ -374,6 +385,9 @@ def _native_dispatch_one(
         )
     except Exception as e:
         logger.error("Error seeding catalog for approved request %s (%s)", request_id, type(e).__name__)
+    if collecting:
+        start_collecting_request(db, request_id)
+        return
     if until := request_unreleased_until(db, req):
         msg = f"Waiting for release on {until}"
         if req.get("status_reason") != "unreleased" or req.get("status_message") != msg:

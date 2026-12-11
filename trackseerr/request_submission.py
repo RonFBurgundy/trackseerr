@@ -67,6 +67,7 @@ class RequestSubmission:
     request: dict[str, Any]
     status: RequestStatus
     grabbed: bool = False
+    collecting: bool = False  # admin asked to get this album themselves; honoured in native mode only
 
 
 def _has_permission(user: dict[str, Any], permission: UserPermission) -> bool:
@@ -212,6 +213,7 @@ def submit_track_request(
     defer_followups: bool = False,
     lidarr_client: Any = None,
     trigger: Optional[GrabTrigger] = None,
+    collecting: bool = False,
 ) -> RequestSubmission:
     """Apply request policy and create the request. Raises ``RequestRejected`` on quota, duplicate or an item already in the library.
 
@@ -287,7 +289,9 @@ def submit_track_request(
         )
 
     _record_requested(db, user, created, initial_status)
-    submission = RequestSubmission(request=created, status=initial_status)
+    submission = RequestSubmission(
+        request=created, status=initial_status, collecting=wants_collecting(user, item_type, collecting)
+    )
     if not defer_followups:
         run_submission_followups(db, user, submission, source=source, config=config, lidarr_client=lidarr_client)
     return submission
@@ -460,7 +464,13 @@ def submit_batch_requests(  # noqa: C901
                 )
             )
             _record_requested(db, user, created, initial_status)
-            submissions.append(RequestSubmission(request=created, status=initial_status))
+            submissions.append(
+                RequestSubmission(
+                    request=created,
+                    status=initial_status,
+                    collecting=kind != "discography" and wants_collecting(user, it.get("item_type"), it.get("collecting")),
+                )
+            )
     return submissions
 
 
@@ -487,6 +497,37 @@ def record_collecting_outcome(db: Database, req_id: Any) -> None:
         logger.warning("Failed to record collecting outcome for request %s: %s", req_id, exc)
 
 
+def _seed_catalog_quietly(db: Database, created: dict[str, Any]) -> None:
+    """Seeds the catalog for an approved request; a failure is logged and the request carries on."""
+    try:
+        seed_request_catalog(
+            db,
+            created,
+            discovery_client=get_shared_discovery_client(db),
+            enricher=get_shared_enricher(db),
+        )
+    except Exception as e:  # discovery/enricher drivers raise heterogeneous errors
+        logger.error("Error seeding catalog for approved request %s (%s)", created.get("id"), type(e).__name__)
+
+
+def wants_collecting(user: dict[str, Any], item_type: Optional[str], requested: Any) -> bool:
+    """True when ``collecting`` was asked for by an admin on an album request; ignored for everyone else."""
+    return bool(requested) and bool(user.get("is_admin")) and item_type == "album"
+
+
+def start_collecting_request(db: Database, req_id: Any) -> None:
+    """Marks the request's seeded catalog album as 'getting it myself' and parks the request without searching."""
+    try:
+        _track_id, album_id = db.get_request_catalog_link(str(req_id))
+        if album_id:
+            db.set_album_collecting(str(album_id), True)
+        else:
+            logger.info("Request %s has no catalog album to mark as getting it myself", req_id)
+    except sqlite3.Error as exc:
+        logger.warning("Could not mark the album for request %s as getting it myself: %s", req_id, exc)
+    record_collecting_outcome(db, req_id)
+
+
 def run_submission_followups(
     db: Database,
     user: dict[str, Any],
@@ -494,11 +535,15 @@ def run_submission_followups(
     source: str = "api",
     config: Any = None,
     lidarr_client: Any = None,
+    collecting: bool = False,
 ) -> RequestSubmission:
     """Dispatch notifications, then hand an approved request to the active library manager.
 
     Native mode runs the acquisition coordinator and never touches Lidarr; lidarr mode sends the request to Lidarr
     (using ``lidarr_settings``) and never touches the coordinator. Must run without ``user_request_lock`` held.
+
+    ``collecting`` (admin album requests, native mode only) seeds the catalog, marks the album 'getting it myself'
+    and skips the search.
     """
     created = submission.request
     initial_status = submission.status
@@ -507,6 +552,7 @@ def run_submission_followups(
     clean_title = created.get("title") or ""
     clean_album = created.get("album")
     item_type = created.get("item_type") or "track"
+    collecting = wants_collecting(user, item_type, collecting or submission.collecting)
 
     notification_data = dict(created)
     if not notification_data.get("username"):
@@ -541,15 +587,10 @@ def run_submission_followups(
     def _native_followup() -> bool:
         if not native_is_configured(db):
             return False
-        try:
-            seed_request_catalog(
-                db,
-                created,
-                discovery_client=get_shared_discovery_client(db),
-                enricher=get_shared_enricher(db),
-            )
-        except Exception as e:
-            logger.error("Error seeding catalog for approved request %s (%s)", req_id, type(e).__name__)
+        _seed_catalog_quietly(db, created)
+        if collecting:
+            start_collecting_request(db, req_id)
+            return False
         if until := request_unreleased_until(db, created):
             _record_unreleased_outcome(db, created, until)
             logger.info("Not released until %s; will search after release", until)
