@@ -47,6 +47,7 @@ from trackseerr.fingerprint_store import FingerprintStoreMixin
 from trackseerr.slskd_challenge_store import SlskdChallengeStoreMixin
 from trackseerr.health_store import HealthStoreMixin
 from trackseerr.exclusion_store import ExclusionStoreMixin
+from trackseerr.concert_store import ConcertStoreMixin
 from trackseerr.pack_index_store import PackIndexStoreMixin
 
 # Re-exported: callers import these from trackseerr.storage.
@@ -112,6 +113,7 @@ class Database(
     HealthStoreMixin,
     SearchLogStoreMixin,
     ExclusionStoreMixin,
+    ConcertStoreMixin,
     PackIndexStoreMixin,
 ):
     """Thread-safe SQLite database wrapper with WAL mode, foreign keys, and migrations."""

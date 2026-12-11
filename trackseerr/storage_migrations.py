@@ -115,6 +115,7 @@ class MigrationsMixin:
                 (124, self._migration_v124),
                 (125, self._migration_v125),
                 (126, self._migration_v126),
+                (127, self._migration_v127),
             ]
 
             applied = 0
@@ -779,6 +780,70 @@ class MigrationsMixin:
             cur.execute(
                 "ALTER TABLE media_management_settings ADD COLUMN inbox_auto_import INTEGER NOT NULL DEFAULT 1"
             )
+
+    def _migration_v127(self, cur: sqlite3.Cursor) -> None:
+        """v127: concert locations, events, artist links, saved shows, calendar feeds, and provider keys."""
+        cur.execute(
+            "CREATE TABLE IF NOT EXISTS user_concert_locations ("
+            "user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, "
+            "label TEXT NOT NULL, "
+            "latitude REAL NOT NULL, "
+            "longitude REAL NOT NULL, "
+            "country_code TEXT, "
+            "radius_km INTEGER NOT NULL DEFAULT 80, "
+            "updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP))"
+        )
+        cur.execute(
+            "CREATE TABLE IF NOT EXISTS concert_events ("
+            "id TEXT PRIMARY KEY, "
+            "provider TEXT NOT NULL, "
+            "provider_event_id TEXT NOT NULL, "
+            "name TEXT NOT NULL, "
+            "starts_at TEXT, "
+            "local_date TEXT NOT NULL, "
+            "venue_name TEXT, "
+            "city TEXT, "
+            "region TEXT, "
+            "country_code TEXT, "
+            "latitude REAL, "
+            "longitude REAL, "
+            "ticket_url TEXT, "
+            "image_url TEXT, "
+            "performers_json TEXT NOT NULL DEFAULT '[]', "
+            "fetched_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP), "
+            "UNIQUE (provider, provider_event_id))"
+        )
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_concert_events_date ON concert_events(local_date)")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_concert_events_geo ON concert_events(latitude, longitude)")
+        cur.execute(
+            "CREATE TABLE IF NOT EXISTS concert_event_artists ("
+            "event_id TEXT NOT NULL REFERENCES concert_events(id) ON DELETE CASCADE, "
+            "artist_id TEXT NOT NULL REFERENCES library_artists(id) ON DELETE CASCADE, "
+            "performer_name TEXT NOT NULL, "
+            "role TEXT NOT NULL DEFAULT 'headliner' CHECK (role IN ('headliner','support')), "
+            "PRIMARY KEY (event_id, artist_id))"
+        )
+        cur.execute(
+            "CREATE INDEX IF NOT EXISTS idx_concert_event_artists_artist ON concert_event_artists(artist_id)"
+        )
+        cur.execute(
+            "CREATE TABLE IF NOT EXISTS user_saved_shows ("
+            "user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
+            "event_id TEXT NOT NULL REFERENCES concert_events(id) ON DELETE CASCADE, "
+            "saved_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP), "
+            "PRIMARY KEY (user_id, event_id))"
+        )
+        cur.execute(
+            "CREATE TABLE IF NOT EXISTS user_calendar_feeds ("
+            "user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, "
+            "token_hash TEXT NOT NULL UNIQUE, "
+            "created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP))"
+        )
+        cur.execute("PRAGMA table_info(media_management_settings)")
+        mm_cols = {row[1] for row in cur.fetchall()}
+        for col in ("ticketmaster_api_key", "seatgeek_client_id", "edmtrain_api_key"):
+            if col not in mm_cols:
+                cur.execute(f"ALTER TABLE media_management_settings ADD COLUMN {col} TEXT")
 
     def _migration_v126(self, cur: sqlite3.Cursor) -> None:
         """v126: mark files that came from a recorded import with where they came from (safe to run twice).
