@@ -29,6 +29,7 @@ export default {
           success: "#22c55e",
           error: "#ef4444",
           info: "#60a5fa",
+          collecting: "#a78bfa",
         },
         // In-progress / informational status colour. Restyle here, never with raw blue/sky classes.
         info: {

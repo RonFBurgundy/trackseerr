@@ -287,7 +287,7 @@ export const LidarrPanel: React.FC<LidarrPanelProps> = ({
                 <TactileSwitch
                   checked={searchOnAdd}
                   onChange={(val) => patch({ search_on_add: val })}
-                  label="Search on Add"
+                  ariaLabel="Search on Add"
                 />
               </div>
 
@@ -304,7 +304,7 @@ export const LidarrPanel: React.FC<LidarrPanelProps> = ({
                   <TactileSwitch
                     checked={settings?.prefer_singles ?? true}
                     onChange={(val) => patch({ prefer_singles: val })}
-                    label="Prefer singles for song requests"
+                    ariaLabel="Prefer singles for song requests"
                   />
                 </div>
               )}
@@ -327,7 +327,7 @@ export const LidarrPanel: React.FC<LidarrPanelProps> = ({
                   <TactileSwitch
                     checked={settings?.auto_trickle ?? false}
                     onChange={(val) => patch({ auto_trickle: val })}
-                    label="Auto Trickle"
+                    ariaLabel="Auto Trickle"
                   />
                 </div>
 

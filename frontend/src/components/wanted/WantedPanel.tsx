@@ -113,7 +113,7 @@ export const WantedPanel: React.FC<WantedPanelProps> = ({ list: listName, onToas
           <>
             {orDash(r.album)}
             {r.collecting && (
-              <StatusChip tone="info" className="ml-2 align-middle">
+              <StatusChip tone="collecting" className="ml-2 align-middle">
                 Getting it myself
               </StatusChip>
             )}

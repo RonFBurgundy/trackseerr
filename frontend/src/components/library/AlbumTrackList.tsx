@@ -24,6 +24,8 @@ export interface AlbumTrackListProps {
   trackHistory?: boolean;
   /** The album's monitored flag; file-less tracks on an unmonitored album read "Unmonitored". */
   albumMonitored?: boolean;
+  /** The album is marked "Getting it myself": its file-less tracks show the violet light. */
+  albumCollecting?: boolean;
   /** Shows "Reject current release" in a track's history (admin, native mode). Needs `onToast`. */
   canReject?: boolean;
   onToast?: (msg: string, tone?: 'ok' | 'error') => void;
@@ -48,6 +50,7 @@ export const AlbumTrackList: React.FC<AlbumTrackListProps> = ({
   scrollClass = '',
   trackHistory = true,
   albumMonitored,
+  albumCollecting,
   canReject = false,
   onToast,
   onOpenAlbum,
@@ -163,6 +166,7 @@ export const AlbumTrackList: React.FC<AlbumTrackListProps> = ({
                 files: t.has_file || t.file ? 1 : 0,
                 cutoffUnmet: t.file?.cutoff_met === false ? 1 : 0,
                 inProgress: isTrackActive(t),
+                collecting: albumCollecting === true,
               }),
               onToggle: () => onToggleMonitored(t.id, isMonitored),
               disabledReason: isExcluded

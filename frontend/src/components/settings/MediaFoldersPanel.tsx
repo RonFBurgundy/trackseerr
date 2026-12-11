@@ -202,7 +202,7 @@ export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({
                   onChange((prev) => (prev ? { ...prev, inbox_auto_import: val } : null))
                 }
                 disabled={!settings?.inbox_folder_path?.trim()}
-                label="Import the inbox automatically"
+                ariaLabel="Import the inbox automatically"
               />
             </div>
             <SettingHelp>
@@ -241,7 +241,7 @@ export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({
                         onChange={(val) =>
                           onChange((prev) => (prev ? { ...prev, keep_compilations_together: val } : null))
                         }
-                        label="Keep compilations together"
+                        ariaLabel="Keep compilations together"
                       />
                     </div>
                     <SettingHelp>
@@ -261,7 +261,7 @@ export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({
                             prev ? { ...prev, compilation_album_artist: val ? 'series_label' : 'various' } : null
                           )
                         }
-                        label="Name compilations by series or label"
+                        ariaLabel="Name compilations by series or label"
                       />
                     </div>
                     <SettingHelp more="Each song keeps its own artist. Run Retag to apply.">
@@ -372,7 +372,7 @@ export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({
                 <TactileSwitch
                   checked={settings?.write_audio_tags ?? true}
                   onChange={(val) => onChange((prev) => (prev ? { ...prev, write_audio_tags: val } : null))}
-                  label="Write Tags"
+                  ariaLabel="Write Tags"
                 />
               </div>
               <div className="flex items-center justify-between gap-3 py-1">
@@ -380,7 +380,7 @@ export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({
                 <TactileSwitch
                   checked={settings?.embed_artwork ?? true}
                   onChange={(val) => onChange((prev) => (prev ? { ...prev, embed_artwork: val } : null))}
-                  label="Embed Artwork"
+                  ariaLabel="Embed Artwork"
                 />
               </div>
             </div>
@@ -428,7 +428,7 @@ export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({
                     name="allow_multiple_editions"
                     checked={settings?.allow_multiple_editions ?? false}
                     onChange={(val) => onChange((prev) => (prev ? { ...prev, allow_multiple_editions: val } : null))}
-                    label="Keep the same song from more than one release"
+                    ariaLabel="Keep the same song from more than one release"
                   />
                 </div>
                 <SettingHelp>

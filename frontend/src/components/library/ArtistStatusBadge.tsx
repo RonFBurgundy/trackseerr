@@ -1,7 +1,7 @@
 import React from 'react';
 import type { ArtistItem } from '@/types/models';
 
-export type ArtistLedKind = 'complete' | 'upgrade' | 'active' | 'missing' | 'unmonitored' | 'monitored';
+export type ArtistLedKind = 'complete' | 'upgrade' | 'active' | 'missing' | 'unmonitored' | 'monitored' | 'collecting';
 
 export interface ArtistLedState {
   kind: ArtistLedKind;
@@ -18,13 +18,14 @@ type StatusInput = Pick<ArtistItem, 'status' | 'end_year' | 'track_count' | 'tra
  * - unmonitored: not monitored (hollow grey ring; wins over complete/upgrade)
  * - complete: monitored, tracks known, files cover every track, and no cutoff-unmet files (green)
  * - upgrade: monitored, tracks known, files cover every track, and cutoffUnmet > 0 (yellow-green bi-colour lens)
+ * - collecting: no missing track sits outside collecting albums (steady violet, wins over unmonitored)
  * - missing: files known and fewer than tracks, artist monitored (amber)
  * - monitored: monitored but counts unknown or no tracks yet (dim grey jewel)
  */
 export function deriveArtistLed(
   artist: StatusInput,
   monitored: boolean,
-  extras?: { cutoffUnmet?: number | null; inProgress?: boolean; missing?: number | null },
+  extras?: { cutoffUnmet?: number | null; inProgress?: boolean; missing?: number | null; collectingMissing?: number | null },
 ): ArtistLedState {
   const ended = (artist.status ?? '').toLowerCase() === 'ended' || typeof artist.end_year === 'number';
   const tracks = artist.track_count;
@@ -39,6 +40,14 @@ export function deriveArtistLed(
 
   if (extras?.inProgress) {
     return { kind: 'active', ended, label: `${lifecycle}, downloading now` };
+  }
+  const collectingMissing = extras?.collectingMissing;
+  if (typeof collectingMissing === 'number' && collectingMissing > 0 && missingCount - collectingMissing <= 0) {
+    return {
+      kind: 'collecting',
+      ended,
+      label: `${lifecycle}, getting ${collectingMissing} ${collectingMissing === 1 ? 'track' : 'tracks'} yourself`,
+    };
   }
   if (!monitored) {
     const detail = missingCount > 0 ? `${missingCount} missing tracks, not monitored` : 'not monitored';
@@ -61,6 +70,7 @@ const JEWEL_CLASS: Record<ArtistLedKind, string> = {
   complete: 'bg-[var(--status-success)] shadow-[0_0_5px_var(--status-success)]',
   upgrade: 'bg-[radial-gradient(circle_at_35%_30%,#f7fee7_0,#bef264_25%,#84cc16_70%)] shadow-[0_0_5px_rgba(163,230,53,0.75)]',
   active: 'bg-[var(--status-info)] led-pulse',
+  collecting: 'bg-[var(--status-collecting)] shadow-[0_0_5px_var(--status-collecting)]',
   missing: 'bg-[var(--accent-amber)] shadow-[0_0_5px_var(--accent-amber)]',
   monitored: 'bg-[var(--text-muted)]',
   unmonitored: 'border border-[var(--text-muted)] bg-transparent',
@@ -86,11 +96,12 @@ export interface ArtistStatusBadgeProps {
   cutoffUnmet?: number | null;
   inProgress?: boolean;
   missing?: number | null;
+  collectingMissing?: number | null;
 }
 
 /** Recessed corner chip holding the LED jewel. Overlays the top-right of the tile art (parent must be `relative`). */
-export const ArtistStatusBadge: React.FC<ArtistStatusBadgeProps> = React.memo(({ artist, monitored, cutoffUnmet, inProgress, missing }) => {
-  const state = deriveArtistLed(artist, monitored, { cutoffUnmet, inProgress, missing });
+export const ArtistStatusBadge: React.FC<ArtistStatusBadgeProps> = React.memo(({ artist, monitored, cutoffUnmet, inProgress, missing, collectingMissing }) => {
+  const state = deriveArtistLed(artist, monitored, { cutoffUnmet, inProgress, missing, collectingMissing });
   return (
     <span
       role="img"

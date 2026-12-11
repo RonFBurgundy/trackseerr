@@ -4,6 +4,7 @@ import type { AlbumItem } from '@/types/models';
 import type { ManualSearchTarget } from '@/types/manualSearch';
 import { useAlbumTracks } from '@/hooks/useAlbumTracks';
 import { useLibraryInProgressView } from '@/hooks/useLibraryInProgress';
+import { deriveAlbumLed } from './albumLed';
 import { textMatches } from '@/hooks/useDiscographyFilter';
 import { useLidarrSearch } from '@/hooks/useLidarrSearch';
 import { errorMessage } from '@/services/apiClient';
@@ -18,7 +19,6 @@ import {
   SelectionCheckbox,
   StatusChip,
   TactileSwitch,
-  deriveStatusLed,
   type OverflowMenuItem,
 } from '@/components/ui';
 import { ManualSearchModal } from '@/components/manualSearch';
@@ -190,6 +190,7 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
       menuItems.push({
         key: 'collecting',
         label: 'Getting it myself',
+        icon: <MonitorLed state="collecting" />,
         checked: !!album.collecting_since,
         title: 'Stop automatic downloads for this album while you buy or rip it',
         onSelect: () => void handleToggleCollecting(),
@@ -326,7 +327,7 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
               )}
               {album.collecting_since && (
                 <span title="Automatic downloads are off until the files arrive">
-                  <StatusChip tone="info" className="ml-2 align-middle">
+                  <StatusChip tone="collecting" className="ml-2 align-middle">
                     Getting it myself
                   </StatusChip>
                 </span>
@@ -340,15 +341,7 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
           {isAdmin && (
             <span className="inline-flex items-center gap-2">
               <MonitorLed
-                state={deriveStatusLed({
-                  monitored: album.monitored ?? null,
-                  excluded: album.excluded === true,
-                  total: album.track_count,
-                  files: album.track_file_count,
-                  missing: album.missing_track_count,
-                  cutoffUnmet: album.cutoff_unmet_track_count,
-                  inProgress: isAlbumActive(album.id),
-                })}
+                state={deriveAlbumLed(album, isAlbumActive(album.id))}
               />
               <span className="hidden sm:inline-flex">
                 <TactileSwitch
@@ -395,6 +388,7 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
             canReject={isAdmin && !lidarrMode}
             onToast={onToast}
             albumMonitored={album.monitored === true}
+            albumCollecting={!!album.collecting_since}
             artistExcluded={artistExcluded || album.excluded === true}
             rowActions={
               isAdmin && !lidarrMode

@@ -26,6 +26,7 @@ import { useLibraryInProgressView } from '@/hooks/useLibraryInProgress';
 import { useLidarrSearch } from '@/hooks/useLidarrSearch';
 import { useMetadataProfileDryRun, useMetadataProfilePreview, useMetadataProfiles } from '@/hooks/useMetadataProfiles';
 import { useDiscographyFilter } from '@/hooks/useDiscographyFilter';
+import { useAlbumStatusFilter } from '@/hooks/useAlbumStatusFilter';
 import { useBulkSelection } from '@/hooks/useBulkSelection';
 import { useAlbumBulkEdit } from '@/hooks/useAlbumBulkEdit';
 import { useStoreLinks } from '@/hooks/useStoreLinks';
@@ -39,6 +40,7 @@ import { ItemOriginCaption } from './ItemOriginCaption';
 import { ExcludeConfirm } from './ExcludeConfirm';
 import { AlbumBulkBar } from './AlbumBulkBar';
 import { DiscographyFilter } from './DiscographyFilter';
+import { LibraryStatusControl } from './LibraryStatusControl';
 import { ArtistRestOfDiscography } from './ArtistRestOfDiscography';
 import { ArtistTagsRow } from './ArtistTagsRow';
 import { genreNames } from './genres';
@@ -201,7 +203,12 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
   const [tab, setTab] = useState<DiscographyTab>('studio');
   const filter = useDiscographyFilter(artistId);
   const { filterAlbums } = filter;
-  const categorized = useMemo(() => categorize(filterAlbums(artist?.albums ?? [])), [artist, filterAlbums]);
+  const albumStatus = useAlbumStatusFilter(artistId);
+  const { filterAlbums: filterAlbumsByStatus } = albumStatus;
+  const categorized = useMemo(
+    () => categorize(filterAlbumsByStatus(filterAlbums(artist?.albums ?? []))),
+    [artist, filterAlbums, filterAlbumsByStatus]
+  );
   const [hideOutside, setHideOutside] = useState<boolean>(false);
   const metadataProfiles = useMetadataProfiles(isAdmin && !lidarrMode, onToast);
   const metadataProfileId = artist?.metadata_profile_id ?? null;
@@ -604,6 +611,7 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
                         missing: artist.missing_track_count,
                         cutoffUnmet: artist.cutoff_unmet_track_count,
                         inProgress: isArtistActive(artist.id),
+                        collectingMissing: artist.collecting_missing_track_count,
                       })}
                     />
                     <TactileSwitch
@@ -667,6 +675,13 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
               </TapeDeckButton>
             ))}
           </TabStrip>
+          <LibraryStatusControl
+            tab="albums"
+            value={albumStatus.status}
+            onChange={albumStatus.setStatus}
+            lidarrMode={lidarrMode}
+            count={albumStatus.status ? Object.values(filteredCategorized).reduce((n, list) => n + list.length, 0) : null}
+          />
           <DiscographyFilter value={filter.text} onChange={filter.setText} onClear={filter.clear} searching={filter.searching} />
         </div>
         {canBulkEdit && !loading && selection.active && (
@@ -715,7 +730,7 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
           ))}
           {albums.length === 0 && (
             <div className="text-center py-12 text-neutral-500 font-mono text-sm">
-              {filter.active ? 'No releases match' : 'No releases categorized under this tab.'}
+              {filter.active || albumStatus.status ? 'No releases match' : 'No releases categorized under this tab.'}
             </div>
           )}
         </div>
