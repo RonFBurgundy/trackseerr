@@ -29,6 +29,7 @@ class DiscoveryItem(ApiModel):
     quality: Optional[str] = None
     request_id: Optional[str] = None
     library_artist_id: Optional[str] = None  # admin sessions only (see annotate_item_statuses)
+    library_album_id: Optional[str] = None  # admin sessions only; set for in-library albums
     artist_discovery_id: Optional[str] = None
     album_discovery_id: Optional[str] = None
     record_type: Optional[str] = None  # artist discography entries
@@ -137,6 +138,7 @@ class ProfileArtist(ApiModel):
     discovery_id: Optional[str] = None
     # Admin-only: absent from the non-admin shape.
     library_artist_id: Optional[str] = None
+    library_album_id: Optional[str] = None
     mbid: Optional[str] = None
     link_confidence: Optional[str] = None
 

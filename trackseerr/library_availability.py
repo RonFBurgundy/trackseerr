@@ -97,6 +97,7 @@ def _build_album_availability(db: Database, album_row: dict[str, Any]) -> dict[s
 
     return {
         "in_library": True,
+        "album_id": str(album_row["id"]),
         "monitored": bool(album_row.get("monitored", True)),
         "status": status_str,
         "quality": first_quality,

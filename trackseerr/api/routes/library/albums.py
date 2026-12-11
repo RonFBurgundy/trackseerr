@@ -351,9 +351,24 @@ def _filter_lidarr_excluded_albums(db: Database, lidarr: LidarrClient, album_ids
 
 
 def _apply_bulk_physical(db: Database, album_ids: list[str], body: AlbumBulkEditRequest) -> int:
-    """Sets the physical copies and plan on each album; returns how many albums were found."""
+    """Sets the physical copies and plan on each album; returns how many albums were found.
+
+    In ``add`` mode each album keeps its existing formats and gains the given ones; a missing plan keeps the album's own.
+    """
     formats = list(body.physical_formats or [])
-    return sum(1 for alb_id in album_ids if db.set_album_physical(alb_id, formats, body.physical_plan))
+    if body.physical_mode != "add":
+        return sum(1 for alb_id in album_ids if db.set_album_physical(alb_id, formats, body.physical_plan))
+    existing = db.get_album_physical(album_ids)
+    updated = 0
+    for alb_id in album_ids:
+        merged = sorted(set(existing.get(alb_id, [])) | set(formats))
+        plan = body.physical_plan
+        if plan is None and merged:
+            album = db.get_library_album(alb_id) or {}
+            plan = album.get("physical_plan") or ("rip" if {"cd", "cassette"} & set(merged) else "download")
+        if db.set_album_physical(alb_id, merged, plan):
+            updated += 1
+    return updated
 
 
 @router.post("/albums/bulk-edit", dependencies=[Depends(require_core_tier), Depends(track_admin_actor)], response_model=AlbumsUpdatedResponse, response_model_exclude_unset=True)
@@ -373,7 +388,7 @@ def bulk_edit_albums(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail="Give monitored or physical_formats to change"
         )
-    if body.physical_formats and body.physical_plan is None:
+    if body.physical_formats and body.physical_plan is None and body.physical_mode != "add":
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Choose a plan (rip, download or none) when albums are at home",

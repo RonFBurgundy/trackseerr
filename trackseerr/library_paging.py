@@ -88,6 +88,11 @@ _ARTIST_MISSING_SUBQUERY = (
     "WHERE y.monitored = 1 AND y.collecting_since IS NULL AND t.monitored = 1 AND +t.has_file = 0 "
     "AND t.artist_id IS NOT NULL"
 )
+_ARTIST_COLLECTING_MISSING_SUBQUERY = (
+    "SELECT t.artist_id FROM library_albums y JOIN library_tracks t ON t.album_id = y.id "
+    "WHERE y.monitored = 1 AND y.collecting_since IS NOT NULL AND t.monitored = 1 AND +t.has_file = 0 "
+    "AND t.artist_id IS NOT NULL"
+)
 _ARTIST_UPGRADE_SUBQUERY = (
     "SELECT x.artist_id FROM library_files f JOIN library_tracks x ON x.id = f.track_id "
     "WHERE f.cutoff_met = 0 AND x.artist_id IS NOT NULL"
@@ -102,6 +107,7 @@ _ARTIST_STATUS_CLAUSES: dict[str, str] = {
         "a.monitored = 1 "
         "AND a.id IN (SELECT artist_id FROM library_tracks WHERE has_file = 1 AND artist_id IS NOT NULL) "
         f"AND a.id NOT IN ({_ARTIST_MISSING_SUBQUERY}) "
+        f"AND a.id NOT IN ({_ARTIST_COLLECTING_MISSING_SUBQUERY}) "
         f"AND a.id NOT IN ({_ARTIST_UPGRADE_SUBQUERY})"
     ),
     "active": (

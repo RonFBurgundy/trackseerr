@@ -641,6 +641,8 @@ def annotate_item_statuses(
         elif lidarr_index is not None:
             avail = _lidarr_availability(it, lidarr_index)
         _apply_item_status(it, avail, matched_req)
+        if avail and avail.get("album_id") and _is_admin(user):
+            it["library_album_id"] = avail["album_id"]
         annotated.append(it)
 
     # Routing hints: link each item to its library artist (one batched lookup). Admin-only: a library id is a
@@ -696,6 +698,7 @@ def _annotate_chart_items(
     if not _is_admin(user):
         for item in annotated:
             item.pop("library_artist_id", None)
+            item.pop("library_album_id", None)
     return annotated
 
 
@@ -784,6 +787,7 @@ def _visible_items(
     if not _is_admin(user):
         for item in visible:
             item.pop("library_artist_id", None)
+            item.pop("library_album_id", None)
     return visible
 
 

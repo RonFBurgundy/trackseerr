@@ -212,3 +212,35 @@ def test_smart_collection_physical_roundtrip_and_preview(db: Database, config: C
     )
     assert res.status_code == 200, res.text
     assert res.json()["track_count"] == 1
+
+
+def test_bulk_edit_add_mode_keeps_existing_formats(db: Database, config: Config) -> None:
+    _seed_album(db, album_id="alb-1", track_ids=("t1",))
+    _seed_album(db, album_id="alb-2", album_title="Kid A", track_ids=("t2",))
+    client = _client(db, config)
+    headers = _headers(db, config)
+    db.set_album_physical("alb-1", ["vinyl"], "download")
+
+    res = client.post(
+        "/api/library/albums/bulk-edit",
+        json={"album_ids": ["alb-1", "alb-2"], "physical_formats": ["cd"], "physical_mode": "add"},
+        headers=headers,
+    )
+    assert res.status_code == 200, res.text
+    assert db.get_album_physical(["alb-1", "alb-2"]) == {"alb-1": ["cd", "vinyl"], "alb-2": ["cd"]}
+    assert _album_row(db, "alb-1")["collecting_since"] is None  # kept its download plan
+    assert _album_row(db, "alb-2")["collecting_since"] is not None  # no plan before: cd defaults to rip
+
+
+def test_bulk_edit_replace_mode_still_replaces(db: Database, config: Config) -> None:
+    _seed_album(db, album_id="alb-1", track_ids=("t1",))
+    client = _client(db, config)
+    headers = _headers(db, config)
+    db.set_album_physical("alb-1", ["vinyl"], "rip")
+    res = client.post(
+        "/api/library/albums/bulk-edit",
+        json={"album_ids": ["alb-1"], "physical_formats": ["cd"], "physical_plan": "rip"},
+        headers=headers,
+    )
+    assert res.status_code == 200, res.text
+    assert db.get_album_physical(["alb-1"]) == {"alb-1": ["cd"]}
