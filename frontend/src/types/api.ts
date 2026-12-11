@@ -12098,6 +12098,18 @@ export interface components {
              */
             import_mode: "move" | "hardlink" | "copy";
             /**
+             * Inbox Auto Import
+             * @description Import inbox files automatically when every file matches one album
+             * @default true
+             */
+            inbox_auto_import: boolean;
+            /**
+             * Inbox Folder Path
+             * @description Folder for CD rips and store downloads; files there are imported into the library
+             * @default
+             */
+            inbox_folder_path: string;
+            /**
              * Keep Compilations Together
              * @description Keep songs from compilations together under Various Artists instead of filing each under its own artist
              * @default false
@@ -12289,6 +12301,10 @@ export interface components {
             import_link_musicbrainz?: boolean | null;
             /** Import Mode */
             import_mode?: ("move" | "hardlink" | "copy") | null;
+            /** Inbox Auto Import */
+            inbox_auto_import?: boolean | null;
+            /** Inbox Folder Path */
+            inbox_folder_path?: string | null;
             /** Keep Compilations Together */
             keep_compilations_together?: boolean | null;
             /** Library Mode */
@@ -13618,6 +13634,10 @@ export interface components {
             featured_artists?: string | null;
             /** Import Mode */
             import_mode?: ("move" | "hardlink" | "copy") | null;
+            /** Inbox Auto Import */
+            inbox_auto_import?: boolean | null;
+            /** Inbox Folder Path */
+            inbox_folder_path?: string | null;
             /** Library Mode */
             library_mode?: string | null;
             /** Multi Disc Folder Format */
