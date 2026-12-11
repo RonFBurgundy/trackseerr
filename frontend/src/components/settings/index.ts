@@ -15,3 +15,4 @@ export * from './ItunesImportCard';
 export * from './IndexerSeedingFields';
 export * from './SettingHelp';
 export * from './AdvancedSetting';
+export * from './SecretKeyField';
