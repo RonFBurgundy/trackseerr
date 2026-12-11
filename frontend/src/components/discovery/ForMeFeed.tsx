@@ -30,7 +30,7 @@ export interface ForMeFeedProps {
   onPlayTrack: (track: AudioPreviewTrack) => void;
   onOpenArtist: (discoveryId: string) => void;
   footer?: React.ReactNode;
-  /** "Upcoming shows near you" row, shown after the release rows. Omit to hide it. */
+  /** "Upcoming shows near you" row content, rendered where the layout places the `shows` row. Omit to hide it. */
   shows?: { items: ConcertShow[]; locationSet: boolean };
   onToggleShow?: (show: ConcertShow) => void;
   onToast?: (message: string, tone?: 'ok' | 'error') => void;
@@ -226,17 +226,9 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
     }
   }, []);
 
-  const rowKeys = useMemo(() => rows.map((r) => r.key), [rows]);
+  // The shows row has no scroller of its own to focus-dim, so it stays out of the focus system.
+  const rowKeys = useMemo(() => rows.filter((r) => r.kind !== 'shows').map((r) => r.key), [rows]);
   const { focusedKey, mode } = useFocusedRow(containerRef, rowRefs, rowKeys);
-
-  // The shows row follows the release rows ("soon" / "new"); with none of those it leads the feed.
-  const showsAfterIndex = useMemo(() => {
-    let last = -1;
-    rows.forEach((r, i) => {
-      if (r.key === 'soon' || r.key === 'new') last = i;
-    });
-    return last;
-  }, [rows]);
 
   const showsRow = shows && onToggleShow
     ? shows.locationSet
@@ -296,10 +288,11 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
 
       {!isLoading && rows.length > 0 && (
         <div className="space-y-8">
-          {showsAfterIndex < 0 && showsRow}
-          {rows.map((row, index) => (
-            <React.Fragment key={row.key}>
+          {rows.map((row) => row.kind === 'shows' ? (
+            <React.Fragment key={row.key}>{showsRow}</React.Fragment>
+          ) : (
             <ForMeRowSection
+              key={row.key}
               row={row}
               isFocused={focusedKey === row.key}
               registerRowRef={registerRowRef}
@@ -315,8 +308,6 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
               onPlayTrack={onPlayTrack}
               onOpenArtist={onOpenArtist}
             />
-            {index === showsAfterIndex && showsRow}
-            </React.Fragment>
           ))}
         </div>
       )}

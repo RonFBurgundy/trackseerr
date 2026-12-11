@@ -11,6 +11,7 @@ ROW_GROUPS: tuple[tuple[str, str], ...] = (
     ("now", "Right now"),
     ("soon", "Out soon from your artists"),
     ("new", "New from your artists"),
+    ("shows", "Upcoming shows near you"),
     ("trending", "Trending"),
     ("spotlight", "Spotlight: you like…"),
     ("lb_recordings", "Top songs on ListenBrainz"),
