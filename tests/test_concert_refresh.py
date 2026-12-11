@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from trackseerr import concert_refresh as cr
-from trackseerr.concert_providers import ConcertProviderError, ProviderAuthError
+from trackseerr.concert_providers import ConcertProviderError, ProviderAuthError, ProviderRateLimited
 from trackseerr.storage import Database
 
 TODAY = date(2026, 12, 11)
@@ -255,3 +255,88 @@ def test_provider_error_with_key_in_message_is_scrubbed(db: Database) -> None:
     result = cr.run_concert_refresh(db, today=TODAY, fetchers=_fetchers(sp=sp))
     assert "SECRET123" not in result.errors["showpass"]
     assert "SECRET123" not in result.summary()
+
+
+def _mb_setup(db: Database, n: int) -> None:
+    _loc(db)
+    for i in range(n):
+        _artist(db, f"a{i}", f"Artist{i}", mbid=f"mb-{i}", tracks=n - i)
+
+
+def test_mb_circuit_breaker_stops_after_three_busy(db: Database) -> None:
+    _mb_setup(db, 6)
+    calls: list[str] = []
+
+    def mb(mbid: str, s: Any, e: Any) -> list[dict[str, Any]]:
+        calls.append(mbid)
+        raise ProviderRateLimited("busy")
+
+    result = cr.run_concert_refresh(db, today=TODAY, fetchers=_fetchers(mb=mb))
+    assert len(calls) == 3
+    assert result.errors["musicbrainz"] == "MusicBrainz was busy; skipped the rest this run"
+
+
+def test_mb_success_resets_busy_counter(db: Database) -> None:
+    _mb_setup(db, 6)
+    outcomes = iter([True, True, False, True, True, False])
+    calls: list[str] = []
+
+    def mb(mbid: str, s: Any, e: Any) -> list[dict[str, Any]]:
+        calls.append(mbid)
+        if next(outcomes):
+            raise ProviderRateLimited("busy")
+        return []
+
+    result = cr.run_concert_refresh(db, today=TODAY, fetchers=_fetchers(mb=mb))
+    assert len(calls) == 6
+    assert "busy" in result.errors["musicbrainz"] and "skipped" not in result.errors["musicbrainz"]
+
+
+def test_already_running_run_is_discarded(db: Database) -> None:
+    class Run:
+        discard = False
+
+    run = Run()
+    assert cr._run_lock.acquire(blocking=False)
+    try:
+        result = cr._run_locked(db, None, run)
+    finally:
+        cr._run_lock.release()
+    assert result.message == "A concert refresh is already running"
+    assert run.discard is True
+
+
+def test_already_running_leaves_no_history_row(db: Database) -> None:
+    assert cr._run_lock.acquire(blocking=False)
+    try:
+        cr._run_recorded(db, "manual")
+    finally:
+        cr._run_lock.release()
+    assert db.conn.execute("SELECT COUNT(*) FROM task_runs WHERE task_id = 'concert_refresh'").fetchone()[0] == 0
+
+
+def test_progress_callback_reports_stages(db: Database) -> None:
+    _mb_setup(db, 2)
+    seen: list[tuple[int, int, str, int, Any]] = []
+    cr.run_concert_refresh(
+        db, today=TODAY, fetchers=_fetchers(), progress=lambda *a: seen.append(a)
+    )
+    assert seen[0] == (1, 3, "Listing sources", 0, 1)
+    assert (2, 3, "MusicBrainz artists", 0, 2) in seen
+    assert (2, 3, "MusicBrainz artists", 2, 2) in seen
+    assert seen[-1] == (3, 3, "Saving", 0, None)
+
+
+def test_cancel_stops_between_artists(db: Database) -> None:
+    _mb_setup(db, 5)
+    calls: list[str] = []
+
+    def mb(mbid: str, s: Any, e: Any) -> list[dict[str, Any]]:
+        calls.append(mbid)
+        return []
+
+    result = cr.run_concert_refresh(
+        db, today=TODAY, fetchers=_fetchers(mb=mb), should_stop=lambda: len(calls) >= 2
+    )
+    assert len(calls) == 2
+    assert result.stored == 0 and "Cancelled" in result.message

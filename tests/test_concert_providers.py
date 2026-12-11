@@ -219,6 +219,58 @@ def test_musicbrainz_place_lookup_cached():
     assert len(out) == 2 and len(s.calls) == 2
 
 
+@pytest.fixture(autouse=True)
+def _reset_mb_state():
+    cp.reset_mb_run_state()
+    yield
+    cp.reset_mb_run_state()
+
+
+def test_mb_503_backs_off_then_rate_limited():
+    s = FakeSession([FakeResp(503), FakeResp(503), FakeResp(503)])
+    sleeps = []
+    with pytest.raises(cp.ProviderRateLimited):
+        cp.fetch_musicbrainz_artist_events("a1", START, END, session=s, min_interval=0, sleep=sleeps.append)
+    assert sleeps == [5.0, 15.0] and len(s.calls) == 3
+
+
+def test_mb_503_honours_retry_after():
+    s = FakeSession([FakeResp(503, headers={"Retry-After": "7"}), FakeResp(body={"events": []})])
+    sleeps = []
+    assert cp.fetch_musicbrainz_artist_events("a1", START, END, session=s, min_interval=0, sleep=sleeps.append) == []
+    assert sleeps == [7.0]
+
+
+def test_mb_calls_spaced(monkeypatch):
+    clock = [100.0]
+    monkeypatch.setattr(cp.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(cp, "_mb_last_call", 0.0)
+    waits = []
+
+    def fake_sleep(sec):
+        waits.append(sec)
+        clock[0] += sec
+
+    s = FakeSession([FakeResp(body={"events": [_mb_event(1)]}), FakeResp(body=PLACE)])
+    cp.fetch_musicbrainz_artist_events("a1", START, END, session=s, sleep=fake_sleep)
+    assert cp.MB_MIN_INTERVAL >= 1.1
+    assert len(waits) == 1 and waits[0] == pytest.approx(cp.MB_MIN_INTERVAL)
+
+
+def test_mb_failed_place_not_repeated_within_run():
+    s = FakeSession([FakeResp(body={"events": [_mb_event(1), _mb_event(2)]}), FakeResp(500)])
+    out = cp.fetch_musicbrainz_artist_events("a1", START, END, session=s, min_interval=0, sleep=_noop)
+    assert len(out) == 2 and len(s.calls) == 2  # one search + one failed place lookup, no repeat
+
+
+def test_mb_no_place_relation_skips_place_lookup():
+    ev = _mb_event(1)
+    ev["relations"] = [r for r in ev["relations"] if "place" not in r]
+    s = FakeSession([FakeResp(body={"events": [ev]})])
+    [e] = cp.fetch_musicbrainz_artist_events("a1", START, END, session=s, min_interval=0, sleep=_noop)
+    assert len(s.calls) == 1 and e["venue_name"] is None
+
+
 _LEAKY = (
     "HTTPSConnectionPool(host='app.ticketmaster.com', port=443): Max retries exceeded with url: "
     "/discovery/v2/events.json?apikey=SECRET123&latlong=1,2"
