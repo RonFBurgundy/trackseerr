@@ -9,15 +9,18 @@ import threading
 import time
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, Field
 
-from trackseerr import local_auth
+from trackseerr import geocode, local_auth
 from trackseerr.api.dependencies import get_config, get_current_user, get_db
 from trackseerr.api.schemas.account import (
     AccountResponse,
     ChangePasswordResponse,
+    ConcertLocationResponse,
+    ConcertLocationUpdate,
     MfaSetupResponse,
+    PlaceSearchResponse,
     RecoveryCodesResponse,
     StatusResponse,
 )
@@ -162,6 +165,53 @@ def get_account(
         "quotas": _effective_quotas(db, current_user),
         "auto_approve": _auto_approve(current_user, config),
     }
+
+
+@router.get("/location", response_model=ConcertLocationResponse, response_model_exclude_unset=True)
+def get_location(
+    db: Database = Depends(get_db),
+    current_user: dict[str, Any] = Depends(account_user),
+) -> dict[str, Any]:
+    return {"location": db.get_concert_location(current_user["id"])}
+
+
+@router.put("/location", response_model=ConcertLocationResponse, response_model_exclude_unset=True)
+def put_location(
+    body: ConcertLocationUpdate,
+    db: Database = Depends(get_db),
+    current_user: dict[str, Any] = Depends(account_user),
+) -> dict[str, Any]:
+    try:
+        saved = db.set_concert_location(
+            current_user["id"], body.label, body.latitude, body.longitude, body.country_code, body.radius_km
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    return {"location": saved}
+
+
+@router.delete("/location", response_model=ConcertLocationResponse, response_model_exclude_unset=True)
+def delete_location(
+    db: Database = Depends(get_db),
+    current_user: dict[str, Any] = Depends(account_user),
+) -> dict[str, Any]:
+    db.clear_concert_location(current_user["id"])
+    return {"location": None}
+
+
+@router.get("/location/search", response_model=PlaceSearchResponse, response_model_exclude_unset=True)
+def search_location(
+    q: str = Query(..., max_length=100),
+    current_user: dict[str, Any] = Depends(account_user),
+) -> dict[str, Any]:
+    try:
+        results = geocode.search_places(q)
+    except geocode.GeocodeError as exc:
+        logger.warning("City search failed: %s", exc)
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY, detail="City search is unavailable right now"
+        ) from exc
+    return {"results": results}
 
 
 @router.post("/password", response_model=ChangePasswordResponse, response_model_exclude_unset=True)
