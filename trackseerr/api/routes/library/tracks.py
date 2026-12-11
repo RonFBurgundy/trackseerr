@@ -364,13 +364,16 @@ def get_availability(
                 detail="Unable to communicate with TrackSeerr Core engine",
             ) from exc
 
-    return get_item_availability(
+    avail = get_item_availability(
         db,
         artist_name=artist_name,
         album_title=album_title,
         track_title=track_title,
         foreign_id=foreign_id,
     )
+    # The lookup carries internal keys (album_id, collecting) for in-process callers; expose only the schema.
+    public = AvailabilityResponse.model_fields
+    return {k: v for k, v in avail.items() if k in public}
 
 
 @router.post(
