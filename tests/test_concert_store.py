@@ -268,6 +268,20 @@ def test_prune_cascades_links_and_saves(db: Database) -> None:
     assert [s["id"] for s in db.list_saved_concert_shows("u-1")] == ["ticketmaster:new"]
 
 
+def test_prune_stale_provider_events_only_matching_provider(db) -> None:
+    _seed_album(db)
+    db.upsert_concert_events([
+        _make_event("o", provider="edmtrain"),
+        _make_event("n", provider="edmtrain"),
+        _make_event("o", provider="seatgeek"),
+    ])
+    db.conn.execute("UPDATE concert_events SET fetched_at = '2020-01-01 00:00:00' WHERE provider_event_id = 'o'")
+    db.conn.commit()
+    assert db.prune_stale_provider_events("edmtrain", "2021-01-01 00:00:00") == 1
+    rows = {(r[0], r[1]) for r in db.conn.execute("SELECT provider, provider_event_id FROM concert_events")}
+    assert rows == {("edmtrain", "n"), ("seatgeek", "o")}
+
+
 def test_user_delete_cascades_location_and_saves(db: Database) -> None:
     _seed_album(db)
     db.upsert_user("u-1", "alice", "a@example.com")

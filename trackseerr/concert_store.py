@@ -393,6 +393,16 @@ class ConcertStoreMixin:
             self.conn.commit()
             return cur.rowcount
 
+    def prune_stale_provider_events(self, provider: str, older_than_iso: str) -> int:
+        """Delete a provider's events fetched before ``older_than_iso`` (UTC 'YYYY-MM-DD HH:MM:SS')."""
+        with self._lock:
+            cur = self.conn.execute(
+                "DELETE FROM concert_events WHERE provider = ? AND fetched_at < ?",
+                (provider, str(older_than_iso)),
+            )
+            self.conn.commit()
+            return cur.rowcount
+
     def set_calendar_feed_token_hash(self, user_id: str, token_hash: str) -> None:
         """Set or replace a user's hashed calendar feed token."""
         with self._lock:

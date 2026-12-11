@@ -13,8 +13,10 @@ from trackseerr.concert_providers import (
     ConcertProviderError,
     ProviderAuthError,
     ProviderRateLimited,
+    _edm_state,
     _scrub,
     reset_mb_run_state,
+    fetch_edmtrain,
     fetch_musicbrainz_artist_events,
     fetch_showpass,
     fetch_seatgeek,
@@ -38,8 +40,9 @@ WORKER_INTERVAL_SECONDS = 24 * 3600.0
 WORKER_INITIAL_DELAY_SECONDS = 10 * 60.0
 NO_LOCATIONS_MESSAGE = "No one has set a location for concerts yet"
 
-_PROVIDER_LABELS = {"ticketmaster": "Ticketmaster", "seatgeek": "SeatGeek", "showpass": "Showpass", "musicbrainz": "MusicBrainz"}
-_PROVIDER_PRIORITY = {"ticketmaster": 0, "seatgeek": 1, "showpass": 2, "musicbrainz": 3}
+_PROVIDER_LABELS = {"ticketmaster": "Ticketmaster", "seatgeek": "SeatGeek", "edmtrain": "Edmtrain", "showpass": "Showpass", "musicbrainz": "MusicBrainz"}
+_PROVIDER_PRIORITY = {"ticketmaster": 0, "seatgeek": 1, "edmtrain": 2, "showpass": 3, "musicbrainz": 4}
+EDMTRAIN_MAX_AGE = timedelta(hours=24)  # Edmtrain terms: no showing their data >24 h after fetching
 _TITLE_STOPLIST = frozenset({"various artists", "unknown artist", "the band", "orchestra", "live"})
 _MIN_TITLE_NAME_LEN = 5
 
@@ -104,6 +107,22 @@ def pull_areas(locations: list[dict[str, Any]]) -> list[tuple[float, float, int]
         else:
             areas.append([lat, lng, radius])
     return [(a[0], a[1], int(round(a[2]))) for a in areas]
+
+
+def area_states(locations: list[dict[str, Any]], areas: list[tuple[float, float, int]]) -> list[Optional[str]]:
+    """Per area, the state/province name from the first user location label inside it (Edmtrain's state param)."""
+    out: list[Optional[str]] = []
+    for lat, lng, _radius in areas:
+        label = next(
+            (
+                loc.get("label")
+                for loc in locations
+                if _haversine_km(lat, lng, float(loc["latitude"]), float(loc["longitude"])) <= MERGE_AREA_KM
+            ),
+            None,
+        )
+        out.append(_edm_state(label))
+    return out
 
 
 def build_artist_index(db: Any) -> ArtistIndex:
@@ -227,6 +246,7 @@ def _default_fetchers() -> dict[str, Callable[..., list[dict[str, Any]]]]:
     return {
         "ticketmaster": fetch_ticketmaster,
         "seatgeek": fetch_seatgeek,
+        "edmtrain": fetch_edmtrain,
         "showpass": fetch_showpass,
         "musicbrainz": fetch_musicbrainz_artist_events,
     }
@@ -242,6 +262,7 @@ def _pull_all(
     result: RefreshResult,
     progress: Optional[ProgressFn] = None,
     should_stop: Optional[Callable[[], bool]] = None,
+    states: Optional[list[Optional[str]]] = None,
 ) -> list[dict[str, Any]]:
     def report(stage: int, current: int, total: Optional[int]) -> None:
         if progress is not None:
@@ -258,6 +279,9 @@ def _pull_all(
         result.skipped["ticketmaster"] = "no key"
     if not sg_id:
         result.skipped["seatgeek"] = "no key"
+    edm_key = str(settings.get("edmtrain_api_key") or "").strip()
+    if not edm_key:
+        result.skipped["edmtrain"] = "no key"
     report(1, 0, len(areas))
     for area_no, (lat, lng, radius) in enumerate(areas, start=1):
         if stopping():
@@ -271,6 +295,12 @@ def _pull_all(
             collector.events += collector.call(
                 "seatgeek",
                 lambda: fetchers["seatgeek"](sg_id, lat, lng, radius, start, end),
+            )
+        if edm_key:
+            state = states[area_no - 1] if states and area_no <= len(states) else None
+            collector.events += collector.call(
+                "edmtrain",
+                lambda: fetchers["edmtrain"](edm_key, lat, lng, radius, start, end, state),
             )
         collector.events += collector.call(
             "showpass", lambda: fetchers["showpass"](lat, lng, radius, start, end)
@@ -309,7 +339,8 @@ def run_concert_refresh(
     result.areas = len(areas)
     funcs = {**_default_fetchers(), **(fetchers or {})}
     events = _pull_all(
-        db, areas, today, today + timedelta(days=horizon_days), mb_artist_limit, funcs, result, progress, should_stop
+        db, areas, today, today + timedelta(days=horizon_days), mb_artist_limit, funcs, result, progress, should_stop,
+        states=area_states(locations, areas),
     )
     if should_stop is not None and should_stop():
         result.message = "Cancelled before saving"
@@ -326,6 +357,8 @@ def run_concert_refresh(
         db.set_concert_event_artists(event_id, links)
     result.stored = len(final)
     result.pruned = db.prune_past_concert_events(today.isoformat())
+    stale_cutoff = (datetime.now(timezone.utc) - EDMTRAIN_MAX_AGE).strftime("%Y-%m-%d %H:%M:%S")
+    result.pruned += db.prune_stale_provider_events("edmtrain", stale_cutoff)
     logger.info("Concert refresh: %s", result.summary())
     return result
 
