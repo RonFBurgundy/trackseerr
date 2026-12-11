@@ -69,6 +69,10 @@ const SETTINGS: readonly SettingDef[] = [
   { label: 'AcoustID API key', section: 'media-management', leaf: 'metadata', keywords: 'fingerprint audio fingerprinting musicbrainz identify key' },
   { label: 'AcoustID user key', section: 'media-management', leaf: 'metadata', anchor: 'AcoustID user key', keywords: 'acoustid user key submit contributions mbids account' },
   { label: 'Identify by fingerprint', section: 'media-management', leaf: 'metadata', anchor: 'Identify by fingerprint', keywords: 'acoustid fingerprint ambiguous tags' },
+  { label: 'Concert listings', section: 'media-management', leaf: 'metadata', anchor: 'Concert listings', keywords: 'concerts shows tickets events tour ticketmaster seatgeek edmtrain keys' },
+  { label: 'Ticketmaster API key', section: 'media-management', leaf: 'metadata', anchor: 'Ticketmaster API key', keywords: 'concerts shows tickets events tour ticketmaster key' },
+  { label: 'SeatGeek client ID', section: 'media-management', leaf: 'metadata', anchor: 'SeatGeek client ID', keywords: 'concerts shows tickets events tour seatgeek client id' },
+  { label: 'Edmtrain API key', section: 'media-management', leaf: 'metadata', anchor: 'Edmtrain API key', keywords: 'concerts shows tickets events tour edmtrain key electronic' },
   { label: 'Artist Folder Format', section: 'media-management', leaf: 'media', keywords: 'naming rename template token folder' },
   { label: 'Standard Track Format', section: 'media-management', leaf: 'media', keywords: 'naming rename template token file name' },
   { label: 'Multi Disc Track Format', section: 'media-management', leaf: 'media', keywords: 'naming rename template disc cd' },
@@ -185,6 +189,7 @@ const SETTINGS: readonly SettingDef[] = [
   // Account
   { label: 'Account details', section: 'account', anchor: 'Account', keywords: 'account username profile auth sign in plex local' },
   { label: 'Text size', section: 'account', anchor: 'Text size', keywords: 'display interface size text size font bigger larger zoom scale readability contrast high resolution ultrawide monitor small' },
+  { label: 'Concerts near you', section: 'account', anchor: 'Concerts near you', keywords: 'city location concerts shows near me radius calendar link subscribe' },
   { label: 'Request quota', section: 'account', keywords: 'limit usage remaining requests' },
   { label: 'Change password', section: 'account', keywords: 'password credentials security' },
   { label: 'Two-factor authentication', section: 'account', keywords: 'mfa 2fa totp authenticator recovery codes security' },

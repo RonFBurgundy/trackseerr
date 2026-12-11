@@ -901,6 +901,10 @@ def _build_for_me_feed(
         if shaped is not None:
             rows.append(shaped)
 
+    # Placeholder so the client's shows row can be hidden/moved like any other row;
+    # the shows themselves come from the concerts API, never from this feed.
+    rows.append({"key": "shows", "title": "Upcoming shows near you", "kind": "shows", "items": [], "total": 0})
+
     chart_rows = _chart_rows(discovery, db, plex_client, config, user, context=ctx, slice_limit=10)
     lb_rows, lb_warming = _lb_chart_rows(discovery, db, plex_client, config, user, context=ctx, slice_limit=10)
     trending_rows = [r for r in chart_rows if r["key"] == "trending"]
