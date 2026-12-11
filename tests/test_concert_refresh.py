@@ -58,11 +58,11 @@ def _perf(name: str, mbid: str | None = None, role: str = "headliner") -> dict[s
     return {"name": name, "mbid": mbid, "role": role}
 
 
-def _fetchers(tm: Any = None, sp: Any = None, mb: Any = None) -> dict[str, Any]:
+def _fetchers(tm: Any = None, sp: Any = None, mb: Any = None, sg: Any = None) -> dict[str, Any]:
     def boom(*a: Any, **k: Any) -> list[dict[str, Any]]:
         raise AssertionError("unexpected provider call")
 
-    return {"ticketmaster": tm or boom, "showpass": sp or (lambda *a, **k: []), "musicbrainz": mb or (lambda *a, **k: [])}
+    return {"ticketmaster": tm or boom, "seatgeek": sg or boom, "showpass": sp or (lambda *a, **k: []), "musicbrainz": mb or (lambda *a, **k: [])}
 
 
 def _set_key(db: Database, key: str) -> None:
@@ -138,8 +138,53 @@ def test_dedupe_prefers_ticketmaster(db: Database) -> None:
 def test_ticketmaster_skipped_without_key(db: Database) -> None:
     _loc(db)
     result = cr.run_concert_refresh(db, today=TODAY, fetchers=_fetchers())
-    assert result.skipped == {"ticketmaster": "no key"}
+    assert result.skipped == {"ticketmaster": "no key", "seatgeek": "no key"}
     assert "Ticketmaster: no key" in result.summary()
+
+
+def _set_sg(db: Database, key: str) -> None:
+    db.get_media_management_settings()
+    db.conn.execute("UPDATE media_management_settings SET seatgeek_client_id = ? WHERE id = 1", (key,))
+    db.conn.commit()
+
+
+def test_seatgeek_skipped_without_key(db: Database) -> None:
+    _loc(db)
+    _set_key(db, "k")
+    result = cr.run_concert_refresh(db, today=TODAY, fetchers=_fetchers(tm=lambda *a, **k: []))
+    assert result.skipped == {"seatgeek": "no key"}
+    assert "SeatGeek: no key" in result.summary()
+
+
+def test_dedupe_prefers_ticketmaster_over_seatgeek(db: Database) -> None:
+    _artist(db, "a1", "Hedex")
+    _loc(db)
+    _set_key(db, "k")
+    _set_sg(db, "sg")
+    tm = [_ev("ticketmaster", "t1", "Hedex", [_perf("Hedex")], venue="The  Hall!")]
+    sg = [_ev("seatgeek", "g1", "Hedex", [_perf("Hedex")])]
+    result = cr.run_concert_refresh(
+        db, today=TODAY, fetchers=_fetchers(tm=lambda *a, **k: tm, sg=lambda *a, **k: sg)
+    )
+    assert result.stored == 1
+    rows = db.list_concert_events_for_artist("a1", "2026-12-11")
+    assert [r["provider"] for r in rows] == ["ticketmaster"]
+
+
+def test_seatgeek_counts_in_summary(db: Database) -> None:
+    _artist(db, "a1", "Hedex")
+    _loc(db)
+    _set_sg(db, "sg")
+    seen: list[str] = []
+
+    def sg(client_id: str, *a: Any, **k: Any) -> list[dict[str, Any]]:
+        seen.append(client_id)
+        return [_ev("seatgeek", "g1", "Hedex", [_perf("Hedex")])]
+
+    result = cr.run_concert_refresh(db, today=TODAY, fetchers=_fetchers(sg=sg))
+    assert seen == ["sg"]
+    assert result.fetched["seatgeek"] == 1 and result.stored == 1
+    assert "SeatGeek 1" in result.summary()
 
 
 def test_auth_error_skips_provider_others_continue(db: Database) -> None:

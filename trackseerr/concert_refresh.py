@@ -15,6 +15,7 @@ from trackseerr.concert_providers import (
     _scrub,
     fetch_musicbrainz_artist_events,
     fetch_showpass,
+    fetch_seatgeek,
     fetch_ticketmaster,
 )
 from trackseerr.concert_store import _haversine_km
@@ -35,8 +36,8 @@ WORKER_INTERVAL_SECONDS = 24 * 3600.0
 WORKER_INITIAL_DELAY_SECONDS = 10 * 60.0
 NO_LOCATIONS_MESSAGE = "No one has set a location for concerts yet"
 
-_PROVIDER_LABELS = {"ticketmaster": "Ticketmaster", "showpass": "Showpass", "musicbrainz": "MusicBrainz"}
-_PROVIDER_PRIORITY = {"ticketmaster": 0, "showpass": 1, "musicbrainz": 2}
+_PROVIDER_LABELS = {"ticketmaster": "Ticketmaster", "seatgeek": "SeatGeek", "showpass": "Showpass", "musicbrainz": "MusicBrainz"}
+_PROVIDER_PRIORITY = {"ticketmaster": 0, "seatgeek": 1, "showpass": 2, "musicbrainz": 3}
 _TITLE_STOPLIST = frozenset({"various artists", "unknown artist", "the band", "orchestra", "live"})
 _MIN_TITLE_NAME_LEN = 5
 
@@ -204,6 +205,7 @@ class _Collector:
 def _default_fetchers() -> dict[str, Callable[..., list[dict[str, Any]]]]:
     return {
         "ticketmaster": fetch_ticketmaster,
+        "seatgeek": fetch_seatgeek,
         "showpass": fetch_showpass,
         "musicbrainz": fetch_musicbrainz_artist_events,
     }
@@ -219,14 +221,23 @@ def _pull_all(
     result: RefreshResult,
 ) -> list[dict[str, Any]]:
     collector = _Collector(result)
-    api_key = str(db.get_media_management_settings().get("ticketmaster_api_key") or "").strip()
+    settings = db.get_media_management_settings()
+    api_key = str(settings.get("ticketmaster_api_key") or "").strip()
+    sg_id = str(settings.get("seatgeek_client_id") or "").strip()
     if not api_key:
         result.skipped["ticketmaster"] = "no key"
+    if not sg_id:
+        result.skipped["seatgeek"] = "no key"
     for lat, lng, radius in areas:
         if api_key:
             collector.events += collector.call(
                 "ticketmaster",
                 lambda: fetchers["ticketmaster"](api_key, lat, lng, radius, start, end),
+            )
+        if sg_id:
+            collector.events += collector.call(
+                "seatgeek",
+                lambda: fetchers["seatgeek"](sg_id, lat, lng, radius, start, end),
             )
         collector.events += collector.call(
             "showpass", lambda: fetchers["showpass"](lat, lng, radius, start, end)

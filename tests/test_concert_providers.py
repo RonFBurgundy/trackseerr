@@ -244,3 +244,94 @@ def test_connection_error_message_hides_api_key(caplog):
     assert "SECRET123" not in str(ei.value)
     assert "SECRET123" not in caplog.text
     assert "apikey=***" in str(ei.value)
+
+
+# --------------------------------------------------------------------------- SeatGeek
+
+
+def _sg_event(i, **kw):
+    ev = {
+        "id": 1000 + i,
+        "title": f"SG Show {i}",
+        "url": f"https://sg/{i}",
+        "datetime_local": "2026-12-20T20:00:00",
+        "datetime_utc": "2026-12-21T03:00:00",
+        "datetime_tbd": False,
+        "time_tbd": False,
+        "venue": {
+            "name": "Saddledome",
+            "city": "Calgary",
+            "state": "AB",
+            "country": "ca",
+            "location": {"lat": 51.03, "lon": -114.05},
+        },
+        "performers": [
+            {"name": "Opener", "image": "opener.jpg"},
+            {"name": "Headliner", "primary": True, "image": "head.jpg"},
+        ],
+    }
+    ev.update(kw)
+    return ev
+
+
+def test_seatgeek_maps_event_fields():
+    s = FakeSession([FakeResp(body={"events": [_sg_event(1), _sg_event(2, time_tbd=True)], "meta": {"total": 2}})])
+    a, b = cp.fetch_seatgeek("CID", 51.05, -114.07, 80, START, END, session=s, sleep=_noop)
+    assert a["id"] == "seatgeek:1001" and a["local_date"] == "2026-12-20"
+    assert a["starts_at"] == "2026-12-21T03:00:00Z" and b["starts_at"] is None
+    assert a["country_code"] == "CA" and a["region"] == "AB" and a["city"] == "Calgary"
+    assert a["latitude"] == 51.03 and isinstance(a["longitude"], float)
+    assert [(p["name"], p["role"], p["mbid"]) for p in a["performers"]] == [
+        ("Headliner", "headliner", None),
+        ("Opener", "support", None),
+    ]
+    assert a["image_url"] == "opener.jpg" and a["ticket_url"] == "https://sg/1"
+    params = s.calls[0][1]
+    assert s.calls[0][0] == cp.SEATGEEK_URL
+    assert params["client_id"] == "CID" and params["range"] == "80km" and params["page"] == 1
+    assert params["taxonomies.name"] == "concert" and params["datetime_utc.gte"] == "2026-12-01T00:00:00"
+
+
+def test_seatgeek_paginates_and_stops_on_short_page():
+    full = [_sg_event(i) for i in range(100)]
+    s = FakeSession([
+        FakeResp(body={"events": full, "meta": {"total": 150}}),
+        FakeResp(body={"events": [_sg_event(500)], "meta": {"total": 150}}),
+    ])
+    out = cp.fetch_seatgeek("CID", 1, 1, 50, START, END, session=s, sleep=_noop)
+    assert len(out) == 101 and [c[1]["page"] for c in s.calls] == [1, 2]
+    capped = FakeSession([FakeResp(body={"events": full, "meta": {"total": 9999}}) for _ in range(3)])
+    assert len(cp.fetch_seatgeek("CID", 1, 1, 50, START, END, max_pages=3, session=capped, sleep=_noop)) == 300
+    assert len(capped.calls) == 3
+
+
+def test_seatgeek_missing_client_id_raises_auth_error():
+    s = FakeSession([])
+    with pytest.raises(cp.ProviderAuthError):
+        cp.fetch_seatgeek("", 1, 1, 50, START, END, session=s, sleep=_noop)
+    assert s.calls == []
+
+
+def test_seatgeek_client_id_never_logged(caplog):
+    class Leaky:
+        def get(self, url, params=None, headers=None, timeout=None):
+            raise requests.ConnectionError("failed url /2/events?client_id=SECRET&lat=1")
+
+    with caplog.at_level(logging.DEBUG):
+        with pytest.raises(cp.ConcertProviderError) as ei:
+            cp.fetch_seatgeek("SECRET", 1, 1, 50, START, END, session=Leaky(), sleep=_noop)
+    assert "SECRET" not in str(ei.value) and "SECRET" not in caplog.text
+    assert cp._redact({"client_id": "SECRET"}) == {"client_id": "***"}
+
+
+def test_seatgeek_tolerates_missing_fields():
+    s = FakeSession([FakeResp(body={"events": [
+        {"id": 1, "datetime_local": "2026-12-20T20:00:00"},
+        {"id": 2, "title": "No date"},
+        {"datetime_local": "2026-12-20T20:00:00"},
+        {"id": 3, "datetime_local": "2026-12-22T20:00:00", "venue": None, "performers": None, "short_title": "Short"},
+    ]})])
+    out = cp.fetch_seatgeek("CID", 1, 1, 50, START, END, session=s, sleep=_noop)
+    assert [e["provider_event_id"] for e in out] == ["1", "3"]
+    assert out[0]["name"] is None and out[0]["performers"] == [] and out[0]["latitude"] is None
+    assert out[1]["name"] == "Short" and out[1]["starts_at"] is None
