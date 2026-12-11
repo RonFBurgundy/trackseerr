@@ -12,3 +12,4 @@ export * from './ForMeFeed';
 export * from './CustomizeRowsModal';
 export * from './ForMeRowView';
 export * from './ViewMoreCard';
+export * from './FeedRowFrame';
