@@ -76,7 +76,7 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
-from ._shared import (validate_media_path, NATIVE_ONLY_DETAIL, _is_lidarr, native_only, _lidarr_fetch, _lidarr_mutation, _lidarr_image, _versioned_art_url, artist_tile_image_url, _art_media_type, _native_art, _with_discovery_ids, _enrich_artists, _unlink_library_file, _artist_track_counts, _cutoff_unmet_counts, _missing_monitored_counts, _collecting_missing_counts)
+from ._shared import (validate_media_path, NATIVE_ONLY_DETAIL, _is_lidarr, native_only, _lidarr_fetch, _lidarr_mutation, _lidarr_image, _versioned_art_url, artist_tile_image_url, _art_media_type, _native_art, _with_discovery_ids, _enrich_artists, _attach_album_at_home, _unlink_library_file, _artist_track_counts, _cutoff_unmet_counts, _missing_monitored_counts, _collecting_missing_counts)
 from .models import (
     ArtistBulkEditRequest,
     ArtistMonitoredRequest,
@@ -226,6 +226,7 @@ def get_artist(
         alb["cutoff_unmet_track_count"] = album_cutoff_counts.get(str(alb["id"]), 0)
         alb["missing_track_count"] = album_missing_counts.get(str(alb["id"]), 0)
         alb["collecting_missing_track_count"] = album_collecting_counts.get(str(alb["id"]), 0)
+    _attach_album_at_home(db, albums)
     result["metadata_profile_id"] = profile["id"] if profile else None
     result["tags"] = db.get_artist_tag_ids(artist_id)
     result["albums"] = albums

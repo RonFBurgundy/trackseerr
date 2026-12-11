@@ -244,3 +244,24 @@ def test_bulk_edit_replace_mode_still_replaces(db: Database, config: Config) -> 
     )
     assert res.status_code == 200, res.text
     assert db.get_album_physical(["alb-1"]) == {"alb-1": ["cd"]}
+
+
+def test_artist_detail_albums_carry_at_home_and_source_fields(db: Database, config: Config) -> None:
+    _seed_album(db, track_ids=("t1",))
+    db.set_album_physical("alb-1", ["cd", "vinyl"], "rip")
+    db.upsert_library_file(
+        {
+            "track_id": "t1",
+            "file_path": "/m/1.flac",
+            "relative_path": "1.flac",
+            "codec": "FLAC",
+            "source": "purchase",
+            "source_store": "bandcamp",
+        }
+    )
+    client, headers = _client(db, config), _headers(db, config)
+    albums = client.get("/api/library/artists/art-1", headers=headers).json()["albums"]
+    assert albums[0]["physical_formats"] == ["cd", "vinyl"]
+    assert albums[0]["physical_plan"] == "rip"
+    assert albums[0]["file_sources"] == ["purchase"]
+    assert albums[0]["file_source_stores"] == ["bandcamp"]
