@@ -25,6 +25,10 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+_MUSICBRAINZ_URL = "https://musicbrainz.org"
+_STORE_BROWSE_PAGE_SIZE = 100
+_STORE_BROWSE_MAX_PAGES = 3
+
 # The BrainzMash mirror allowlist matches Trackseerr/<version> case-sensitively.
 MB_USER_AGENT = f"Trackseerr/{__version__} (+https://github.com/RonFBurgundy/trackseerr)"
 
@@ -1407,6 +1411,10 @@ class MbidEnricherClient:
                 seen.add(url_str)
                 out.append(url_str)
 
+    def _is_mirror(self) -> bool:
+        """True when ``base_url`` points somewhere other than musicbrainz.org."""
+        return "musicbrainz.org" not in str(self.base_url).lower()
+
     def _fetch_store_json(
         self,
         url: str,
@@ -1417,6 +1425,14 @@ class MbidEnricherClient:
     ) -> Optional[dict[str, Any]]:
         try:
             resp = self._request(url, params=params)
+            if resp is not None and resp.status_code in (400, 404) and self._is_mirror():
+                logger.info(
+                    "MbidEnricherClient: %s returned %s from the mirror for '%s'; retrying on musicbrainz.org",
+                    op_name,
+                    resp.status_code,
+                    clean_mbid,
+                )
+                resp = self._request(url.replace(self.base_url, _MUSICBRAINZ_URL, 1), params=params)
         except requests.RequestException as exc:
             logger.warning(
                 "MbidEnricherClient: %s failed for '%s': %s",
@@ -1435,10 +1451,7 @@ class MbidEnricherClient:
                 status,
                 clean_mbid,
             )
-            if resp is not None and resp.status_code == 404:
-                self._remember(cache_key, "artist_details", [])
-            else:
-                self._set_cached(cache_key, None)
+            self._set_cached(cache_key, None)
             return None
 
         try:
@@ -1472,20 +1485,31 @@ class MbidEnricherClient:
         if hit:
             return list(cached_data) if isinstance(cached_data, list) else []
 
-        data = self._fetch_store_json(
-            f"{self.base_url}/ws/2/release",
-            {"release-group": clean_mbid, "inc": "url-rels", "limit": 100, "fmt": "json"},
-            cache_key,
-            clean_mbid,
-            "get_release_group_store_urls",
-        )
-        if data is None:
-            return []
-
         urls: list[str] = []
         seen: set[str] = set()
-        releases = data.get("releases") or []
-        if isinstance(releases, list):
+        complete = True
+        for page in range(_STORE_BROWSE_MAX_PAGES):
+            data = self._fetch_store_json(
+                f"{self.base_url}/ws/2/release",
+                {
+                    "release-group": clean_mbid,
+                    "inc": "url-rels",
+                    "limit": _STORE_BROWSE_PAGE_SIZE,
+                    "offset": page * _STORE_BROWSE_PAGE_SIZE,
+                    "fmt": "json",
+                },
+                cache_key,
+                clean_mbid,
+                "get_release_group_store_urls",
+            )
+            if data is None:
+                if page == 0:
+                    return []
+                complete = False
+                break
+            releases = data.get("releases") or []
+            if not isinstance(releases, list):
+                break
             for release in releases:
                 if isinstance(release, dict):
                     self._extract_relation_urls(
@@ -1494,7 +1518,12 @@ class MbidEnricherClient:
                         seen,
                         urls,
                     )
+            if len(releases) < _STORE_BROWSE_PAGE_SIZE:
+                break
 
+        if not complete:
+            self._set_cached(cache_key, urls)
+            return urls
         self._remember(cache_key, "artist_details", urls)
         return urls
 

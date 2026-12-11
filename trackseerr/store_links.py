@@ -30,7 +30,7 @@ _HOST_MAP: dict[str, tuple[str, str]] = {
     "itunes.apple.com": ("apple", "Apple Music"),
 }
 
-_MAX_LINKS_PER_STORE = 2
+_MAX_LINKS_PER_STORE = 1
 _MAX_TOTAL_LINKS = 8
 
 
