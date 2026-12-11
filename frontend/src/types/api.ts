@@ -8289,6 +8289,11 @@ export interface components {
             album?: string | null;
             /** Artist */
             artist: string;
+            /**
+             * Collecting
+             * @default false
+             */
+            collecting: boolean;
             /** Cover Url */
             cover_url?: string | null;
             /** Foreign Id */
@@ -9917,6 +9922,8 @@ export interface components {
             bio?: string | null;
             /** Clean Name */
             clean_name?: string | null;
+            /** Collecting Missing Track Count */
+            collecting_missing_track_count?: number | null;
             /** Country */
             country?: string | null;
             /** Created At */
@@ -10445,6 +10452,8 @@ export interface components {
             artist_name?: string | null;
             /** Clean Title */
             clean_title?: string | null;
+            /** Collecting Missing Track Count */
+            collecting_missing_track_count?: number | null;
             /** Collecting Since */
             collecting_since?: string | null;
             /** Compilation Artist */
@@ -10533,6 +10542,8 @@ export interface components {
             bio?: string | null;
             /** Clean Name */
             clean_name?: string | null;
+            /** Collecting Missing Track Count */
+            collecting_missing_track_count?: number | null;
             /** Country */
             country?: string | null;
             /** Created At */
@@ -10994,6 +11005,8 @@ export interface components {
          * @description A library track (native row plus the list/detail enrichments, or Lidarr's mapped track).
          */
         LibraryTrackRecord: {
+            /** Album Collecting */
+            album_collecting?: boolean | null;
             /** Album Id */
             album_id?: string | null;
             /** Album Title */
@@ -20571,7 +20584,7 @@ export interface operations {
                 artist_id?: string | null;
                 /** @description true: only albums with at least one library file; false: only albums without */
                 has_file?: boolean | null;
-                /** @description Status-light filter: monitored, unmonitored, missing, upgrade, done, active, upcoming; artists also ended */
+                /** @description Status-light filter: monitored, unmonitored, collecting, missing, upgrade, done, active, upcoming; artists also ended */
                 status?: string | null;
                 genre?: string[];
                 exclude_genre?: string[];
@@ -20626,7 +20639,7 @@ export interface operations {
                 artist_id?: string | null;
                 /** @description true: only albums with at least one library file; false: only albums without */
                 has_file?: boolean | null;
-                /** @description Status-light filter: monitored, unmonitored, missing, upgrade, done, active, upcoming; artists also ended */
+                /** @description Status-light filter: monitored, unmonitored, collecting, missing, upgrade, done, active, upcoming; artists also ended */
                 status?: string | null;
                 genre?: string[];
                 exclude_genre?: string[];
@@ -21047,7 +21060,7 @@ export interface operations {
                 sort_dir?: string;
                 q?: string | null;
                 monitored_only?: boolean;
-                /** @description Status-light filter: monitored, unmonitored, missing, upgrade, done, active, upcoming; artists also ended */
+                /** @description Status-light filter: monitored, unmonitored, collecting, missing, upgrade, done, active, upcoming; artists also ended */
                 status?: string | null;
                 genre?: string[];
                 exclude_genre?: string[];
@@ -21132,7 +21145,7 @@ export interface operations {
                 sort_dir?: string;
                 q?: string | null;
                 monitored_only?: boolean;
-                /** @description Status-light filter: monitored, unmonitored, missing, upgrade, done, active, upcoming; artists also ended */
+                /** @description Status-light filter: monitored, unmonitored, collecting, missing, upgrade, done, active, upcoming; artists also ended */
                 status?: string | null;
                 genre?: string[];
                 exclude_genre?: string[];
@@ -23028,7 +23041,7 @@ export interface operations {
                 album_id?: string | null;
                 /** @description true: only tracks with a library file; false: only tracks without */
                 has_file?: boolean | null;
-                /** @description Status-light filter: monitored, unmonitored, missing, upgrade, done, active, upcoming; artists also ended */
+                /** @description Status-light filter: monitored, unmonitored, collecting, missing, upgrade, done, active, upcoming; artists also ended */
                 status?: string | null;
                 genre?: string[];
                 exclude_genre?: string[];
@@ -23084,7 +23097,7 @@ export interface operations {
                 album_id?: string | null;
                 /** @description true: only tracks with a library file; false: only tracks without */
                 has_file?: boolean | null;
-                /** @description Status-light filter: monitored, unmonitored, missing, upgrade, done, active, upcoming; artists also ended */
+                /** @description Status-light filter: monitored, unmonitored, collecting, missing, upgrade, done, active, upcoming; artists also ended */
                 status?: string | null;
                 genre?: string[];
                 exclude_genre?: string[];
