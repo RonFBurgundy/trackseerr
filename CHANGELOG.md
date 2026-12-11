@@ -11,7 +11,7 @@ heading becomes the version and date.
 
 ## [Unreleased]
 
-## [0.10.17] - 2026-12-10
+## [0.10.17] - 2026-12-11
 
 ### Added
 
