@@ -790,15 +790,17 @@ def _commit_one_item(run: _CommitRun, item: ManualImportItem) -> None:
     })
 
 
-@router.post("/manual-import/commit", dependencies=[Depends(require_core_tier), Depends(native_only), Depends(track_admin_actor)], response_model=ManualImportCommitResponse, response_model_exclude_unset=True)
-def manual_import_commit(
+def commit_manual_import(
     body: ManualImportCommitRequest,
-    db: Database = Depends(get_db),
-    plex_client: Optional[Any] = Depends(get_media_client),
-    _admin: dict[str, Any] = Depends(require_admin),
+    db: Database,
+    media_client: Optional[Any],
+    actor: dict[str, Any],
+    trigger: Optional[GrabTrigger] = None,
 ) -> dict[str, Any]:
     """Commits selected manual import items: resolves/creates catalog entities, moves/copies files to destination, tags them, and registers them in the library."""
-    run = _prepare_commit(body, db, _admin)
+    run = _prepare_commit(body, db, actor)
+    if trigger is not None:
+        set_provenance(trigger)
 
     for item in body.items:
         source_str = item.source_path or item.file_path
@@ -843,7 +845,7 @@ def manual_import_commit(
         _dispatch_manual_import_completed(db, run, imported_paths)
 
     request_library_refresh(
-        as_media_server(plex_client),
+        as_media_server(media_client),
         reason="manual import",
         paths=imported_paths,
         db=db,
@@ -855,6 +857,17 @@ def manual_import_commit(
         "results": run.results,
         "download_cleared": download_cleared,
     }
+
+
+@router.post("/manual-import/commit", dependencies=[Depends(require_core_tier), Depends(native_only), Depends(track_admin_actor)], response_model=ManualImportCommitResponse, response_model_exclude_unset=True)
+def manual_import_commit(
+    body: ManualImportCommitRequest,
+    db: Database = Depends(get_db),
+    plex_client: Optional[Any] = Depends(get_media_client),
+    _admin: dict[str, Any] = Depends(require_admin),
+) -> dict[str, Any]:
+    """Commits selected manual import items: resolves/creates catalog entities, moves/copies files to destination, tags them, and registers them in the library."""
+    return commit_manual_import(body, db, plex_client, _admin)
 
 
 def _dispatch_manual_import_completed(
