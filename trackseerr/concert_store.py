@@ -11,6 +11,8 @@ import logging
 import math
 from typing import Any
 
+from trackseerr.storage_common import clean_library_name
+
 logger = logging.getLogger(__name__)
 
 _EARTH_RADIUS_KM = 6371.0
@@ -19,6 +21,8 @@ _MIN_RADIUS_KM = 5
 _MAX_RADIUS_KM = 500
 
 _LOCATION_COLS = "label, latitude, longitude, country_code, radius_km, updated_at"
+PROVIDER_PRIORITY = {"ticketmaster": 0, "seatgeek": 1, "edmtrain": 2, "showpass": 3, "musicbrainz": 4}
+
 _EVENT_COLS = (
     "id, provider, provider_event_id, name, starts_at, local_date, "
     "venue_name, city, region, country_code, latitude, longitude, "
@@ -34,6 +38,33 @@ def _haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     dlambda = math.radians(lon2 - lon1)
     a = math.sin(dphi / 2.0) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(dlambda / 2.0) ** 2
     return 2.0 * _EARTH_RADIUS_KM * math.asin(min(1.0, math.sqrt(a)))
+
+
+def dedupe_event_dicts(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Collapse the same show (first artist + date + venue) listed more than once; order is kept."""
+    best: dict[tuple[str, str, str], int] = {}
+    out: list[dict[str, Any]] = []
+    for ev in events:
+        artists = ev.get("artists") or []
+        if not artists:
+            out.append(ev)
+            continue
+        key = (str(artists[0].get("artist_id")), str(ev.get("local_date")), clean_library_name(str(ev.get("venue_name") or "")))
+        idx = best.get(key)
+        if idx is None:
+            best[key] = len(out)
+            out.append(ev)
+        elif _event_rank(ev) < _event_rank(out[idx]):
+            out[idx] = ev
+    return out
+
+
+def _event_rank(ev: dict[str, Any]) -> tuple[int, int, int]:
+    return (
+        0 if ev.get("saved_at") else 1,
+        PROVIDER_PRIORITY.get(str(ev.get("provider")), 99),
+        0 if ev.get("ticket_url") else 1,
+    )
 
 
 def _decode_performers(raw: str | None) -> list[Any]:
@@ -315,7 +346,9 @@ class ConcertStoreMixin:
 
             artists_map = self._fetch_event_artists_map([r["id"] for r, _ in matched])
 
-        return [self._build_event_dict(r, artists_map.get(r["id"], []), distance_km=dist) for r, dist in matched]
+        return dedupe_event_dicts(
+            [self._build_event_dict(r, artists_map.get(r["id"], []), distance_km=dist) for r, dist in matched]
+        )
 
     def list_concert_events_for_artist(self, artist_id: str, from_date: str) -> list[dict[str, Any]]:
         """List upcoming concert events linked to a specific library artist."""
@@ -330,7 +363,7 @@ class ConcertStoreMixin:
             ).fetchall()
             artists_map = self._fetch_event_artists_map([r["id"] for r in rows])
 
-        return [self._build_event_dict(r, artists_map.get(r["id"], []), distance_km=None) for r in rows]
+        return dedupe_event_dicts([self._build_event_dict(r, artists_map.get(r["id"], []), distance_km=None) for r in rows])
 
     def save_concert_show(self, user_id: str, event_id: str) -> bool:
         """Save a concert show for a user. Returns False if the event does not exist."""
@@ -381,7 +414,7 @@ class ConcertStoreMixin:
             item = self._build_event_dict(r, artists_map.get(r["id"], []), distance_km=None)
             item["saved_at"] = r["saved_at"]
             results.append(item)
-        return results
+        return dedupe_event_dicts(results)
 
     def prune_past_concert_events(self, before_date: str) -> int:
         """Delete concert events with local_date < before_date (cascades to links and saved shows)."""
@@ -392,6 +425,23 @@ class ConcertStoreMixin:
             )
             self.conn.commit()
             return cur.rowcount
+
+    def delete_provider_events_except(self, provider: str, keep_ids: set[str], from_date: str) -> int:
+        """Delete a provider's events on/after from_date whose id is not in keep_ids."""
+        with self._lock:
+            rows = self.conn.execute(
+                "SELECT id FROM concert_events WHERE provider = ? AND local_date >= ? "
+                "AND id NOT IN (SELECT event_id FROM user_saved_shows)",
+                (provider, str(from_date)),
+            ).fetchall()
+            doomed = [str(r["id"]) for r in rows if str(r["id"]) not in keep_ids]
+            for i in range(0, len(doomed), 500):
+                chunk = doomed[i : i + 500]
+                self.conn.execute(
+                    f"DELETE FROM concert_events WHERE id IN ({','.join('?' for _ in chunk)})", chunk
+                )
+            self.conn.commit()
+            return len(doomed)
 
     def prune_stale_provider_events(self, provider: str, older_than_iso: str) -> int:
         """Delete a provider's events fetched before ``older_than_iso`` (UTC 'YYYY-MM-DD HH:MM:SS')."""
