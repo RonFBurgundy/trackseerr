@@ -427,6 +427,9 @@ class LibraryCatalogStoreMixin:
                     "UPDATE library_tracks SET monitored = ?, updated_at = CURRENT_TIMESTAMP WHERE album_id = ?",
                     (val, str(album_id)),
                 )
+            if not monitored:
+                # Unmonitoring ends "Getting it myself".
+                self.conn.execute("UPDATE library_albums SET collecting_since = NULL WHERE id = ?", (str(album_id),))
             if not monitored and by_hand:
                 self._close_requests_for_unmonitored_albums([str(album_id)], cascade_tracks=cascade_tracks)
             self.conn.commit()
@@ -440,6 +443,8 @@ class LibraryCatalogStoreMixin:
     def set_album_collecting(self, album_id: str, collecting: bool) -> bool:
         """Marks or clears an album's 'getting it myself' flag and drops parked delayed grabs when setting."""
         aid = str(album_id)
+        if collecting and not self.set_album_monitored(aid, True, cascade_tracks=True, by_hand=True):
+            return False
         with self._lock:
             if collecting:
                 cur = self.conn.execute(
@@ -460,8 +465,37 @@ class LibraryCatalogStoreMixin:
                     "OR track_id IN (SELECT id FROM library_tracks WHERE album_id = ?)",
                     (aid, aid),
                 )
+                self._delete_idless_pending_for_album(aid)
             self.conn.commit()
             return True
+
+    def _delete_idless_pending_for_album(self, album_id: str) -> None:
+        """Deletes parked releases without ids that match the album by artist and title (caller holds ``_lock``)."""
+        from trackseerr.exclusions import exclusion_norm
+
+        row = self.conn.execute(
+            "SELECT a.title AS title, ar.name AS artist_name FROM library_albums a "
+            "JOIN library_artists ar ON ar.id = a.artist_id WHERE a.id = ?",
+            (album_id,),
+        ).fetchone()
+        if row is None:
+            return
+        artist_key = exclusion_norm(row["artist_name"])
+        title_key = exclusion_norm(row["title"])
+        if not artist_key or not title_key:
+            return
+        candidates = self.conn.execute(
+            "SELECT id, artist_name, album, title FROM pending_releases "
+            "WHERE (album_id IS NULL OR album_id = '') AND (track_id IS NULL OR track_id = '')"
+        ).fetchall()
+        doomed = [
+            int(c["id"])
+            for c in candidates
+            if exclusion_norm(c["artist_name"]) == artist_key
+            and title_key in (exclusion_norm(c["album"]), exclusion_norm(c["title"]))
+        ]
+        for pending_id in doomed:
+            self.conn.execute("DELETE FROM pending_releases WHERE id = ?", (pending_id,))
 
     def clear_collected_albums(self) -> int:
         """Clears collecting_since on albums whose monitored tracks all have files."""
@@ -471,6 +505,7 @@ class LibraryCatalogStoreMixin:
                 UPDATE library_albums
                 SET collecting_since = NULL
                 WHERE collecting_since IS NOT NULL
+                  AND EXISTS (SELECT 1 FROM library_tracks t2 WHERE t2.album_id = library_albums.id AND t2.monitored = 1)
                   AND NOT EXISTS (
                       SELECT 1 FROM library_tracks t
                       WHERE t.album_id = library_albums.id
