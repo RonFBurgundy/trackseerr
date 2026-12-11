@@ -155,6 +155,35 @@ def get_album_cover(
 
     return RedirectResponse(url="/placeholder.svg", status_code=status.HTTP_307_TEMPORARY_REDIRECT)
 
+def _prepare_manual_monitor(
+    db: Database,
+    enricher: MbidEnricherClient,
+    discovery: Optional[DiscoveryClient],
+    album: dict[str, Any],
+    *,
+    hydrate: bool = True,
+    deadline: Optional[float] = None,
+) -> None:
+    """Steps shared by every way of monitoring an album by hand; raises 409 when an exclusion covers it.
+
+    Checks the exclusion list, fetches the album's tracks when it has none yet (so the track cascade has rows to
+    monitor), and monitors the parent artist without touching sibling albums.
+    """
+    album_id = str(album["id"])
+    art = db.get_library_artist(album["artist_id"]) if album.get("artist_id") else None
+    alb_mbid = album.get("mb_release_group_id") or album.get("foreign_album_id")
+    hit = find_exclusion(db, artist=art["name"] if art else None, album=album.get("title"), album_mbid=alb_mbid)
+    if hit is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"{hit.describe()}. Remove the exclusion to monitor it.",
+        )
+    if hydrate:
+        hydrate_album_tracks(db, enricher, album_id, discovery=discovery, deadline=deadline)
+    if art and not art.get("monitored"):
+        db.set_artist_monitored(str(art["id"]), True, cascade_children=False)
+
+
 @router.put("/albums/{album_id}/monitored", dependencies=[Depends(require_core_tier), Depends(track_admin_actor)], response_model=LibraryAlbumRecord, response_model_exclude_unset=True)
 def set_album_monitored(
     album_id: str,
@@ -189,30 +218,19 @@ def set_album_monitored(
     if album is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Album not found")
 
-    art = None
     if body.monitored:
-        art = db.get_library_artist(album["artist_id"]) if album.get("artist_id") else None
-        art_name = art["name"] if art else None
-        alb_mbid = album.get("mb_release_group_id") or album.get("foreign_album_id")
-        hit = find_exclusion(db, artist=art_name, album=album.get("title"), album_mbid=alb_mbid)
-        if hit is not None:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=f"{hit.describe()}. Remove the exclusion to monitor it.",
-            )
-
-    if body.monitored and body.cascade_tracks:
-        hydrate_album_tracks(
-            db, enricher, album_id, discovery=discovery
-        )  # no tracks yet: fetch them so the cascade has rows to monitor
+        _prepare_manual_monitor(db, enricher, discovery, album, hydrate=body.cascade_tracks)
     db.set_album_monitored(
         album_id=album_id,
         monitored=body.monitored,
         cascade_tracks=body.cascade_tracks,
         by_hand=True,
     )
-    if body.monitored and art and not art.get("monitored"):
-        db.set_artist_monitored(str(art["id"]), True, cascade_children=False)
+    plan = album.get("physical_plan")
+    if body.monitored and plan == "none":
+        db.set_album_physical_plan(album_id, "download")
+    elif not body.monitored and plan == "rip":
+        db.set_album_physical_plan(album_id, "none")
     updated = db.get_library_album(album_id)
     if updated is None:  # deleted between the write and the read
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Album not found")
@@ -230,11 +248,18 @@ def set_album_collecting(
     album_id: str,
     body: AlbumCollectingRequest,
     db: Database = Depends(get_db),
+    enricher: MbidEnricherClient = Depends(get_mbid_enricher),
+    discovery: DiscoveryClient = Depends(get_discovery_client),
     _admin: dict[str, Any] = Depends(require_admin),
 ) -> dict[str, Any]:
     """Marks an album as one you are getting yourself (buying or ripping): automatic searches and grabs skip it until its files arrive."""
+    album = db.get_library_album(album_id)
+    if album is not None and body.collecting:
+        _prepare_manual_monitor(db, enricher, discovery, album)
     if not db.set_album_collecting(album_id, body.collecting):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Album not found")
+    if album is not None and not body.collecting and album.get("physical_plan") == "rip":
+        db.set_album_physical_plan(album_id, "download")
     updated = db.get_library_album(album_id)
     if updated is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Album not found")
@@ -256,6 +281,8 @@ def set_album_physical(
     album_id: str,
     body: AlbumPhysicalRequest,
     db: Database = Depends(get_db),
+    enricher: MbidEnricherClient = Depends(get_mbid_enricher),
+    discovery: DiscoveryClient = Depends(get_discovery_client),
     _admin: dict[str, Any] = Depends(require_admin),
 ) -> dict[str, Any]:
     """Records the physical copies you own (CD, vinyl, cassette) and what you want to do about a digital copy."""
@@ -264,6 +291,9 @@ def set_album_physical(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Choose a plan (rip, download or none) when an album is at home",
         )
+    album = db.get_library_album(album_id)
+    if album is not None and body.formats and body.plan in ("rip", "download"):
+        _prepare_manual_monitor(db, enricher, discovery, album)
     if not db.set_album_physical(album_id, list(body.formats), body.plan):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Album not found")
     updated = db.get_library_album(album_id)
@@ -347,25 +377,73 @@ def _filter_lidarr_excluded_albums(db: Database, lidarr: LidarrClient, album_ids
     return allowed, skipped
 
 
-def _apply_bulk_physical(db: Database, album_ids: list[str], body: AlbumBulkEditRequest) -> int:
-    """Sets the physical copies and plan on each album; returns how many albums were found.
+def _bulk_prepare_monitor(
+    db: Database, enricher: MbidEnricherClient, discovery: Optional[DiscoveryClient], album_ids: list[str]
+) -> tuple[list[str], int]:
+    """Runs the by-hand monitoring steps for albums getting a monitoring plan; returns (usable ids, excluded count)."""
+    usable: list[str] = []
+    excluded = 0
+    deadline = time.monotonic() + BULK_HYDRATE_DEADLINE_SECONDS
+    for index, alb_id in enumerate(album_ids):
+        album = db.get_library_album(alb_id)
+        if album is None:
+            continue
+        hydrate = index < BULK_HYDRATE_LIMIT and time.monotonic() < deadline
+        try:
+            _prepare_manual_monitor(db, enricher, discovery, album, hydrate=hydrate, deadline=deadline)
+        except HTTPException as exc:
+            if exc.status_code != status.HTTP_409_CONFLICT:
+                raise
+            excluded += 1
+            continue
+        usable.append(alb_id)
+    return usable, excluded
 
-    In ``add`` mode each album keeps its existing formats and gains the given ones; a missing plan keeps the album's own.
+
+def _bulk_physical_response(updated: int, skipped_excluded: int) -> dict[str, Any]:
+    out: dict[str, Any] = {"albums_updated": updated}
+    if skipped_excluded > 0:
+        out["skipped_excluded"] = skipped_excluded
+    return out
+
+
+def _apply_bulk_physical(
+    db: Database,
+    album_ids: list[str],
+    body: AlbumBulkEditRequest,
+    enricher: Optional[MbidEnricherClient] = None,
+    discovery: Optional[DiscoveryClient] = None,
+) -> tuple[int, int]:
+    """Sets the physical copies and plan on each album; returns (albums updated, albums skipped as excluded).
+
+    A plan on its own is applied to albums that already have copies (their formats stay); albums without copies are
+    skipped. In ``add`` mode each album keeps its existing formats and gains the given ones; an album that already
+    has a plan keeps it unless the request names one, and one with no plan gets a default.
     """
+    skipped = 0
+    if body.physical_plan in ("rip", "download") and enricher is not None:
+        album_ids, skipped = _bulk_prepare_monitor(db, enricher, discovery, album_ids)
     formats = list(body.physical_formats or [])
-    if body.physical_mode != "add":
-        return sum(1 for alb_id in album_ids if db.set_album_physical(alb_id, formats, body.physical_plan))
     existing = db.get_album_physical(album_ids)
     updated = 0
+    if body.physical_formats is None:
+        for alb_id in album_ids:
+            if existing.get(alb_id) and db.set_album_physical(alb_id, existing[alb_id], body.physical_plan):
+                updated += 1
+        return updated, skipped
+    if body.physical_mode != "add":
+        return sum(1 for alb_id in album_ids if db.set_album_physical(alb_id, formats, body.physical_plan)), skipped
     for alb_id in album_ids:
         merged = sorted(set(existing.get(alb_id, [])) | set(formats))
         plan = body.physical_plan
+        apply_plan = True
         if plan is None and merged:
-            album = db.get_library_album(alb_id) or {}
-            plan = album.get("physical_plan") or ("rip" if {"cd", "cassette"} & set(merged) else "download")
-        if db.set_album_physical(alb_id, merged, plan):
+            stored = (db.get_library_album(alb_id) or {}).get("physical_plan")
+            plan = stored or ("rip" if {"cd", "cassette"} & set(merged) else "download")
+            apply_plan = not stored  # a plan the user already set is not re-applied
+        if db.set_album_physical(alb_id, merged, plan, apply_plan=apply_plan):
             updated += 1
-    return updated
+    return updated, skipped
 
 
 @router.post("/albums/bulk-edit", dependencies=[Depends(require_core_tier), Depends(track_admin_actor)], response_model=AlbumsUpdatedResponse, response_model_exclude_unset=True)
@@ -381,9 +459,9 @@ def bulk_edit_albums(
     if not body.album_ids:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="album_ids must not be empty")
 
-    if body.monitored is None and body.physical_formats is None:
+    if body.monitored is None and body.physical_formats is None and body.physical_plan is None:
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail="Give monitored or physical_formats to change"
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Give monitored, physical_formats or physical_plan to change"
         )
     if body.physical_formats and body.physical_plan is None and body.physical_mode != "add":
         raise HTTPException(
@@ -394,7 +472,7 @@ def bulk_edit_albums(
     skipped_excluded = 0
 
     if _is_lidarr(db):
-        if body.monitored is None or body.physical_formats is not None:
+        if body.monitored is None or body.physical_formats is not None or body.physical_plan is not None:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT, detail="Physical copies are only available in native mode"
             )
@@ -412,7 +490,7 @@ def bulk_edit_albums(
         return res
 
     if body.monitored is None:
-        return {"albums_updated": _apply_bulk_physical(db, target_ids, body)}
+        return _bulk_physical_response(*_apply_bulk_physical(db, target_ids, body, enricher, discovery))
     if body.monitored:
         target_ids, skipped_excluded = _filter_excluded_albums(db, target_ids)
         deadline = time.monotonic() + BULK_HYDRATE_DEADLINE_SECONDS
@@ -424,8 +502,8 @@ def bulk_edit_albums(
     updated_count = db.bulk_set_albums_monitored(target_ids, body.monitored, by_hand=True) if target_ids else 0
     if body.monitored and updated_count > 0:
         _monitor_parent_artists_for_albums(db, target_ids)
-    if body.physical_formats is not None:
-        _apply_bulk_physical(db, target_ids, body)
+    if body.physical_formats is not None or body.physical_plan is not None:
+        _apply_bulk_physical(db, target_ids, body, enricher, discovery)
     res_albums: dict[str, Any] = {"albums_updated": updated_count}
     if skipped_excluded > 0:
         res_albums["skipped_excluded"] = skipped_excluded

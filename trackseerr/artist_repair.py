@@ -123,6 +123,22 @@ def _fill_empty(cur: sqlite3.Cursor, table: str, columns: tuple[str, ...], keep_
         cur.execute(f"UPDATE {table} SET {', '.join(sets)}, updated_at = CURRENT_TIMESTAMP WHERE id = ?", params)
 
 
+def _carry_album_collect_state(cur: sqlite3.Cursor, keep_album: str, dupe_album: str) -> None:
+    """Moves At home copies, the digital plan and "Getting it myself" from a duplicate album to the keeper."""
+    cur.execute(
+        "INSERT OR IGNORE INTO album_physical_copies (album_id, format, added_at) "
+        "SELECT ?, format, added_at FROM album_physical_copies WHERE album_id = ?",
+        (keep_album, dupe_album),
+    )
+    cur.execute(
+        "UPDATE library_albums SET "
+        "physical_plan = COALESCE(physical_plan, (SELECT physical_plan FROM library_albums WHERE id = ?)), "
+        "collecting_since = COALESCE(collecting_since, (SELECT collecting_since FROM library_albums WHERE id = ?)) "
+        "WHERE id = ?",
+        (dupe_album, dupe_album, keep_album),
+    )
+
+
 def _merge_album_rows(cur: sqlite3.Cursor, keep_album: str, dupe_album: sqlite3.Row, keep_artist: str) -> None:
     """Folds one album into the keeper's album of the same title; every reference follows the keeper."""
     dupe_id = str(dupe_album["id"])
@@ -137,6 +153,7 @@ def _merge_album_rows(cur: sqlite3.Cursor, keep_album: str, dupe_album: sqlite3.
     cur.execute("DELETE FROM library_collection_albums WHERE album_id = ?", (dupe_id,))
     for table, column in _ALBUM_REF_COLUMNS:
         cur.execute(f"UPDATE {table} SET {column} = ? WHERE {column} = ?", (keep_album, dupe_id))
+    _carry_album_collect_state(cur, keep_album, dupe_id)
     cur.execute("DELETE FROM library_albums WHERE id = ?", (dupe_id,))
     _fill_empty(cur, "library_albums", _ALBUM_FILL_COLUMNS, keep_album, dupe_album)
     if dupe_album["monitored"]:
@@ -228,6 +245,7 @@ def _repoint_and_delete_source_album(cur: sqlite3.Cursor, source_id: str, holder
     cur.execute("DELETE FROM library_collection_albums WHERE album_id = ?", (source_id,))
     for table, column in _ALBUM_REF_COLUMNS:
         cur.execute(f"UPDATE {table} SET {column} = ? WHERE {column} = ?", (holder_id, source_id))
+    _carry_album_collect_state(cur, holder_id, source_id)
     cur.execute("DELETE FROM library_albums WHERE id = ?", (source_id,))
 
 

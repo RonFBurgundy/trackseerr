@@ -442,11 +442,24 @@ class LibraryCatalogStoreMixin:
                 )
             return True
 
-    def set_album_physical(self, album_id: str, formats: list[str], plan: Optional[str]) -> bool:
+    def set_album_physical_plan(self, album_id: str, plan: Optional[str]) -> bool:
+        """Stores an album's digital plan only; no monitoring or collecting side effects."""
+        with self._lock:
+            cur = self.conn.execute(
+                "UPDATE library_albums SET physical_plan = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (plan, str(album_id)),
+            )
+            self.conn.commit()
+            return cur.rowcount > 0
+
+    def set_album_physical(
+        self, album_id: str, formats: list[str], plan: Optional[str], *, apply_plan: bool = True
+    ) -> bool:
         """Replaces the physical copies an album has at home and applies the digital plan.
 
         ``rip`` marks it "Getting it myself", ``download`` monitors it for normal grabs, ``none`` stops
         collecting and unmonitors it by hand. With no formats the plan is cleared and monitoring is left alone.
+        With ``apply_plan=False`` the plan is stored but its monitoring side effects are not re-applied.
         Returns False when the album does not exist.
         """
         aid = str(album_id)
@@ -466,6 +479,8 @@ class LibraryCatalogStoreMixin:
                 (stored_plan, aid),
             )
             self.conn.commit()
+            if not apply_plan:
+                return True
             if stored_plan == "rip":
                 self.set_album_collecting(aid, True)
             elif stored_plan == "download":
