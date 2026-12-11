@@ -3,6 +3,8 @@ import { Disc, Library, Loader2, Plus, User } from 'lucide-react';
 import { MachinedCard, StatusMessage, TapeDeckButton, CassetteLoader } from '@/components/ui';
 import { DetailHeaderBar, PageFrame } from '@/components/layout';
 import { useArtistProfile } from '@/hooks/useArtistProfile';
+import { useArtistShows } from '@/hooks/useConcerts';
+import { ShowsRow } from '@/components/concerts';
 import { useProfileRequests } from '@/hooks/useProfileRequests';
 import { toForeignArtistId } from '@/hooks/useAddArtist';
 import { AddArtistDialog } from '@/components/library';
@@ -35,6 +37,7 @@ export interface ArtistProfileViewProps {
   isAdmin: boolean;
   onBack: () => void;
   onNavigate: (route: AppRoute) => void;
+  onToast?: (message: string, tone?: 'ok' | 'error') => void;
   /** Opens the discovery tracklist modal for a release. */
   onOpenAlbum: (item: DiscoveryItem) => void;
   /** Opens the track detail modal for a top track. */
@@ -187,6 +190,7 @@ export const ArtistProfileView: React.FC<ArtistProfileViewProps> = ({
   isAdmin,
   onBack,
   onNavigate,
+  onToast,
   onOpenAlbum,
   onOpenTrack,
   onPlayTrack,
@@ -225,6 +229,8 @@ export const ArtistProfileView: React.FC<ArtistProfileViewProps> = ({
   }, [profile, onDropOptimistic]);
 
   const artistName = profile?.artist.name ?? '';
+  const showsTarget = useMemo(() => (artistName ? { name: artistName } : null), [artistName]);
+  const artistShows = useArtistShows(showsTarget, onToast);
   const artistImage = profile?.artist.image_url ?? undefined;
   const libraryArtistId = isAdmin ? profile?.artist.library_artist_id ?? null : null;
 
@@ -376,6 +382,8 @@ export const ArtistProfileView: React.FC<ArtistProfileViewProps> = ({
             </ul>
           </section>
         )}
+
+        <ShowsRow title="On tour" shows={artistShows.items} limit={6} onToggleSaved={(show) => void artistShows.toggleSaved(show)} onToast={onToast} />
 
         {GROUPS.map(({ key, title }) => {
           const albums = discography[key];

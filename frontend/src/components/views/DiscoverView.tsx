@@ -15,6 +15,7 @@ import { useDiscoveryAlbum } from '@/hooks/useDiscoveryAlbum';
 import { useLibraryManager } from '@/hooks/useLibraryManager';
 import { useDiscoveryTrack } from '@/hooks/useDiscoveryTrack';
 import { useForMe } from '@/hooks/useForMe';
+import { useNearbyShows } from '@/hooks/useConcerts';
 import { useToast } from '@/hooks/useToast';
 import type { AppRoute, DiscoverRoute } from '@/hooks/useAppRoute';
 import { errorMessage } from '@/services/apiClient';
@@ -81,6 +82,8 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
 
   const { category, query, refresh: refreshDiscovery } = discovery;
   const { reload: reloadForMe } = forMe;
+  const nearbyShows = useNearbyShows(discovery.category === 'feed' && !route.artistId && !route.forMeRow, showToast);
+  const { reload: reloadShows } = nearbyShows;
   const { refresh: refreshAlbum } = album;
   const isFeedHome = category === 'feed' && !route.artistId && !route.forMeRow;
   const hasArtistRoute = Boolean(route.artistId);
@@ -236,6 +239,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
           isAdmin={isAdmin}
           onBack={() => onNavigateUp(DISCOVER_HOME)}
           onNavigate={onNavigate}
+          onToast={showToast}
           onOpenAlbum={handleOpenItem}
           onOpenTrack={(item) => void openTrack(item)}
           onPlayTrack={onPlayTrack}
@@ -271,7 +275,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
         </div>
       }
     >
-      {discovery.category === 'feed' && !route.forMeRow && <RefreshBinding onRefresh={forMe.reload} />}
+      {discovery.category === 'feed' && !route.forMeRow && <RefreshBinding onRefresh={async () => { await Promise.all([forMe.reload(), reloadShows()]); }} />}
       {toastBanner}
       {discovery.category === 'feed' ? (
         route.forMeRow ? (
@@ -294,8 +298,18 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             isLoading={forMe.isLoading}
             error={forMe.error}
             builtAt={forMe.builtAt}
-            onRefresh={() => void forMe.refresh()}
-            onReload={() => void forMe.reload()}
+            onRefresh={() => {
+              void forMe.refresh();
+              void reloadShows();
+            }}
+            onReload={() => {
+              void forMe.reload();
+              void reloadShows();
+            }}
+            shows={{ items: nearbyShows.items, locationSet: nearbyShows.locationSet }}
+            onToggleShow={(show) => void nearbyShows.toggleSaved(show)}
+            onToast={showToast}
+            onOpenAccount={() => onNavigate({ tab: 'settings', sub: 'account' })}
             onViewMore={(key) => onNavigate({ tab: 'discover', forMeRow: key })}
             onLoadMore={(key) => void forMe.loadMore(key)}
             loadingMoreByRow={forMe.loadingMore}

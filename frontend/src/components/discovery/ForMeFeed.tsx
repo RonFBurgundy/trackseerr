@@ -3,6 +3,8 @@ import { FastForward, RefreshCw, Rewind, SlidersHorizontal } from 'lucide-react'
 import type { AudioPreviewTrack, DiscoveryItem, DiscoveryStatus, ForMeRow } from '@/types/models';
 import { CassetteLoader, MachinedCard, TapeDeckButton } from '@/components/ui';
 import { useFocusedRow, useRowPager } from '@/hooks';
+import { ShowsRow, SetCityPrompt } from '@/components/concerts';
+import type { ConcertShow } from '@/types/concerts';
 import { relativeTime } from '@/components/issues/issueFormat';
 import { CustomizeRowsModal } from './CustomizeRowsModal';
 import { DiscoveryCard } from './DiscoveryCard';
@@ -28,6 +30,11 @@ export interface ForMeFeedProps {
   onPlayTrack: (track: AudioPreviewTrack) => void;
   onOpenArtist: (discoveryId: string) => void;
   footer?: React.ReactNode;
+  /** "Upcoming shows near you" row, shown after the release rows. Omit to hide it. */
+  shows?: { items: ConcertShow[]; locationSet: boolean };
+  onToggleShow?: (show: ConcertShow) => void;
+  onToast?: (message: string, tone?: 'ok' | 'error') => void;
+  onOpenAccount?: () => void;
 }
 
 interface ForMeRowSectionProps {
@@ -198,6 +205,10 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
   onPlayTrack,
   onOpenArtist,
   footer,
+  shows,
+  onToggleShow,
+  onToast,
+  onOpenAccount,
 }) => {
   const [isCustomizeOpen, setIsCustomizeOpen] = useState(false);
   const containerRef = useRef<HTMLElement | null>(null);
@@ -217,6 +228,23 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
 
   const rowKeys = useMemo(() => rows.map((r) => r.key), [rows]);
   const { focusedKey, mode } = useFocusedRow(containerRef, rowRefs, rowKeys);
+
+  // The shows row follows the release rows ("soon" / "new"); with none of those it leads the feed.
+  const showsAfterIndex = useMemo(() => {
+    let last = -1;
+    rows.forEach((r, i) => {
+      if (r.key === 'soon' || r.key === 'new') last = i;
+    });
+    return last;
+  }, [rows]);
+
+  const showsRow = shows && onToggleShow
+    ? shows.locationSet
+      ? <ShowsRow key="__shows" title="Upcoming shows near you" shows={shows.items} onToggleSaved={onToggleShow} onToast={onToast} />
+      : onOpenAccount
+        ? <SetCityPrompt key="__shows" onOpenAccount={onOpenAccount} />
+        : null
+    : null;
 
   return (
     <div ref={setFeedEl} className={`space-y-6 ${mode === 'scroll' ? 'pb-[45vh]' : 'pb-6'}`}>
@@ -268,9 +296,10 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
 
       {!isLoading && rows.length > 0 && (
         <div className="space-y-8">
-          {rows.map((row) => (
+          {showsAfterIndex < 0 && showsRow}
+          {rows.map((row, index) => (
+            <React.Fragment key={row.key}>
             <ForMeRowSection
-              key={row.key}
               row={row}
               isFocused={focusedKey === row.key}
               registerRowRef={registerRowRef}
@@ -286,6 +315,8 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
               onPlayTrack={onPlayTrack}
               onOpenArtist={onOpenArtist}
             />
+            {index === showsAfterIndex && showsRow}
+            </React.Fragment>
           ))}
         </div>
       )}
