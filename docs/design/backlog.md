@@ -72,7 +72,7 @@ contributions. Priority: P1 = user-facing bug or data risk, P2 = noticeable fric
 
 ## From the 2026-12-11 concerts round
 
-46. **P3 · Settings search can't find the concert keys.** Add Ticketmaster / SeatGeek / Edmtrain entries to
+46. **DONE 2026-12-11 · P3 · Settings search can't find the concert keys.** Add Ticketmaster / SeatGeek / Edmtrain entries to
     `frontend/src/components/layout/navSearchIndex.ts` (next to the AcoustID ones, leaf `metadata`).
 47. **P2 · A slow moment can reject a good release.** Root cause of the 2026-12-11 CI flake: the quality check's
     0.25 s regex time budget (`safe_regex.Budget`, `decision_engine.evaluate_prepared`) ran out on a stalled CI worker,
