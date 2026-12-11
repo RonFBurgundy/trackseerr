@@ -15,6 +15,11 @@ function isMonitoredChoice(v: string): v is MonitoredChoice {
   return v === '' || v === 'true' || v === 'false';
 }
 
+/** "CD" -> "Add CD", "Vinyl" -> "Add vinyl". */
+function addLabel(label: string): string {
+  return `Add ${label === 'CD' ? label : label.toLowerCase()}`;
+}
+
 export interface AlbumBulkBarProps {
   count: number;
   busy: boolean;
@@ -78,7 +83,7 @@ export const AlbumBulkBar: React.FC<AlbumBulkBarProps> = ({
 
   const summary = [
     hasMonitored ? `${monitored === 'true' ? 'Monitored' : 'Unmonitored'}` : null,
-    atHome === 'clear' ? 'At home: cleared' : atHome !== '' ? `At home: ${PHYSICAL_FORMATS.find((f) => f.value === atHome)?.label ?? atHome}` : null,
+    atHome === 'clear' ? 'At home: cleared' : atHome !== '' ? `At home: ${addLabel(PHYSICAL_FORMATS.find((f) => f.value === atHome)?.label ?? atHome)}` : null,
     plan !== '' ? `Digital copy: ${PHYSICAL_PLANS.find((p) => p.value === plan)?.label ?? plan}` : null,
   ].filter((s): s is string => s !== null);
 
@@ -143,7 +148,7 @@ export const AlbumBulkBar: React.FC<AlbumBulkBarProps> = ({
                 <option value="">No change</option>
                 {PHYSICAL_FORMATS.map((f) => (
                   <option key={f.value} value={f.value}>
-                    {f.label}
+                    {addLabel(f.label)}
                   </option>
                 ))}
                 <option value="clear">Clear At home</option>
