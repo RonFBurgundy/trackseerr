@@ -88,6 +88,18 @@ def _reset_mb_governors_between_tests():
 
 
 @pytest.fixture(autouse=True)
+def _generous_regex_budget(monkeypatch):
+    """The per-title regex budget (0.25 s wall-clock) is a production safety net that rejects a release when it
+    trips. On a loaded CI worker (xdist, leaked background threads, cold regex compiles) a stall can trip it and
+    make a grab report "No acceptable releases", so tests get a long default. Tests that exercise the budget pass
+    ``Budget(0)`` or force the timeout explicitly, so they are unaffected."""
+    from trackseerr.safe_regex import Budget
+
+    monkeypatch.setattr(Budget.__init__, "__defaults__", (600.0,))
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _reset_soulseek_state_between_tests():
     """Resets module-level Soulseek connection and outage state between tests."""
     from trackseerr.acquisition_coordinator import reset_soulseek_state

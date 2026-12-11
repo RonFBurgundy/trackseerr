@@ -101,6 +101,19 @@ def tick(db, clock, minutes=0):
         return pending_worker.release_due(db, now=clock.now), driver
 
 
+def test_park_survives_a_stalled_evaluation(db, clock, monkeypatch):
+    """A CI worker stall (GC pause, CPU steal) must not trip the regex time budget and drop the only candidate.
+
+    Flake root cause: the production 0.25 s budget is wall-clock, so a slow moment rejected the release with
+    "No acceptable releases" instead of parking it. conftest widens the default budget for every test.
+    """
+    from trackseerr import safe_regex
+
+    ticks = iter(range(10_000))
+    monkeypatch.setattr(safe_regex.time, "monotonic", lambda: next(ticks) * 1.0)  # every read is 1 s later
+    assert park(db)["protocol"] == "torrent"
+
+
 # ---------------------------------------------------------------------------------------------- 1. atomic claim
 
 
