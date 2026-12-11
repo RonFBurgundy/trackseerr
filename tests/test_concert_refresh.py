@@ -340,3 +340,37 @@ def test_cancel_stops_between_artists(db: Database) -> None:
     )
     assert len(calls) == 2
     assert result.stored == 0 and "Cancelled" in result.message
+
+
+def test_manual_run_is_cancellable_while_running(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    import threading
+
+    from trackseerr import task_manager
+
+    _mb_setup(db, 3)
+    entered = threading.Event()
+    release = threading.Event()
+    calls: list[str] = []
+
+    def mb(mbid: str, s: Any, e: Any) -> list[dict[str, Any]]:
+        calls.append(mbid)
+        entered.set()
+        assert release.wait(timeout=5)
+        return [_ev("musicbrainz", "e1", "Show", [_perf("Artist0", "mb-0")])]
+
+    monkeypatch.setattr(cr, "_default_fetchers", lambda: _fetchers(mb=mb))
+    assert cr.start_concert_refresh_async(db)
+    assert entered.wait(timeout=5)
+    assert task_manager.is_cancellable("concert_refresh")
+    assert task_manager.request_cancel("concert_refresh")
+    release.set()
+    for _ in range(100):
+        if not cr._running:
+            break
+        threading.Event().wait(0.05)
+    assert not cr._running
+    assert not task_manager.is_cancellable("concert_refresh")
+    assert len(calls) == 1
+    row = db.conn.execute("SELECT * FROM task_runs WHERE task_id = 'concert_refresh'").fetchone()
+    assert row is not None and "cancel" in str(dict(row)).lower()
+    assert db.conn.execute("SELECT COUNT(*) FROM concert_events").fetchone()[0] == 0
