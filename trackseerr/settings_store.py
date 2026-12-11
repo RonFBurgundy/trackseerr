@@ -118,6 +118,8 @@ class SettingsStoreMixin:
             res["save_cover_art_file"] = bool(res.get("save_cover_art_file", 1))
             # An empty value is a deliberate "no extra import folder": download folders come from the clients.
             res["staging_folder_path"] = str(res.get("staging_folder_path") or "")
+            res["inbox_folder_path"] = str(res.get("inbox_folder_path") or "")
+            res["inbox_auto_import"] = bool(res.get("inbox_auto_import", 1))
             res["import_mode"] = str(res.get("import_mode") or "move")
             res["torrent_hardlink_tags"] = str(res.get("torrent_hardlink_tags") or "copy_and_tag")
             action = str(res.get("seed_complete_action") or "remove")
@@ -186,6 +188,8 @@ class SettingsStoreMixin:
             "rename_artist_folders",
             "allow_multiple_editions",
             "staging_folder_path",
+            "inbox_folder_path",
+            "inbox_auto_import",
             "import_mode",
             "torrent_hardlink_tags",
             "write_audio_tags",
@@ -270,6 +274,7 @@ class SettingsStoreMixin:
                     "keep_compilations_together",
                     "prefer_local_artwork",
                     "recycle_bin_permanent_delete",
+                    "inbox_auto_import",
                 ):
                     if v is not None:
                         updates[k] = 1 if bool(v) else 0

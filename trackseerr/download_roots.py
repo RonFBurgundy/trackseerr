@@ -3,7 +3,7 @@
 Like Sonarr/Lidarr, the download client's own API is the source of truth for where finished files land. A
 client-reported source path is acceptable only when, after ``Path.resolve()``, it sits under one of the allowed roots
 (each client's reported completed-download folders translated through its remote path mappings, plus the legacy
-``staging_folder_path`` when set) and it does not overlap the library root or the app config directory.
+``staging_folder_path`` and ``inbox_folder_path`` when set) and it does not overlap the library root or the app config directory.
 """
 
 from __future__ import annotations
@@ -189,6 +189,11 @@ def _legacy_staging(media_settings: dict[str, Any]) -> Optional[str]:
     return raw or None
 
 
+def _inbox_folder(media_settings: dict[str, Any]) -> Optional[str]:
+    raw = str(media_settings.get("inbox_folder_path") or "").strip()
+    return raw or None
+
+
 def build_allowed_roots(
     media_settings: dict[str, Any],
     clients: Iterable[dict[str, Any]],
@@ -222,6 +227,9 @@ def build_allowed_roots(
     legacy = _legacy_staging(media_settings)
     if legacy:
         seen.append(legacy)
+    inbox = _inbox_folder(media_settings)
+    if inbox:
+        seen.append(inbox)
     seen.extend(str(r) for r in extra_roots if str(r or "").strip())
     for raw in seen:
         resolved = Path(raw).resolve()

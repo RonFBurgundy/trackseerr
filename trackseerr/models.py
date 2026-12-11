@@ -889,6 +889,8 @@ class MediaManagementSettings:
     id: int = 1
     root_folder_path: str = "/data/music"
     staging_folder_path: str = ""
+    inbox_folder_path: str = ""
+    inbox_auto_import: bool = True
     artist_folder_format: str = "{Artist Name}"
     album_folder_format: str = "{Artist Name} - {Album Title} ({Release Year})"
     track_file_format: str = "{Track:02d} - {Track Title}"
@@ -923,6 +925,8 @@ class MediaManagementSettings:
             "id": self.id,
             "root_folder_path": self.root_folder_path,
             "staging_folder_path": self.staging_folder_path,
+            "inbox_folder_path": self.inbox_folder_path,
+            "inbox_auto_import": bool(self.inbox_auto_import),
             "artist_folder_format": self.artist_folder_format,
             "album_folder_format": self.album_folder_format,
             "track_file_format": self.track_file_format,

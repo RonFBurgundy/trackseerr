@@ -112,6 +112,7 @@ class MigrationsMixin:
                 (121, self._migration_v121),
                 (122, self._migration_v122),
                 (123, self._migration_v123),
+                (124, self._migration_v124),
             ]
 
             applied = 0
@@ -763,6 +764,19 @@ class MigrationsMixin:
         cols = {row[1] for row in cur.fetchall()}
         if "collecting_since" not in cols:
             cur.execute("ALTER TABLE library_albums ADD COLUMN collecting_since TEXT")
+
+    def _migration_v124(self, cur: sqlite3.Cursor) -> None:
+        """v124: inbox folder for rips and purchases, with an auto-import switch."""
+        cur.execute("PRAGMA table_info(media_management_settings)")
+        cols = {row[1] for row in cur.fetchall()}
+        if "inbox_folder_path" not in cols:
+            cur.execute(
+                "ALTER TABLE media_management_settings ADD COLUMN inbox_folder_path TEXT NOT NULL DEFAULT ''"
+            )
+        if "inbox_auto_import" not in cols:
+            cur.execute(
+                "ALTER TABLE media_management_settings ADD COLUMN inbox_auto_import INTEGER NOT NULL DEFAULT 1"
+            )
 
     def _migration_v117(self, cur: sqlite3.Cursor) -> None:
         """v117: replace fingerprint_on_weak_match with three-way import_fingerprint and add import_link_musicbrainz."""
