@@ -816,11 +816,13 @@ class LibraryArtistStoreMixin:
                 if preserve_monitored
                 else f"(SELECT {album_expr} FROM library_artists ar WHERE ar.id = a.artist_id)"
             )
-            # The user's own choices stand: by hand, plan "none", or "Getting it myself" albums keep their state.
-            album_set = (
-                "CASE WHEN a.monitored_by_hand = 1 OR a.physical_plan = 'none' OR a.collecting_since IS NOT NULL "
-                f"THEN a.monitored ELSE {album_set} END"
-            )
+            # Automatic recomputes leave the user's own choices alone: by hand, plan "none", or "Getting it myself"
+            # albums keep their state. An explicit admin edit (``by_hand``) is itself a user choice and wins.
+            if not by_hand:
+                album_set = (
+                    "CASE WHEN a.monitored_by_hand = 1 OR a.physical_plan = 'none' OR a.collecting_since IS NOT NULL "
+                    f"THEN a.monitored ELSE {album_set} END"
+                )
             self.conn.execute(
                 f"UPDATE library_albums AS a SET monitored = {album_set}, updated_at = CURRENT_TIMESTAMP{alb_where_a}",
                 params,

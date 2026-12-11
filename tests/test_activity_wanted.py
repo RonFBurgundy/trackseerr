@@ -675,7 +675,7 @@ class TestNativeWanted:
             "id": "t-missing", "source": "native", "artist": "Alpha", "album": "First", "album_id": "al-1",
             "title": "Missing One",
             "item_type": "track", "release_date": "2001", "monitored": True, "last_searched_at": None,
-            "added_at": activity_service._iso(raw_created),
+            "added_at": activity_service._iso(raw_created), "collecting": False,
         }
 
     def test_missing_excludes_unmonitored_artist_and_album(self, api, test_db, admin_h):

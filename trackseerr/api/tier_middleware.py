@@ -95,6 +95,7 @@ GATEWAY_FORWARD_ALLOWLIST: tuple[tuple[frozenset[str], str], ...] = (
     (READ, "/api/discovery/for-me/rows/{}"),  # paginated slice of a single For Me discovery row
     (frozenset({"POST"}), "/api/discovery/for-me/refresh"),  # force rebuild of For Me discovery feed
     (frozenset({"GET", "PUT"}), "/api/discovery/for-me/layout"),  # user's Discover row order and visibility preferences
+    (READ, "/api/store-links"),  # read-only public store URLs for the Discover album preview
     (READ, "/api/library/albums/{}/cover"),  # library album cover artwork (relayed to core as signed-in user)
     (READ, "/api/library/artists/{}/image"),  # library artist image artwork (relayed to core as signed-in user)
 )
