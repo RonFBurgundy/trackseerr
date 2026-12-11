@@ -710,6 +710,17 @@ def _unlink_library_file(db: Database, file_row: dict[str, Any]) -> None:
         },
     )
 
+def _attach_album_at_home(db: Database, albums: list[dict[str, Any]]) -> None:
+    """Adds physical_formats, file_sources and file_source_stores to each album dict, using two batched queries."""
+    ids = [str(a["id"]) for a in albums if a.get("id") is not None]
+    physical = db.get_album_physical(ids)
+    sources = db.get_album_file_sources(ids)
+    for a in albums:
+        key = str(a.get("id"))
+        a["physical_formats"] = physical.get(key, [])
+        a["file_sources"], a["file_source_stores"] = sources.get(key, ([], []))
+
+
 def _enrich_albums(db: Database, albums: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Attaches the artist name and track count to library albums."""
     if not albums:
@@ -750,8 +761,6 @@ def _enrich_albums(db: Database, albums: list[dict[str, Any]]) -> list[dict[str,
     cutoff_counts = _cutoff_unmet_counts(db, "album_id", str_album_ids)
     missing_counts = _missing_monitored_counts(db, "album_id", str_album_ids)
     collecting_counts = _collecting_missing_counts(db, "album_id", str_album_ids)
-    physical_by_album = db.get_album_physical(str_album_ids)
-    file_sources_by_album = db.get_album_file_sources(str_album_ids)
 
     results: list[dict[str, Any]] = []
     for album in albums:
@@ -766,10 +775,9 @@ def _enrich_albums(db: Database, albums: list[dict[str, Any]]) -> list[dict[str,
         a_dict["cutoff_unmet_track_count"] = cutoff_counts.get(str(album["id"]), 0)
         a_dict["missing_track_count"] = missing_counts.get(str(album["id"]), 0)
         a_dict["collecting_missing_track_count"] = collecting_counts.get(str(album["id"]), 0)
-        a_dict["physical_formats"] = physical_by_album.get(str(album["id"]), [])
-        a_dict["file_sources"], a_dict["file_source_stores"] = file_sources_by_album.get(str(album["id"]), ([], []))
         a_dict["cover_url"] = _versioned_art_url("album", album["id"], a_dict.get("art_version"), a_dict.get("cover_url"))
         results.append(a_dict)
+    _attach_album_at_home(db, results)
     return results
 
 def _batch_load_track_enrichment(
