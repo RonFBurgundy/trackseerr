@@ -89,6 +89,22 @@ def test_near_me_lists_nearby_only(env):
     assert j["items"][0]["distance_km"] is not None
 
 
+def test_near_me_reports_radius_and_last_checked(env):
+    _set_loc(env)
+    j = env.tc.get("/api/concerts/near-me", headers=env.alice).json()
+    assert j["radius_km"] == 100 and j["last_checked_at"] is None
+    failed = env.db.start_task_run("concert_refresh", "scheduled", "2026-12-10T01:00:00+00:00")
+    env.db.finish_task_run(failed, "failed", "2026-12-10T01:05:00+00:00")
+    assert env.tc.get("/api/concerts/near-me", headers=env.alice).json()["last_checked_at"] is None
+    ok = env.db.start_task_run("concert_refresh", "scheduled", "2026-12-11T01:00:00+00:00")
+    env.db.finish_task_run(ok, "success", "2026-12-11T01:04:00+00:00")
+    failed2 = env.db.start_task_run("concert_refresh", "scheduled", "2026-12-11T05:00:00+00:00")
+    env.db.finish_task_run(failed2, "failed", "2026-12-11T05:01:00+00:00")
+    j = env.tc.get("/api/concerts/near-me", headers=env.alice).json()
+    assert j["last_checked_at"] == "2026-12-11T01:04:00+00:00"
+    assert "latitude" not in str(j)
+
+
 def test_non_admin_never_sees_artist_id(env):
     _set_loc(env)
     art = env.tc.get("/api/concerts/near-me", headers=env.alice).json()["items"][0]["artists"][0]

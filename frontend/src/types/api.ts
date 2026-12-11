@@ -8544,6 +8544,8 @@ export interface components {
         ConcertShowList: {
             /** Items */
             items: components["schemas"]["ConcertShow"][];
+            /** Last Checked At */
+            last_checked_at?: string | null;
             /** Location Label */
             location_label?: string | null;
             /**
@@ -8551,6 +8553,8 @@ export interface components {
              * @default true
              */
             location_set: boolean;
+            /** Radius Km */
+            radius_km?: number | null;
         };
         /** CopyPayload */
         CopyPayload: {

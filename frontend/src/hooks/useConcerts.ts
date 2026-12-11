@@ -15,6 +15,8 @@ interface ShowListState {
   items: ConcertShow[];
   locationSet: boolean;
   locationLabel: string | null;
+  radiusKm: number | null;
+  lastCheckedAt: string | null;
   isLoading: boolean;
   error: string | null;
   reload: () => Promise<void>;
@@ -34,6 +36,8 @@ function useShowList(
   const [items, setItems] = useState<ConcertShow[]>([]);
   const [locationSet, setLocationSet] = useState<boolean>(true);
   const [locationLabel, setLocationLabel] = useState<string | null>(null);
+  const [radiusKm, setRadiusKm] = useState<number | null>(null);
+  const [lastCheckedAt, setLastCheckedAt] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const toastRef = useRef(onToast);
@@ -52,6 +56,8 @@ function useShowList(
       setItems(data.items);
       setLocationSet(data.location_set);
       setLocationLabel(data.location_label ?? null);
+      setRadiusKm(data.radius_km ?? null);
+      setLastCheckedAt(data.last_checked_at ?? null);
     } catch (err: unknown) {
       if (controller.signal.aborted) return;
       setError(errorMessage(err, 'Could not load shows'));
@@ -89,7 +95,7 @@ function useShowList(
     [dropWhenUnsaved]
   );
 
-  return { items, locationSet, locationLabel, isLoading, error, reload: load, toggleSaved };
+  return { items, locationSet, locationLabel, radiusKm, lastCheckedAt, isLoading, error, reload: load, toggleSaved };
 }
 
 /** Upcoming shows near the signed-in user's saved city. */

@@ -17,6 +17,7 @@ import { useDiscoveryTrack } from '@/hooks/useDiscoveryTrack';
 import { useForMe } from '@/hooks/useForMe';
 import { useNearbyShows } from '@/hooks/useConcerts';
 import { useToast } from '@/hooks/useToast';
+import { settingsRouteFor } from '@/hooks/useAppRoute';
 import type { AppRoute, DiscoverRoute } from '@/hooks/useAppRoute';
 import { errorMessage } from '@/services/apiClient';
 import {
@@ -306,10 +307,17 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
               void forMe.reload();
               void reloadShows();
             }}
-            shows={{ items: nearbyShows.items, locationSet: nearbyShows.locationSet }}
+            shows={{
+              items: nearbyShows.items,
+              locationSet: nearbyShows.locationSet,
+              radiusKm: nearbyShows.radiusKm,
+              locationLabel: nearbyShows.locationLabel,
+              lastCheckedAt: nearbyShows.lastCheckedAt,
+            }}
             onToggleShow={(show) => void nearbyShows.toggleSaved(show)}
             onToast={showToast}
             onOpenAccount={() => onNavigate({ tab: 'settings', sub: 'account' })}
+            onOpenTasks={isAdmin ? () => onNavigate(settingsRouteFor('system', 'tasks')) : undefined}
             onViewMore={(key) => onNavigate({ tab: 'discover', forMeRow: key })}
             onLoadMore={(key) => void forMe.loadMore(key)}
             loadingMoreByRow={forMe.loadingMore}

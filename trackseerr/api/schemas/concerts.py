@@ -40,6 +40,8 @@ class ConcertShowList(ApiModel):
     items: list[ConcertShow]
     location_set: bool = True
     location_label: Optional[str] = None
+    radius_km: Optional[int] = None
+    last_checked_at: Optional[str] = None
 
 
 class SavedShowResponse(ApiModel):
