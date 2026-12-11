@@ -148,6 +148,8 @@ export const ListRow: React.FC<ListRowProps> = React.memo(({
     })),
   ];
 
+  const soloPhoneAction = phoneMenuItems.length === 1 && !monitor && actions?.length === 1 ? actions[0] : undefined;
+
   return (
     <Tag
       className={`rounded-[3px] border min-w-0 ${TONE_CLASSES[tone]} ${className}`}
@@ -247,7 +249,23 @@ export const ListRow: React.FC<ListRowProps> = React.memo(({
         </div>
       )}
 
-      {phoneMenuItems.length > 0 && (
+      {soloPhoneAction && (
+        <div className="sm:hidden flex items-center shrink-0">
+          <TapeDeckButton
+            type="button"
+            size="xs"
+            variant={soloPhoneAction.variant}
+            icon={soloPhoneAction.icon}
+            disabled={soloPhoneAction.disabled}
+            title={soloPhoneAction.title}
+            onClick={soloPhoneAction.onSelect}
+          >
+            {soloPhoneAction.label}
+          </TapeDeckButton>
+        </div>
+      )}
+
+      {phoneMenuItems.length > 0 && !soloPhoneAction && (
         <div className="sm:hidden shrink-0">
           <OverflowMenu
             label={`Actions for ${titleText ?? 'item'}`}
