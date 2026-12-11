@@ -238,7 +238,7 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
         width: '130px',
         mobile: 'end',
         render: (t) => {
-          const badge = getQualityBadge(t);
+          const badge = getQualityBadge(t, undefined, t.album_collecting === true);
           return <StatusChip tone={badge.tone} title={badge.title}>{badge.label}</StatusChip>;
         },
       },

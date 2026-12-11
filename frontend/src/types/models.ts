@@ -90,6 +90,10 @@ export type ArtistItem = Schema<'LibraryArtistRecord'>;
 
 export type AlbumItem = Schema<'LibraryAlbumRecord'>;
 
+export type PhysicalFormat = NonNullable<Schema<'AlbumPhysicalRequest'>['formats']>[number];
+
+export type PhysicalPlan = NonNullable<Schema<'AlbumPhysicalRequest'>['plan']>;
+
 export type StoreLinkItem = Schema<'StoreLinkRecord'>;
 
 export type TrackItem = Schema<'LibraryTrackRecord'>;

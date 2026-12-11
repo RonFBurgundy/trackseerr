@@ -1,9 +1,15 @@
 import React, { useId, useState } from 'react';
 import { Loader2, X } from 'lucide-react';
 import { ConfirmDialog, TapeDeckButton } from '@/components/ui';
+import type { AlbumPhysicalChange } from '@/hooks/useAlbumBulkEdit';
+import { PHYSICAL_FORMATS, PHYSICAL_PLANS, isPhysicalFormat, isPhysicalPlan } from './physical';
+import type { PhysicalFormat, PhysicalPlan } from '@/types/models';
 import { BulkEditSheet, BulkField, bulkSelectClass } from './BulkEditSheet';
 
 type MonitoredChoice = '' | 'true' | 'false';
+
+type AtHomeChoice = '' | 'clear' | PhysicalFormat;
+type PlanChoice = '' | PhysicalPlan;
 
 function isMonitoredChoice(v: string): v is MonitoredChoice {
   return v === '' || v === 'true' || v === 'false';
@@ -23,6 +29,8 @@ export interface AlbumBulkBarProps {
   onDone: () => void;
   /** Sends the change; resolves true when the server applied it. The selection stays so edits can be chained. */
   onApply: (monitored: boolean) => Promise<boolean>;
+  /** Albums only: when given, the bar also offers the At home and Digital copy fields. */
+  onApplyPhysical?: (change: AlbumPhysicalChange) => Promise<boolean>;
 }
 
 /**
@@ -39,25 +47,47 @@ export const AlbumBulkBar: React.FC<AlbumBulkBarProps> = ({
   onClear,
   onDone,
   onApply,
+  onApplyPhysical,
 }) => {
   const uid = useId();
   const [monitored, setMonitored] = useState<MonitoredChoice>('');
+  const [atHome, setAtHome] = useState<AtHomeChoice>('');
+  const [plan, setPlan] = useState<PlanChoice>('');
   const [confirming, setConfirming] = useState<boolean>(false);
   const singular = noun.endsWith('s') ? noun.slice(0, -1) : noun;
   const targetLabel = `${count.toLocaleString()} ${count === 1 ? singular : noun}`;
 
+  const physicalChange: AlbumPhysicalChange = {
+    ...(atHome === 'clear' ? { formats: [] } : atHome !== '' ? { formats: [atHome] } : {}),
+    ...(plan !== '' ? { plan } : {}),
+  };
+  const hasPhysical = onApplyPhysical !== undefined && Object.keys(physicalChange).length > 0;
+  const hasMonitored = monitored !== '';
+
   const handleConfirm = async (): Promise<void> => {
-    if (monitored === '') return;
-    if (await onApply(monitored === 'true')) setMonitored('');
+    let ok = true;
+    if (hasMonitored && !(await onApply(monitored === 'true'))) ok = false;
+    if (ok && hasPhysical && onApplyPhysical && !(await onApplyPhysical(physicalChange))) ok = false;
+    if (ok) {
+      setMonitored('');
+      setAtHome('');
+      setPlan('');
+    }
     setConfirming(false);
   };
+
+  const summary = [
+    hasMonitored ? `${monitored === 'true' ? 'Monitored' : 'Unmonitored'}` : null,
+    atHome === 'clear' ? 'At home: cleared' : atHome !== '' ? `At home: ${PHYSICAL_FORMATS.find((f) => f.value === atHome)?.label ?? atHome}` : null,
+    plan !== '' ? `Digital copy: ${PHYSICAL_PLANS.find((p) => p.value === plan)?.label ?? plan}` : null,
+  ].filter((s): s is string => s !== null);
 
   return (
     <>
       <BulkEditSheet
         ariaLabel={`Bulk edit ${noun}`}
         countLabel={`${count.toLocaleString()} selected`}
-        applyDisabled={count === 0 || monitored === '' || selectBusy}
+        applyDisabled={count === 0 || (!hasMonitored && !hasPhysical) || selectBusy}
         busy={busy}
         onApply={() => setConfirming(true)}
         headerActions={
@@ -96,6 +126,51 @@ export const AlbumBulkBar: React.FC<AlbumBulkBarProps> = ({
             <option value="false">Unmonitored</option>
           </select>
         </BulkField>
+        {onApplyPhysical && (
+          <>
+            <BulkField id={`${uid}-at-home`} label="At home">
+              <select
+                id={`${uid}-at-home`}
+                name="bulk-at-home"
+                value={atHome}
+                disabled={busy}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  if (v === '' || v === 'clear' || isPhysicalFormat(v)) setAtHome(v);
+                }}
+                className={bulkSelectClass}
+              >
+                <option value="">No change</option>
+                {PHYSICAL_FORMATS.map((f) => (
+                  <option key={f.value} value={f.value}>
+                    {f.label}
+                  </option>
+                ))}
+                <option value="clear">Clear At home</option>
+              </select>
+            </BulkField>
+            <BulkField id={`${uid}-digital-copy`} label="Digital copy">
+              <select
+                id={`${uid}-digital-copy`}
+                name="bulk-digital-copy"
+                value={plan}
+                disabled={busy}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  if (v === '' || isPhysicalPlan(v)) setPlan(v);
+                }}
+                className={bulkSelectClass}
+              >
+                <option value="">No change</option>
+                {PHYSICAL_PLANS.map((p) => (
+                  <option key={p.value} value={p.value}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+            </BulkField>
+          </>
+        )}
       </BulkEditSheet>
       <ConfirmDialog
         isOpen={confirming}
@@ -106,7 +181,7 @@ export const AlbumBulkBar: React.FC<AlbumBulkBarProps> = ({
         onCancel={() => setConfirming(false)}
       >
         <p className="font-mono text-xs text-white">
-          {`Set ${targetLabel} to ${monitored === 'true' ? 'Monitored' : 'Unmonitored'}`}
+          {`Set ${targetLabel}: ${summary.join(', ')}`}
         </p>
       </ConfirmDialog>
     </>

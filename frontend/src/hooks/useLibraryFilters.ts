@@ -65,6 +65,14 @@ export function useLibraryFilters(
       if (chipKey === 'popularity') {
         return { ...prev, popularityMin: null, popularityMax: null };
       }
+      if (chipKey.startsWith('physical:')) {
+        const v = chipKey.slice('physical:'.length);
+        return { ...prev, physicalFormats: prev.physicalFormats.filter((x) => x !== v) };
+      }
+      if (chipKey.startsWith('source:')) {
+        const v = chipKey.slice('source:'.length);
+        return { ...prev, sources: prev.sources.filter((x) => x !== v) };
+      }
       if (chipKey.startsWith('tag:')) {
         const id = parseInt(chipKey.slice('tag:'.length), 10);
         return { ...prev, tagIds: prev.tagIds.filter((x) => x !== id) };

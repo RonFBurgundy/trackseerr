@@ -6,6 +6,8 @@ import type {
   MatchApplyRequest,
   MatchApplyResponse,
   MatchSuggestionsResponse,
+  PhysicalFormat,
+  PhysicalPlan,
   StoredMatchApplyResponse,
   StoredMatchSuggestionsPage,
   WrongFilesResponse,
@@ -102,6 +104,17 @@ export async function setAlbumCollecting(albumId: number | string, collecting: b
   return apiRequest<AlbumItem>(`/api/library/albums/${albumId}/collecting`, {
     method: 'PUT',
     body: { collecting },
+  });
+}
+
+export async function setAlbumPhysical(
+  albumId: number | string,
+  formats: ReadonlyArray<PhysicalFormat>,
+  plan: PhysicalPlan | null
+): Promise<AlbumItem> {
+  return apiRequest<AlbumItem>(`/api/library/albums/${albumId}/physical`, {
+    method: 'PUT',
+    body: { formats: [...formats], plan },
   });
 }
 

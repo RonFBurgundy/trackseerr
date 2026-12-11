@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { BookmarkPlus, Disc, ExternalLink, FileText, Flag, FolderInput, ListFilter, Loader2, Search, ShoppingBag, Tag, User } from 'lucide-react';
+import { BookmarkPlus, Disc, ExternalLink, FileText, Flag, FolderInput, House, ListFilter, Loader2, Search, ShoppingBag, Tag, User } from 'lucide-react';
 import type { AlbumItem, TrackItem } from '@/types/models';
 import { useAlbumTracks } from '@/hooks/useAlbumTracks';
 import { useLibraryInProgressView } from '@/hooks/useLibraryInProgress';
@@ -8,7 +8,7 @@ import { useMbSubmit } from '@/hooks/useMbSubmit';
 import { useStoreLinks } from '@/hooks/useStoreLinks';
 import { errorMessage } from '@/services/apiClient';
 import { setAlbumCollecting } from '@/services/libraryService';
-import { MonitorLed, ObsidianModal, OverflowMenu, TapeDeckButton, type ListRowAction, type OverflowMenuItem } from '@/components/ui';
+import { MonitorLed, ObsidianModal, StatusChip, OverflowMenu, TapeDeckButton, type ListRowAction, type OverflowMenuItem } from '@/components/ui';
 import { IssueDetailModal, IssueReportButton, IssueStatusChip, ReportIssueModal } from '@/components/issues';
 import { CoverImage } from './CoverImage';
 import type { UseIssuesReturn } from '@/hooks/useIssues';
@@ -17,6 +17,8 @@ import { ManualSearchModal } from '@/components/manualSearch';
 import type { ManualSearchTarget } from '@/types/manualSearch';
 import { AlbumTrackList } from './AlbumTrackList';
 import { ItemOriginCaption } from './ItemOriginCaption';
+import { AtHomeModal } from './AtHomeModal';
+import { sourceChip } from './physical';
 import { genreNames } from './genres';
 
 export interface AlbumDetailModalProps {
@@ -94,6 +96,7 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
     album !== null
   );
   const [searchTarget, setSearchTarget] = useState<ManualSearchTarget | null>(null);
+  const [atHomeOpen, setAtHomeOpen] = useState<boolean>(false);
   const [reportTrack, setReportTrack] = useState<TrackItem | null>(null);
   const [viewIssueId, setViewIssueId] = useState<string | null>(null);
   const searching = album !== null && lidarrSearch.busyKey === `album:${album.id}`;
@@ -151,6 +154,15 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
       onSelect: () => void handleToggleCollecting(),
     });
   }
+  if (isAdmin && !lidarrMode && album) {
+    buyMenuItems.push({
+      key: 'at-home',
+      label: 'At home…',
+      icon: <House className="h-3.5 w-3.5" />,
+      title: 'Record the CD, vinyl or cassette you own',
+      onSelect: () => setAtHomeOpen(true),
+    });
+  }
   if (storeLinksLoading) {
     buyMenuItems.push({
       key: 'loading-stores',
@@ -171,6 +183,7 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
     }
   }
 
+  const source = album ? sourceChip(album) : null;
   const genres = album ? genreNames(album.genres).join(', ') || null : null;
 
   return (
@@ -356,6 +369,11 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
                 )}
                 <span>&bull;</span>
                 <span>{loading ? (album.track_count ?? 0) : tracks.length} Tracks</span>
+                {source && (
+                  <StatusChip tone="neutral" title={source.title}>
+                    {source.label}
+                  </StatusChip>
+                )}
               </div>
             </div>
           </div>
@@ -421,6 +439,12 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
           />
         </div>
       )}
+      <AtHomeModal
+        album={atHomeOpen ? album : null}
+        onClose={() => setAtHomeOpen(false)}
+        onSaved={(updated) => onAlbumUpdated?.(updated)}
+        onToast={onToast}
+      />
       <ManualSearchModal target={searchTarget} onClose={() => setSearchTarget(null)} onToast={onToast} />
       <ReportIssueModal
         isOpen={reportTrack !== null}
