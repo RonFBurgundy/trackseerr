@@ -113,6 +113,7 @@ class MigrationsMixin:
                 (122, self._migration_v122),
                 (123, self._migration_v123),
                 (124, self._migration_v124),
+                (125, self._migration_v125),
             ]
 
             applied = 0
@@ -777,6 +778,25 @@ class MigrationsMixin:
             cur.execute(
                 "ALTER TABLE media_management_settings ADD COLUMN inbox_auto_import INTEGER NOT NULL DEFAULT 1"
             )
+
+    def _migration_v125(self, cur: sqlite3.Cursor) -> None:
+        """v125: physical copies per album with a digital plan, plus where each library file came from."""
+        cur.execute(
+            "CREATE TABLE IF NOT EXISTS album_physical_copies ("
+            "album_id TEXT NOT NULL REFERENCES library_albums(id) ON DELETE CASCADE, "
+            "format TEXT NOT NULL CHECK (format IN ('cd','vinyl','cassette','other')), "
+            "added_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP), "
+            "PRIMARY KEY (album_id, format))"
+        )
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_album_physical_format ON album_physical_copies(format)")
+        for table, column in (
+            ("library_albums", "physical_plan"),
+            ("library_files", "source"),
+            ("library_files", "source_store"),
+        ):
+            cur.execute(f"PRAGMA table_info({table})")
+            if column not in {row[1] for row in cur.fetchall()}:
+                cur.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT")
 
     def _migration_v117(self, cur: sqlite3.Cursor) -> None:
         """v117: replace fingerprint_on_weak_match with three-way import_fingerprint and add import_link_musicbrainz."""

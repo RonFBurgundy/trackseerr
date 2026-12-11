@@ -95,9 +95,15 @@ class ArtistTagsResponse(ApiModel):
     artist_id: str
     tags: list[int]
 
+class AlbumPhysicalRequest(BaseModel):
+    formats: list[Literal["cd", "vinyl", "cassette", "other"]] = Field(default_factory=list)
+    plan: Optional[Literal["rip", "download", "none"]] = None
+
 class AlbumBulkEditRequest(BaseModel):
     album_ids: list[str]
-    monitored: bool
+    monitored: Optional[bool] = None
+    physical_formats: Optional[list[Literal["cd", "vinyl", "cassette", "other"]]] = None
+    physical_plan: Optional[Literal["rip", "download", "none"]] = None
 
 class TrackMonitoredRequest(BaseModel):
     monitored: bool

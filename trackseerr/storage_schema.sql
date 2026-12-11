@@ -618,7 +618,7 @@ CREATE TABLE library_albums (
                 total_tracks INTEGER,
                 created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
                 updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
-            , mb_release_group_id TEXT, mb_release_id TEXT, genres TEXT, sort_title TEXT NOT NULL DEFAULT '', search_text TEXT NOT NULL DEFAULT '', search_clean TEXT NOT NULL DEFAULT '', secondary_types TEXT, art_version TEXT, monitored_by_hand INTEGER NOT NULL DEFAULT 0, compilation_artist TEXT, collecting_since TEXT);
+            , mb_release_group_id TEXT, mb_release_id TEXT, genres TEXT, sort_title TEXT NOT NULL DEFAULT '', search_text TEXT NOT NULL DEFAULT '', search_clean TEXT NOT NULL DEFAULT '', secondary_types TEXT, art_version TEXT, monitored_by_hand INTEGER NOT NULL DEFAULT 0, compilation_artist TEXT, collecting_since TEXT, physical_plan TEXT);
 CREATE TABLE media_issues (
                 id TEXT PRIMARY KEY,
                 request_id TEXT REFERENCES music_requests(id) ON DELETE SET NULL,
@@ -780,7 +780,9 @@ CREATE TABLE library_files (
                 cutoff_met INTEGER NOT NULL DEFAULT 1,
                 date_added TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
                 updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
-            );
+            , source TEXT, source_store TEXT);
+CREATE TABLE album_physical_copies (album_id TEXT NOT NULL REFERENCES library_albums(id) ON DELETE CASCADE, format TEXT NOT NULL CHECK (format IN ('cd','vinyl','cassette','other')), added_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP), PRIMARY KEY (album_id, format));
+CREATE INDEX idx_album_physical_format ON album_physical_copies(format);
 CREATE INDEX idx_playlist_targets_user ON playlist_targets(user_id);
 CREATE INDEX idx_missing_tracks_playlist ON missing_tracks(playlist_id);
 CREATE INDEX idx_sessions_user ON sessions(user_id);
