@@ -1373,6 +1373,167 @@ class MbidEnricherClient:
                 clean_mbid,
                 exc,
             )
+
+    _RELEASE_STORE_REL_TYPES: frozenset[str] = frozenset(
+        {"purchase for download", "download for free", "purchase for mail-order"}
+    )
+    _ARTIST_STORE_REL_TYPES: frozenset[str] = frozenset(
+        {"bandcamp", "purchase for download", "purchase for mail-order"}
+    )
+
+    @staticmethod
+    def _extract_relation_urls(
+        relations: Any,
+        allowed_types: frozenset[str],
+        seen: set[str],
+        out: list[str],
+    ) -> None:
+        if not isinstance(relations, list):
+            return
+        for rel in relations:
+            if not isinstance(rel, dict):
+                continue
+            rel_type = str(rel.get("type") or "").strip().lower()
+            if rel_type not in allowed_types:
+                continue
+            url_obj = rel.get("url")
+            if not isinstance(url_obj, dict):
+                continue
+            resource = url_obj.get("resource")
+            if not resource:
+                continue
+            url_str = str(resource).strip()
+            if url_str and url_str not in seen:
+                seen.add(url_str)
+                out.append(url_str)
+
+    def _fetch_store_json(
+        self,
+        url: str,
+        params: dict[str, Any],
+        cache_key: str,
+        clean_mbid: str,
+        op_name: str,
+    ) -> Optional[dict[str, Any]]:
+        try:
+            resp = self._request(url, params=params)
+        except requests.RequestException as exc:
+            logger.warning(
+                "MbidEnricherClient: %s failed for '%s': %s",
+                op_name,
+                clean_mbid,
+                exc,
+            )
+            self._set_cached(cache_key, None)
+            return None
+
+        if resp is None or resp.status_code != 200:
+            status = resp.status_code if resp is not None else "no-response"
+            logger.warning(
+                "MbidEnricherClient: %s returned %s for '%s'",
+                op_name,
+                status,
+                clean_mbid,
+            )
+            if resp is not None and resp.status_code == 404:
+                self._remember(cache_key, "artist_details", [])
+            else:
+                self._set_cached(cache_key, None)
+            return None
+
+        try:
+            data = resp.json()
+        except ValueError as exc:
+            logger.warning(
+                "MbidEnricherClient: %s JSON decode failed for '%s': %s",
+                op_name,
+                clean_mbid,
+                exc,
+            )
+            self._set_cached(cache_key, None)
+            return None
+
+        if not isinstance(data, dict):
+            self._set_cached(cache_key, None)
+            return None
+        return data
+
+    def get_release_group_store_urls(self, rg_mbid: str, force: bool = False) -> list[str]:
+        """Return deduplicated purchase/free-download URLs across releases of a release group."""
+        if not rg_mbid or not str(rg_mbid).strip():
+            return []
+
+        clean_mbid = str(rg_mbid).strip()
+        if self._store is not None:
+            clean_mbid = self._store.resolve_redirect(clean_mbid)
+
+        cache_key = f"rg_store_urls:v1:{clean_mbid.lower()}"
+        hit, cached_data = self._lookup(cache_key, force=force)
+        if hit:
+            return list(cached_data) if isinstance(cached_data, list) else []
+
+        data = self._fetch_store_json(
+            f"{self.base_url}/ws/2/release",
+            {"release-group": clean_mbid, "inc": "url-rels", "limit": 100, "fmt": "json"},
+            cache_key,
+            clean_mbid,
+            "get_release_group_store_urls",
+        )
+        if data is None:
+            return []
+
+        urls: list[str] = []
+        seen: set[str] = set()
+        releases = data.get("releases") or []
+        if isinstance(releases, list):
+            for release in releases:
+                if isinstance(release, dict):
+                    self._extract_relation_urls(
+                        release.get("relations"),
+                        self._RELEASE_STORE_REL_TYPES,
+                        seen,
+                        urls,
+                    )
+
+        self._remember(cache_key, "artist_details", urls)
+        return urls
+
+    def get_artist_store_urls(self, artist_mbid: str, force: bool = False) -> list[str]:
+        """Return deduplicated Bandcamp/purchase URLs for an artist."""
+        if not artist_mbid or not str(artist_mbid).strip():
+            return []
+
+        clean_mbid = str(artist_mbid).strip()
+        if self._store is not None:
+            clean_mbid = self._store.resolve_redirect(clean_mbid)
+
+        cache_key = f"artist_store_urls:v1:{clean_mbid.lower()}"
+        hit, cached_data = self._lookup(cache_key, force=force)
+        if hit:
+            return list(cached_data) if isinstance(cached_data, list) else []
+
+        data = self._fetch_store_json(
+            f"{self.base_url}/ws/2/artist/{clean_mbid}",
+            {"inc": "url-rels", "fmt": "json"},
+            cache_key,
+            clean_mbid,
+            "get_artist_store_urls",
+        )
+        if data is None:
+            return []
+
+        urls: list[str] = []
+        seen: set[str] = set()
+        self._extract_relation_urls(
+            data.get("relations"),
+            self._ARTIST_STORE_REL_TYPES,
+            seen,
+            urls,
+        )
+
+        self._remember(cache_key, "artist_details", urls)
+        return urls
+
     def lookup_release_group_for_release(self, release_id: str) -> Optional[str]:
         """Looks up the release-group MBID for a release, returning None if not found or not yet synced."""
         if not release_id or not str(release_id).strip():
