@@ -74,12 +74,14 @@ contributions. Priority: P1 = user-facing bug or data risk, P2 = noticeable fric
 
 46. **P3 · Settings search can't find the concert keys.** Add Ticketmaster / SeatGeek / Edmtrain entries to
     `frontend/src/components/layout/navSearchIndex.ts` (next to the AcoustID ones, leaf `metadata`).
-47. **P3 · Flaky test: `tests/test_pending_hardening.py::test_dead_request_is_dropped[available]`.** Failed once in CI
-    (2026-12-11, run 48850854177: `park()` got no `delayed` result) and passed on every local and later CI run. The same
-    log shows background threads hitting a closed DB (`no such table: user_notification_prefs`), so suspect a thread from
-    another test leaking state. Find the leaking thread before it hides a real failure.
-48. **P3 · Concerts follow-ups.** SeatGeek and Edmtrain clients (keys are stored, nothing fetches yet); put the Discover
-    "Upcoming shows near you" row into the hide/reorder layout.
+47. **P2 · A slow moment can reject a good release.** Root cause of the 2026-12-11 CI flake: the quality check's
+    0.25 s regex time budget (`safe_regex.Budget`, `decision_engine.evaluate_prepared`) ran out on a stalled CI worker,
+    so a valid release was rejected ("No acceptable releases…") instead of parked. Tests now use a generous budget
+    (conftest `_generous_regex_budget`), but the same can happen on a busy server: a budget overrun should mean "check
+    again later", not "reject". Separately, notification dispatcher threads (`Notify-*`) outlive test databases
+    (`no such table: user_notification_prefs` warnings); stop them in test teardown.
+48. **P3 · Concerts follow-ups.** Edmtrain client waits on Ron's call about its terms (no combining with other
+    sources). SeatGeek and the row layout are done (2026-12-11).
 
 ## Done
 
