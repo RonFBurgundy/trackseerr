@@ -8,7 +8,7 @@ import { useMbSubmit } from '@/hooks/useMbSubmit';
 import { useStoreLinks } from '@/hooks/useStoreLinks';
 import { errorMessage } from '@/services/apiClient';
 import { setAlbumCollecting } from '@/services/libraryService';
-import { ObsidianModal, OverflowMenu, TapeDeckButton, type ListRowAction, type OverflowMenuItem } from '@/components/ui';
+import { MonitorLed, ObsidianModal, OverflowMenu, TapeDeckButton, type ListRowAction, type OverflowMenuItem } from '@/components/ui';
 import { IssueDetailModal, IssueReportButton, IssueStatusChip, ReportIssueModal } from '@/components/issues';
 import { CoverImage } from './CoverImage';
 import type { UseIssuesReturn } from '@/hooks/useIssues';
@@ -145,6 +145,7 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
     buyMenuItems.push({
       key: 'collecting',
       label: 'Getting it myself',
+      icon: <MonitorLed state="collecting" />,
       checked: !!album.collecting_since,
       title: 'Stop automatic downloads for this album while you buy or rip it',
       onSelect: () => void handleToggleCollecting(),
@@ -366,6 +367,7 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
             canReject={isAdmin && !lidarrMode}
             onToast={onToast}
             albumMonitored={album.monitored === true}
+            albumCollecting={!!album.collecting_since}
             artistExcluded={album?.excluded === true || (album?.exclusion_reason ? album.exclusion_reason.toLowerCase().startsWith('excluded artist') : false)}
             onRefresh={reload}
             onOpenAlbum={onOpenAlbum}

@@ -7,7 +7,8 @@ export type MonitorLedState =
   | 'missing'
   | 'upgrade'
   | 'done'
-  | 'active';
+  | 'active'
+  | 'collecting';
 
 export interface MonitorLedProps {
   state: MonitorLedState;
@@ -22,6 +23,7 @@ const STATE_LABELS: Record<MonitorLedState, string> = {
   upgrade: 'Below quality cutoff, upgrade wanted',
   done: 'Downloaded',
   active: 'Downloading now',
+  collecting: 'Getting it myself: waiting on you to buy or rip it',
 };
 
 const STATE_CLASSES: Record<MonitorLedState, string> = {
@@ -32,6 +34,7 @@ const STATE_CLASSES: Record<MonitorLedState, string> = {
   upgrade: 'bg-[radial-gradient(circle_at_35%_30%,#f7fee7_0,#bef264_25%,#84cc16_70%)] shadow-[0_0_6px_rgba(163,230,53,0.75)]',
   done: 'bg-[var(--status-success)] shadow-[0_0_6px_var(--status-success)]',
   active: 'bg-[var(--status-info)] led-pulse',
+  collecting: 'bg-[var(--status-collecting)] shadow-[0_0_6px_var(--status-collecting)]',
 };
 
 /** Compact status LED indicating monitoring, file, cutoff, and download state for a row item. */

@@ -6,6 +6,7 @@ export type LibraryStatus =
   | 'monitored'
   | 'unmonitored'
   | 'missing'
+  | 'collecting'
   | 'upgrade'
   | 'done'
   | 'active'
@@ -33,6 +34,7 @@ const STATUS_OPTIONS: ReadonlyArray<StatusOption> = [
   { value: null, label: 'All', lidarrSupported: true },
   { value: 'monitored', label: 'Monitored', led: 'monitored', lidarrSupported: true },
   { value: 'missing', label: 'Missing', led: 'missing' },
+  { value: 'collecting', label: 'Getting it myself', led: 'collecting' },
   { value: 'upgrade', label: 'Upgrade wanted', led: 'upgrade' },
   { value: 'done', label: 'Done', led: 'done' },
   { value: 'unmonitored', label: 'Unmonitored', led: 'unmonitored' },
@@ -43,6 +45,7 @@ const STATUS_OPTIONS: ReadonlyArray<StatusOption> = [
 
 const PILL_CLASS: Record<LibraryStatus, string> = {
   missing: 'bg-[#e5a00d] text-black',
+  collecting: 'bg-[var(--status-collecting)] text-black',
   monitored: 'bg-[#e5a00d] text-black',
   upcoming: 'bg-[#e5a00d] text-black',
   ended: 'bg-[#e5a00d] text-black',

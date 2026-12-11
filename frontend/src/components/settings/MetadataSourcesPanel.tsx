@@ -406,7 +406,7 @@ export const MetadataSourcesPanel: React.FC<MetadataSourcesPanelProps> = ({
                 <TactileSwitch
                   checked={settings?.import_link_musicbrainz ?? true}
                   onChange={(val) => onChange((prev) => (prev ? { ...prev, import_link_musicbrainz: val } : null))}
-                  label="Link to MusicBrainz after import"
+                  ariaLabel="Link to MusicBrainz after import"
                   name="import_link_musicbrainz"
                 />
               </div>

@@ -298,6 +298,7 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
               files: hasFile ? 1 : 0,
               cutoffUnmet: t.file?.cutoff_met === false ? 1 : 0,
               inProgress: active,
+              collecting: t.album_collecting === true,
             })}
           />
           {isAdmin && (
@@ -381,6 +382,7 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
               files: hasFile ? 1 : 0,
               cutoffUnmet: t.file?.cutoff_met === false ? 1 : 0,
               inProgress: active,
+              collecting: t.album_collecting === true,
             })}
           />
         </div>

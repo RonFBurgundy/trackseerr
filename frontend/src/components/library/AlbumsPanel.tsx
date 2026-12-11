@@ -8,7 +8,7 @@ import { useSelectAllMatching } from '@/hooks/useSelectAllMatching';
 import { useBulkSelection } from '@/hooks/useBulkSelection';
 import { useAlbumBulkEdit } from '@/hooks/useAlbumBulkEdit';
 import { useLibraryInProgressView } from '@/hooks/useLibraryInProgress';
-import { deriveStatusLed } from '@/components/ui/statusLed';
+import { deriveAlbumLed } from './albumLed';
 import { ScrubberRail, VirtualGrid } from '@/components/lists';
 import { LibrarySortControl } from './LibrarySortControl';
 import { LibraryStatusControl, type LibraryStatus } from './LibraryStatusControl';
@@ -153,15 +153,7 @@ export const AlbumsPanel: React.FC<AlbumsPanelProps> = ({
     (album: AlbumItem): React.ReactNode => (
       <AlbumTile
         album={album}
-        ledState={deriveStatusLed({
-          monitored: album.monitored ?? null,
-          excluded: album.excluded === true,
-          total: album.track_count,
-          files: album.track_file_count,
-          missing: album.missing_track_count,
-          cutoffUnmet: album.cutoff_unmet_track_count,
-          inProgress: isAlbumActive(album.id),
-        })}
+        ledState={deriveAlbumLed(album, isAlbumActive(album.id))}
         onOpen={onOpenAlbum}
         selection={
           selecting ? { checked: isSelected(album.id), locked: false, onToggle: () => toggleSelected(album.id) } : undefined

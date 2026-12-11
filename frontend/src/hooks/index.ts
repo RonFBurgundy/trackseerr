@@ -117,6 +117,7 @@ export * from './useRefreshHandler';
 export * from './usePullToRefresh';
 export * from './useSettingHighlight';
 export * from './useNavSearch';
+export * from './useAlbumStatusFilter';
 export * from './useDiscographyFilter';
 export * from './useHasDownloadClients';
 export * from './useListeningSources';
