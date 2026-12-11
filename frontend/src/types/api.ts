@@ -7620,6 +7620,12 @@ export interface components {
             monitored?: boolean | null;
             /** Physical Formats */
             physical_formats?: ("cd" | "vinyl" | "cassette" | "other")[] | null;
+            /**
+             * Physical Mode
+             * @default replace
+             * @enum {string}
+             */
+            physical_mode: "replace" | "add";
             /** Physical Plan */
             physical_plan?: ("rip" | "download" | "none") | null;
         };
@@ -8588,6 +8594,8 @@ export interface components {
             item_type?: string | null;
             /** Label */
             label?: string | null;
+            /** Library Album Id */
+            library_album_id?: string | null;
             /** Library Artist Id */
             library_artist_id?: string | null;
             /** Preview Url */
@@ -8631,6 +8639,8 @@ export interface components {
             id: string;
             /** Item Type */
             item_type?: string | null;
+            /** Library Album Id */
+            library_album_id?: string | null;
             /** Library Artist Id */
             library_artist_id?: string | null;
             /** Preview Url */
@@ -8692,6 +8702,8 @@ export interface components {
             id: string;
             /** Item Type */
             item_type?: string | null;
+            /** Library Album Id */
+            library_album_id?: string | null;
             /** Library Artist Id */
             library_artist_id?: string | null;
             /** Preview Url */
@@ -8767,6 +8779,8 @@ export interface components {
             item_type?: string | null;
             /** Label */
             label?: string | null;
+            /** Library Album Id */
+            library_album_id?: string | null;
             /** Library Artist Id */
             library_artist_id?: string | null;
             /** Preview Url */
@@ -13806,6 +13820,8 @@ export interface components {
             discovery_id?: string | null;
             /** Image Url */
             image_url?: string | null;
+            /** Library Album Id */
+            library_album_id?: string | null;
             /** Library Artist Id */
             library_artist_id?: string | null;
             /** Link Confidence */
