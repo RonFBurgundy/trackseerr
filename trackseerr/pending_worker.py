@@ -126,12 +126,19 @@ def stale_reason(db: Database, row: dict[str, Any], now: datetime) -> Optional[s
     return None
 
 
-def grab_pending(db: Database, row: dict[str, Any], *, count_failure: bool = True) -> dict[str, Any]:
+def grab_pending(
+    db: Database,
+    row: dict[str, Any],
+    *,
+    count_failure: bool = True,
+    trigger_override: Optional[GrabTrigger] = None,
+) -> dict[str, Any]:
     """Claims one pending row (atomic delete) and grabs it now, skipping the delay gate.
 
     A row another path already claimed yields ``{"success": False, "claimed_elsewhere": True}``. When the grab fails
     the row is put back; with ``count_failure`` its attempt counter and backoff advance, and after ``MAX_ATTEMPTS``
-    failures it is dropped for good (with a system event).
+    failures it is dropped for good (with a system event). ``trigger_override`` replaces the stored trigger (a manual
+    "Grab now" must not replay the automatic one).
     """
     claimed = db.claim_pending_release(row["id"])
     if claimed is None:
@@ -175,7 +182,8 @@ def grab_pending(db: Database, row: dict[str, Any], *, count_failure: bool = Tru
                 track_id=claimed.get("track_id"),
                 album_id=claimed.get("album_id"),
                 upgrade=payload.get("upgrade_floor") is not None,
-                trigger=GrabTrigger.from_dict(payload.get("trigger"))
+                trigger=trigger_override
+                or GrabTrigger.from_dict(payload.get("trigger"))
                 or GrabTrigger(TRIGGER_UPGRADE if payload.get("upgrade_floor") is not None else TRIGGER_SYSTEM),
             )
         if result.get("peer_unavailable"):

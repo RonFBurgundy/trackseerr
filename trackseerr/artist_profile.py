@@ -506,12 +506,19 @@ def shape_for_requester(profile: dict[str, Any]) -> dict[str, Any]:
         group: [{k: it[k] for k in _REQUESTER_ITEM_KEYS if k in it} for it in profile["discography"].get(group, [])]
         for group in DISCOGRAPHY_GROUPS
     }
+    for items in discography.values():
+        for it in items:
+            if it.get("status") == "collecting":
+                it["status"] = "monitored"  # "getting it myself" is an admin detail
     owned = [
         {"title": it["title"], "year": it.get("year"), "status": "in_library"}
         for it in profile["discography"].get("library_only", [])
         if int(it.get("have_tracks") or 0) > 0
     ]
     discography["library_only"] = owned
+    top_tracks = [
+        {**t, "status": "monitored"} if t.get("status") == "collecting" else t for t in profile["top_tracks"]
+    ]
     return {
         "artist": {
             "name": artist["name"],
@@ -519,6 +526,6 @@ def shape_for_requester(profile: dict[str, Any]) -> dict[str, Any]:
             "discovery_id": artist.get("discovery_id"),
         },
         "library": None,
-        "top_tracks": profile["top_tracks"],
+        "top_tracks": top_tracks,
         "discography": discography,
     }

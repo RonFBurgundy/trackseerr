@@ -138,7 +138,6 @@ class ProfileArtist(ApiModel):
     discovery_id: Optional[str] = None
     # Admin-only: absent from the non-admin shape.
     library_artist_id: Optional[str] = None
-    library_album_id: Optional[str] = None
     mbid: Optional[str] = None
     link_confidence: Optional[str] = None
 

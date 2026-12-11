@@ -641,6 +641,8 @@ def annotate_item_statuses(
         elif lidarr_index is not None:
             avail = _lidarr_availability(it, lidarr_index)
         _apply_item_status(it, avail, matched_req)
+        if it.get("status") == "collecting" and not _is_admin(user):
+            it["status"] = "monitored"  # "getting it myself" is an admin detail; users just see it is wanted
         if avail and avail.get("album_id") and _is_admin(user):
             it["library_album_id"] = avail["album_id"]
         annotated.append(it)
