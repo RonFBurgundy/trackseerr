@@ -47,3 +47,4 @@ export * from './smartCollectionService';
 export * from './trackFixService';
 export * from './acquisitionService';
 export * from './exclusionsService';
+export * from './storeLinksService';

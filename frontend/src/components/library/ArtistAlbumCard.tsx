@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Ban, BookmarkPlus, ChevronDown, Disc, FolderInput, History, Info, ListFilter, Loader2, Search, Sliders } from 'lucide-react';
+import { Ban, BookmarkPlus, ChevronDown, Disc, FolderInput, History, Info, ListFilter, Loader2, Search, ShoppingBag, Sliders } from 'lucide-react';
 import type { AlbumItem } from '@/types/models';
 import type { ManualSearchTarget } from '@/types/manualSearch';
 import { useAlbumTracks } from '@/hooks/useAlbumTracks';
@@ -8,6 +8,7 @@ import { textMatches } from '@/hooks/useDiscographyFilter';
 import { useLidarrSearch } from '@/hooks/useLidarrSearch';
 import { errorMessage } from '@/services/apiClient';
 import { deleteExclusion } from '@/services/exclusionsService';
+import { setAlbumCollecting } from '@/services/libraryService';
 import { CoverImage } from './CoverImage';
 import {
   ConfirmDialog,
@@ -148,6 +149,22 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
     }
   };
 
+  const handleToggleCollecting = async (): Promise<void> => {
+    const next = !album.collecting_since;
+    try {
+      await setAlbumCollecting(album.id, next);
+      onToast(
+        next
+          ? 'Getting it myself: automatic downloads are off for this album'
+          : 'Automatic downloads are back on for this album',
+        'ok'
+      );
+      onRefresh?.();
+    } catch (err: unknown) {
+      onToast(errorMessage(err, 'Failed to update album status'), 'error');
+    }
+  };
+
   const menuItems: OverflowMenuItem[] = [];
   if (isAdmin) {
     if (album.excluded) {
@@ -169,6 +186,15 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
         onSelect: () => onToggleAlbumMonitored(album.id, album.monitored === true),
       });
     }
+    if (!lidarrMode) {
+      menuItems.push({
+        key: 'collecting',
+        label: 'Getting it myself',
+        checked: !!album.collecting_since,
+        title: 'Stop automatic downloads for this album while you buy or rip it',
+        onSelect: () => void handleToggleCollecting(),
+      });
+    }
   }
   if (isAdmin && lidarrMode) {
     menuItems.push({
@@ -183,6 +209,12 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
     key: 'details',
     label: 'Album details',
     icon: <Info className="h-3.5 w-3.5" />,
+    onSelect: () => onOpenAlbum(album),
+  });
+  menuItems.push({
+    key: 'where-to-buy',
+    label: 'Where to buy…',
+    icon: <ShoppingBag className="h-3.5 w-3.5" />,
     onSelect: () => onOpenAlbum(album),
   });
   if (isAdmin && !lidarrMode) {
@@ -289,6 +321,13 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
                 >
                   <StatusChip tone="off" className="ml-2 align-middle">
                     {album.album_type ?? 'album'}
+                  </StatusChip>
+                </span>
+              )}
+              {album.collecting_since && (
+                <span title="Automatic downloads are off until the files arrive">
+                  <StatusChip tone="info" className="ml-2 align-middle">
+                    Getting it myself
                   </StatusChip>
                 </span>
               )}

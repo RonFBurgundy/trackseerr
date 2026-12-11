@@ -372,6 +372,10 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
         onRenameFiles={(album) => setRenameScope({ albumId: String(album.id), albumTitle: album.title || undefined })}
         onRetagFiles={(album) => setRetagScope({ albumId: String(album.id), albumTitle: album.title || undefined })}
         onToggleTrackMonitored={toggleTrackMonitored}
+        onAlbumUpdated={(updated) => {
+          drill.updateAlbum(updated);
+          void reloadCatalog();
+        }}
         onToast={showToast}
         onOpenAlbum={(albumId) => onNavigate({ tab: 'library', sub: 'albums', detail: { albumId } })}
       />

@@ -1,12 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { BookmarkPlus, Disc, ExternalLink, FileText, Flag, FolderInput, ListFilter, Loader2, Search, Tag, User } from 'lucide-react';
+import { BookmarkPlus, Disc, ExternalLink, FileText, Flag, FolderInput, ListFilter, Loader2, Search, ShoppingBag, Tag, User } from 'lucide-react';
 import type { AlbumItem, TrackItem } from '@/types/models';
 import { useAlbumTracks } from '@/hooks/useAlbumTracks';
 import { useLibraryInProgressView } from '@/hooks/useLibraryInProgress';
 import { useLidarrSearch } from '@/hooks/useLidarrSearch';
 import { useMbSubmit } from '@/hooks/useMbSubmit';
+import { useStoreLinks } from '@/hooks/useStoreLinks';
 import { errorMessage } from '@/services/apiClient';
-import { ObsidianModal, TapeDeckButton, type ListRowAction } from '@/components/ui';
+import { setAlbumCollecting } from '@/services/libraryService';
+import { ObsidianModal, OverflowMenu, TapeDeckButton, type ListRowAction, type OverflowMenuItem } from '@/components/ui';
 import { IssueDetailModal, IssueReportButton, IssueStatusChip, ReportIssueModal } from '@/components/issues';
 import { CoverImage } from './CoverImage';
 import type { UseIssuesReturn } from '@/hooks/useIssues';
@@ -34,6 +36,7 @@ export interface AlbumDetailModalProps {
   /** Opens Bulk Retag scoped to this album (native mode, admin). */
   onRetagFiles?: (album: AlbumItem) => void;
   onToggleTrackMonitored: (trackId: number | string, monitored: boolean) => Promise<void>;
+  onAlbumUpdated?: (album: AlbumItem) => void;
   onToast: (msg: string, tone?: 'ok' | 'error') => void;
   onOpenAlbum?: (albumId: string) => void;
 }
@@ -51,6 +54,7 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
   onRenameFiles,
   onRetagFiles,
   onToggleTrackMonitored,
+  onAlbumUpdated,
   onToast,
   onOpenAlbum,
 }) => {
@@ -81,6 +85,14 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
   }, [album, patchAllMonitored, reload]);
   const mbSubmit = useMbSubmit();
   const lidarrSearch = useLidarrSearch(onToast);
+  const { links: storeLinks, loading: storeLinksLoading } = useStoreLinks(
+    {
+      releaseGroupMbid: album?.mb_release_group_id,
+      artist: album?.artist_name,
+      album: album?.title,
+    },
+    album !== null
+  );
   const [searchTarget, setSearchTarget] = useState<ManualSearchTarget | null>(null);
   const [reportTrack, setReportTrack] = useState<TrackItem | null>(null);
   const [viewIssueId, setViewIssueId] = useState<string | null>(null);
@@ -109,6 +121,54 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
     : album?.mb_release_group_id
       ? `https://musicbrainz.org/release-group/${album.mb_release_group_id}`
       : null;
+
+  const handleToggleCollecting = async (): Promise<void> => {
+    if (!album) return;
+    const next = !album.collecting_since;
+    try {
+      const updated = await setAlbumCollecting(album.id, next);
+      onToast(
+        next
+          ? 'Getting it myself: automatic downloads are off for this album'
+          : 'Automatic downloads are back on for this album',
+        'ok'
+      );
+      onAlbumUpdated?.(updated);
+      void reload();
+    } catch (err: unknown) {
+      onToast(errorMessage(err, 'Failed to update album status'), 'error');
+    }
+  };
+
+  const buyMenuItems: OverflowMenuItem[] = [];
+  if (isAdmin && !lidarrMode && album) {
+    buyMenuItems.push({
+      key: 'collecting',
+      label: 'Getting it myself',
+      checked: !!album.collecting_since,
+      title: 'Stop automatic downloads for this album while you buy or rip it',
+      onSelect: () => void handleToggleCollecting(),
+    });
+  }
+  if (storeLinksLoading) {
+    buyMenuItems.push({
+      key: 'loading-stores',
+      label: 'Loading stores…',
+      disabled: true,
+      onSelect: () => {},
+    });
+  } else {
+    for (const link of storeLinks) {
+      buyMenuItems.push({
+        key: `store-${link.store}-${link.url}`,
+        label: link.label,
+        icon: <ExternalLink className="h-3.5 w-3.5" />,
+        onSelect: () => {
+          window.open(link.url, '_blank', 'noopener,noreferrer');
+        },
+      });
+    }
+  }
 
   const genres = album ? genreNames(album.genres).join(', ') || null : null;
 
@@ -195,6 +255,13 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
               >
                 <ExternalLink className="h-4 w-4" />
               </a>
+            )}
+            {album && buyMenuItems.length > 0 && (
+              <OverflowMenu
+                label="Where to buy"
+                triggerIcon={<ShoppingBag className="h-4 w-4" />}
+                items={buyMenuItems}
+              />
             )}
             {isAdmin && !lidarrMode && album && !mbAlbumUrl && (
               <TapeDeckButton

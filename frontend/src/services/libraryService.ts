@@ -98,6 +98,13 @@ export async function toggleAlbumMonitored(albumId: number | string, monitored: 
   });
 }
 
+export async function setAlbumCollecting(albumId: number | string, collecting: boolean): Promise<AlbumItem> {
+  return apiRequest<AlbumItem>(`/api/library/albums/${albumId}/collecting`, {
+    method: 'PUT',
+    body: { collecting },
+  });
+}
+
 export async function toggleTrackMonitored(trackId: number | string, monitored: boolean): Promise<void> {
   await apiRequest<void>(`/api/library/tracks/${trackId}/monitored`, {
     method: 'PUT',
