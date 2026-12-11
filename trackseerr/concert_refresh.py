@@ -28,6 +28,8 @@ from trackseerr.task_manager import (
     TRIGGER_MANUAL,
     TRIGGER_SCHEDULED,
     record_task_run,
+    register_manual_run,
+    unregister_manual_run,
     wait_for_next_cycle,
 )
 
@@ -384,10 +386,14 @@ def _run_locked(db: Any, config: Any, run: Any = None) -> RefreshResult:
 
 def _run_recorded(db: Any, trigger: str, config: Any = None) -> RefreshResult:
     with record_task_run(db, "concert_refresh", trigger) as run:
-        result = _run_locked(db, config, run)
-        run.message = result.summary()
-        if run.should_stop() and not run.discard:
-            run.cancelled = True
+        register_manual_run("concert_refresh", run)
+        try:
+            result = _run_locked(db, config, run)
+            run.message = result.summary()
+            if run.should_stop() and not run.discard:
+                run.cancelled = True
+        finally:
+            unregister_manual_run("concert_refresh", run)
         return result
 
 
