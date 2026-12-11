@@ -24,7 +24,7 @@ _SUBSONIC_AUTH_PARAM_RE = re.compile(r"(?i)(^|&)(u|t|s|p|apikey)=[^&]*")
 # Jellyfin / Emby authorisation header values: ``MediaBrowser Client="..", Token="secret"``.
 _MEDIABROWSER_TOKEN_RE = re.compile(r'(?i)(\bToken=")[^"]*(")')
 
-_INVITE_TOKEN_RE = re.compile(r"(/(?:api/auth/)?invite/)[^/?#\s\"']+")
+_INVITE_TOKEN_RE = re.compile(r"(/(?:api/auth/)?invite/|/api/concerts/feed/)[^/?#\s\"']+")
 
 _URL_USERINFO_RE = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^/\s@\"']+@")
 

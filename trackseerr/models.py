@@ -911,6 +911,9 @@ class MediaManagementSettings:
     seed_time_limit_minutes: Optional[int] = None
     enrich_mbids: bool = True
     acoustid_api_key: Optional[str] = None
+    ticketmaster_api_key: Optional[str] = None
+    seatgeek_client_id: Optional[str] = None
+    edmtrain_api_key: Optional[str] = None
     acoustid_user_key: Optional[str] = None
     import_fingerprint: str = "all"
     import_link_musicbrainz: bool = True
@@ -947,6 +950,9 @@ class MediaManagementSettings:
             "seed_time_limit_minutes": int(self.seed_time_limit_minutes) if self.seed_time_limit_minutes is not None else None,
             "enrich_mbids": bool(self.enrich_mbids),
             "acoustid_api_key": self.acoustid_api_key,
+            "ticketmaster_api_key": self.ticketmaster_api_key,
+            "seatgeek_client_id": self.seatgeek_client_id,
+            "edmtrain_api_key": self.edmtrain_api_key,
             "acoustid_user_key": self.acoustid_user_key,
             "import_fingerprint": str(self.import_fingerprint),
             "import_link_musicbrainz": bool(self.import_link_musicbrainz),

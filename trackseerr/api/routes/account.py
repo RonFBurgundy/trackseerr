@@ -4,20 +4,27 @@ On the gateway these routes are forwarded to core as the signed-in user (see
 ``tier_middleware``); they only ever execute on core or all-in-one.
 """
 
+import hashlib
 import logging
+import secrets
 import threading
 import time
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, Field
 
-from trackseerr import local_auth
+from trackseerr import geocode, local_auth
 from trackseerr.api.dependencies import get_config, get_current_user, get_db
 from trackseerr.api.schemas.account import (
+    CalendarFeedCreated,
+    CalendarFeedStatus,
     AccountResponse,
     ChangePasswordResponse,
+    ConcertLocationResponse,
+    ConcertLocationUpdate,
     MfaSetupResponse,
+    PlaceSearchResponse,
     RecoveryCodesResponse,
     StatusResponse,
 )
@@ -162,6 +169,83 @@ def get_account(
         "quotas": _effective_quotas(db, current_user),
         "auto_approve": _auto_approve(current_user, config),
     }
+
+
+@router.get("/location", response_model=ConcertLocationResponse, response_model_exclude_unset=True)
+def get_location(
+    db: Database = Depends(get_db),
+    current_user: dict[str, Any] = Depends(account_user),
+) -> dict[str, Any]:
+    return {"location": db.get_concert_location(current_user["id"])}
+
+
+@router.put("/location", response_model=ConcertLocationResponse, response_model_exclude_unset=True)
+def put_location(
+    body: ConcertLocationUpdate,
+    db: Database = Depends(get_db),
+    current_user: dict[str, Any] = Depends(account_user),
+) -> dict[str, Any]:
+    try:
+        saved = db.set_concert_location(
+            current_user["id"], body.label, body.latitude, body.longitude, body.country_code, body.radius_km
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    return {"location": saved}
+
+
+@router.delete("/location", response_model=ConcertLocationResponse, response_model_exclude_unset=True)
+def delete_location(
+    db: Database = Depends(get_db),
+    current_user: dict[str, Any] = Depends(account_user),
+) -> dict[str, Any]:
+    db.clear_concert_location(current_user["id"])
+    return {"location": None}
+
+
+@router.get("/calendar-feed", response_model=CalendarFeedStatus)
+def get_calendar_feed(
+    db: Database = Depends(get_db),
+    current_user: dict[str, Any] = Depends(account_user),
+) -> CalendarFeedStatus:
+    """Whether the caller has a private calendar feed link (the link itself is never shown again)."""
+    return CalendarFeedStatus(enabled=db.has_calendar_feed(current_user["id"]))
+
+
+@router.post("/calendar-feed", response_model=CalendarFeedCreated)
+def create_calendar_feed(
+    db: Database = Depends(get_db),
+    current_user: dict[str, Any] = Depends(account_user),
+) -> CalendarFeedCreated:
+    """Create or rotate the caller's calendar feed link. The raw token appears only in this response."""
+    token = secrets.token_urlsafe(32)
+    db.set_calendar_feed_token_hash(current_user["id"], hashlib.sha256(token.encode("utf-8")).hexdigest())
+    return CalendarFeedCreated(enabled=True, path=f"/api/concerts/feed/{token}.ics")
+
+
+@router.delete("/calendar-feed", response_model=CalendarFeedStatus)
+def delete_calendar_feed(
+    db: Database = Depends(get_db),
+    current_user: dict[str, Any] = Depends(account_user),
+) -> CalendarFeedStatus:
+    """Turn the caller's calendar feed link off."""
+    db.clear_calendar_feed(current_user["id"])
+    return CalendarFeedStatus(enabled=False)
+
+
+@router.get("/location/search", response_model=PlaceSearchResponse, response_model_exclude_unset=True)
+def search_location(
+    q: str = Query(..., max_length=100),
+    current_user: dict[str, Any] = Depends(account_user),
+) -> dict[str, Any]:
+    try:
+        results = geocode.search_places(q)
+    except geocode.GeocodeError as exc:
+        logger.warning("City search failed: %s", exc)
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY, detail="City search is unavailable right now"
+        ) from exc
+    return {"results": results}
 
 
 @router.post("/password", response_model=ChangePasswordResponse, response_model_exclude_unset=True)

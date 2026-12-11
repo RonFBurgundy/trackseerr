@@ -7,6 +7,8 @@ hash, confirmed TOTP secret, hashed recovery codes) is ever declared here.
 
 from typing import Optional
 
+from pydantic import BaseModel, Field
+
 from trackseerr.api.response_models import ApiModel
 from trackseerr.api.schemas.users import QuotaSnapshot
 
@@ -46,3 +48,47 @@ class RecoveryCodesResponse(ApiModel):
 
 class StatusResponse(ApiModel):
     status: str
+
+
+class ConcertLocation(ApiModel):
+    label: str
+    latitude: float
+    longitude: float
+    country_code: Optional[str]
+    radius_km: int
+    updated_at: Optional[str] = None
+
+
+class ConcertLocationResponse(ApiModel):
+    location: Optional[ConcertLocation]
+
+
+class CalendarFeedStatus(ApiModel):
+    enabled: bool
+
+
+class CalendarFeedCreated(ApiModel):
+    enabled: bool
+    path: str  # contains the raw token; returned only by the create/rotate call
+
+
+class ConcertLocationUpdate(BaseModel):
+    label: str = Field(..., min_length=1, max_length=200)
+    latitude: float = Field(..., ge=-90, le=90)
+    longitude: float = Field(..., ge=-180, le=180)
+    country_code: Optional[str] = Field(None, max_length=2)
+    radius_km: int = Field(80, ge=5, le=500)
+
+
+class PlaceResult(ApiModel):
+    label: str
+    name: str
+    admin1: Optional[str] = None
+    country: Optional[str] = None
+    country_code: Optional[str] = None
+    latitude: float
+    longitude: float
+
+
+class PlaceSearchResponse(ApiModel):
+    results: list[PlaceResult]

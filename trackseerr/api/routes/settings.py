@@ -224,6 +224,9 @@ class MediaManagementSettingsModel(ApiModel):
     enrich_mbids: bool = Field(True, description="Whether to enrich tracks and albums with MusicBrainz IDs")
     acoustid_api_key: str | None = Field(None, description="AcoustID API key for Chromaprint fingerprinting (masked on read)")
     acoustid_user_key: str | None = Field(None, description="AcoustID user key for submitting fingerprints (masked on read)")
+    ticketmaster_api_key: str | None = Field(None, description="Ticketmaster Discovery API key for concert listings (masked on read)")
+    seatgeek_client_id: str | None = Field(None, description="SeatGeek client ID for concert listings (masked on read)")
+    edmtrain_api_key: str | None = Field(None, description="Edmtrain API key for concert listings (masked on read)")
     import_fingerprint: Literal["off", "unsure", "all"] = Field(
         "all",
         description="When to identify downloaded files by AcoustID fingerprint during import: off, only when tags are unsure, or every import",
@@ -297,6 +300,9 @@ class MediaManagementUpdateModel(BaseModel):
     enrich_mbids: bool | None = None
     acoustid_api_key: str | None = None
     acoustid_user_key: str | None = None
+    ticketmaster_api_key: str | None = None
+    seatgeek_client_id: str | None = None
+    edmtrain_api_key: str | None = None
     import_fingerprint: Literal["off", "unsure", "all"] | None = None
     import_link_musicbrainz: bool | None = None
     keep_compilations_together: bool | None = None
@@ -514,6 +520,12 @@ def _mask_media_management_secrets(settings: dict[str, Any]) -> dict[str, Any]:
         res["acoustid_api_key"] = mask_secret(res["acoustid_api_key"])
     if res.get("acoustid_user_key"):
         res["acoustid_user_key"] = mask_secret(res["acoustid_user_key"])
+    if res.get("ticketmaster_api_key"):
+        res["ticketmaster_api_key"] = mask_secret(res["ticketmaster_api_key"])
+    if res.get("seatgeek_client_id"):
+        res["seatgeek_client_id"] = mask_secret(res["seatgeek_client_id"])
+    if res.get("edmtrain_api_key"):
+        res["edmtrain_api_key"] = mask_secret(res["edmtrain_api_key"])
     return res
 
 
@@ -606,6 +618,9 @@ def update_media_management_settings(
     stored_settings = db.get_media_management_settings()
     _handle_secret_key_update("acoustid_api_key", updates, stored_settings)
     _handle_secret_key_update("acoustid_user_key", updates, stored_settings)
+    _handle_secret_key_update("ticketmaster_api_key", updates, stored_settings)
+    _handle_secret_key_update("seatgeek_client_id", updates, stored_settings)
+    _handle_secret_key_update("edmtrain_api_key", updates, stored_settings)
 
     warnings: list[str] = []
     if any(k in updates for k in _STORAGE_PATH_KEYS):

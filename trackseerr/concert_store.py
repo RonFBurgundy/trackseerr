@@ -115,6 +115,23 @@ class ConcertStoreMixin:
         item["artists"] = artists
         return item
 
+    def get_concert_event(self, event_id: str) -> dict[str, Any] | None:
+        """Return one concert event (with linked library artists) in the standard event dict shape, or None."""
+        with self._lock:
+            row = self.conn.execute(
+                f"SELECT {_EVENT_COLS} FROM concert_events WHERE id = ?", (str(event_id),)
+            ).fetchone()
+            if row is None:
+                return None
+            artists = self._fetch_event_artists_map([row["id"]]).get(row["id"], [])
+            return self._build_event_dict(row, artists)
+
+    def find_library_artist_id_by_clean_name(self, clean: str) -> str | None:
+        """Return the library artist id for a clean name when exactly one artist matches, else None."""
+        with self._lock:
+            rows = self.conn.execute("SELECT id FROM library_artists WHERE clean_name = ?", (str(clean),)).fetchall()
+        return str(rows[0]["id"]) if len(rows) == 1 else None
+
     def get_concert_location(self, user_id: str) -> dict[str, Any] | None:
         """Return the saved concert location for a user, or None."""
         with self._lock:
@@ -397,6 +414,14 @@ class ConcertStoreMixin:
                 (str(token_hash),),
             ).fetchone()
             return str(row[0]) if row else None
+
+    def has_calendar_feed(self, user_id: str) -> bool:
+        """True when the user currently has a calendar feed token."""
+        with self._lock:
+            row = self.conn.execute(
+                "SELECT 1 FROM user_calendar_feeds WHERE user_id = ?", (str(user_id),)
+            ).fetchone()
+            return row is not None
 
     def clear_calendar_feed(self, user_id: str) -> None:
         """Delete a user's calendar feed token."""

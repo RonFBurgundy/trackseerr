@@ -21,6 +21,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/account/calendar-feed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Calendar Feed
+         * @description Whether the caller has a private calendar feed link (the link itself is never shown again).
+         */
+        get: operations["get_calendar_feed_api_account_calendar_feed_get"];
+        put?: never;
+        /**
+         * Create Calendar Feed
+         * @description Create or rotate the caller's calendar feed link. The raw token appears only in this response.
+         */
+        post: operations["create_calendar_feed_api_account_calendar_feed_post"];
+        /**
+         * Delete Calendar Feed
+         * @description Turn the caller's calendar feed link off.
+         */
+        delete: operations["delete_calendar_feed_api_account_calendar_feed_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/account/location": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Location */
+        get: operations["get_location_api_account_location_get"];
+        /** Put Location */
+        put: operations["put_location_api_account_location_put"];
+        post?: never;
+        /** Delete Location */
+        delete: operations["delete_location_api_account_location_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/account/location/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search Location */
+        get: operations["search_location_api_account_location_search_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/account/media-servers": {
         parameters: {
             query?: never;
@@ -1224,6 +1288,130 @@ export interface paths {
          * @description Generates an RFC 5545 VCALENDAR iCal feed with upcoming and recent releases.
          */
         get: operations["calendar_feed_ics_api_calendar_feed_ics_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/concerts/artist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Shows For Artist
+         * @description Upcoming shows for one library artist, with distance from the caller when they have a location.
+         */
+        get: operations["shows_for_artist_api_concerts_artist_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/concerts/feed/{token}.ics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Feed Ics
+         * @description A user's saved shows as a subscribable calendar. The token is the credential; every failure is the same 404.
+         */
+        get: operations["feed_ics_api_concerts_feed__token__ics_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/concerts/near-me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Shows Near Me
+         * @description Upcoming shows by library artists within the caller's saved radius.
+         */
+        get: operations["shows_near_me_api_concerts_near_me_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/concerts/saved": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Saved Shows
+         * @description The caller's saved upcoming shows.
+         */
+        get: operations["saved_shows_api_concerts_saved_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/concerts/saved/{event_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save Show
+         * @description Save a show to the caller's list.
+         */
+        put: operations["save_show_api_concerts_saved__event_id__put"];
+        post?: never;
+        /**
+         * Unsave Show
+         * @description Remove a show from the caller's list (idempotent).
+         */
+        delete: operations["unsave_show_api_concerts_saved__event_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/concerts/{event_id}/calendar.ics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show Calendar Ics
+         * @description Download one show as an .ics file.
+         */
+        get: operations["show_calendar_ics_api_concerts__event_id__calendar_ics_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -8081,6 +8269,18 @@ export interface components {
             /** Success */
             success: boolean;
         };
+        /** CalendarFeedCreated */
+        CalendarFeedCreated: {
+            /** Enabled */
+            enabled: boolean;
+            /** Path */
+            path: string;
+        };
+        /** CalendarFeedStatus */
+        CalendarFeedStatus: {
+            /** Enabled */
+            enabled: boolean;
+        };
         /**
          * CalendarItem
          * @description A release calendar item representing an album.
@@ -8252,6 +8452,105 @@ export interface components {
              * @default all
              */
             playlists: "all" | string[];
+        };
+        /**
+         * ConcertArtist
+         * @description A library artist linked to a concert show (artist_id is admin only).
+         */
+        ConcertArtist: {
+            /** Artist Id */
+            artist_id?: string | null;
+            /** Artist Name */
+            artist_name: string;
+            /** Role */
+            role: string;
+        };
+        /** ConcertLocation */
+        ConcertLocation: {
+            /** Country Code */
+            country_code: string | null;
+            /** Label */
+            label: string;
+            /** Latitude */
+            latitude: number;
+            /** Longitude */
+            longitude: number;
+            /** Radius Km */
+            radius_km: number;
+            /** Updated At */
+            updated_at?: string | null;
+        };
+        /** ConcertLocationResponse */
+        ConcertLocationResponse: {
+            location: components["schemas"]["ConcertLocation"] | null;
+        };
+        /** ConcertLocationUpdate */
+        ConcertLocationUpdate: {
+            /** Country Code */
+            country_code?: string | null;
+            /** Label */
+            label: string;
+            /** Latitude */
+            latitude: number;
+            /** Longitude */
+            longitude: number;
+            /**
+             * Radius Km
+             * @default 80
+             */
+            radius_km: number;
+        };
+        /**
+         * ConcertShow
+         * @description One upcoming show.
+         */
+        ConcertShow: {
+            /** Artists */
+            artists: components["schemas"]["ConcertArtist"][];
+            /** City */
+            city?: string | null;
+            /** Country Code */
+            country_code?: string | null;
+            /** Distance Km */
+            distance_km?: number | null;
+            /** Id */
+            id: string;
+            /** Image Url */
+            image_url?: string | null;
+            /** Local Date */
+            local_date: string;
+            /** Name */
+            name: string;
+            /** Provider */
+            provider: string;
+            /** Region */
+            region?: string | null;
+            /**
+             * Saved
+             * @default false
+             */
+            saved: boolean;
+            /** Starts At */
+            starts_at?: string | null;
+            /** Ticket Url */
+            ticket_url?: string | null;
+            /** Venue Name */
+            venue_name?: string | null;
+        };
+        /**
+         * ConcertShowList
+         * @description A list of shows plus whether the caller has a saved location.
+         */
+        ConcertShowList: {
+            /** Items */
+            items: components["schemas"]["ConcertShow"][];
+            /** Location Label */
+            location_label?: string | null;
+            /**
+             * Location Set
+             * @default true
+             */
+            location_set: boolean;
         };
         /** CopyPayload */
         CopyPayload: {
@@ -12142,6 +12441,11 @@ export interface components {
              */
             compilation_track_format: string;
             /**
+             * Edmtrain Api Key
+             * @description Edmtrain API key for concert listings (masked on read)
+             */
+            edmtrain_api_key?: string | null;
+            /**
              * Effective Quarantine Folder Path
              * @description Resolved quarantine folder (read-only)
              */
@@ -12315,6 +12619,11 @@ export interface components {
              */
             scan_monitor_option: string;
             /**
+             * Seatgeek Client Id
+             * @description SeatGeek client ID for concert listings (masked on read)
+             */
+            seatgeek_client_id?: string | null;
+            /**
              * Seed Complete Action
              * @description When seeding is done: keep the torrent seeding, remove it from the client (files kept), or remove it and delete its files (only when the safety gate passes; never in move mode)
              * @default remove
@@ -12342,6 +12651,11 @@ export interface components {
              * @description Standard track format: '/'-separated path below the artist folder (album folder(s)/file name)
              */
             standard_track_format: string;
+            /**
+             * Ticketmaster Api Key
+             * @description Ticketmaster Discovery API key for concert listings (masked on read)
+             */
+            ticketmaster_api_key?: string | null;
             /**
              * Torrent Hardlink Tags
              * @description Tagging a hardlinked torrent file: write tags to a private copy, or keep the hardlink
@@ -12389,6 +12703,8 @@ export interface components {
             compilation_track_format?: string | null;
             /** Delete Completed Transfers */
             delete_completed_transfers?: boolean | null;
+            /** Edmtrain Api Key */
+            edmtrain_api_key?: string | null;
             /** Embed Artwork */
             embed_artwork?: boolean | null;
             /** Enable Quality Upgrades */
@@ -12441,6 +12757,8 @@ export interface components {
             save_cover_art_file?: boolean | null;
             /** Scan Monitor Option */
             scan_monitor_option?: string | null;
+            /** Seatgeek Client Id */
+            seatgeek_client_id?: string | null;
             /** Seed Complete Action */
             seed_complete_action?: ("keep" | "remove" | "remove_and_delete") | null;
             /** Seed Ratio Limit */
@@ -12451,6 +12769,8 @@ export interface components {
             staging_folder_path?: string | null;
             /** Standard Track Format */
             standard_track_format?: string | null;
+            /** Ticketmaster Api Key */
+            ticketmaster_api_key?: string | null;
             /** Torrent Hardlink Tags */
             torrent_hardlink_tags?: ("copy_and_tag" | "keep_hardlink") | null;
             /** Write Audio Tags */
@@ -13272,6 +13592,28 @@ export interface components {
             label: string;
             /** Name */
             name: string;
+        };
+        /** PlaceResult */
+        PlaceResult: {
+            /** Admin1 */
+            admin1?: string | null;
+            /** Country */
+            country?: string | null;
+            /** Country Code */
+            country_code?: string | null;
+            /** Label */
+            label: string;
+            /** Latitude */
+            latitude: number;
+            /** Longitude */
+            longitude: number;
+            /** Name */
+            name: string;
+        };
+        /** PlaceSearchResponse */
+        PlaceSearchResponse: {
+            /** Results */
+            results: components["schemas"]["PlaceResult"][];
         };
         /** PlaylistAutoRequestRequest */
         PlaylistAutoRequestRequest: {
@@ -14931,6 +15273,16 @@ export interface components {
             from_role?: string | null;
             /** To Role */
             to_role?: string | null;
+        };
+        /**
+         * SavedShowResponse
+         * @description Result of saving or unsaving a show.
+         */
+        SavedShowResponse: {
+            /** Event Id */
+            event_id: string;
+            /** Saved */
+            saved: boolean;
         };
         /** ScanRequest */
         ScanRequest: {
@@ -16771,6 +17123,170 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AccountResponse"];
+                };
+            };
+        };
+    };
+    get_calendar_feed_api_account_calendar_feed_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarFeedStatus"];
+                };
+            };
+        };
+    };
+    create_calendar_feed_api_account_calendar_feed_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarFeedCreated"];
+                };
+            };
+        };
+    };
+    delete_calendar_feed_api_account_calendar_feed_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarFeedStatus"];
+                };
+            };
+        };
+    };
+    get_location_api_account_location_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConcertLocationResponse"];
+                };
+            };
+        };
+    };
+    put_location_api_account_location_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConcertLocationUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConcertLocationResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_location_api_account_location_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConcertLocationResponse"];
+                };
+            };
+        };
+    };
+    search_location_api_account_location_search_get: {
+        parameters: {
+            query: {
+                q: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaceSearchResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -18905,6 +19421,214 @@ export interface operations {
             };
             header?: never;
             path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    shows_for_artist_api_concerts_artist_get: {
+        parameters: {
+            query?: {
+                name?: string | null;
+                artist_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConcertShowList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    feed_ics_api_concerts_feed__token__ics_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    shows_near_me_api_concerts_near_me_get: {
+        parameters: {
+            query?: {
+                days?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConcertShowList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    saved_shows_api_concerts_saved_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConcertShowList"];
+                };
+            };
+        };
+    };
+    save_show_api_concerts_saved__event_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedShowResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unsave_show_api_concerts_saved__event_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedShowResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    show_calendar_ics_api_concerts__event_id__calendar_ics_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;

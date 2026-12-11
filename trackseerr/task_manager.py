@@ -179,6 +179,16 @@ TASKS: dict[str, TaskSpec] = {
             _presets(6 * _HOUR),
             group=GROUP_METADATA,
         ),
+        # Calls Ticketmaster, Showpass and MusicBrainz: not more often than every 6h.
+        TaskSpec(
+            "concert_refresh",
+            "Concert Refresh",
+            "Finds upcoming shows by artists in your library near each user's saved city, from Ticketmaster, Showpass and MusicBrainz.",
+            KIND_INTERVAL,
+            _DAY,
+            _presets(6 * _HOUR),
+            group=GROUP_METADATA,
+        ),
         # Local file stats only and missing-only, so it may run often (>=1h); also triggered by scans and Lidarr imports.
         TaskSpec(
             "art_thumbnail_backfill",
@@ -449,6 +459,8 @@ WORKER_THREAD_TASKS: dict[str, str] = {
     "RecycleBinCleanup": "recycle_bin_cleanup",
     "InboxWorkerThread": "inbox_import",
     "InboxImport": "inbox_import",
+    "ConcertRefreshWorkerThread": "concert_refresh",
+    "ManualConcertRefreshTask": "concert_refresh",
     "ArtStartupBackfill": "art_thumbnail_backfill",
     "ArtBackfillScheduler": "art_thumbnail_backfill",
     "ArtBackfillEvent": "art_thumbnail_backfill",

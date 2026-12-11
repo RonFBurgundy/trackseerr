@@ -67,6 +67,7 @@ GATEWAY_LOCAL_ALLOWLIST: tuple[tuple[frozenset[str], str], ...] = (
 # Rate-limited per end-user IP at the gateway.
 GATEWAY_FORWARD_SERVICE_ALLOWLIST: tuple[tuple[frozenset[str], str], ...] = (
     (frozenset({"GET", "POST"}), "/api/auth/invite/{}"),  # invite / password-reset link
+    (READ, "/api/concerts/feed/{}"),  # private saved-shows calendar feed (token in path; core checks it)
     (READ, "/api/system/media-server"),  # which sign-in methods to offer (the media server lives on core)
 )
 
@@ -96,6 +97,11 @@ GATEWAY_FORWARD_ALLOWLIST: tuple[tuple[frozenset[str], str], ...] = (
     (frozenset({"POST"}), "/api/discovery/for-me/refresh"),  # force rebuild of For Me discovery feed
     (frozenset({"GET", "PUT"}), "/api/discovery/for-me/layout"),  # user's Discover row order and visibility preferences
     (READ, "/api/store-links"),  # read-only public store URLs for the Discover album preview
+    (READ, "/api/concerts/near-me"),  # upcoming shows near the signed-in user (location lives on core)
+    (READ, "/api/concerts/artist"),  # upcoming shows for one library artist
+    (READ, "/api/concerts/saved"),  # the user's saved shows
+    (frozenset({"PUT", "DELETE"}), "/api/concerts/saved/{}"),  # save / unsave a show
+    (READ, "/api/concerts/{}/calendar.ics"),  # single-show .ics download
     (READ, "/api/library/albums/{}/cover"),  # library album cover artwork (relayed to core as signed-in user)
     (READ, "/api/library/artists/{}/image"),  # library artist image artwork (relayed to core as signed-in user)
 )
@@ -110,11 +116,11 @@ GATEWAY_FORWARD_DENYLIST: tuple[tuple[frozenset[str], str], ...] = (
 # through to the app; the route itself accepts only this exact shape (no catch-all).
 INVITE_TOKEN_PATH_RE = re.compile(r"[A-Za-z0-9_-]{16,128}")
 
-_INVITE_PATH_RE = re.compile(r"(/api/auth/invite/)[^/?]+")
+_INVITE_PATH_RE = re.compile(r"(/api/auth/invite/|/api/concerts/feed/)[^/?]+")
 
 
 def _redact_path(path: str) -> str:
-    """Hides invite/reset tokens so they never reach the logs."""
+    """Hides invite/reset and calendar-feed tokens so they never reach the logs."""
     return _INVITE_PATH_RE.sub(r"\1<token>", path)
 
 

@@ -61,6 +61,7 @@ from trackseerr.api.routes import (
     server_playlists,
     settings,
     store_links,
+    concerts,
     sync,
     system,
     user_notifications,
@@ -312,6 +313,8 @@ def _build_api_router(app: FastAPI) -> APIRouter:
     api_router.include_router(backups.router, prefix="/system/backups", tags=["backups"])
     api_router.include_router(activity.router, prefix="/activity", tags=["activity"])
     api_router.include_router(store_links.router, prefix="/store-links", tags=["store-links"])
+    api_router.include_router(concerts.router, prefix="/concerts", tags=["concerts"])
+    api_router.include_router(concerts.public_router, prefix="/concerts", tags=["concerts"])
     api_router.include_router(inbox.router, prefix="/inbox", tags=["inbox"])
     api_router.include_router(wanted.router, prefix="/wanted", tags=["wanted"])
     api_router.include_router(calendar.router, prefix="/calendar", tags=["calendar"])

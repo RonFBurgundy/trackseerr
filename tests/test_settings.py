@@ -558,6 +558,26 @@ class TestLidarrSettingsAPI:
         assert r.status_code == 400
         assert test_db.get_media_management_settings()["acoustid_api_key"] == "acoustid-secret-1234"
 
+    @pytest.mark.parametrize("key", ["ticketmaster_api_key", "seatgeek_client_id", "edmtrain_api_key"])
+    def test_concert_provider_keys_masked_and_preserved(self, app_and_client, test_db, test_config, seeded_users, key):
+        _, client = app_and_client
+        h = _auth_headers(seeded_users["admin"], test_db, test_config)
+        r = client.put("/api/settings/media-management", json={key: "provider-secret-9876"}, headers=h)
+        assert r.status_code == 200, r.text
+        assert test_db.get_media_management_settings()[key] == "provider-secret-9876"
+        masked = mask_secret("provider-secret-9876")
+        get_res = client.get("/api/settings/media-management", headers=h)
+        assert get_res.json()["settings"][key] == masked
+        r = client.put("/api/settings/media-management", json={key: masked}, headers=h)
+        assert r.status_code == 200, r.text
+        assert test_db.get_media_management_settings()[key] == "provider-secret-9876"
+        r = client.put("/api/settings/media-management", json={key: "x" + masked}, headers=h)
+        assert r.status_code == 400
+        assert test_db.get_media_management_settings()[key] == "provider-secret-9876"
+        r = client.put("/api/settings/media-management", json={key: ""}, headers=h)
+        assert r.status_code == 200
+        assert test_db.get_media_management_settings()[key] is None
+
     def test_acoustid_user_key_exact_mask_kept_edited_mask_rejected(self, app_and_client, test_db, test_config, seeded_users):
         _, client = app_and_client
         h = _auth_headers(seeded_users["admin"], test_db, test_config)

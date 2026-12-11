@@ -1,0 +1,395 @@
+"""Daily concert refresh: pull shows near saved locations, keep those by library artists."""
+
+from __future__ import annotations
+
+import logging
+import sqlite3
+import threading
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta, timezone
+from typing import Any, Callable, Optional
+
+from trackseerr.concert_providers import (
+    ConcertProviderError,
+    ProviderAuthError,
+    _scrub,
+    fetch_musicbrainz_artist_events,
+    fetch_showpass,
+    fetch_ticketmaster,
+)
+from trackseerr.concert_store import _haversine_km
+from trackseerr.read_only import is_read_only, log_blocked
+from trackseerr.redaction import safe_exc
+from trackseerr.storage_common import clean_library_name
+from trackseerr.task_manager import (
+    TRIGGER_MANUAL,
+    TRIGGER_SCHEDULED,
+    record_task_run,
+    wait_for_next_cycle,
+)
+
+logger = logging.getLogger(__name__)
+
+MERGE_AREA_KM = 25.0
+WORKER_INTERVAL_SECONDS = 24 * 3600.0
+WORKER_INITIAL_DELAY_SECONDS = 10 * 60.0
+NO_LOCATIONS_MESSAGE = "No one has set a location for concerts yet"
+
+_PROVIDER_LABELS = {"ticketmaster": "Ticketmaster", "showpass": "Showpass", "musicbrainz": "MusicBrainz"}
+_PROVIDER_PRIORITY = {"ticketmaster": 0, "showpass": 1, "musicbrainz": 2}
+_TITLE_STOPLIST = frozenset({"various artists", "unknown artist", "the band", "orchestra", "live"})
+_MIN_TITLE_NAME_LEN = 5
+
+Link = tuple[str, str, str]
+
+_run_lock = threading.Lock()
+_status_lock = threading.Lock()
+_running = False
+_last_run: dict[str, Any] = {}
+
+
+@dataclass
+class RefreshResult:
+    areas: int = 0
+    fetched: dict[str, int] = field(default_factory=dict)
+    stored: int = 0
+    pruned: int = 0
+    errors: dict[str, str] = field(default_factory=dict)
+    skipped: dict[str, str] = field(default_factory=dict)
+    message: str = ""
+
+    def summary(self) -> str:
+        if self.message:
+            return self.message
+        area_word = "area" if self.areas == 1 else "areas"
+        parts = ", ".join(
+            f"{_PROVIDER_LABELS.get(p, p)} {n}" for p, n in self.fetched.items()
+        )
+        line = f"{self.stored} shows by your artists near {self.areas} {area_word}"
+        if parts:
+            line += f" ({parts})"
+        notes = [f"{_PROVIDER_LABELS.get(p, p)}: {why}" for p, why in self.skipped.items()]
+        notes += [f"{_PROVIDER_LABELS.get(p, p)}: {why}" for p, why in self.errors.items()]
+        if notes:
+            line += "; " + "; ".join(notes)
+        return line
+
+
+@dataclass
+class ArtistIndex:
+    by_mbid: dict[str, str] = field(default_factory=dict)
+    by_name: dict[str, str] = field(default_factory=dict)
+    title_names: dict[str, str] = field(default_factory=dict)  # clean name -> display name
+
+
+def pull_areas(locations: list[dict[str, Any]]) -> list[tuple[float, float, int]]:
+    """Merge locations whose centres are within 25 km into one (lat, lng, radius_km) area."""
+    areas: list[list[float]] = []
+    for loc in locations:
+        lat, lng = float(loc["latitude"]), float(loc["longitude"])
+        radius = float(loc.get("radius_km") or 0)
+        for area in areas:
+            dist = _haversine_km(area[0], area[1], lat, lng)
+            if dist <= MERGE_AREA_KM:
+                area[2] = max(area[2], radius + dist)
+                break
+        else:
+            areas.append([lat, lng, radius])
+    return [(a[0], a[1], int(round(a[2]))) for a in areas]
+
+
+def build_artist_index(db: Any) -> ArtistIndex:
+    index = ArtistIndex()
+    with db.reader() as conn:
+        rows = conn.execute("SELECT id, name, clean_name, foreign_artist_id FROM library_artists").fetchall()
+    name_ids: dict[str, set[str]] = {}
+    display: dict[str, str] = {}
+    for row in rows:
+        artist_id = str(row["id"])
+        if row["foreign_artist_id"]:
+            index.by_mbid[str(row["foreign_artist_id"])] = artist_id
+        clean = row["clean_name"] or clean_library_name(row["name"] or "")
+        if clean:
+            name_ids.setdefault(clean, set()).add(artist_id)
+            display[clean] = str(row["name"])
+    for clean, ids in name_ids.items():
+        if len(ids) != 1:
+            continue
+        index.by_name[clean] = next(iter(ids))
+        if len(clean) >= _MIN_TITLE_NAME_LEN and clean not in _TITLE_STOPLIST:
+            index.title_names[clean] = display[clean]
+    return index
+
+
+def match_event(event: dict[str, Any], index: ArtistIndex) -> list[Link]:
+    links: dict[str, Link] = {}
+    performers = event.get("performers") or []
+    for perf in performers:
+        name = str(perf.get("name") or "")
+        role = perf.get("role") or "headliner"
+        artist_id = index.by_mbid.get(str(perf.get("mbid") or ""))
+        if artist_id is None:
+            artist_id = index.by_name.get(clean_library_name(name))
+        if artist_id and artist_id not in links:
+            links[artist_id] = (artist_id, name, role)
+    if not performers:
+        title = f" {clean_library_name(str(event.get('name') or ''))} "
+        for clean, display_name in index.title_names.items():
+            if f" {clean} " in title:
+                artist_id = index.by_name[clean]
+                links.setdefault(artist_id, (artist_id, display_name, "headliner"))
+    return list(links.values())
+
+
+def dedupe(events_with_links: list[tuple[dict[str, Any], list[Link]]]) -> list[tuple[dict[str, Any], list[Link]]]:
+    best: dict[tuple[str, str, str], tuple[dict[str, Any], list[Link]]] = {}
+    for event, links in events_with_links:
+        key = (links[0][0], str(event.get("local_date")), clean_library_name(str(event.get("venue_name") or "")))
+        current = best.get(key)
+        if current is None or _rank(event) < _rank(current[0]):
+            best[key] = (event, links)
+    return list(best.values())
+
+
+def _rank(event: dict[str, Any]) -> tuple[int, int]:
+    return (_PROVIDER_PRIORITY.get(str(event.get("provider")), 99), 0 if event.get("ticket_url") else 1)
+
+
+def _within_areas(event: dict[str, Any], areas: list[tuple[float, float, int]]) -> bool:
+    lat, lng = event.get("latitude"), event.get("longitude")
+    if lat is None or lng is None:
+        return False
+    return any(_haversine_km(a[0], a[1], float(lat), float(lng)) <= a[2] for a in areas)
+
+
+def _mb_artist_mbids(db: Any, limit: int) -> list[str]:
+    with db.reader() as conn:
+        rows = conn.execute(
+            "SELECT a.foreign_artist_id AS mbid FROM library_artists a "
+            "WHERE a.foreign_artist_id IS NOT NULL AND a.foreign_artist_id != '' "
+            "ORDER BY a.monitored DESC, "
+            "(SELECT COUNT(*) FROM library_tracks t WHERE t.artist_id = a.id) DESC, a.name COLLATE NOCASE "
+            "LIMIT ?",
+            (int(limit),),
+        ).fetchall()
+    return [str(r["mbid"]) for r in rows]
+
+
+class _Collector:
+    """Runs provider calls with per-provider error handling."""
+
+    def __init__(self, result: RefreshResult) -> None:
+        self.result = result
+        self.dead: set[str] = set()
+        self.events: list[dict[str, Any]] = []
+
+    def call(self, provider: str, fn: Callable[[], list[dict[str, Any]]]) -> list[dict[str, Any]]:
+        if provider in self.dead:
+            return []
+        try:
+            got = fn()
+        except ProviderAuthError as exc:
+            logger.warning("Concert refresh: %s key rejected: %s", provider, safe_exc(exc))
+            self.result.errors[provider] = "key rejected"
+            self.dead.add(provider)
+            return []
+        except ConcertProviderError as exc:
+            logger.warning("Concert refresh: %s failed: %s", provider, safe_exc(exc))
+            self.result.errors[provider] = _scrub(str(exc)) or type(exc).__name__
+            return []
+        self.result.fetched[provider] = self.result.fetched.get(provider, 0) + len(got)
+        return got
+
+
+def _default_fetchers() -> dict[str, Callable[..., list[dict[str, Any]]]]:
+    return {
+        "ticketmaster": fetch_ticketmaster,
+        "showpass": fetch_showpass,
+        "musicbrainz": fetch_musicbrainz_artist_events,
+    }
+
+
+def _pull_all(
+    db: Any,
+    areas: list[tuple[float, float, int]],
+    start: date,
+    end: date,
+    mb_artist_limit: int,
+    fetchers: dict[str, Callable[..., list[dict[str, Any]]]],
+    result: RefreshResult,
+) -> list[dict[str, Any]]:
+    collector = _Collector(result)
+    api_key = str(db.get_media_management_settings().get("ticketmaster_api_key") or "").strip()
+    if not api_key:
+        result.skipped["ticketmaster"] = "no key"
+    for lat, lng, radius in areas:
+        if api_key:
+            collector.events += collector.call(
+                "ticketmaster",
+                lambda: fetchers["ticketmaster"](api_key, lat, lng, radius, start, end),
+            )
+        collector.events += collector.call(
+            "showpass", lambda: fetchers["showpass"](lat, lng, radius, start, end)
+        )
+    for mbid in _mb_artist_mbids(db, mb_artist_limit):
+        got = collector.call("musicbrainz", lambda: fetchers["musicbrainz"](mbid, start, end))
+        collector.events += [e for e in got if _within_areas(e, areas)]
+    return collector.events
+
+
+def run_concert_refresh(
+    db: Any,
+    config: Any = None,
+    *,
+    today: Optional[date] = None,
+    horizon_days: int = 180,
+    mb_artist_limit: int = 40,
+    fetchers: Optional[dict[str, Callable[..., list[dict[str, Any]]]]] = None,
+) -> RefreshResult:
+    result = RefreshResult()
+    locations = db.list_concert_locations()
+    if not locations:
+        result.message = NO_LOCATIONS_MESSAGE
+        return result
+    today = today or date.today()
+    areas = pull_areas(locations)
+    result.areas = len(areas)
+    funcs = {**_default_fetchers(), **(fetchers or {})}
+    events = _pull_all(db, areas, today, today + timedelta(days=horizon_days), mb_artist_limit, funcs, result)
+
+    index = build_artist_index(db)
+    matched = [(e, links) for e in events if (links := match_event(e, index))]
+    final = dedupe(matched)
+    db.upsert_concert_events([e for e, _ in final])
+    for event, links in final:
+        event_id = str(event.get("id") or f"{event['provider']}:{event['provider_event_id']}")
+        db.set_concert_event_artists(event_id, links)
+    result.stored = len(final)
+    result.pruned = db.prune_past_concert_events(today.isoformat())
+    logger.info("Concert refresh: %s", result.summary())
+    return result
+
+
+def _record_last_run(result: RefreshResult) -> None:
+    with _status_lock:
+        _last_run.update(
+            finished_at=datetime.now(timezone.utc).isoformat(),
+            stored=result.stored,
+            errors=len(result.errors),
+            summary=result.summary(),
+        )
+
+
+def get_status() -> dict[str, Any]:
+    with _status_lock:
+        return {"running": _running or _run_lock.locked(), "last_run": dict(_last_run) or None}
+
+
+def _run_locked(db: Any, config: Any) -> RefreshResult:
+    if is_read_only():
+        log_blocked("concert refresh")
+        return RefreshResult(message="Skipped: read-only mode")
+    if not _run_lock.acquire(blocking=False):
+        return RefreshResult(message="A concert refresh is already running")
+    try:
+        try:
+            result = run_concert_refresh(db, config)
+        except sqlite3.Error as exc:
+            logger.error("Concert refresh database error: %s", safe_exc(exc))
+            result = RefreshResult(message=f"Database error: {safe_exc(exc)}")
+        _record_last_run(result)
+        return result
+    finally:
+        _run_lock.release()
+
+
+def _run_recorded(db: Any, trigger: str, config: Any = None) -> RefreshResult:
+    with record_task_run(db, "concert_refresh", trigger) as run:
+        result = _run_locked(db, config)
+        run.message = result.summary()
+        return result
+
+
+def start_concert_refresh_async(db: Any, config: Any = None) -> bool:
+    """Run one refresh in a background thread. Returns False when one is already running."""
+    global _running
+    with _status_lock:
+        if _running or _run_lock.locked():
+            return False
+        _running = True
+
+    def _go() -> None:
+        global _running
+        try:
+            _run_recorded(db, TRIGGER_MANUAL, config=config)
+        except Exception:
+            logger.exception("Concert refresh failed")
+        finally:
+            with _status_lock:
+                _running = False
+
+    threading.Thread(target=_go, daemon=True, name="ManualConcertRefreshTask").start()
+    return True
+
+
+class ConcertRefreshWorker:
+    """Daemon thread: one refresh 10 minutes after start, then on the configured interval."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._thread: Optional[threading.Thread] = None
+        self._stop_event = threading.Event()
+        self._is_running = False
+
+    def is_running(self) -> bool:
+        with self._lock:
+            return self._is_running
+
+    def start(
+        self,
+        db: Any,
+        config: Any = None,
+        interval_seconds: float = WORKER_INTERVAL_SECONDS,
+        initial_delay: float = WORKER_INITIAL_DELAY_SECONDS,
+        interval_fn: Optional[Callable[[], float]] = None,
+    ) -> bool:
+        with self._lock:
+            if self._is_running:
+                return False
+            self._stop_event.clear()
+            self._is_running = True
+        cycle_interval = interval_fn or (lambda: float(interval_seconds))
+
+        def _loop() -> None:
+            try:
+                if not self._stop_event.wait(initial_delay):
+                    while not self._stop_event.is_set():
+                        self.run_once(db, config=config)
+                        if wait_for_next_cycle(self._stop_event, cycle_interval):
+                            break
+            finally:
+                with self._lock:
+                    self._is_running = False
+
+        self._thread = threading.Thread(target=_loop, daemon=True, name="ConcertRefreshWorkerThread")
+        self._thread.start()
+        return True
+
+    def run_once(self, db: Any, config: Any = None) -> bool:
+        try:
+            _run_recorded(db, TRIGGER_SCHEDULED, config=config)
+            return True
+        except Exception:
+            logger.exception("ConcertRefreshWorker: concert refresh failed")
+            return False
+
+    def stop(self) -> None:
+        self._stop_event.set()
+        thread = self._thread
+        if thread is not None and thread is not threading.current_thread() and thread.is_alive():
+            thread.join(timeout=5.0)
+        with self._lock:
+            self._is_running = False
+
+
+concert_refresh_worker = ConcertRefreshWorker()
