@@ -38,7 +38,7 @@ export const CalendarShowDetail: React.FC<CalendarShowDetailProps> = ({ show, on
             {[distance, providerLabel(show.provider)].filter(Boolean).join(' · ')}
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 [&>*]:max-w-full">
           {show.ticket_url && (
             <a href={show.ticket_url} target="_blank" rel="noopener noreferrer" className={OUT_LINK_CLASS}>
               <ExternalLink className="h-3.5 w-3.5" />
