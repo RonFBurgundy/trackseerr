@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Check, ExternalLink, Pause, Play, ShoppingBag } from 'lucide-react';
 import { CassetteLoader, MonitorLed, ObsidianModal, OverflowMenu, TapeDeckButton, type OverflowMenuItem } from '@/components/ui';
 import { useStoreLinks } from '@/hooks/useStoreLinks';
@@ -61,6 +61,11 @@ export const DiscoveryAlbumModal: React.FC<DiscoveryAlbumModalProps> = ({
   const serverStatus = effectiveStatus(album.status, album.id, requestedIds);
   // The toggle answers at once; the server status catches up the next time the album opens.
   const [collectingOverride, setCollectingOverride] = useState<boolean | null>(null);
+  // Once the server status (or library id) changes, it wins over the optimistic answer.
+  const libraryAlbumId = libraryAlbumIdOf(album);
+  useEffect(() => {
+    setCollectingOverride(null);
+  }, [album.id, album.status, libraryAlbumId]);
   const albumStatus: DiscoveryStatus =
     collectingOverride === null ? serverStatus : collectingOverride ? 'collecting' : serverStatus === 'collecting' ? 'monitored' : serverStatus;
   const isCollecting = albumStatus === 'collecting';
