@@ -553,6 +553,11 @@ def _start_local_workers(db: Database, config: Config) -> None:
     logger.info("Starting RecycleBinWorker (daily recycle bin cleanup)")
     recycle_bin_worker.start(db=db, config=config, interval_fn=interval_fn(db, config, "recycle_bin_cleanup"))
 
+    from .inbox import inbox_worker
+
+    logger.info("Starting InboxWorker (scheduled inbox folder import)")
+    inbox_worker.start(db=db, config=config, interval_fn=interval_fn(db, config, "inbox_import"))
+
     from .library_self_heal import library_self_heal_worker
 
     logger.info("Starting LibrarySelfHealWorker (weekly library repair and safe renames)")
@@ -947,6 +952,7 @@ def _serve(
                 ("SeedCleanupWorker", "seed_cleanup", "seed_cleanup_worker"),
                 ("PackIndexWorker", "pack_scanner", "pack_index_worker"),
                 ("RecycleBinWorker", "recycle_bin", "recycle_bin_worker"),
+                ("InboxWorker", "inbox", "inbox_worker"),
                 ("LibrarySelfHealWorker", "library_self_heal", "library_self_heal_worker"),
             ):
                 try:
