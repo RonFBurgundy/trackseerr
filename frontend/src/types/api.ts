@@ -13820,8 +13820,6 @@ export interface components {
             discovery_id?: string | null;
             /** Image Url */
             image_url?: string | null;
-            /** Library Album Id */
-            library_album_id?: string | null;
             /** Library Artist Id */
             library_artist_id?: string | null;
             /** Link Confidence */
