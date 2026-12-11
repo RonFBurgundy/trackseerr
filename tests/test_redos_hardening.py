@@ -224,3 +224,58 @@ def test_legacy_custom_format_safe_regex_saves(ctx):
     client, _, h = ctx
     r = client.post(QP, json={**PROFILE, "custom_formats": [{"name": "x", "pattern": r"\bflac\b", "score": 5}]}, headers=h)
     assert r.status_code == 200, r.text
+
+
+@pytest.fixture
+def real_default_budget(monkeypatch):
+    """Undo conftest's generous default so these tests exercise the real 0.25 s budget."""
+    monkeypatch.setattr(Budget.__init__, "__defaults__", (safe_regex.DEFAULT_BUDGET_SECONDS,))
+
+
+def _flac_profile():
+    return _profile(FLAC_MP3, "FLAC 16bit", [_fmt(_spec("ReleaseTitleSpecification", "flac"))], scores={1: 5})
+
+
+def _codes(result):
+    return [x["code"] for x in result.breakdown.rejections]
+
+
+def test_stall_then_success_is_accepted(real_default_budget, monkeypatch):
+    calls = []
+
+    def clock():
+        calls.append(1)
+        return 0.0 if len(calls) == 1 else 10.0  # first budget is created, then the machine "stalls"
+
+    monkeypatch.setattr(safe_regex.time, "monotonic", clock)
+    r = _score(_flac_profile(), "A - B [FLAC]")
+    assert r.is_acceptable
+    assert "evaluation_budget_exceeded" not in _codes(r)
+
+
+def test_pathological_pattern_still_rejected(real_default_budget, monkeypatch):
+    ticks = iter(range(0, 10_000, 10))
+    monkeypatch.setattr(safe_regex.time, "monotonic", lambda: float(next(ticks)))  # every budget is blown
+    r = _score(_flac_profile(), "A - B [FLAC]")
+    assert not r.is_acceptable
+    assert "evaluation_budget_exceeded" in _codes(r)
+
+
+def test_explicit_budget_is_not_retried(real_default_budget, monkeypatch):
+    from trackseerr import decision_engine
+
+    real = decision_engine._evaluate_once
+    count = []
+
+    def spy(*a, **k):
+        count.append(1)
+        return real(*a, **k)
+
+    monkeypatch.setattr(decision_engine, "_evaluate_once", spy)
+    from trackseerr.decision_engine import evaluate_prepared, prepare_profile
+    from trackseerr.quality import parse_release_title
+
+    r = evaluate_prepared(parse_release_title("A - B [FLAC]"), prepare_profile(_flac_profile()), budget=Budget(0))
+    assert not r.is_acceptable
+    assert "evaluation_budget_exceeded" in _codes(r)
+    assert len(count) == 1
