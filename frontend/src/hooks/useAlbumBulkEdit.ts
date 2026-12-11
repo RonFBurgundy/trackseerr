@@ -13,7 +13,7 @@ export interface UseAlbumBulkEditReturn {
   busy: boolean;
   /** Resolves true when the server applied the change. */
   apply: (albumIds: ReadonlyArray<string | number>, monitored: boolean) => Promise<boolean>;
-  /** Sets the physical copies and/or digital plan on every selected album. */
+  /** Adds a format to (or, with an empty list, clears the formats of) every selected album, and/or sets the digital plan. */
   applyPhysical: (albumIds: ReadonlyArray<string | number>, change: AlbumPhysicalChange) => Promise<boolean>;
 }
 
@@ -25,7 +25,7 @@ export function useAlbumBulkEdit(onToast: (msg: string, tone?: 'ok' | 'error') =
       if (albumIds.length === 0) return false;
       setBusy(true);
       try {
-        const res = await bulkEditAlbums({ album_ids: albumIds.map(String), monitored });
+        const res = await bulkEditAlbums({ album_ids: albumIds.map(String), monitored, physical_mode: 'replace' });
         onToast(`${res.albums_updated.toLocaleString()} ${res.albums_updated === 1 ? 'album' : 'albums'} ${monitored ? 'monitored' : 'unmonitored'}`);
         if ((res.skipped_excluded ?? 0) > 0) {
           onToast(`Skipped ${res.skipped_excluded} excluded`);
@@ -48,6 +48,8 @@ export function useAlbumBulkEdit(onToast: (msg: string, tone?: 'ok' | 'error') =
       try {
         const res = await bulkEditAlbums({
           album_ids: albumIds.map(String),
+          // Choosing a format adds it; an empty list ("Clear At home") replaces everything.
+          physical_mode: change.formats !== undefined && change.formats.length > 0 ? 'add' : 'replace',
           ...(change.formats !== undefined ? { physical_formats: [...change.formats] } : {}),
           ...(change.plan !== undefined ? { physical_plan: change.plan } : {}),
         });
