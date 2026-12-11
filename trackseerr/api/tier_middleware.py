@@ -67,6 +67,7 @@ GATEWAY_LOCAL_ALLOWLIST: tuple[tuple[frozenset[str], str], ...] = (
 # Rate-limited per end-user IP at the gateway.
 GATEWAY_FORWARD_SERVICE_ALLOWLIST: tuple[tuple[frozenset[str], str], ...] = (
     (frozenset({"GET", "POST"}), "/api/auth/invite/{}"),  # invite / password-reset link
+    (READ, "/api/concerts/feed/{}"),  # private saved-shows calendar feed (token in path; core checks it)
     (READ, "/api/system/media-server"),  # which sign-in methods to offer (the media server lives on core)
 )
 
@@ -115,11 +116,11 @@ GATEWAY_FORWARD_DENYLIST: tuple[tuple[frozenset[str], str], ...] = (
 # through to the app; the route itself accepts only this exact shape (no catch-all).
 INVITE_TOKEN_PATH_RE = re.compile(r"[A-Za-z0-9_-]{16,128}")
 
-_INVITE_PATH_RE = re.compile(r"(/api/auth/invite/)[^/?]+")
+_INVITE_PATH_RE = re.compile(r"(/api/auth/invite/|/api/concerts/feed/)[^/?]+")
 
 
 def _redact_path(path: str) -> str:
-    """Hides invite/reset tokens so they never reach the logs."""
+    """Hides invite/reset and calendar-feed tokens so they never reach the logs."""
     return _INVITE_PATH_RE.sub(r"\1<token>", path)
 
 

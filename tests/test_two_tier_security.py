@@ -497,6 +497,17 @@ def test_gateway_forward_passes_body_and_all_methods(gateway):
         assert proxy.call_args.args[1] == "/api/scrobbles/config"
 
 
+def test_gateway_forwards_concert_feed_as_service(gateway):
+    client, _, _ = gateway
+    fake = ProxyResponse(200, b"BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n", {"Content-Type": "text/calendar"})
+    with patch.object(CoreClient, "proxy", return_value=fake) as proxy:
+        res = client.get("/api/concerts/feed/" + "t" * 43 + ".ics")
+    assert res.status_code == 200
+    args = proxy.call_args.args
+    assert args[0] == "GET" and args[1] == "/api/concerts/feed/" + "t" * 43 + ".ics"
+    assert args[4] is None  # relayed as the service principal, no end-user identity
+
+
 def test_gateway_forward_requires_session(gateway):
     client, _, _ = gateway
     with patch.object(CoreClient, "proxy") as proxy:

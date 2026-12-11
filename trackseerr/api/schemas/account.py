@@ -63,6 +63,15 @@ class ConcertLocationResponse(ApiModel):
     location: Optional[ConcertLocation]
 
 
+class CalendarFeedStatus(ApiModel):
+    enabled: bool
+
+
+class CalendarFeedCreated(ApiModel):
+    enabled: bool
+    path: str  # contains the raw token; returned only by the create/rotate call
+
+
 class ConcertLocationUpdate(BaseModel):
     label: str = Field(..., min_length=1, max_length=200)
     latitude: float = Field(..., ge=-90, le=90)

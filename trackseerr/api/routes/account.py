@@ -4,7 +4,9 @@ On the gateway these routes are forwarded to core as the signed-in user (see
 ``tier_middleware``); they only ever execute on core or all-in-one.
 """
 
+import hashlib
 import logging
+import secrets
 import threading
 import time
 from typing import Any, Optional
@@ -15,6 +17,8 @@ from pydantic import BaseModel, Field
 from trackseerr import geocode, local_auth
 from trackseerr.api.dependencies import get_config, get_current_user, get_db
 from trackseerr.api.schemas.account import (
+    CalendarFeedCreated,
+    CalendarFeedStatus,
     AccountResponse,
     ChangePasswordResponse,
     ConcertLocationResponse,
@@ -197,6 +201,36 @@ def delete_location(
 ) -> dict[str, Any]:
     db.clear_concert_location(current_user["id"])
     return {"location": None}
+
+
+@router.get("/calendar-feed", response_model=CalendarFeedStatus)
+def get_calendar_feed(
+    db: Database = Depends(get_db),
+    current_user: dict[str, Any] = Depends(account_user),
+) -> CalendarFeedStatus:
+    """Whether the caller has a private calendar feed link (the link itself is never shown again)."""
+    return CalendarFeedStatus(enabled=db.has_calendar_feed(current_user["id"]))
+
+
+@router.post("/calendar-feed", response_model=CalendarFeedCreated)
+def create_calendar_feed(
+    db: Database = Depends(get_db),
+    current_user: dict[str, Any] = Depends(account_user),
+) -> CalendarFeedCreated:
+    """Create or rotate the caller's calendar feed link. The raw token appears only in this response."""
+    token = secrets.token_urlsafe(32)
+    db.set_calendar_feed_token_hash(current_user["id"], hashlib.sha256(token.encode("utf-8")).hexdigest())
+    return CalendarFeedCreated(enabled=True, path=f"/api/concerts/feed/{token}.ics")
+
+
+@router.delete("/calendar-feed", response_model=CalendarFeedStatus)
+def delete_calendar_feed(
+    db: Database = Depends(get_db),
+    current_user: dict[str, Any] = Depends(account_user),
+) -> CalendarFeedStatus:
+    """Turn the caller's calendar feed link off."""
+    db.clear_calendar_feed(current_user["id"])
+    return CalendarFeedStatus(enabled=False)
 
 
 @router.get("/location/search", response_model=PlaceSearchResponse, response_model_exclude_unset=True)

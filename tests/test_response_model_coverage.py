@@ -96,6 +96,7 @@ _NO_MODEL_ALLOWLIST: set[str] = {
     "backups:/{name}/download",  # file download
     "lidarr_compat:/indexer/test",  # Lidarr wire contract, body varies by status
     "calendar:/feed.ics",  # iCal feed (RFC 5545 text/calendar)
+    "concerts:/feed/{token}.ics",  # private saved-shows iCal feed (RFC 5545 text/calendar)
     "concerts:/{event_id}/calendar.ics",  # single-show iCal download (RFC 5545 text/calendar)
 }
 
