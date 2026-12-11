@@ -169,8 +169,8 @@ def grab_pending(db: Database, row: dict[str, Any], *, count_failure: bool = Tru
                 parsed_quality=claimed.get("quality"),
                 score=int(payload.get("score") or 0),
                 artist=claimed.get("artist_name") or candidate.artist,
-                album=claimed.get("album"),
-                item_type=claimed.get("item_type") or "track",
+                album=album or (item_title if item_type == "album" else None),
+                item_type=item_type,
                 request_id=claimed.get("request_id"),
                 track_id=claimed.get("track_id"),
                 album_id=claimed.get("album_id"),
@@ -194,6 +194,14 @@ def grab_pending(db: Database, row: dict[str, Any], *, count_failure: bool = Tru
                 "peer offline",
             )
             return result
+        if result.get("collecting"):
+            logger.info(
+                "Dropped pending release %s ('%s' by '%s'): getting it myself",
+                claimed["id"],
+                claimed.get("title"),
+                artist,
+            )
+            return result
         failed = not result.get("success")
         return result
     except ModeChanged:
@@ -202,7 +210,7 @@ def grab_pending(db: Database, row: dict[str, Any], *, count_failure: bool = Tru
         failed = True
         raise
     finally:
-        if (failed or not result.get("success")) and not result.get("peer_unavailable"):
+        if (failed or not result.get("success")) and not result.get("peer_unavailable") and not result.get("collecting"):
             _requeue_failed(db, claimed, count_failure and failed, result.get("message"))
 
 
@@ -275,6 +283,9 @@ def release_due(db: Database, now: Optional[datetime] = None) -> dict[str, int]:
             failed += 1
             continue
         if result.get("claimed_elsewhere"):
+            continue
+        if result.get("collecting"):
+            dropped += 1
             continue
         if result.get("success"):
             released += 1

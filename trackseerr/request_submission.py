@@ -476,6 +476,17 @@ def _record_unreleased_outcome(db: Database, req: dict[str, Any], until: str) ->
         logger.warning("Failed to record unreleased outcome for request %s: %s", req_id, exc)
 
 
+COLLECTING_MESSAGE = "Getting it myself: the admin is buying or ripping this"
+
+
+def record_collecting_outcome(db: Database, req_id: Any) -> None:
+    """Records that a request is parked because the admin is getting the album themselves."""
+    try:
+        db.set_request_outcome(str(req_id), "collecting", COLLECTING_MESSAGE, schedule=False)
+    except sqlite3.Error as exc:
+        logger.warning("Failed to record collecting outcome for request %s: %s", req_id, exc)
+
+
 def run_submission_followups(
     db: Database,
     user: dict[str, Any],
@@ -558,6 +569,9 @@ def run_submission_followups(
                     "Native acquisition grabbed request %s (%s - %s) [%s]", req_id, clean_artist, clean_title, source
                 )
                 return True
+            if grab_res.get("collecting"):
+                record_collecting_outcome(db, req_id)
+                return False
             logger.info("Native acquisition found no match for request %s: %s", req_id, grab_res.get("message"))
         except Exception as e:  # coordinator drivers raise heterogeneous errors; the request stays approved
             logger.error("Error in native acquisition for request %s (%s)", req_id, type(e).__name__)

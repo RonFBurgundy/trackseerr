@@ -49,6 +49,8 @@ from trackseerr.models import (
 )
 from trackseerr.notifications import notification_dispatcher
 from trackseerr.request_submission import (
+    COLLECTING_MESSAGE,
+    record_collecting_outcome,
     MAX_BATCH_ITEMS,
     RequestRejected,
     record_request_event,
@@ -393,6 +395,8 @@ def _native_dispatch_one(
         )
         if grab_res.get("success"):
             logger.info("Native acquisition grabbed approved request %s (%s - %s)", request_id, req["artist"], req["title"])
+        elif grab_res.get("collecting"):
+            record_collecting_outcome(db, request_id)
         else:
             logger.info("Native acquisition found no match for approved request %s: %s", request_id, grab_res.get("message"))
     except Exception as e:  # coordinator drivers raise heterogeneous errors; the request stays approved
@@ -664,6 +668,9 @@ def retry_request(
                         clean_artist,
                         clean_title,
                     )
+                elif grab_res.get("collecting"):
+                    msg = COLLECTING_MESSAGE
+                    record_collecting_outcome(db, request_id)
                 else:
                     msg = grab_res.get("message") or "No matching release found on indexers"
                     logger.info(
