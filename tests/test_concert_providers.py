@@ -387,3 +387,115 @@ def test_seatgeek_tolerates_missing_fields():
     assert [e["provider_event_id"] for e in out] == ["1", "3"]
     assert out[0]["name"] is None and out[0]["performers"] == [] and out[0]["latitude"] is None
     assert out[1]["name"] == "Short" and out[1]["starts_at"] is None
+
+
+def _ed_event(i, **kw):
+    ev = {
+        "id": 500 + i,
+        "link": f"https://edmtrain.com/e/{i}",
+        "name": None,
+        "date": "2026-12-20",
+        "startTime": None,
+        "festivalInd": False,
+        "livestreamInd": False,
+        "venue": {
+            "name": "Grey Eagle",
+            "location": "Calgary, AB",
+            "address": "1 Main",
+            "state": "Alberta",
+            "latitude": 51.03,
+            "longitude": -114.05,
+        },
+        "artistList": [{"id": 1, "name": "Hedex", "b2bInd": False}, {"id": 2, "name": "Chimpo"}],
+    }
+    ev.update(kw)
+    return ev
+
+
+def _ed(session, **kw):
+    return cp.fetch_edmtrain("KEY", 51.05, -114.07, 80, START, END, session=session, sleep=_noop, **kw)
+
+
+def test_edmtrain_maps_event_fields():
+    s = FakeSession([FakeResp(body={"success": True, "data": [
+        _ed_event(1),
+        _ed_event(2, name="Named Show", ticketLink="https://tix"),
+        _ed_event(3, livestreamInd=True),
+    ]})])
+    a, b = _ed(s)
+    assert a["id"] == "edmtrain:501" and a["provider"] == "edmtrain"
+    assert a["ticket_url"] == "https://edmtrain.com/e/1" and a["image_url"] is None
+    assert a["name"] == "Hedex, Chimpo" and b["name"] == "Named Show" and b["ticket_url"] == "https://edmtrain.com/e/2"
+    assert a["city"] == "Calgary" and a["region"] == "Alberta" and a["venue_name"] == "Grey Eagle"
+    assert a["local_date"] == "2026-12-20" and a["starts_at"] is None and a["country_code"] is None
+    assert [(p["name"], p["role"], p["mbid"]) for p in a["performers"]] == [
+        ("Hedex", "headliner", None),
+        ("Chimpo", "support", None),
+    ]
+    url, params, _ = s.calls[0]
+    assert url == cp.EDMTRAIN_URL and params["client"] == "KEY" and params["livestreamInd"] == "false"
+    assert params["includeElectronicGenreInd"] == "true" and "radius" not in params
+
+
+def test_edmtrain_filters_by_distance_and_window():
+    far = {"latitude": 53.5, "longitude": -113.5}
+    s = FakeSession([FakeResp(body={"data": [
+        _ed_event(1),
+        _ed_event(2, venue={"name": "Far", "location": "Edmonton, AB", **far}),
+        _ed_event(3, date="2025-01-01"),
+        _ed_event(4, date="2027-06-01"),
+    ]})])
+    assert [e["provider_event_id"] for e in _ed(s)] == ["501"]
+
+
+def test_edmtrain_state_passed_only_with_three_part_label():
+    assert cp._edm_state("Calgary, Alberta, Canada") == "Alberta"
+    assert cp._edm_state("Calgary, Canada") is None and cp._edm_state("Calgary") is None and cp._edm_state(None) is None
+    s = FakeSession([FakeResp(body={"data": []}), FakeResp(body={"data": []})])
+    _ed(s, state="Alberta")
+    _ed(s)
+    assert s.calls[0][1]["state"] == "Alberta" and "state" not in s.calls[1][1]
+
+
+def test_edmtrain_success_false_raises():
+    s = FakeSession([FakeResp(body={"success": False, "message": "Something broke"})])
+    with pytest.raises(cp.ConcertProviderError) as ei:
+        _ed(s)
+    assert not isinstance(ei.value, cp.ProviderAuthError) and "Something broke" in str(ei.value)
+    s = FakeSession([FakeResp(body={"success": False, "message": "Invalid client key"})])
+    with pytest.raises(cp.ProviderAuthError):
+        _ed(s)
+
+
+def test_edmtrain_missing_key_raises_auth_error():
+    with pytest.raises(cp.ProviderAuthError):
+        cp.fetch_edmtrain("", 1, 1, 50, START, END, session=FakeSession([]), sleep=_noop)
+
+
+def test_edmtrain_key_never_logged(caplog):
+    class Leaky:
+        def get(self, url, params=None, headers=None, timeout=None):
+            raise requests.ConnectionError("failed url /api/events?client=SECRET&latitude=1")
+
+    with caplog.at_level(logging.DEBUG):
+        with pytest.raises(cp.ConcertProviderError) as ei:
+            cp.fetch_edmtrain("SECRET", 1, 1, 50, START, END, session=Leaky(), sleep=_noop)
+    assert "SECRET" not in str(ei.value) and "SECRET" not in caplog.text
+    assert cp._redact({"client": "SECRET", "client_id": "X"}) == {"client": "***", "client_id": "***"}
+
+
+def test_edmtrain_tolerates_missing_fields(caplog):
+    s = FakeSession([FakeResp(body={"data": [
+        {"id": 1, "date": "2026-12-20", "venue": {"latitude": 51.0, "longitude": -114.0}},
+        {"id": 2, "name": "No date"},
+        {"date": "2026-12-20"},
+        {"id": 3, "date": "2026-12-22", "name": "X", "venue": None, "artistList": None},
+        {"id": 4, "date": "2026-12-22", "name": "Ok", "venue": {"latitude": 51.0, "longitude": -114.0}, "artistList": None},
+    ]})])
+    out = _ed(s)
+    assert [e["provider_event_id"] for e in out] == ["4"]  # id 1 has no name or artists, id 3 no coordinates
+    assert out[0]["performers"] == [] and out[0]["ticket_url"] is None and out[0]["city"] is None
+    s = FakeSession([FakeResp(body={"success": True})])
+    with caplog.at_level(logging.DEBUG):
+        assert _ed(s) == []
+    assert "top-level keys" in caplog.text

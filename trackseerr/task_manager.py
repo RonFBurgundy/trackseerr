@@ -179,11 +179,11 @@ TASKS: dict[str, TaskSpec] = {
             _presets(6 * _HOUR),
             group=GROUP_METADATA,
         ),
-        # Calls Ticketmaster, SeatGeek, Showpass and MusicBrainz: not more often than every 6h.
+        # Calls Ticketmaster, SeatGeek, Edmtrain, Showpass and MusicBrainz: not more often than every 6h.
         TaskSpec(
             "concert_refresh",
             "Concert Refresh",
-            "Finds upcoming shows by artists in your library near each user's saved city, from Ticketmaster, SeatGeek, Showpass and MusicBrainz.",
+            "Finds upcoming shows by artists in your library near each user's saved city, from Ticketmaster, SeatGeek, Edmtrain, Showpass and MusicBrainz.",
             KIND_INTERVAL,
             _DAY,
             _presets(6 * _HOUR),

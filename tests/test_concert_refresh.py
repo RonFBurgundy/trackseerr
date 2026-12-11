@@ -58,11 +58,11 @@ def _perf(name: str, mbid: str | None = None, role: str = "headliner") -> dict[s
     return {"name": name, "mbid": mbid, "role": role}
 
 
-def _fetchers(tm: Any = None, sp: Any = None, mb: Any = None, sg: Any = None) -> dict[str, Any]:
+def _fetchers(tm: Any = None, sp: Any = None, mb: Any = None, sg: Any = None, ed: Any = None) -> dict[str, Any]:
     def boom(*a: Any, **k: Any) -> list[dict[str, Any]]:
         raise AssertionError("unexpected provider call")
 
-    return {"ticketmaster": tm or boom, "seatgeek": sg or boom, "showpass": sp or (lambda *a, **k: []), "musicbrainz": mb or (lambda *a, **k: [])}
+    return {"ticketmaster": tm or boom, "seatgeek": sg or boom, "edmtrain": ed or boom, "showpass": sp or (lambda *a, **k: []), "musicbrainz": mb or (lambda *a, **k: [])}
 
 
 def _set_key(db: Database, key: str) -> None:
@@ -138,7 +138,7 @@ def test_dedupe_prefers_ticketmaster(db: Database) -> None:
 def test_ticketmaster_skipped_without_key(db: Database) -> None:
     _loc(db)
     result = cr.run_concert_refresh(db, today=TODAY, fetchers=_fetchers())
-    assert result.skipped == {"ticketmaster": "no key", "seatgeek": "no key"}
+    assert result.skipped == {"ticketmaster": "no key", "seatgeek": "no key", "edmtrain": "no key"}
     assert "Ticketmaster: no key" in result.summary()
 
 
@@ -152,7 +152,7 @@ def test_seatgeek_skipped_without_key(db: Database) -> None:
     _loc(db)
     _set_key(db, "k")
     result = cr.run_concert_refresh(db, today=TODAY, fetchers=_fetchers(tm=lambda *a, **k: []))
-    assert result.skipped == {"seatgeek": "no key"}
+    assert result.skipped == {"seatgeek": "no key", "edmtrain": "no key"}
     assert "SeatGeek: no key" in result.summary()
 
 
@@ -169,6 +169,74 @@ def test_dedupe_prefers_ticketmaster_over_seatgeek(db: Database) -> None:
     assert result.stored == 1
     rows = db.list_concert_events_for_artist("a1", "2026-12-11")
     assert [r["provider"] for r in rows] == ["ticketmaster"]
+
+
+def _set_ed(db: Database, key: str) -> None:
+    db.get_media_management_settings()
+    db.conn.execute("UPDATE media_management_settings SET edmtrain_api_key = ? WHERE id = 1", (key,))
+    db.conn.commit()
+
+
+def test_edmtrain_skipped_without_key(db: Database) -> None:
+    _loc(db)
+    _set_key(db, "k")
+    _set_sg(db, "sg")
+    result = cr.run_concert_refresh(
+        db, today=TODAY, fetchers=_fetchers(tm=lambda *a, **k: [], sg=lambda *a, **k: [])
+    )
+    assert result.skipped == {"edmtrain": "no key"}
+    assert "Edmtrain: no key" in result.summary()
+
+
+def test_edmtrain_called_with_state_from_label(db: Database) -> None:
+    _loc(db)
+    db.set_concert_location("u1", "Calgary, Alberta, Canada", 51.0, -114.0, "CA", 50)
+    _set_key(db, "k")
+    _set_sg(db, "sg")
+    _set_ed(db, "ed")
+    seen: list[tuple[Any, ...]] = []
+
+    def ed(*a: Any, **k: Any) -> list[dict[str, Any]]:
+        seen.append(a)
+        return []
+
+    cr.run_concert_refresh(
+        db, today=TODAY, fetchers=_fetchers(tm=lambda *a, **k: [], sg=lambda *a, **k: [], ed=ed)
+    )
+    assert len(seen) == 1 and seen[0][0] == "ed" and seen[0][-1] == "Alberta"
+
+
+def test_stale_edmtrain_events_pruned_after_24h(db: Database) -> None:
+    _artist(db, "a1", "Hedex")
+    _loc(db)
+    db.upsert_concert_events([
+        _ev("edmtrain", "old", "Hedex", []),
+        _ev("edmtrain", "fresh", "Hedex", []),
+        _ev("showpass", "sp", "Hedex", []),
+    ])
+    db.conn.execute(
+        "UPDATE concert_events SET fetched_at = datetime('now', '-25 hours') WHERE id IN ('edmtrain:old', 'showpass:sp')"
+    )
+    db.conn.commit()
+    result = cr.run_concert_refresh(db, today=TODAY, fetchers=_fetchers())
+    ids = {r[0] for r in db.conn.execute("SELECT id FROM concert_events")}
+    assert ids == {"edmtrain:fresh", "showpass:sp"}
+    assert result.pruned == 1
+
+
+def test_dedupe_prefers_seatgeek_over_edmtrain(db: Database) -> None:
+    _artist(db, "a1", "Hedex")
+    _loc(db)
+    _set_sg(db, "sg")
+    _set_ed(db, "ed")
+    sg = [_ev("seatgeek", "g1", "Hedex", [_perf("Hedex")])]
+    ed = [_ev("edmtrain", "e1", "Hedex", [_perf("Hedex")])]
+    result = cr.run_concert_refresh(
+        db, today=TODAY, fetchers=_fetchers(sg=lambda *a, **k: sg, ed=lambda *a, **k: ed)
+    )
+    assert result.stored == 1
+    rows = db.list_concert_events_for_artist("a1", "2026-12-11")
+    assert [r["provider"] for r in rows] == ["seatgeek"]
 
 
 def test_seatgeek_counts_in_summary(db: Database) -> None:

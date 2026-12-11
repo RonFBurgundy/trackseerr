@@ -26,6 +26,7 @@ logger = logging.getLogger(__name__)
 TICKETMASTER_URL = "https://app.ticketmaster.com/discovery/v2/events.json"
 SHOWPASS_URL = "https://www.showpass.com/api/public/discovery/"
 SEATGEEK_URL = "https://api.seatgeek.com/2/events"
+EDMTRAIN_URL = "https://edmtrain.com/api/events"
 MUSICBRAINZ_EVENT_URL = "https://musicbrainz.org/ws/2/event"
 MUSICBRAINZ_PLACE_URL = "https://musicbrainz.org/ws/2/place/"
 
@@ -58,7 +59,7 @@ class ProviderRateLimited(ConcertProviderError):
         self.retry_after = retry_after
 
 
-_SECRET_PARAM_RE = re.compile(r"\b(apikey|api_key|client_id|key)=[^&\s'\")]*", re.IGNORECASE)
+_SECRET_PARAM_RE = re.compile(r"\b(apikey|api_key|client_id|client|key)=[^&\s'\")]*", re.IGNORECASE)
 
 
 def _scrub(text: str) -> str:
@@ -67,7 +68,7 @@ def _scrub(text: str) -> str:
 
 
 def _redact(params: dict[str, Any] | None) -> dict[str, Any]:
-    return {k: ("***" if k.lower() in ("apikey", "api_key", "client_id") else v) for k, v in (params or {}).items()}
+    return {k: ("***" if k.lower() in ("apikey", "api_key", "client_id", "client") else v) for k, v in (params or {}).items()}
 
 
 def _retry_after_seconds(resp: Any) -> float | None:
@@ -341,6 +342,97 @@ def fetch_seatgeek(
         if len(raws) < _SG_PAGE_SIZE or (total is not None and page * _SG_PAGE_SIZE >= total):
             break
     return events
+
+
+# --------------------------------------------------------------------------- Edmtrain
+
+
+def _edm_performers(artists: list[Any]) -> list[dict[str, Any]]:
+    return _performers([(str(a["name"]), None) for a in artists if isinstance(a, dict) and a.get("name")])
+
+
+def _map_edmtrain_event(raw: dict[str, Any]) -> dict[str, Any] | None:
+    local = raw.get("date")
+    event_id = raw.get("id")
+    if not local or event_id is None or raw.get("livestreamInd"):
+        return None
+    venue = raw.get("venue") if isinstance(raw.get("venue"), dict) else {}
+    artists = raw.get("artistList") if isinstance(raw.get("artistList"), list) else []
+    performers = _edm_performers(artists)
+    name = raw.get("name") or ", ".join(p["name"] for p in performers) or None
+    if not name:
+        return None
+    city = str(venue.get("location") or "").split(",")[0].strip() or None
+    return _event(
+        "edmtrain",
+        str(event_id),
+        str(local)[:10],
+        name=name,
+        starts_at=raw.get("startTime") or None,
+        venue_name=venue.get("name"),
+        city=city,
+        region=venue.get("state"),
+        latitude=_to_float(venue.get("latitude")),
+        longitude=_to_float(venue.get("longitude")),
+        ticket_url=raw.get("link"),  # Edmtrain's terms require showing their event link unmodified
+        performers=performers,
+    )
+
+
+def _edm_state(location_label: str | None) -> str | None:
+    parts = [p.strip() for p in str(location_label or "").split(",")]
+    return parts[1] if len(parts) == 3 and parts[1] else None
+
+
+def _edm_in_range(
+    event: dict[str, Any], latitude: float, longitude: float, radius_km: float, start_date: date, end_date: date
+) -> bool:
+    if not start_date.isoformat() <= event["local_date"] <= end_date.isoformat():
+        return False
+    lat, lng = event.get("latitude"), event.get("longitude")
+    return lat is not None and lng is not None and _haversine_km(latitude, longitude, lat, lng) <= float(radius_km)
+
+
+def fetch_edmtrain(
+    client_key: str,
+    latitude: float,
+    longitude: float,
+    radius_km: float,
+    start_date: date,
+    end_date: date,
+    state: str | None = None,
+    *,
+    session: Any = None,
+    sleep: Callable[[float], None] = time.sleep,
+) -> list[dict[str, Any]]:
+    """Fetch EDM/electronic shows around a point from Edmtrain (no radius param: filtered locally).
+
+    ``state`` is the full state/province name; the caller derives it from a three-part location label.
+    """
+    if not client_key:
+        raise ProviderAuthError("Edmtrain client key is missing")
+    params: dict[str, Any] = {
+        "client": client_key,
+        "latitude": latitude,
+        "longitude": longitude,
+        "livestreamInd": "false",
+        "includeElectronicGenreInd": "true",
+        "includeOtherGenreInd": "true",
+    }
+    if state:
+        params["state"] = state
+    data = _get_json(session or requests, EDMTRAIN_URL, params, None, sleep=sleep)
+    if data.get("success") is False:
+        message = _scrub(str(data.get("message") or "Edmtrain request failed"))
+        if re.search(r"\b(client|key|auth)", message, re.IGNORECASE):
+            raise ProviderAuthError(message)
+        raise ConcertProviderError(message)
+    raws = data.get("data")
+    if not isinstance(raws, list):
+        logger.debug("Edmtrain response has no event list; top-level keys=%s", sorted(data))
+        return []
+    mapped = (_map_edmtrain_event(r) for r in raws if isinstance(r, dict))
+    return [e for e in mapped if e and _edm_in_range(e, latitude, longitude, radius_km, start_date, end_date)]
 
 
 # --------------------------------------------------------------------------- Showpass
