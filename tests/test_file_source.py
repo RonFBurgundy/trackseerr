@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Generator
 from pathlib import Path
 from typing import Optional
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -18,9 +19,18 @@ from tests.test_inbox_import import (
     _run_settled,
     _seed_library,
 )
+from trackseerr.acquisition_catalog import ImportCatalogMixin
 from trackseerr.config import Config
 from trackseerr.file_source import SOURCES, source_from_provenance
-from trackseerr.item_history import TRIGGER_MANUAL_IMPORT, TRIGGER_REQUEST, GrabTrigger, provenance
+from trackseerr.item_history import (
+    TRIGGER_MANUAL_IMPORT,
+    TRIGGER_REQUEST,
+    TRIGGER_SCAN,
+    TRIGGER_SYSTEM,
+    TRIGGER_USER,
+    GrabTrigger,
+    provenance,
+)
 from trackseerr.library_filters import LibraryFacetFilter, library_facets
 from trackseerr.models import LibraryFile
 from trackseerr.storage import Database
@@ -56,6 +66,10 @@ def _source_of(db: Database, track_id: str) -> tuple[Optional[str], Optional[str
     ("trigger", "expected"),
     [
         (None, (None, None)),
+        (GrabTrigger(kind=TRIGGER_SCAN), (None, None)),
+        (GrabTrigger(kind=TRIGGER_USER), (None, None)),
+        (GrabTrigger(kind=TRIGGER_SYSTEM), (None, None)),
+        (GrabTrigger(kind="something_new"), (None, None)),
         (GrabTrigger(kind=TRIGGER_REQUEST), ("download", None)),
         (GrabTrigger(kind="wanted", ref="x"), ("download", None)),
         (GrabTrigger(kind=TRIGGER_MANUAL_IMPORT, ref="rip"), ("rip", None)),
@@ -196,3 +210,40 @@ def test_inbox_purchase_import_stamps_purchase_and_store(db: Database, tmp_path:
     assert res.imported_files == 2
     assert _source_of(db, "trk-1") == ("purchase", "bandcamp")
     assert _source_of(db, "trk-2") == ("purchase", "bandcamp")
+
+
+@pytest.mark.parametrize("kind", [TRIGGER_SCAN, TRIGGER_USER, TRIGGER_SYSTEM])
+def test_scans_and_admin_actions_never_stamp_or_overwrite(db: Database, kind: str) -> None:
+    _seed_album(db, track_ids=("t1", "t2"))
+    with provenance(GrabTrigger(kind=TRIGGER_MANUAL_IMPORT, ref="purchase:bandcamp")):
+        saved = db.upsert_library_file(_file("t1", "1.flac"))
+    with provenance(GrabTrigger(kind=kind)):
+        db.upsert_library_file({**_file("t1", "1.flac"), "id": saved["id"], "size_bytes": 9})  # rename/relink/rescan
+        db.upsert_library_files_batch([_file("t2", "2.flac")])
+    assert _source_of(db, "t1") == ("purchase", "bandcamp")
+    assert _source_of(db, "t2") == (None, None)
+
+
+def test_native_download_import_stamps_download(db: Database, tmp_path: Path) -> None:
+    _seed_album(db, track_ids=("t1",))
+    root = tmp_path / "music"
+    placed = root / "Radiohead" / "OK Computer" / "01 Track 1.flac"
+    _flac(placed)
+    track = db.get_library_track("t1")
+    job = SimpleNamespace(
+        root_path=root,
+        placed_to_track={str(placed.resolve()): track},
+        target_album=db.get_library_album("alb-1"),
+        item={"id": "dl-1", "title": "Radiohead - OK Computer FLAC", "artist": "Radiohead", "size_bytes": 1},
+        req=None,
+        imported_paths=[str(placed.resolve())],
+        recycled_in_place={},
+        replacement_issue_id=None,
+        replaced_retired=[],
+        replaced_kept=[],
+    )
+    ctx = SimpleNamespace(media_settings={"library_mode": "native"})
+    # No ambient provenance here (the real import path has none), so the explicit stamp must do it.
+    with patch("trackseerr.acquisition_catalog.inspect_audio_file", return_value={"codec": "FLAC"}):
+        ImportCatalogMixin()._upsert_catalog_for_file(db, ctx, job, str(placed.resolve()), {})
+    assert _source_of(db, "t1") == ("download", None)
