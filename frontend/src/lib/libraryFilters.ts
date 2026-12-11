@@ -16,6 +16,8 @@ export const EMPTY_LIBRARY_FILTERS: LibraryFilters = {
   popularityMin: null,
   popularityMax: null,
   tagIds: [],
+  physicalFormats: [],
+  sources: [],
 };
 
 export function libraryFiltersToQuery(f: LibraryFilters): Record<string, string | string[]> {
@@ -34,6 +36,8 @@ export function libraryFiltersToQuery(f: LibraryFilters): Record<string, string 
   if (f.popularityMin !== null) query.popularity_min = String(f.popularityMin);
   if (f.popularityMax !== null) query.popularity_max = String(f.popularityMax);
   if (f.tagIds.length > 0) query.tag = f.tagIds.map(String);
+  if (f.physicalFormats.length > 0) query.physical_format = [...f.physicalFormats];
+  if (f.sources.length > 0) query.source = [...f.sources];
   return query;
 }
 
@@ -49,6 +53,8 @@ export function countLibraryFilters(f: LibraryFilters): number {
   if (f.formedFrom !== null || f.formedTo !== null) count += 1;
   if (f.popularityMin !== null || f.popularityMax !== null) count += 1;
   count += f.tagIds.length;
+  count += f.physicalFormats.length;
+  count += f.sources.length;
   return count;
 }
 
@@ -76,6 +82,8 @@ export function libraryFiltersToRules(
     popularity_min: f.popularityMin,
     popularity_max: f.popularityMax,
     tag_ids: [...f.tagIds],
+    physical_formats: [...f.physicalFormats],
+    sources: [...f.sources],
     sort,
     limit,
   };
@@ -102,6 +110,8 @@ export function rulesToLibraryFilters(r: Schema<'SmartRulesBody'> | Schema<'Smar
       popularityMin: r.popularity_min ?? null,
       popularityMax: r.popularity_max ?? null,
       tagIds: r.tag_ids ? [...r.tag_ids] : [],
+      physicalFormats: r.physical_formats ? [...r.physical_formats] : [],
+      sources: r.sources ? [...r.sources] : [],
     },
     sort: r.sort ?? 'random',
     limit: r.limit ?? 100,
@@ -133,6 +143,29 @@ function getCountryLabel(code: string): string {
 
 function getArtistTypeLabel(type: string): string {
   return ARTIST_TYPE_LABELS[type.toLowerCase()] ?? (type.charAt(0).toUpperCase() + type.slice(1));
+}
+
+const PHYSICAL_FORMAT_LABELS: Record<string, string> = {
+  cd: 'CD',
+  vinyl: 'Vinyl',
+  cassette: 'Cassette',
+  other: 'Other',
+};
+
+const SOURCE_LABELS: Record<string, string> = {
+  download: 'Downloaded',
+  purchase: 'Bought',
+  rip: 'Ripped',
+  manual: 'By hand',
+  inbox: 'Inbox',
+};
+
+export function getPhysicalFormatLabel(value: string): string {
+  return PHYSICAL_FORMAT_LABELS[value] ?? value;
+}
+
+export function getSourceLabel(value: string): string {
+  return SOURCE_LABELS[value] ?? value;
 }
 
 function getAlbumTypeLabel(type: string): string {
@@ -251,6 +284,14 @@ export function libraryFilterChips(
       label = `≤${formatFans(filters.popularityMax!)} fans`;
     }
     chips.push({ key: 'popularity', label });
+  }
+
+  for (const fmt of filters.physicalFormats) {
+    chips.push({ key: `physical:${fmt}`, label: `At home: ${getPhysicalFormatLabel(fmt)}` });
+  }
+
+  for (const src of filters.sources) {
+    chips.push({ key: `source:${src}`, label: `From: ${getSourceLabel(src)}` });
   }
 
   const tagsById = new Map<number, string>();

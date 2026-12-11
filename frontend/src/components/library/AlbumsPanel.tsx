@@ -6,7 +6,7 @@ import { useLibraryCatalog, type LibrarySortOption } from '@/hooks/useLibraryCat
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useSelectAllMatching } from '@/hooks/useSelectAllMatching';
 import { useBulkSelection } from '@/hooks/useBulkSelection';
-import { useAlbumBulkEdit } from '@/hooks/useAlbumBulkEdit';
+import { useAlbumBulkEdit, type AlbumPhysicalChange } from '@/hooks/useAlbumBulkEdit';
 import { useLibraryInProgressView } from '@/hooks/useLibraryInProgress';
 import { deriveAlbumLed } from './albumLed';
 import { ScrubberRail, VirtualGrid } from '@/components/lists';
@@ -139,6 +139,15 @@ export const AlbumsPanel: React.FC<AlbumsPanelProps> = ({
     [bulk, selection.selected, reload]
   );
 
+  const handleBulkPhysical = useCallback(
+    async (change: AlbumPhysicalChange): Promise<boolean> => {
+      const ok = await bulk.applyPhysical(Array.from(selection.selected), change);
+      if (ok) reload();
+      return ok;
+    },
+    [bulk, selection.selected, reload]
+  );
+
   useEffect(() => onModeChange(mode), [mode, onModeChange]);
   useEffect(() => {
     if (reloadToken > 0) reload();
@@ -183,6 +192,7 @@ export const AlbumsPanel: React.FC<AlbumsPanelProps> = ({
           onClear={selection.clear}
           onDone={exitSelection}
           onApply={handleBulkApply}
+          onApplyPhysical={handleBulkPhysical}
         />
       )}
       <VirtualGrid<AlbumItem>

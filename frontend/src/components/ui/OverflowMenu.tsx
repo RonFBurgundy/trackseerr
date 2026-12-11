@@ -185,7 +185,7 @@ export const OverflowMenu: React.FC<OverflowMenuProps> = ({
           triggerLabel
             ? `tape-deck-btn relative inline-flex w-full items-center justify-center gap-1.5 sm:gap-2 font-semibold after:absolute after:content-[''] after:inset-x-0 after:-inset-y-[2px] sm:after:hidden uppercase tracking-wider select-none rounded-[3px] transition-all duration-75 active:translate-y-[2px] text-xs px-2.5 py-1 min-h-[36px] sm:py-1.5 sm:min-h-[32px] focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d] ${
                 triggerTone === 'external'
-                  ? 'border-[#ba478f]/40 bg-[#ba478f]/20 text-[#e599cf] hover:bg-[#ba478f]/30'
+                  ? 'tape-deck-btn--external'
                   : 'text-neutral-300 hover:text-white'
               }`
             : 'relative inline-flex h-9 w-9 items-center justify-center rounded-[3px] text-neutral-400 hover:text-white hover:bg-[#1c1c1c] focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]'

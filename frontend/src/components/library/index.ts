@@ -49,3 +49,5 @@ export * from './MatchSuggestionsPanel';
 export * from './DuplicatesModal';
 export * from './RelinkConflictModal';
 export * from './WrongFilesModal';
+export * from './physical';
+export * from './AtHomeModal';

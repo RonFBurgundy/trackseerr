@@ -66,7 +66,7 @@ function renderTriggerBadge(value: LibraryStatus | null, count?: number | null):
   if (typeof count === 'number') {
     return (
       <span
-        className={`min-w-4 h-4 px-1 rounded-full text-[10px] leading-4 font-mono font-bold text-center whitespace-nowrap ${PILL_CLASS[value]}`}
+        className={`min-w-4 h-4 px-1 rounded-[3px] text-micro leading-4 font-mono font-bold text-center whitespace-nowrap ${PILL_CLASS[value]}`}
       >
         {formatBadgeCount(count)}
       </span>

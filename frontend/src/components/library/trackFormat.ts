@@ -61,15 +61,19 @@ function formatFileLabel(file: NonNullable<TrackItem['file']>): string {
  * explicitly unmonitored tracks, or tracks on an unmonitored album (Lidarr tracks carry
  * `monitored: null`, so the album's flag decides), read "Unmonitored" instead.
  * When the artist owns the track on another release, it reads "On <album>" instead.
+ * A file-less track on a "Getting it myself" album reads violet "Getting it" instead.
  * Owned files are green (`success`) when they meet the quality profile cutoff (or when
  * `cutoff_met` is null/undefined), and amber (`attention`) when `cutoff_met === false`.
  */
-export function getQualityBadge(track: TrackItem, albumMonitored?: boolean): QualityBadge {
+export function getQualityBadge(track: TrackItem, albumMonitored?: boolean, collecting: boolean = false): QualityBadge {
   const file = track.file;
   const wanted = track.monitored === true || (track.monitored == null && albumMonitored !== false);
   if (!file && !track.has_file) {
     if (track.owned_elsewhere) {
       return { label: `On ${track.owned_elsewhere.album_title ?? 'another release'}`, tone: 'success' };
+    }
+    if (collecting) {
+      return { label: 'Getting it', tone: 'collecting', title: "Getting it myself: you're buying or ripping this" };
     }
     if (!wanted) return { label: 'Unmonitored', tone: 'neutral' };
     return { label: 'Missing', tone: 'attention' };

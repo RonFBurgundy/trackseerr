@@ -3,6 +3,7 @@ import type { Schema } from '@/types';
 import type { LibraryFilters } from '@/types/libraryFilters';
 import { TagPicker } from '@/components/ui/TagPicker';
 import { inputClass } from '@/components/ui/FormField';
+import { getPhysicalFormatLabel, getSourceLabel } from '@/lib/libraryFilters';
 
 export interface LibraryFilterFieldsProps {
   filters: LibraryFilters;
@@ -35,6 +36,48 @@ function getArtistTypeLabel(type: string): string {
 
 function getAlbumTypeLabel(type: string): string {
   return type.charAt(0).toUpperCase() + type.slice(1);
+}
+
+interface FacetChipGroupProps {
+  headingId: string;
+  heading: string;
+  options: ReadonlyArray<{ value: string; count: number }>;
+  selected: ReadonlyArray<string>;
+  labelFor: (value: string) => string;
+  onToggle: (value: string) => void;
+}
+
+const FacetChipGroup: React.FC<FacetChipGroupProps> = ({ headingId, heading, options, selected, labelFor, onToggle }) => (
+  <section aria-labelledby={headingId} className="space-y-2">
+    <div id={headingId} className="text-xs uppercase font-mono tracking-wider text-[var(--text-secondary)] font-semibold">
+      {heading}
+    </div>
+    <div role="group" aria-label={`${heading} filters`} className="flex flex-wrap gap-1.5">
+      {options.map((o) => {
+        const isSelected = selected.includes(o.value);
+        return (
+          <button
+            key={o.value}
+            type="button"
+            aria-pressed={isSelected}
+            onClick={() => onToggle(o.value)}
+            className={`relative inline-flex h-7 items-center gap-1 rounded-[3px] border px-2 text-xs font-mono transition-colors focus-visible:outline-none focus-visible:border-[var(--accent-amber)] ${
+              isSelected
+                ? 'border-amber/60 bg-amber/10 text-[var(--accent-amber)]'
+                : 'border-[var(--border-default)] bg-[var(--bg-surface-elevated)] text-[var(--text-secondary)] hover:text-white'
+            }`}
+          >
+            <span>{labelFor(o.value)}</span>
+            <span className="text-micro opacity-60">({o.count})</span>
+          </button>
+        );
+      })}
+    </div>
+  </section>
+);
+
+function toggleValue(list: ReadonlyArray<string>, value: string): string[] {
+  return list.includes(value) ? list.filter((x) => x !== value) : [...list, value];
 }
 
 export const LibraryFilterFields: React.FC<LibraryFilterFieldsProps> = ({
@@ -73,6 +116,16 @@ export const LibraryFilterFields: React.FC<LibraryFilterFieldsProps> = ({
   const artistTypes = useMemo(
     () => (facets?.artist_types ?? []).filter((t) => t.count > 0),
     [facets?.artist_types]
+  );
+
+  const physicalFormats = useMemo(
+    () => (facets?.physical_formats ?? []).filter((f) => f.count > 0),
+    [facets?.physical_formats]
+  );
+
+  const sources = useMemo(
+    () => (facets?.sources ?? []).filter((f) => f.count > 0),
+    [facets?.sources]
   );
 
   const showEra =
@@ -555,7 +608,29 @@ export const LibraryFilterFields: React.FC<LibraryFilterFieldsProps> = ({
         </section>
       )}
 
-      {/* 7. Tags Section */}
+      {/* 7. At home + Got it from */}
+      {physicalFormats.length > 0 && (
+        <FacetChipGroup
+          headingId="filter-heading-at-home"
+          heading="At home"
+          options={physicalFormats}
+          selected={filters.physicalFormats}
+          labelFor={getPhysicalFormatLabel}
+          onToggle={(v) => onChange({ ...filters, physicalFormats: toggleValue(filters.physicalFormats, v) })}
+        />
+      )}
+      {sources.length > 0 && (
+        <FacetChipGroup
+          headingId="filter-heading-got-it-from"
+          heading="Got it from"
+          options={sources}
+          selected={filters.sources}
+          labelFor={getSourceLabel}
+          onToggle={(v) => onChange({ ...filters, sources: toggleValue(filters.sources, v) })}
+        />
+      )}
+
+      {/* 8. Tags Section */}
       {showTags && tags && (
         <section aria-labelledby="filter-heading-tags" className="space-y-2">
           <TagPicker

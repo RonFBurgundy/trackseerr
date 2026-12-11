@@ -82,7 +82,7 @@ export const AlbumTrackList: React.FC<AlbumTrackListProps> = ({
       className={`flex flex-col gap-1 ${scrollClass ? `${scrollClass} overflow-y-auto` : ''}`}
     >
       {tracks.map((t) => {
-        const badge = getQualityBadge(t, albumMonitored);
+        const badge = getQualityBadge(t, albumMonitored, albumCollecting);
         const isExcluded = t.excluded === true;
         const isMonitored = !isExcluded && t.monitored === true;
         const ownedAlbumId = t.owned_elsewhere?.album_id;

@@ -110,6 +110,18 @@ body,
   user-select: none;
 }
 
+/* Out-link key (opens another site): pink tint on the same bevelled key. */
+.tape-deck-btn.tape-deck-btn--external {
+  background: rgba(186, 71, 143, 0.2);
+  border: 1px solid rgba(186, 71, 143, 0.4);
+  color: #e599cf;
+}
+
+.tape-deck-btn.tape-deck-btn--external:hover:not(:disabled) {
+  background: rgba(186, 71, 143, 0.3);
+  color: #e599cf;
+}
+
 .tape-deck-btn:hover:not(:disabled) {
   background: linear-gradient(180deg, #262626 0%, #1a1a1a 100%);
   color: #ffffff;

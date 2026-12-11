@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Ban, BookmarkPlus, ChevronDown, Disc, FolderInput, History, Info, ListFilter, Loader2, Search, ShoppingBag, Sliders } from 'lucide-react';
+import { Ban, BookmarkPlus, ChevronDown, Disc, FolderInput, History, House, Info, ListFilter, Loader2, Search, ShoppingBag, Sliders } from 'lucide-react';
 import type { AlbumItem } from '@/types/models';
 import type { ManualSearchTarget } from '@/types/manualSearch';
 import { useAlbumTracks } from '@/hooks/useAlbumTracks';
@@ -25,6 +25,8 @@ import { ManualSearchModal } from '@/components/manualSearch';
 import { AlbumTrackList } from './AlbumTrackList';
 import { ItemHistoryModal } from './ItemHistoryModal';
 import { ExcludeConfirm } from './ExcludeConfirm';
+import { AtHomeModal } from './AtHomeModal';
+import { physicalChipLabel } from './physical';
 
 export interface ArtistAlbumCardProps {
   album: AlbumItem;
@@ -124,6 +126,7 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
   const [historyOpen, setHistoryOpen] = useState<boolean>(false);
   const [excludeOpen, setExcludeOpen] = useState<boolean>(false);
   const [removeConfirmOpen, setRemoveConfirmOpen] = useState<boolean>(false);
+  const [atHomeOpen, setAtHomeOpen] = useState<boolean>(false);
   const [removeBusy, setRemoveBusy] = useState<boolean>(false);
   const [searchTarget, setSearchTarget] = useState<ManualSearchTarget | null>(null);
   const toggleExpanded = (): void => setExpanded((v) => !v);
@@ -212,6 +215,15 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
     icon: <Info className="h-3.5 w-3.5" />,
     onSelect: () => onOpenAlbum(album),
   });
+  if (isAdmin && !lidarrMode) {
+    menuItems.push({
+      key: 'at-home',
+      label: 'At home…',
+      icon: <House className="h-3.5 w-3.5" />,
+      title: 'Record the CD, vinyl or cassette you own',
+      onSelect: () => setAtHomeOpen(true),
+    });
+  }
   menuItems.push({
     key: 'where-to-buy',
     label: 'Where to buy…',
@@ -325,6 +337,13 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
                   </StatusChip>
                 </span>
               )}
+              {physicalChipLabel(album) && (
+                <span title="Physical copies you have at home">
+                  <StatusChip tone="neutral" className="ml-2 align-middle">
+                    {physicalChipLabel(album)}
+                  </StatusChip>
+                </span>
+              )}
               {album.collecting_since && (
                 <span title="Automatic downloads are off until the files arrive">
                   <StatusChip tone="collecting" className="ml-2 align-middle">
@@ -421,6 +440,12 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
       {historyOpen && (
         <ItemHistoryModal isOpen onClose={() => setHistoryOpen(false)} entity="album" entityId={String(album.id)} title={album.title ?? ''} canReject={isAdmin && !lidarrMode} onToast={onToast} />
       )}
+      <AtHomeModal
+        album={atHomeOpen ? album : null}
+        onClose={() => setAtHomeOpen(false)}
+        onSaved={() => onRefresh?.()}
+        onToast={onToast}
+      />
       <ExcludeConfirm
         isOpen={excludeOpen}
         scope="album"

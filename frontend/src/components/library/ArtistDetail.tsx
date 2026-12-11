@@ -28,7 +28,7 @@ import { useMetadataProfileDryRun, useMetadataProfilePreview, useMetadataProfile
 import { useDiscographyFilter } from '@/hooks/useDiscographyFilter';
 import { useAlbumStatusFilter } from '@/hooks/useAlbumStatusFilter';
 import { useBulkSelection } from '@/hooks/useBulkSelection';
-import { useAlbumBulkEdit } from '@/hooks/useAlbumBulkEdit';
+import { useAlbumBulkEdit, type AlbumPhysicalChange } from '@/hooks/useAlbumBulkEdit';
 import { useStoreLinks } from '@/hooks/useStoreLinks';
 import { errorMessage } from '@/services/apiClient';
 import { deleteExclusion } from '@/services/exclusionsService';
@@ -293,6 +293,12 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
   const selection = useBulkSelection();
   const { exit: exitSelection } = selection;
   const bulk = useAlbumBulkEdit(onToast);
+
+  const handleBulkPhysical = async (change: AlbumPhysicalChange): Promise<boolean> => {
+    const ok = await bulk.applyPhysical(Array.from(selection.selected), change);
+    if (ok) void reloadArtist();
+    return ok;
+  };
 
   const handleBulkApply = async (monitored: boolean): Promise<boolean> => {
     const ids = Array.from(selection.selected);
@@ -694,6 +700,7 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
               onClear={selection.clear}
               onDone={exitSelection}
               onApply={handleBulkApply}
+              onApplyPhysical={handleBulkPhysical}
             />
           </div>
         )}
