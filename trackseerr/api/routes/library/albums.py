@@ -107,6 +107,9 @@ def _build_native_album_record(db: Database, album_id: str, album: dict[str, Any
     result["missing_track_count"] = _missing_monitored_counts(db, "album_id", [album_id]).get(str(album_id), 0)
     result["collecting_missing_track_count"] = _collecting_missing_counts(db, "album_id", [album_id]).get(str(album_id), 0)
     result["physical_formats"] = db.get_album_physical([str(album_id)]).get(str(album_id), [])
+    result["file_sources"], result["file_source_stores"] = db.get_album_file_sources([str(album_id)]).get(
+        str(album_id), ([], [])
+    )
     result["tracks"] = tracks
     return result
 

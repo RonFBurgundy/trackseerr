@@ -839,6 +839,8 @@ class LibraryFile:
     cutoff_met: bool = True
     date_added: Optional[str] = None
     updated_at: Optional[str] = None
+    source: Optional[str] = None
+    source_store: Optional[str] = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -855,6 +857,8 @@ class LibraryFile:
             "cutoff_met": bool(self.cutoff_met),
             "date_added": self.date_added,
             "updated_at": self.updated_at,
+            "source": self.source,
+            "source_store": self.source_store,
         }
 
 

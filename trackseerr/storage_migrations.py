@@ -114,6 +114,7 @@ class MigrationsMixin:
                 (123, self._migration_v123),
                 (124, self._migration_v124),
                 (125, self._migration_v125),
+                (126, self._migration_v126),
             ]
 
             applied = 0
@@ -778,6 +779,31 @@ class MigrationsMixin:
             cur.execute(
                 "ALTER TABLE media_management_settings ADD COLUMN inbox_auto_import INTEGER NOT NULL DEFAULT 1"
             )
+
+    def _migration_v126(self, cur: sqlite3.Cursor) -> None:
+        """v126: mark files that came from a recorded import with where they came from (safe to run twice).
+
+        Manual imports (rip, purchase, inbox, by hand) are read back from the item history; files whose track has an
+        ``imported`` download row become 'download'. Everything else stays unknown.
+        """
+        from trackseerr.file_source import source_from_provenance
+        from trackseerr.item_history import TRIGGER_MANUAL_IMPORT, GrabTrigger
+
+        cur.execute(
+            "SELECT track_id, trigger_ref FROM item_events WHERE event = 'imported' AND \"trigger\" = ? "
+            "AND track_id IS NOT NULL ORDER BY id",
+            (TRIGGER_MANUAL_IMPORT,),
+        )
+        for track_id, ref in cur.fetchall():
+            source, store = source_from_provenance(GrabTrigger(kind=TRIGGER_MANUAL_IMPORT, ref=ref))
+            cur.execute(
+                "UPDATE library_files SET source = ?, source_store = ? WHERE track_id = ? AND source IS NULL",
+                (source, store, str(track_id)),
+            )
+        cur.execute(
+            "UPDATE library_files SET source = 'download' WHERE source IS NULL AND track_id IN "
+            "(SELECT track_id FROM download_history WHERE event = 'imported' AND track_id IS NOT NULL)"
+        )
 
     def _migration_v125(self, cur: sqlite3.Cursor) -> None:
         """v125: physical copies per album with a digital plan, plus where each library file came from."""

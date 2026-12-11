@@ -28,6 +28,7 @@ class SmartRulesBody(BaseModel):
     popularity_max: Optional[int] = Field(default=None, ge=0)
     tag_ids: list[int] = Field(default_factory=list, max_length=20)
     physical_formats: list[str] = Field(default_factory=list, max_length=4)
+    sources: list[str] = Field(default_factory=list, max_length=5)
     sort: SortOption = "random"
     limit: int = Field(default=100, ge=1, le=1000)
 
@@ -48,6 +49,7 @@ class SmartRulesBody(BaseModel):
             popularity_max=self.popularity_max,
             tag_ids=tuple(self.tag_ids),
             physical_formats=tuple(self.physical_formats),
+            sources=tuple(self.sources),
         )
         return SmartRules(filter=facet_filter, sort=self.sort, limit=self.limit)
 
@@ -70,6 +72,7 @@ class SmartRulesBody(BaseModel):
             popularity_max=f.popularity_max,
             tag_ids=list(f.tag_ids),
             physical_formats=list(f.physical_formats),
+            sources=list(f.sources),
             sort=rules.sort,  # type: ignore[arg-type]
             limit=rules.limit,
         )
@@ -91,6 +94,7 @@ class SmartRulesRecord(ApiModel):
     popularity_max: Optional[int] = None
     tag_ids: list[int] = Field(default_factory=list)
     physical_formats: list[str] = Field(default_factory=list)
+    sources: list[str] = Field(default_factory=list)
     sort: SortOption = "random"
     limit: int = 100
 
@@ -113,6 +117,7 @@ class SmartRulesRecord(ApiModel):
             popularity_max=f.popularity_max,
             tag_ids=list(f.tag_ids),
             physical_formats=list(f.physical_formats),
+            sources=list(f.sources),
             sort=rules.sort,  # type: ignore[arg-type]
             limit=rules.limit,
         )
