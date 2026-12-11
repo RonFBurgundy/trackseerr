@@ -95,10 +95,12 @@ export const ShowCard: React.FC<ShowCardProps> = React.memo(({ show, onToggleSav
               variant={show.saved ? 'default' : 'amber'}
               aria-pressed={show.saved}
               onClick={() => onToggleSaved(show)}
-              className="min-w-0 flex-1"
+              className="min-w-0 flex-1 whitespace-nowrap"
+              aria-label={show.saved ? 'Remove from calendar' : 'Add to calendar'}
+              title={show.saved ? 'Remove from calendar' : 'Add to calendar'}
               icon={show.saved ? <CalendarCheck className="h-3.5 w-3.5" /> : <CalendarPlus className="h-3.5 w-3.5" />}
             >
-              {show.saved ? 'Saved' : 'Add to calendar'}
+              {show.saved ? 'Saved' : 'Calendar'}
             </TapeDeckButton>
             <OverflowMenu items={menuItems} label={`More actions for ${headliner}`} />
           </div>
