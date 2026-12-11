@@ -1,0 +1,243 @@
+"""Every automatic grab path (RSS, sweep, delayed grabs, requests) respects 'Getting it myself'."""
+
+from collections.abc import Generator
+from pathlib import Path
+from typing import Any
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+from trackseerr import pending_worker
+from trackseerr.api.routes.requests import _native_dispatch_one
+from trackseerr.backlog_worker import RSSSyncWorker, WantedBacklogWorker
+from trackseerr.models import AcquisitionSearchResult, MusicRequest, RequestStatus
+from trackseerr.storage import Database
+
+ARTIST = "Radiohead"
+ALBUM = "OK Computer"
+
+
+@pytest.fixture
+def db(tmp_path: Path) -> Generator[Database, None, None]:
+    database = Database(str(tmp_path / "grab-paths.db"))
+    (tmp_path / "music").mkdir(exist_ok=True)
+    database.update_media_management_settings({"root_folder_path": str(tmp_path / "music"), "library_mode": "native"})
+    try:
+        yield database
+    finally:
+        database.close()
+
+
+def _seed_album(db: Database, *, album_id: str, artist: str, title: str, collecting: bool) -> None:
+    artist_id = f"art-{album_id}"
+    db.upsert_library_artist({"id": artist_id, "name": artist, "monitored": True})
+    db.upsert_library_album(
+        {"id": album_id, "artist_id": artist_id, "title": title, "year": 1997, "monitored": True}
+    )
+    if collecting:
+        # Direct update: set_album_collecting() would also drop parked releases, which one test needs to keep.
+        db.conn.execute("UPDATE library_albums SET collecting_since = '2025-01-01 00:00:00' WHERE id = ?", (album_id,))
+        db.conn.commit()
+
+
+def _album_request(db: Database, req_id: str, artist: str, title: str) -> None:
+    user = db.upsert_user("u-1", "alice", "alice@example.com", is_admin=False)
+    db.create_request(
+        MusicRequest(
+            id=req_id,
+            user_id=user["id"],
+            item_type="album",
+            title=title,
+            artist=artist,
+            album=title,
+            status=RequestStatus.PENDING,
+        )
+    )
+
+
+def _rss_candidate(artist: str, title: str) -> AcquisitionSearchResult:
+    return AcquisitionSearchResult(
+        download_id=f"dl-{title}",
+        title=f"{artist} - {title} [FLAC]",
+        artist=artist,
+        album=title,
+        size_bytes=300_000_000,
+        protocol="torrent",
+    )
+
+
+def _poll_rss(db: Database, candidates: list[AcquisitionSearchResult]) -> MagicMock:
+    """Runs one RSS poll over ``candidates`` and returns the mocked ``dispatch_with_failover``."""
+    db.create_indexer(
+        {"id": "idx-1", "name": "Indexer", "indexer_type": "torznab", "host_url": "http://127.0.0.1:9696", "enabled": True}
+    )
+    indexer_driver = MagicMock()
+    indexer_driver.fetch_recent.return_value = candidates
+    dispatch = MagicMock(return_value=({"id": "c-1", "name": "qBit"}, "hash-1"))
+    with (
+        patch("trackseerr.backlog_worker._gate_search", return_value=None),
+        patch("trackseerr.backlog_worker.get_indexer_driver", return_value=indexer_driver),
+        patch("trackseerr.backlog_worker.get_acquisition_driver", return_value=MagicMock()),
+        patch("trackseerr.backlog_worker.acquisition_coordinator.dispatch_with_failover", dispatch),
+    ):
+        RSSSyncWorker().poll_once(db)
+    return dispatch
+
+
+def test_rss_poll_skips_collecting_album_request(db: Database) -> None:
+    _seed_album(db, album_id="alb-1", artist=ARTIST, title=ALBUM, collecting=True)
+    _album_request(db, "req-1", ARTIST, ALBUM)
+
+    dispatch = _poll_rss(db, [_rss_candidate(ARTIST, ALBUM)])
+
+    dispatch.assert_not_called()
+    assert db.list_pending_releases() == []
+
+
+def test_rss_poll_still_grabs_other_albums(db: Database) -> None:
+    _seed_album(db, album_id="alb-1", artist=ARTIST, title=ALBUM, collecting=True)
+    _seed_album(db, album_id="alb-2", artist=ARTIST, title="Kid A", collecting=False)
+    _album_request(db, "req-1", ARTIST, ALBUM)
+    _album_request(db, "req-2", ARTIST, "Kid A")
+
+    dispatch = _poll_rss(db, [_rss_candidate(ARTIST, ALBUM), _rss_candidate(ARTIST, "Kid A")])
+
+    assert dispatch.call_count == 1
+    assert dispatch.call_args.args[1].title == f"{ARTIST} - Kid A [FLAC]"
+
+
+def test_rss_collecting_lookup_memoised_per_poll(db: Database) -> None:
+    _seed_album(db, album_id="alb-1", artist=ARTIST, title=ALBUM, collecting=True)
+    worker = RSSSyncWorker()
+    req = {"id": "req-1", "artist": ARTIST, "title": ALBUM, "item_type": "album"}
+    cand = _rss_candidate(ARTIST, ALBUM)
+    with patch("trackseerr.backlog_worker.blocks_automatic_grab", return_value={"album_id": "alb-1"}) as lookup:
+        assert worker._rss_blocked_by_collecting(db, cand, req, MagicMock()) is True
+        assert worker._rss_blocked_by_collecting(db, cand, req, MagicMock()) is True
+    assert lookup.call_count == 1
+
+
+def _sweep_item(track_id: str = "trk-1") -> tuple[Any, ...]:
+    return (ARTIST, "Track 1", ALBUM, "track", None, None, None, None, track_id, "alb-1")
+
+
+def test_sweep_collecting_item_not_marked_searched_and_not_paced() -> None:
+    worker = WantedBacklogWorker()
+    worker.pace_delay = 5.0
+    db = MagicMock()
+    stats = {"items_checked": 0, "items_grabbed": 0, "errors": 0, "items_collecting": 0}
+    result = {"success": False, "collecting": True, "message": "Getting it myself"}
+    with (
+        patch("trackseerr.backlog_worker.acquisition_coordinator.search_and_grab", return_value=result),
+        patch.object(worker._stop_event, "wait") as wait,
+    ):
+        worker._search_sweep_item(db, _sweep_item(), stats)
+
+    assert stats["items_collecting"] == 1
+    assert stats["errors"] == 0
+    db.mark_tracks_searched.assert_not_called()
+    wait.assert_not_called()
+
+
+def test_sweep_normal_item_is_marked_searched() -> None:
+    worker = WantedBacklogWorker()
+    worker.pace_delay = 0.0
+    db = MagicMock()
+    stats = {"items_checked": 0, "items_grabbed": 0, "errors": 0, "items_collecting": 0}
+    with (
+        patch("trackseerr.backlog_worker.acquisition_coordinator.search_and_grab", return_value={"success": False}),
+        patch("trackseerr.backlog_worker.acquisition_coordinator.soulseek_offline_flagged", return_value=False),
+    ):
+        worker._search_sweep_item(db, _sweep_item(), stats)
+    db.mark_tracks_searched.assert_called_once_with(["trk-1"])
+
+
+def test_pending_album_row_blocked_by_title_and_dropped_cleanly(db: Database, caplog: pytest.LogCaptureFixture) -> None:
+    _seed_album(db, album_id="alb-1", artist=ARTIST, title=ALBUM, collecting=True)
+    db.upsert_pending_release(
+        {
+            "item_key": "album:alb-1-by-title",
+            "item_type": "album",
+            "artist_name": ARTIST,
+            "title": f"{ARTIST} - {ALBUM} [FLAC]",
+            "album": None,  # album-type rows keep the album title in the payload item_title only
+            "payload": {
+                "item_title": ALBUM,
+                "candidate": {"download_id": "dl-1", "title": f"{ARTIST} - {ALBUM} [FLAC]", "artist": ARTIST},
+            },
+            "added_at": "2026-01-01T00:00:00Z",
+            "release_at": "2026-01-01T00:00:00Z",
+        }
+    )
+    row = db.list_pending_releases()[0]
+
+    with patch("trackseerr.acquisition_coordinator.get_acquisition_driver") as driver:
+        with caplog.at_level("INFO"):
+            result = pending_worker.grab_pending(db, row)
+    driver.assert_not_called()
+
+    assert result["collecting"] is True
+    assert db.list_pending_releases() == []  # dropped, not restored
+    assert not [r for r in caplog.records if r.levelname in {"WARNING", "ERROR"}]
+
+    stats_row = {**row, "id": row["id"]}
+    assert stats_row["attempts"] == 0
+
+
+def test_release_due_counts_collecting_as_dropped_not_failed(db: Database) -> None:
+    _seed_album(db, album_id="alb-1", artist=ARTIST, title=ALBUM, collecting=True)
+    db.upsert_pending_release(
+        {
+            "item_key": "album:alb-1-by-title",
+            "item_type": "album",
+            "artist_name": ARTIST,
+            "title": f"{ARTIST} - {ALBUM} [FLAC]",
+            "payload": {"item_title": ALBUM, "candidate": {"download_id": "dl-1", "title": "x", "artist": ARTIST}},
+            "added_at": "2026-01-01T00:00:00Z",
+            "release_at": "2026-01-01T00:00:00Z",
+        }
+    )
+    with patch.object(pending_worker, "stale_reason", return_value=None):
+        stats = pending_worker.release_due(db)
+    assert stats["failed"] == 0
+    assert stats["dropped"] == 1
+    assert db.list_pending_releases() == []
+
+
+def test_request_gets_collecting_outcome(db: Database) -> None:
+    _seed_album(db, album_id="alb-1", artist=ARTIST, title=ALBUM, collecting=True)
+    _album_request(db, "req-1", ARTIST, ALBUM)
+    req = db.get_request("req-1")
+    assert req is not None
+    result = {"success": False, "collecting": True, "message": "Getting it myself"}
+
+    with (
+        patch("trackseerr.api.routes.requests.seed_request_catalog"),
+        patch("trackseerr.api.routes.requests.acquisition_coordinator.search_and_grab", return_value=result),
+    ):
+        _native_dispatch_one(db, req, None)
+
+    stored = db.get_request("req-1")
+    assert stored is not None
+    assert stored["status_reason"] == "collecting"
+    assert stored["status_message"] == "Getting it myself: the admin is buying or ripping this"
+
+
+def test_collecting_outcome_cleared_on_later_grab(db: Database) -> None:
+    _album_request(db, "req-1", ARTIST, ALBUM)
+    db.set_request_outcome("req-1", "collecting", "Getting it myself: the admin is buying or ripping this", schedule=False)
+    worker = WantedBacklogWorker()
+    worker.pace_delay = 0.0
+    stats = {"items_checked": 0, "items_grabbed": 0, "errors": 0, "items_collecting": 0}
+    item = (ARTIST, ALBUM, ALBUM, "album", "req-1", None, None, None, None, None)
+
+    with patch(
+        "trackseerr.backlog_worker.acquisition_coordinator.search_and_grab", return_value={"success": True}
+    ):
+        worker._search_sweep_item(db, item, stats)
+
+    stored = db.get_request("req-1")
+    assert stored is not None
+    assert stats["items_grabbed"] == 1
+    assert stored["status_reason"] is None
+    assert stored["status_message"] is None

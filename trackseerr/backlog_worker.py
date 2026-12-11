@@ -23,6 +23,7 @@ from trackseerr import delay_gate
 from trackseerr.exclusions import find_exclusion
 from trackseerr.indexer_status import indexer_status
 from trackseerr.library_monitoring import request_unreleased_until
+from trackseerr.collecting import blocks_automatic_grab
 from trackseerr.acquisition_coordinator import (
     acquisition_coordinator,
     NoClientAvailable,
@@ -1000,6 +1001,16 @@ class WantedBacklogWorker:
             logger.info("WantedBacklogWorker dropped %d duplicate track item(s) in sweep", dropped)
         return deduped
 
+    @staticmethod
+    def _clear_collecting_outcome(db: Database, req_id: Any) -> None:
+        """Drop a stale "Getting it myself" outcome once the request has been grabbed after all."""
+        try:
+            req = db.get_request(str(req_id))
+            if req and req.get("status_reason") == "collecting":
+                db.set_request_outcome(str(req_id), None, None)
+        except sqlite3.Error as exc:
+            logger.warning("Failed to clear collecting outcome for request %s: %s", req_id, exc)
+
     def _search_sweep_item(
         self, db: Database, item: tuple, stats: dict[str, int]
     ) -> None:
@@ -1035,6 +1046,11 @@ class WantedBacklogWorker:
                 album_id=album_id,
                 trigger=trigger,
             )
+            if res.get("collecting"):
+                # The admin is getting this album themselves: not a search, so no "searched" mark and no pacing.
+                stats["items_collecting"] = stats.get("items_collecting", 0) + 1
+                logger.info("WantedBacklogWorker skipped '%s - %s': getting it myself", artist, title)
+                return
             if track_id and not acquisition_coordinator.soulseek_offline_flagged():
                 db.mark_tracks_searched([str(track_id)])
             if res.get("success"):
@@ -1049,6 +1065,7 @@ class WantedBacklogWorker:
                 )
                 if req_id:
                     db.update_request_status(req_id, RequestStatus.PROCESSING)
+                    self._clear_collecting_outcome(db, req_id)
                 if missing_id:
                     db.update_missing_track_lidarr_status(missing_id, "grabbed")
         except Exception as e:
@@ -1071,6 +1088,7 @@ class WantedBacklogWorker:
             "errors": 0,
             "items_backed_off": 0,
             "items_excluded": 0,
+            "items_collecting": 0,
             "pinned_woken": 0,
             "pinned_due": 0,
             "pinned_tried": 0,
@@ -1165,6 +1183,12 @@ class WantedBacklogWorker:
         return stats
 
 
+def _rss_trigger(candidate: Any) -> GrabTrigger:
+    """Grab trigger attributed to the indexer an RSS candidate came from."""
+    indexer_name = str((candidate.extra or {}).get("indexer_name") or candidate.source or "") or None
+    return GrabTrigger(TRIGGER_RSS, ref=indexer_name, label=indexer_name or "RSS")
+
+
 class RSSSyncWorker:
     """Autonomous worker periodically polling indexer recent release feeds."""
 
@@ -1179,6 +1203,7 @@ class RSSSyncWorker:
         self.grabs_triggered: int = 0
         self.errors: int = 0
         self.last_reason: Optional[str] = None
+        self._collecting_memo: dict[tuple[str, str, str, str], bool] = {}
 
     def is_running(self) -> bool:
         with self._lock:
@@ -1370,6 +1395,24 @@ class RSSSyncWorker:
                 return req
         return None
 
+    def _rss_blocked_by_collecting(
+        self, db: Database, candidate: Any, matched_req: dict[str, Any], rss_trigger: GrabTrigger
+    ) -> bool:
+        """True when the matched album is one the admin is getting themselves; memoised per poll."""
+        artist = matched_req.get("artist") or candidate.artist
+        album = matched_req.get("title") if matched_req.get("item_type") == "album" else matched_req.get("album")
+        album_id = matched_req.get("album_id")
+        track_id = matched_req.get("track_id")
+        key = (str(artist or ""), str(album or ""), str(album_id or ""), str(track_id or ""))
+        if key not in self._collecting_memo:
+            hit = blocks_automatic_grab(
+                db, rss_trigger, artist=artist, album=album, album_id=album_id, track_id=track_id
+            )
+            self._collecting_memo[key] = hit is not None
+            if hit is not None:
+                logger.info("RSSSyncWorker skipped '%s' for '%s - %s': getting it myself", candidate.title, artist, album)
+        return self._collecting_memo[key]
+
     def _evaluate_rss_candidate(
         self,
         db: Database,
@@ -1378,6 +1421,9 @@ class RSSSyncWorker:
         default_profile: Optional[Any],
     ) -> Optional[tuple[Optional[Any], Optional[Any], list[str], GrabTrigger]]:
         """Evaluate an RSS candidate against quality profile and cutoff upgrade thresholds."""
+        rss_trigger = _rss_trigger(candidate)
+        if self._rss_blocked_by_collecting(db, candidate, matched_req, rss_trigger):
+            return None
         eval_res = None
         req_profile = default_profile
         req_artist_tags: list[str] = []
@@ -1430,8 +1476,6 @@ class RSSSyncWorker:
                     )
                     return None
 
-        indexer_name = str((candidate.extra or {}).get("indexer_name") or candidate.source or "") or None
-        rss_trigger = GrabTrigger(TRIGGER_RSS, ref=indexer_name, label=indexer_name or "RSS")
         return eval_res, req_profile, req_artist_tags, rss_trigger
 
     def _delay_gate_rss_candidate(
@@ -1640,6 +1684,7 @@ class RSSSyncWorker:
 
     def _sync(self, db: Database) -> dict[str, int]:
         """Poll enabled indexers for recent releases and process candidate matches."""
+        self._collecting_memo = {}
         stats = {
             "releases_scanned": 0,
             "grabs_triggered": 0,
