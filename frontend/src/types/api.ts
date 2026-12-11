@@ -2241,6 +2241,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/library/albums/{album_id}/collecting": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Album Collecting
+         * @description Marks an album as one you are getting yourself (buying or ripping): automatic searches and grabs skip it until its files arrive.
+         */
+        put: operations["set_album_collecting_api_library_albums__album_id__collecting_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/library/albums/{album_id}/cover": {
         parameters: {
             query?: never;
@@ -6351,6 +6371,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/store-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Store Links
+         * @description Where to buy this album or artist: store links from MusicBrainz, plus a Bandcamp search.
+         */
+        get: operations["get_store_links_api_store_links_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/sync": {
         parameters: {
             query?: never;
@@ -7538,6 +7578,11 @@ export interface components {
             album_ids: string[];
             /** Monitored */
             monitored: boolean;
+        };
+        /** AlbumCollectingRequest */
+        AlbumCollectingRequest: {
+            /** Collecting */
+            collecting: boolean;
         };
         /** AlbumMonitoredRequest */
         AlbumMonitoredRequest: {
@@ -10370,6 +10415,8 @@ export interface components {
             artist_name?: string | null;
             /** Clean Title */
             clean_title?: string | null;
+            /** Collecting Since */
+            collecting_since?: string | null;
             /** Compilation Artist */
             compilation_artist?: string | null;
             /** Cover Url */
@@ -15522,6 +15569,31 @@ export interface components {
             status: string;
         };
         /**
+         * StoreLinkRecord
+         * @description A single store purchase or search link.
+         */
+        StoreLinkRecord: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "direct" | "search";
+            /** Label */
+            label: string;
+            /** Store */
+            store: string;
+            /** Url */
+            url: string;
+        };
+        /**
+         * StoreLinksResponse
+         * @description Response payload for store links lookup.
+         */
+        StoreLinksResponse: {
+            /** Links */
+            links: components["schemas"]["StoreLinkRecord"][];
+        };
+        /**
          * StoredMatchApplyRequest
          * @description Albums whose stored suggestion should be applied.
          */
@@ -16350,6 +16422,11 @@ export interface components {
             album_id?: string | null;
             /** Artist */
             artist?: string | null;
+            /**
+             * Collecting
+             * @default false
+             */
+            collecting: boolean;
             /** Current Quality */
             current_quality?: string | null;
             /** Cutoff Quality */
@@ -20573,6 +20650,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SuccessResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_album_collecting_api_library_albums__album_id__collecting_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                album_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlbumCollectingRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryAlbumRecord"];
                 };
             };
             /** @description Validation Error */
@@ -28058,6 +28170,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PlaylistImportResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_store_links_api_store_links_get: {
+        parameters: {
+            query?: {
+                release_group_mbid?: string | null;
+                artist_mbid?: string | null;
+                artist?: string | null;
+                album?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoreLinksResponse"];
                 };
             };
             /** @description Validation Error */
