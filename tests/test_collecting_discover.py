@@ -210,3 +210,14 @@ def test_collecting_without_seeded_album_still_skips_search(db: Database) -> Non
         run_submission_followups(db, admin, submission, collecting=True)
     grab.assert_not_called()
     assert db.get_request("req-1")["status_reason"] == "collecting"
+
+
+def test_admin_discover_item_carries_library_album_id(db: Database) -> None:
+    from trackseerr.api.routes.discovery import annotate_item_statuses
+
+    _seed_album(db, collecting=False, with_file=True)
+    item = {"id": "deezer:album:1", "type": "album", "title": ALBUM, "artist": ARTIST}
+    admin = annotate_item_statuses([item], db=db, user={"id": 1, "is_admin": True})
+    assert admin[0]["library_album_id"] == "alb-1"
+    user = annotate_item_statuses([item], db=db, user={"id": 2, "is_admin": False})
+    assert "library_album_id" not in user[0]

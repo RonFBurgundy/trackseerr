@@ -132,3 +132,18 @@ def test_lidarr_mode_rejects_status_filter(db: Database, config: Config) -> None
     client, h = _client(db, config)
     res = client.get("/api/library/tracks/paged?status=collecting", headers=h)
     assert res.status_code == 409
+
+
+def test_done_buckets_exclude_collecting_missing(db: Database, config: Config) -> None:
+    """A partially owned album/artist with missing tracks on a 'Getting it myself' album is never Done."""
+    _seed(db)
+    db.upsert_library_file({"id": "f-c1", "track_id": "t-c1", "file_path": "/music/c1.flac", "quality_name": "FLAC"})
+    db.conn.execute("UPDATE library_albums SET monitored = 0 WHERE id = 'alb-m'")
+    db.conn.commit()
+    client, h = _client(db, config)
+    assert _ids(client.get("/api/library/albums/paged?status=done", headers=h)) == set()
+    assert _ids(client.get("/api/library/artists/paged?status=done", headers=h)) == set()
+    # Fully owned once the collecting album is complete.
+    db.upsert_library_file({"id": "f-c2", "track_id": "t-c2", "file_path": "/music/c2.flac", "quality_name": "FLAC"})
+    assert _ids(client.get("/api/library/albums/paged?status=done", headers=h)) == {"alb-c"}
+    assert _ids(client.get("/api/library/artists/paged?status=done", headers=h)) == {"art-a"}
