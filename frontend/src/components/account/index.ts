@@ -7,3 +7,4 @@ export * from './AccountPanel';
 export * from './DisplayCard';
 export * from './UserNotificationsSection';
 export * from './ServerLoginsCard';
+export * from './ConcertsCard';

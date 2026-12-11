@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useState } from 'react';
-import { ArrowRight, ExternalLink, Eye, EyeOff, Loader2, Save, Trash2 } from 'lucide-react';
+import { ArrowRight, ExternalLink, Loader2, Save } from 'lucide-react';
 import { ConfirmDialog, TapeDeckButton, MachinedCard, TactileSwitch, ActionBar } from '@/components/ui';
 import type { MediaManagementSettings } from '@/types/models';
 import type { Schema } from '@/types/apiSchema';
@@ -10,6 +10,7 @@ import { ApiError } from '@/services/apiClient';
 import { AdvancedSetting } from './AdvancedSetting';
 import { SettingHelp } from './SettingHelp';
 import { inputClass, labelClass } from './formClasses';
+import { SecretKeyField, useSecretDraft, type SecretDraft } from './SecretKeyField';
 
 export interface MetadataSourcesPanelProps {
   settings: MediaManagementSettings | null;
@@ -19,8 +20,7 @@ export interface MetadataSourcesPanelProps {
   onShowAdvancedChange?: (next: boolean) => void;
 }
 
-/** A server-masked secret starts with a run of mask characters (e.g. "\u2022\u2022\u2022\u20221234"). */
-const isMaskedKey = (value: string | null | undefined): boolean => !!value && /^[*\u2022\u25CF]+/.test(value);
+type ConcertKeyField = 'ticketmaster_api_key' | 'seatgeek_client_id' | 'edmtrain_api_key';
 
 export const MetadataSourcesPanel: React.FC<MetadataSourcesPanelProps> = ({
   settings,
@@ -36,24 +36,29 @@ export const MetadataSourcesPanel: React.FC<MetadataSourcesPanelProps> = ({
   const importFingerprintId = useId();
   const mbFromEnv = settings?.mb_mirror_url_from_env ?? false;
   const [isTestingMb, setIsTestingMb] = useState<boolean>(false);
-  const [showKey, setShowKey] = useState<boolean>(false);
   const [confirmRemoveKey, setConfirmRemoveKey] = useState<boolean>(false);
   const [removingKey, setRemovingKey] = useState<boolean>(false);
-  // null = untouched: the server value (possibly masked) is shown and never sent back.
-  const [keyDraft, setKeyDraft] = useState<string | null>(null);
-  const serverKey = settings?.acoustid_api_key ?? '';
-  const keyMasked = keyDraft === null && isMaskedKey(serverKey);
-  const keyValue = keyDraft ?? serverKey;
-  const keyConfigured = keyValue.trim().length > 0;
+  const acoustidKey = useSecretDraft(settings?.acoustid_api_key);
+  const keyConfigured = acoustidKey.configured;
 
-  const [showUserKey, setShowUserKey] = useState<boolean>(false);
   const [confirmRemoveUserKey, setConfirmRemoveUserKey] = useState<boolean>(false);
   const [removingUserKey, setRemovingUserKey] = useState<boolean>(false);
-  const [userKeyDraft, setUserKeyDraft] = useState<string | null>(null);
-  const serverUserKey = settings?.acoustid_user_key ?? '';
-  const userKeyMasked = userKeyDraft === null && isMaskedKey(serverUserKey);
-  const userKeyValue = userKeyDraft ?? serverUserKey;
-  const userKeyConfigured = userKeyValue.trim().length > 0;
+  const acoustidUserKey = useSecretDraft(settings?.acoustid_user_key);
+  const userKeyConfigured = acoustidUserKey.configured;
+
+  const tmKeyId = useId();
+  const seatgeekKeyId = useId();
+  const edmtrainKeyId = useId();
+  const ticketmasterKey = useSecretDraft(settings?.ticketmaster_api_key);
+  const seatgeekKey = useSecretDraft(settings?.seatgeek_client_id);
+  const edmtrainKey = useSecretDraft(settings?.edmtrain_api_key);
+  const [concertRemove, setConcertRemove] = useState<ConcertKeyField | null>(null);
+  const [removingConcertKey, setRemovingConcertKey] = useState<boolean>(false);
+  const concertKeys: Record<ConcertKeyField, { secret: SecretDraft; label: string }> = {
+    ticketmaster_api_key: { secret: ticketmasterKey, label: 'Ticketmaster API key' },
+    seatgeek_client_id: { secret: seatgeekKey, label: 'SeatGeek client ID' },
+    edmtrain_api_key: { secret: edmtrainKey, label: 'Edmtrain API key' },
+  };
 
   const [contributions, setContributions] = useState<Schema<'AcoustidContributionsResponse'> | null>(null);
   const [loadingContributions, setLoadingContributions] = useState<boolean>(false);
@@ -95,7 +100,7 @@ export const MetadataSourcesPanel: React.FC<MetadataSourcesPanelProps> = ({
       // An explicit empty string clears the stored key server-side.
       const updated = await updateMediaManagementSettings({ acoustid_api_key: '' });
       onChange((prev) => (prev ? { ...prev, acoustid_api_key: updated.acoustid_api_key ?? '', import_fingerprint: updated.import_fingerprint } : updated));
-      setKeyDraft(null);
+      acoustidKey.setDraft(null);
       setConfirmRemoveKey(false);
       onToast('AcoustID key removed');
     } catch {
@@ -111,7 +116,7 @@ export const MetadataSourcesPanel: React.FC<MetadataSourcesPanelProps> = ({
       // An explicit empty string clears the stored key server-side.
       const updated = await updateMediaManagementSettings({ acoustid_user_key: '' });
       onChange((prev) => (prev ? { ...prev, acoustid_user_key: updated.acoustid_user_key ?? '' } : updated));
-      setUserKeyDraft(null);
+      acoustidUserKey.setDraft(null);
       setConfirmRemoveUserKey(false);
       setContributions(null);
       onToast('AcoustID user key removed');
@@ -119,6 +124,24 @@ export const MetadataSourcesPanel: React.FC<MetadataSourcesPanelProps> = ({
       onToast('Failed to remove AcoustID user key', 'error');
     } finally {
       setRemovingUserKey(false);
+    }
+  };
+
+  const handleRemoveConcertKey = async (): Promise<void> => {
+    if (!concertRemove) return;
+    const field = concertRemove;
+    setRemovingConcertKey(true);
+    try {
+      // An explicit empty string clears the stored key server-side.
+      const updated = await updateMediaManagementSettings({ [field]: '' });
+      onChange((prev) => (prev ? { ...prev, [field]: updated[field] ?? '' } : updated));
+      concertKeys[field].secret.setDraft(null);
+      setConcertRemove(null);
+      onToast(`${concertKeys[field].label} removed`);
+    } catch {
+      onToast(`Failed to remove ${concertKeys[field].label}`, 'error');
+    } finally {
+      setRemovingConcertKey(false);
     }
   };
 
@@ -134,16 +157,21 @@ export const MetadataSourcesPanel: React.FC<MetadataSourcesPanelProps> = ({
       if (!mbFromEnv) {
         payload.mb_mirror_url = settings.mb_mirror_url;
       }
-      if (keyDraft !== null) {
-        payload.acoustid_api_key = keyDraft;
+      if (acoustidKey.draft !== null) {
+        payload.acoustid_api_key = acoustidKey.draft;
       }
-      if (userKeyDraft !== null) {
-        payload.acoustid_user_key = userKeyDraft;
+      if (acoustidUserKey.draft !== null) {
+        payload.acoustid_user_key = acoustidUserKey.draft;
+      }
+      for (const field of Object.keys(concertKeys) as ConcertKeyField[]) {
+        const draft = concertKeys[field].secret.draft;
+        if (draft !== null) payload[field] = draft;
       }
       const updated = await updateMediaManagementSettings(payload);
       onChange(updated);
-      setKeyDraft(null);
-      setUserKeyDraft(null);
+      acoustidKey.setDraft(null);
+      acoustidUserKey.setDraft(null);
+      for (const { secret } of Object.values(concertKeys)) secret.setDraft(null);
       onToast('Metadata sources saved');
     } catch (err) {
       onToast(err instanceof ApiError ? err.message : 'Failed to save metadata sources', 'error');
@@ -245,98 +273,28 @@ export const MetadataSourcesPanel: React.FC<MetadataSourcesPanelProps> = ({
               Identify downloads by their audio via AcoustID when tags are not enough.
             </p>
           </div>
-          <div>
-            <label htmlFor={acoustidKeyId} className={labelClass}>AcoustID API key</label>
-            <div className="flex items-stretch gap-2">
-              <input
-                id={acoustidKeyId}
-                name="acoustid_api_key"
-                type={showKey ? 'text' : 'password'}
-                autoComplete="off"
-                spellCheck={false}
-                value={keyValue}
-                onChange={(e) => setKeyDraft(e.target.value)}
-                onFocus={() => {
-                  // Replacing a masked key discards the whole masked value, including its visible tail.
-                  if (keyMasked) setKeyDraft('');
-                }}
-                onBlur={() => {
-                  // Left empty after focusing a masked key: keep the configured key unchanged.
-                  if (keyDraft === '' && isMaskedKey(serverKey)) setKeyDraft(null);
-                }}
-                placeholder="Application API key"
-                className={`${inputClass} font-mono`}
-              />
-              <TapeDeckButton
-                type="button"
-                size="sm"
-                aria-label={showKey ? 'Hide AcoustID API key' : 'Show AcoustID API key'}
-                title={showKey ? 'Hide key' : 'Show key'}
-                onClick={() => setShowKey((v) => !v)}
-                icon={showKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-              />
-              {serverKey.trim().length > 0 && (
-                <TapeDeckButton
-                  type="button"
-                  size="sm"
-                  aria-label="Remove AcoustID API key"
-                  title="Remove key"
-                  onClick={() => setConfirmRemoveKey(true)}
-                  icon={<Trash2 className="h-4 w-4" />}
-                >
-                  Remove key
-                </TapeDeckButton>
-              )}
-            </div>
+          <SecretKeyField
+            id={acoustidKeyId}
+            name="acoustid_api_key"
+            label="AcoustID API key"
+            placeholder="Application API key"
+            secret={acoustidKey}
+            onRemove={() => setConfirmRemoveKey(true)}
+          >
             <SettingHelp>
-              {keyMasked ? 'A key is configured; click the field to replace it. ' : ''}
+              {acoustidKey.masked ? 'A key is configured; click the field to replace it. ' : ''}
               Get a free application key at acoustid.org/new-application
             </SettingHelp>
-          </div>
+          </SecretKeyField>
           <AdvancedSetting show={showAdvanced}>
-            <div>
-              <label htmlFor={acoustidUserKeyId} className={labelClass}>AcoustID user key</label>
-              <div className="flex items-stretch gap-2">
-                <input
-                  id={acoustidUserKeyId}
-                  name="acoustid_user_key"
-                  type={showUserKey ? 'text' : 'password'}
-                  autoComplete="off"
-                  spellCheck={false}
-                  value={userKeyValue}
-                  onChange={(e) => setUserKeyDraft(e.target.value)}
-                  onFocus={() => {
-                    // Replacing a masked key discards the whole masked value, including its visible tail.
-                    if (userKeyMasked) setUserKeyDraft('');
-                  }}
-                  onBlur={() => {
-                    // Left empty after focusing a masked key: keep the configured key unchanged.
-                    if (userKeyDraft === '' && isMaskedKey(serverUserKey)) setUserKeyDraft(null);
-                  }}
-                  placeholder="User key"
-                  className={`${inputClass} font-mono`}
-                />
-                <TapeDeckButton
-                  type="button"
-                  size="sm"
-                  aria-label={showUserKey ? 'Hide AcoustID user key' : 'Show AcoustID user key'}
-                  title={showUserKey ? 'Hide key' : 'Show key'}
-                  onClick={() => setShowUserKey((v) => !v)}
-                  icon={showUserKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                />
-                {serverUserKey.trim().length > 0 && (
-                  <TapeDeckButton
-                    type="button"
-                    size="sm"
-                    aria-label="Remove AcoustID user key"
-                    title="Remove key"
-                    onClick={() => setConfirmRemoveUserKey(true)}
-                    icon={<Trash2 className="h-4 w-4" />}
-                  >
-                    Remove key
-                  </TapeDeckButton>
-                )}
-              </div>
+            <SecretKeyField
+              id={acoustidUserKeyId}
+              name="acoustid_user_key"
+              label="AcoustID user key"
+              placeholder="User key"
+              secret={acoustidUserKey}
+              onRemove={() => setConfirmRemoveUserKey(true)}
+            >
               <SettingHelp
                 more={
                   <>
@@ -354,7 +312,7 @@ export const MetadataSourcesPanel: React.FC<MetadataSourcesPanelProps> = ({
                   </>
                 }
               >
-                {userKeyMasked ? 'A key is configured; click the field to replace it. ' : ''}
+                {acoustidUserKey.masked ? 'A key is configured; click the field to replace it. ' : ''}
                 Lets TrackSeerr submit fingerprints of files that have MusicBrainz IDs to AcoustID, credited to you.
               </SettingHelp>
               {userKeyConfigured && (
@@ -374,7 +332,7 @@ export const MetadataSourcesPanel: React.FC<MetadataSourcesPanelProps> = ({
                   </a>
                 </div>
               )}
-            </div>
+            </SecretKeyField>
           </AdvancedSetting>
           <div className="space-y-4">
             <div>
@@ -417,6 +375,63 @@ export const MetadataSourcesPanel: React.FC<MetadataSourcesPanelProps> = ({
           </div>
         </div>
 
+        <div className="col-span-full pt-3 border-t border-[#1f1f1f] space-y-4">
+          <div>
+            <h5 className="text-xs font-bold uppercase font-mono text-white">Concert listings</h5>
+            <p className="text-tiny text-neutral-400 font-mono mt-0.5">
+              Keys for the services that list upcoming shows. A service without a key is skipped.
+            </p>
+          </div>
+          <SecretKeyField
+            id={tmKeyId}
+            name="ticketmaster_api_key"
+            label="Ticketmaster API key"
+            placeholder="Consumer key"
+            secret={ticketmasterKey}
+            onRemove={() => setConcertRemove('ticketmaster_api_key')}
+          >
+            <SettingHelp>
+              {ticketmasterKey.masked ? 'A key is configured; click the field to replace it. ' : ''}
+              Free key at{' '}
+              <a
+                href="https://developer.ticketmaster.com"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-[#e599cf] hover:underline inline-flex items-center gap-0.5"
+              >
+                developer.ticketmaster.com
+                <ExternalLink className="h-3 w-3" aria-hidden="true" />
+              </a>
+            </SettingHelp>
+          </SecretKeyField>
+          <SecretKeyField
+            id={seatgeekKeyId}
+            name="seatgeek_client_id"
+            label="SeatGeek client ID"
+            placeholder="Client ID"
+            secret={seatgeekKey}
+            onRemove={() => setConcertRemove('seatgeek_client_id')}
+          >
+            <SettingHelp>
+              {seatgeekKey.masked ? 'A key is configured; click the field to replace it. ' : ''}
+              Optional
+            </SettingHelp>
+          </SecretKeyField>
+          <SecretKeyField
+            id={edmtrainKeyId}
+            name="edmtrain_api_key"
+            label="Edmtrain API key"
+            placeholder="API key"
+            secret={edmtrainKey}
+            onRemove={() => setConcertRemove('edmtrain_api_key')}
+          >
+            <SettingHelp>
+              {edmtrainKey.masked ? 'A key is configured; click the field to replace it. ' : ''}
+              Optional
+            </SettingHelp>
+          </SecretKeyField>
+        </div>
+
         <ActionBar align="end" className="pt-3 col-span-full">
           <TapeDeckButton
             type="submit"
@@ -449,6 +464,16 @@ export const MetadataSourcesPanel: React.FC<MetadataSourcesPanelProps> = ({
         busy={removingUserKey}
       >
         <p>TrackSeerr will stop submitting fingerprints credited to your AcoustID account.</p>
+      </ConfirmDialog>
+      <ConfirmDialog
+        isOpen={concertRemove !== null}
+        title={concertRemove ? `Remove ${concertKeys[concertRemove].label}?` : 'Remove key?'}
+        confirmLabel="Remove key"
+        onConfirm={() => void handleRemoveConcertKey()}
+        onCancel={() => setConcertRemove(null)}
+        busy={removingConcertKey}
+      >
+        <p>Listings from this service stop until a new key is added.</p>
       </ConfirmDialog>
     </MachinedCard>
   );

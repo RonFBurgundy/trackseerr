@@ -154,3 +154,4 @@ export * from './useShowAdvancedSettings';
 export * from './useRowPager';
 export * from './useFocusedRow';
 export * from './useStoreLinks';
+export * from './useConcertLocation';
