@@ -517,3 +517,23 @@ def test_same_provider_duplicates_merged(db: Database) -> None:
     result = cr.run_concert_refresh(db, today=TODAY, fetchers=_fetchers(sp=lambda *a, **k: evs))
     assert result.stored == 1
     assert [r["id"] for r in db.list_concert_events_for_artist("a1", "2026-12-11")] == ["showpass:s2"]
+
+
+def test_title_bullet_separator(db: Database) -> None:
+    _artist(db, "a1", "Tony Romera")
+    idx = cr.build_artist_index(db)
+    assert cr.title_acts("TONY ROMERA • SAT JANUARY 30")[0] == "TONY ROMERA"
+    assert [m[0] for m in cr.match_event(_ev("showpass", "1", "TONY ROMERA • SAT JANUARY 30", []), idx)] == ["a1"]
+    assert cr.title_acts("A · B") == ["A", "B"]
+
+
+def test_saved_show_survives_stale_prune(db: Database) -> None:
+    _artist(db, "a1", "Hedex")
+    _loc(db)
+    first = [_ev("showpass", "s1", "Hedex", [_perf("Hedex")]), _ev("showpass", "s2", "Hedex", [_perf("Hedex")], date_="2027-02-01")]
+    cr.run_concert_refresh(db, today=TODAY, fetchers=_fetchers(sp=lambda *a, **k: first))
+    db.upsert_user("u1", "alice", "a@example.com")
+    assert db.save_concert_show("u1", "showpass:s2") is True
+    result = cr.run_concert_refresh(db, today=TODAY, fetchers=_fetchers(sp=lambda *a, **k: [first[0]]))
+    assert result.pruned == 0
+    assert len(db.list_concert_events_for_artist("a1", "2026-12-11")) == 2

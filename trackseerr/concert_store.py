@@ -430,7 +430,8 @@ class ConcertStoreMixin:
         """Delete a provider's events on/after from_date whose id is not in keep_ids."""
         with self._lock:
             rows = self.conn.execute(
-                "SELECT id FROM concert_events WHERE provider = ? AND local_date >= ?",
+                "SELECT id FROM concert_events WHERE provider = ? AND local_date >= ? "
+                "AND id NOT IN (SELECT event_id FROM user_saved_shows)",
                 (provider, str(from_date)),
             ).fetchall()
             doomed = [str(r["id"]) for r in rows if str(r["id"]) not in keep_ids]

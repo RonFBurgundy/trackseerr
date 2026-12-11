@@ -51,7 +51,7 @@ _TITLE_GENERIC = frozenset({"tour", "live", "presents", "night", "tickets"})
 _TITLE_VENUE_SPLIT = re.compile(r"\s+@\s+")
 _TITLE_ACT_SPLIT = re.compile(
     r"\s+(?:with support from|presented by|featuring|presents|feat\.|with|ft\.|b2b|w\.|w/|vs\.?|\+|&|/|\||-|\u2013|\u2014|x)\s+"
-    r"|\s*[,:]\s*",
+    r"|\s*[,:•·]\s*",
     re.IGNORECASE,
 )
 
