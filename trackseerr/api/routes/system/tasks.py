@@ -25,7 +25,7 @@ from trackseerr.api.schemas.system import (
     TaskProgress,
     TaskRunItem,
 )
-from trackseerr import art_pipeline, inbox, library_health, pack_scanner, process_stats, recycle_bin, seed_cleanup
+from trackseerr import art_pipeline, concert_refresh, inbox, library_health, pack_scanner, process_stats, recycle_bin, seed_cleanup
 from trackseerr.acquisition_worker import acquisition_worker
 from trackseerr.update_check import (
     run_update_check,
@@ -140,6 +140,7 @@ _MANUAL_RUNNABLE = {
     "library_health",
     "recycle_bin_cleanup",
     "inbox_import",
+    "concert_refresh",
     "lidarr_request_retry",
     "scrobble_sync",
     "mix_generation",
@@ -261,6 +262,7 @@ def get_all_scheduled_tasks(
     pi_stat = pack_scanner.get_status(db)
     rb_stat = recycle_bin.get_status()
     inbox_stat = inbox.get_status()
+    concert_stat = concert_refresh.get_status()
     mig_stat = lidarr_migration_job.get_status()
     try:
         lh_run = db.get_last_library_health_run() or {}
@@ -367,6 +369,11 @@ def get_all_scheduled_tasks(
         "inbox_import": (
             "running" if (inbox_stat.get("running") or "inbox_import" in _running_tasks) else "idle",
             (inbox_stat.get("last_run") or {}).get("finished_at"),
+            False,
+        ),
+        "concert_refresh": (
+            "running" if (concert_stat.get("running") or "concert_refresh" in _running_tasks) else "idle",
+            (concert_stat.get("last_run") or {}).get("finished_at"),
             False,
         ),
         "lidarr_request_retry": (
@@ -761,6 +768,9 @@ def run_scheduled_task(  # noqa: C901, PLR0915
     elif task_id == "inbox_import":
         if not inbox.start_inbox_import_async(db, config):
             return {"success": True, "message": "Task 'inbox_import' is already running"}
+    elif task_id == "concert_refresh":
+        if not concert_refresh.start_concert_refresh_async(db, config):
+            return {"success": True, "message": "Task 'concert_refresh' is already running"}
     elif task_id == "library_health":
         music_root = Path(db.get_media_management_settings().get("root_folder_path") or "/music")
         if not library_health.start_check_async(db, media_server, music_root=music_root):

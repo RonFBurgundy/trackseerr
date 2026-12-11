@@ -1,0 +1,200 @@
+"""Tests for the daily concert refresh: areas, matching, dedupe, provider failures, pruning."""
+
+from collections.abc import Generator
+from datetime import date
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from trackseerr import concert_refresh as cr
+from trackseerr.concert_providers import ConcertProviderError, ProviderAuthError
+from trackseerr.storage import Database
+
+TODAY = date(2026, 12, 11)
+
+
+@pytest.fixture
+def db(tmp_path: Path) -> Generator[Database, None, None]:
+    database = Database(str(tmp_path / "refresh.db"))
+    try:
+        yield database
+    finally:
+        database.close()
+
+
+def _artist(db: Database, artist_id: str, name: str, mbid: str | None = None, tracks: int = 0) -> None:
+    payload: dict[str, Any] = {"id": artist_id, "name": name, "monitored": True}
+    if mbid:
+        payload["foreign_artist_id"] = mbid
+    db.upsert_library_artist(payload)
+    if tracks:
+        db.upsert_library_album({"id": f"alb-{artist_id}", "artist_id": artist_id, "title": "A", "monitored": True})
+        for i in range(tracks):
+            db.upsert_library_track(
+                {"id": f"t-{artist_id}-{i}", "album_id": f"alb-{artist_id}", "artist_id": artist_id,
+                 "title": f"T{i}", "track_number": i + 1, "disc_number": 1, "monitored": True}
+            )
+
+
+def _loc(db: Database, user_id: str = "u1", lat: float = 51.0, lng: float = -114.0, radius: int = 50) -> None:
+    db.conn.execute("INSERT OR IGNORE INTO users (id, username) VALUES (?, ?)", (user_id, user_id))
+    db.conn.commit()
+    db.set_concert_location(user_id, "Home", lat, lng, "CA", radius)
+
+
+def _ev(provider: str, eid: str, name: str, performers: list[dict[str, Any]], *, date_: str = "2027-01-10",
+        venue: str = "The Hall", lat: float | None = 51.0, lng: float | None = -114.0,
+        ticket_url: str | None = "http://t") -> dict[str, Any]:
+    return {
+        "id": f"{provider}:{eid}", "provider": provider, "provider_event_id": eid, "name": name,
+        "starts_at": None, "local_date": date_, "venue_name": venue, "city": "X", "region": None,
+        "country_code": "CA", "latitude": lat, "longitude": lng, "ticket_url": ticket_url,
+        "image_url": None, "performers": performers,
+    }
+
+
+def _perf(name: str, mbid: str | None = None, role: str = "headliner") -> dict[str, Any]:
+    return {"name": name, "mbid": mbid, "role": role}
+
+
+def _fetchers(tm: Any = None, sp: Any = None, mb: Any = None) -> dict[str, Any]:
+    def boom(*a: Any, **k: Any) -> list[dict[str, Any]]:
+        raise AssertionError("unexpected provider call")
+
+    return {"ticketmaster": tm or boom, "showpass": sp or (lambda *a, **k: []), "musicbrainz": mb or (lambda *a, **k: [])}
+
+
+def _set_key(db: Database, key: str) -> None:
+    db.get_media_management_settings()
+    db.conn.execute("UPDATE media_management_settings SET ticketmaster_api_key = ? WHERE id = 1", (key,))
+    db.conn.commit()
+
+
+def test_no_locations_makes_no_calls(db: Database) -> None:
+    result = cr.run_concert_refresh(db, today=TODAY, fetchers=_fetchers())
+    assert result.summary() == "No one has set a location for concerts yet"
+
+
+def test_pull_areas_merges_nearby_users() -> None:
+    areas = cr.pull_areas([
+        {"latitude": 51.0, "longitude": -114.0, "radius_km": 50},
+        {"latitude": 51.1, "longitude": -114.0, "radius_km": 30},
+        {"latitude": 45.0, "longitude": -75.0, "radius_km": 40},
+    ])
+    assert len(areas) == 2
+    assert areas[0][2] >= 50 and areas[0][2] == round(30 + 11.1) or areas[0][2] == 50
+    assert areas[1] == (45.0, -75.0, 40)
+
+
+def test_match_by_mbid_then_name(db: Database) -> None:
+    _artist(db, "a1", "Hedex", mbid="mb-1")
+    _artist(db, "a2", "Sub Focus")
+    idx = cr.build_artist_index(db)
+    ev = _ev("ticketmaster", "1", "Show", [_perf("Totally Different", "mb-1"), _perf("sub focus", None, "support")])
+    assert cr.match_event(ev, idx) == [("a1", "Totally Different", "headliner"), ("a2", "sub focus", "support")]
+
+
+def test_ambiguous_name_not_matched(db: Database) -> None:
+    _artist(db, "a1", "Nirvana")
+    _artist(db, "a2", "Nirvana")
+    idx = cr.build_artist_index(db)
+    assert cr.match_event(_ev("ticketmaster", "1", "x", [_perf("Nirvana")]), idx) == []
+
+
+def test_title_match_whole_words_only(db: Database) -> None:
+    _artist(db, "a1", "Hedex")
+    _artist(db, "a2", "Low")
+    _artist(db, "a3", "Lowel Ltd")
+    idx = cr.build_artist_index(db)
+    assert [m[0] for m in cr.match_event(_ev("showpass", "1", "Hedex - Nu Era Tour", []), idx)] == ["a1"]
+    assert cr.match_event(_ev("showpass", "2", "Lowell", []), idx) == []
+    assert cr.match_event(_ev("showpass", "3", "Low live tonight", []), idx) == []
+
+
+def test_unmatched_events_not_stored(db: Database) -> None:
+    _artist(db, "a1", "Hedex")
+    _loc(db)
+    ev = [_ev("showpass", "1", "Nobody Known", [_perf("Nobody")])]
+    result = cr.run_concert_refresh(db, today=TODAY, fetchers=_fetchers(sp=lambda *a, **k: ev))
+    assert result.stored == 0
+    assert db.list_concert_events_near(51.0, -114.0, 100, "2026-12-11") == []
+
+
+def test_dedupe_prefers_ticketmaster(db: Database) -> None:
+    _artist(db, "a1", "Hedex")
+    _loc(db)
+    _set_key(db, "k")
+    tm = [_ev("ticketmaster", "t1", "Hedex", [_perf("Hedex")], venue="The  Hall!")]
+    sp = [_ev("showpass", "s1", "Hedex", [_perf("Hedex")])]
+    result = cr.run_concert_refresh(
+        db, today=TODAY, fetchers=_fetchers(tm=lambda *a, **k: tm, sp=lambda *a, **k: sp)
+    )
+    assert result.stored == 1
+    rows = db.list_concert_events_for_artist("a1", "2026-12-11")
+    assert [r["provider"] for r in rows] == ["ticketmaster"]
+
+
+def test_ticketmaster_skipped_without_key(db: Database) -> None:
+    _loc(db)
+    result = cr.run_concert_refresh(db, today=TODAY, fetchers=_fetchers())
+    assert result.skipped == {"ticketmaster": "no key"}
+    assert "Ticketmaster: no key" in result.summary()
+
+
+def test_auth_error_skips_provider_others_continue(db: Database) -> None:
+    _artist(db, "a1", "Hedex")
+    _loc(db, "u1", 51.0, -114.0)
+    _loc(db, "u2", 45.0, -75.0)
+    _set_key(db, "bad")
+    calls: list[int] = []
+
+    def tm(*a: Any, **k: Any) -> list[dict[str, Any]]:
+        calls.append(1)
+        raise ProviderAuthError("401")
+
+    sp = [_ev("showpass", "s1", "Hedex", [_perf("Hedex")])]
+    result = cr.run_concert_refresh(db, today=TODAY, fetchers=_fetchers(tm=tm, sp=lambda *a, **k: sp))
+    assert len(calls) == 1
+    assert result.errors["ticketmaster"] == "key rejected"
+    assert result.stored >= 1
+
+
+def test_provider_error_continues(db: Database) -> None:
+    _artist(db, "a1", "Hedex")
+    _loc(db)
+
+    def sp(*a: Any, **k: Any) -> list[dict[str, Any]]:
+        raise ConcertProviderError("boom")
+
+    result = cr.run_concert_refresh(db, today=TODAY, fetchers=_fetchers(sp=sp))
+    assert result.errors["showpass"] == "boom"
+
+
+def test_musicbrainz_events_outside_areas_dropped(db: Database) -> None:
+    _artist(db, "a1", "Hedex", mbid="mb-1", tracks=2)
+    _loc(db)
+    near = _ev("musicbrainz", "m1", "Hedex", [_perf("Hedex", "mb-1")])
+    far = _ev("musicbrainz", "m2", "Hedex", [_perf("Hedex", "mb-1")], date_="2027-02-01", lat=40.0, lng=-80.0)
+    nocoord = _ev("musicbrainz", "m3", "Hedex", [_perf("Hedex", "mb-1")], date_="2027-03-01", lat=None, lng=None)
+    result = cr.run_concert_refresh(
+        db, today=TODAY, fetchers=_fetchers(mb=lambda mbid, s, e: [near, far, nocoord])
+    )
+    assert result.stored == 1
+    assert result.fetched["musicbrainz"] == 3
+
+
+def test_prunes_past_events(db: Database) -> None:
+    _artist(db, "a1", "Hedex")
+    _loc(db)
+    db.upsert_concert_events([_ev("showpass", "old", "Hedex", [], date_="2026-01-01")])
+    result = cr.run_concert_refresh(db, today=TODAY, fetchers=_fetchers())
+    assert result.pruned == 1
+
+
+def test_summary_line() -> None:
+    r = cr.RefreshResult(areas=1, fetched={"ticketmaster": 120, "showpass": 18, "musicbrainz": 4}, stored=142,
+                         skipped={"ticketmaster": "no key"})
+    assert r.summary() == (
+        "142 shows by your artists near 1 area (Ticketmaster 120, Showpass 18, MusicBrainz 4); Ticketmaster: no key"
+    )
