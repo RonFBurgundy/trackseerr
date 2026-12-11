@@ -1079,6 +1079,12 @@ class WantedBacklogWorker:
             "pinned_dropped": 0,
         }
         try:
+            cleared_collecting = db.clear_collected_albums()
+            if cleared_collecting > 0:
+                logger.info("Cleared 'getting it myself' on %d completed album(s)", cleared_collecting)
+        except sqlite3.Error as exc:
+            logger.warning("Failed to clear completed 'getting it myself' albums: %s", exc)
+        try:
             stats["pinned_woken"] = check_pinned_users_online(db)
             pinned_counts = retry_due_pins(db)
             stats["pinned_due"] = pinned_counts["due"]

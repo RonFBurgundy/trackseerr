@@ -315,6 +315,7 @@ def native_wanted_record(row: dict[str, Any], kind: str) -> dict[str, Any]:
         "item_type": "track",
         "release_date": row.get("release_date"),
         "monitored": bool(row.get("monitored", 1)),
+        "collecting": bool(row.get("collecting_since")),
         "last_searched_at": _iso(row.get("last_searched_at")),
         "added_at": _iso(row.get("added_at")),
     }

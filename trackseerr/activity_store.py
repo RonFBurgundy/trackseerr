@@ -396,7 +396,8 @@ class ActivityStoreMixin:
                t.title AS title, COALESCE(NULLIF(al.release_date, ''), CAST(al.year AS TEXT)) AS release_date,
                t.monitored AS monitored, t.last_searched_at AS last_searched_at,
                t.created_at AS added_at,
-               ar.quality_profile_id AS quality_profile_id
+               ar.quality_profile_id AS quality_profile_id,
+               al.collecting_since AS collecting_since
     """
 
     def list_wanted(
@@ -526,6 +527,7 @@ class ActivityStoreMixin:
               AND al.monitored = 1
               AND ar.monitored = 1
               AND f.id IS NULL
+              AND al.collecting_since IS NULL
               AND {album_released_sql("al")}
             ORDER BY (t.last_searched_at IS NOT NULL) ASC, t.last_searched_at ASC,
                      ar.name ASC, al.year ASC, t.disc_number ASC, t.track_number ASC
@@ -571,6 +573,7 @@ class ActivityStoreMixin:
               AND al.monitored = 1
               AND ar.monitored = 1
               AND f.cutoff_met = 0
+              AND al.collecting_since IS NULL
               AND {_SAME_FOLDER_TWIN_MET}
             ORDER BY (t.last_searched_at IS NOT NULL) ASC, t.last_searched_at ASC,
                      ar.name ASC, al.year ASC, t.disc_number ASC, t.track_number ASC

@@ -17,6 +17,7 @@ class WantedRecord(ApiModel):
     item_type: str
     release_date: Optional[str] = None
     monitored: bool
+    collecting: bool = False
     last_searched_at: Optional[str] = None
     added_at: Optional[str] = None
     # Cutoff list only: the key is absent from the missing list.
