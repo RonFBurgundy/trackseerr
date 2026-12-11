@@ -105,7 +105,7 @@ def search_library_route(
     return search_library(db, q, limit)
 
 _STATUS_QUERY = Query(
-    description="Status-light filter: monitored, unmonitored, missing, upgrade, done, active, upcoming; artists also ended",
+    description="Status-light filter: monitored, unmonitored, collecting, missing, upgrade, done, active, upcoming; artists also ended",
 )
 
 

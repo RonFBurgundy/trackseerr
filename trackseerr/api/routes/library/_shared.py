@@ -596,16 +596,27 @@ def _cutoff_unmet_counts(
     return results
 
 
-def _missing_monitored_counts(
+def _collecting_missing_counts(
     db: Database, column: Literal["album_id", "artist_id"], ids: list[str]
 ) -> dict[str, int]:
-    """Per-id count of monitored tracks on monitored albums without a file."""
+    """Per-id count of missing monitored tracks on "Getting it myself" albums."""
+    return _missing_monitored_counts(db, column, ids, collecting_only=True)
+
+
+def _missing_monitored_counts(
+    db: Database, column: Literal["album_id", "artist_id"], ids: list[str], *, collecting_only: bool = False
+) -> dict[str, int]:
+    """Per-id count of monitored tracks on monitored albums without a file.
+
+    With ``collecting_only`` only albums marked "Getting it myself" are counted.
+    """
     col_expr = _CUTOFF_COLUMNS.get(column)
     if col_expr is None:
         raise ValueError(f"Unsupported missing count column: {column!r}")
     if not ids:
         return {}
     results: dict[str, int] = {}
+    collecting_sql = "AND y.collecting_since IS NOT NULL " if collecting_only else ""
     with db.reader() as conn:
         for chunk in _chunked(ids, 500):
             placeholders = ",".join("?" for _ in chunk)
@@ -613,7 +624,8 @@ def _missing_monitored_counts(
                 f"SELECT {col_expr}, COUNT(*) "
                 "FROM library_tracks t "
                 "JOIN library_albums y ON y.id = t.album_id "
-                f"WHERE y.monitored = 1 AND t.monitored = 1 AND +t.has_file = 0 AND {col_expr} IN ({placeholders}) "
+                f"WHERE y.monitored = 1 AND t.monitored = 1 AND +t.has_file = 0 {collecting_sql}"
+                f"AND {col_expr} IN ({placeholders}) "
                 f"GROUP BY {col_expr}"
             )
             for row in conn.execute(query, list(chunk)).fetchall():
@@ -640,6 +652,7 @@ def _enrich_artists(db: Database, artists: list[dict[str, Any]]) -> list[dict[st
     str_artist_ids = [str(aid) for aid in artist_ids]
     cutoff_counts = _cutoff_unmet_counts(db, "artist_id", str_artist_ids)
     missing_counts = _missing_monitored_counts(db, "artist_id", str_artist_ids)
+    collecting_counts = _collecting_missing_counts(db, "artist_id", str_artist_ids)
     tag_ids = db.get_artist_tags_map(artist_ids)
 
     results: list[dict[str, Any]] = []
@@ -653,6 +666,7 @@ def _enrich_artists(db: Database, artists: list[dict[str, Any]]) -> list[dict[st
         a_dict["track_file_count"] = tfc
         a_dict["cutoff_unmet_track_count"] = cutoff_counts.get(str(artist["id"]), 0)
         a_dict["missing_track_count"] = missing_counts.get(str(artist["id"]), 0)
+        a_dict["collecting_missing_track_count"] = collecting_counts.get(str(artist["id"]), 0)
         a_dict["image_url"] = artist_tile_image_url(a_dict)
         results.append(a_dict)
     return _with_discovery_ids(db, results)
@@ -729,6 +743,7 @@ def _enrich_albums(db: Database, albums: list[dict[str, Any]]) -> list[dict[str,
     str_album_ids = [str(aid) for aid in album_ids]
     cutoff_counts = _cutoff_unmet_counts(db, "album_id", str_album_ids)
     missing_counts = _missing_monitored_counts(db, "album_id", str_album_ids)
+    collecting_counts = _collecting_missing_counts(db, "album_id", str_album_ids)
 
     results: list[dict[str, Any]] = []
     for album in albums:
@@ -742,14 +757,15 @@ def _enrich_albums(db: Database, albums: list[dict[str, Any]]) -> list[dict[str,
         a_dict["track_file_count"] = track_file_counts.get(album["id"], 0)
         a_dict["cutoff_unmet_track_count"] = cutoff_counts.get(str(album["id"]), 0)
         a_dict["missing_track_count"] = missing_counts.get(str(album["id"]), 0)
+        a_dict["collecting_missing_track_count"] = collecting_counts.get(str(album["id"]), 0)
         a_dict["cover_url"] = _versioned_art_url("album", album["id"], a_dict.get("art_version"), a_dict.get("cover_url"))
         results.append(a_dict)
     return results
 
 def _batch_load_track_enrichment(
     db: Database, tracks: list[dict[str, Any]]
-) -> tuple[dict[Any, str], dict[Any, str], dict[Any, dict[str, Any]]]:
-    """Batch-loads artist names, album titles, and library files for a page of tracks."""
+) -> tuple[dict[Any, str], dict[Any, str], dict[Any, dict[str, Any]], set[str]]:
+    """Batch-loads artist names, album titles, library files and collecting album ids for a page of tracks."""
     distinct_artist_ids = [aid for aid in {t.get("artist_id") for t in tracks} if aid]
     distinct_album_ids = [aid for aid in {t.get("album_id") for t in tracks} if aid]
     track_ids = list(dict.fromkeys(t["id"] for t in tracks if t.get("id") is not None))
@@ -757,6 +773,7 @@ def _batch_load_track_enrichment(
     artist_cache: dict[Any, str] = {}
     album_cache: dict[Any, str] = {}
     files_by_track: dict[Any, dict[str, Any]] = {}
+    collecting_albums: set[str] = set()
 
     with db.reader() as conn:
         if distinct_artist_ids:
@@ -775,13 +792,15 @@ def _batch_load_track_enrichment(
             for chunk in _chunked(distinct_album_ids, 500):
                 placeholders = ",".join("?" for _ in chunk)
                 cur = conn.execute(
-                    f"SELECT id, title FROM library_albums WHERE id IN ({placeholders})",
+                    f"SELECT id, title, collecting_since FROM library_albums WHERE id IN ({placeholders})",
                     list(chunk),
                 )
                 for r in cur.fetchall():
                     val = r[1] if r[1] is not None else "Unknown Album"
                     album_cache[r[0]] = val
                     album_cache[str(r[0])] = val
+                    if r[2]:
+                        collecting_albums.add(str(r[0]))
 
         if track_ids:
             for chunk in _chunked(track_ids, 500):
@@ -798,14 +817,14 @@ def _batch_load_track_enrichment(
                         files_by_track[str_tid] = mapped
                         files_by_track[tid] = mapped
 
-    return artist_cache, album_cache, files_by_track
+    return artist_cache, album_cache, files_by_track, collecting_albums
 
 def _enrich_tracks(db: Database, tracks: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Attaches artist name, album title and the linked library file to library tracks."""
     if not tracks:
         return []
 
-    artist_cache, album_cache, files_by_track = _batch_load_track_enrichment(db, tracks)
+    artist_cache, album_cache, files_by_track, collecting_albums = _batch_load_track_enrichment(db, tracks)
     filed_tracks_cache: dict[str, list[dict[str, Any]]] = {}
 
     for t in tracks:
@@ -820,6 +839,7 @@ def _enrich_tracks(db: Database, tracks: list[dict[str, Any]]) -> list[dict[str,
             t["album_title"] = album_cache.get(alb_id, album_cache.get(str(alb_id), "Unknown Album"))
         else:
             t["album_title"] = "Unknown Album"
+        t["album_collecting"] = str(alb_id) in collecting_albums if alb_id else False
 
         tid = t.get("id")
         t["file"] = files_by_track.get(tid, files_by_track.get(str(tid))) if tid is not None else None
