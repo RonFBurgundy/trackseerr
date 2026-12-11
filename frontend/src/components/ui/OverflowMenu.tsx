@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { MoreVertical } from 'lucide-react';
+import { ChevronDown, ChevronRight, MoreVertical } from 'lucide-react';
 
 export interface OverflowMenuItem {
   key: string;
@@ -12,6 +12,8 @@ export interface OverflowMenuItem {
   highlight?: boolean;
   title?: string;
   onSelect: () => void;
+  /** Optional nested items revealed inline when this disclosure row is toggled. */
+  children?: OverflowMenuItem[];
 }
 
 const GUTTER = 16;
@@ -28,6 +30,8 @@ export interface OverflowMenuProps {
   label: string;
   attention?: boolean;
   triggerIcon?: React.ReactNode;
+  /** When set, renders a full-width labelled TapeDeck-style trigger button instead of the icon-only button. */
+  triggerLabel?: string;
   triggerBadge?: React.ReactNode;
   className?: string;
 }
@@ -38,17 +42,31 @@ export const OverflowMenu: React.FC<OverflowMenuProps> = ({
   label,
   attention = false,
   triggerIcon,
+  triggerLabel,
   triggerBadge,
   className = '',
 }) => {
   const [open, setOpen] = useState<boolean>(false);
+  const [expandedKeys, setExpandedKeys] = useState<ReadonlySet<string>>(() => new Set());
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const menuId = useId();
   const [pos, setPos] = useState<MenuPosition | null>(null);
 
-  const close = useCallback((): void => setOpen(false), []);
+  const close = useCallback((): void => {
+    setOpen(false);
+    setExpandedKeys(new Set());
+  }, []);
+
+  const toggleExpanded = useCallback((key: string): void => {
+    setExpandedKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }, []);
 
   const place = useCallback((): void => {
     const trigger = triggerRef.current;
@@ -74,7 +92,7 @@ export const OverflowMenu: React.FC<OverflowMenuProps> = ({
       return;
     }
     place();
-  }, [open, place]);
+  }, [open, place, expandedKeys]);
 
   useEffect(() => {
     if (!open) return;
@@ -145,21 +163,37 @@ export const OverflowMenu: React.FC<OverflowMenuProps> = ({
 
   if (items.length === 0) return null;
 
-  const triggerLabel = attention ? `${label} (needs attention)` : label;
+  const triggerAriaLabel = attention ? `${label} (needs attention)` : label;
 
   return (
     <div ref={rootRef} className={`relative ${className}`} onKeyDown={open ? onMenuKeyDown : undefined}>
       <button
         ref={triggerRef}
         type="button"
-        aria-label={triggerLabel}
+        aria-label={triggerAriaLabel}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
-        onClick={() => setOpen((v) => !v)}
-        className="relative inline-flex h-9 w-9 items-center justify-center rounded-[3px] text-neutral-400 hover:text-white hover:bg-[#1c1c1c] focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
+        onClick={() => {
+          if (open) close();
+          else setOpen(true);
+        }}
+        className={
+          triggerLabel
+            ? "tape-deck-btn relative inline-flex w-full items-center justify-center gap-1.5 sm:gap-2 font-semibold after:absolute after:content-[''] after:inset-x-0 after:-inset-y-[2px] sm:after:hidden uppercase tracking-wider select-none rounded-[3px] transition-all duration-75 active:translate-y-[2px] text-xs px-2.5 py-1 min-h-[36px] sm:py-1.5 sm:min-h-[32px] text-neutral-300 hover:text-white focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
+            : 'relative inline-flex h-9 w-9 items-center justify-center rounded-[3px] text-neutral-400 hover:text-white hover:bg-[#1c1c1c] focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]'
+        }
       >
-        {triggerIcon ?? <MoreVertical className="h-5 w-5" />}
+        {triggerLabel ? (
+          <>
+            {triggerIcon && (
+              <span className="inline-flex shrink-0 items-center justify-center">{triggerIcon}</span>
+            )}
+            <span>{triggerLabel}</span>
+          </>
+        ) : (
+          triggerIcon ?? <MoreVertical className="h-5 w-5" />
+        )}
         {triggerBadge ? (
           <span aria-hidden="true" className="pointer-events-none absolute top-1 right-1 flex items-center justify-center">
             {triggerBadge}
@@ -179,31 +213,86 @@ export const OverflowMenu: React.FC<OverflowMenuProps> = ({
           role="menu"
           aria-label={label}
           style={{ top: pos?.top ?? 0, right: pos?.right ?? 0, visibility: pos ? 'visible' : 'hidden' }}
-          className="fixed z-[70] min-w-[11rem] rounded-[4px] border border-[#2a2a2a] bg-[#181818] py-1 shadow-[0_8px_20px_rgba(0,0,0,0.6)]"
+          className="fixed z-[70] max-h-[calc(100dvh-2rem)] overflow-y-auto min-w-[11rem] rounded-[4px] border border-[#2a2a2a] bg-[#181818] py-1 shadow-[0_8px_20px_rgba(0,0,0,0.6)]"
         >
-          {items.map((item) => (
-            <button
-              key={item.key}
-              type="button"
-              role={item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
-              aria-checked={item.checked}
-              disabled={item.disabled}
-              title={item.title}
-              onClick={() => {
-                close();
-                item.onSelect();
-              }}
-              className={`flex min-h-[36px] w-full items-center gap-2 px-3 text-left text-xs font-mono ${
-                item.highlight ? 'text-[#e5a00d]' : 'text-neutral-200'
-              } hover:bg-[#1c1c1c] disabled:opacity-50 focus:outline-none focus-visible:bg-[#1c1c1c]`}
-            >
-              {item.icon}
-              <span className="flex-1">{item.label}</span>
-              {item.checked !== undefined && (
-                <span className={item.checked ? 'text-[#e5a00d]' : 'text-neutral-500'}>{item.checked ? 'On' : 'Off'}</span>
-              )}
-            </button>
-          ))}
+          {items.map((item) => {
+            const hasChildren = Boolean(item.children && item.children.length > 0);
+            const isExpanded = hasChildren && expandedKeys.has(item.key);
+            if (hasChildren) {
+              return (
+                <React.Fragment key={item.key}>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    aria-expanded={isExpanded}
+                    disabled={item.disabled}
+                    title={item.title}
+                    onClick={() => toggleExpanded(item.key)}
+                    className={`flex min-h-[36px] w-full items-center gap-2 px-3 text-left text-xs font-mono ${
+                      item.highlight ? 'text-[#e5a00d]' : 'text-neutral-200'
+                    } hover:bg-[#1c1c1c] disabled:opacity-50 focus:outline-none focus-visible:bg-[#1c1c1c]`}
+                  >
+                    {item.icon}
+                    <span className="flex-1">{item.label}</span>
+                    {isExpanded ? (
+                      <ChevronDown className="h-3.5 w-3.5 shrink-0 text-neutral-400" />
+                    ) : (
+                      <ChevronRight className="h-3.5 w-3.5 shrink-0 text-neutral-400" />
+                    )}
+                  </button>
+                  {isExpanded &&
+                    item.children?.map((child) => (
+                      <button
+                        key={child.key}
+                        type="button"
+                        role={child.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
+                        aria-checked={child.checked}
+                        disabled={child.disabled}
+                        title={child.title}
+                        onClick={() => {
+                          close();
+                          child.onSelect();
+                        }}
+                        className={`flex min-h-[36px] w-full items-center gap-2 pl-7 pr-3 text-left text-xs font-mono ${
+                          child.highlight ? 'text-[#e5a00d]' : 'text-neutral-200'
+                        } hover:bg-[#1c1c1c] disabled:opacity-50 focus:outline-none focus-visible:bg-[#1c1c1c]`}
+                      >
+                        {child.icon}
+                        <span className="flex-1">{child.label}</span>
+                        {child.checked !== undefined && (
+                          <span className={child.checked ? 'text-[#e5a00d]' : 'text-neutral-500'}>
+                            {child.checked ? 'On' : 'Off'}
+                          </span>
+                        )}
+                      </button>
+                    ))}
+                </React.Fragment>
+              );
+            }
+            return (
+              <button
+                key={item.key}
+                type="button"
+                role={item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
+                aria-checked={item.checked}
+                disabled={item.disabled}
+                title={item.title}
+                onClick={() => {
+                  close();
+                  item.onSelect();
+                }}
+                className={`flex min-h-[36px] w-full items-center gap-2 px-3 text-left text-xs font-mono ${
+                  item.highlight ? 'text-[#e5a00d]' : 'text-neutral-200'
+                } hover:bg-[#1c1c1c] disabled:opacity-50 focus:outline-none focus-visible:bg-[#1c1c1c]`}
+              >
+                {item.icon}
+                <span className="flex-1">{item.label}</span>
+                {item.checked !== undefined && (
+                  <span className={item.checked ? 'text-[#e5a00d]' : 'text-neutral-500'}>{item.checked ? 'On' : 'Off'}</span>
+                )}
+              </button>
+            );
+          })}
         </div>,
         document.body
       )}

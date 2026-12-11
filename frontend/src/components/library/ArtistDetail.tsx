@@ -12,6 +12,7 @@ import {
   Radio,
   RefreshCw,
   Search,
+  ShoppingBag,
   Shuffle,
   Tag,
   User,
@@ -416,14 +417,20 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
       });
     }
   }
-  for (const link of artistStoreLinks) {
+  if (artistStoreLinks.length > 0) {
     artistToolItems.push({
-      key: `store-${link.store}-${link.url}`,
-      label: link.kind === 'direct' ? `Buy on ${link.label}` : link.label,
-      icon: <ExternalLink className="h-3.5 w-3.5" />,
-      onSelect: () => {
-        window.open(link.url, '_blank', 'noopener,noreferrer');
-      },
+      key: 'where-to-buy',
+      label: 'Where to buy',
+      icon: <ShoppingBag className="h-3.5 w-3.5" />,
+      onSelect: () => {},
+      children: artistStoreLinks.map((link) => ({
+        key: `store-${link.store}-${link.url}`,
+        label: link.label,
+        icon: <ExternalLink className="h-3.5 w-3.5" />,
+        onSelect: () => {
+          window.open(link.url, '_blank', 'noopener,noreferrer');
+        },
+      })),
     });
   }
 
