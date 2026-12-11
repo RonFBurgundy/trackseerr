@@ -38,6 +38,7 @@ from trackseerr.media_servers.refresh_scheduler import request_library_refresh
 from trackseerr.naming import MAX_NAME_BYTES, truncate_utf8_bytes
 from trackseerr.recycle_bin import EXCLUDED_DIRNAMES, is_system_dirname, is_system_filename
 from trackseerr.redaction import safe_exc
+from trackseerr.lidarr_release import _fold
 from trackseerr.storage_common import compact_library_name
 
 logger = logging.getLogger(__name__)
@@ -994,13 +995,25 @@ def _is_confident_weak_finding(detail: Any) -> bool:
         title = detail.get("title")
         if not isinstance(file_title, str) or not isinstance(title, str):
             return False
-        compact_file = compact_library_name(file_title)
-        if not compact_file or compact_file != compact_library_name(title):
+        compact_file = compact_library_name(_fold(file_title))
+        if not compact_file or compact_file != compact_library_name(_fold(title)):
             return False
         return not (both_dur_positive and abs(file_dur - track_dur) > 3.0)
     if reason == "title_tie_duration":
         return both_dur_positive and abs(file_dur - track_dur) <= 3.0
     return False
+
+
+def clear_weak_match(db: Any, path: str) -> bool:
+    """Clears any open weak-match finding for ``path`` after a strong import. Never raises."""
+    delete_fn = getattr(db, "delete_library_health_finding_by_path", None)
+    if not callable(delete_fn):
+        return False
+    try:
+        return int(delete_fn(path, kind=KIND_WEAK)) > 0
+    except sqlite3.Error as exc:
+        logger.warning("Could not clear weak-match finding for %s: %s", path, safe_exc(exc))
+        return False
 
 
 def resolve_confident_weak_findings(db: Any) -> int:
@@ -1215,6 +1228,7 @@ __all__ = [
     "classify_unindexed",
     "group_findings",
     "is_running",
+    "clear_weak_match",
     "record_weak_match",
     "run_check",
     "shorten_long_name",

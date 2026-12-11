@@ -17,7 +17,7 @@ import {
   ChevronDown,
 } from 'lucide-react';
 import type { Schema } from '@/types/apiSchema';
-import type { DiscoveryItem, Playlist, User } from '@/types/models';
+import type { DiscoveryItem, DiscoveryStatus, Playlist, User } from '@/types/models';
 import { parseTrackCount } from '@/lib/trackCount';
 import type { ImportPlaylistPayload } from '@/services/playlistService';
 import { setPlaylistServers } from '@/services/playlistService';
@@ -108,9 +108,9 @@ export interface PlaylistsViewProps {
   /** False when the server has no mixes (Subsonic): the Mixes section is hidden. */
   mixesEnabled?: boolean;
   /** Request a catalog song found through a playlist's Fix panel. */
-  onRequestItem?: (item: DiscoveryItem) => Promise<void>;
+  onRequestItem?: (item: DiscoveryItem) => Promise<DiscoveryStatus | void>;
   /** IDs of discovery items requested during this session. */
-  requestedIds?: ReadonlySet<string>;
+  requestedIds?: ReadonlyMap<string, DiscoveryStatus>;
 }
 
 interface TargetPillsProps {
@@ -1144,6 +1144,9 @@ const SyncPlaylistsPanel: React.FC<PlaylistsViewProps> = ({
         playlistName={tracksModalPlaylist?.name ?? ''}
         isAdmin={isAdmin}
         requestedIds={requestedIds}
+        onTracksChanged={() => {
+          void missingHook.reload();
+        }}
         onRequest={
           onRequestItem ??
           (async () => {

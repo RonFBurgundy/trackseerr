@@ -1296,6 +1296,90 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/discovery/for-me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get For Me
+         * @description Returns the personalized For Me discovery feed for the signed-in user.
+         */
+        get: operations["get_for_me_api_discovery_for_me_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/discovery/for-me/layout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get For Me Layout
+         * @description Returns the signed-in user's Discover row order and visibility preferences.
+         */
+        get: operations["get_for_me_layout_api_discovery_for_me_layout_get"];
+        /**
+         * Update For Me Layout
+         * @description Replaces the signed-in user's Discover row order and visibility preferences.
+         */
+        put: operations["update_for_me_layout_api_discovery_for_me_layout_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/discovery/for-me/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Refresh For Me
+         * @description Forces a fresh rebuild of the personalized For Me discovery feed.
+         */
+        post: operations["refresh_for_me_api_discovery_for_me_refresh_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/discovery/for-me/rows/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get For Me Row
+         * @description Returns a paginated slice of a single For Me discovery row.
+         */
+        get: operations["get_for_me_row_api_discovery_for_me_rows__key__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/discovery/new-releases": {
         parameters: {
             query?: never;
@@ -2593,6 +2677,26 @@ export interface paths {
         get: operations["get_availability_api_library_availability_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/availability/annotate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Batch-annotate discovery items with library availability and request status
+         * @description Core-only batch annotation endpoint for gateway discovery parity.
+         */
+        post: operations["annotate_availability_api_library_availability_annotate_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7469,6 +7573,20 @@ export interface components {
             /** Skipped Excluded */
             skipped_excluded?: number | null;
         };
+        /**
+         * AnnotatedItemStatus
+         * @description Per-item availability and request status returned by Core batch annotation.
+         */
+        AnnotatedItemStatus: {
+            /** Id */
+            id?: string | null;
+            /** Quality */
+            quality?: string | null;
+            /** Request Id */
+            request_id?: string | null;
+            /** Status */
+            status: string;
+        };
         /** ApiKeyRegenerateResponse */
         ApiKeyRegenerateResponse: {
             /** Api Key */
@@ -7609,6 +7727,40 @@ export interface components {
             /** Tracks */
             tracks: boolean;
         };
+        /**
+         * AvailabilityAnnotateItem
+         * @description DiscoveryItem-like input payload for batch availability and request annotation.
+         */
+        AvailabilityAnnotateItem: {
+            /** Album */
+            album?: string | null;
+            /** Artist */
+            artist?: string | null;
+            /** Id */
+            id?: string | null;
+            /** Item Type */
+            item_type?: string | null;
+            /** Title */
+            title?: string | null;
+            /** Type */
+            type?: string | null;
+        };
+        /**
+         * AvailabilityAnnotateRequest
+         * @description Batch request for annotating discovery items on Core.
+         */
+        AvailabilityAnnotateRequest: {
+            /** Items */
+            items: components["schemas"]["AvailabilityAnnotateItem"][];
+        };
+        /**
+         * AvailabilityAnnotateResponse
+         * @description Batch annotation response containing per-item statuses in input order.
+         */
+        AvailabilityAnnotateResponse: {
+            /** Items */
+            items: components["schemas"]["AnnotatedItemStatus"][];
+        };
         /** AvailabilityResponse */
         AvailabilityResponse: {
             /** File Count */
@@ -7702,6 +7854,11 @@ export interface components {
             reason?: string | null;
             /** Release Guid */
             release_guid?: string | null;
+            /**
+             * Scope
+             * @default release
+             */
+            scope: string;
             /** Source Title */
             source_title: string;
         };
@@ -7744,6 +7901,11 @@ export interface components {
             reason?: string | null;
             /** Release Title */
             release_title?: string | null;
+            /**
+             * Scope
+             * @default release
+             */
+            scope: string;
             /** Source */
             source: string;
             /** Title */
@@ -8275,6 +8437,32 @@ export interface components {
             /** Confirm Username */
             confirm_username: string;
         };
+        /** DiscoverLayout */
+        DiscoverLayout: {
+            /** Rows */
+            rows: components["schemas"]["DiscoverLayoutRow"][];
+        };
+        /** DiscoverLayoutRow */
+        DiscoverLayoutRow: {
+            /** Hidden */
+            hidden: boolean;
+            /** Key */
+            key: string;
+            /** Title */
+            title: string;
+        };
+        /** DiscoverLayoutRowUpdate */
+        DiscoverLayoutRowUpdate: {
+            /** Hidden */
+            hidden: boolean;
+            /** Key */
+            key: string;
+        };
+        /** DiscoverLayoutUpdate */
+        DiscoverLayoutUpdate: {
+            /** Rows */
+            rows: components["schemas"]["DiscoverLayoutRowUpdate"][];
+        };
         /** DiscoveryAlbumDetail */
         DiscoveryAlbumDetail: {
             /** Album */
@@ -8309,6 +8497,8 @@ export interface components {
             record_type?: string | null;
             /** Release Date */
             release_date?: string | null;
+            /** Release Status */
+            release_status?: string | null;
             /** Request Id */
             request_id?: string | null;
             /** Status */
@@ -8350,6 +8540,8 @@ export interface components {
             record_type?: string | null;
             /** Release Date */
             release_date?: string | null;
+            /** Release Status */
+            release_status?: string | null;
             /** Request Id */
             request_id?: string | null;
             /** Status */
@@ -8409,6 +8601,8 @@ export interface components {
             record_type?: string | null;
             /** Release Date */
             release_date?: string | null;
+            /** Release Status */
+            release_status?: string | null;
             /** Request Id */
             request_id?: string | null;
             /** Status */
@@ -8442,6 +8636,8 @@ export interface components {
             album?: string | null;
             /** Album Discovery Id */
             album_discovery_id?: string | null;
+            /** Album Status */
+            album_status?: string | null;
             /** Artist */
             artist?: string | null;
             /** Artist Discovery Id */
@@ -8480,6 +8676,8 @@ export interface components {
             record_type?: string | null;
             /** Release Date */
             release_date?: string | null;
+            /** Release Status */
+            release_status?: string | null;
             /** Request Id */
             request_id?: string | null;
             /** Status */
@@ -8952,6 +9150,46 @@ export interface components {
             ignored?: boolean | null;
             /** Owner */
             owner?: ("user" | "trackseerr") | null;
+        };
+        /** ForMeFeed */
+        ForMeFeed: {
+            /** Built At */
+            built_at?: string | null;
+            /** Rows */
+            rows: components["schemas"]["ForMeRow"][];
+            /**
+             * Stale
+             * @default false
+             */
+            stale: boolean;
+        };
+        /** ForMeRow */
+        ForMeRow: {
+            /** Items */
+            items: components["schemas"]["DiscoveryItem"][];
+            /** Key */
+            key: string;
+            /** Kind */
+            kind: string;
+            /** Title */
+            title: string;
+            /** Total */
+            total: number;
+        };
+        /** ForMeRowPage */
+        ForMeRowPage: {
+            /** Items */
+            items: components["schemas"]["DiscoveryItem"][];
+            /** Key */
+            key: string;
+            /** Kind */
+            kind: string;
+            /** Offset */
+            offset: number;
+            /** Title */
+            title: string;
+            /** Total */
+            total: number;
         };
         /** FormatDeletedResponse */
         FormatDeletedResponse: {
@@ -18576,6 +18814,133 @@ export interface operations {
             };
         };
     };
+    get_for_me_api_discovery_for_me_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ForMeFeed"];
+                };
+            };
+        };
+    };
+    get_for_me_layout_api_discovery_for_me_layout_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiscoverLayout"];
+                };
+            };
+        };
+    };
+    update_for_me_layout_api_discovery_for_me_layout_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DiscoverLayoutUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiscoverLayout"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    refresh_for_me_api_discovery_for_me_refresh_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ForMeFeed"];
+                };
+            };
+        };
+    };
+    get_for_me_row_api_discovery_for_me_rows__key__get: {
+        parameters: {
+            query?: {
+                offset?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ForMeRowPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_new_releases_api_discovery_new_releases_get: {
         parameters: {
             query?: {
@@ -20982,6 +21347,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AvailabilityResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    annotate_availability_api_library_availability_annotate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AvailabilityAnnotateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AvailabilityAnnotateResponse"];
                 };
             };
             /** @description Validation Error */

@@ -125,20 +125,21 @@ def _hydrate_album_tracks(
     album_id: str,
     foreign_album_id: str | None,
     fill_missing: bool = False,
+    album_details: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Hydrates an album's tracks from discovery metadata if not yet present in catalog."""
     if not fill_missing:
         existing_tracks = db.list_library_tracks(album_id=album_id)
         if existing_tracks:
             return existing_tracks
-    if not foreign_album_id:
-        return []
-
-    try:
-        album_details = discovery_client.get_album_details(foreign_album_id)
-    except DISCOVERY_ERRORS as exc:
-        logger.warning("Failed to fetch album details for %s: %s", foreign_album_id, exc)
-        return []
+    if album_details is None:
+        if not foreign_album_id:
+            return []
+        try:
+            album_details = discovery_client.get_album_details(foreign_album_id)
+        except DISCOVERY_ERRORS as exc:
+            logger.warning("Failed to fetch album details for %s: %s", foreign_album_id, exc)
+            return []
 
     if not album_details or not isinstance(album_details.get("tracks"), list):
         return []
@@ -196,54 +197,62 @@ def _find_album(
     foreign_id: str | None = None,
 ) -> dict[str, Any] | None:
     """Resolves a catalog album by foreign ID, exact title, or edition-stripped title match."""
+    foreign_hit: dict[str, Any] | None = None
     if foreign_id and (":album:" in foreign_id or not (":track:" in foreign_id or ":artist:" in foreign_id)):
-        album = db.get_library_album_by_foreign_id(foreign_id)
+        own_foreign_hit = db.get_library_album_by_foreign_id(foreign_id, artist_id=artist_id)
+        if own_foreign_hit:
+            return own_foreign_hit
+        if not artist_id:
+            foreign_hit = db.get_library_album_by_foreign_id(foreign_id)
+
+    if album_title:
+        album = db.get_library_album_by_title(artist_id, album_title)
         if album:
             return album
 
-    if not album_title:
-        return None
+        core = title_core(album_title)
+        if core and core != album_title:
+            album = db.get_library_album_by_title(artist_id, core)
+            if album:
+                return album
 
-    album = db.get_library_album_by_title(artist_id, album_title)
-    if album:
-        return album
+        req_base = _base_title_key(album_title)
+        albums = db.list_library_albums(artist_id=artist_id, limit=1000)
+        matches = [
+            alb
+            for alb in albums
+            if (req_base and _base_title_key(alb.get("title") or "") == req_base)
+            or titles_match(alb.get("title") or "", album_title)
+        ]
+        if matches:
+            if len(matches) == 1:
+                return matches[0]
 
-    core = title_core(album_title)
-    if core and core != album_title:
-        album = db.get_library_album_by_title(artist_id, core)
-        if album:
-            return album
+            studio_matches = [alb for alb in matches if _is_primary_studio_release(alb)]
+            candidates = studio_matches or matches
+            candidates.sort(
+                key=lambda alb: (
+                    alb.get("year") is None,
+                    alb.get("year") or 9999,
+                    alb.get("release_date") or "9999",
+                )
+            )
+            return candidates[0]
 
-    req_base = _base_title_key(album_title)
-    albums = db.list_library_albums(artist_id=artist_id, limit=1000)
-    matches = [
-        alb
-        for alb in albums
-        if (req_base and _base_title_key(alb.get("title") or "") == req_base)
-        or titles_match(alb.get("title") or "", album_title)
-    ]
-    if not matches:
-        return None
-    if len(matches) == 1:
-        return matches[0]
-
-    studio_matches = [alb for alb in matches if _is_primary_studio_release(alb)]
-    candidates = studio_matches or matches
-    candidates.sort(
-        key=lambda alb: (
-            alb.get("year") is None,
-            alb.get("year") or 9999,
-            alb.get("release_date") or "9999",
-        )
-    )
-    return candidates[0]
+    return foreign_hit
 
 
 def _upsert_unmonitored_album(
     db: Database,
     artist_id: str,
     album_title: str,
-    foreign_album_id: str,
+    foreign_album_id: str | None,
+    *,
+    release_date: str | None = None,
+    year: int | None = None,
+    cover_url: str | None = None,
+    album_type: str = "album",
+    total_tracks: int | None = None,
 ) -> dict[str, Any]:
     """Creates an unmonitored catalog album record without altering any existing monitoring flag."""
     return db.upsert_library_album(
@@ -253,6 +262,11 @@ def _upsert_unmonitored_album(
             title=album_title,
             clean_title=clean_library_name(album_title),
             foreign_album_id=foreign_album_id,
+            release_date=release_date,
+            year=year,
+            album_type=album_type,
+            cover_url=cover_url,
+            total_tracks=total_tracks,
             monitored=False,
         ),
         preserve_monitoring=True,
@@ -307,6 +321,62 @@ def _resolve_track_on_album(
     return None
 
 
+def _create_missing_album(
+    db: Database,
+    artist_id: str,
+    req: dict[str, Any],
+    discovery_client: DiscoveryClient,
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """Resolves or creates an unmonitored catalog album from discovery details or request metadata."""
+    raw_foreign_id = req.get("foreign_id")
+    album_foreign_id = (
+        raw_foreign_id
+        if raw_foreign_id and ":track:" not in raw_foreign_id and ":artist:" not in raw_foreign_id
+        else None
+    )
+    details: dict[str, Any] | None = None
+    if album_foreign_id:
+        try:
+            details = discovery_client.get_album_details(album_foreign_id)
+        except DISCOVERY_ERRORS as exc:
+            logger.warning("Failed to fetch album details for %s: %s", album_foreign_id, exc)
+
+    album_title = ((details.get("title") if details else None) or req.get("title") or req.get("album") or "").strip()
+    if not album_title:
+        return None, None
+
+    existing = _find_album(db, artist_id, album_title)
+    if existing:
+        return existing, details
+
+    release_date = (details.get("release_date") if details else None) or req.get("release_date")
+    year_val: int | None = None
+    if release_date and len(str(release_date)) >= 4 and str(release_date)[:4].isdigit():
+        year_val = int(str(release_date)[:4])
+    cover_url = (details.get("cover_url") if details else None) or req.get("cover_url")
+    album_type = str(
+        ((details.get("record_type") or details.get("album_type")) if details else None) or "album"
+    ).lower()
+    tracks = details.get("tracks") if details else None
+    total_tracks = (
+        len(tracks)
+        if isinstance(tracks, list) and tracks
+        else (details.get("track_count") if details else None)
+    )
+    album = _upsert_unmonitored_album(
+        db,
+        artist_id,
+        album_title,
+        album_foreign_id,
+        release_date=release_date,
+        year=year_val,
+        cover_url=cover_url,
+        album_type=album_type,
+        total_tracks=int(total_tracks) if total_tracks else None,
+    )
+    return album, details
+
+
 def _seed_album_request(
     db: Database,
     req: dict[str, Any],
@@ -314,6 +384,7 @@ def _seed_album_request(
     discovery_client: DiscoveryClient,
 ) -> tuple[str, str | None, str | None]:
     """Seeds an album request, monitoring the album and all its tracks."""
+    album_details: dict[str, Any] | None = None
     album = _find_album(
         db,
         artist_id,
@@ -322,10 +393,25 @@ def _seed_album_request(
     )
 
     if not album:
+        album, album_details = _create_missing_album(db, artist_id, req, discovery_client)
+    if not album:
         return "unmatched", None, None
 
     album_id = str(album["id"])
-    _hydrate_album_tracks(db, discovery_client, artist_id, album_id, album.get("foreign_album_id"))
+    raw_req_fid = req.get("foreign_id")
+    fallback_fid = (
+        raw_req_fid
+        if raw_req_fid and ":track:" not in raw_req_fid and ":artist:" not in raw_req_fid
+        else None
+    )
+    _hydrate_album_tracks(
+        db,
+        discovery_client,
+        artist_id,
+        album_id,
+        album.get("foreign_album_id") or fallback_fid,
+        album_details=album_details,
+    )
     db.set_album_monitored(album_id, True, cascade_tracks=True)
     return "seeded", None, album_id
 
@@ -520,11 +606,22 @@ def _resolve_on_found_edition(
             strict_version=True,
         )
 
-    edition = db.get_library_album_by_foreign_id(alb_foreign_id) or _upsert_unmonitored_album(
-        db, artist_id, cand_album, alb_foreign_id
-    )
-    if str(edition["id"]) == str(alb["id"]):
+    edition = _find_album(db, artist_id, cand_album, foreign_id=alb_foreign_id)
+    if edition and str(edition["id"]) == str(alb["id"]):
+        edition = None
+    if not edition and cand_album:
+        edition = _upsert_unmonitored_album(db, artist_id, cand_album, alb_foreign_id)
+    if not edition:
         return None
+    if edition.get("foreign_album_id") != alb_foreign_id:
+        _hydrate_album_tracks(
+            db,
+            discovery_client,
+            artist_id,
+            str(edition["id"]),
+            alb_foreign_id,
+            fill_missing=True,
+        )
     return _resolve_track_on_album(
         db,
         discovery_client,
@@ -599,6 +696,36 @@ def _find_track_via_discovery_search(
     return None
 
 
+def _find_track_by_title_or_search(
+    db: Database,
+    req: dict[str, Any],
+    artist_id: str,
+    req_title: str,
+    discovery_client: DiscoveryClient,
+    *,
+    allow_discovery_search: bool,
+) -> dict[str, Any] | None:
+    """Resolves a track owned by ``artist_id`` via clean title, single-album match, or discovery search."""
+    candidates = db.find_library_tracks_by_clean_title(req_title, artist_id=artist_id)
+    if not candidates:
+        stripped = clean_library_name(strip_featuring(req_title))
+        if stripped:
+            candidates = db.find_library_tracks_by_clean_title(stripped, artist_id=artist_id)
+    if candidates:
+        return candidates[0]
+
+    single_alb = _find_album(db, artist_id, req_title)
+    if single_alb:
+        trk = _resolve_track_on_album(db, discovery_client, artist_id, single_alb, req_title)
+        if trk:
+            return trk
+
+    if allow_discovery_search:
+        return _find_track_via_discovery_search(db, req, artist_id, discovery_client)
+
+    return None
+
+
 def _find_track(
     db: Database,
     req: dict[str, Any],
@@ -620,33 +747,30 @@ def _find_track(
             if trk:
                 return trk
 
+    foreign_track_hit: dict[str, Any] | None = None
     if foreign_id and ":album:" not in foreign_id and ":artist:" not in foreign_id:
-        trk = db.get_library_track_by_foreign_id(foreign_id)
-        if trk:
-            return trk
-        trk = _find_track_via_foreign_details(db, artist_id, foreign_id, req_title, discovery_client)
-        if trk:
-            return trk
+        own_trk = db.get_library_track_by_foreign_id(foreign_id, artist_id=artist_id)
+        if own_trk:
+            return own_trk
+        if not artist_id:
+            foreign_track_hit = db.get_library_track_by_foreign_id(foreign_id)
+        details_trk = _find_track_via_foreign_details(db, artist_id, foreign_id, req_title, discovery_client)
+        if details_trk and (not artist_id or str(details_trk.get("artist_id") or "") == str(artist_id)):
+            return details_trk
 
     if req_title:
-        candidates = db.find_library_tracks_by_clean_title(req_title, artist_id=artist_id)
-        if not candidates:
-            stripped = clean_library_name(strip_featuring(req_title))
-            if stripped:
-                candidates = db.find_library_tracks_by_clean_title(stripped, artist_id=artist_id)
-        if candidates:
-            return candidates[0]
+        own_by_title = _find_track_by_title_or_search(
+            db,
+            req,
+            artist_id,
+            req_title,
+            discovery_client,
+            allow_discovery_search=allow_discovery_search,
+        )
+        if own_by_title:
+            return own_by_title
 
-        single_alb = _find_album(db, artist_id, req_title)
-        if single_alb:
-            trk = _resolve_track_on_album(db, discovery_client, artist_id, single_alb, req_title)
-            if trk:
-                return trk
-
-        if allow_discovery_search:
-            return _find_track_via_discovery_search(db, req, artist_id, discovery_client)
-
-    return None
+    return foreign_track_hit
 
 
 def _seed_track_request(

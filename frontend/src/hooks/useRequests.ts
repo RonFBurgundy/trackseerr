@@ -32,6 +32,20 @@ export interface RequestableItem {
   release_date?: string;
 }
 
+const LOCAL_ID_PREFIXES = ['library:', 'lastfm:', 'listenbrainz:'] as const;
+
+/** Strips local/non-provider IDs so they are not sent as `foreign_id` to the backend. */
+export function toRequestForeignId(id: string | null | undefined): string | undefined {
+  if (!id) return undefined;
+  if (LOCAL_ID_PREFIXES.some((prefix) => id.startsWith(prefix))) return undefined;
+  return id;
+}
+
+export interface UseRequestsOptions {
+  /** Called with the affected request id and `foreign_id` when a request is rejected or deleted. */
+  onCleared?: (requestId: string, foreignId: string | null) => void;
+}
+
 export interface UseRequestsReturn {
   list: VirtualPagedList<RequestItem>;
   requests: RequestItem[];
@@ -45,11 +59,11 @@ export interface UseRequestsReturn {
   total: number;
   setFilter: (filter: RequestFilter) => void;
   setSource: (source: string) => void;
-  submitRequest: (item: RequestableItem) => Promise<void>;
+  submitRequest: (item: RequestableItem) => Promise<RequestItem | null>;
   approve: (id: string) => Promise<void>;
   approveAll: () => Promise<Schema<'BulkApproveResult'>>;
-  reject: (id: string, reason?: string) => Promise<void>;
-  remove: (id: string) => Promise<void>;
+  reject: (id: string, reason?: string) => Promise<string | null>;
+  remove: (id: string) => Promise<string | null>;
   retry: (id: string) => Promise<Schema<'RetryResult'>>;
   refresh: () => Promise<void>;
 }
@@ -57,7 +71,8 @@ export interface UseRequestsReturn {
 const getKey = (item: RequestItem): ListKey => item.id;
 
 /** `enabled` must stay false until the user is signed in: every request route needs a session. */
-export function useRequests(enabled: boolean = true): UseRequestsReturn {
+export function useRequests(enabled: boolean = true, options?: UseRequestsOptions): UseRequestsReturn {
+  const onCleared = options?.onCleared;
   const [quota, setQuota] = useState<UserQuota | null>(null);
   const [filter, setFilter] = useState<RequestFilter>('all');
   const [source, setSource] = useState<string>('all');
@@ -161,20 +176,21 @@ export function useRequests(enabled: boolean = true): UseRequestsReturn {
   );
 
   const submitRequest = useCallback(
-    async (item: RequestableItem) => {
+    async (item: RequestableItem): Promise<RequestItem | null> => {
       setActionError(null);
       try {
-        await apiCreateRequest({
+        const created = await apiCreateRequest({
           title: item.title,
           artist: item.artist,
           album: item.album,
           cover_url: item.cover_url,
           item_type: item.type === 'track' ? 'track' : 'album',
-          foreign_id: item.id,
+          foreign_id: toRequestForeignId(item.id),
           preview_url: item.preview_url,
           release_date: item.release_date,
         });
         await refresh();
+        return created;
       } catch (err: unknown) {
         if (
           err instanceof ApiError &&
@@ -182,7 +198,7 @@ export function useRequests(enabled: boolean = true): UseRequestsReturn {
           err.message.includes('already submitted an active request')
         ) {
           await refresh();
-          return;
+          return null;
         }
         const msg = err instanceof Error ? err.message : 'Failed to submit request';
         setActionError(msg);
@@ -229,39 +245,47 @@ export function useRequests(enabled: boolean = true): UseRequestsReturn {
   }, [source, list, loadSources, loadQuota]);
 
   const reject = useCallback(
-    async (id: string, reason?: string) => {
+    async (id: string, reason?: string): Promise<string | null> => {
       setActionError(null);
       try {
-        await apiRejectRequest(id, reason);
+        const before = list.getLoadedItems().find((r) => r.id === id);
+        const updated = await apiRejectRequest(id, reason);
+        const foreignId = updated.foreign_id ?? before?.foreign_id ?? null;
+        onCleared?.(id, foreignId);
         if (filter === 'pending') {
           list.removeItems(new Set([id]));
         } else {
           await list.refresh();
         }
         await Promise.all([loadSources(), loadQuota()]);
+        return foreignId;
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : 'Failed to reject request';
         setActionError(msg);
         throw err;
       }
     },
-    [filter, list, loadSources, loadQuota]
+    [filter, list, loadSources, loadQuota, onCleared]
   );
 
   const remove = useCallback(
-    async (id: string) => {
+    async (id: string): Promise<string | null> => {
       setActionError(null);
       try {
+        const before = list.getLoadedItems().find((r) => r.id === id);
+        const foreignId = before?.foreign_id ?? null;
         await apiDeleteRequest(id);
+        onCleared?.(id, foreignId);
         list.removeItems(new Set([id]));
         await Promise.all([loadSources(), loadQuota()]);
+        return foreignId;
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : 'Failed to delete request';
         setActionError(msg);
         throw err;
       }
     },
-    [list, loadSources, loadQuota]
+    [list, loadSources, loadQuota, onCleared]
   );
 
   const retry = useCallback(

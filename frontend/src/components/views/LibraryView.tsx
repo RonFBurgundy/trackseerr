@@ -3,7 +3,7 @@ import { CheckSquare, Disc, FileText, FileWarning, Copy, FolderInput, HardDrive,
 import type { UseLibraryReturn, LibraryTab } from '@/hooks/useLibrary';
 import type { AppRoute, LibraryRoute, NavigateOptions } from '@/hooks/useAppRoute';
 import { useLibraryDrilldown } from '@/hooks/useLibraryDrilldown';
-import type { AlbumItem, ArtistDiscographyAlbum, AudioPreviewTrack, DiscoveryItem, User as UserModel } from '@/types/models';
+import type { AlbumItem, ArtistDiscographyAlbum, AudioPreviewTrack, DiscoveryItem, DiscoveryStatus, User as UserModel } from '@/types/models';
 import { useAddToCollection } from '@/hooks/useAddToCollection';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { useLibraryManager } from '@/hooks/useLibraryManager';
@@ -68,7 +68,8 @@ export interface LibraryViewProps {
   onPlayTrack: (track: AudioPreviewTrack) => void;
   currentPreviewTrackId?: string;
   isPreviewPlaying?: boolean;
-  requestedIds: ReadonlySet<string>;
+  requestedIds: ReadonlyMap<string, DiscoveryStatus>;
+  onDropOptimistic?: (ids: readonly string[]) => void;
   users?: UserModel[];
   currentUserId?: string;
   canTargetUsers?: boolean;
@@ -97,6 +98,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   currentPreviewTrackId,
   isPreviewPlaying = false,
   requestedIds,
+  onDropOptimistic,
   users = [],
   currentUserId,
   canTargetUsers = false,
@@ -470,6 +472,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             currentPreviewTrackId={currentPreviewTrackId}
             isPreviewPlaying={isPreviewPlaying}
             requestedIds={requestedIds}
+            onDropOptimistic={onDropOptimistic}
             issuesHook={issuesHook}
           />
         </PageFrame>

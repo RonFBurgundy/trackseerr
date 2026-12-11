@@ -88,6 +88,10 @@ def test_album_titles_match() -> None:
     assert album_titles_match("In the Dark [2013 Remaster] (1987)", "In the Dark")
     assert album_titles_match("Disraeli Gears (2013 SHM-SACD) (1967)", "Disraeli Gears")
     assert album_titles_match("Those Were the Days (Disc 2)", "Those Were the Days")
+    assert album_titles_match("Stop Space Return Remixes, Pt. 2", "Stop Space Return Remixes, Part 2")
+    assert album_titles_match("Greatest Hits, Vol. 1", "Greatest Hits, Volume 1")
+    assert album_titles_match("Greatest Hits, Vol. II", "Greatest Hits, Volume II")
+    assert album_titles_match("Love$ick (RMX)", "Lovesick (Remix)")
     assert not album_titles_match("Live at Wembley (Live)", "Live at Wembley")
 
 

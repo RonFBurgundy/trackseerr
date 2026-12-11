@@ -55,6 +55,8 @@ Note: Lidarr automation, media server settings, download clients, indexers, medi
 
   <Config Name="Admin Password" Target="ADMIN_PASSWORD" Default="" Mode="" Description="Creates the first local admin (user 'admin') when there is no Plex server to sign in with. At least 12 characters. Only used on first start." Type="Variable" Display="always" Required="false" Mask="true"></Config>
 
+  <Config Name="Admin Username" Target="ADMIN_USERNAME" Default="admin" Mode="" Description="Name of the first local admin user created on first start (default: admin)." Type="Variable" Display="advanced" Required="false" Mask="false">admin</Config>
+
   <Config Name="Plex Server URL" Target="PLEX_URL" Default="" Mode="" Description="Plex only. Set together with Plex Token, or leave both empty. Use the LAN IP, not localhost." Type="Variable" Display="always" Required="false" Mask="false"></Config>
 
   <Config Name="Plex Token" Target="PLEX_TOKEN" Default="" Mode="" Description="Plex only. Set together with Plex Server URL, or leave both empty." Type="Variable" Display="always" Required="false" Mask="true"></Config>
@@ -69,15 +71,23 @@ Note: Lidarr automation, media server settings, download clients, indexers, medi
 
   <Config Name="Jellyfin API Key" Target="JELLYFIN_API_KEY" Default="" Mode="" Description="Jellyfin API key. Requires MEDIA_SERVER=jellyfin. Can be configured in the web UI instead." Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
 
+  <Config Name="Jellyfin User" Target="JELLYFIN_USER" Default="" Mode="" Description="Jellyfin account that receives playlists with no target user (default: first admin)." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+
   <Config Name="Subsonic Server URL" Target="SUBSONIC_URL" Default="" Mode="" Description="Subsonic base URL. Requires MEDIA_SERVER=subsonic. Can be configured in the web UI instead." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
 
   <Config Name="Subsonic Username" Target="SUBSONIC_USER" Default="" Mode="" Description="Subsonic username. Requires MEDIA_SERVER=subsonic. Can be configured in the web UI instead." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
 
   <Config Name="Subsonic Password" Target="SUBSONIC_PASSWORD" Default="" Mode="" Description="Subsonic password. Requires MEDIA_SERVER=subsonic. Can be configured in the web UI instead." Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
 
+  <Config Name="Subsonic API Key" Target="SUBSONIC_API_KEY" Default="" Mode="" Description="OpenSubsonic API key, instead of username and password. Requires MEDIA_SERVER=subsonic." Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
+
   <Config Name="Feed Access Token" Target="FEED_TOKEN" Default="" Mode="" Description="Optional: Secret token to protect RSS feeds, plain text lists, and webhook endpoints if exposed to untrusted networks." Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
 
   <Config Name="Sync Interval (Seconds)" Target="SECONDS_TO_WAIT" Default="14400" Mode="" Description="Duration in seconds between automated background sync cycles (default 14400 = 4 hours)." Type="Variable" Display="advanced" Required="false" Mask="false">14400</Config>
+
+  <Config Name="Log Level" Target="LOG_LEVEL" Default="INFO" Mode="" Description="DEBUG, INFO, WARNING or ERROR." Type="Variable" Display="advanced" Required="false" Mask="false">INFO</Config>
+
+  <Config Name="Update Check" Target="UPDATE_CHECK" Default="1" Mode="" Description="1 checks GitHub for new versions, 0 turns it off." Type="Variable" Display="advanced" Required="false" Mask="false">1</Config>
 
   <Config Name="Timezone" Target="TZ" Default="Etc/UTC" Mode="" Description="Container timezone (e.g. America/New_York)." Type="Variable" Display="advanced" Required="false" Mask="false">Etc/UTC</Config>
 

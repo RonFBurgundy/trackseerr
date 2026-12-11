@@ -35,6 +35,7 @@ function isTrackItem(item: DiscoveryItem): boolean {
 
 /** The album to load for `item`: itself, or for a track its parent album built from the track's fields. */
 function resolveAlbumTarget(item: DiscoveryItem): DiscoveryItem | null {
+  if (item.id.startsWith('library:album:')) return item;
   if (!isTrackItem(item)) return item;
   if (!item.album_discovery_id) return null;
   return {
@@ -67,11 +68,13 @@ function mergeAlbumHeader(prev: DiscoveryItem, data: Record<string, unknown>): D
 }
 
 /** Album tracklist modal state: which album is open and its lazily loaded tracks. */
-export function useDiscoveryAlbum(): UseDiscoveryAlbumReturn {
+export function useDiscoveryAlbum(onLoaded?: (ids: readonly string[]) => void): UseDiscoveryAlbumReturn {
   const [album, setAlbum] = useState<DiscoveryItem | null>(null);
   const [tracks, setTracks] = useState<DiscoveryAlbumTrack[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const generation = useRef<number>(0);
+  const onLoadedRef = useRef(onLoaded);
+  onLoadedRef.current = onLoaded;
 
   const open = useCallback(async (item: DiscoveryItem): Promise<void> => {
     const target = resolveAlbumTarget(item);
@@ -79,15 +82,25 @@ export function useDiscoveryAlbum(): UseDiscoveryAlbumReturn {
       console.warn('Cannot open album for a track without album_discovery_id', item.id);
       return;
     }
+    const isNonCatalog = target.id.startsWith('lastfm:') || target.id.startsWith('listenbrainz:');
+    const detailId = isNonCatalog ? undefined : (item.album_discovery_id ?? target.id);
     const ticket = ++generation.current;
     setAlbum(target);
     setTracks([]);
+    if (!detailId) {
+      setIsLoading(false);
+      return;
+    }
     setIsLoading(true);
     try {
-      const data = await getDiscoveryAlbumDetail(target.id);
+      const data = await getDiscoveryAlbumDetail(detailId);
       if (ticket === generation.current) {
-        setTracks(isTrackArray(data.tracks) ? data.tracks : []);
+        const loadedTracks = isTrackArray(data.tracks) ? data.tracks : [];
+        setTracks(loadedTracks);
         setAlbum((prev) => (prev ? mergeAlbumHeader(prev, data) : prev));
+        const ids = [target.id, ...loadedTracks.map((t) => t.id)];
+        if (detailId !== target.id) ids.push(detailId);
+        onLoadedRef.current?.(ids);
       }
     } catch (err: unknown) {
       // The modal still shows the album header; the empty tracklist message covers the failure.

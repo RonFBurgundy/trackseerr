@@ -626,6 +626,7 @@ class NotificationEvent(str, Enum):
     REQUEST_REJECTED = "request_rejected"
     DOWNLOAD_STARTED = "download_started"
     ITEM_AVAILABLE = "item_available"
+    IMPORT_COMPLETED = "import_completed"
     DOWNLOAD_FAILED = "download_failed"
     ISSUE_REPORTED = "issue_reported"
     ISSUE_UPDATED = "issue_updated"

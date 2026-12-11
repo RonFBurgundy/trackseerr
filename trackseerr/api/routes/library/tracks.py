@@ -12,12 +12,15 @@ from trackseerr.item_history import HistoryPresenter
 from trackseerr.api.dependencies import (
     get_config,
     get_db,
+    get_media_client,
     require_admin,
     require_core_tier,
     require_user,
     track_admin_actor,
 )
 from trackseerr.api.schemas.library import (
+    AvailabilityAnnotateRequest,
+    AvailabilityAnnotateResponse,
     AvailabilityResponse,
     ItemHistoryResponse,
     LibraryTrackRecord,
@@ -100,7 +103,7 @@ def set_track_monitored(
                 detail=f"{hit.describe()}. Remove the exclusion to monitor it.",
             )
 
-    db.set_track_monitored(track_id=track_id, monitored=body.monitored)
+    db.set_track_monitored(track_id=track_id, monitored=body.monitored, by_hand=True)
     if body.monitored:
         if alb and not alb.get("monitored"):
             db.set_album_monitored(str(alb["id"]), True, cascade_tracks=False)
@@ -192,7 +195,7 @@ def bulk_edit_tracks(
             db, target_ids
         )
 
-    updated = db.bulk_set_tracks_monitored(target_ids, body.monitored) if target_ids else 0
+    updated = db.bulk_set_tracks_monitored(target_ids, body.monitored, by_hand=True) if target_ids else 0
     if body.monitored and updated > 0:
         for alb_id in sorted(unmonitored_albums):
             db.set_album_monitored(alb_id, True, cascade_tracks=False)
@@ -368,4 +371,39 @@ def get_availability(
         track_title=track_title,
         foreign_id=foreign_id,
     )
+
+
+@router.post(
+    "/availability/annotate",
+    summary="Batch-annotate discovery items with library availability and request status",
+    dependencies=[Depends(require_core_tier)],
+    response_model=AvailabilityAnnotateResponse,
+)
+def annotate_availability(
+    payload: AvailabilityAnnotateRequest,
+    db: Database = Depends(get_db),
+    plex_client: Optional[Any] = Depends(get_media_client),
+    config: Config = Depends(get_config),
+    current_user: dict[str, Any] = Depends(require_user),
+) -> dict[str, Any]:
+    """Core-only batch annotation endpoint for gateway discovery parity."""
+    role = (config.role or os.getenv("ROLE", "all-in-one")).lower().strip()
+    if role == "gateway":
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
+
+    from trackseerr.api.routes.discovery import annotate_item_statuses
+
+    raw_items = [item.model_dump(exclude_none=True) for item in payload.items]
+    annotated = annotate_item_statuses(raw_items, db=db, plex_client=plex_client, config=config, user=current_user)
+    return {
+        "items": [
+            {
+                "id": it.get("id"),
+                "status": it.get("status") or "none",
+                "request_id": it.get("request_id"),
+                "quality": it.get("quality"),
+            }
+            for it in annotated
+        ]
+    }
 

@@ -5,7 +5,7 @@ import { usePlaylistTracks } from '@/hooks/usePlaylistTracks';
 import { createTrackAlias } from '@/services/trackFixService';
 import { errorMessage } from '@/services/apiClient';
 import type { Schema } from '@/types/apiSchema';
-import type { DiscoveryItem } from '@/types/models';
+import type { DiscoveryItem, DiscoveryStatus } from '@/types/models';
 import { FindTrackPanel } from './FindTrackPanel';
 import { MONITOR_STATE_BADGES, MONITOR_STATE_TONE } from './monitorStateBadges';
 
@@ -19,9 +19,11 @@ export interface PlaylistTracksModalProps {
   /** Admins see "Mark unmatchable" on missing rows. */
   isAdmin: boolean;
   /** Request a catalog song that is not in the library yet (from the Fix panel). */
-  onRequest: (item: DiscoveryItem) => Promise<void>;
+  onRequest: (item: DiscoveryItem) => Promise<DiscoveryStatus | void>;
   /** IDs of discovery items requested during this session. */
-  requestedIds?: ReadonlySet<string>;
+  requestedIds?: ReadonlyMap<string, DiscoveryStatus>;
+  /** Called when the modal closes after a request or track update so the parent can refresh missing tracks. */
+  onTracksChanged?: () => void;
 }
 
 type TrackFilter = 'all' | 'missing';
@@ -35,22 +37,42 @@ export const PlaylistTracksModal: React.FC<PlaylistTracksModalProps> = ({
   isAdmin,
   onRequest,
   requestedIds,
+  onTracksChanged,
 }) => {
   const { data, loading, error, reload } = usePlaylistTracks(isOpen ? playlistId : null);
   const [filter, setFilter] = useState<TrackFilter>('all');
   const [fixing, setFixing] = useState<Schema<'PlaylistTrackItem'> | null>(null);
   const [requestedSinceOpen, setRequestedSinceOpen] = useState<boolean>(false);
+  const [changedSinceOpen, setChangedSinceOpen] = useState<boolean>(false);
   const [confirmIgnore, setConfirmIgnore] = useState<number | null>(null);
   const [ignoring, setIgnoring] = useState<boolean>(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const close = (): void => {
+    const shouldReload = requestedSinceOpen;
+    const shouldNotify = changedSinceOpen || requestedSinceOpen;
     setFixing(null);
     setRequestedSinceOpen(false);
+    setChangedSinceOpen(false);
     setConfirmIgnore(null);
     setActionError(null);
+    if (shouldReload) void reload();
+    if (shouldNotify) onTracksChanged?.();
     onClose();
   };
+
+  const handleOpenMissing = onOpenMissing
+    ? (): void => {
+        const shouldNotify = changedSinceOpen || requestedSinceOpen;
+        setFixing(null);
+        setRequestedSinceOpen(false);
+        setChangedSinceOpen(false);
+        setConfirmIgnore(null);
+        setActionError(null);
+        if (shouldNotify) onTracksChanged?.();
+        onOpenMissing();
+      }
+    : undefined;
 
   const markUnmatchable = async (track: Schema<'PlaylistTrackItem'>): Promise<void> => {
     setIgnoring(true);
@@ -58,6 +80,7 @@ export const PlaylistTracksModal: React.FC<PlaylistTracksModalProps> = ({
     try {
       await createTrackAlias({ kind: 'ignore', source_title: track.title, source_artist: track.artist });
       setConfirmIgnore(null);
+      setChangedSinceOpen(true);
       await reload();
     } catch (err: unknown) {
       setActionError(errorMessage(err, 'Failed to mark the track unmatchable'));
@@ -86,8 +109,8 @@ export const PlaylistTracksModal: React.FC<PlaylistTracksModalProps> = ({
   }
 
   const footer =
-    onOpenMissing && data && data.missing > 0 ? (
-      <TapeDeckButton size="sm" variant="amber" onClick={onOpenMissing} icon={<AlertCircle className="h-3.5 w-3.5" />}>
+    handleOpenMissing && data && data.missing > 0 ? (
+      <TapeDeckButton size="sm" variant="amber" onClick={handleOpenMissing} icon={<AlertCircle className="h-3.5 w-3.5" />}>
         Fix missing
       </TapeDeckButton>
     ) : undefined;
@@ -106,7 +129,10 @@ export const PlaylistTracksModal: React.FC<PlaylistTracksModalProps> = ({
           playlistName={playlistName}
           track={{ title: fixing.title, artist: fixing.artist }}
           requestedIds={requestedIds}
-          onRequested={() => setRequestedSinceOpen(true)}
+          onRequested={() => {
+            setRequestedSinceOpen(true);
+            setChangedSinceOpen(true);
+          }}
           onBack={() => {
             setFixing(null);
             if (requestedSinceOpen) {
@@ -118,6 +144,7 @@ export const PlaylistTracksModal: React.FC<PlaylistTracksModalProps> = ({
           onDone={() => {
             setFixing(null);
             setRequestedSinceOpen(false);
+            setChangedSinceOpen(true);
             void reload();
           }}
         />

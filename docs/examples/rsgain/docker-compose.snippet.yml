@@ -1,0 +1,11 @@
+# Add this service to the same compose file (or the same Docker network) as TrackSeerr.
+# Put Dockerfile, hooks.json (and loud.ini if you want -14 LUFS) in ./rsgain next to your compose file.
+services:
+  rsgain:
+    build: ./rsgain
+    container_name: rsgain
+    restart: unless-stopped
+    volumes:
+      - ./rsgain:/config
+      - /path/to/your/music:/music   # must match the music path TrackSeerr uses
+    # No ports needed: TrackSeerr reaches it at http://rsgain:9000/hooks/rsgain over the shared network.

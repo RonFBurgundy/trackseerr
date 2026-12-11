@@ -15,7 +15,7 @@ from trackseerr.library import (
 )
 from trackseerr.lidarr_release import _BRACKETED, _DASH_SPLIT, _fold, _is_noise, _squash, norm_title, titles_match
 from trackseerr.rename_verification import _same_song
-from trackseerr.search_terms import primary_artist
+from trackseerr.search_terms import primary_artist, title_core
 from trackseerr.storage import Database, clean_library_name
 from trackseerr.storage_common import compact_library_name
 
@@ -178,7 +178,7 @@ def reconcile_audio_file_to_track_explained(  # noqa: C901
 
     Matching hierarchy:
     1. Exact match on disc_number and track_number (if mutagen extracted valid track number).
-    2. Title similarity match (compact_library_name(t["title"]) == compact_library_name(meta["title"]) or ratio >= 0.85).
+    2. Title similarity match (exact compact or normalized ``titles_match`` title, or fuzzy ratio >= 0.85).
     3. Duration tolerance match (within 5 seconds) if multiple candidates match title.
 
     Returns (track, strength, reason). Strength is "strong" for a unique disc+track number match, a number match
@@ -207,11 +207,11 @@ def reconcile_audio_file_to_track_explained(  # noqa: C901
         if len(num_matches) == 1:
             return num_matches[0], MATCH_STRONG, None
         elif len(num_matches) > 1:
-            clean_title = clean_library_name(file_title)
+            clean_title = clean_library_name(_fold(file_title))
             title_matches = [
                 t
                 for t in num_matches
-                if clean_library_name(t.get("title") or "") == clean_title
+                if clean_library_name(_fold(t.get("title") or "")) == clean_title
             ]
             if len(title_matches) == 1:
                 return title_matches[0], MATCH_STRONG, None
@@ -228,19 +228,20 @@ def reconcile_audio_file_to_track_explained(  # noqa: C901
     # 2. Clean title similarity match
     meta_title = file_title
     clean_meta = clean_library_name(meta_title)
-    compact_meta = compact_library_name(meta_title)
+    compact_meta = compact_library_name(_fold(meta_title))
     if not clean_meta and meta.get("file_path"):
         stem = Path(meta["file_path"]).stem
+        meta_title = stem
         clean_meta = clean_library_name(stem)
-        compact_meta = compact_library_name(stem)
+        compact_meta = compact_library_name(_fold(stem))
 
     if clean_meta:
         file_dur = meta.get("duration") or meta.get("duration_seconds")
-        # Exact compact title match
+        # Exact folded compact title match (&/and, Pt./Part, Vol./Volume, rmx/remix, letter-adjacent $/s)
         title_hits = [
             t
             for t in candidate_tracks
-            if compact_library_name(t.get("title") or "") == compact_meta
+            if compact_library_name(_fold(t.get("title") or "")) == compact_meta
         ]
         exact_title_matches = [
             t
@@ -381,40 +382,42 @@ def _pick_title_hit(
 ) -> Optional[tuple[dict[str, Any], str]]:
     """Selects the first unique title match among good AcoustID matches (best first)."""
     for match in good:
-        fp_title = clean_library_name(match.get("title") or "")
+        raw_fp_title = match.get("title") or ""
+        fp_title = clean_library_name(_fold(raw_fp_title))
         if not fp_title:
             continue
-        title_hits = [t for t in remaining_tracks if clean_library_name(t.get("title") or "") == fp_title]
+        title_hits = [t for t in remaining_tracks if clean_library_name(_fold(t.get("title") or "")) == fp_title]
         if len(title_hits) == 1:
             return title_hits[0], fp_title
     return None
 
 
-def _fingerprint_fallback_match(
+def _fingerprint_fallback_match_explained(
     file_path: Path,
     media_settings: dict[str, Any],
     remaining_tracks: list[dict[str, Any]],
     tag_track: Optional[dict[str, Any]],
     strength: str,
     file_title: Optional[str] = None,
-) -> Optional[dict[str, Any]]:
-    """Resolves a weak or missing tag match via AcoustID fingerprinting; returns the tag result when it cannot improve.
+) -> tuple[Optional[dict[str, Any]], bool]:
+    """Resolves a weak or missing tag match via AcoustID fingerprinting; returns ``(track, confirmed_by_fingerprint)``.
 
     Only runs when the tag match is not strong, import_fingerprint is 'unsure' or 'all', and an AcoustID key is set.
+    ``confirmed_by_fingerprint`` is True whenever AcoustID confirmed ``tag_track`` or selected a track.
     """
     if strength == MATCH_STRONG:
         logger.info("Import match for %s decided by tag-strong", file_path.name)
-        return tag_track
+        return tag_track, False
     api_key = media_settings.get("acoustid_api_key")
     if not (media_settings.get("import_fingerprint", "all") in ("unsure", "all") and api_key):
         logger.info("Import match for %s decided by tag-weak-kept (fingerprint fallback disabled)", file_path.name)
-        return tag_track
+        return tag_track, False
 
     try:
         lookup = _cached_lookup(file_path, api_key)
     except FingerprintUnavailable as exc:
         logger.info("Import match for %s decided by tag-weak-kept (%s)", file_path.name, exc)
-        return tag_track
+        return tag_track, False
 
     good = (
         [m for m in (lookup.get("matches") or []) if float(m.get("score") or 0.0) >= FINGERPRINT_MIN_SCORE]
@@ -425,35 +428,56 @@ def _fingerprint_fallback_match(
         match_ids = {m["recording_id"] for m in good if m.get("recording_id")}
         if tag_track is not None and tag_track.get("mb_recording_id") in match_ids:
             logger.info("Import match for %s decided by fingerprint-confirms-tag", file_path.name)
-            return tag_track
+            return tag_track, True
 
         rec_hit = _pick_recording_hit(good, remaining_tracks, file_title)
         if rec_hit is not None:
             if _title_guard_blocks(file_path, file_title, tag_track, rec_hit):
-                return tag_track
+                return tag_track, False
             logger.info(
                 "Import match for %s decided by fingerprint-recording (%s)",
                 file_path.name,
                 rec_hit.get("mb_recording_id"),
             )
-            return rec_hit
+            return rec_hit, True
 
         title_hit = _pick_title_hit(good, remaining_tracks)
         if title_hit is not None:
             cand, fp_title = title_hit
             if _title_guard_blocks(file_path, file_title, tag_track, cand):
-                return tag_track
+                return tag_track, False
             logger.info("Import match for %s decided by fingerprint-title (%s)", file_path.name, fp_title)
-            return cand
+            return cand, True
 
     logger.info("Import match for %s decided by tag-weak-kept (strength=%s)", file_path.name, strength)
-    return tag_track
+    return tag_track, False
+
+
+def _fingerprint_fallback_match(
+    file_path: Path,
+    media_settings: dict[str, Any],
+    remaining_tracks: list[dict[str, Any]],
+    tag_track: Optional[dict[str, Any]],
+    strength: str,
+    file_title: Optional[str] = None,
+) -> Optional[dict[str, Any]]:
+    """Resolves a weak or missing tag match via AcoustID fingerprinting; returns the tag result when it cannot improve."""
+    return _fingerprint_fallback_match_explained(
+        file_path,
+        media_settings,
+        remaining_tracks,
+        tag_track,
+        strength,
+        file_title=file_title,
+    )[0]
 
 
 def fingerprint_verdict(
     file_path: Path,
     media_settings: dict[str, Any],
     track: Optional[dict[str, Any]],
+    artist_name: Optional[str] = None,
+    file_duration: Optional[float] = None,
 ) -> Optional[dict[str, Any]]:
     """Checks AcoustID matches against a matched catalog track; returns {wrong_song, acoustid_id} or None."""
     if track is None:
@@ -500,6 +524,19 @@ def fingerprint_verdict(
     )
     if title_match is not None:
         return {"wrong_song": None, "acoustid_id": title_match.get("acoustid_id")}
+
+    if _durations_within(file_duration, track.get("duration_seconds"), 10.0):
+        related_match = next(
+            (
+                m
+                for m in good
+                if _same_artist_related_title(m.get("artist"), artist_name, m.get("title"), track_title)
+            ),
+            None,
+        )
+        if related_match is not None:
+            logger.info("Fingerprint title differs but same artist and related title; accepting")
+            return {"wrong_song": None, "acoustid_id": related_match.get("acoustid_id")}
 
     best = good[0]
     if not best.get("title"):
@@ -667,6 +704,62 @@ def same_song_title(owned_title: Any, wanted_title: Any) -> bool:
             return True
 
     return False
+
+
+_SEQUEL_MARKERS = frozenset({"ii", "iii", "iv", "2", "3", "part", "pt", "vol", "volume", "reprise"})
+
+
+def _durations_within(a: Any, b: Any, max_diff: float = 10.0) -> bool:
+    """True when both durations are positive numbers within max_diff seconds."""
+    if a is None or b is None:
+        return False
+    try:
+        fa = float(a)
+        fb = float(b)
+    except (TypeError, ValueError):
+        return False
+    if fa <= 0 or fb <= 0:
+        return False
+    return abs(fa - fb) <= max_diff
+
+
+def _artist_forms(name: str) -> set[str]:
+    """Folded artist name variants: full and primary_artist, with and without leading 'the'."""
+    forms: set[str] = set()
+    for raw in (name, primary_artist(name)):
+        cleaned = clean_library_name(raw)
+        if not cleaned:
+            continue
+        forms.add(cleaned)
+        if cleaned.startswith("the ") and len(cleaned) > 4:
+            forms.add(cleaned[4:].strip())
+    return forms
+
+
+def _same_artist_related_title(
+    match_artist: Optional[str],
+    expected_artist: Optional[str],
+    match_title: Optional[str],
+    expected_title: Optional[str],
+) -> bool:
+    """True when match_artist matches expected_artist and the shorter title core is a non-sequel prefix of the longer."""
+    if not match_artist or not expected_artist or not match_title or not expected_title:
+        return False
+    if not (_artist_forms(match_artist) & _artist_forms(expected_artist)):
+        return False
+    match_words = norm_title(title_core(match_title)).split()
+    expected_words = norm_title(title_core(expected_title)).split()
+    if not match_words or not expected_words:
+        return False
+    short, long = (
+        (match_words, expected_words)
+        if len(match_words) <= len(expected_words)
+        else (expected_words, match_words)
+    )
+    if long[: len(short)] != short:
+        return False
+    extra = long[len(short) :]
+    return not any(w in _SEQUEL_MARKERS for w in extra)
 
 
 def match_owned_equivalent(

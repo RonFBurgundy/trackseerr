@@ -434,22 +434,22 @@ def test_gateway_404s_admin_routes_without_forwarding(gateway, method, path):
 
 def test_gateway_discovery_annotates_from_core_availability(gateway):
     client, headers = gateway
-    avail = {"in_library": True, "status": "available", "quality": "FLAC"}
-    with patch.object(CoreClient, "get_availability", return_value=avail) as get_avail:
+    annotated = [{"id": "deezer:track:1", "status": "available", "request_id": None, "quality": "FLAC"}]
+    with patch.object(CoreClient, "annotate_items", return_value=annotated) as annotate:
         res = client.get("/api/discovery/trending", headers=headers)
     assert res.status_code == 200
     item = res.json()["items"][0]
     assert item["status"] == "available" and item["quality"] == "FLAC"
-    kwargs = get_avail.call_args.kwargs
-    assert kwargs["artist_name"] == "Band" and kwargs["track_title"] == "Song"
-    assert kwargs["user_info"]["id"] == "user-alice"
+    assert annotate.call_count == 1
+    assert annotate.call_args.args[0][0]["title"] == "Song"
+    assert annotate.call_args.kwargs["user_info"]["id"] == "user-alice"
 
 
 def test_gateway_discovery_survives_core_outage(gateway):
     import httpx
 
     client, headers = gateway
-    with patch.object(CoreClient, "get_availability", side_effect=httpx.ConnectError("down")):
+    with patch.object(CoreClient, "annotate_items", side_effect=httpx.ConnectError("down")):
         res = client.get("/api/discovery/trending", headers=headers)
     assert res.status_code == 200
     assert res.json()["items"][0]["status"] == "none"
@@ -463,3 +463,329 @@ def test_core_availability_accepts_service_principal(db, tmp_path):
     res = client.get(target, headers=headers)
     assert res.status_code == 200
     assert res.json()["in_library"] is False
+
+
+def test_core_annotate_endpoint_returns_canonical_statuses(db, tmp_path):
+    from trackseerr.models import LibraryAlbum, LibraryArtist, MusicRequest
+
+    cfg = _config(tmp_path, "core")
+    client = _client(db, cfg)
+
+    art = db.upsert_library_artist(LibraryArtist(id="art-1", name="Band", monitored=True))
+    db.upsert_user("1001", "alice_plex", "alp@x.tv", is_admin=False)
+    db.upsert_user("1002", "bob_plex", "bop@x.tv", is_admin=False)
+    db.upsert_library_album(
+        LibraryAlbum(
+            id="alb-mon",
+            artist_id=art["id"],
+            title="Monitored Album",
+            foreign_album_id="deezer:album:mon",
+            monitored=True,
+        )
+    )
+    db.create_request(
+        MusicRequest(
+            id="req-proc",
+            user_id="1002",
+            item_type="album",
+            title="Processing Album",
+            artist="Band",
+            foreign_id="deezer:album:proc",
+            status="processing",
+        )
+    )
+    db.create_request(
+        MusicRequest(
+            id="req-rej",
+            user_id="1001",
+            item_type="track",
+            title="Rejected Song",
+            artist="Band",
+            foreign_id="deezer:track:rej",
+            status="rejected",
+        )
+    )
+
+    items = [
+        {"id": "deezer:album:proc", "item_type": "album", "title": "Processing Album", "artist": "Band"},
+        {"id": "deezer:album:mon", "item_type": "album", "title": "Monitored Album", "artist": "Band"},
+        {"id": "deezer:track:rej", "item_type": "track", "title": "Rejected Song", "artist": "Band"},
+    ]
+    body = json.dumps({"items": items}).encode("utf-8")
+
+    # Alice owns the rejected request -> sees processing, monitored, rejected
+    alice_headers = {
+        **internal_auth.sign_assertion(SECRET, "POST", "/api/library/availability/annotate", "1001", "alice_plex", body),
+        "Content-Type": "application/json",
+    }
+    res_alice = client.post("/api/library/availability/annotate", content=body, headers=alice_headers)
+    assert res_alice.status_code == 200
+    alice_items = res_alice.json()["items"]
+    assert [set(it.keys()) for it in alice_items] == [{"id", "status", "request_id", "quality"}] * 3
+    assert alice_items[0] == {"id": "deezer:album:proc", "status": "processing", "request_id": "req-proc", "quality": None}
+    assert alice_items[1] == {"id": "deezer:album:mon", "status": "monitored", "request_id": None, "quality": None}
+    assert alice_items[2] == {"id": "deezer:track:rej", "status": "rejected", "request_id": "req-rej", "quality": None}
+
+    # Bob does not own Alice's rejected request -> rejected is hidden from Bob ("none"), processing/monitored visible
+    bob_headers = {
+        **internal_auth.sign_assertion(SECRET, "POST", "/api/library/availability/annotate", "1002", "bob_plex", body),
+        "Content-Type": "application/json",
+    }
+    res_bob = client.post("/api/library/availability/annotate", content=body, headers=bob_headers)
+    assert res_bob.status_code == 200
+    bob_items = res_bob.json()["items"]
+    assert bob_items[0]["status"] == "processing"
+    assert bob_items[1]["status"] == "monitored"
+    assert bob_items[2] == {"id": "deezer:track:rej", "status": "none", "request_id": None, "quality": None}
+
+
+def test_core_annotate_caps_items(db, tmp_path):
+    cfg = _config(tmp_path, "core")
+    client = _client(db, cfg)
+    too_many = [
+        {"id": f"deezer:track:{i}", "item_type": "track", "title": f"Song {i}", "artist": "Band"}
+        for i in range(201)
+    ]
+    body = json.dumps({"items": too_many}).encode("utf-8")
+    headers = {
+        **internal_auth.sign_assertion(SECRET, "POST", "/api/library/availability/annotate", "1001", "alice_plex", body),
+        "Content-Type": "application/json",
+    }
+    res = client.post("/api/library/availability/annotate", content=body, headers=headers)
+    assert res.status_code == 422
+
+
+def test_gateway_discover_uses_core_annotation(db, tmp_path):
+    cfg = _config(tmp_path, "gateway")
+    app = create_app(db=db, config=cfg)
+    app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[get_config] = lambda: cfg
+    discovery = MagicMock()
+    discovery.get_trending.return_value = [
+        {"id": "deezer:track:1", "item_type": "track", "title": "Song 1", "artist": "Band"},
+        {"id": "deezer:album:2", "item_type": "album", "title": "Album 2", "artist": "Band"},
+        {"id": "deezer:track:3", "item_type": "track", "title": "Song 3", "artist": "Band"},
+    ]
+    app.dependency_overrides[get_discovery_client] = lambda: discovery
+    client = TestClient(app)
+    headers = _session(db, cfg, "user-alice")
+
+    core_reply = [
+        {"id": "deezer:track:1", "status": "processing", "request_id": "req-1", "quality": None},
+        {"id": "deezer:album:2", "status": "available", "request_id": "req-2", "quality": "FLAC"},
+        {"id": "deezer:track:3", "status": "rejected", "request_id": "req-3", "quality": None},
+    ]
+    with patch.object(CoreClient, "annotate_items", return_value=core_reply) as annotate:
+        res = client.get("/api/discovery/trending", headers=headers)
+
+    assert res.status_code == 200
+    assert annotate.call_count == 1
+    out = res.json()["items"]
+    assert out[0]["status"] == "processing" and out[0]["request_id"] == "req-1"
+    assert out[1]["status"] == "available" and out[1]["quality"] == "FLAC" and out[1]["request_id"] == "req-2"
+    assert out[2]["status"] == "rejected" and out[2]["request_id"] == "req-3"
+
+
+def test_gateway_annotation_failure_falls_back_to_none(gateway):
+    import httpx
+
+    client, headers = gateway
+    for exc in (httpx.ConnectError("down"), ValueError("bad json")):
+        with patch.object(CoreClient, "annotate_items", side_effect=exc):
+            res = client.get("/api/discovery/trending", headers=headers)
+        assert res.status_code == 200
+        assert res.json()["items"][0]["status"] == "none"
+
+
+def test_annotate_endpoint_not_served_on_gateway(gateway, db, tmp_path):
+    from fastapi import HTTPException
+
+    from trackseerr.api.routes.library.tracks import annotate_availability
+    from trackseerr.api.schemas.library import AvailabilityAnnotateRequest
+
+    client, headers = gateway
+    with patch.object(CoreClient, "proxy") as proxy:
+        res = client.post("/api/library/availability/annotate", json={"items": []}, headers=headers)
+    assert res.status_code == 404
+    proxy.assert_not_called()
+
+    # Even if called directly bypassing GatewayGuardMiddleware, a gateway role process refuses with 404.
+    gw_cfg = _config(tmp_path, "gateway")
+    with pytest.raises(HTTPException) as exc_info:
+        annotate_availability(
+            AvailabilityAnnotateRequest(items=[]),
+            db=db,
+            config=gw_cfg,
+            current_user={"id": "user-alice"},
+        )
+    assert exc_info.value.status_code == 404
+
+
+def test_gateway_to_core_annotate_roundtrip_parity(tmp_path):
+    """End-to-end gateway -> CoreClient.annotate_items -> Core endpoint parity with empty gateway DB."""
+    from trackseerr.models import MusicRequest
+
+    core_db = Database(":memory:")
+    core_db.upsert_user("1001", "alice", "al@x.tv", is_admin=False)
+    core_db.create_request(
+        MusicRequest(
+            id="req-e2e-1",
+            user_id="1001",
+            item_type="track",
+            title="Song",
+            artist="Band",
+            foreign_id="deezer:track:1",
+            status="processing",
+        )
+    )
+    gw_db = Database(":memory:")
+    gw_db.upsert_user("1001", "alice", "al@x.tv", is_admin=False)
+
+    try:
+        core_cfg = _config(tmp_path / "core", "core")
+        core_client = _client(core_db, core_cfg)
+
+        gw_cfg = _config(tmp_path / "gw", "gateway")
+        gw_client = _client(gw_db, gw_cfg)
+        gw_headers = _session(gw_db, gw_cfg, "1001")
+
+        def _relay_call(self, method, path, query=None, body=b"", user_info=None, content_type=None):
+            target = self._target(path, query)
+            hdrs = self._headers(method, target, body, user_info, content_type)
+            return core_client.request(method, target, content=body, headers=hdrs)
+
+        with patch.object(CoreClient, "_call", _relay_call):
+            res = gw_client.get("/api/discovery/trending", headers=gw_headers)
+
+        assert res.status_code == 200
+        item = res.json()["items"][0]
+        assert item["status"] == "processing"
+        assert item["request_id"] == "req-e2e-1"
+    finally:
+        core_db.close()
+        gw_db.close()
+
+
+def test_annotate_endpoint_requires_core_tier(tmp_path):
+    from fastapi import HTTPException
+
+    from trackseerr.api.dependencies import require_core_tier
+    from trackseerr.api.routes.library.tracks import router as tracks_router
+
+    route = next(r for r in tracks_router.routes if getattr(r, "path", "") == "/availability/annotate")
+    dep_calls = {dep.call for dep in route.dependant.dependencies if dep.call is not None}
+    assert require_core_tier in dep_calls
+
+    with pytest.raises(HTTPException) as exc_info:
+        require_core_tier(_config(tmp_path, "gateway"))
+    assert exc_info.value.status_code == 403
+
+
+def test_gateway_library_album_detail_forwards_to_core_roundtrip(tmp_path):
+    """NEW-4: Gateway relays GET /api/discovery/album/library:album:<id> to Core as the signed-in user."""
+    from trackseerr.models import LibraryAlbum, LibraryArtist, LibraryTrack, MusicRequest
+
+    core_db = Database(":memory:")
+    core_db.upsert_user("1001", "alice", "al@x.tv", is_admin=False)
+    core_db.upsert_library_artist(LibraryArtist(id="art-1", name="Daft Punk", monitored=True))
+    core_db.upsert_library_album(
+        LibraryAlbum(id="alb-1", artist_id="art-1", title="Homework", monitored=True, total_tracks=1)
+    )
+    core_db.upsert_library_track(
+        LibraryTrack(id="trk-1", album_id="alb-1", artist_id="art-1", title="Da Funk", track_number=1, monitored=True)
+    )
+    core_db.create_request(
+        MusicRequest(
+            id="req-hw-1",
+            user_id="1001",
+            item_type="album",
+            title="Homework",
+            artist="Daft Punk",
+            status="processing",
+        )
+    )
+    gw_db = Database(":memory:")
+    gw_db.upsert_user("1001", "alice", "al@x.tv", is_admin=False)
+
+    try:
+        core_cfg = _config(tmp_path / "core", "core")
+        core_client = _client(core_db, core_cfg)
+
+        gw_cfg = _config(tmp_path / "gw", "gateway")
+        gw_client = _client(gw_db, gw_cfg)
+        gw_headers = _session(gw_db, gw_cfg, "1001")
+
+        def _relay_call(self, method, path, query=None, body=b"", user_info=None, content_type=None):
+            target = self._target(path, query)
+            hdrs = self._headers(method, target, body, user_info, content_type)
+            return core_client.request(method, target, content=body, headers=hdrs)
+
+        with (
+            patch.object(CoreClient, "_call", _relay_call),
+            patch("trackseerr.for_me.artist_discovery_id", return_value=None),
+        ):
+            res = gw_client.get("/api/discovery/album/library:album:alb-1", headers=gw_headers)
+
+        assert res.status_code == 200
+        body = res.json()
+        assert body["id"] == "library:album:alb-1"
+        assert body["title"] == "Homework"
+        assert body["status"] == "processing"
+        assert body["request_id"] == "req-hw-1"
+        assert "library_artist_id" not in body
+        assert len(body["tracks"]) == 1
+        assert body["tracks"][0]["title"] == "Da Funk"
+        assert body["tracks"][0]["status"] == "processing"
+    finally:
+        core_db.close()
+        gw_db.close()
+
+
+def test_gateway_library_album_detail_propagates_404_and_502(gateway):
+    import httpx
+
+    client, headers = gateway
+    resp_404 = httpx.Response(
+        404,
+        json={"detail": "Album not found"},
+        request=httpx.Request("GET", "http://core.internal:5251/api/discovery/album/library%3Aalbum%3Amissing"),
+    )
+    with patch.object(
+        CoreClient,
+        "get_discovery_album",
+        side_effect=httpx.HTTPStatusError("not found", request=resp_404.request, response=resp_404),
+    ):
+        res_404 = client.get("/api/discovery/album/library:album:missing", headers=headers)
+    assert res_404.status_code == 404
+    assert res_404.json()["detail"] == "Album not found"
+
+    with patch.object(CoreClient, "get_discovery_album", side_effect=httpx.ConnectError("down")):
+        res_502 = client.get("/api/discovery/album/library:album:alb-1", headers=headers)
+    assert res_502.status_code == 502
+
+
+def test_library_art_routes_allow_signed_in_user_and_refuse_unauthenticated(env, tmp_path):
+    db = env["db"]
+    client = env["client"]
+    db.update_media_management_settings({"root_folder_path": str(tmp_path / "music")})
+    album_dir = tmp_path / "music" / "Artist" / "Album"
+    album_dir.mkdir(parents=True, exist_ok=True)
+    img_bytes = b"\xff\xd8\xff\xe0\x00\x10JFIF" + b"\x00" * 16
+    (album_dir / "cover.jpg").write_bytes(img_bytes)
+    (album_dir.parent / "folder.jpg").write_bytes(img_bytes)
+
+    db.upsert_library_artist({"id": "art-cov", "name": "Artist", "path": str(album_dir.parent)})
+    db.upsert_library_album({"id": "alb-cov", "artist_id": "art-cov", "title": "Album", "path": str(album_dir)})
+
+    for path in ("/api/library/albums/alb-cov/cover", "/api/library/artists/art-cov/image"):
+        unauth = client.get(path)
+        assert unauth.status_code == 401, path
+
+        user_res = client.get(path, headers=env["alice"])
+        assert user_res.status_code == 200, (path, user_res.status_code, user_res.text)
+        assert user_res.content == img_bytes
+        assert "image/jpeg" in user_res.headers.get("content-type", "")
+
+        admin_res = client.get(path, headers=env["admin"])
+        assert admin_res.status_code == 200, path
+        assert admin_res.content == img_bytes

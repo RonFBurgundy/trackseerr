@@ -1,14 +1,14 @@
 import React from 'react';
-import { Check, Loader2, Pause, Play, Plus } from 'lucide-react';
+import { Pause, Play } from 'lucide-react';
 import { ObsidianModal, PageLoader, TapeDeckButton } from '@/components/ui';
 import { IssueReportButton } from '@/components/issues';
 import type { UseIssuesReturn } from '@/hooks/useIssues';
-import type { AudioPreviewTrack, DiscoveryItem, DiscoveryTrackDetail } from '@/types/models';
+import type { AudioPreviewTrack, DiscoveryItem, DiscoveryStatus, DiscoveryTrackDetail } from '@/types/models';
 import { MEDIA_ISSUE_TYPES } from '@/types/models';
 import { ArtistNameLink } from './ArtistNameLink';
 import { ProfileRequestButton } from './ProfileRequestButton';
 import { ProfileStatusBadge } from './ProfileStatusBadge';
-import { effectiveStatus } from './profileItems';
+import { effectiveStatus, isActiveStatus, isOwnedStatus } from './profileItems';
 
 export interface DiscoveryTrackModalProps {
   /** The item the modal was opened with; fills the header while `detail` loads or when it fails. */
@@ -16,7 +16,7 @@ export interface DiscoveryTrackModalProps {
   detail: DiscoveryTrackDetail | null;
   isLoading: boolean;
   error: string | null;
-  requestedIds: ReadonlySet<string>;
+  requestedIds: ReadonlyMap<string, DiscoveryStatus>;
   requestingId: string | null;
   currentPreviewTrackId?: string;
   isPreviewPlaying: boolean;
@@ -76,12 +76,16 @@ export const DiscoveryTrackModal: React.FC<DiscoveryTrackModalProps> = ({
   const previewUrl = detail?.preview_url ?? track.preview_url ?? undefined;
   const releaseDate = detail?.release_date ?? track.release_date ?? undefined;
 
-  const status = effectiveStatus(detail?.status ?? track.status, track.id, requestedIds);
+  const rawTrackStatus = effectiveStatus(detail?.status ?? track.status, track.id, requestedIds);
   const trackBusy = requestingId === track.id;
-  const albumRequested = albumId ? requestedIds.has(albumId) : false;
+  const albumStatus = albumId ? effectiveStatus(detail?.album_status, albumId, requestedIds) : 'none';
   const albumBusy = albumId ? requestingId === albumId : false;
+  const status: DiscoveryStatus =
+    !isOwnedStatus(rawTrackStatus) && !isActiveStatus(rawTrackStatus) && isActiveStatus(albumStatus)
+      ? albumStatus
+      : rawTrackStatus;
   // Reports are about media we have, so only for tracks that are in the library.
-  const canReport = status === 'in_library' || status === 'available' || status === 'partial';
+  const canReport = isOwnedStatus(status) || status === 'partial';
   const isPlaying = currentPreviewTrackId === track.id && isPreviewPlaying;
 
   const trackItem: DiscoveryItem = {
@@ -115,20 +119,15 @@ export const DiscoveryTrackModal: React.FC<DiscoveryTrackModalProps> = ({
       subtitle={title}
       footer={
         <div className="flex w-full flex-col items-stretch justify-end gap-2 sm:flex-row sm:items-center">
-          {albumItem &&
-            (albumRequested ? (
-              <TapeDeckButton size="md" disabled className="border-[#e5a00d]/30 text-[#e5a00d]" icon={<Check className="h-4 w-4" />}>
-                Album Requested
-              </TapeDeckButton>
-            ) : albumBusy ? (
-              <TapeDeckButton size="md" disabled className="border-info-500/30 text-info-400" icon={<Loader2 className="h-4 w-4 animate-spin" />}>
-                Processing
-              </TapeDeckButton>
-            ) : (
-              <TapeDeckButton size="md" onClick={() => onRequestAlbum(albumItem)} icon={<Plus className="h-4 w-4" />}>
-                Request Full Album
-              </TapeDeckButton>
-            ))}
+          {albumItem && (
+            <ProfileRequestButton
+              size="md"
+              status={albumStatus}
+              busy={albumBusy}
+              label="Request Full Album"
+              onRequest={() => onRequestAlbum(albumItem)}
+            />
+          )}
           <ProfileRequestButton
             size="md"
             status={status}

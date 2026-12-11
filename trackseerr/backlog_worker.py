@@ -17,9 +17,12 @@ import time
 from typing import Any, Callable, Optional
 import uuid
 
+import httpx
+
 from trackseerr import delay_gate
 from trackseerr.exclusions import find_exclusion
 from trackseerr.indexer_status import indexer_status
+from trackseerr.library_monitoring import request_unreleased_until
 from trackseerr.acquisition_coordinator import (
     acquisition_coordinator,
     NoClientAvailable,
@@ -44,18 +47,20 @@ from trackseerr.models import (
     ActiveDownload,
     DownloadStatus,
     NotificationEvent,
-    QualityProfile,
     RequestStatus,
 )
 from trackseerr.notifications import notification_dispatcher
+from trackseerr.slskd_pinned import check_pinned_users_online, retry_due_pins
 from trackseerr.playlist_policy import creator_may_auto_acquire
-from trackseerr.decision_engine import prepare_profile, upgrade_floor
+from trackseerr.decision_engine import prepare_profile
+from trackseerr.upgrade_floor import current_upgrade_floor
 from trackseerr.quality import evaluate_release, parse_release_title
 from trackseerr.redaction import redact_text
 from trackseerr.job_tracker import tracked
 from trackseerr.task_manager import TRIGGER_SCHEDULED, TRIGGER_STARTUP, record_task_run, wait_for_next_cycle
 from trackseerr.library_manager import MODE_NATIVE, ModeChanged, work_guard
 from trackseerr.request_catalog import seed_pending_request_catalog
+from trackseerr.search_terms import release_leads_with_artist
 from trackseerr.seed_rules import apply_seed_rules_at_grab
 from trackseerr.storage import Database
 
@@ -134,31 +139,6 @@ def _cached_artist_tags(db: Database, cache: dict[str, list[str]], artist_name: 
     return cache[key]
 
 
-def _current_floor(
-    db: Database,
-    prof: QualityProfile,
-    current_quality: str,
-    *,
-    request_id: Optional[str] = None,
-    track_id: Optional[str] = None,
-    album_id: Optional[str] = None,
-    artist_tags: Optional[list[str]] = None,
-) -> int:
-    """Upgrade floor for the file currently held. The current file is scored from the release title it was imported
-    from (download history) so its format score is real; when that title is unknown (or no longer matches the stored
-    quality) only a better quality tier counts as an upgrade, so a same-tier candidate is never re-grabbed in a loop.
-    ``artist_tags`` scope tag-restricted release profiles exactly as they do for the candidate being compared."""
-    bare = parse_release_title(current_quality)
-    if bare.quality == "Unknown":
-        bare.quality = current_quality
-    title = db.get_imported_release_title(request_id=request_id, track_id=track_id, album_id=album_id)
-    if title:
-        titled = parse_release_title(title)
-        if titled.quality in {current_quality, bare.quality}:
-            return upgrade_floor(evaluate_release(titled, prof, artist_tags=artist_tags), prof)
-    return upgrade_floor(evaluate_release(bare, prof, artist_tags=artist_tags), prof, title_known=False)
-
-
 def _matches_request(candidate: AcquisitionSearchResult, req: dict[str, Any]) -> bool:
     """Evaluates whether an indexer release matches a requested artist and title/album."""
     cand_raw = (candidate.title or "").lower()
@@ -170,6 +150,9 @@ def _matches_request(candidate: AcquisitionSearchResult, req: dict[str, Any]) ->
     req_album = (req.get("album") or "").lower().strip()
 
     if not req_artist or not (req_title or req_album):
+        return False
+
+    if release_leads_with_artist(candidate.title, req["artist"]) is False:
         return False
 
     # 1. Direct substring checks against raw candidate release title
@@ -585,7 +568,7 @@ class WantedBacklogWorker:
                         profile_dict = db.get_quality_profile(qp_id) if qp_id else db.get_default_quality_profile()
                         min_score = 0
                         if profile_dict:
-                            min_score = _current_floor(
+                            min_score = current_upgrade_floor(
                                 db,
                                 _to_quality_profile(profile_dict),
                                 t["current_quality"],
@@ -754,29 +737,80 @@ class WantedBacklogWorker:
             kept.append(t)
         return kept
 
+    @staticmethod
+    def _owned_cutoff_quality(
+        db: Database, owned: dict[str, Any], fallback: Optional[str]
+    ) -> Optional[str]:
+        """Resolve quality_name from an owned track dict or its cutoff-met library file."""
+        quality = owned.get("quality_name")
+        if quality:
+            return str(quality)
+        track_id = owned.get("id")
+        if track_id:
+            try:
+                for f in db.list_library_files_for_track(str(track_id)):
+                    if f.get("cutoff_met") and f.get("quality_name"):
+                        return str(f["quality_name"])
+            except sqlite3.Error as exc:
+                logger.warning("Failed to lookup files for owned track %s: %s", track_id, exc)
+        return fallback
+
+    def _skip_owned_track_request(
+        self, ctx: _SweepCollect, r: dict[str, Any], is_upgrade: bool
+    ) -> bool:
+        """Return True and update request state when a track request is already satisfied at cutoff."""
+        if r.get("item_type", "track") != "track":
+            return False
+        owned = find_owned_for_item(
+            ctx.db,
+            {"artist": r.get("artist")},
+            r.get("title") or "",
+        )
+        if not (owned and owned.get("cutoff_met")):
+            return False
+        if is_upgrade:
+            quality = self._owned_cutoff_quality(ctx.db, owned, r.get("current_quality"))
+            logger.info(
+                "Request %s already at cutoff via %s",
+                r.get("id"),
+                owned.get("title"),
+            )
+            try:
+                ctx.db.update_request_quality(r["id"], current_quality=quality, cutoff_met=1)
+                if r.get("status") != RequestStatus.AVAILABLE.value:
+                    ctx.db.update_request_status(r["id"], RequestStatus.AVAILABLE)
+            except sqlite3.Error as exc:
+                logger.warning("Failed to mark request %s at cutoff: %s", r["id"], exc)
+            return True
+        logger.info(
+            "Request %s already satisfied by owned %s; marking available",
+            r.get("id"),
+            owned.get("title"),
+        )
+        try:
+            ctx.db.update_request_status(r["id"], RequestStatus.AVAILABLE)
+        except sqlite3.Error as exc:
+            logger.warning("Failed to mark request %s available: %s", r["id"], exc)
+        return True
+
     def _append_request_items(
         self, ctx: _SweepCollect, unfulfilled_requests: list[dict[str, Any]]
     ) -> None:
         """Convert unfulfilled requests into search tuples and append to items_to_search."""
         for r in unfulfilled_requests:
-            is_upgrade = (r.get("status") == "available" or r.get("cutoff_met") == 0)
-            if r.get("item_type", "track") == "track" and not is_upgrade:
-                owned = find_owned_for_item(
-                    ctx.db,
-                    {"artist": r.get("artist")},
-                    r.get("title") or "",
-                )
-                if owned and owned.get("cutoff_met"):
-                    logger.info(
-                        "Request %s already satisfied by owned %s; marking available",
-                        r.get("id"),
-                        owned.get("title"),
-                    )
+            if until := request_unreleased_until(ctx.db, r):
+                req_id = r.get("id")
+                msg = f"Waiting for release on {until}"
+                if req_id and (r.get("status_reason") != "unreleased" or r.get("status_message") != msg):
                     try:
-                        ctx.db.update_request_status(r["id"], RequestStatus.AVAILABLE)
+                        ctx.db.set_request_outcome(str(req_id), "unreleased", msg, schedule=False)
                     except sqlite3.Error as exc:
-                        logger.warning("Failed to mark request %s available: %s", r["id"], exc)
-                    continue
+                        logger.warning("Failed to record unreleased outcome for request %s: %s", req_id, exc)
+                logger.info("Skipping request %s: not released until %s", req_id, until)
+                continue
+            is_upgrade = (r.get("status") == "available" or r.get("cutoff_met") == 0)
+            if self._skip_owned_track_request(ctx, r, is_upgrade):
+                continue
             min_score = None
             qp_id = r.get("quality_profile_id")
             if is_upgrade:
@@ -785,7 +819,7 @@ class WantedBacklogWorker:
                     prof = _to_quality_profile(profile_dict)
                     cur_q = r.get("current_quality")
                     if cur_q:
-                        min_score = _current_floor(
+                        min_score = current_upgrade_floor(
                             ctx.db,
                             prof,
                             cur_q,
@@ -904,7 +938,7 @@ class WantedBacklogWorker:
                     prof = _to_quality_profile(profile_dict)
                     cur_q = t.get("quality_name")
                     if cur_q:
-                        min_score = _current_floor(
+                        min_score = current_upgrade_floor(
                             ctx.db,
                             prof,
                             cur_q,
@@ -1037,7 +1071,23 @@ class WantedBacklogWorker:
             "errors": 0,
             "items_backed_off": 0,
             "items_excluded": 0,
+            "pinned_woken": 0,
+            "pinned_due": 0,
+            "pinned_tried": 0,
+            "pinned_grabbed": 0,
+            "pinned_struck": 0,
+            "pinned_dropped": 0,
         }
+        try:
+            stats["pinned_woken"] = check_pinned_users_online(db)
+            pinned_counts = retry_due_pins(db)
+            stats["pinned_due"] = pinned_counts["due"]
+            stats["pinned_tried"] = pinned_counts["tried"]
+            stats["pinned_grabbed"] = pinned_counts["grabbed"]
+            stats["pinned_struck"] = pinned_counts["struck"]
+            stats["pinned_dropped"] = pinned_counts["dropped"]
+        except (sqlite3.Error, ValueError, RuntimeError, OSError, httpx.HTTPError) as exc:
+            logger.warning("Pinned Soulseek retry failed during sweep: %s", exc)
         items = self._collect_sweep_items(db, stats)
         if items is None:
             with self._lock:
@@ -1089,6 +1139,21 @@ class WantedBacklogWorker:
             self.items_grabbed += stats["items_grabbed"]
             self.errors += stats["errors"]
 
+        logger.info(
+            "Backlog sweep stats: checked=%d grabbed=%d backed_off=%d excluded=%d errors=%d "
+            "pinned_woken=%d pinned_due=%d pinned_tried=%d pinned_grabbed=%d pinned_struck=%d pinned_dropped=%d",
+            stats["items_checked"],
+            stats["items_grabbed"],
+            stats["items_backed_off"],
+            stats["items_excluded"],
+            stats["errors"],
+            stats["pinned_woken"],
+            stats["pinned_due"],
+            stats["pinned_tried"],
+            stats["pinned_grabbed"],
+            stats["pinned_struck"],
+            stats["pinned_dropped"],
+        )
         _record_sweep_event(db, stats, stopped_offline)
 
         return stats
@@ -1341,7 +1406,7 @@ class RSSSyncWorker:
                 current_quality = matched_req.get("current_quality")
                 current_score = 0
                 if current_quality:
-                    current_score = _current_floor(
+                    current_score = current_upgrade_floor(
                         db,
                         req_profile,
                         current_quality,

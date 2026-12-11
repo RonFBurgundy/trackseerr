@@ -11,7 +11,6 @@ from trackseerr.models import (
     DownloadClientConfig,
     DownloadDriverType,
     DownloadStatus,
-    NotificationEvent,
 )
 from trackseerr.storage import Database
 
@@ -85,7 +84,7 @@ class Research:
 def _open_challenge(db, driver):
     cfg = _seed(db)
     sc.scan_client(db, cfg, driver, NOW, Research())
-    return cfg, db.list_slskd_challenges()[0]
+    return cfg, db.list_slskd_challenges(include_hidden=True)[0]
 
 
 def test_looks_like_challenge_matches_real_message():
@@ -111,11 +110,7 @@ def test_scan_records_challenge_gates_peer_and_routes_around(test_db):
     driver, research = FakeDriver({"Sharer": [_msg()]}), Research()
     with patch("trackseerr.notifications.notification_dispatcher.dispatch") as mock_dispatch:
         assert sc.scan_client(test_db, cfg, driver, NOW, research) == 1
-        mock_dispatch.assert_called_once_with(
-            NotificationEvent.SLSKD_CHALLENGE,
-            {"username": "Sharer", "download_title": "Artist - X"},
-            db=test_db,
-        )
+        mock_dispatch.assert_not_called()
     row = test_db.get_active_download("dl-1")
     assert row["status"] == DownloadStatus.FAILED.value
     assert row["error_message"] == "Sharer asked for a chat reply before sharing. Trying another source."
@@ -123,7 +118,8 @@ def test_scan_records_challenge_gates_peer_and_routes_around(test_db):
     assert len(research.calls) == 1
     assert test_db.list_blocklist() == []
     assert "sharer" in test_db.excluded_slskd_peers("cl-1", NOW.isoformat())
-    chal = test_db.list_slskd_challenges()[0]
+    assert test_db.list_slskd_challenges() == []
+    chal = test_db.list_slskd_challenges(include_hidden=True)[0]
     assert chal["download_id"] == "dl-1" and chal["expires_at"] is not None
 
 
@@ -135,7 +131,7 @@ def test_scan_is_idempotent(test_db):
     test_db.update_download_status("dl-1", status=DownloadStatus.QUEUED.value)
     assert sc.scan_client(test_db, cfg, driver, NOW, research) == 0
     assert len(research.calls) == 1
-    assert len(test_db.list_slskd_challenges(status=None)) == 1
+    assert len(test_db.list_slskd_challenges(status=None, include_hidden=True)) == 1
 
 
 def test_scan_ignores_messages_from_peers_without_downloads(test_db):
@@ -165,7 +161,6 @@ def test_reply_sends_text_and_unlocks(test_db):
     driver = FakeDriver({"Sharer": [_msg()]})
     _, chal = _open_challenge(test_db, driver)
     research = Research()
-    test_db.update_download_status("dl-1", status=DownloadStatus.QUEUED.value)
     with patch.object(sc, "get_acquisition_driver", return_value=driver):
         out = sc.reply_to_challenge(test_db, chal["id"], "  typed by admin  ", NOW, research)
     assert driver.sent == [("Sharer", "typed by admin")]

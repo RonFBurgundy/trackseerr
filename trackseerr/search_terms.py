@@ -11,6 +11,7 @@ from typing import Optional
 
 from trackseerr.decision_engine import phrase_score
 from trackseerr.lidarr_release import _fold, _is_noise, norm_title
+from trackseerr.storage_common import clean_library_name, compact_library_name
 from trackseerr.text_limits import cap
 
 _VERSION_KEYWORDS = (
@@ -28,6 +29,11 @@ _TRAILING_DASH_RE = re.compile(r"\s+-\s+.*$")
 _PUNCT_RE = re.compile(r"[^\w\s]")
 _WORD_RE = re.compile(r"[a-z0-9]+")
 _MIN_RELEVANCE = 80
+_VA_LEAD_KEYS = frozenset({"va", "various", "various artists", "soundtrack", "ost"})
+_LEAD_SPLIT_RE = re.compile(r"\s*,\s*|\s+(?:&|and|feat\.?|ft\.?|x|vs\.?|with)\s+", re.IGNORECASE)
+_LEADING_BRACKETS_RE = re.compile(r"^(?:\s*(?:\[[^\]]*\]|\([^)]*\)))+\s*")
+_TRAILING_PAREN_RE = re.compile(r"\s*\([^)]*\)\s*$")
+_CATALOG_OR_YEAR_RE = re.compile(r"\d+|(?=.*[A-Za-z])(?=.*\d)[A-Za-z0-9]+")
 
 Rung = tuple[str, Optional[str], Optional[str]]
 
@@ -190,6 +196,57 @@ def matches_request(
         cand_words = set(_WORD_RE.findall(candidate_lower))
         return all(w in cand_words for w in words)
     return not any("remix" in g.lower() for g in _version_groups(candidate_title))
+
+
+def _leading_release_segments(normalized: str) -> list[str]:
+    """Return candidate leading artist segments before `` - `` or each ``-`` boundary."""
+    has_spaced_dash = " - " in normalized
+    lead = normalized.split(" - ", 1)[0].strip() if has_spaced_dash else normalized
+    segments: list[str] = []
+    if has_spaced_dash and lead:
+        segments.append(lead)
+    parts = lead.split("-")
+    limit = len(parts) + 1 if has_spaced_dash else len(parts)
+    for idx in range(1, limit):
+        seg = "-".join(parts[:idx]).strip()
+        if seg and seg not in segments:
+            segments.append(seg)
+    return segments
+
+
+def _artist_compact_keys(text: str) -> set[str]:
+    cleaned = clean_library_name(text)
+    if not cleaned:
+        return set()
+    keys = {compact_library_name(cleaned)}
+    if cleaned.startswith("the ") and len(cleaned) > 4:
+        keys.add(compact_library_name(cleaned[4:]))
+    return {k for k in keys if k}
+
+
+def release_leads_with_artist(release_title: str, artist: str) -> Optional[bool]:
+    """Return True if a release title leads with ``artist``, False if it leads with another, or None if unknown."""
+    stripped = _LEADING_BRACKETS_RE.sub("", release_title or "")
+    normalized = stripped.replace("_", " ").replace(".", " ")
+    if "-" not in normalized:
+        return None
+    artist_keys = _artist_compact_keys(artist) | _artist_compact_keys(primary_artist(artist))
+    if not artist_keys:
+        return None
+    segments = _leading_release_segments(normalized)
+    if not segments:
+        return False
+    lead0 = segments[0].strip()
+    if _CATALOG_OR_YEAR_RE.fullmatch(lead0):
+        return None
+    if clean_library_name(_TRAILING_PAREN_RE.sub("", lead0)) in _VA_LEAD_KEYS:
+        return None
+    for idx, segment in enumerate(segments):
+        candidates = [segment, *_LEAD_SPLIT_RE.split(segment)] if idx == 0 else [segment]
+        for part in candidates:
+            if _artist_compact_keys(part) & artist_keys:
+                return True
+    return False
 
 
 _DIR_SPLIT_RE = re.compile(r"[/\\]")

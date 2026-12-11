@@ -29,10 +29,11 @@ export interface LibraryDetail {
   albumId?: string;
 }
 
-/** Discover, optionally drilled into one artist profile (`#/discover/artist/<encodedDiscoveryId>`). */
+/** Discover, optionally drilled into one artist profile (`#/discover/artist/<encodedDiscoveryId>`) or a For Me row (`#/discover/for-me/<encodedKey>`). */
 export interface DiscoverRoute {
   tab: 'discover';
   artistId?: string;
+  forMeRow?: string;
 }
 
 /** Requests sub-page; `issueId` opens one issue on `#/requests/issues/<id>`. */
@@ -165,7 +166,10 @@ export function routeToHash(route: AppRoute): string {
   if ('leaf' in route) parts.push(route.leaf);
   if (route.tab === 'library') parts.push(...libraryDetailSegments(route.detail));
   if (route.tab === 'requests' && route.sub === 'issues' && route.issueId) parts.push(encodeURIComponent(route.issueId));
-  if (route.tab === 'discover' && route.artistId) parts.push('artist', encodeURIComponent(route.artistId));
+  if (route.tab === 'discover') {
+    if (route.artistId) parts.push('artist', encodeURIComponent(route.artistId));
+    else if (route.forMeRow) parts.push('for-me', encodeURIComponent(route.forMeRow));
+  }
   return `#/${parts.join('/')}`;
 }
 
@@ -224,7 +228,9 @@ export function parseRouteHash(hash: string): AppRoute | null {
   switch (tab) {
     case 'discover': {
       const artistId = sub === 'artist' ? decodeSegment(segments[2]) : undefined;
-      return artistId === undefined ? { tab } : { tab, artistId };
+      if (artistId !== undefined) return { tab, artistId };
+      const forMeRow = sub === 'for-me' ? decodeSegment(segments[2]) : undefined;
+      return forMeRow === undefined ? { tab } : { tab, forMeRow };
     }
     case 'requests': {
       const requestsSub = pick(REQUESTS_SUBS, sub) ?? 'all';

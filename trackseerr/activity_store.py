@@ -11,12 +11,42 @@ import uuid
 from typing import Any, Optional
 
 from trackseerr.item_history import GrabTrigger, trigger_kwargs
+from trackseerr.library_monitoring import album_released_sql
 from trackseerr.list_index import SortDef, build_index
 from trackseerr.storage_common import (
     REPLACEMENT_MESSAGE_PREFIX,
 )
 
 logger = logging.getLogger(__name__)
+
+# Excludes a below-cutoff track `t` (with below-cutoff file `f`) when another track `o`
+# by the same artist in the same directory already has a cutoff-met file (`of2`), matched by
+# (mb_recording_id, clean_title) or (album_id, clean_title). Split into two NOT EXISTS with
+# CROSS JOIN so SQLite drives from `library_tracks o` (idx_lib_tracks_mb_rec / idx_lib_tracks_clean_title)
+# and looks up `of2` via idx_lib_files_track_cutoff instead of scanning library_files by cutoff_met.
+_SAME_FOLDER_TWIN_MET = """
+    NOT EXISTS (
+        SELECT 1 FROM library_tracks o
+        CROSS JOIN library_files of2
+        WHERE of2.track_id = o.id AND of2.cutoff_met = 1
+          AND t.mb_recording_id IS NOT NULL AND t.mb_recording_id != ''
+          AND o.mb_recording_id = t.mb_recording_id
+          AND o.clean_title = t.clean_title
+          AND o.id != t.id AND o.artist_id = t.artist_id
+          AND rtrim(of2.file_path, replace(of2.file_path, '/', '')) = rtrim(f.file_path, replace(f.file_path, '/', ''))
+    )
+    AND NOT EXISTS (
+        SELECT 1 FROM library_tracks o
+        CROSS JOIN library_files of2
+        WHERE of2.track_id = o.id AND of2.cutoff_met = 1
+          AND o.album_id = t.album_id
+          AND o.clean_title = t.clean_title
+          AND o.duration_seconds > 0 AND t.duration_seconds > 0
+          AND ABS(o.duration_seconds - t.duration_seconds) <= 5.0
+          AND o.id != t.id AND o.artist_id = t.artist_id
+          AND rtrim(of2.file_path, replace(of2.file_path, '/', '')) = rtrim(f.file_path, replace(f.file_path, '/', ''))
+    )
+"""
 
 
 class ActivityStoreMixin:
@@ -187,7 +217,11 @@ class ActivityStoreMixin:
                     continue
                 row = conn.execute(
                     f"SELECT release_title FROM download_history WHERE event = 'imported' AND {column} = ? "
-                    "AND release_title IS NOT NULL AND release_title <> '' ORDER BY rowid DESC LIMIT 1",
+                    "AND release_title IS NOT NULL AND release_title <> '' "
+                    "AND COALESCE(message, '') NOT LIKE 'Not better than the file you already have%' "
+                    "AND COALESCE(message, '') NOT LIKE 'Already in library — duplicate discarded%' "
+                    "AND COALESCE(message, '') NOT LIKE 'Discarded a file that is a different song%' "
+                    "ORDER BY rowid DESC LIMIT 1",
                     (str(value),),
                 ).fetchone()
                 if row:
@@ -344,7 +378,7 @@ class ActivityStoreMixin:
         WHERE t.monitored = 1 AND al.monitored = 1 AND ar.monitored = 1
           AND NOT EXISTS (SELECT 1 FROM library_files f WHERE f.track_id = t.id)
     """
-    _WANTED_CUTOFF_FROM = """
+    _WANTED_CUTOFF_FROM = f"""
         FROM library_tracks t
         JOIN library_albums al ON al.id = t.album_id
         JOIN library_artists ar ON ar.id = t.artist_id
@@ -355,6 +389,7 @@ class ActivityStoreMixin:
         LEFT JOIN quality_profiles dp ON dp.id = (SELECT id FROM quality_profiles WHERE is_default = 1 LIMIT 1)
         WHERE t.monitored = 1 AND al.monitored = 1 AND ar.monitored = 1
           AND COALESCE(qp.upgrade_allowed, dp.upgrade_allowed, 1) = 1
+          AND {_SAME_FOLDER_TWIN_MET}
     """
     _WANTED_SELECT = """
         SELECT t.id AS id, t.id AS track_id, t.album_id AS album_id, ar.name AS artist, al.title AS album,
@@ -436,7 +471,10 @@ class ActivityStoreMixin:
             else:
                 if kind not in ("missing", "cutoff"):
                     raise ValueError(f"Unknown wanted list: {kind!r}")
-                frm = self._WANTED_MISSING_FROM if kind == "missing" else self._WANTED_CUTOFF_FROM
+                if kind == "missing":
+                    frm = self._WANTED_MISSING_FROM + f" AND {album_released_sql('al')}"
+                else:
+                    frm = self._WANTED_CUTOFF_FROM
                 cur = conn.execute(
                     select + frm + " ORDER BY ar.name COLLATE NOCASE ASC, t.id ASC LIMIT ?", (int(limit),)
                 )
@@ -466,7 +504,7 @@ class ActivityStoreMixin:
 
         Least recently searched first (never-searched first), so successive sweeps rotate through the whole list.
         """
-        sql = """
+        sql = f"""
             SELECT
                 t.id AS track_id,
                 t.title AS track_title,
@@ -488,6 +526,7 @@ class ActivityStoreMixin:
               AND al.monitored = 1
               AND ar.monitored = 1
               AND f.id IS NULL
+              AND {album_released_sql("al")}
             ORDER BY (t.last_searched_at IS NOT NULL) ASC, t.last_searched_at ASC,
                      ar.name ASC, al.year ASC, t.disc_number ASC, t.track_number ASC
             LIMIT ?
@@ -511,7 +550,7 @@ class ActivityStoreMixin:
 
         Least recently searched first (never-searched first), so successive sweeps rotate through the whole list.
         """
-        sql = """
+        sql = f"""
             SELECT
                 t.id AS track_id,
                 t.title AS track_title,
@@ -532,6 +571,7 @@ class ActivityStoreMixin:
               AND al.monitored = 1
               AND ar.monitored = 1
               AND f.cutoff_met = 0
+              AND {_SAME_FOLDER_TWIN_MET}
             ORDER BY (t.last_searched_at IS NOT NULL) ASC, t.last_searched_at ASC,
                      ar.name ASC, al.year ASC, t.disc_number ASC, t.track_number ASC
             LIMIT ?

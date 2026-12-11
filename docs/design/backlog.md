@@ -276,3 +276,34 @@ contributions. Priority: P1 = user-facing bug or data risk, P2 = noticeable fric
     only on a confident artist + title + duration match. Fall back to today's fuzzy match when no ID resolves. Cache
     ISRC → recording lookups. Also feeds Missing detection (a song already owned under a different title stops
     showing as missing) and the same path works for Jellyfin/Subsonic once the media-server match is by file path.
+
+42. **P2 · Tracks tab with an iTunes-style list feel** (Ron, 2026-12-10). Decided: no unified all-tabs Library mode;
+    make Tracks the "whole library as a list" view instead. Desktop only; phone keeps today's ListRow rows.
+    Today `frontend/src/components/library/TracksPanel.tsx` has 6 columns (title, artist, album, quality, size,
+    added) and 7 sort keys (`SORT_OPTIONS` ~L30). Wanted:
+    - **More columns**, mostly from fields the track record already carries: track/disc #, duration, year, genre,
+      format/bitrate, date added, size, plus popularity. Year/genre/bitrate may need joins in the paged track query.
+    - **Column picker** (show/hide, saved per user) and an **art on/off** toggle (small album thumb per row).
+    - **Click a header to sort, click again to reverse**; every visible column sortable on the server (allowlisted
+      sort keys + indexes). Sorting by album keeps disc/track order inside the album.
+    - **Live filter box**: debounced text filter on title/artist/album, on top of the existing filter sheet.
+    - **Denser rows** with zebra striping in this view; reuse existing widgets (no new UI vocabulary).
+    Split: backend (sort keys, extra fields, saved column prefs) → frontend (columns, picker, art toggle, filter).
+
+## From the 2026-12-10 request-state round
+
+37. **P2 · Discover chart cards show placeholder art that the preview has** (Ron, 2026-12-10). ListenBrainz chart
+    rows (`trackseerr/discover_charts.py`): `_resolve_release_group` (~L69) takes a cover only from the Cover Art
+    Archive (`caa_release_mbid`, often missing or 404) and, when the album resolves to Deezer
+    (`for_me.resolve_album_discovery_id`), keeps only the id and drops Deezer's cover; `_resolve_recording` gives no
+    cover when the song does not resolve on Deezer/iTunes (live: K-pop titles in Hangul or with "feat."). The album
+    preview does a fuller lookup, so the art appears there. Fix: return the matched Deezer album's cover with its id
+    and prefer it over CAA; fall back to CAA, then to the preview's lookup (cached) for unresolved items. Live
+    2026-12-10: 8 of 94 For Me items without a cover, all in `lb_recordings` / `lb_release_groups`.
+39. **P3 · Lidarr mode: For Me library check** (audit BUG-6 remainder). `trackseerr/for_me.py` filters owned artists
+    and tracks against native tables only (`_library_clean_names` ~L119); in Lidarr mode use `lidarr_library.snapshot`.
+40. **P3 · For Me release-date strip can be 12 h stale** (audit INC-7.3). `release_status` is baked into the
+    `for_me_snapshots` row at build time (`for_me.py` ~L201); recompute it at read time from `release_date`.
+41. **P2 · Clean up comma-joined "artists"** (2026-12-10). 15 library artists are collaboration credits saved as one
+    artist ("Weiss (UK), Purple Disco Machine", "Lil Peep, XXXTENTACION" with 76 albums, …), which duplicates
+    albums under the real artists. Manual Library Health task: split or merge into the real artists, safe to run twice.

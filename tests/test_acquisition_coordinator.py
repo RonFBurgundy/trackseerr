@@ -566,6 +566,117 @@ def test_rung1_rejects_live_wrong_grabs(artist, title, album, grabbed):
     assert AcquisitionCoordinator()._relevant([res], 1, artist, title, album) == []
 
 
+@pytest.mark.parametrize(
+    "grabbed",
+    [
+        "Eminem-The Death Of Slim Shady Coup De Grace-PROPER-24BIT-WEB-FLAC-2024-TVRf",
+        "The Coup De Grave-No Stone Unturned-CD-FLAC-2026-FATHEAD",
+    ],
+)
+def test_relevant_drops_release_led_by_other_artist(grabbed: str):
+    res = AcquisitionSearchResult(
+        download_id="d-coup",
+        title=grabbed,
+        artist="The Coup",
+        protocol="usenet",
+        source="newznab",
+        item_type="album",
+    )
+    assert AcquisitionCoordinator()._relevant([res], 1, "The Coup", "The Coup", "The EP") == []
+
+
+@pytest.mark.parametrize(
+    "release_title,req_title",
+    [
+        ("The Coup-Steal This Album-CD-FLAC-1998-X", "Steal This Album"),
+        ("The_Coup-Party_Music-WEB-FLAC-2001-X", "Party Music"),
+    ],
+)
+def test_relevant_keeps_release_led_by_artist(release_title: str, req_title: str):
+    res = AcquisitionSearchResult(
+        download_id="d-coup-keep",
+        title=release_title,
+        artist="The Coup",
+        protocol="usenet",
+        source="newznab",
+        item_type="album",
+    )
+    assert AcquisitionCoordinator()._relevant([res], 1, "The Coup", req_title, None) == [res]
+
+
+def test_relevant_keeps_hyphenated_artist():
+    res = AcquisitionSearchResult(
+        download_id="d-jayz",
+        title="Jay-Z-The Blueprint-CD-FLAC-2001-X",
+        artist="Jay-Z",
+        protocol="usenet",
+        source="newznab",
+        item_type="album",
+    )
+    assert AcquisitionCoordinator()._relevant([res], 1, "Jay-Z", "Izzo", "The Blueprint") == [res]
+
+
+def test_relevant_keeps_collab_and_va():
+    from trackseerr.search_terms import release_leads_with_artist
+
+    collab = AcquisitionSearchResult(
+        download_id="d-collab",
+        title="Boots Riley and The Coup-Something-WEB-FLAC-2020-X",
+        artist="The Coup",
+        protocol="usenet",
+        source="newznab",
+        item_type="album",
+    )
+    assert AcquisitionCoordinator()._relevant([collab], 1, "The Coup", "Something", None) == [collab]
+
+    va_title = "VA-Hip Hop Classics-2CD-FLAC-2001-X"
+    assert release_leads_with_artist(va_title, "The Coup") is None
+    va_res = AcquisitionSearchResult(
+        download_id="d-va",
+        title=va_title,
+        artist="The Coup",
+        protocol="usenet",
+        source="newznab",
+        item_type="album",
+    )
+    # VA falls back to matches_request: rejected only when artist is absent, kept when artist is named
+    assert AcquisitionCoordinator()._relevant([va_res], 1, "The Coup", "Hip Hop Classics", None) == []
+    va_with_artist = AcquisitionSearchResult(
+        download_id="d-va-artist",
+        title="VA-Hip Hop Classics The Coup-2CD-FLAC-2001-X",
+        artist="The Coup",
+        protocol="usenet",
+        source="newznab",
+        item_type="album",
+    )
+    assert AcquisitionCoordinator()._relevant([va_with_artist], 1, "The Coup", "Hip Hop Classics", None) == [
+        va_with_artist
+    ]
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "The Coup The EP FLAC",
+        "Haydn The Creation Part II",
+        "",
+    ],
+)
+def test_release_leads_with_artist_returns_none_without_hyphen(title: str):
+    from trackseerr.search_terms import release_leads_with_artist
+
+    assert release_leads_with_artist(title, "The Coup") is None
+
+
+def test_release_leads_with_artist_ignores_leading_the():
+    from trackseerr.search_terms import release_leads_with_artist
+
+    assert release_leads_with_artist("The Black Eyed Peas-I Gotta Feeling-CDS-FLAC-2009-MAHOU", "Black Eyed Peas") is True
+    assert release_leads_with_artist("Black Eyed Peas-I Gotta Feeling-CDS-FLAC-2009-MAHOU", "The Black Eyed Peas") is True
+    assert release_leads_with_artist("The Coup De Grave-No Stone Unturned-CD-FLAC-2026-FATHEAD", "The Coup") is False
+    assert release_leads_with_artist("Coup-X-WEB-FLAC-2020-Y", "The Coup") is True
+
+
 def test_rung1_keeps_album_release_for_track_request():
     res = AcquisitionSearchResult(
         download_id="xx-album",
@@ -577,6 +688,57 @@ def test_rung1_keeps_album_release_for_track_request():
     )
     kept = AcquisitionCoordinator()._relevant([res], 1, "The xx", "All on Me", "Coexist")
     assert kept == [res]
+
+
+def test_release_leads_dotted_and_spaced_names():
+    from trackseerr.search_terms import release_leads_with_artist
+
+    assert release_leads_with_artist("R.E.M.-Automatic For The People-CD-FLAC-1992-X", "R.E.M.") is True
+    assert release_leads_with_artist("R.E.M. - Automatic for the People (1992) [FLAC]", "R.E.M.") is True
+    assert release_leads_with_artist("M.I.A. - Arular [FLAC]", "M.I.A.") is True
+    assert release_leads_with_artist("B.B. King - Live at the Regal [FLAC]", "B.B. King") is True
+    assert release_leads_with_artist("K.Flay - Every Where Is Some Where [FLAC]", "K.Flay") is True
+    assert release_leads_with_artist("Jay Z - The Blueprint [FLAC]", "Jay-Z") is True
+    assert release_leads_with_artist("The Coup De Grave-No Stone Unturned-CD-FLAC-2026-FATHEAD", "The Coup") is False
+
+
+def test_release_leads_featured_after_dash_is_false():
+    from trackseerr.search_terms import release_leads_with_artist
+
+    assert release_leads_with_artist("Other Artist - Forever feat. Drake - 2024 - FLAC", "Drake") is False
+    assert release_leads_with_artist("Other Artist-Forever feat. Drake-2024-FLAC", "Drake") is False
+    assert release_leads_with_artist("Other Artist - Forever feat. Drake - 2024 - FLAC", "Other Artist") is True
+
+
+def test_release_leads_leading_brackets_year_catalog():
+    from trackseerr.search_terms import release_leads_with_artist
+
+    assert release_leads_with_artist("[2024] The Coup - Steal This Album [FLAC]", "The Coup") is True
+    assert release_leads_with_artist("2024 - The Coup - Steal This Album", "The Coup") is None
+    assert release_leads_with_artist("WARP001 - Aphex Twin - Syro", "Aphex Twin") is None
+    assert release_leads_with_artist("VA (2024) - Hip Hop Classics", "The Coup") is None
+
+
+def test_relevant_album_search_drops_other_artist():
+    wrong_artist = AcquisitionSearchResult(
+        download_id="wrong-album",
+        title="Other Artist - Steal This Album [FLAC]",
+        artist="The Coup",
+        protocol="usenet",
+        source="newznab",
+        item_type="album",
+    )
+    right_artist = AcquisitionSearchResult(
+        download_id="right-album",
+        title="[2024] The Coup - Steal This Album [FLAC]",
+        artist="The Coup",
+        protocol="usenet",
+        source="newznab",
+        item_type="album",
+    )
+    assert AcquisitionCoordinator()._relevant(
+        [wrong_artist, right_artist], 1, "The Coup", None, "Steal This Album"
+    ) == [right_artist]
 
 
 def test_rung1_keeps_single_release_named_after_track():
@@ -1796,6 +1958,8 @@ def test_requests_api_native_grab_precedence(app_and_client, test_db, test_confi
     )
 
     with patch(
+        "trackseerr.request_submission.seed_request_catalog"
+    ), patch(
         "trackseerr.api.routes.requests.acquisition_coordinator.search_and_grab",
         return_value={"success": True, "download_id": "dl-12345", "download_hash": "hash123"},
     ) as mock_grab, patch(
@@ -1847,6 +2011,8 @@ def test_requests_api_no_lidarr_fallback_when_native_unmatched(app_and_client, t
 
     try:
         with patch(
+            "trackseerr.request_submission.seed_request_catalog"
+        ), patch(
             "trackseerr.api.routes.requests.acquisition_coordinator.search_and_grab",
             return_value={"success": False, "message": "No acceptable releases found"},
         ) as mock_grab, patch(

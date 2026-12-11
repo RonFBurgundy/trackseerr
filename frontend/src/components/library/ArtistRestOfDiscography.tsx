@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo } from 'react';
 import { Compass, Disc, Loader2, Plus } from 'lucide-react';
 import { MachinedCard, StatusMessage, TapeDeckButton } from '@/components/ui';
 import { CoverImage } from './CoverImage';
@@ -7,6 +7,7 @@ import {
   DiscoveryTrackModal,
   ProfileRequestButton,
   ProfileStatusBadge,
+  effectiveStatus,
   profileAlbumToDiscography,
   profileAlbumToItem,
   releaseYear,
@@ -16,7 +17,7 @@ import { useDiscoveryAlbum } from '@/hooks/useDiscoveryAlbum';
 import { useDiscoveryTrack } from '@/hooks/useDiscoveryTrack';
 import { useProfileRequests } from '@/hooks/useProfileRequests';
 import type { UseIssuesReturn } from '@/hooks/useIssues';
-import type { ArtistDiscographyAlbum, ArtistProfileAlbum, AudioPreviewTrack, DiscoveryItem } from '@/types/models';
+import type { ArtistDiscographyAlbum, ArtistProfileAlbum, AudioPreviewTrack, DiscoveryItem, DiscoveryStatus } from '@/types/models';
 
 export interface ArtistRestOfDiscographyProps {
   /** Library artist id of the page this renders on (admin-only endpoint). */
@@ -28,7 +29,9 @@ export interface ArtistRestOfDiscographyProps {
   onPlayTrack: (track: AudioPreviewTrack) => void;
   currentPreviewTrackId?: string;
   isPreviewPlaying: boolean;
-  requestedIds: ReadonlySet<string>;
+  requestedIds: ReadonlyMap<string, DiscoveryStatus>;
+  onDropOptimistic?: (ids: readonly string[]) => void;
+  onAlbumAdded?: () => void;
   issuesHook: UseIssuesReturn;
 }
 
@@ -50,16 +53,42 @@ export const ArtistRestOfDiscography: React.FC<ArtistRestOfDiscographyProps> = (
   currentPreviewTrackId,
   isPreviewPlaying,
   requestedIds,
+  onDropOptimistic,
+  onAlbumAdded,
   issuesHook,
 }) => {
   const target = useMemo(() => ({ libraryArtistId }), [libraryArtistId]);
   const { profile, isLoading, error, refetch } = useArtistProfile(target);
-  const requests = useProfileRequests({ onRequest: onRequestItem, onRequestDiscography, onDone: refetch });
+  const handleDone = useCallback(async (): Promise<void> => {
+    await refetch();
+    onAlbumAdded?.();
+  }, [refetch, onAlbumAdded]);
+  const requests = useProfileRequests({ onRequest: onRequestItem, onRequestDiscography, onDone: handleDone });
   const { requestItem, requestMany, busyIds } = requests;
-  const albumDetail = useDiscoveryAlbum();
+  const albumDetail = useDiscoveryAlbum(onDropOptimistic);
   const { open: openAlbum, close: closeAlbum } = albumDetail;
   const trackDetail = useDiscoveryTrack();
   const { open: openTrack, close: closeTrack } = trackDetail;
+
+  useEffect(() => {
+    if (!onDropOptimistic || !profile) return;
+    onDropOptimistic([
+      ...profile.top_tracks.map((t) => t.id),
+      ...profile.discography.albums.map((a) => a.id),
+      ...profile.discography.singles_eps.map((a) => a.id),
+      ...profile.discography.compilations.map((a) => a.id),
+      ...profile.discography.library_only
+        .map((a) => a.id)
+        .filter((id): id is string => typeof id === 'string' && id.length > 0),
+    ]);
+  }, [profile, onDropOptimistic]);
+
+  useEffect(() => {
+    if (!onDropOptimistic || trackDetail.isLoading || !trackDetail.detail) return;
+    const ids = [trackDetail.detail.id];
+    if (trackDetail.detail.album_discovery_id) ids.push(trackDetail.detail.album_discovery_id);
+    onDropOptimistic(ids);
+  }, [trackDetail.isLoading, trackDetail.detail, onDropOptimistic]);
 
   const releases = useMemo<ArtistProfileAlbum[]>(() => {
     if (!profile) return [];
@@ -67,7 +96,10 @@ export const ArtistRestOfDiscography: React.FC<ArtistRestOfDiscographyProps> = (
     return [...albums, ...singles, ...compilations].filter((a) => !a.library_album_id);
   }, [profile]);
 
-  const requestable = useMemo(() => releases.filter((a) => ACTIONABLE.has(a.status)), [releases]);
+  const requestable = useMemo(
+    () => releases.filter((a) => ACTIONABLE.has(effectiveStatus(a.status, a.id, requestedIds))),
+    [releases, requestedIds]
+  );
   const artistName = profile?.artist.name ?? '';
   const discoveryId = profile?.artist.discovery_id ?? null;
 
@@ -150,13 +182,14 @@ export const ArtistRestOfDiscography: React.FC<ArtistRestOfDiscographyProps> = (
         ) : (
           <ul className="divide-y divide-[#1f1f1f] overflow-hidden rounded-[4px] border border-[#1f1f1f]">
             {releases.map((a) => {
+              const status = effectiveStatus(a.status, a.id, requestedIds);
               const meta = [releaseYear(a.release_date), a.record_type].filter(Boolean).join(' / ');
               return (
                 <li key={a.id} className="flex items-center gap-2 p-2 sm:gap-3 sm:p-2.5">
                   <button
                     type="button"
                     aria-label={`View tracks of ${a.title}`}
-                    onClick={() => void openAlbum(profileAlbumToItem(a, a.status))}
+                    onClick={() => void openAlbum(profileAlbumToItem(a, status))}
                     className="flex min-w-0 flex-1 items-center gap-2 rounded-[3px] text-left hover:bg-[#141414] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#e5a00d] sm:gap-3"
                   >
                     <CoverImage
@@ -180,12 +213,12 @@ export const ArtistRestOfDiscography: React.FC<ArtistRestOfDiscographyProps> = (
                       {meta && <p className="truncate font-mono text-tiny text-neutral-500">{meta}</p>}
                     </div>
                   </button>
-                  <ProfileStatusBadge status={a.status} className="hidden sm:inline-flex" />
+                  <ProfileStatusBadge status={status} className="hidden sm:inline-flex" />
                   <ProfileRequestButton
-                    status={a.status}
+                    status={status}
                     busy={busyIds.has(a.id)}
                     label="Add & monitor"
-                    onRequest={() => addRelease(profileAlbumToItem(a, a.status))}
+                    onRequest={() => addRelease(profileAlbumToItem(a, status))}
                     className="shrink-0"
                   />
                 </li>
@@ -200,7 +233,10 @@ export const ArtistRestOfDiscography: React.FC<ArtistRestOfDiscographyProps> = (
           tracks={albumDetail.tracks}
           isLoading={albumDetail.isLoading}
           requestedIds={requestedIds}
-          requestingId={busyIds.has(albumDetail.album.id) ? albumDetail.album.id : null}
+          requestingId={
+            albumDetail.tracks.find((t) => busyIds.has(t.id))?.id ??
+            (busyIds.has(albumDetail.album.id) ? albumDetail.album.id : null)
+          }
           currentPreviewTrackId={currentPreviewTrackId}
           isPreviewPlaying={isPreviewPlaying}
           issuesHook={issuesHook}
@@ -219,7 +255,11 @@ export const ArtistRestOfDiscography: React.FC<ArtistRestOfDiscographyProps> = (
           isLoading={trackDetail.isLoading}
           error={trackDetail.error}
           requestedIds={requestedIds}
-          requestingId={busyIds.has(openedTrack.id) ? openedTrack.id : null}
+          requestingId={(() => {
+            if (busyIds.has(openedTrack.id)) return openedTrack.id;
+            const trackAlbumId = trackDetail.detail?.album_discovery_id ?? openedTrack.album_discovery_id;
+            return trackAlbumId && busyIds.has(trackAlbumId) ? trackAlbumId : null;
+          })()}
           currentPreviewTrackId={currentPreviewTrackId}
           isPreviewPlaying={isPreviewPlaying}
           issuesHook={issuesHook}

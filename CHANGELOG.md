@@ -11,6 +11,49 @@ heading becomes the version and date.
 
 ## [Unreleased]
 
+## [0.10.17] - 2026-12-11
+
+### Added
+
+- **Discover is now one scrolling page** for every user, with rows of music you don't have yet: albums out soon and just out from any artist in the library (following each artist's metadata profile), Trending and New releases, ListenBrainz's top songs, albums and artists this week, songs you play on Last.fm but don't own, ListenBrainz picks and recommendations for you, "Because you listen to…", rotating **Spotlight** rows ("You like X — check these out") that change every refresh, and artists similar to your library. Rows scroll sideways, load more as you go, and end with **See all**; every card opens the same preview as before.
+- **Customize** on Discover lets each user hide and reorder rows.
+- Cards on Discover show their status as a coloured strip down the left edge: the release date for albums out soon or just out (blue or amber), **Partly here**, or **In library**.
+- New **Import completed** webhook event for scripts and tools: it sends the album folder and every imported file after each download or manual import. [Webhooks guide](docs/WEBHOOKS.md), including a ready-made template that runs RSGain (ReplayGain tags) on each new album.
+- **Unblock Other Soulseek Users** on the Tasks page turns old Soulseek blocks caused by a user being offline or slow into short timeouts, so those copies get tried again. Run it once; it only runs when you start it.
+- Rare songs on Soulseek: when only one user has a song, TrackSeerr remembers them, waits longer in their queue, and keeps trying them even after they go offline and vanish from search results.
+
+### Changed
+
+- The compose examples and Unraid templates list more optional settings (admin username, Jellyfin user, Subsonic API key, log level, update check), and the minimal compose example no longer ships a sample feed token.
+- Soulseek never blocks a user or file because they were offline, busy or slow. Each failure starts a timeout that grows (1 hour, 6 hours, 1 day, 1 week), and a successful download from that user clears it. Users who almost never deliver are tried last instead of being blocked.
+- Chat "human check" messages from Soulseek users only reach you when no other source can be found; otherwise TrackSeerr moves on quietly, and the message clears itself once the song arrives.
+- A brief hiccup from slskd (an error reply or a timeout) no longer fails and blocklists the download; TrackSeerr simply checks again on the next poll. Album downloads from Soulseek where some files failed get the same timeout instead of a block.
+- Activity → Blocklist shows which blocks cover one Soulseek user only. Removing a block also clears that user's timeout.
+
+### Fixed
+
+- Discover rows stay lined up when a row's albums all fit on screen: its rewind and fast-forward buttons now stay in place, greyed out, instead of disappearing.
+- Album and artist art from your library now shows for regular users and on the separate Requests site (Discover's "Out soon" and "New from your artists" rows were placeholders).
+- Discover chart cards use the matched album's cover instead of a placeholder when the Cover Art Archive has none.
+- Discover's release strips (Out soon, New, Partly here) are worked out when the page loads instead of up to 12 hours earlier, and in Lidarr mode For Me checks your Lidarr library.
+- Self-Heal files collaboration credits saved as one artist ("Weiss (UK), Purple Disco Machine") under the real artist in the credit when MusicBrainz confirms the full name is not an artist, folding the moved copy into the same release.
+- Requests now show the same state on every page, straight away and after a reload: Discover rows, cards and previews, artist pages, the library, playlists, search and the Requests page agree on Requested, Processing, Monitored and In Library.
+- An album that is monitored in the library but not downloaded yet shows "Monitored" instead of offering a Request button; songs you own below your quality cutoff count as owned.
+- Requests for an album always add and monitor that artist's own copy, including "Request N missing" and "Add all", and an album that was not in the library yet is added.
+- Unmonitoring an album or track by hand closes its open requests with "Unmonitored in library", so they are not searched again.
+- Requests waiting for an album's release say "Waiting for release on …" on the Requests page.
+- On the separate Requests site, Discover, its Customize and refresh, and the Requests page filters work again, and request states survive a reload.
+- Requests that are approved straight away (for example an admin's own) now add and monitor the album in the library at once, instead of waiting for the next hourly sweep.
+- Albums that are not out yet are no longer searched for. Searching starts on the release day; an approved request for an upcoming album is monitored at once and searched once it is out.
+- Release dates no longer carry a time ("2027-01-29T08:00:00Z" is stored as 2027-01-29), so "monitor future releases" judges those albums by their real day and the Discover preview shows a plain date.
+- The calendar only shows releases with a known day. Albums dated only by year or month no longer pile up on January 1 or the first of the month.
+- Usenet and torrent results must now start with the artist you want, so a song by The Coup no longer grabs Eminem's *Coup De Grace* every day, and an artist called "16bit" no longer matches every release with "16BIT" in its name.
+- A better copy of a song you already own (same format, higher score) now replaces the old file instead of failing and being blocklisted; a copy that is not better is discarded and not grabbed again.
+- The fingerprint check no longer calls a correct file the "Wrong song" when the artist matches and one title is a shorter form of the other (for example "Steamroller" and "Steamroller Blues") and the two are the same length.
+- Library track badges no longer show FLAC files as "MP3" with a bitrate such as "MP3 731". They show the stored quality, or the file's real format (for example "FLAC 24bit").
+- A song you have twice in the same folder (for example on an album and a single with the same name) no longer downloads again every day and fails with "Destination escaped music root". It's recognised as already in your library, a better copy replaces the existing file, and a different version is held for you to check instead of failing.
+- A song requested for a quality upgrade is marked done when the better copy is already in your library, instead of being downloaded again on every sweep.
+
 ## [0.9.0] - 2026-12-08
 
 ### Added

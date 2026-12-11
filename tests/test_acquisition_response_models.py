@@ -22,3 +22,10 @@ def test_blocklist_list_and_remove(client, db, admin, alice):
     body = ok(client.delete(f"/api/acquisition/blocklist/{full['id']}", headers=admin))
     assert body["success"] is True and full["id"] in body["message"]
     assert client.delete(f"/api/acquisition/blocklist/{full['id']}", headers=admin).status_code == 404
+
+
+def test_blocklist_peer_scope_serialises(client, db, admin):
+    db.add_to_blocklist("Peer-scoped release", scope="peer")
+    rows = ok(client.get("/api/acquisition/blocklist", headers=admin))
+    assert len(rows) == 1
+    assert rows[0]["scope"] == "peer"

@@ -100,6 +100,7 @@ class BlocklistEntry(ApiModel):
     protocol: Optional[str] = None
     indexer: Optional[str] = None
     reason: Optional[str] = None
+    scope: str = "release"
     created_at: str
 
 

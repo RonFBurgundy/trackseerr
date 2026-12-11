@@ -1,19 +1,27 @@
-import React, { useCallback, useState } from 'react';
-import { Play, Pause, Plus, Check, Disc, Music, Loader2 } from 'lucide-react';
-import type { ArtistDiscographyAlbum, DiscoveryItem, AudioPreviewTrack } from '@/types/models';
-import { ArtistNameLink, ArtistProfileView, DiscoveryAlbumModal, DiscoveryTrackModal } from '@/components/discovery';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import type { ArtistDiscographyAlbum, DiscoveryItem, DiscoveryStatus, AudioPreviewTrack } from '@/types/models';
+import {
+  ArtistProfileView,
+  DiscoveryAlbumModal,
+  DiscoveryCard,
+  DiscoveryTrackModal,
+  ForMeFeed,
+  ForMeRowView,
+  effectiveStatus,
+} from '@/components/discovery';
 import type { UseDiscoveryReturn } from '@/hooks/useDiscovery';
 import { useDiscoveryAlbum } from '@/hooks/useDiscoveryAlbum';
 import { useDiscoveryTrack } from '@/hooks/useDiscoveryTrack';
+import { useForMe } from '@/hooks/useForMe';
+import { useToast } from '@/hooks/useToast';
 import type { AppRoute, DiscoverRoute } from '@/hooks/useAppRoute';
+import { errorMessage } from '@/services/apiClient';
 import {
-  TabStrip,
-  TapeDeckButton,
-  MachinedCard,
   SearchBar,
   CassetteLoader,
+  ToastBanner,
 } from '@/components/ui';
-import { PageFrame } from '@/components/layout';
+import { PageFrame, RefreshBinding } from '@/components/layout';
 import type { UseIssuesReturn } from '@/hooks/useIssues';
 
 export interface DiscoverViewProps {
@@ -31,7 +39,8 @@ export interface DiscoverViewProps {
   onRequest: (item: DiscoveryItem) => Promise<void>;
   /** POST /api/requests/batch with kind=discography. Throws the server's quota/duplicate message. */
   onRequestDiscography: (artist: string, albums: ArtistDiscographyAlbum[]) => Promise<void>;
-  requestedIds: Set<string>;
+  requestedIds: ReadonlyMap<string, DiscoveryStatus>;
+  onDropOptimistic?: (ids: readonly string[]) => void;
   issuesHook: UseIssuesReturn;
 }
 
@@ -49,13 +58,43 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   onRequest,
   onRequestDiscography,
   requestedIds,
+  onDropOptimistic,
   issuesHook,
 }) => {
-  const album = useDiscoveryAlbum();
+  const album = useDiscoveryAlbum(onDropOptimistic);
   const { open: openAlbum, close: closeAlbum } = album;
   const trackDetail = useDiscoveryTrack();
   const { open: openTrack, close: closeTrack } = trackDetail;
   const [requestingId, setRequestingId] = useState<string | null>(null);
+  const [profileRefreshNonce, setProfileRefreshNonce] = useState<number>(0);
+  const { toast, showToast } = useToast();
+  const forMe = useForMe(discovery.category === 'feed' && !route.artistId && !route.forMeRow, onDropOptimistic);
+
+  const { category, query, refresh: refreshDiscovery } = discovery;
+  const { reload: reloadForMe } = forMe;
+
+  // Re-fetch active search when returning to the Discover tab (useDiscovery lives in App.tsx).
+  const initialSearchRef = useRef(category === 'search' && Boolean(query.trim()));
+  useEffect(() => {
+    if (initialSearchRef.current) {
+      initialSearchRef.current = false;
+      void refreshDiscovery();
+    }
+  }, [refreshDiscovery]);
+
+  // Re-fetch active search or For Me feed when stepping back from an artist profile or row view.
+  const isSubView = Boolean(route.artistId || route.forMeRow);
+  const wasSubViewRef = useRef(isSubView);
+  useEffect(() => {
+    if (wasSubViewRef.current && !isSubView) {
+      if (category === 'feed') {
+        void reloadForMe();
+      } else if (query.trim()) {
+        void refreshDiscovery();
+      }
+    }
+    wasSubViewRef.current = isSubView;
+  }, [isSubView, category, query, reloadForMe, refreshDiscovery]);
 
   const openArtist = useCallback(
     (discoveryId: string): void => {
@@ -81,6 +120,10 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   );
 
   const handleOpenItem = (item: DiscoveryItem): void => {
+    if (item.id.startsWith('lastfm:') || item.id.startsWith('listenbrainz:')) {
+      void openTrack(item);
+      return;
+    }
     if (item.type === 'artist') {
       openArtist(item.id);
       return;
@@ -92,10 +135,23 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     void openAlbum(item);
   };
 
+  // Drop stale optimistic statuses when fresh server data arrives for the Track modal.
+  useEffect(() => {
+    if (!onDropOptimistic || trackDetail.isLoading || !trackDetail.detail) return;
+    const ids = [trackDetail.detail.id];
+    if (trackDetail.detail.album_discovery_id) ids.push(trackDetail.detail.album_discovery_id);
+    onDropOptimistic(ids);
+  }, [trackDetail.isLoading, trackDetail.detail, onDropOptimistic]);
+
   const requestWithBusy = async (item: DiscoveryItem): Promise<void> => {
     setRequestingId(item.id);
     try {
       await onRequest(item);
+      if (route.artistId) {
+        setProfileRefreshNonce((n) => n + 1);
+      }
+    } catch (err: unknown) {
+      showToast(errorMessage(err, 'Request failed'), 'error');
     } finally {
       setRequestingId(null);
     }
@@ -107,6 +163,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   };
 
   const current = album.album;
+
   const albumModal = current && (
     <DiscoveryAlbumModal
       album={current}
@@ -147,6 +204,8 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     />
   );
 
+  const toastBanner = toast && <ToastBanner message={toast.message} tone={toast.tone} />;
+
   if (route.artistId) {
     return (
       <>
@@ -164,9 +223,12 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
           onRequest={onRequest}
           onRequestDiscography={onRequestDiscography}
           requestedIds={requestedIds}
+          refreshNonce={profileRefreshNonce}
+          onDropOptimistic={onDropOptimistic}
         />
         {albumModal}
         {trackModal}
+        {toastBanner}
       </>
     );
   }
@@ -175,32 +237,6 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     <PageFrame
       bodyClassName="space-y-6"
       ariaLabel="Discover results"
-      nav={
-        <TabStrip fill>
-          <TapeDeckButton
-            size="sm"
-            active={discovery.category === 'trending'}
-            onClick={() => {
-              discovery.clearSearch();
-              discovery.setCategory('trending');
-            }}
-            icon={<Disc className="h-3.5 w-3.5" />}
-          >
-            Trending
-          </TapeDeckButton>
-          <TapeDeckButton
-            size="sm"
-            active={discovery.category === 'new_releases'}
-            onClick={() => {
-              discovery.clearSearch();
-              discovery.setCategory('new_releases');
-            }}
-            icon={<Music className="h-3.5 w-3.5" />}
-          >
-            New Releases
-          </TapeDeckButton>
-        </TabStrip>
-      }
       actions={
         <div className="max-w-lg">
           <SearchBar
@@ -214,158 +250,90 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
         </div>
       }
     >
-      {/* Loading state */}
-      {discovery.isLoading && (
-        <div className="py-20">
-          <CassetteLoader size="md" />
-        </div>
-      )}
+      {discovery.category === 'feed' && !route.forMeRow && <RefreshBinding onRefresh={forMe.reload} />}
+      {toastBanner}
+      {discovery.category === 'feed' ? (
+        route.forMeRow ? (
+          <ForMeRowView
+            rowKey={route.forMeRow}
+            onBack={() => onNavigateUp(DISCOVER_HOME)}
+            requestedIds={requestedIds}
+            requestingId={requestingId}
+            currentPreviewTrackId={currentPreviewTrackId}
+            isPreviewPlaying={isPreviewPlaying}
+            onOpenItem={handleOpenItem}
+            onRequestClick={handleRequestClick}
+            onPlayTrack={onPlayTrack}
+            onOpenArtist={openArtist}
+            onDropOptimistic={onDropOptimistic}
+          />
+        ) : (
+          <ForMeFeed
+            rows={forMe.rows}
+            isLoading={forMe.isLoading}
+            error={forMe.error}
+            builtAt={forMe.builtAt}
+            onRefresh={() => void forMe.refresh()}
+            onReload={() => void forMe.reload()}
+            onViewMore={(key) => onNavigate({ tab: 'discover', forMeRow: key })}
+            onLoadMore={(key) => void forMe.loadMore(key)}
+            loadingMoreByRow={forMe.loadingMore}
+            requestedIds={requestedIds}
+            requestingId={requestingId}
+            currentPreviewTrackId={currentPreviewTrackId}
+            isPreviewPlaying={isPreviewPlaying}
+            onOpenItem={handleOpenItem}
+            onRequestClick={handleRequestClick}
+            onPlayTrack={onPlayTrack}
+            onOpenArtist={openArtist}
+          />
+        )
+      ) : (
+        <>
+          {/* Loading state */}
+          {discovery.isLoading && (
+            <div className="py-20">
+              <CassetteLoader size="md" />
+            </div>
+          )}
 
-      {/* Error state */}
-      {discovery.error && !discovery.isLoading && (
-        <div className="p-4 bg-red-950/40 border border-red-800/50 rounded-[4px] text-xs text-red-300 font-mono">
-          {discovery.error}
-        </div>
-      )}
+          {/* Error state */}
+          {discovery.error && !discovery.isLoading && (
+            <div className="p-4 bg-red-950/40 border border-red-800/50 rounded-[4px] text-xs text-red-300 font-mono">
+              {discovery.error}
+            </div>
+          )}
 
-      {/* Items Grid */}
-      {!discovery.isLoading && discovery.items.length === 0 && !discovery.error && (
-        <div className="text-center py-16 text-neutral-500 font-mono text-sm">
-          No releases found for this query.
-        </div>
-      )}
+          {/* Items Grid */}
+          {!discovery.isLoading && discovery.items.length === 0 && !discovery.error && (
+            <div className="text-center py-16 text-neutral-500 font-mono text-sm">
+              No releases found for this query.
+            </div>
+          )}
 
-      {!discovery.isLoading && discovery.items.length > 0 && (
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4">
-          {discovery.items.map((item) => {
-            const isInLibrary = Boolean(item.status === 'in_library' || item.status === 'available');
-            const isRequested = Boolean(requestedIds.has(item.id) || item.status === 'requested' || item.status === 'pending');
-            const isProcessing = Boolean(requestingId === item.id || item.status === 'processing');
-            const isPlayingThis = currentPreviewTrackId === item.id && isPreviewPlaying;
+          {!discovery.isLoading && discovery.items.length > 0 && (
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4">
+              {discovery.items.map((item) => {
+                const resolved = effectiveStatus(item.status, item.id, requestedIds);
+                const status: DiscoveryStatus = requestingId === item.id ? 'processing' : resolved;
+                const isPlayingThis = currentPreviewTrackId === item.id && isPreviewPlaying;
 
-            return (
-              <MachinedCard
-                key={item.id}
-                interactive
-                onClick={() => handleOpenItem(item)}
-                className="group flex flex-col overflow-hidden"
-              >
-                {/* Artwork with overlay transport controls and status badges */}
-                <div className="relative aspect-square w-full bg-[#1c1c1c] overflow-hidden">
-                  {item.cover_url ? (
-                    <img
-                      src={item.cover_url}
-                      alt={item.title}
-                      className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-                      loading="lazy"
-                      onError={(e) => {
-                        (e.currentTarget as HTMLImageElement).src = '/placeholder.svg';
-                      }}
-                    />
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center bg-[#151515]">
-                      <Disc className="h-10 w-10 text-neutral-600" />
-                    </div>
-                  )}
-
-                  {/* Top-left Status Badges */}
-                  {isInLibrary ? (
-                    <span className="absolute top-2 left-2 px-2 py-0.5 rounded-[2px] text-micro font-mono font-bold bg-emerald-500/90 text-black flex items-center gap-1 shadow-md z-10">
-                      <Check className="h-3 w-3" /> In Library
-                    </span>
-                  ) : isRequested ? (
-                    <span className="absolute top-2 left-2 px-2 py-0.5 rounded-[2px] text-micro font-mono font-bold bg-[#e5a00d]/90 text-black shadow-md z-10">
-                      Requested
-                    </span>
-                  ) : isProcessing ? (
-                    <span className="absolute top-2 left-2 px-2 py-0.5 rounded-[2px] text-micro font-mono font-bold bg-info-500/90 text-white flex items-center gap-1 shadow-md z-10">
-                      <span className="w-1.5 h-1.5 rounded-full bg-white animate-ping" /> Processing
-                    </span>
-                  ) : null}
-
-                  {/* 30s Preview Key Overlay */}
-                  {item.preview_url && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onPlayTrack({
-                          id: item.id,
-                          title: item.title,
-                          artist: item.artist ?? '',
-                          cover_url: item.cover_url ?? undefined,
-                          preview_url: item.preview_url!,
-                        });
-                      }}
-                      className="absolute bottom-2 left-2 inline-flex h-9 w-9 items-center justify-center rounded-[3px] bg-black/80 hover:bg-[#e5a00d] text-white hover:text-black border border-[#2a2a2a] shadow-lg transition-colors z-10"
-                      aria-label="Toggle 30s preview"
-                    >
-                      {isPlayingThis ? (
-                        <Pause className="h-3.5 w-3.5" />
-                      ) : (
-                        <Play className="h-3.5 w-3.5 fill-current" />
-                      )}
-                    </button>
-                  )}
-                </div>
-
-                {/* Info & Action */}
-                <div className="p-3 flex flex-col flex-1 justify-between gap-2">
-                  <div className="min-w-0">
-                    <h3 className="font-bold text-xs sm:text-sm text-white truncate" title={item.title}>
-                      {item.title}
-                    </h3>
-                    <p className="flex min-w-0 text-tiny sm:text-xs text-neutral-400">
-                      <ArtistNameLink name={item.artist} discoveryId={item.artist_discovery_id} onOpen={openArtist} />
-                    </p>
-                  </div>
-
-                  {isInLibrary ? (
-                    <TapeDeckButton
-                      size="sm"
-                      variant="default"
-                      disabled
-                      className="w-full text-emerald-400 border-emerald-500/30 bg-emerald-950/20"
-                      icon={<Check className="h-3.5 w-3.5" />}
-                    >
-                      In Library
-                    </TapeDeckButton>
-                  ) : isRequested ? (
-                    <TapeDeckButton
-                      size="sm"
-                      variant="default"
-                      disabled
-                      className="w-full text-[#e5a00d] border-[#e5a00d]/30"
-                      icon={<Check className="h-3.5 w-3.5" />}
-                    >
-                      Requested
-                    </TapeDeckButton>
-                  ) : isProcessing ? (
-                    <TapeDeckButton
-                      size="sm"
-                      variant="default"
-                      disabled
-                      className="w-full text-info-400 border-info-500/30"
-                      icon={<Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                    >
-                      Processing
-                    </TapeDeckButton>
-                  ) : (
-                    <TapeDeckButton
-                      size="sm"
-                      variant="amber"
-                      onClick={(e) => handleRequestClick(e, item)}
-                      className="w-full"
-                      icon={<Plus className="h-3.5 w-3.5" />}
-                    >
-                      Request
-                    </TapeDeckButton>
-                  )}
-                </div>
-              </MachinedCard>
-            );
-          })}
-        </div>
+                return (
+                  <DiscoveryCard
+                    key={item.id}
+                    item={item}
+                    status={status}
+                    isPlayingThis={isPlayingThis}
+                    onOpen={handleOpenItem}
+                    onRequest={handleRequestClick}
+                    onPlay={onPlayTrack}
+                    onOpenArtist={openArtist}
+                  />
+                );
+              })}
+            </div>
+          )}
+        </>
       )}
 
       {albumModal}

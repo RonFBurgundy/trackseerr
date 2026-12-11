@@ -73,6 +73,8 @@ GATEWAY_FORWARD_SERVICE_ALLOWLIST: tuple[tuple[frozenset[str], str], ...] = (
 # User-scoped endpoints the gateway relays to core as the signed-in user.
 GATEWAY_FORWARD_ALLOWLIST: tuple[tuple[frozenset[str], str], ...] = (
     (READ, "/api/requests"),  # list the signed-in user's own requests (state lives on core)
+    (READ, "/api/requests/sources"),  # request source filter counts (scoped to caller on core)
+    (READ, "/api/requests/index"),  # request scroll scrubber index (scoped to caller on core)
     (frozenset({"DELETE"}), "/api/requests/{}"),  # cancel own pending request (core checks ownership)
     (ALL_METHODS, "/api/playlists/**"),  # user's own sync playlists (core enforces ownership)
     (frozenset({"GET", "POST"}), "/api/issues"),  # list own issues / report an issue
@@ -89,6 +91,12 @@ GATEWAY_FORWARD_ALLOWLIST: tuple[tuple[frozenset[str], str], ...] = (
     (READ, "/api/scrobbles/lastfm/auth-url"),  # begin Last.fm connect
     (frozenset({"POST"}), "/api/scrobbles/lastfm/complete"),  # finish Last.fm connect under the user's own session
     (READ, "/api/scrobbles/lastfm/callback"),  # Last.fm return; core's 303 Location is passed through
+    (READ, "/api/discovery/for-me"),  # personalized For Me discovery feed
+    (READ, "/api/discovery/for-me/rows/{}"),  # paginated slice of a single For Me discovery row
+    (frozenset({"POST"}), "/api/discovery/for-me/refresh"),  # force rebuild of For Me discovery feed
+    (frozenset({"GET", "PUT"}), "/api/discovery/for-me/layout"),  # user's Discover row order and visibility preferences
+    (READ, "/api/library/albums/{}/cover"),  # library album cover artwork (relayed to core as signed-in user)
+    (READ, "/api/library/artists/{}/image"),  # library artist image artwork (relayed to core as signed-in user)
 )
 
 # Paths a wildcard above would otherwise forward although core serves them to admins only (answered 404 here).
@@ -428,13 +436,15 @@ class GatewayGuardMiddleware:
 
         headers: dict[str, str] = {}
         for k, v in relayed.headers.items():
-            if k.lower() != "location":
-                continue
-            safe = _safe_location(v, core_url)
-            if safe is None:
-                logger.warning("Dropped non-relative redirect Location from core for %s %s", method, log_path)
-            else:
-                headers["Location"] = safe
+            kl = k.lower()
+            if kl == "location":
+                safe = _safe_location(v, core_url)
+                if safe is None:
+                    logger.warning("Dropped non-relative redirect Location from core for %s %s", method, log_path)
+                else:
+                    headers["Location"] = safe
+            elif kl in ("cache-control", "etag"):
+                headers[k] = v
         content_type = relayed.headers.get("Content-Type")
         body_out = relayed.body
         out = Response(

@@ -473,8 +473,20 @@ class LibraryArtistStoreMixin:
             self._clear_artist_key_cache()
             return cur.rowcount > 0
 
+    def _close_requests_for_unmonitored_children(
+        self, album_ids: list[str], track_ids: list[str]
+    ) -> None:
+        """Closes linked open requests for unmonitored albums and tracks in safe SQLite chunks (caller holds ``_lock``)."""
+        album_chunk = max(1, self._BULK_CHUNK // 2)
+        for i in range(0, len(album_ids), album_chunk):
+            self._close_requests_for_unmonitored_albums(
+                album_ids[i : i + album_chunk], cascade_tracks=True
+            )
+        for i in range(0, len(track_ids), self._BULK_CHUNK):
+            self._close_requests_for_unmonitored_tracks(track_ids[i : i + self._BULK_CHUNK])
+
     def set_artist_monitored(
-        self, artist_id: str, monitored: bool, cascade_children: bool = True
+        self, artist_id: str, monitored: bool, cascade_children: bool = True, *, by_hand: bool = False
     ) -> bool:
         """Sets monitoring status for an artist and optionally cascades to child albums and tracks."""
         val = 1 if monitored else 0
@@ -487,6 +499,21 @@ class LibraryArtistStoreMixin:
             if cur.rowcount == 0:
                 return False
             if cascade_children:
+                album_ids: list[str] = []
+                track_ids: list[str] = []
+                if not monitored and by_hand:
+                    album_ids = [
+                        str(r[0])
+                        for r in self.conn.execute(
+                            "SELECT id FROM library_albums WHERE artist_id = ?", (str(artist_id),)
+                        ).fetchall()
+                    ]
+                    track_ids = [
+                        str(r[0])
+                        for r in self.conn.execute(
+                            "SELECT id FROM library_tracks WHERE artist_id = ?", (str(artist_id),)
+                        ).fetchall()
+                    ]
                 self.conn.execute(
                     "UPDATE library_albums SET monitored = ?, updated_at = CURRENT_TIMESTAMP WHERE artist_id = ?",
                     (val, str(artist_id)),
@@ -495,6 +522,8 @@ class LibraryArtistStoreMixin:
                     "UPDATE library_tracks SET monitored = ?, updated_at = CURRENT_TIMESTAMP WHERE artist_id = ?",
                     (val, str(artist_id)),
                 )
+                if not monitored and by_hand:
+                    self._close_requests_for_unmonitored_children(album_ids, track_ids)
             self.conn.commit()
             if before is not None and int(before["monitored"]) != val:
                 self._safe_item_event(
@@ -690,6 +719,7 @@ class LibraryArtistStoreMixin:
         preserve_monitored: bool = False,
         add_tag_ids: Optional[list[int]] = None,
         remove_tag_ids: Optional[list[int]] = None,
+        by_hand: bool = False,
     ) -> dict[str, int]:
         """Set-based bulk edit of native artists (``artist_ids=None`` means every artist), in one transaction.
 
@@ -748,13 +778,29 @@ class LibraryArtistStoreMixin:
 
         def recompute(target: Optional[list[str]]) -> None:
             """Recomputes albums and tracks of ``target`` artists (None = all); caller holds the lock and commits."""
-            alb_where, alb_where_a, params = "", "", []
+            alb_where, alb_where_a, alb_where_and, params = "", "", "", []
             marks = ""
             if target is not None:
                 marks = ", ".join("?" for _ in target)
                 alb_where = f" WHERE artist_id IN ({marks})"
                 alb_where_a = f" WHERE a.artist_id IN ({marks})"
+                alb_where_and = f" AND artist_id IN ({marks})"
                 params = target
+            prev_albums: set[str] = set()
+            prev_tracks: set[str] = set()
+            if by_hand:
+                prev_albums = {
+                    str(r[0])
+                    for r in self.conn.execute(
+                        f"SELECT id FROM library_albums WHERE monitored = 1{alb_where_and}", params
+                    ).fetchall()
+                }
+                prev_tracks = {
+                    str(r[0])
+                    for r in self.conn.execute(
+                        f"SELECT id FROM library_tracks WHERE monitored = 1{alb_where_and}", params
+                    ).fetchall()
+                }
             # The recompute supersedes any deferred one, so it can never run again over this result.
             self.conn.execute(
                 "UPDATE library_artists SET pending_profile_recompute = 0 WHERE pending_profile_recompute = 1"
@@ -785,6 +831,26 @@ class LibraryArtistStoreMixin:
                 f"UPDATE library_tracks SET monitored = {track_set}, updated_at = CURRENT_TIMESTAMP{alb_where}",
                 params,
             )
+            if by_hand:
+                now_unmonitored_albums = {
+                    str(r[0])
+                    for r in self.conn.execute(
+                        f"SELECT id FROM library_albums WHERE monitored = 0{alb_where_and}", params
+                    ).fetchall()
+                }
+                now_unmonitored_tracks = {
+                    str(r[0])
+                    for r in self.conn.execute(
+                        f"SELECT id FROM library_tracks WHERE monitored = 0{alb_where_and}", params
+                    ).fetchall()
+                }
+                if monitored is False or monitor_option == "none":
+                    closed_albums = sorted(now_unmonitored_albums)
+                    closed_tracks = sorted(now_unmonitored_tracks)
+                else:
+                    closed_albums = sorted(prev_albums & now_unmonitored_albums)
+                    closed_tracks = sorted(prev_tracks & now_unmonitored_tracks)
+                self._close_requests_for_unmonitored_children(closed_albums, closed_tracks)
             counts = self.conn.execute(
                 "SELECT COALESCE(SUM(monitored), 0), COUNT(*) FROM library_albums" + alb_where, params
             ).fetchone()
@@ -975,6 +1041,8 @@ class LibraryArtistStoreMixin:
                             f"UPDATE library_tracks SET monitored = ?, updated_at = CURRENT_TIMESTAMP WHERE album_id IN ({marks})",
                             [val, *chunk],
                         )
+                    if not monitored and by_hand:
+                        self._close_requests_for_unmonitored_albums(chunk, cascade_tracks=cascade_tracks)
                 self.conn.commit()
             except sqlite3.Error:
                 self.conn.rollback()

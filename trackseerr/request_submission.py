@@ -28,8 +28,11 @@ from trackseerr.item_history import (
 )
 from trackseerr.library_availability import get_item_availability
 from trackseerr.library_manager import ModeChanged, dispatch_to_lidarr, native_is_configured, run_for_mode
+from trackseerr.mb_metadata_store import get_shared_discovery_client, get_shared_enricher
+from trackseerr.library_monitoring import request_unreleased_until
 from trackseerr.models import MusicRequest, NotificationEvent, RequestStatus, UserPermission
 from trackseerr.notifications import notification_dispatcher
+from trackseerr.request_catalog import seed_request_catalog
 from trackseerr.storage import Database, clean_library_name
 from trackseerr.track_matching import find_owned_for_item
 
@@ -461,6 +464,18 @@ def submit_batch_requests(  # noqa: C901
     return submissions
 
 
+def _record_unreleased_outcome(db: Database, req: dict[str, Any], until: str) -> None:
+    """Records an unreleased outcome on ``req`` idempotently when search is deferred until release."""
+    req_id = req.get("id")
+    msg = f"Waiting for release on {until}"
+    if not req_id or (req.get("status_reason") == "unreleased" and req.get("status_message") == msg):
+        return
+    try:
+        db.set_request_outcome(str(req_id), "unreleased", msg, schedule=False)
+    except sqlite3.Error as exc:
+        logger.warning("Failed to record unreleased outcome for request %s: %s", req_id, exc)
+
+
 def run_submission_followups(
     db: Database,
     user: dict[str, Any],
@@ -514,6 +529,19 @@ def run_submission_followups(
 
     def _native_followup() -> bool:
         if not native_is_configured(db):
+            return False
+        try:
+            seed_request_catalog(
+                db,
+                created,
+                discovery_client=get_shared_discovery_client(db),
+                enricher=get_shared_enricher(db),
+            )
+        except Exception as e:
+            logger.error("Error seeding catalog for approved request %s (%s)", req_id, type(e).__name__)
+        if until := request_unreleased_until(db, created):
+            _record_unreleased_outcome(db, created, until)
+            logger.info("Not released until %s; will search after release", until)
             return False
         try:
             grab_res = acquisition_coordinator.search_and_grab(

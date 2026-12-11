@@ -15,6 +15,7 @@ from trackseerr.api.response_models import ApiModel
 from trackseerr.acquisition_coordinator import (
     _to_quality_profile,
     _extract_info_hash,
+    _record_slskd_dispatch_attempt,
     NoClientAvailable,
     candidate_rank,
     album_duration_for_track,
@@ -38,7 +39,7 @@ from trackseerr.item_history import TRIGGER_MANUAL, GrabTrigger, _iso
 from trackseerr.library_manager import MODE_NATIVE, ModeChanged, work_guard
 from trackseerr.redaction import redact_text, safe_exc
 from trackseerr.clients.acquisition import get_acquisition_driver
-from trackseerr.clients.acquisition.base import AcquisitionUnavailableError
+from trackseerr.clients.acquisition.base import AcquisitionUnavailableError, PeerUnavailableError
 from trackseerr.seed_rules import apply_seed_rules_at_grab
 from trackseerr.models import (
     AcquisitionSearchResult,
@@ -291,6 +292,7 @@ def _manual_search_fallbacks(
                 db,
                 context,
                 start_rung=2,
+                include_blocklisted=True,
             )
             combined.extend(banned_results)
         except Exception as e:
@@ -489,6 +491,38 @@ def grab_release(
         ) from exc
 
 
+def _record_manual_peer_unavailable(
+    db: Database,
+    username: str,
+    protocol: Optional[str],
+    client: Optional[dict[str, Any]],
+) -> None:
+    """Records a configured-ladder strike and failed dispatch attempt for an offline Soulseek peer."""
+    from trackseerr.acquisition_worker import _slskd_strike_policy
+
+    client_cfg = client
+    if client_cfg is None:
+        try:
+            client_cfg = acquisition_coordinator.find_client_for_protocol(protocol or "slskd", db)
+        except sqlite3.Error as cfg_err:
+            logger.warning("Could not read slskd client config for strike policy: %s", cfg_err)
+            client_cfg = None
+    policy = _slskd_strike_policy(client_cfg)
+    try:
+        db.record_slskd_user_strike(
+            username,
+            "Peer offline",
+            cooldowns_minutes=policy["cooldowns_minutes"],
+            window_days=policy["window_days"],
+        )
+    except sqlite3.Error as db_err:
+        logger.warning("Could not record slskd peer offline for %s: %s", username, db_err)
+    try:
+        db.record_slskd_attempt(username)
+    except sqlite3.Error as stat_err:
+        logger.warning("Could not record slskd attempt for %s: %s", username, stat_err)
+
+
 def _dispatch_manual_grab(
     search_result: AcquisitionSearchResult,
     client: Optional[dict[str, Any]],
@@ -511,6 +545,13 @@ def _dispatch_manual_grab(
             db, search_result, get_acquisition_driver
         )
         return client_res, get_acquisition_driver(client_res), download_hash
+    except PeerUnavailableError as e:
+        if e.username:
+            _record_manual_peer_unavailable(db, e.username, search_result.protocol, client)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Soulseek user {e.username or 'unknown'} is offline right now — pick another result",
+        )
     except AcquisitionUnavailableError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
     except NoClientAvailable:
@@ -623,6 +664,7 @@ def _grab_release(payload: ManualGrabPayload, db: Database, admin: dict[str, Any
     client, client_driver, download_hash = _dispatch_manual_grab(
         search_result, client, db, payload.release.title
     )
+    _record_slskd_dispatch_attempt(db, search_result, client, download_hash)
 
     # 4. Insert active download record
     download_id = f"dl-{uuid.uuid4().hex[:12]}"

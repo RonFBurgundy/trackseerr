@@ -538,11 +538,11 @@ def test_backlog_artist_tag_lookup_is_cached_per_artist(db):
 def test_current_floor_passes_tags_to_evaluate_release(db):
     from trackseerr.acquisition_coordinator import _to_quality_profile
     from trackseerr import quality
-    from trackseerr.backlog_worker import _current_floor
+    from trackseerr.upgrade_floor import current_upgrade_floor
 
     prof = _to_quality_profile(db.get_default_quality_profile())
-    with patch("trackseerr.backlog_worker.evaluate_release", wraps=quality.evaluate_release) as ev:
-        _current_floor(db, prof, "FLAC", request_id="r1", artist_tags=["metal"])
+    with patch("trackseerr.upgrade_floor.evaluate_release", wraps=quality.evaluate_release) as ev:
+        current_upgrade_floor(db, prof, "FLAC", request_id="r1", artist_tags=["metal"])
     assert ev.call_args.kwargs["artist_tags"] == ["metal"]
 
 

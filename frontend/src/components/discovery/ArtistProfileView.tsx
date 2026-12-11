@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Disc, Library, Loader2, Plus, User } from 'lucide-react';
 import { MachinedCard, StatusMessage, TapeDeckButton, CassetteLoader } from '@/components/ui';
 import { DetailHeaderBar, PageFrame } from '@/components/layout';
@@ -15,6 +15,7 @@ import type {
   ArtistProfileTrack,
   AudioPreviewTrack,
   DiscoveryItem,
+  DiscoveryStatus,
 } from '@/types/models';
 import { ItemOriginCaption } from '@/components/library/ItemOriginCaption';
 import { ProfileAlbumCard } from './ProfileAlbumCard';
@@ -43,7 +44,9 @@ export interface ArtistProfileViewProps {
   isPreviewPlaying: boolean;
   onRequest: (item: DiscoveryItem) => Promise<void>;
   onRequestDiscography: (artist: string, albums: ArtistDiscographyAlbum[]) => Promise<void>;
-  requestedIds: ReadonlySet<string>;
+  requestedIds: ReadonlyMap<string, DiscoveryStatus>;
+  refreshNonce?: number;
+  onDropOptimistic?: (ids: readonly string[]) => void;
 }
 
 type GroupKey = 'albums' | 'singles_eps' | 'compilations';
@@ -192,11 +195,34 @@ export const ArtistProfileView: React.FC<ArtistProfileViewProps> = ({
   onRequest,
   onRequestDiscography,
   requestedIds,
+  refreshNonce,
+  onDropOptimistic,
 }) => {
   const target = useMemo(() => ({ discoveryId }), [discoveryId]);
   const { profile, isLoading, error, notFound, refetch } = useArtistProfile(target);
   const requests = useProfileRequests({ onRequest, onRequestDiscography, onDone: refetch });
   const { requestItem, requestMany, busyIds } = requests;
+
+  const prevRefreshNonceRef = useRef(refreshNonce);
+  useEffect(() => {
+    if (refreshNonce !== undefined && refreshNonce !== prevRefreshNonceRef.current) {
+      prevRefreshNonceRef.current = refreshNonce;
+      void refetch();
+    }
+  }, [refreshNonce, refetch]);
+
+  useEffect(() => {
+    if (!onDropOptimistic || !profile) return;
+    onDropOptimistic([
+      ...profile.top_tracks.map((t) => t.id),
+      ...profile.discography.albums.map((a) => a.id),
+      ...profile.discography.singles_eps.map((a) => a.id),
+      ...profile.discography.compilations.map((a) => a.id),
+      ...profile.discography.library_only
+        .map((a) => a.id)
+        .filter((id): id is string => typeof id === 'string' && id.length > 0),
+    ]);
+  }, [profile, onDropOptimistic]);
 
   const artistName = profile?.artist.name ?? '';
   const artistImage = profile?.artist.image_url ?? undefined;

@@ -8,7 +8,7 @@ as before (it is not turned into ``null``).
 
 from typing import Any, Literal, Optional
 
-from pydantic import Field
+from pydantic import BaseModel, Field
 
 from trackseerr.api.response_models import ApiModel
 
@@ -579,6 +579,38 @@ class AvailabilityResponse(ApiModel):
     quality: Optional[str] = None
     file_count: int
     track_count: int
+
+
+class AvailabilityAnnotateItem(BaseModel):
+    """DiscoveryItem-like input payload for batch availability and request annotation."""
+
+    id: Optional[str] = None
+    item_type: Optional[str] = None
+    type: Optional[str] = None
+    title: Optional[str] = None
+    artist: Optional[str] = None
+    album: Optional[str] = None
+
+
+class AvailabilityAnnotateRequest(BaseModel):
+    """Batch request for annotating discovery items on Core."""
+
+    items: list[AvailabilityAnnotateItem] = Field(max_length=200)
+
+
+class AnnotatedItemStatus(ApiModel):
+    """Per-item availability and request status returned by Core batch annotation."""
+
+    id: Optional[str] = None
+    status: str
+    request_id: Optional[str] = None
+    quality: Optional[str] = None
+
+
+class AvailabilityAnnotateResponse(ApiModel):
+    """Batch annotation response containing per-item statuses in input order."""
+
+    items: list[AnnotatedItemStatus]
 
 
 # ------------------------------------------------------------------------------------- scanner / migration jobs

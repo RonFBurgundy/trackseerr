@@ -1,20 +1,21 @@
 import React from 'react';
-import { Check, Loader2, Pause, Play, Plus } from 'lucide-react';
+import { Check, Pause, Play } from 'lucide-react';
 import { ObsidianModal, TapeDeckButton, CassetteLoader } from '@/components/ui';
+import { formatCalendarDate } from '@/components/lists';
 import { IssueReportButton } from '@/components/issues';
 import type { UseIssuesReturn } from '@/hooks/useIssues';
 import type { DiscoveryAlbumTrack } from '@/hooks/useDiscoveryAlbum';
-import type { AudioPreviewTrack, DiscoveryItem } from '@/types/models';
+import type { AudioPreviewTrack, DiscoveryItem, DiscoveryStatus } from '@/types/models';
 import { MEDIA_ISSUE_TYPES } from '@/types/models';
 import { ArtistNameLink } from './ArtistNameLink';
 import { ProfileRequestButton } from './ProfileRequestButton';
-import { effectiveStatus } from './profileItems';
+import { effectiveStatus, isActiveStatus, isOwnedStatus } from './profileItems';
 
 export interface DiscoveryAlbumModalProps {
   album: DiscoveryItem;
   tracks: DiscoveryAlbumTrack[];
   isLoading: boolean;
-  requestedIds: ReadonlySet<string>;
+  requestedIds: ReadonlyMap<string, DiscoveryStatus>;
   requestingId: string | null;
   currentPreviewTrackId?: string;
   isPreviewPlaying: boolean;
@@ -46,11 +47,10 @@ export const DiscoveryAlbumModal: React.FC<DiscoveryAlbumModalProps> = ({
   onOpenTrack,
   onOpenArtist,
 }) => {
-  const isInLibrary = Boolean(album.status === 'in_library' || album.status === 'available');
+  const albumStatus = effectiveStatus(album.status, album.id, requestedIds);
+  const isInLibrary = isOwnedStatus(albumStatus);
   // Reports are about media we have, so only for items that are (partly) in the library.
-  const canReport = isInLibrary || album.status === 'partial';
-  const isRequested = Boolean(requestedIds.has(album.id) || album.status === 'requested' || album.status === 'pending');
-  const isProcessing = requestingId === album.id || album.status === 'processing';
+  const canReport = isInLibrary || albumStatus === 'partial';
 
   return (
     <ObsidianModal
@@ -65,23 +65,15 @@ export const DiscoveryAlbumModal: React.FC<DiscoveryAlbumModalProps> = ({
       footer={
         <div className="flex w-full flex-col items-stretch justify-between gap-2 sm:flex-row sm:items-center">
           <span className="text-center font-mono text-xs text-neutral-400 sm:text-left">{tracks.length} Tracks</span>
-          {isInLibrary ? (
-            <TapeDeckButton variant="default" size="md" disabled className="border-emerald-500/30 bg-emerald-950/20 text-emerald-400" icon={<Check className="h-4 w-4" />}>
-              In Library
-            </TapeDeckButton>
-          ) : isRequested ? (
-            <TapeDeckButton variant="default" size="md" disabled className="border-[#e5a00d]/30 text-[#e5a00d]" icon={<Check className="h-4 w-4" />}>
-              Album Requested
-            </TapeDeckButton>
-          ) : isProcessing ? (
-            <TapeDeckButton variant="default" size="md" disabled className="border-info-500/30 text-info-400" icon={<Loader2 className="h-4 w-4 animate-spin" />}>
-              Processing
-            </TapeDeckButton>
-          ) : (
-            <TapeDeckButton variant="amber" size="md" onClick={onRequestAlbum} icon={<Plus className="h-4 w-4" />}>
-              Request Full Album
-            </TapeDeckButton>
-          )}
+          <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center">
+            <ProfileRequestButton
+              size="md"
+              status={albumStatus}
+              busy={requestingId === album.id}
+              label="Request Full Album"
+              onRequest={onRequestAlbum}
+            />
+          </div>
         </div>
       }
     >
@@ -100,7 +92,9 @@ export const DiscoveryAlbumModal: React.FC<DiscoveryAlbumModalProps> = ({
             <p className="flex min-w-0 text-sm text-neutral-400">
               <ArtistNameLink name={album.artist} discoveryId={album.artist_discovery_id} onOpen={onOpenArtist} />
             </p>
-            {album.release_date && <p className="font-mono text-xs text-neutral-500">Released: {album.release_date}</p>}
+            {album.release_date && (
+              <p className="font-mono text-xs text-neutral-500">Released: {formatCalendarDate(album.release_date)}</p>
+            )}
             {isInLibrary && (
               <span className="inline-flex items-center gap-1 rounded-[2px] bg-emerald-500/90 px-2 py-0.5 font-mono text-micro font-bold text-black">
                 <Check className="h-3 w-3" /> In Library
@@ -162,19 +156,28 @@ export const DiscoveryAlbumModal: React.FC<DiscoveryAlbumModalProps> = ({
                         icon={isPlaying ? <Pause className="h-3 w-3 text-[#e5a00d]" /> : <Play className="h-3 w-3 fill-current" />}
                       />
                     )}
-                    <ProfileRequestButton
-                      status={effectiveStatus(t.status, t.id, requestedIds)}
-                      busy={requestingId === t.id}
-                      label="Request"
-                      onRequest={() => onRequestTrack(trackItem)}
-                    />
+                    {(() => {
+                      const rawTrackStatus = effectiveStatus(t.status, t.id, requestedIds);
+                      const trackStatus: DiscoveryStatus =
+                        !isOwnedStatus(rawTrackStatus) && !isActiveStatus(rawTrackStatus) && isActiveStatus(albumStatus)
+                          ? albumStatus
+                          : rawTrackStatus;
+                      return (
+                        <ProfileRequestButton
+                          status={trackStatus}
+                          busy={requestingId === t.id}
+                          label="Request"
+                          onRequest={() => onRequestTrack(trackItem)}
+                        />
+                      );
+                    })()}
                   </div>
                 </div>
               );
             })}
           </div>
         ) : (
-          <p className="py-4 font-mono text-xs text-neutral-500">No individual tracklist details available.</p>
+          <p className="py-4 font-mono text-xs text-neutral-500">Track list not available yet.</p>
         )}
       </div>
     </ObsidianModal>

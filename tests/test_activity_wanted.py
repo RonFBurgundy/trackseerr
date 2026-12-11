@@ -648,7 +648,7 @@ class TestNativeBlocklist:
         assert [r["artist"] for r in by_artist["records"]] == ["Alpha", "bravo", "charlie"]
         rec = by_artist["records"][0]
         assert set(rec) == {
-            "id", "source", "artist", "album", "title", "release_title", "quality", "indexer", "protocol", "reason", "date",
+            "id", "source", "artist", "album", "title", "release_title", "quality", "indexer", "protocol", "reason", "scope", "date",
         }
         assert rec["release_title"] == "Alpha rel" and rec["reason"] == "bad" and rec["date"] == "2026-10-03T09:00:00Z"
         by_date = api.get("/api/activity/blocklist?page_size=2", headers=admin_h).json()
@@ -835,6 +835,99 @@ class TestNativeWanted:
         assert data["sort_dir"] == "desc"
         assert data["total"] == 2
         assert "groups" in data
+
+    @staticmethod
+    def _seed_twin(
+        db,
+        *,
+        artist_id="ar-lh",
+        artist_name="Lord Huron",
+        album_a_id="al-a",
+        album_a_title="Long Lost",
+        album_b_id="al-b",
+        album_b_title="Long Lost",
+        title_a="Mine Forever",
+        title_b="Mine Forever",
+        mbid_a="mb-rec-1",
+        mbid_b="mb-rec-1",
+        path_a="/m/Lord Huron/Long Lost (2021)/02 - Mine Forever.flac",
+        path_b="/m/Lord Huron/Long Lost (2021)/02 - Mine Forever.mp3",
+        cutoff_a=True,
+        cutoff_b=False,
+    ):
+        db.upsert_library_artist({"id": artist_id, "name": artist_name, "clean_name": artist_name.lower(), "monitored": True})
+        db.upsert_library_album(
+            {"id": album_a_id, "artist_id": artist_id, "title": album_a_title, "clean_title": album_a_title.lower(), "year": 2021, "monitored": True}
+        )
+        if album_b_id != album_a_id:
+            db.upsert_library_album(
+                {"id": album_b_id, "artist_id": artist_id, "title": album_b_title, "clean_title": album_b_title.lower(), "year": 2021, "monitored": True}
+            )
+        db.upsert_library_track(
+            {"id": "t-a", "album_id": album_a_id, "artist_id": artist_id, "title": title_a, "clean_title": title_a.lower(),
+             "mb_recording_id": mbid_a, "track_number": 2, "disc_number": 1, "monitored": True}
+        )
+        db.upsert_library_track(
+            {"id": "t-b", "album_id": album_b_id, "artist_id": artist_id, "title": title_b, "clean_title": title_b.lower(),
+             "mb_recording_id": mbid_b, "track_number": 2, "disc_number": 1, "monitored": True}
+        )
+        db.upsert_library_file(
+            {"id": "f-a", "track_id": "t-a", "file_path": path_a, "relative_path": path_a,
+             "codec": "FLAC" if cutoff_a else "MP3", "quality_name": "FLAC" if cutoff_a else "MP3 192", "size_bytes": 100, "cutoff_met": cutoff_a}
+        )
+        db.upsert_library_file(
+            {"id": "f-b", "track_id": "t-b", "file_path": path_b, "relative_path": path_b,
+             "codec": "FLAC" if cutoff_b else "MP3", "quality_name": "FLAC" if cutoff_b else "MP3 192", "size_bytes": 50, "cutoff_met": cutoff_b}
+        )
+
+    def test_cutoff_skips_same_folder_twin_with_met_file(self, test_db):
+        self._seed_twin(test_db)
+        assert [r["track_id"] for r in test_db.get_cutoff_unmet_catalog_tracks()] == []
+        rows, total = test_db.list_wanted("cutoff", 1, 50, "artist", "asc")
+        assert rows == [] and total == 0
+        assert test_db.list_wanted_search_targets(kind="cutoff") == []
+
+    def test_cutoff_keeps_twin_in_other_folder(self, test_db):
+        self._seed_twin(
+            test_db,
+            artist_id="ar-mm",
+            artist_name="Mac Miller",
+            album_a_title="5 Dollar Pony Rides",
+            album_b_title="Balloonerism",
+            title_a="5 Dollar Pony Rides",
+            title_b="5 Dollar Pony Rides",
+            path_a="/m/Mac Miller/5 Dollar Pony Rides (2025)/01 - 5 Dollar Pony Rides.flac",
+            path_b="/m/Mac Miller/Balloonerism (2020)/03 - 5 Dollar Pony Rides.mp3",
+        )
+        assert [r["track_id"] for r in test_db.get_cutoff_unmet_catalog_tracks()] == ["t-b"]
+        rows, total = test_db.list_wanted("cutoff", 1, 50, "artist", "asc")
+        assert [r["track_id"] for r in rows] == ["t-b"] and total == 1
+        assert [r["track_id"] for r in test_db.list_wanted_search_targets(kind="cutoff")] == ["t-b"]
+
+    def test_cutoff_keeps_track_when_twin_also_below_cutoff(self, test_db):
+        self._seed_twin(test_db, cutoff_a=False, cutoff_b=False)
+        assert {r["track_id"] for r in test_db.get_cutoff_unmet_catalog_tracks()} == {"t-a", "t-b"}
+        rows, total = test_db.list_wanted("cutoff", 1, 50, "artist", "asc")
+        assert {r["track_id"] for r in rows} == {"t-a", "t-b"} and total == 2
+
+    def test_cutoff_same_album_twin_without_mbid_is_skipped(self, test_db):
+        self._seed_twin(test_db, album_b_id="al-a", mbid_a=None, mbid_b=None)
+        test_db.conn.execute("UPDATE library_tracks SET duration_seconds = 288.0 WHERE id IN ('t-a', 't-b')")
+        test_db.conn.commit()
+        assert test_db.get_cutoff_unmet_catalog_tracks() == []
+        rows, total = test_db.list_wanted("cutoff", 1, 50, "artist", "asc")
+        assert rows == [] and total == 0
+
+    def test_cutoff_wrong_recording_id_not_treated_as_twin(self, test_db):
+        self._seed_twin(test_db, title_a="Mine Forever", title_b="Completely Different Song")
+        assert [r["track_id"] for r in test_db.get_cutoff_unmet_catalog_tracks()] == ["t-b"]
+        rows, total = test_db.list_wanted("cutoff", 1, 50, "artist", "asc")
+        assert [r["track_id"] for r in rows] == ["t-b"] and total == 1
+
+    def test_explicit_track_ids_search_unaffected(self, test_db):
+        self._seed_twin(test_db)
+        targets = test_db.list_wanted_search_targets(track_ids=["t-b"])
+        assert [r["track_id"] for r in targets] == ["t-b"]
 
 
 # -------------------------------------------------------------------------------------------- lidarr mode

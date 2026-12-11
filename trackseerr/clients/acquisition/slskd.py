@@ -10,7 +10,7 @@ from urllib.parse import quote, unquote
 
 import httpx
 
-from trackseerr.clients.acquisition.base import AcquisitionDriver
+from trackseerr.clients.acquisition.base import AcquisitionDriver, PeerUnavailableError
 from trackseerr.models import AcquisitionSearchResult, DownloadStatus
 from trackseerr.security import is_safe_service_url
 
@@ -24,6 +24,10 @@ _last_search_at: float = 0.0
 
 class SlskdNotLoggedInError(RuntimeError):
     """slskd is up but not logged in to the Soulseek network."""
+
+
+class SlskdTransientError(RuntimeError):
+    """Transient slskd API or transport failure; not a peer transfer failure."""
 
 
 class SlskdDriver(AcquisitionDriver):
@@ -53,6 +57,8 @@ class SlskdDriver(AcquisitionDriver):
         self.timeout = timeout
         self._downloads_root: Optional[str] = None
         self._directories: Optional[dict[str, Any]] = None
+        self._user_status_logged: bool = False
+        self.user_status_unsupported: bool = False
         self.peers_filtered = 0
         self.last_response_count = 0
 
@@ -551,6 +557,61 @@ class SlskdDriver(AcquisitionDriver):
                     results.append(self._build_folder_result(user_resp, directory, dir_files, artist, album))
         return results
 
+    def _log_user_status_once(self, detail: str) -> None:
+        """Logs a single DEBUG line per driver instance when user-status probing is unavailable."""
+        if not self._user_status_logged:
+            self._user_status_logged = True
+            logger.debug("slskd user status check unavailable on %s: %s", self.host_url, detail)
+
+    def get_user_status(self, username: str) -> Optional[bool]:
+        """Queries slskd user presence: True (online/away), False (offline), or None (unknown). Never raises."""
+        user = (username or "").strip()
+        if not user or not is_safe_service_url(self.host_url):
+            return None
+        url = f"{self.host_url}/api/v0/users/{quote(user)}/status"
+        try:
+            with httpx.Client(timeout=self.timeout) as client:
+                resp = client.get(url, headers=self._headers())
+        except httpx.HTTPError as exc:
+            self._log_user_status_once(f"{type(exc).__name__}: {exc}")
+            return None
+        if resp.status_code != 200:
+            self.user_status_unsupported = self.user_status_unsupported or resp.status_code in (404, 405, 501)
+            self._log_user_status_once(f"HTTP {resp.status_code}")
+            return None
+        try:
+            data = resp.json()
+        except (ValueError, TypeError) as exc:
+            self._log_user_status_once(f"invalid JSON: {exc}")
+            return None
+        if not isinstance(data, dict):
+            self._log_user_status_once("non-object JSON response")
+            return None
+        presence = data.get("presence")
+        if isinstance(presence, str):
+            norm = presence.strip().lower()
+            if norm in ("online", "away"):
+                return True
+            if norm == "offline":
+                return False
+        self._log_user_status_once(f"unrecognized presence={presence!r}")
+        return None
+
+    def _post_download_queue(
+        self, username: str, payload: list[dict[str, Any]], context: str
+    ) -> None:
+        """POSTs a transfer queue request to slskd, translating offline/unresponsive-peer responses."""
+        url = f"{self.host_url}/api/v0/transfers/downloads/{quote(username)}"
+        with httpx.Client(timeout=self.timeout) as client:
+            resp = client.post(url, headers=self._headers(), json=payload)
+            if resp.status_code not in (200, 201, 202):
+                body_lower = resp.text.lower()
+                if "appears to be offline" in body_lower:
+                    raise PeerUnavailableError(f"Soulseek user {username} is offline", username=username)
+                if "wait timed out" in body_lower:
+                    raise PeerUnavailableError(f"Soulseek user {username} did not answer", username=username)
+                raise RuntimeError(f"{context} ({resp.status_code}): {resp.text[:120]}")
+
     def download(self, result: AcquisitionSearchResult) -> str:
         """Enqueues track or folder download via slskd."""
         if not is_safe_service_url(self.host_url):
@@ -572,14 +633,11 @@ class SlskdDriver(AcquisitionDriver):
             else:
                 raise ValueError("Missing username or filename for slskd transfer")
 
-        url = f"{self.host_url}/api/v0/transfers/downloads/{quote(username)}"
-        payload = [{"filename": filename, "size": size}]
-
-        with httpx.Client(timeout=self.timeout) as client:
-            resp = client.post(url, headers=self._headers(), json=payload)
-            if resp.status_code not in (200, 201, 202):
-                raise RuntimeError(f"slskd download queue failed ({resp.status_code}): {resp.text[:120]}")
-
+        self._post_download_queue(
+            str(username),
+            [{"filename": filename, "size": size}],
+            "slskd download queue failed",
+        )
         return f"{username}::{quote(filename)}"
 
     def _download_folder(self, result: AcquisitionSearchResult, extra: dict[str, Any]) -> str:
@@ -588,12 +646,8 @@ class SlskdDriver(AcquisitionDriver):
         if not files:
             raise ValueError("slskd folder candidate has no files")
         username = extra.get("username") or self._split_folder_id(result.download_id)[0]
-        url = f"{self.host_url}/api/v0/transfers/downloads/{quote(username)}"
         payload = [{"filename": f["filename"], "size": f["size"]} for f in files]
-        with httpx.Client(timeout=self.timeout) as client:
-            resp = client.post(url, headers=self._headers(), json=payload)
-            if resp.status_code not in (200, 201, 202):
-                raise RuntimeError(f"slskd folder queue failed ({resp.status_code}): {resp.text[:120]}")
+        self._post_download_queue(str(username), payload, "slskd folder queue failed")
         return result.download_id
 
     @staticmethod
@@ -734,11 +788,10 @@ class SlskdDriver(AcquisitionDriver):
         try:
             with httpx.Client(timeout=self.timeout) as client:
                 resp = client.get(url, headers=self._headers())
+                if resp.status_code == 404:
+                    return self._missing_status()
                 if resp.status_code != 200:
-                    return {
-                        "status": DownloadStatus.FAILED.value,
-                        "error_message": f"slskd returned HTTP {resp.status_code}",
-                    }
+                    raise SlskdTransientError(f"slskd returned HTTP {resp.status_code}")
                 data = resp.json()
 
             if folder:
@@ -764,9 +817,11 @@ class SlskdDriver(AcquisitionDriver):
                 if status_str == DownloadStatus.COMPLETED.value
                 else None
             )
-            error_message = transfer.get("error")
-            if status_str == DownloadStatus.FAILED.value and not error_message:
-                error_message = state_error
+            raw_error = str(transfer.get("error") or "").strip()
+            if state_error:
+                error_message = f"{state_error} ({raw_error})" if raw_error else state_error
+            else:
+                error_message = raw_error or None
             return {
                 "status": status_str,
                 "progress": round(progress, 1),
@@ -780,15 +835,7 @@ class SlskdDriver(AcquisitionDriver):
             }
         except (httpx.HTTPError, ValueError) as e:
             logger.warning("Error fetching slskd status for %s: %s", download_id, e)
-            return {
-                "status": DownloadStatus.FAILED.value,
-                "progress": 0.0,
-                "size_bytes": 0,
-                "speed_bps": 0,
-                "eta_seconds": 0,
-                "source_path": None,
-                "error_message": str(e),
-            }
+            raise SlskdTransientError(f"Error fetching slskd status: {e}") from e
 
     def _remove_transfers(self, download_id: str, ok_codes: tuple[int, ...]) -> Optional[bool]:
         """DELETE the transfer(s) behind a track or folder id from slskd's list.

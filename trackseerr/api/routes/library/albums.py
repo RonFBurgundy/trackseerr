@@ -18,6 +18,7 @@ from trackseerr.api.dependencies import (
     get_mbid_enricher,
     require_admin,
     require_core_tier,
+    require_user,
     track_admin_actor,
 )
 from trackseerr.api.schemas.library import (
@@ -139,7 +140,7 @@ def get_album_cover(
     if_none_match: Optional[str] = Header(None),
     size: Optional[int] = Query(None, description="Thumbnail size: 250 or 500; anything else serves the original"),
     v: Optional[str] = Query(None, description="Art version token; the response is immutable only when it equals the served file's version"),
-    _admin: dict[str, Any] = Depends(require_admin),
+    _user: dict[str, Any] = Depends(require_user),
 ) -> Any:
     """Serves local album cover artwork or redirects to remote artwork / placeholder."""
     if _is_lidarr(db):
@@ -192,6 +193,7 @@ def set_album_monitored(
     if album is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Album not found")
 
+    art = None
     if body.monitored:
         art = db.get_library_artist(album["artist_id"]) if album.get("artist_id") else None
         art_name = art["name"] if art else None
@@ -213,11 +215,31 @@ def set_album_monitored(
         cascade_tracks=body.cascade_tracks,
         by_hand=True,
     )
+    if body.monitored and art and not art.get("monitored"):
+        db.set_artist_monitored(str(art["id"]), True, cascade_children=False)
     updated = db.get_library_album(album_id)
     if updated is None:  # deleted between the write and the read
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Album not found")
     annotate_exclusions(db, "album", [updated])
     return updated
+
+def _monitor_parent_artists_for_albums(db: Database, album_ids: list[str]) -> None:
+    """Monitors any unmonitored parent artists of ``album_ids`` without cascading to sibling albums."""
+    if not album_ids:
+        return
+    marks = ",".join("?" for _ in album_ids)
+    rows = db.conn.execute(
+        f"""
+        SELECT DISTINCT ar.id
+        FROM library_albums alb
+        JOIN library_artists ar ON ar.id = alb.artist_id
+        WHERE alb.id IN ({marks}) AND ar.monitored = 0
+        """,
+        album_ids,
+    ).fetchall()
+    for row in rows:
+        db.set_artist_monitored(str(row["id"]), True, cascade_children=False)
+
 
 def _filter_excluded_albums(db: Database, album_ids: list[str]) -> tuple[list[str], int]:
     placeholders = ",".join("?" for _ in album_ids)
@@ -315,6 +337,8 @@ def bulk_edit_albums(
             hydrate_album_tracks(db, enricher, alb_id, deadline=deadline)
 
     updated_count = db.bulk_set_albums_monitored(target_ids, body.monitored, by_hand=True) if target_ids else 0
+    if body.monitored and updated_count > 0:
+        _monitor_parent_artists_for_albums(db, target_ids)
     res_albums: dict[str, Any] = {"albums_updated": updated_count}
     if skipped_excluded > 0:
         res_albums["skipped_excluded"] = skipped_excluded

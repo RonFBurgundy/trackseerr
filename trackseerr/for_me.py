@@ -1,0 +1,1108 @@
+"""Per-user "For Me" recommendation rows, built from listening history and the local library."""
+
+from __future__ import annotations
+
+from datetime import date, datetime, timedelta, timezone
+import json
+import logging
+import random
+import sqlite3
+import threading
+from typing import Any, Optional
+
+import httpx
+import requests
+
+from trackseerr import lidarr_library
+from trackseerr.api.routes.calendar import _collect_calendar_items
+from trackseerr.api.routes.discovery import _gateway_core_client
+from trackseerr.clients.discovery import DiscoveryUpstreamError
+from trackseerr.clients.import_lists.base import ImportListItem
+from trackseerr.clients.lidarr import LidarrApiError
+from trackseerr.exclusions import find_exclusion
+from trackseerr.library_availability import get_item_availability
+from trackseerr.library_manager import MODE_LIDARR, build_lidarr_client, get_library_mode
+from trackseerr.library_monitoring import album_in_metadata_profile, normalize_secondary_types
+from trackseerr.lidarr_release import titles_match
+from trackseerr.listening_playlists import lastfm_top_tracks, listenbrainz_picks, listenbrainz_recommendations
+from trackseerr.storage_common import clean_library_name
+
+logger = logging.getLogger(__name__)
+
+ROW_LIMIT = 50
+STALE_AFTER = timedelta(hours=12)
+
+_BECAUSE_LIMIT = 3
+_LISTEN_WINDOW_DAYS = 30
+_NOW_WINDOW = timedelta(minutes=30)
+_NEW_PAST_DAYS = 14
+_SOON_FUTURE_DAYS = 90
+_RELATED_FETCH_LIMIT = 25
+_SIMILAR_SEED_LIMIT = 15
+SPOTLIGHT_ROWS = 2
+_SPOTLIGHT_HISTORY = 10
+_SPOTLIGHT_PLAY_DAYS = 90
+_SPOTLIGHT_DOWNLOAD_DAYS = 30
+_SPOTLIGHT_MAX_ATTEMPTS = 4
+
+_USER_LOCKS_GUARD = threading.Lock()
+_USER_LOCKS: dict[str, threading.Lock] = {}
+
+
+def _user_lock(user_id: str) -> threading.Lock:
+    with _USER_LOCKS_GUARD:
+        lock = _USER_LOCKS.get(user_id)
+        if lock is None:
+            lock = threading.Lock()
+            _USER_LOCKS[user_id] = lock
+        return lock
+
+
+def _parse_iso_dt(value: Any) -> Optional[datetime]:
+    if not value:
+        return None
+    raw = str(value).strip()
+    if raw.endswith("Z"):
+        raw = raw[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+
+
+def artist_discovery_id(
+    discovery: Any,
+    artist_name: str,
+    cache: Optional[dict[str, Optional[str]]] = None,
+) -> Optional[str]:
+    key = clean_library_name(artist_name)
+    if cache is not None and key in cache:
+        return cache[key]
+    try:
+        found = discovery.search_artist(artist_name)
+    except (requests.RequestException, ValueError) as exc:
+        logger.warning("For Me artist Deezer search failed for '%s': %s", artist_name, exc)
+        found = None
+    result: Optional[str] = None
+    if isinstance(found, dict):
+        raw = str(found.get("id") or "")
+        num = raw.rsplit(":", 1)[-1]
+        if num.isdigit():
+            result = f"deezer:artist:{num}"
+    if cache is not None:
+        cache[key] = result
+    return result
+
+
+def _deezer_id(discovery: Any, artist_name: str) -> Optional[str]:
+    found = discovery.search_artist(artist_name)
+    if not found:
+        return None
+    raw = str(found.get("id") or "")
+    num = raw.rsplit(":", 1)[-1]
+    return num if num.isdigit() else None
+
+
+def _artist_card(rel: dict[str, Any]) -> dict[str, Any]:
+    rel_id = str(rel["id"])
+    name = str(rel["name"])
+    deezer_id = rel_id if rel_id.startswith("deezer:artist:") else f"deezer:artist:{rel_id}"
+    return {
+        "id": deezer_id,
+        "item_type": "artist",
+        "title": name,
+        "artist": name,
+        "cover_url": rel.get("picture"),
+        "artist_discovery_id": deezer_id,
+    }
+
+
+def _lidarr_snapshot_rows(db: Any, kind: str, config: Optional[Any] = None) -> list[Any]:
+    """Return cached Lidarr snapshot rows for ``kind`` ('artists' or 'albums'), or ``[]`` on error."""
+    client = build_lidarr_client(db, config)
+    if client is None:
+        return []
+    try:
+        return lidarr_library.snapshot(kind, client)
+    except (LidarrApiError, requests.RequestException, httpx.HTTPError) as exc:
+        logger.warning("Lidarr %s snapshot failed for For Me: %s", kind, exc)
+        return []
+
+
+def _library_clean_names(db: Any, clean_names: set[str], config: Optional[Any] = None) -> set[str]:
+    """Batched lookup of clean artist names present in the active library (native or Lidarr)."""
+    names = sorted(n for n in clean_names if n)
+    if not names:
+        return set()
+    if get_library_mode(db) == MODE_LIDARR:
+        wanted = set(names)
+        found: set[str] = set()
+        for row in _lidarr_snapshot_rows(db, "artists", config=config):
+            rec = row.record
+            clean = str(rec.get("clean_name") or clean_library_name(str(rec.get("name") or "")))
+            if clean and clean in wanted:
+                found.add(clean)
+        return found
+    found = set()
+    try:
+        with db._lock:
+            for start in range(0, len(names), 500):
+                chunk = names[start : start + 500]
+                marks = ",".join("?" for _ in chunk)
+                rows = db.conn.execute(
+                    f"SELECT clean_name FROM library_artists WHERE clean_name IN ({marks})",
+                    chunk,
+                ).fetchall()
+                for row in rows:
+                    found.add(str(row[0]))
+    except sqlite3.Error as exc:
+        logger.warning("Could not look up library artists for For Me filter: %s", exc)
+    return found
+
+
+def _filter_artist_candidates(
+    db: Any,
+    candidates: list[dict[str, Any]],
+    seed_clean: set[str],
+    seen_clean: Optional[set[str]],
+    config: Optional[Any] = None,
+) -> list[dict[str, Any]]:
+    clean_by_idx: list[str] = []
+    candidate_cleans: set[str] = set()
+    for rel in candidates:
+        clean = clean_library_name(str(rel.get("name") or ""))
+        clean_by_idx.append(clean)
+        if clean:
+            candidate_cleans.add(clean)
+    is_lidarr = get_library_mode(db) == MODE_LIDARR
+    lib_cleans = _library_clean_names(db, candidate_cleans, config=config)
+
+    kept: list[dict[str, Any]] = []
+    local_seen: set[str] = set()
+    for rel, clean in zip(candidates, clean_by_idx):
+        rel_id = str(rel.get("id") or "").strip()
+        name = str(rel.get("name") or "").strip()
+        if not rel_id or not name or not clean:
+            continue
+        if clean in seed_clean or clean in lib_cleans or clean in local_seen:
+            continue
+        if seen_clean is not None and clean in seen_clean:
+            continue
+        foreign_id = rel_id if rel_id.startswith("deezer:artist:") else f"deezer:artist:{rel_id}"
+        if not is_lidarr and db.get_library_artist_by_foreign_id(foreign_id) is not None:
+            continue
+        if find_exclusion(db, artist=name) is not None:
+            continue
+        local_seen.add(clean)
+        if seen_clean is not None:
+            seen_clean.add(clean)
+        kept.append(_artist_card({"id": rel_id, "name": name, "picture": rel.get("picture")}))
+        if len(kept) >= ROW_LIMIT:
+            break
+    return kept
+
+
+def derive_release_status(
+    release_date: Any,
+    status: Optional[str],
+    today: Optional[date] = None,
+) -> Optional[str]:
+    """Compute ``release_status`` (downloaded/partial/upcoming/missing) from release date and item status."""
+    norm_status = str(status or "").strip().lower()
+    if norm_status in ("downloaded", "in_library", "available", "cutoff_unmet"):
+        return "downloaded"
+    if norm_status == "partial":
+        return "partial"
+    raw_date = str(release_date or "").strip()
+    try:
+        rel_date = date.fromisoformat(raw_date[:10])
+    except ValueError:
+        return None
+    ref_today = today if today is not None else datetime.now(timezone.utc).date()
+    return "upcoming" if rel_date > ref_today else "missing"
+
+
+def _map_release_entry(item: Any, today: date) -> Optional[tuple[date, dict[str, Any]]]:
+    title = str(item.title or "").strip()
+    if not title or title.lower() == "[unknown]":
+        return None
+    raw_date = str(item.release_date or "")
+    try:
+        rel_date = date.fromisoformat(raw_date[:10])
+    except ValueError:
+        return None
+    if abs((rel_date - today).days) > 365:
+        return None
+    return (
+        rel_date,
+        {
+            "id": f"library:album:{item.id}",
+            "item_type": "album",
+            "title": item.title,
+            "artist": item.artist_name,
+            "cover_url": item.cover_url,
+            "release_date": item.release_date,
+            "release_status": derive_release_status(item.release_date, item.status, today=today),
+            "library_artist_id": item.artist_id,
+        },
+    )
+
+
+def _decode_secondary_types(raw: Any) -> Optional[list[str]]:
+    if raw is None:
+        return None
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            return None
+    return normalize_secondary_types(raw)
+
+
+def _albums_in_profile(db: Any, album_ids: list[str]) -> set[str]:
+    if not album_ids:
+        return set()
+    rows: list[Any] = []
+    try:
+        with db._lock:
+            conn = db.conn
+            for i in range(0, len(album_ids), 500):
+                chunk = album_ids[i : i + 500]
+                placeholders = ",".join("?" for _ in chunk)
+                rows.extend(
+                    conn.execute(
+                        f"SELECT al.id, al.album_type, al.secondary_types, ar.metadata_profile_id "
+                        f"FROM library_albums al JOIN library_artists ar ON ar.id = al.artist_id "
+                        f"WHERE al.id IN ({placeholders})",
+                        chunk,
+                    ).fetchall()
+                )
+    except sqlite3.Error as exc:
+        logger.warning("For Me profile filter query failed: %s", exc)
+        return set(album_ids)
+
+    profiles: dict[Optional[str], Any] = {None: None}
+    allowed: set[str] = set()
+    for row in rows:
+        pid = row["metadata_profile_id"]
+        if pid not in profiles:
+            profiles[pid] = db.get_metadata_profile(pid)
+        secondary = _decode_secondary_types(row["secondary_types"])
+        if album_in_metadata_profile(profiles[pid], row["album_type"], secondary):
+            allowed.add(str(row["id"]))
+    return allowed
+
+
+def resolve_album_discovery(discovery: Any, artist: str, title: str) -> Optional[dict[str, Any]]:
+    target_artist = clean_library_name(artist)
+    try:
+        results = discovery.search(f"{artist} {title}", "album", limit=3) or []
+    except (requests.RequestException, ValueError) as exc:
+        logger.warning("For Me album Deezer search failed for '%s - %s': %s", artist, title, exc)
+        return None
+    for res in results:
+        if not isinstance(res, dict):
+            continue
+        res_id = str(res.get("id") or "")
+        if not (res_id.startswith("deezer:album:") or res_id.startswith("itunes:album:")):
+            continue
+        if clean_library_name(str(res.get("artist") or "")) == target_artist and titles_match(
+            res.get("title"), title
+        ):
+            return res
+    return None
+
+
+def resolve_album_discovery_id(discovery: Any, artist: str, title: str) -> Optional[str]:
+    matched = resolve_album_discovery(discovery, artist, title)
+    return str(matched["id"]) if matched is not None else None
+
+
+def _attach_album_discovery_ids(
+    entries: list[dict[str, Any]],
+    discovery: Any,
+    artist_cache: Optional[dict[str, Optional[str]]] = None,
+) -> list[dict[str, Any]]:
+    for entry in entries:
+        artist = str(entry.get("artist") or "")
+        matched = resolve_album_discovery(
+            discovery,
+            artist,
+            str(entry.get("title") or ""),
+        )
+        if matched is not None:
+            matched_id = str(matched["id"])
+            entry["id"] = matched_id
+            entry["album_discovery_id"] = matched_id
+            if matched.get("artist_discovery_id"):
+                entry["artist_discovery_id"] = matched["artist_discovery_id"]
+            entry.pop("library_artist_id", None)
+        else:
+            artist_disc_id = artist_discovery_id(discovery, artist, artist_cache)
+            if artist_disc_id:
+                entry["artist_discovery_id"] = artist_disc_id
+    return entries
+
+
+def _build_release_rows(db: Any, config: Any, discovery: Any) -> list[dict[str, Any]]:
+    today = datetime.now(timezone.utc).date()
+    start_d = today - timedelta(days=_NEW_PAST_DAYS)
+    end_d = today + timedelta(days=_SOON_FUTURE_DAYS)
+    try:
+        cal_items = _collect_calendar_items(db, build_lidarr_client(db, config), start_d, end_d, unmonitored=True)
+    except (LidarrApiError, httpx.HTTPError) as exc:
+        logger.warning("For Me release rows failed: %s", exc)
+        return []
+
+    if cal_items and get_library_mode(db) != MODE_LIDARR:
+        allowed_ids = _albums_in_profile(db, [str(item.id) for item in cal_items if item.id is not None])
+        cal_items = [item for item in cal_items if item.id is not None and str(item.id) in allowed_ids]
+
+    soon_entries: list[tuple[date, dict[str, Any]]] = []
+    new_entries: list[tuple[date, dict[str, Any]]] = []
+    for item in cal_items:
+        mapped = _map_release_entry(item, today)
+        if mapped is None:
+            continue
+        rel_date, entry = mapped
+        if rel_date > today:
+            soon_entries.append((rel_date, entry))
+        elif item.status != "downloaded":
+            new_entries.append((rel_date, entry))
+
+    soon_entries.sort(
+        key=lambda pair: (
+            pair[0].toordinal(),
+            str(pair[1].get("artist") or "").lower(),
+            str(pair[1].get("title") or "").lower(),
+        )
+    )
+    new_entries.sort(
+        key=lambda pair: (
+            -pair[0].toordinal(),
+            str(pair[1].get("artist") or "").lower(),
+            str(pair[1].get("title") or "").lower(),
+        )
+    )
+
+    rows: list[dict[str, Any]] = []
+    artist_cache: dict[str, Optional[str]] = {}
+    if soon_entries:
+        rows.append(
+            {
+                "key": "soon",
+                "title": "Out soon from your artists",
+                "kind": "albums",
+                "items": _attach_album_discovery_ids(
+                    [entry for _, entry in soon_entries[:ROW_LIMIT]], discovery, artist_cache
+                ),
+            }
+        )
+    if new_entries:
+        rows.append(
+            {
+                "key": "new",
+                "title": "New from your artists",
+                "kind": "albums",
+                "items": _attach_album_discovery_ids(
+                    [entry for _, entry in new_entries[:ROW_LIMIT]], discovery, artist_cache
+                ),
+            }
+        )
+    return rows
+
+
+def _non_empty_cover(item: Optional[dict[str, Any]]) -> Optional[str]:
+    if not isinstance(item, dict):
+        return None
+    cover = item.get("cover_url")
+    return cover.strip() if isinstance(cover, str) and cover.strip() else None
+
+
+def _fill_resolved_track_cover(
+    discovery: Any,
+    res: dict[str, Any],
+    artist: str,
+    album: Optional[str],
+) -> dict[str, Any]:
+    if _non_empty_cover(res):
+        return res
+    copy = dict(res)
+    album_id = copy.get("album_discovery_id")
+    if isinstance(album_id, str) and album_id.strip():
+        try:
+            details = discovery.get_album_details(album_id.strip())
+        except (requests.RequestException, ValueError, DiscoveryUpstreamError) as exc:
+            logger.debug("Album cover lookup failed for '%s': %s", album_id, exc)
+            details = None
+        cover = _non_empty_cover(details)
+        if cover:
+            copy["cover_url"] = cover
+            return copy
+    album_title = str(copy.get("album") or album or "").strip()
+    if album_title:
+        cover = _non_empty_cover(resolve_album_discovery(discovery, artist, album_title))
+        if cover:
+            copy["cover_url"] = cover
+    return copy
+
+
+def _fallback_track_cover_from_results(
+    results: list[Any],
+    target_artist: str,
+    title: str,
+) -> Optional[dict[str, Any]]:
+    for res in results:
+        if not isinstance(res, dict) or not _non_empty_cover(res):
+            continue
+        res_artist = clean_library_name(str(res.get("artist") or ""))
+        same_artist = bool(
+            res_artist and target_artist and (res_artist in target_artist or target_artist in res_artist)
+        )
+        if same_artist and titles_match(res.get("title"), title):
+            return res
+    return None
+
+
+def _attach_unresolved_track_art(
+    item: dict[str, Any],
+    discovery: Any,
+    results: list[Any],
+    target_artist: str,
+    artist: str,
+    title: str,
+    album: Optional[str],
+    artist_cache: Optional[dict[str, Optional[str]]],
+) -> None:
+    artist_disc_id = artist_discovery_id(discovery, artist, artist_cache)
+    if artist_disc_id:
+        item["artist_discovery_id"] = artist_disc_id
+    if album:
+        matched_album = resolve_album_discovery(discovery, artist, album)
+        if matched_album is not None:
+            item["album_discovery_id"] = str(matched_album["id"])
+            cover = _non_empty_cover(matched_album)
+            if cover:
+                item["cover_url"] = cover
+            if not item.get("artist_discovery_id") and matched_album.get("artist_discovery_id"):
+                item["artist_discovery_id"] = matched_album["artist_discovery_id"]
+            if cover:
+                return
+    fallback = _fallback_track_cover_from_results(results, target_artist, title)
+    if fallback is not None:
+        cover = _non_empty_cover(fallback)
+        if cover:
+            item["cover_url"] = cover
+        if not item.get("album_discovery_id") and fallback.get("album_discovery_id"):
+            item["album_discovery_id"] = fallback["album_discovery_id"]
+        if not item.get("artist_discovery_id") and fallback.get("artist_discovery_id"):
+            item["artist_discovery_id"] = fallback["artist_discovery_id"]
+
+
+def resolve_track_item(
+    discovery: Any,
+    artist: str,
+    title: str,
+    album: Optional[str],
+    source_prefix: str,
+    row_key: str,
+    artist_cache: Optional[dict[str, Optional[str]]] = None,
+) -> dict[str, Any]:
+    target_artist = clean_library_name(artist)
+    try:
+        results = discovery.search(f"{artist} {title}", "track", limit=3) or []
+    except (requests.RequestException, ValueError) as exc:
+        logger.warning("For Me row '%s' Deezer search failed for '%s - %s': %s", row_key, artist, title, exc)
+        results = []
+    for res in results:
+        if not isinstance(res, dict):
+            continue
+        if clean_library_name(str(res.get("artist") or "")) == target_artist and titles_match(
+            res.get("title"), title
+        ):
+            return _fill_resolved_track_cover(discovery, res, artist, album)
+    item: dict[str, Any] = {
+        "id": f"{source_prefix}:{clean_library_name(artist)}:{clean_library_name(title)}",
+        "item_type": "track",
+        "title": title,
+        "artist": artist,
+        "album": album,
+    }
+    _attach_unresolved_track_art(item, discovery, results, target_artist, artist, title, album, artist_cache)
+    return item
+
+
+def _lidarr_owned_album_keys(db: Any, config: Optional[Any] = None) -> set[tuple[str, str]]:
+    """Return ``(clean_artist, clean_album)`` pairs for albums with downloaded tracks in Lidarr."""
+    owned: set[tuple[str, str]] = set()
+    for row in _lidarr_snapshot_rows(db, "albums", config=config):
+        rec = row.record
+        file_count = int(rec.get("track_file_count") or 0)
+        track_count = int(rec.get("track_count") or rec.get("total_tracks") or 0)
+        if file_count <= 0 or (track_count > 0 and file_count < track_count):
+            continue
+        clean_artist = clean_library_name(str(rec.get("artist_name") or ""))
+        clean_album = str(rec.get("clean_title") or clean_library_name(str(rec.get("title") or "")))
+        if clean_artist and clean_album:
+            owned.add((clean_artist, clean_album))
+    return owned
+
+
+def _build_track_row(
+    db: Any,
+    discovery: Any,
+    raw_items: list[ImportListItem],
+    key: str,
+    title: str,
+    source_prefix: str,
+    config: Optional[Any] = None,
+) -> Optional[dict[str, Any]]:
+    is_lidarr = get_library_mode(db) == MODE_LIDARR
+    owned_albums = _lidarr_owned_album_keys(db, config=config) if is_lidarr else set()
+    survivors: list[ImportListItem] = []
+    for item in raw_items:
+        if not item.artist_name or not item.track_title:
+            continue
+        if is_lidarr:
+            if item.album_title and (
+                clean_library_name(item.artist_name),
+                clean_library_name(item.album_title),
+            ) in owned_albums:
+                continue
+        else:
+            avail = get_item_availability(db, artist_name=item.artist_name, track_title=item.track_title)
+            if avail.get("in_library"):
+                continue
+        if find_exclusion(db, artist=item.artist_name, title=item.track_title) is not None:
+            continue
+        survivors.append(item)
+        if len(survivors) >= ROW_LIMIT:
+            break
+
+    artist_cache: dict[str, Optional[str]] = {}
+    items = [
+        resolve_track_item(
+            discovery,
+            item.artist_name,
+            item.track_title,
+            item.album_title or None,
+            source_prefix,
+            key,
+            artist_cache,
+        )
+        for item in survivors
+    ]
+    if not items:
+        return None
+    return {"key": key, "title": title, "kind": "tracks", "items": items}
+
+
+def _because_seeds(db: Any, config: Any, user_id: str) -> list[str]:
+    since_iso = (datetime.now(timezone.utc) - timedelta(days=_LISTEN_WINDOW_DAYS)).isoformat(timespec="seconds")
+    seeds = [str(r["artist"]) for r in db.top_artists(user_id, since_iso, limit=_BECAUSE_LIMIT) if r.get("artist")]
+    if seeds:
+        return seeds
+
+    seen: set[str] = set()
+    fallback: list[str] = []
+    for item in lastfm_top_tracks(db, config, user_id):
+        name = str(item.artist_name or "").strip()
+        clean = clean_library_name(name)
+        if not clean or clean in seen:
+            continue
+        seen.add(clean)
+        fallback.append(name)
+        if len(fallback) >= _BECAUSE_LIMIT:
+            break
+    return fallback
+
+
+def _related_artist_items(
+    db: Any,
+    discovery: Any,
+    seed: str,
+    seed_clean: set[str],
+    seen_clean: Optional[set[str]],
+    row_key: str,
+    config: Optional[Any] = None,
+) -> list[dict[str, Any]]:
+    """Fetch and filter related artist cards for a seed artist."""
+    try:
+        deezer_id = _deezer_id(discovery, seed)
+        related = discovery.get_related_artists(deezer_id, limit=_RELATED_FETCH_LIMIT) if deezer_id else []
+    except (requests.RequestException, ValueError) as exc:
+        logger.warning("For Me row '%s' failed for seed '%s': %s", row_key, seed, exc)
+        return []
+    return _filter_artist_candidates(db, related, seed_clean, seen_clean, config=config)
+
+
+def _build_because_rows(
+    db: Any,
+    config: Any,
+    discovery: Any,
+    user_id: str,
+    seen_clean: set[str],
+    seeds: Optional[list[str]] = None,
+) -> list[dict[str, Any]]:
+    resolved_seeds = _because_seeds(db, config, user_id) if seeds is None else seeds
+    seed_clean = {clean_library_name(s) for s in resolved_seeds if clean_library_name(s)}
+    rows: list[dict[str, Any]] = []
+    for idx, seed in enumerate(resolved_seeds[:_BECAUSE_LIMIT]):
+        row_key = f"because:{idx}"
+        items = _related_artist_items(db, discovery, seed, seed_clean, seen_clean, row_key, config=config)
+        if items:
+            rows.append({"key": row_key, "title": f"Because you listen to {seed}", "kind": "artists", "items": items})
+    return rows
+
+
+def _recent_download_artists(
+    db: Any,
+    since_iso: str,
+    limit: int = 50,
+    config: Optional[Any] = None,
+) -> list[str]:
+    """Return distinct library artist names with files added since ``since_iso``, newest first."""
+    if get_library_mode(db) == MODE_LIDARR:
+        since_dt = _parse_iso_dt(since_iso)
+        recent: list[tuple[datetime, str]] = []
+        for row in _lidarr_snapshot_rows(db, "albums", config=config):
+            rec = row.record
+            if int(rec.get("track_file_count") or 0) <= 0:
+                continue
+            added_dt = _parse_iso_dt(rec.get("added_at"))
+            artist_name = str(rec.get("artist_name") or "").strip()
+            if added_dt is not None and since_dt is not None and added_dt >= since_dt and artist_name:
+                recent.append((added_dt, artist_name))
+        recent.sort(key=lambda pair: (-pair[0].timestamp(), pair[1].lower()))
+        seen: set[str] = set()
+        out: list[str] = []
+        for _, name in recent:
+            clean = clean_library_name(name)
+            if clean and clean not in seen:
+                seen.add(clean)
+                out.append(name)
+                if len(out) >= limit:
+                    break
+        return out
+    try:
+        with db._lock:
+            rows = db.conn.execute(
+                """
+                SELECT ar.name
+                FROM library_files lf
+                JOIN library_tracks lt ON lt.id = lf.track_id
+                LEFT JOIN library_albums al ON al.id = lt.album_id
+                JOIN library_artists ar ON ar.id = COALESCE(NULLIF(lt.artist_id, ''), al.artist_id)
+                WHERE julianday(lf.date_added) >= julianday(?)
+                GROUP BY ar.id, ar.name
+                ORDER BY MAX(julianday(lf.date_added)) DESC, ar.name COLLATE NOCASE ASC
+                LIMIT ?
+                """,
+                (since_iso, int(limit)),
+            ).fetchall()
+    except sqlite3.Error as exc:
+        logger.warning("Spotlight download candidates query failed: %s", exc)
+        return []
+    return [str(r[0]) for r in rows if r[0]]
+
+
+def _spotlight_candidates(
+    db: Any,
+    user: dict[str, Any],
+    exclude_clean: set[str],
+    config: Optional[Any] = None,
+) -> list[tuple[str, int]]:
+    """Build weighted ``(artist_name, weight)`` spotlight candidates excluding ``exclude_clean``."""
+    now = datetime.now(timezone.utc)
+    play_since = (now - timedelta(days=_SPOTLIGHT_PLAY_DAYS)).isoformat(timespec="seconds")
+    user_id = str(user["id"])
+
+    play_names: dict[str, str] = {}
+    for row in db.top_artists(user_id, play_since, limit=50):
+        name = str(row.get("artist") or "").strip()
+        clean = clean_library_name(name)
+        if clean and clean not in exclude_clean:
+            play_names.setdefault(clean, name)
+
+    download_names: dict[str, str] = {}
+    if user.get("is_admin"):
+        dl_since = (now - timedelta(days=_SPOTLIGHT_DOWNLOAD_DAYS)).isoformat(timespec="seconds")
+        for name in _recent_download_artists(db, dl_since, limit=50, config=config):
+            clean = clean_library_name(name)
+            if clean and clean not in exclude_clean:
+                download_names.setdefault(clean, name)
+
+    weights: dict[str, int] = {}
+    names: dict[str, str] = {}
+    for clean, name in play_names.items():
+        weights[clean] = 1
+        names[clean] = name
+    for clean, name in download_names.items():
+        weights[clean] = weights.get(clean, 0) + 2
+        names.setdefault(clean, name)
+
+    return [(names[clean], weights[clean]) for clean in names]
+
+
+def _pick_spotlight_seeds(
+    candidates: list[tuple[str, int]],
+    k: int,
+    rng: random.Random,
+) -> list[str]:
+    """Weighted sample without replacement of up to ``k`` artist names."""
+    if k <= 0 or not candidates:
+        return []
+    pool = [(name, weight) for name, weight in candidates if name and weight > 0]
+    picked: list[str] = []
+    for _ in range(min(k, len(pool))):
+        total = sum(weight for _, weight in pool)
+        if total <= 0:
+            break
+        target = rng.uniform(0, total)
+        upto = 0.0
+        chosen_idx = len(pool) - 1
+        for idx, (_, weight) in enumerate(pool):
+            upto += weight
+            if upto >= target:
+                chosen_idx = idx
+                break
+        name, _ = pool.pop(chosen_idx)
+        picked.append(name)
+    return picked
+
+
+def _build_spotlight_rows(
+    db: Any,
+    discovery: Any,
+    user: dict[str, Any],
+    exclude_clean: set[str],
+    seen_clean: set[str],
+    rng: random.Random,
+    config: Optional[Any] = None,
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Build up to ``SPOTLIGHT_ROWS`` rotating spotlight rows and return ``(rows, used_clean_seeds)``."""
+    remaining = _spotlight_candidates(db, user, exclude_clean, config=config)
+    rows: list[dict[str, Any]] = []
+    used_seeds_clean: list[str] = []
+
+    for _ in range(SPOTLIGHT_ROWS):
+        attempts = 0
+        while remaining and attempts < _SPOTLIGHT_MAX_ATTEMPTS:
+            attempts += 1
+            picked = _pick_spotlight_seeds(remaining, 1, rng)
+            if not picked:
+                break
+            seed = picked[0]
+            seed_clean_val = clean_library_name(seed)
+            remaining = [(name, weight) for name, weight in remaining if clean_library_name(name) != seed_clean_val]
+            row_key = f"spotlight:{len(rows)}"
+            items = _related_artist_items(db, discovery, seed, {seed_clean_val}, seen_clean, row_key, config=config)
+            if items:
+                rows.append(
+                    {
+                        "key": row_key,
+                        "title": f"You like {seed} — check these out",
+                        "kind": "artists",
+                        "items": items,
+                    }
+                )
+                used_seeds_clean.append(seed_clean_val)
+                break
+
+    return rows, used_seeds_clean
+
+
+def _merge_spotlight_history(used_clean: list[str], previous: Optional[list[str]]) -> list[str]:
+    """Prepend newly used spotlight seeds to ``previous`` history, deduplicated and capped."""
+    merged: list[str] = []
+    seen: set[str] = set()
+    for raw in [*used_clean, *(previous or [])]:
+        clean = clean_library_name(str(raw or ""))
+        if not clean or clean in seen:
+            continue
+        seen.add(clean)
+        merged.append(clean)
+        if len(merged) >= _SPOTLIGHT_HISTORY:
+            break
+    return merged
+
+
+def _similar_library_seeds(db: Any, limit: int = _SIMILAR_SEED_LIMIT) -> list[str]:
+    with db._lock:
+        rows = db.conn.execute(
+            """
+            SELECT ar.name
+            FROM library_files lf
+            JOIN library_tracks lt ON lt.id = lf.track_id
+            JOIN library_artists ar ON ar.id = lt.artist_id
+            GROUP BY ar.id, ar.name
+            ORDER BY COUNT(*) DESC, ar.name COLLATE NOCASE ASC
+            LIMIT ?
+            """,
+            (int(limit),),
+        ).fetchall()
+    return [str(r[0]) for r in rows if r[0]]
+
+
+def _build_similar_row(db: Any, discovery: Any, seen_clean: set[str]) -> Optional[dict[str, Any]]:
+    if get_library_mode(db) == MODE_LIDARR:
+        return None
+    seeds = _similar_library_seeds(db)
+    if not seeds:
+        return None
+
+    scores: dict[str, int] = {}
+    by_clean: dict[str, dict[str, Any]] = {}
+    for seed in seeds:
+        try:
+            deezer_id = _deezer_id(discovery, seed)
+            related = discovery.get_related_artists(deezer_id, limit=_RELATED_FETCH_LIMIT) if deezer_id else []
+        except (requests.RequestException, ValueError) as exc:
+            logger.warning("For Me row 'similar' failed for seed '%s': %s", seed, exc)
+            continue
+        for rel in related:
+            clean = clean_library_name(str(rel.get("name") or ""))
+            if not clean:
+                continue
+            scores[clean] = scores.get(clean, 0) + 1
+            by_clean.setdefault(clean, rel)
+
+    ranked = sorted(
+        by_clean.values(),
+        key=lambda rel: (-scores[clean_library_name(str(rel.get("name") or ""))], str(rel.get("name") or "").lower()),
+    )
+    seed_clean = {clean_library_name(s) for s in seeds if clean_library_name(s)}
+    items = _filter_artist_candidates(db, ranked, seed_clean, seen_clean)
+    if not items:
+        return None
+    return {"key": "similar", "title": "Similar to your library", "kind": "artists", "items": items}
+
+
+def build_rows_with_meta(
+    db: Any,
+    config: Any,
+    discovery: Any,
+    user: dict[str, Any],
+    spotlight_history: Optional[list[str]] = None,
+    rng: Optional[random.Random] = None,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Build For Me recommendation rows for ``user`` and return ``(rows, meta)``."""
+    user_id = str(user["id"])
+    is_gateway = _gateway_core_client(config) is not None
+    rows: list[dict[str, Any]] = []
+
+    if not is_gateway:
+        rows.extend(_build_release_rows(db, config, discovery))
+
+    played_row = _build_track_row(
+        db,
+        discovery,
+        lastfm_top_tracks(db, config, user_id),
+        key="played",
+        title="Songs you play but don't own",
+        source_prefix="lastfm",
+        config=config,
+    )
+    if played_row is not None:
+        rows.append(played_row)
+
+    picks_row = _build_track_row(
+        db,
+        discovery,
+        listenbrainz_picks(db, user_id),
+        key="picks",
+        title="ListenBrainz picks for you",
+        source_prefix="listenbrainz",
+        config=config,
+    )
+    if picks_row is not None:
+        rows.append(picks_row)
+
+    picks_seen = {
+        (clean_library_name(str(it.get("artist") or "")), clean_library_name(str(it.get("title") or "")))
+        for it in (picks_row["items"] if picks_row is not None else [])
+    }
+    rec_items = [
+        item
+        for item in listenbrainz_recommendations(db, user_id)
+        if (clean_library_name(item.artist_name), clean_library_name(item.track_title)) not in picks_seen
+    ]
+    recommended_row = _build_track_row(
+        db,
+        discovery,
+        rec_items,
+        key="recommended",
+        title="Recommended for you",
+        source_prefix="listenbrainz",
+        config=config,
+    )
+    if recommended_row is not None:
+        rows.append(recommended_row)
+
+    seen_artists: set[str] = set()
+    because_seeds = _because_seeds(db, config, user_id)
+    rows.extend(_build_because_rows(db, config, discovery, user_id, seen_artists, seeds=because_seeds))
+
+    exclude_clean = {clean_library_name(s) for s in because_seeds if clean_library_name(s)}
+    exclude_clean.update(clean_library_name(str(h)) for h in (spotlight_history or []) if clean_library_name(str(h)))
+    spotlight_rows, used_spotlight_clean = _build_spotlight_rows(
+        db,
+        discovery,
+        user,
+        exclude_clean,
+        seen_artists,
+        rng or random.Random(),
+        config=config,
+    )
+    rows.extend(spotlight_rows)
+
+    if not is_gateway:
+        similar_row = _build_similar_row(db, discovery, seen_artists)
+        if similar_row is not None:
+            rows.append(similar_row)
+
+    meta = {"spotlight_history": _merge_spotlight_history(used_spotlight_clean, spotlight_history)}
+    return rows, meta
+
+
+def build_rows(
+    db: Any,
+    config: Any,
+    discovery: Any,
+    user: dict[str, Any],
+    spotlight_history: Optional[list[str]] = None,
+    rng: Optional[random.Random] = None,
+) -> list[dict[str, Any]]:
+    """Builds the ordered list of non-empty For Me recommendation rows for ``user``."""
+    rows, _ = build_rows_with_meta(db, config, discovery, user, spotlight_history=spotlight_history, rng=rng)
+    return rows
+
+
+def build_now_row(
+    db: Any,
+    discovery: Any,
+    user: dict[str, Any],
+    *,
+    now: Optional[datetime] = None,
+    config: Optional[Any] = None,
+) -> Optional[dict[str, Any]]:
+    """Builds the live 'Because you're playing ...' row when the user listened within 30 minutes."""
+    user_id = str(user["id"])
+    listens = db.list_listens(user_id, limit=1)
+    if not listens:
+        return None
+    latest = listens[0]
+    artist = str(latest.get("artist") or "").strip()
+    played_at = _parse_iso_dt(latest.get("played_at"))
+    if not artist or played_at is None:
+        return None
+    ref = now or datetime.now(timezone.utc)
+    if ref - played_at > _NOW_WINDOW:
+        return None
+
+    try:
+        deezer_id = _deezer_id(discovery, artist)
+        related = discovery.get_related_artists(deezer_id, limit=_RELATED_FETCH_LIMIT) if deezer_id else []
+    except (requests.RequestException, ValueError) as exc:
+        logger.warning("For Me row 'now' failed for '%s': %s", artist, exc)
+        return None
+
+    items = _filter_artist_candidates(db, related, {clean_library_name(artist)}, seen_clean=None, config=config)
+    if not items:
+        return None
+    return {"key": "now", "title": f"Because you're playing {artist}", "kind": "artists", "items": items}
+
+
+def load_snapshot(db: Any, user_id: str) -> Optional[dict[str, Any]]:
+    """Loads a cached For Me snapshot for ``user_id``, or None if absent."""
+    try:
+        with db._lock:
+            row = db.conn.execute(
+                "SELECT payload, built_at FROM for_me_snapshots WHERE user_id = ?",
+                (str(user_id),),
+            ).fetchone()
+    except sqlite3.Error as exc:
+        logger.warning("Failed to load For Me snapshot for user %s: %s", user_id, exc)
+        return None
+    if row is None:
+        return None
+    try:
+        decoded = json.loads(row[0])
+    except json.JSONDecodeError as exc:
+        logger.warning("Corrupt For Me snapshot JSON for user %s: %s", user_id, exc)
+        return None
+    if isinstance(decoded, list):
+        return {"rows": decoded, "built_at": str(row[1]), "meta": {}}
+    if isinstance(decoded, dict):
+        rows = decoded.get("rows")
+        meta = decoded.get("meta")
+        return {
+            "rows": rows if isinstance(rows, list) else [],
+            "built_at": str(row[1]),
+            "meta": meta if isinstance(meta, dict) else {},
+        }
+    return None
+
+
+def save_snapshot(
+    db: Any,
+    user_id: str,
+    rows: list[dict[str, Any]],
+    *,
+    now: Optional[datetime] = None,
+    meta: Optional[dict[str, Any]] = None,
+) -> str:
+    """Persists a For Me snapshot for ``user_id`` and returns its ISO ``built_at`` timestamp."""
+    built_at = (now or datetime.now(timezone.utc)).isoformat(timespec="seconds")
+    payload = json.dumps({"rows": rows, "meta": meta or {}})
+    with db._lock:
+        db.conn.execute(
+            """
+            INSERT INTO for_me_snapshots (user_id, payload, built_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT(user_id) DO UPDATE SET
+                payload = excluded.payload,
+                built_at = excluded.built_at
+            """,
+            (str(user_id), payload, built_at),
+        )
+        db.conn.commit()
+    return built_at
+
+
+def is_stale(snapshot: Optional[dict[str, Any]], now: Optional[datetime] = None) -> bool:
+    """True when ``snapshot`` is missing or older than ``STALE_AFTER``."""
+    if not snapshot:
+        return True
+    built_at = _parse_iso_dt(snapshot.get("built_at"))
+    if built_at is None:
+        return True
+    ref = now or datetime.now(timezone.utc)
+    return (ref - built_at) >= STALE_AFTER
+
+
+def get_or_build(
+    db: Any,
+    config: Any,
+    discovery: Any,
+    user: dict[str, Any],
+    *,
+    force: bool = False,
+) -> dict[str, Any]:
+    """Returns the user's cached snapshot (with ``stale`` flag) or builds and saves a fresh one."""
+    user_id = str(user["id"])
+    if not force:
+        snap = load_snapshot(db, user_id)
+        if snap is not None:
+            return {"rows": snap["rows"], "built_at": snap["built_at"], "stale": is_stale(snap)}
+
+    with _user_lock(user_id):
+        prev_snap = load_snapshot(db, user_id)
+        if not force and prev_snap is not None:
+            return {"rows": prev_snap["rows"], "built_at": prev_snap["built_at"], "stale": is_stale(prev_snap)}
+        prev_history = (prev_snap or {}).get("meta", {}).get("spotlight_history")
+        history = list(prev_history) if isinstance(prev_history, list) else []
+        rows, meta = build_rows_with_meta(db, config, discovery, user, spotlight_history=history)
+        built_at = save_snapshot(db, user_id, rows, meta=meta)
+        return {"rows": rows, "built_at": built_at, "stale": False}

@@ -11,6 +11,7 @@ import urllib.parse
 
 import requests
 
+from trackseerr.album_years import normalize_release_date
 from trackseerr.models import DiscoveryItem
 from trackseerr.track_counts import positive_int
 from trackseerr.system_paths import is_system_folder_name
@@ -221,7 +222,7 @@ class DiscoveryClient:
                             album=str(alb.get("title", "")).strip() or None,
                             cover_url=cover or None,
                             preview_url=t.get("preview") or None,
-                            release_date=t.get("release_date") or None,
+                            release_date=normalize_release_date(t.get("release_date")),
                             artist_discovery_id=_deezer_artist_ref(art),
                         album_discovery_id=_deezer_album_ref(alb),
                         ).to_dict()
@@ -244,7 +245,7 @@ class DiscoveryClient:
                             album=str(a.get("title", "")).strip(),
                             cover_url=cover or None,
                             preview_url=None,
-                            release_date=a.get("release_date") or None,
+                            release_date=normalize_release_date(a.get("release_date")),
                             artist_discovery_id=_deezer_artist_ref(art),
                         ).to_dict()
                     )
@@ -288,7 +289,7 @@ class DiscoveryClient:
                                 album=str(a.get("title", "")).strip(),
                                 cover_url=cover or None,
                                 preview_url=None,
-                                release_date=a.get("release_date") or None,
+                                release_date=normalize_release_date(a.get("release_date")),
                                 artist_discovery_id=_deezer_artist_ref(art),
                             ).to_dict()
                         )
@@ -406,11 +407,11 @@ class DiscoveryClient:
         return num if num.isdigit() else ""
 
     def get_related_artists(self, deezer_artist_id: Any, limit: int = 20) -> list[dict[str, Any]]:
-        """Keyless Deezer ``/artist/{id}/related``; returns ``[{id, name}]`` (id is the numeric Deezer id)."""
+        """Keyless Deezer ``/artist/{id}/related``; returns ``[{id, name, picture}]`` (id is the numeric Deezer id)."""
         num_id = self._numeric_artist_id(deezer_artist_id)
         if not num_id:
             return []
-        cache_key = f"related_artists:{num_id}:{limit}"
+        cache_key = f"related_artists:v2:{num_id}:{limit}"
         cached = self._get_cached(cache_key)
         if cached is not None:
             return cached
@@ -438,7 +439,8 @@ class DiscoveryClient:
                 continue
             name = str(art.get("name", "")).strip()
             if name:
-                results.append({"id": str(art["id"]), "name": name})
+                picture = art.get("picture_xl") or art.get("picture_big") or art.get("picture_medium") or None
+                results.append({"id": str(art["id"]), "name": name, "picture": picture})
         results = results[: max(0, int(limit))]
         self._set_cached(cache_key, results)
         from trackseerr.mb_metadata_store import TTL_DEEZER_TOP
@@ -694,7 +696,7 @@ class DiscoveryClient:
             "duration": duration,
             "track_position": data.get("track_position") or None,
             "disk_number": data.get("disk_number") or None,
-            "release_date": data.get("release_date") or alb.get("release_date") or None,
+            "release_date": normalize_release_date(data.get("release_date") or alb.get("release_date")),
             "isrc": data.get("isrc") or None,
             "explicit": bool(data.get("explicit_lyrics")),
             "contributors": [
@@ -768,7 +770,7 @@ class DiscoveryClient:
             "duration": int(round(millis / 1000.0)),
             "track_position": r.get("trackNumber") or None,
             "disk_number": r.get("discNumber") or None,
-            "release_date": r.get("releaseDate") or None,
+            "release_date": normalize_release_date(r.get("releaseDate")),
             "isrc": None,
             "explicit": r.get("trackExplicitness") == "explicit",
             "contributors": [],
@@ -861,7 +863,7 @@ class DiscoveryClient:
                     if isinstance(attrs, dict):
                         item_id = attrs.get("im:id", "")
 
-                rel_date = entry.get("im:releaseDate", {}).get("label", "")
+                rel_date = normalize_release_date(entry.get("im:releaseDate", {}).get("label", ""))
 
                 if title and artist:
                     results.append(
@@ -904,7 +906,7 @@ class DiscoveryClient:
                                 album=str(alb.get("title", "")).strip() or None,
                                 cover_url=cover or None,
                                 preview_url=t.get("preview") or None,
-                                release_date=t.get("release_date") or None,
+                                release_date=normalize_release_date(t.get("release_date")),
                                 artist_discovery_id=_deezer_artist_ref(art),
                             album_discovery_id=_deezer_album_ref(alb),
                             ).to_dict()
@@ -926,7 +928,7 @@ class DiscoveryClient:
                                 album=str(a.get("title", "")).strip(),
                                 cover_url=cover or None,
                                 preview_url=None,
-                                release_date=a.get("release_date") or None,
+                                release_date=normalize_release_date(a.get("release_date")),
                                 artist_discovery_id=_deezer_artist_ref(art),
                             ).to_dict()
                         )
@@ -988,7 +990,7 @@ class DiscoveryClient:
                                     album=str(album).strip() if album else None,
                                     cover_url=cover or None,
                                     preview_url=preview or None,
-                                    release_date=r.get("releaseDate") or None,
+                                    release_date=normalize_release_date(r.get("releaseDate")),
                                     artist_discovery_id=(
                                         f"itunes:artist:{r['artistId']}" if r.get("artistId") else None
                                     ),
@@ -1051,7 +1053,7 @@ class DiscoveryClient:
                 or data.get("cover")
                 or None
             )
-            rel_date = data.get("release_date") or None
+            rel_date = normalize_release_date(data.get("release_date"))
             label = data.get("label") or None
 
             genres_obj = data.get("genres") if isinstance(data.get("genres"), dict) else {}
@@ -1150,7 +1152,7 @@ class DiscoveryClient:
                 cover = cover.replace("100x100bb", "600x600bb")
             else:
                 cover = None
-            rel_date = col.get("releaseDate") or None
+            rel_date = normalize_release_date(col.get("releaseDate"))
             label = col.get("copyright") or None
             primary_genre = col.get("primaryGenreName")
             genres = [str(primary_genre).strip()] if primary_genre else []
@@ -1181,7 +1183,7 @@ class DiscoveryClient:
                         "disc_number": d_num,
                         "duration_seconds": t_dur,
                         "preview_url": t_prev,
-                        "release_date": r.get("releaseDate") or rel_date,
+                        "release_date": normalize_release_date(r.get("releaseDate")) or rel_date,
                         "album_discovery_id": f"itunes:album:{col_id}",
                     }
                 )
@@ -1256,7 +1258,7 @@ class DiscoveryClient:
                     or a.get("cover")
                     or None
                 )
-                a_rel = a.get("release_date") or None
+                a_rel = normalize_release_date(a.get("release_date"))
                 rec_type = str(a.get("record_type", "")).lower().strip()
 
                 item = {
@@ -1347,7 +1349,7 @@ class DiscoveryClient:
                 if not image_url and cover:
                     image_url = cover
 
-                rel_date = c.get("releaseDate") or None
+                rel_date = normalize_release_date(c.get("releaseDate"))
                 track_count = positive_int(c.get("trackCount")) or 0
                 col_type = str(c.get("collectionType", "")).lower()
                 title_lower = c_title.lower()

@@ -4,7 +4,7 @@ import { TapeDeckButton } from '@/components/ui';
 import { ProfileRequestButton, effectiveStatus, isOwnedStatus } from '@/components/discovery';
 import { useFindTrack } from '@/hooks/useFindTrack';
 import { errorMessage } from '@/services/apiClient';
-import type { DiscoveryItem } from '@/types/models';
+import type { DiscoveryItem, DiscoveryStatus } from '@/types/models';
 import { isDiscoveryStatus } from '@/types/models';
 
 export interface FindTrackPanelProps {
@@ -14,11 +14,11 @@ export interface FindTrackPanelProps {
   track: { title: string; artist: string };
   onBack: () => void;
   /** Request a catalog song that is not in the library yet. */
-  onRequest: (item: DiscoveryItem) => Promise<void>;
+  onRequest: (item: DiscoveryItem) => Promise<DiscoveryStatus | void>;
   /** A suggestion or report went through: the modal reloads its tracks. */
   onDone: () => void;
   /** IDs of discovery items requested during this session. */
-  requestedIds?: ReadonlySet<string>;
+  requestedIds?: ReadonlyMap<string, DiscoveryStatus>;
   /** Called after a request succeeds so the parent modal can refresh on Back. */
   onRequested?: () => void;
 }
@@ -49,15 +49,18 @@ export const FindTrackPanel: React.FC<FindTrackPanelProps> = ({
   const [note, setNote] = useState<string>('');
   const [reporting, setReporting] = useState<boolean>(false);
   const [reportNote, setReportNote] = useState<string>('');
-  const [requested, setRequested] = useState<ReadonlySet<string>>(new Set());
+  const [requested, setRequested] = useState<ReadonlyMap<string, DiscoveryStatus>>(new Map());
   const [busyId, setBusyId] = useState<string | null>(null);
   const [requestError, setRequestError] = useState<string | null>(null);
   const fix = useFindTrack(playlistId, playlistName, track);
 
-  const allRequested = useMemo(
-    () => new Set([...(requestedIds ?? []), ...requested]),
-    [requestedIds, requested]
-  );
+  const allRequested = useMemo(() => {
+    const merged = new Map<string, DiscoveryStatus>(requestedIds);
+    for (const [id, status] of requested) {
+      if (!merged.has(id)) merged.set(id, status);
+    }
+    return merged;
+  }, [requestedIds, requested]);
 
   const submitSearch = (e: React.FormEvent): void => {
     e.preventDefault();
@@ -73,8 +76,8 @@ export const FindTrackPanel: React.FC<FindTrackPanelProps> = ({
     setRequestError(null);
     setBusyId(item.id);
     try {
-      await onRequest(item);
-      setRequested((prev) => new Set([...prev, item.id]));
+      const nextStatus = await onRequest(item);
+      setRequested((prev) => new Map([...prev, [item.id, nextStatus ?? 'requested']]));
       onRequested?.();
       await fix.suggest(item, '');
     } catch (err: unknown) {

@@ -12,7 +12,7 @@ import uuid
 
 _COLUMNS = (
     "id, client_id, username, message_id, message, download_id, download_title, status, "
-    "received_at, expires_at, replied_at, reply_text"
+    "received_at, expires_at, replied_at, reply_text, surfaced"
 )
 _STATUSES = frozenset({"open", "replied", "dismissed", "expired"})
 _PEER_STATES = frozenset({"gated", "unlocked"})
@@ -33,15 +33,16 @@ class SlskdChallengeStoreMixin:
         expires_at: Optional[str] = None,
         download_id: Optional[str] = None,
         download_title: Optional[str] = None,
+        surfaced: bool = True,
     ) -> Optional[dict[str, Any]]:
         """Stores a challenge; the new row, or None when (client_id, username, message_id) already exists."""
         chal_id = "chal-" + uuid.uuid4().hex[:12]
         with self._lock:
             cur = self.conn.execute(
                 "INSERT OR IGNORE INTO slskd_challenges (id, client_id, username, message_id, message, download_id, "
-                "download_title, received_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "download_title, received_at, expires_at, surfaced) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (chal_id, client_id, username, str(message_id), message, download_id, download_title,
-                 received_at, expires_at),
+                 received_at, expires_at, 1 if surfaced else 0),
             )
             self.conn.commit()
             if cur.rowcount == 0:
@@ -49,18 +50,44 @@ class SlskdChallengeStoreMixin:
             row = self.conn.execute(f"SELECT {_COLUMNS} FROM slskd_challenges WHERE id = ?", (chal_id,)).fetchone()
         return dict(row) if row else None
 
-    def list_slskd_challenges(self, status: Optional[str] = "open", limit: int = 100) -> list[dict[str, Any]]:
+    def list_slskd_challenges(
+        self, status: Optional[str] = "open", limit: int = 100, include_hidden: bool = False
+    ) -> list[dict[str, Any]]:
         """Challenges (optionally filtered by status), newest first."""
-        sql = f"SELECT {_COLUMNS} FROM slskd_challenges"
+        clauses: list[str] = []
         params: list[Any] = []
+        if not include_hidden:
+            clauses.append("surfaced = 1")
         if status is not None:
-            sql += " WHERE status = ?"
+            clauses.append("status = ?")
             params.append(status)
+        sql = f"SELECT {_COLUMNS} FROM slskd_challenges"
+        if clauses:
+            sql += " WHERE " + " AND ".join(clauses)
         sql += " ORDER BY received_at DESC, rowid DESC LIMIT ?"
         params.append(int(limit))
         with self._lock:
             rows = self.conn.execute(sql, params).fetchall()
         return [dict(r) for r in rows]
+
+    def list_hidden_open_challenges(self) -> list[dict[str, Any]]:
+        """Open challenges not yet surfaced to admins, oldest first."""
+        with self._lock:
+            rows = self.conn.execute(
+                f"SELECT {_COLUMNS} FROM slskd_challenges WHERE status = 'open' AND surfaced = 0 "
+                "ORDER BY received_at ASC, rowid ASC"
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def surface_slskd_challenge(self, challenge_id: str) -> bool:
+        """Marks a hidden challenge as surfaced so admins see it in Needs review; True if it changed."""
+        with self._lock:
+            cur = self.conn.execute(
+                "UPDATE slskd_challenges SET surfaced = 1 WHERE id = ? AND surfaced = 0",
+                (challenge_id,),
+            )
+            self.conn.commit()
+            return cur.rowcount > 0
 
     def get_slskd_challenge(self, challenge_id: str) -> Optional[dict[str, Any]]:
         with self._lock:

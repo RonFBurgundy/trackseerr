@@ -31,6 +31,14 @@ class AcquisitionUnavailableError(RuntimeError):
         self.reason = reason
 
 
+class PeerUnavailableError(AcquisitionUnavailableError):
+    """The Soulseek peer holding this release is offline; another peer may still carry it."""
+
+    def __init__(self, message: str, username: str = "", reason: str = "peer_offline") -> None:
+        super().__init__(message, reason=reason)
+        self.username = username
+
+
 class AcquisitionDriver(ABC):
     """Abstract base class for all acquisition drivers."""
 

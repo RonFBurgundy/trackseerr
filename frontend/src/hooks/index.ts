@@ -1,6 +1,8 @@
 export * from './useAuth';
 export * from './useAudioPlayer';
 export * from './useDiscovery';
+export * from './useForMe';
+export * from './useDiscoverLayout';
 export * from './useDiscoveryAlbum';
 export * from './useDiscoveryTrack';
 export * from './useRequests';
@@ -147,3 +149,5 @@ export * from './useMbReturn';
 export * from './useSystemHealth';
 export * from './useExclusions';
 export * from './useShowAdvancedSettings';
+export * from './useRowPager';
+export * from './useFocusedRow';

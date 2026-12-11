@@ -9,6 +9,9 @@ import type {
   DiscoveryItem,
   DiscoveryStatus,
   DiscoveryTrackDetail,
+  ForMeFeed,
+  ForMeRow,
+  ForMeRowPage,
 } from '@/types/models';
 import { isDiscoveryStatus } from '@/types/models';
 
@@ -23,14 +26,44 @@ function normalizeItems(items: Schema<'DiscoveryItem'>[] | undefined): Discovery
   return (items || []).map(normalizeItem);
 }
 
-export async function getTrending(): Promise<DiscoveryItem[]> {
-  const res = await apiRequest<{ items: Schema<'DiscoveryItem'>[] }>('/api/discovery/trending');
-  return normalizeItems(res.items);
+function normalizeForMeRow(row: Schema<'ForMeRow'>): ForMeRow {
+  return { ...row, items: normalizeItems(row.items) };
 }
 
-export async function getNewReleases(): Promise<DiscoveryItem[]> {
-  const res = await apiRequest<{ items: Schema<'DiscoveryItem'>[] }>('/api/discovery/new-releases');
-  return normalizeItems(res.items);
+function normalizeForMeFeed(raw: Schema<'ForMeFeed'>): ForMeFeed {
+  return { ...raw, rows: raw.rows.map(normalizeForMeRow) };
+}
+
+export async function getForMe(): Promise<ForMeFeed> {
+  const raw = await apiRequest<Schema<'ForMeFeed'>>('/api/discovery/for-me');
+  return normalizeForMeFeed(raw);
+}
+
+export async function refreshForMe(): Promise<ForMeFeed> {
+  const raw = await apiRequest<Schema<'ForMeFeed'>>('/api/discovery/for-me/refresh', { method: 'POST' });
+  return normalizeForMeFeed(raw);
+}
+
+export async function getDiscoverLayout(): Promise<Schema<'DiscoverLayout'>> {
+  return apiRequest<Schema<'DiscoverLayout'>>('/api/discovery/for-me/layout');
+}
+
+export async function saveDiscoverLayout(
+  rows: Schema<'DiscoverLayoutRowUpdate'>[]
+): Promise<Schema<'DiscoverLayout'>> {
+  const payload: Schema<'DiscoverLayoutUpdate'> = { rows };
+  return apiRequest<Schema<'DiscoverLayout'>>('/api/discovery/for-me/layout', {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function getForMeRow(key: string, offset: number = 0, limit: number = 20): Promise<ForMeRowPage> {
+  const params = new URLSearchParams({ offset: String(offset), limit: String(limit) });
+  const raw = await apiRequest<Schema<'ForMeRowPage'>>(
+    `/api/discovery/for-me/rows/${encodeURIComponent(key)}?${params.toString()}`
+  );
+  return { ...raw, items: normalizeItems(raw.items) };
 }
 
 export async function search(query: string, type: string = 'all'): Promise<DiscoveryItem[]> {

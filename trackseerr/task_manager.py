@@ -356,6 +356,13 @@ TASKS: dict[str, TaskSpec] = {
             KIND_MANUAL,
             group=GROUP_LIBRARY,
         ),
+        TaskSpec(
+            "slskd_soften_peer_blocks",
+            "Unblock Other Soulseek Users",
+            "Turns old Soulseek blocks caused by a user being offline or slow into short timeouts, so those copies get tried again and only users who keep failing wait longer. Safe to run twice.",
+            KIND_MANUAL,
+            group=GROUP_LIBRARY,
+        ),
     )
 }
 
@@ -457,6 +464,7 @@ WORKER_THREAD_TASKS: dict[str, str] = {
     "StartupArtistRepairTask": "mb_release_match",
     "ManualPlaylistRequestRepairTask": "playlist_request_repair",
     "ManualQualityCutoffRecheckTask": "quality_cutoff_recheck",
+    "ManualSlskdSoftenPeerBlocksTask": "slskd_soften_peer_blocks",
     "LibrarySelfHealWorkerThread": "library_self_heal",
     "ManualLibrarySelfHealTask": "library_self_heal",
     "ManualLibraryRetagTask": "library_retag",
@@ -476,6 +484,7 @@ NON_TASK_THREADS: dict[str, str] = {
     "BackupRestartThread": "one-shot delay thread before sending SIGTERM after database restore, not a recurring job",
     "ImportFingerprintThread": "per-import queue that fingerprints newly imported files; driven by imports, not a scheduled job",
     "post-import-mb-link": "one-shot per import batch that links newly imported albums to MusicBrainz; not a scheduled job",
+    "lb-discover-charts": "request-driven cache refresh of ListenBrainz discover charts, not a scheduled job",
 }
 
 

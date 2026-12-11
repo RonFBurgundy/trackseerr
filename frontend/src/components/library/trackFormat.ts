@@ -32,6 +32,30 @@ function ownedBadge(track: TrackItem, label: string): QualityBadge {
   return { label, tone: 'success' };
 }
 
+const LOSSLESS_CODECS = new Set(['FLAC', 'ALAC', 'WAV', 'AIFF', 'APE', 'WV']);
+const LOSSY_CODECS = new Set(['MP3', 'AAC', 'M4A', 'OGG', 'OPUS', 'WMA']);
+
+function resolveCodec(codec?: string | null, filePath?: string | null): string | null {
+  const fromCodec = codec?.trim().toUpperCase();
+  if (fromCodec) return fromCodec;
+  if (!filePath) return null;
+  const lastDot = filePath.lastIndexOf('.');
+  if (lastDot === -1 || lastDot === filePath.length - 1) return null;
+  return filePath.slice(lastDot + 1).trim().toUpperCase() || null;
+}
+
+function formatFileLabel(file: NonNullable<TrackItem['file']>): string {
+  const codec = resolveCodec(file.codec, file.file_path);
+  if (codec && LOSSLESS_CODECS.has(codec)) {
+    return file.bits_per_sample ? `${codec} ${file.bits_per_sample}bit` : codec;
+  }
+  if (codec && LOSSY_CODECS.has(codec)) {
+    const kbps = file.bitrate ? Math.round(file.bitrate / 1000) : 0;
+    return kbps > 0 ? `${codec} ${kbps}` : codec;
+  }
+  return 'Available';
+}
+
 /**
  * Badge for a track's file state. A file-less track reads "Missing" only when it is wanted:
  * explicitly unmonitored tracks, or tracks on an unmonitored album (Lidarr tracks carry
@@ -50,23 +74,14 @@ export function getQualityBadge(track: TrackItem, albumMonitored?: boolean): Qua
     if (!wanted) return { label: 'Unmonitored', tone: 'neutral' };
     return { label: 'Missing', tone: 'attention' };
   }
-  if (file?.quality) {
-    return ownedBadge(track, file.quality);
+  const qualityLabel = [file?.quality, file?.quality_name]
+    .map((q) => q?.trim())
+    .find((q) => q && q !== 'Unknown');
+  if (qualityLabel) {
+    return ownedBadge(track, qualityLabel);
   }
   if (file) {
-    // The backend sends no `format` (only `codec`), so this stays the bitrate-only path.
-    const bitrate = file.bitrate;
-    if (bitrate) {
-      const kbps = Math.round(bitrate / 1000);
-      return ownedBadge(track, `MP3 ${kbps}`);
-    }
-  }
-  const path = file?.file_path ?? null;
-  if (path) {
-    const lower = path.toLowerCase();
-    if (lower.endsWith('.flac')) return ownedBadge(track, 'FLAC Lossless');
-    if (lower.endsWith('.mp3')) return ownedBadge(track, 'MP3 320');
-    return ownedBadge(track, 'Available');
+    return ownedBadge(track, formatFileLabel(file));
   }
   if (track.has_file) return ownedBadge(track, 'Available');
   if (!wanted) return { label: 'Unmonitored', tone: 'neutral' };

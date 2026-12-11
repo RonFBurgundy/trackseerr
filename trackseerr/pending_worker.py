@@ -10,7 +10,7 @@ import time
 from typing import Any, Optional
 
 from trackseerr import delay_gate
-from trackseerr.acquisition_coordinator import _extract_info_hash, acquisition_coordinator
+from trackseerr.acquisition_coordinator import _extract_info_hash, _slskd_cooldown_entry, acquisition_coordinator
 from trackseerr.exclusions import find_exclusion
 from trackseerr.item_history import TRIGGER_SYSTEM, TRIGGER_UPGRADE, GrabTrigger
 from trackseerr.library_manager import MODE_NATIVE, ModeChanged, retry_stuck_lidarr_requests, work_guard
@@ -119,6 +119,8 @@ def stale_reason(db: Database, row: dict[str, Any], now: datetime) -> Optional[s
             info_hash=_extract_info_hash(candidate),
         ):
             return "release is blocklisted"
+        if _slskd_cooldown_entry(db, candidate) is not None:
+            return "Soulseek user is cooling down"
     except (TypeError, ValueError) as exc:
         logger.warning("Could not check the blocklist for pending release %s: %s", row.get("id"), exc)
     return None
@@ -176,6 +178,22 @@ def grab_pending(db: Database, row: dict[str, Any], *, count_failure: bool = Tru
                 trigger=GrabTrigger.from_dict(payload.get("trigger"))
                 or GrabTrigger(TRIGGER_UPGRADE if payload.get("upgrade_floor") is not None else TRIGGER_SYSTEM),
             )
+        if result.get("peer_unavailable"):
+            from trackseerr import acquisition_worker
+
+            peer_user = result.get("peer_username") or "unknown"
+            logger.info("Dropped pending release %s: Soulseek user %s is offline", claimed["id"], peer_user)
+            acquisition_worker._research_after_failure(
+                db,
+                {
+                    "id": claimed["id"],
+                    "track_id": claimed.get("track_id"),
+                    "album_id": claimed.get("album_id"),
+                    "request_id": claimed.get("request_id"),
+                },
+                "peer offline",
+            )
+            return result
         failed = not result.get("success")
         return result
     except ModeChanged:
@@ -184,7 +202,7 @@ def grab_pending(db: Database, row: dict[str, Any], *, count_failure: bool = Tru
         failed = True
         raise
     finally:
-        if failed or not result.get("success"):
+        if (failed or not result.get("success")) and not result.get("peer_unavailable"):
             _requeue_failed(db, claimed, count_failure and failed, result.get("message"))
 
 

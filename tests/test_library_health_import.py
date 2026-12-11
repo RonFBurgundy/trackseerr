@@ -299,3 +299,30 @@ def test_non_library_source_is_still_a_normal_import(db, tmp_path, client, heade
     _flac(src)
     res = _commit(client, headers, [_item(src, "trk-2", 2, "Aerodynamic", mode="copy")])["results"][0]
     assert res["rematch"] is False and res["mode"] == "copy" and src.exists()
+
+
+def test_resolve_confident_weak_findings_clears_ampersand_and_title_close(db, tmp_path):
+    from trackseerr.library_health import clear_weak_match
+
+    path = str(tmp_path / "Crazy P" / "01 - Stop Space Return.mp3")
+    record_weak_match(
+        db,
+        path,
+        track_id="trk-cp",
+        title="Stop Space Return (Simon Baker & Jamie Jones remix)",
+        source_name="Crazy P - Stop Space Return (Simon Baker and Jamie Jones remix) [MP3 320]",
+        strength="weak",
+        reason="title_close",
+        file_title="Stop Space Return (Simon Baker and Jamie Jones remix)",
+        file_duration=493.63,
+        track_duration=493.63,
+    )
+    assert len(db.list_library_health_findings()) == 1
+    assert resolve_confident_weak_findings(db) == 1
+    assert db.list_library_health_findings() == []
+
+    # Direct clear_weak_match removes an open weak_match finding for the same path
+    other = str(tmp_path / "other.flac")
+    record_weak_match(db, other, track_id="trk-o", title="Alpha", source_name="x", strength="weak", reason="title_close", file_title="Alph")
+    assert clear_weak_match(db, other) is True
+    assert db.list_library_health_findings() == []

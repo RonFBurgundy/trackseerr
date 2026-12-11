@@ -25,7 +25,7 @@ class DiscoveryItem(ApiModel):
     cover_url: Optional[str] = None
     preview_url: Optional[str] = None
     release_date: Optional[str] = None
-    status: Optional[str] = None
+    status: Optional[str] = None  # available | in_library | partial | cutoff_unmet | monitored | processing | requested | rejected | none
     quality: Optional[str] = None
     request_id: Optional[str] = None
     library_artist_id: Optional[str] = None  # admin sessions only (see annotate_item_statuses)
@@ -33,11 +33,49 @@ class DiscoveryItem(ApiModel):
     album_discovery_id: Optional[str] = None
     record_type: Optional[str] = None  # artist discography entries
     track_count: Optional[int] = None  # artist discography entries
+    release_status: Optional[str] = None  # missing / partial / upcoming (set on "new" row)
 
 
 class DiscoveryListResponse(ApiModel):
     items: list[DiscoveryItem]
     count: int
+
+
+class ForMeRow(ApiModel):
+    key: str
+    title: str
+    kind: str
+    items: list[DiscoveryItem]
+    total: int
+
+
+class ForMeFeed(ApiModel):
+    rows: list[ForMeRow]
+    built_at: Optional[str] = None
+    stale: bool = False
+
+
+class ForMeRowPage(ForMeRow):
+    offset: int
+
+
+class DiscoverLayoutRow(ApiModel):
+    key: str
+    title: str
+    hidden: bool
+
+
+class DiscoverLayout(ApiModel):
+    rows: list[DiscoverLayoutRow]
+
+
+class DiscoverLayoutRowUpdate(ApiModel):
+    key: str
+    hidden: bool
+
+
+class DiscoverLayoutUpdate(ApiModel):
+    rows: list[DiscoverLayoutRowUpdate]
 
 
 class DiscoverySearchResponse(DiscoveryListResponse):
@@ -76,6 +114,7 @@ class DiscoveryTrackDetail(DiscoveryItem):
     gain: Optional[float] = None
     label: Optional[str] = None
     genres: Optional[list[str]] = None
+    album_status: Optional[str] = None
 
 
 class DiscoveryArtistDetail(ApiModel):
@@ -134,7 +173,7 @@ class ProfileAlbum(ApiModel):
     release_date: Optional[str] = None
     record_type: Optional[str] = None
     track_count: Optional[int] = None
-    status: Optional[str] = None
+    status: Optional[str] = None  # available | in_library | partial | cutoff_unmet | monitored | processing | requested | rejected | none
     request_id: Optional[str] = None
     quality: Optional[str] = None  # admin-only
     year: Optional[int] = None

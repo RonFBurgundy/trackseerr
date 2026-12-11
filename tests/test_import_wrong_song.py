@@ -198,6 +198,114 @@ def test_fingerprint_wrong_song_none_for_other_version_same_title(tmp_path: Path
     assert verdict == {"wrong_song": None, "acoustid_id": ACOUSTID_2}
 
 
+def test_fingerprint_same_artist_prefix_title_accepted(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    audio = tmp_path / "steamroller.flac"
+    _flac(audio)
+    track = {"id": "t1", "title": "Steamroller Blues - 2019 Remaster", "duration_seconds": 288.0}
+    settings = {"import_fingerprint": "all", "acoustid_api_key": "k"}
+    fp_result = {
+        "status": "ok",
+        "matches": [
+            {
+                "acoustid_id": ACOUSTID_1,
+                "recording_id": REC_1,
+                "title": "Steamroller",
+                "artist": "James Taylor",
+                "score": 0.95,
+            }
+        ],
+    }
+    with caplog.at_level(logging.INFO, logger="trackseerr.track_matching"), \
+         patch("trackseerr.track_matching.fingerprint_and_lookup", return_value=fp_result):
+        verdict = fingerprint_verdict(audio, settings, track, artist_name="James Taylor", file_duration=286.0)
+    assert verdict == {"wrong_song": None, "acoustid_id": ACOUSTID_1}
+    assert "Fingerprint title differs but same artist and related title; accepting" in caplog.text
+
+
+def test_fingerprint_same_artist_parenthetical_title_accepted(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    audio = tmp_path / "rockstar.flac"
+    _flac(audio)
+    track = {"id": "t1", "title": "Rock Star (Olympia)", "duration_seconds": 162.0}
+    settings = {"import_fingerprint": "all", "acoustid_api_key": "k"}
+    fp_result = {
+        "status": "ok",
+        "matches": [
+            {
+                "acoustid_id": ACOUSTID_1,
+                "recording_id": REC_1,
+                "title": "Rock Star",
+                "artist": "Hole",
+                "score": 0.95,
+            }
+        ],
+    }
+    with caplog.at_level(logging.INFO, logger="trackseerr.track_matching"), \
+         patch("trackseerr.track_matching.fingerprint_and_lookup", return_value=fp_result):
+        verdict = fingerprint_verdict(audio, settings, track, artist_name="Hole", file_duration=162.0)
+    assert verdict == {"wrong_song": None, "acoustid_id": ACOUSTID_1}
+    assert "Fingerprint title differs but same artist and related title; accepting" in caplog.text
+
+
+def test_fingerprint_same_artist_unrelated_title_rejected(tmp_path: Path) -> None:
+    audio = tmp_path / "celebrity.flac"
+    _flac(audio)
+    track = {"id": "t1", "title": "Rock Star"}
+    settings = {"import_fingerprint": "all", "acoustid_api_key": "k"}
+    fp_result = {
+        "status": "ok",
+        "matches": [
+            {
+                "acoustid_id": ACOUSTID_2,
+                "recording_id": REC_2,
+                "title": "Celebrity Skin",
+                "artist": "Hole",
+                "score": 0.94,
+            }
+        ],
+    }
+    with patch("trackseerr.track_matching.fingerprint_and_lookup", return_value=fp_result):
+        verdict = fingerprint_verdict(audio, settings, track, artist_name="Hole")
+    assert verdict == {
+        "wrong_song": {
+            "title": "Celebrity Skin",
+            "artist": "Hole",
+            "score": 0.94,
+            "recording_id": REC_2,
+        },
+        "acoustid_id": None,
+    }
+
+
+def test_fingerprint_other_artist_prefix_title_rejected(tmp_path: Path) -> None:
+    audio = tmp_path / "other.flac"
+    _flac(audio)
+    track = {"id": "t1", "title": "Steamroller Blues - 2019 Remaster"}
+    settings = {"import_fingerprint": "all", "acoustid_api_key": "k"}
+    fp_result = {
+        "status": "ok",
+        "matches": [
+            {
+                "acoustid_id": ACOUSTID_2,
+                "recording_id": REC_2,
+                "title": "Steamroller",
+                "artist": "Other Artist",
+                "score": 0.95,
+            }
+        ],
+    }
+    with patch("trackseerr.track_matching.fingerprint_and_lookup", return_value=fp_result):
+        verdict = fingerprint_verdict(audio, settings, track, artist_name="James Taylor")
+    assert verdict == {
+        "wrong_song": {
+            "title": "Steamroller",
+            "artist": "Other Artist",
+            "score": 0.95,
+            "recording_id": REC_2,
+        },
+        "acoustid_id": None,
+    }
+
+
 def test_fingerprint_wrong_song_flags_different_song(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     audio = tmp_path / "wrong.flac"
     _flac(audio)
@@ -738,3 +846,208 @@ def test_no_acoustid_id_when_mode_unsure(db: Database, tmp_path: Path) -> None:
     fp_mock.assert_not_called()
     assert len(captured_tags) == 1
     assert "acoustid_id" not in captured_tags[0]
+
+
+def test_fingerprint_related_title_needs_duration(tmp_path: Path) -> None:
+    settings = {"import_fingerprint": "all", "acoustid_api_key": "k"}
+    fp_result = {
+        "status": "ok",
+        "matches": [
+            {
+                "acoustid_id": ACOUSTID_2,
+                "recording_id": REC_2,
+                "title": "Rock Star",
+                "artist": "Hole",
+                "score": 0.95,
+            }
+        ],
+    }
+
+    # Missing file_duration or track duration_seconds rejects
+    audio_missing = tmp_path / "missing_dur.flac"
+    _flac(audio_missing)
+    with patch("trackseerr.track_matching.fingerprint_and_lookup", return_value=fp_result):
+        v_no_file_dur = fingerprint_verdict(
+            audio_missing, settings, {"id": "t1", "title": "Rock", "duration_seconds": 180.0}, artist_name="Hole"
+        )
+        v_no_track_dur = fingerprint_verdict(
+            audio_missing, settings, {"id": "t1", "title": "Rock"}, artist_name="Hole", file_duration=180.0
+        )
+    assert v_no_file_dur is not None and v_no_file_dur["wrong_song"] is not None
+    assert v_no_track_dur is not None and v_no_track_dur["wrong_song"] is not None
+
+    # Durations differing by > 10s reject (e.g. different songs "Rock" vs "Rock Star")
+    audio_diff = tmp_path / "diff_dur.flac"
+    _flac(audio_diff)
+    with patch("trackseerr.track_matching.fingerprint_and_lookup", return_value=fp_result):
+        v_far = fingerprint_verdict(
+            audio_diff,
+            settings,
+            {"id": "t1", "title": "Rock", "duration_seconds": 180.0},
+            artist_name="Hole",
+            file_duration=210.0,
+        )
+    assert v_far is not None and v_far["wrong_song"] is not None
+
+    # Durations within 10s accept
+    audio_close = tmp_path / "close_dur.flac"
+    _flac(audio_close)
+    with patch("trackseerr.track_matching.fingerprint_and_lookup", return_value=fp_result):
+        v_close = fingerprint_verdict(
+            audio_close,
+            settings,
+            {"id": "t1", "title": "Rock", "duration_seconds": 180.0},
+            artist_name="Hole",
+            file_duration=189.0,
+        )
+    assert v_close == {"wrong_song": None, "acoustid_id": ACOUSTID_2}
+
+
+@pytest.mark.parametrize(
+    ("track_title", "fp_title"),
+    [
+        ("The Unforgiven", "The Unforgiven II"),
+        ("Another Brick in the Wall", "Another Brick in the Wall, Part 2"),
+        ("Intro", "Intro Reprise"),
+        ("Suite", "Suite Vol. 3"),
+    ],
+)
+def test_fingerprint_related_title_rejects_sequel(tmp_path: Path, track_title: str, fp_title: str) -> None:
+    audio = tmp_path / f"{abs(hash((track_title, fp_title)))}.flac"
+    _flac(audio)
+    track = {"id": "t1", "title": track_title, "duration_seconds": 240.0}
+    settings = {"import_fingerprint": "all", "acoustid_api_key": "k"}
+    fp_result = {
+        "status": "ok",
+        "matches": [
+            {
+                "acoustid_id": ACOUSTID_2,
+                "recording_id": REC_2,
+                "title": fp_title,
+                "artist": "Metallica",
+                "score": 0.95,
+            }
+        ],
+    }
+    with patch("trackseerr.track_matching.fingerprint_and_lookup", return_value=fp_result):
+        verdict = fingerprint_verdict(audio, settings, track, artist_name="Metallica", file_duration=240.0)
+    assert verdict is not None
+    assert verdict["wrong_song"] is not None
+    assert verdict["wrong_song"]["title"] == fp_title
+
+
+def test_fingerprint_related_title_featured_match_artist(tmp_path: Path) -> None:
+    settings = {"import_fingerprint": "all", "acoustid_api_key": "k"}
+
+    audio_feat = tmp_path / "feat.flac"
+    _flac(audio_feat)
+    fp_feat = {
+        "status": "ok",
+        "matches": [
+            {
+                "acoustid_id": ACOUSTID_1,
+                "recording_id": REC_1,
+                "title": "Get Lucky",
+                "artist": "Daft Punk feat. Pharrell Williams",
+                "score": 0.95,
+            }
+        ],
+    }
+    with patch("trackseerr.track_matching.fingerprint_and_lookup", return_value=fp_feat):
+        v_feat = fingerprint_verdict(
+            audio_feat,
+            settings,
+            {"id": "t1", "title": "Get Lucky (Radio Edit)", "duration_seconds": 248.0},
+            artist_name="Daft Punk",
+            file_duration=248.0,
+        )
+    assert v_feat == {"wrong_song": None, "acoustid_id": ACOUSTID_1}
+
+    audio_the = tmp_path / "the.flac"
+    _flac(audio_the)
+    fp_the = {
+        "status": "ok",
+        "matches": [
+            {
+                "acoustid_id": ACOUSTID_2,
+                "recording_id": REC_2,
+                "title": "Hey Jude",
+                "artist": "The Beatles",
+                "score": 0.95,
+            }
+        ],
+    }
+    with patch("trackseerr.track_matching.fingerprint_and_lookup", return_value=fp_the):
+        v_the = fingerprint_verdict(
+            audio_the,
+            settings,
+            {"id": "t2", "title": "Hey Jude - 2015 Mix", "duration_seconds": 431.0},
+            artist_name="Beatles",
+            file_duration=431.0,
+        )
+    assert v_the == {"wrong_song": None, "acoustid_id": ACOUSTID_2}
+
+
+def test_reject_wrong_song_va_album_uses_item_artist(db: Database, tmp_path: Path) -> None:
+    _init_env(db, tmp_path)
+    db.upsert_library_artist(LibraryArtist(id="art-va", name="Various Artists"))
+    db.upsert_library_album(LibraryAlbum(id="alb-va", artist_id="art-va", title="Hits Collection", year=2020))
+    db.upsert_library_track(
+        LibraryTrack(
+            id="trk-va",
+            album_id="alb-va",
+            artist_id="art-va",
+            title="Steamroller Blues - 2019 Remaster",
+            duration_seconds=288.0,
+            track_number=1,
+            disc_number=1,
+            monitored=True,
+        )
+    )
+    db.create_active_download(
+        ActiveDownload(
+            id="dl-va",
+            client_id="c1",
+            title="James Taylor - Steamroller Blues",
+            artist="James Taylor",
+            item_type="track",
+            status=DownloadStatus.DOWNLOADING.value,
+            download_hash="h-va",
+            album_id="alb-va",
+            track_id="trk-va",
+        )
+    )
+
+    dl = tmp_path / "staging" / "James.Taylor.FLAC"
+    _flac(dl / "01 - Steamroller Blues - 2019 Remaster.flac")
+
+    stats, _ = _run_worker(
+        db,
+        dl,
+        tmp_path / "staging",
+        {
+            "01 - Steamroller Blues - 2019 Remaster.flac": {
+                "title": "Steamroller Blues - 2019 Remaster",
+                "artist": "James Taylor",
+                "album": "Hits Collection",
+                "track_number": 1,
+                "duration": 286.0,
+            }
+        },
+        artist="James Taylor",
+        album="Hits Collection",
+        fp_return_value={
+            "status": "ok",
+            "matches": [
+                {
+                    "acoustid_id": ACOUSTID_1,
+                    "recording_id": REC_1,
+                    "title": "Steamroller",
+                    "artist": "James Taylor",
+                    "score": 0.95,
+                }
+            ],
+        },
+    )
+    assert stats["imported"] == 1
+    assert db.get_library_file_for_track("trk-va") is not None

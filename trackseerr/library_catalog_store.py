@@ -13,7 +13,7 @@ from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import Any, Optional, Union
 
-from trackseerr.album_years import is_placeholder_date, plausible_year
+from trackseerr.album_years import is_placeholder_date, normalize_release_date, plausible_year
 from trackseerr.clients.mbid_enricher import VARIOUS_ARTISTS_MBID
 from trackseerr.exclusions import find_exclusion
 from trackseerr.library_monitoring import (
@@ -49,8 +49,7 @@ class LibraryCatalogStoreMixin:
         clean_title = clean_library_name(d.get("clean_title") or title)
         sort_title = library_sort_key(title)
         foreign_album_id = str(d["foreign_album_id"]) if d.get("foreign_album_id") is not None else None
-        raw_release_date = str(d["release_date"]) if d.get("release_date") is not None else None
-        release_date = raw_release_date if raw_release_date is not None and not is_placeholder_date(raw_release_date) else None
+        release_date = normalize_release_date(d.get("release_date"))
         year = None if is_placeholder_date(d.get("year")) else int(d["year"]) if d.get("year") is not None else None
         album_type = str(d.get("album_type") or "album")
         monitored = 1 if d.get("monitored", True) else 0
@@ -231,14 +230,20 @@ class LibraryCatalogStoreMixin:
         return self._map_library_album(picked) if picked is not None else None
 
     def get_library_album_by_foreign_id(
-        self, foreign_id: str
+        self, foreign_id: str, artist_id: Optional[str] = None
     ) -> Optional[dict[str, Any]]:
-        """Retrieves a library album by foreign_album_id."""
+        """Retrieves a library album by foreign_album_id and optional artist_id."""
         with self.reader() as conn:
-            cur = conn.execute(
-                "SELECT * FROM library_albums WHERE foreign_album_id = ? LIMIT 1",
-                (str(foreign_id),),
-            )
+            if artist_id:
+                cur = conn.execute(
+                    "SELECT * FROM library_albums WHERE foreign_album_id = ? AND artist_id = ? LIMIT 1",
+                    (str(foreign_id), str(artist_id)),
+                )
+            else:
+                cur = conn.execute(
+                    "SELECT * FROM library_albums WHERE foreign_album_id = ? LIMIT 1",
+                    (str(foreign_id),),
+                )
             row = cur.fetchone()
             return self._map_library_album(row) if row else None
 
@@ -335,6 +340,68 @@ class LibraryCatalogStoreMixin:
             )
             self.conn.commit()
 
+    def _close_requests_for_unmonitored_albums(
+        self, album_ids: list[str], *, cascade_tracks: bool = True
+    ) -> None:
+        """Marks linked open requests rejected/unmonitored when an admin unmonitors albums (caller holds ``_lock``)."""
+        if not album_ids:
+            return
+        marks = ", ".join("?" for _ in album_ids)
+        if cascade_tracks:
+            self.conn.execute(
+                f"""
+                UPDATE music_requests
+                SET status = 'rejected',
+                    status_reason = 'unmonitored',
+                    status_message = 'Unmonitored in library',
+                    retry_attempts = 0,
+                    next_attempt_at = NULL,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE status IN ('pending', 'approved', 'processing')
+                  AND (
+                      catalog_album_id IN ({marks})
+                      OR catalog_track_id IN (SELECT id FROM library_tracks WHERE album_id IN ({marks}))
+                  )
+                """,
+                [*album_ids, *album_ids],
+            )
+        else:
+            self.conn.execute(
+                f"""
+                UPDATE music_requests
+                SET status = 'rejected',
+                    status_reason = 'unmonitored',
+                    status_message = 'Unmonitored in library',
+                    retry_attempts = 0,
+                    next_attempt_at = NULL,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE status IN ('pending', 'approved', 'processing')
+                  AND catalog_album_id IN ({marks})
+                  AND catalog_track_id IS NULL
+                """,
+                list(album_ids),
+            )
+
+    def _close_requests_for_unmonitored_tracks(self, track_ids: list[str]) -> None:
+        """Marks linked open track requests rejected/unmonitored when an admin unmonitors tracks (caller holds ``_lock``)."""
+        if not track_ids:
+            return
+        marks = ", ".join("?" for _ in track_ids)
+        self.conn.execute(
+            f"""
+            UPDATE music_requests
+            SET status = 'rejected',
+                status_reason = 'unmonitored',
+                status_message = 'Unmonitored in library',
+                retry_attempts = 0,
+                next_attempt_at = NULL,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE status IN ('pending', 'approved', 'processing')
+              AND catalog_track_id IN ({marks})
+            """,
+            list(track_ids),
+        )
+
     def set_album_monitored(
         self, album_id: str, monitored: bool, cascade_tracks: bool = True, *, by_hand: bool = False
     ) -> bool:
@@ -360,6 +427,8 @@ class LibraryCatalogStoreMixin:
                     "UPDATE library_tracks SET monitored = ?, updated_at = CURRENT_TIMESTAMP WHERE album_id = ?",
                     (val, str(album_id)),
                 )
+            if not monitored and by_hand:
+                self._close_requests_for_unmonitored_albums([str(album_id)], cascade_tracks=cascade_tracks)
             self.conn.commit()
             if before is not None and int(before["monitored"]) != val:
                 self._safe_item_event(
@@ -673,20 +742,25 @@ class LibraryCatalogStoreMixin:
             return self._map_library_track(row) if row else None
 
     def get_library_track_by_foreign_id(
-        self, foreign_id: str, album_id: Optional[str] = None
+        self,
+        foreign_id: str,
+        album_id: Optional[str] = None,
+        artist_id: Optional[str] = None,
     ) -> Optional[dict[str, Any]]:
-        """Retrieves a library track by foreign_track_id and optional album_id."""
+        """Retrieves a library track by foreign_track_id and optional album_id / artist_id."""
+        clauses = ["foreign_track_id = ?"]
+        params: list[Any] = [str(foreign_id)]
+        if album_id:
+            clauses.append("album_id = ?")
+            params.append(str(album_id))
+        if artist_id:
+            clauses.append("artist_id = ?")
+            params.append(str(artist_id))
         with self.reader() as conn:
-            if album_id:
-                cur = conn.execute(
-                    "SELECT * FROM library_tracks WHERE foreign_track_id = ? AND album_id = ? LIMIT 1",
-                    (str(foreign_id), str(album_id)),
-                )
-            else:
-                cur = conn.execute(
-                    "SELECT * FROM library_tracks WHERE foreign_track_id = ? LIMIT 1",
-                    (str(foreign_id),),
-                )
+            cur = conn.execute(
+                f"SELECT * FROM library_tracks WHERE {' AND '.join(clauses)} LIMIT 1",
+                params,
+            )
             row = cur.fetchone()
             return self._map_library_track(row) if row else None
 
@@ -1577,7 +1651,7 @@ class LibraryCatalogStoreMixin:
             self.conn.commit()
             return int(cur.rowcount)
 
-    def set_track_monitored(self, track_id: str, monitored: bool) -> bool:
+    def set_track_monitored(self, track_id: str, monitored: bool, *, by_hand: bool = False) -> bool:
         """Sets monitoring status for a single library track."""
         val = 1 if monitored else 0
         with self._lock:
@@ -1588,12 +1662,16 @@ class LibraryCatalogStoreMixin:
             )
             if cur.rowcount > 0:
                 self._cancel_pending_profile_recompute_for_tracks([str(track_id)])
+                if not monitored and by_hand:
+                    self._close_requests_for_unmonitored_tracks([str(track_id)])
             self.conn.commit()
             if cur.rowcount > 0 and before is not None and int(before["monitored"]) != val:
                 self._safe_item_event("monitored" if val else "unmonitored", track_id=str(track_id))
             return cur.rowcount > 0
 
-    def bulk_set_tracks_monitored(self, track_ids: list[str], monitored: bool) -> int:
+    def bulk_set_tracks_monitored(
+        self, track_ids: list[str], monitored: bool, *, by_hand: bool = False
+    ) -> int:
         """Sets ``monitored`` on many tracks in one transaction; returns tracks updated."""
         val = 1 if monitored else 0
         unique = list(dict.fromkeys(str(i) for i in track_ids))
@@ -1615,6 +1693,8 @@ class LibraryCatalogStoreMixin:
                     )
                     updated += max(int(cur.rowcount), 0)
                     self._cancel_pending_profile_recompute_for_tracks(chunk)
+                    if not monitored and by_hand:
+                        self._close_requests_for_unmonitored_tracks(chunk)
                 self.conn.commit()
             except sqlite3.Error:
                 self.conn.rollback()

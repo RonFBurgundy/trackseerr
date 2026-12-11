@@ -23,6 +23,8 @@ from typing import Any, Callable, Optional
 from trackseerr.clients.mbid_enricher import VARIOUS_ARTISTS_MBID, artist_name_key
 from trackseerr.compilation_artist import reset_compilation_artist_cache_once
 from trackseerr.library import primary_artist
+from trackseerr.lidarr_release import titles_match
+from trackseerr.media_match import split_artist_credits
 from trackseerr.models import LibraryArtist
 from trackseerr.redaction import safe_exc
 
@@ -144,8 +146,6 @@ def _merge_album_rows(cur: sqlite3.Cursor, keep_album: str, dupe_album: sqlite3.
 def _find_holder_track(
     source_track: sqlite3.Row, holder_tracks: list[sqlite3.Row], used_ids: set[str]
 ) -> Optional[sqlite3.Row]:
-    from trackseerr.lidarr_release import titles_match
-
     available = [ht for ht in holder_tracks if str(ht["id"]) not in used_ids]
     rec_id = str(source_track["mb_recording_id"] or "").strip()
     if rec_id:
@@ -637,6 +637,13 @@ def _joined_credit_primary(
     head = primary_credit(name, known)
     if head and any(has_id for _, has_id in _others(index, artist_name_key(head), source_id)):
         return head, True
+    name_key = artist_name_key(name)
+    for part in split_artist_credits(name):
+        key = artist_name_key(part)
+        if not key or key == name_key:
+            continue
+        if any(has_id for _, has_id in _others(index, key, source_id)):
+            return part, True
     return name, False
 
 
@@ -647,6 +654,70 @@ def _full_name_is_not_an_artist(enricher: Any, name: str, counts: dict[str, int]
         counts["lookups_unavailable"] += 1
         return False
     return found is None
+
+
+def _is_same_release_for_refile(
+    db: Any,
+    moved: sqlite3.Row,
+    holder: sqlite3.Row,
+    track_cache: dict[str, list[sqlite3.Row]],
+) -> bool:
+    """Returns True when a moved album represents the same release as a pre-existing target album."""
+    moved_rg = str(moved["mb_release_group_id"] or "").strip()
+    holder_rg = str(holder["mb_release_group_id"] or "").strip()
+    if moved_rg and holder_rg:
+        return moved_rg == holder_rg
+    if moved_rg:
+        return False
+    if not titles_match(holder["title"], moved["title"]):
+        return False
+    moved_type = str(moved["album_type"] or "album").strip().lower()
+    holder_type = str(holder["album_type"] or "album").strip().lower()
+    if moved_type != holder_type:
+        return False
+
+    def _tracks_for(album_id: str) -> list[sqlite3.Row]:
+        if album_id not in track_cache:
+            track_cache[album_id] = _fetchall(
+                db, "SELECT id, title FROM library_tracks WHERE album_id = ?", (album_id,)
+            )
+        return track_cache[album_id]
+
+    moved_tracks = _tracks_for(str(moved["id"]))
+    holder_tracks = _tracks_for(str(holder["id"]))
+    if len(moved_tracks) == len(holder_tracks):
+        return True
+    return all(any(titles_match(ht["title"], mt["title"]) for ht in holder_tracks) for mt in moved_tracks)
+
+
+def _merge_refiled_albums(
+    db: Any, target_id: str, moved_ids: list[str], existing_target_ids: set[str]
+) -> int:
+    """Merges moved albums into matching pre-existing target albums when they are the same release."""
+    if not moved_ids or not existing_target_ids:
+        return 0
+    albums = _fetchall(
+        db,
+        "SELECT id, title, album_type, mb_release_group_id FROM library_albums WHERE artist_id = ? "
+        "ORDER BY CASE WHEN COALESCE(TRIM(mb_release_group_id), '') != '' THEN 0 ELSE 1 END, created_at, rowid",
+        (target_id,),
+    )
+    holders = [a for a in albums if str(a["id"]) in existing_target_ids]
+    moved_set = set(moved_ids)
+    moved = [a for a in albums if str(a["id"]) in moved_set]
+    if not holders or not moved:
+        return 0
+    track_cache: dict[str, list[sqlite3.Row]] = {}
+    merged = 0
+    for album in moved:
+        for holder in holders:
+            if _is_same_release_for_refile(db, album, holder, track_cache) and (
+                merge_single_album_into(db, str(album["id"]), str(holder["id"])) == "merged"
+            ):
+                track_cache.pop(str(holder["id"]), None)
+                merged += 1
+                break
+    return merged
 
 
 def _refile_one(
@@ -668,7 +739,12 @@ def _refile_one(
             LibraryArtist(id=target_id, name=primary, monitored=bool(row["monitored"])), preserve_monitoring=False
         )
         index.setdefault(key, []).append((target_id, False))
+    source_album_ids = [str(r["id"]) for r in _fetchall(db, "SELECT id FROM library_albums WHERE artist_id = ?", (source_id,))]
+    existing_target_ids = {
+        str(r["id"]) for r in _fetchall(db, "SELECT id FROM library_albums WHERE artist_id = ?", (target_id,))
+    }
     _merge_artist_into(db, target_id, source_id)
+    _merge_refiled_albums(db, target_id, source_album_ids, existing_target_ids)
     index[artist_name_key(str(row["name"]))] = [
         e for e in index.get(artist_name_key(str(row["name"])), []) if e[0] != source_id
     ]

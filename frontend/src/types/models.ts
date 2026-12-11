@@ -34,6 +34,12 @@ export type AuthVerifyResponse = Schema<'PlexVerifyResponse'>;
 
 export type DiscoveryItem = Schema<'DiscoveryItem'> & { type: 'album' | 'track' | 'artist' };
 
+export type ForMeRow = Omit<Schema<'ForMeRow'>, 'items'> & { items: DiscoveryItem[] };
+
+export type ForMeFeed = Omit<Schema<'ForMeFeed'>, 'rows'> & { rows: ForMeRow[] };
+
+export type ForMeRowPage = Omit<Schema<'ForMeRowPage'>, 'items'> & { items: DiscoveryItem[] };
+
 export type DiscoveryTrackContributor = Schema<'TrackContributor'>;
 
 export type DiscoveryTrackDetail = Schema<'DiscoveryTrackDetail'>;
@@ -42,6 +48,8 @@ export const DISCOVERY_STATUSES = [
   'in_library',
   'available',
   'partial',
+  'cutoff_unmet',
+  'monitored',
   'missing',
   'requested',
   'pending',

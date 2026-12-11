@@ -294,6 +294,7 @@ def native_blocklist_record(row: dict[str, Any]) -> dict[str, Any]:
         "indexer": row.get("indexer"),
         "protocol": row.get("protocol"),
         "reason": _clean(row.get("reason")),
+        "scope": row.get("scope") or "release",
         "date": _iso(row.get("created_at")),
     }
 

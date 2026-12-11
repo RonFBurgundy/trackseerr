@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 from trackseerr.api.routes.library.tagging import apply_renames, safe_rename_file_ids
+from trackseerr.library_health import resolve_confident_weak_findings
 from trackseerr.library_manager import get_library_mode
 from trackseerr.media_servers import get_media_server
 from trackseerr.missing_file_cleanup import prune_missing_file_records
@@ -73,6 +74,9 @@ def run_self_heal(db: Any, config: Any, run: Any) -> None:
     run.message = (
         f"{run.message or ''}; renames: renamed={renamed} blocked={blocked} errors={len(errors)}"
     )
+    weak_resolved = resolve_confident_weak_findings(db)
+    if weak_resolved > 0:
+        run.message = f"{run.message}; weak matches resolved={weak_resolved}"
     for err in errors[:5]:
         logger.warning("LibrarySelfHeal rename error: %s", redact_text(str(err)))
 

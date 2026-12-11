@@ -140,6 +140,41 @@ class CoreClient:
         resp.raise_for_status()
         return resp.json()
 
+    def annotate_items(
+        self,
+        items: list[dict[str, Any]],
+        user_info: Optional[dict[str, Any]] = None,
+    ) -> list[dict[str, Any]]:
+        """Asks Core to annotate discovery items with library availability and request status."""
+        resp = self._json_call(
+            "POST",
+            "/api/library/availability/annotate",
+            payload={"items": items},
+            user_info=user_info,
+        )
+        resp.raise_for_status()
+        data = resp.json()
+        if not isinstance(data, dict) or not isinstance(data.get("items"), list):
+            raise ValueError("Invalid annotation response from Core")
+        return data["items"]
+
+    def get_discovery_album(
+        self,
+        album_id: str,
+        user_info: Optional[dict[str, Any]] = None,
+    ) -> dict[str, Any]:
+        """Fetches discovery album details from TrackSeerr Core as the asserted user."""
+        resp = self._json_call(
+            "GET",
+            f"/api/discovery/album/{quote(album_id, safe='')}",
+            user_info=user_info,
+        )
+        resp.raise_for_status()
+        data = resp.json()
+        if not isinstance(data, dict):
+            raise ValueError("Invalid album detail response from Core")
+        return data
+
     def forward_request(
         self,
         payload: dict[str, Any],
@@ -236,14 +271,19 @@ class CoreClient:
         user_info: Optional[dict[str, Any]],
         content_type: Optional[str] = None,
     ) -> ProxyResponse:
-        """Relays an allow-listed user call to core and returns status, Content-Type/Location and body.
+        """Relays an allow-listed user call to core and returns status, Content-Type/Location/cache headers and body.
 
         Redirects are never followed so a 3xx ``Location`` reaches the browser untouched.
         """
         resp = self._call(method.upper(), path, query, body or b"", user_info, content_type)
         headers: dict[str, str] = {}
-        for name in ("content-type", "location"):
-            value = resp.headers.get(name)
+        for lower_name, canonical in (
+            ("content-type", "Content-Type"),
+            ("location", "Location"),
+            ("cache-control", "Cache-Control"),
+            ("etag", "ETag"),
+        ):
+            value = resp.headers.get(lower_name)
             if value:
-                headers[name.title()] = value
+                headers[canonical] = value
         return ProxyResponse(status_code=resp.status_code, body=resp.content, headers=headers)

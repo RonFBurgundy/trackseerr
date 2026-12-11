@@ -1,12 +1,13 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense } from 'react';
 import { Loader2, LogIn } from 'lucide-react';
-import type { ArtistDiscographyAlbum, DiscoveryItem, Playlist, User } from '@/types/models';
+import type { ArtistDiscographyAlbum, DiscoveryItem, DiscoveryStatus, Playlist, User } from '@/types/models';
 import type { ListMonitorMode } from '@/types/importLists';
 import {
   useAuth,
   useAudioPlayer,
   useDiscovery,
   useRequests,
+  toRequestForeignId,
   useIssues,
   useIssueCounts,
   useUserNotifications,
@@ -105,6 +106,16 @@ export function parseInviteToken(pathname: string): string | null {
   }
 }
 
+function requestStatusToDiscovery(status: string | null | undefined): DiscoveryStatus {
+  if (status === 'processing' || status === 'approved') return 'processing';
+  if (status === 'available') return 'available';
+  return 'requested';
+}
+
+function normalizeTitleKey(title: string | null | undefined): string {
+  return (title ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
 const MainApp: React.FC = () => {
   const auth = useAuth();
   const identity = useDeploymentIdentity(auth.tier, auth.isAuthenticated);
@@ -126,7 +137,50 @@ const MainApp: React.FC = () => {
       ));
   const audioPlayer = useAudioPlayer();
   const discovery = useDiscovery(auth.isAuthenticated);
-  const requestsHook = useRequests(auth.isAuthenticated);
+  // Optimistic request statuses keyed by discovery item id; cleared when rejected, deleted, or superseded by server data.
+  const [requestStatuses, setRequestStatuses] = useState<Map<string, DiscoveryStatus>>(new Map());
+  const requestItemIdsRef = useRef<Map<string, string>>(new Map());
+  const clearRequestStatus = useCallback((requestId: string, foreignId: string | null) => {
+    const mappedItemId = requestItemIdsRef.current.get(requestId);
+    if (mappedItemId) {
+      requestItemIdsRef.current.delete(requestId);
+    }
+    setRequestStatuses((prev) => {
+      const hasMapped = mappedItemId !== undefined && prev.has(mappedItemId);
+      const hasForeign = foreignId !== null && prev.has(foreignId);
+      const hasReq = prev.has(requestId);
+      if (!hasMapped && !hasForeign && !hasReq) return prev;
+      const next = new Map(prev);
+      if (mappedItemId) next.delete(mappedItemId);
+      if (foreignId) next.delete(foreignId);
+      next.delete(requestId);
+      return next;
+    });
+  }, []);
+  const dropRequestStatuses = useCallback((ids: readonly string[]) => {
+    if (ids.length === 0) return;
+    setRequestStatuses((prev) => {
+      let changed = false;
+      for (const id of ids) {
+        if (prev.has(id)) {
+          changed = true;
+          break;
+        }
+      }
+      if (!changed) return prev;
+      const next = new Map(prev);
+      for (const id of ids) {
+        next.delete(id);
+      }
+      return next;
+    });
+  }, []);
+  useEffect(() => {
+    if (discovery.items.length > 0) {
+      dropRequestStatuses(discovery.items.map((item) => item.id));
+    }
+  }, [discovery.items, dropRequestStatuses]);
+  const requestsHook = useRequests(auth.isAuthenticated, { onCleared: clearRequestStatus });
   const issuesHook = useIssues(auth.user?.id, auth.isAuthenticated);
   const issueCounts = useIssueCounts(auth.isAuthenticated && !mfaEnrollmentRequired, auth.canUseAdminUi);
   const userNotifications = useUserNotifications(auth.isAuthenticated && !mfaEnrollmentRequired);
@@ -164,9 +218,6 @@ const MainApp: React.FC = () => {
   const [users, setUsers] = useState<User[]>([]);
   const [isPlaylistsLoading, setIsPlaylistsLoading] = useState<boolean>(false);
   const { playlistServers, enabledServers } = usePlaylistServers(auth.canUseAdminUi);
-
-  // Set of requested IDs to update UI state
-  const [requestedIds, setRequestedIds] = useState<Set<string>>(new Set());
 
   const loadPlaylistsAndUsers = useCallback(async () => {
     setIsPlaylistsLoading(true);
@@ -242,8 +293,8 @@ const MainApp: React.FC = () => {
   }, [auth.isAuthenticated, activeRoute, route, navigate]);
 
   // Request an item from discovery
-  const handleRequestItem = async (item: DiscoveryItem) => {
-    await requestsHook.submitRequest({
+  const handleRequestItem = async (item: DiscoveryItem): Promise<DiscoveryStatus> => {
+    const created = await requestsHook.submitRequest({
       id: item.id,
       preview_url: item.preview_url ?? undefined,
       release_date: item.release_date ?? undefined,
@@ -253,26 +304,60 @@ const MainApp: React.FC = () => {
       cover_url: item.cover_url ?? undefined,
       type: item.type,
     });
-    setRequestedIds((prev) => new Set([...prev, item.id]));
+    if (created?.id) {
+      requestItemIdsRef.current.set(created.id, item.id);
+    }
+    const nextStatus = requestStatusToDiscovery(created?.status);
+    setRequestStatuses((prev) => {
+      const next = new Map(prev);
+      next.set(item.id, nextStatus);
+      return next;
+    });
     void accountHook.refresh();
+    return nextStatus;
   };
 
   // Discography batch: the albums fill one discography quota unit.
   const handleRequestDiscography = async (artist: string, albums: ArtistDiscographyAlbum[]) => {
-    await createDiscographyRequest({
+    const batch = albums.slice(0, MAX_BATCH_ITEMS);
+    const result = await createDiscographyRequest({
       kind: 'discography',
       artist,
-      requests: albums.slice(0, MAX_BATCH_ITEMS).map((a) => ({
+      requests: batch.map((a) => ({
         item_type: 'album' as const,
         title: a.title,
         artist: a.artist || artist,
         album: a.title,
         cover_url: a.cover_url,
         release_date: a.release_date,
-        foreign_id: a.id,
+        foreign_id: toRequestForeignId(a.id),
       })),
     });
-    setRequestedIds((prev) => new Set([...prev, ...albums.map((a) => a.id)]));
+    const recByForeignId = new Map<string, (typeof result.created)[number]>();
+    const recByTitle = new Map<string, (typeof result.created)[number]>();
+    for (const rec of result.created) {
+      if (rec.foreign_id && !recByForeignId.has(rec.foreign_id)) {
+        recByForeignId.set(rec.foreign_id, rec);
+      }
+      const titleKey = normalizeTitleKey(rec.title);
+      if (titleKey && !recByTitle.has(titleKey)) {
+        recByTitle.set(titleKey, rec);
+      }
+    }
+    setRequestStatuses((prev) => {
+      const next = new Map(prev);
+      for (const a of batch) {
+        const fid = toRequestForeignId(a.id);
+        const matched =
+          (fid ? recByForeignId.get(fid) : undefined) ?? recByTitle.get(normalizeTitleKey(a.title));
+        if (!matched) continue;
+        if (matched.id) {
+          requestItemIdsRef.current.set(matched.id, a.id);
+        }
+        next.set(a.id, requestStatusToDiscovery(matched.status));
+      }
+      return next;
+    });
     void requestsHook.refresh();
     void accountHook.refresh();
   };
@@ -512,9 +597,12 @@ const MainApp: React.FC = () => {
                   onPlayTrack={audioPlayer.play}
                   currentPreviewTrackId={audioPlayer.currentTrack?.id}
                   isPreviewPlaying={audioPlayer.isPlaying}
-                  onRequest={handleRequestItem}
+                  onRequest={async (item) => {
+                    await handleRequestItem(item);
+                  }}
                   onRequestDiscography={handleRequestDiscography}
-                  requestedIds={requestedIds}
+                  requestedIds={requestStatuses}
+                  onDropOptimistic={dropRequestStatuses}
                   issuesHook={issuesHook}
                 />
               )}
@@ -542,7 +630,9 @@ const MainApp: React.FC = () => {
                   route={activeRoute}
                   onNavigate={handleNavigate}
                   onNavigateUp={navigateUp}
-                  onRequestItem={handleRequestItem}
+                  onRequestItem={async (item) => {
+                    await handleRequestItem(item);
+                  }}
                   onRequestDiscography={handleRequestDiscography}
                   libraryHook={libraryHook}
                   issuesHook={issuesHook}
@@ -550,7 +640,8 @@ const MainApp: React.FC = () => {
                   onPlayTrack={audioPlayer.play}
                   currentPreviewTrackId={audioPlayer.currentTrack?.id}
                   isPreviewPlaying={audioPlayer.isPlaying}
-                  requestedIds={requestedIds}
+                  requestedIds={requestStatuses}
+                  onDropOptimistic={dropRequestStatuses}
                   users={users}
                   currentUserId={auth.user?.id}
                   canTargetUsers={mediaServer.allCapabilities.users || mediaServer.kinds.includes('subsonic')}
@@ -582,7 +673,7 @@ const MainApp: React.FC = () => {
                   canTargetUsers={mediaServer.allCapabilities.users || mediaServer.kinds.includes('subsonic')}
                   mixesEnabled={mediaServer.hasMediaServer}
                   onRequestItem={handleRequestItem}
-                  requestedIds={requestedIds}
+                  requestedIds={requestStatuses}
                 />
               )}
 

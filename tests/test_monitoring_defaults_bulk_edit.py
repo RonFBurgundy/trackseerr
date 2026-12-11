@@ -15,7 +15,7 @@ from trackseerr.library_monitoring import (
 )
 from trackseerr.library_scanner import LibraryScanner
 from trackseerr.mediacover import mediacover_service
-from trackseerr.models import LibraryArtist
+from trackseerr.models import LibraryArtist, MusicRequest, RequestStatus
 from trackseerr.storage import Database
 
 # Reuse the authenticated TestClient fixtures of the library API tests.
@@ -808,3 +808,232 @@ def test_monitor_track_for_new_file_under_existing_and_future(test_db: Database)
     )
     assert test_db.get_library_track("nf-t1")["monitored"] is True
     assert test_db.get_library_album("nf-alb")["monitored"] is True
+
+
+def _seed_linked_request(
+    db: Database,
+    *,
+    req_id: str,
+    user_id: str,
+    artist: str,
+    title: str,
+    item_type: str,
+    album_id: str,
+    track_id: str | None = None,
+    status: RequestStatus = RequestStatus.PROCESSING,
+) -> None:
+    db.create_request(
+        MusicRequest(
+            id=req_id,
+            user_id=user_id,
+            item_type=item_type,
+            title=title,
+            artist=artist,
+            status=status,
+        )
+    )
+    db.set_request_catalog(req_id, status="seeded", track_id=track_id, album_id=album_id)
+
+
+def test_bug12b_artist_unmonitor_by_hand_closes_linked_requests_and_auto_does_not(
+    app_and_client, test_db: Database, test_config, seeded_users
+):
+    """BUG-12B: Artist-level by-hand unmonitors close linked open requests; automatic rules do not."""
+    _, client = app_and_client
+    h = _auth_headers(seeded_users["admin"], test_db, test_config)
+    user_id = seeded_users["admin"]["id"]
+
+    # 1. Single artist toggle with cascade_children=False does NOT close requests
+    _seed_artist(test_db, "B12-NC", option="all", monitored=True)
+    _seed_album(test_db, "b12-nc-alb", "B12-NC", with_file=False)
+    _seed_linked_request(
+        test_db,
+        req_id="req-nc-alb",
+        user_id=user_id,
+        artist="B12-NC",
+        title="Album b12-nc-alb",
+        item_type="album",
+        album_id="b12-nc-alb",
+    )
+    r = client.put(
+        "/api/library/artists/B12-NC/monitored",
+        json={"monitored": False, "cascade_children": False},
+        headers=h,
+    )
+    assert r.status_code == 200
+    assert test_db.get_request("req-nc-alb")["status"] == "processing"
+
+    # 2. Single artist toggle with cascade_children=True closes open album & track requests, leaves available untouched
+    _seed_artist(test_db, "B12-C", option="all", monitored=True)
+    _seed_album(test_db, "b12-c-alb", "B12-C", with_file=False)
+    _seed_album(test_db, "b12-c-done", "B12-C", with_file=False)
+    _seed_linked_request(
+        test_db,
+        req_id="req-c-alb",
+        user_id=user_id,
+        artist="B12-C",
+        title="Album b12-c-alb",
+        item_type="album",
+        album_id="b12-c-alb",
+    )
+    _seed_linked_request(
+        test_db,
+        req_id="req-c-trk",
+        user_id=user_id,
+        artist="B12-C",
+        title="Track 1",
+        item_type="track",
+        album_id="b12-c-alb",
+        track_id="b12-c-alb-t1",
+    )
+    _seed_linked_request(
+        test_db,
+        req_id="req-c-done",
+        user_id=user_id,
+        artist="B12-C",
+        title="Album b12-c-done",
+        item_type="album",
+        album_id="b12-c-done",
+        status=RequestStatus.AVAILABLE,
+    )
+    r = client.put(
+        "/api/library/artists/B12-C/monitored",
+        json={"monitored": False, "cascade_children": True},
+        headers=h,
+    )
+    assert r.status_code == 200
+    for rid in ("req-c-alb", "req-c-trk"):
+        req = test_db.get_request(rid)
+        assert req["status"] == "rejected"
+        assert req["status_reason"] == "unmonitored"
+        assert req["status_message"] == "Unmonitored in library"
+    assert test_db.get_request("req-c-done")["status"] == "available"
+
+    # 3. Monitor preset "none" closes linked open requests
+    _seed_artist(test_db, "B12-NONE", option="all", monitored=True)
+    _seed_album(test_db, "b12-none-alb", "B12-NONE", with_file=False)
+    _seed_linked_request(
+        test_db,
+        req_id="req-none-alb",
+        user_id=user_id,
+        artist="B12-NONE",
+        title="Album b12-none-alb",
+        item_type="album",
+        album_id="b12-none-alb",
+    )
+    _seed_linked_request(
+        test_db,
+        req_id="req-none-trk",
+        user_id=user_id,
+        artist="B12-NONE",
+        title="Track 1",
+        item_type="track",
+        album_id="b12-none-alb",
+        track_id="b12-none-alb-t1",
+    )
+    r = client.put(
+        "/api/library/artists/B12-NONE/monitored",
+        json={"monitored": True, "monitor_option": "none"},
+        headers=h,
+    )
+    assert r.status_code == 200
+    for rid in ("req-none-alb", "req-none-trk"):
+        req = test_db.get_request(rid)
+        assert req["status"] == "rejected"
+        assert req["status_reason"] == "unmonitored"
+        assert req["status_message"] == "Unmonitored in library"
+
+    # 3b. Switching monitor_option to "existing" by hand closes unowned unmonitored albums/tracks
+    _seed_artist(test_db, "B12-EX", option="all", monitored=True)
+    _seed_album(test_db, "b12-ex-own", "B12-EX", with_file=True)
+    _seed_album(test_db, "b12-ex-miss", "B12-EX", with_file=False)
+    _seed_linked_request(
+        test_db,
+        req_id="req-ex-miss",
+        user_id=user_id,
+        artist="B12-EX",
+        title="Album b12-ex-miss",
+        item_type="album",
+        album_id="b12-ex-miss",
+    )
+    _seed_linked_request(
+        test_db,
+        req_id="req-ex-own",
+        user_id=user_id,
+        artist="B12-EX",
+        title="Album b12-ex-own",
+        item_type="album",
+        album_id="b12-ex-own",
+    )
+    r = client.put(
+        "/api/library/artists/B12-EX/monitored",
+        json={"monitored": True, "monitor_option": "existing"},
+        headers=h,
+    )
+    assert r.status_code == 200
+    assert test_db.get_request("req-ex-miss")["status"] == "rejected"
+    assert test_db.get_request("req-ex-miss")["status_reason"] == "unmonitored"
+    assert test_db.get_request("req-ex-own")["status"] == "processing"
+
+    # 4. Bulk artist edit to monitored=False closes linked open requests
+    _seed_artist(test_db, "B12-BULK", option="all", monitored=True)
+    _seed_album(test_db, "b12-bulk-alb", "B12-BULK", with_file=False)
+    _seed_linked_request(
+        test_db,
+        req_id="req-bulk-alb",
+        user_id=user_id,
+        artist="B12-BULK",
+        title="Album b12-bulk-alb",
+        item_type="album",
+        album_id="b12-bulk-alb",
+    )
+    _seed_linked_request(
+        test_db,
+        req_id="req-bulk-trk",
+        user_id=user_id,
+        artist="B12-BULK",
+        title="Track 1",
+        item_type="track",
+        album_id="b12-bulk-alb",
+        track_id="b12-bulk-alb-t1",
+    )
+    r = client.post(
+        "/api/library/artists/bulk-edit",
+        json={"artist_ids": ["B12-BULK"], "monitored": False},
+        headers=h,
+    )
+    assert r.status_code == 200
+    for rid in ("req-bulk-alb", "req-bulk-trk"):
+        req = test_db.get_request(rid)
+        assert req["status"] == "rejected"
+        assert req["status_reason"] == "unmonitored"
+        assert req["status_message"] == "Unmonitored in library"
+
+    # 5. Non-by-hand (automatic) artist unmonitors NEVER close open requests
+    _seed_artist(test_db, "B12-AUTO1", option="all", monitored=True)
+    _seed_album(test_db, "b12-auto1-alb", "B12-AUTO1", with_file=False)
+    _seed_linked_request(
+        test_db,
+        req_id="req-auto1",
+        user_id=user_id,
+        artist="B12-AUTO1",
+        title="Album b12-auto1-alb",
+        item_type="album",
+        album_id="b12-auto1-alb",
+    )
+    test_db.set_artist_monitored("B12-AUTO1", False, cascade_children=True)
+    assert test_db.get_request("req-auto1")["status"] == "processing"
+
+    _seed_artist(test_db, "B12-AUTO2", option="all", monitored=True)
+    _seed_album(test_db, "b12-auto2-alb", "B12-AUTO2", with_file=False)
+    _seed_linked_request(
+        test_db,
+        req_id="req-auto2",
+        user_id=user_id,
+        artist="B12-AUTO2",
+        title="Album b12-auto2-alb",
+        item_type="album",
+        album_id="b12-auto2-alb",
+    )
+    test_db.bulk_edit_library_artists(["B12-AUTO2"], monitored=False, apply_monitor_to_albums=True)
+    assert test_db.get_request("req-auto2")["status"] == "processing"

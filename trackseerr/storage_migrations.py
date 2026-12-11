@@ -106,6 +106,11 @@ class MigrationsMixin:
                 (115, self._migration_v115),
                 (116, self._migration_v116),
                 (117, self._migration_v117),
+                (118, self._migration_v118),
+                (119, self._migration_v119),
+                (120, self._migration_v120),
+                (121, self._migration_v121),
+                (122, self._migration_v122),
             ]
 
             applied = 0
@@ -610,6 +615,146 @@ class MigrationsMixin:
                 logger.info("v116: recomputed %d %s rows", changed, table)
         finally:
             read_cur.close()
+
+    def _migration_v118(self, cur: sqlite3.Cursor) -> None:
+        """v118: add scope to download_blocklist and create slskd_peer_strikes table."""
+        cur.execute("PRAGMA table_info(download_blocklist)")
+        bl_cols = {row[1] for row in cur.fetchall()}
+        if "scope" not in bl_cols:
+            cur.execute("ALTER TABLE download_blocklist ADD COLUMN scope TEXT NOT NULL DEFAULT 'release'")
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS slskd_peer_strikes (
+                strike_key TEXT PRIMARY KEY,
+                username TEXT NOT NULL,
+                strikes INTEGER NOT NULL DEFAULT 0,
+                last_reason TEXT,
+                first_strike_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+                last_strike_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+                retry_after TEXT
+            )
+            """
+        )
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_slskd_strikes_user ON slskd_peer_strikes(username)")
+
+    @staticmethod
+    def _normalize_slskd_strike_keys(cur: sqlite3.Cursor) -> None:
+        """Lowercases ``slskd_peer_strikes.strike_key`` idempotently, merging case collisions."""
+        if not cur.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'slskd_peer_strikes'"
+        ).fetchone():
+            return
+        rows = cur.execute(
+            """
+            SELECT strike_key, username, strikes, last_reason,
+                   first_strike_at, last_strike_at, retry_after
+            FROM slskd_peer_strikes
+            """
+        ).fetchall()
+        if not rows:
+            return
+        grouped: dict[str, list[tuple[Any, ...]]] = {}
+        for row in rows:
+            grouped.setdefault(str(row[0]).strip().lower(), []).append(tuple(row))
+        for norm_key, group in grouped.items():
+            if len(group) == 1 and group[0][0] == norm_key:
+                continue
+            winner = max(group, key=lambda r: (int(r[2] or 0), r[6] or "", r[5] or ""))
+            strikes = max(int(r[2] or 0) for r in group)
+            first_at = min((str(r[4]) for r in group if r[4] is not None), default="")
+            last_at = max((str(r[5]) for r in group if r[5] is not None), default="")
+            retry_after = max((r[6] for r in group if r[6] is not None), default=None)
+            orig_keys = [r[0] for r in group]
+            marks = ",".join("?" for _ in orig_keys)
+            cur.execute(f"DELETE FROM slskd_peer_strikes WHERE strike_key IN ({marks})", orig_keys)
+            cur.execute(
+                """
+                INSERT INTO slskd_peer_strikes (
+                    strike_key, username, strikes, last_reason,
+                    first_strike_at, last_strike_at, retry_after
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (norm_key, winner[1], strikes, winner[3], first_at, last_at, retry_after),
+            )
+
+    def _migration_v119(self, cur: sqlite3.Cursor) -> None:
+        """v119: add slskd_user_stats, slskd_pinned_sources, slskd_challenges.surfaced, request index, and lowercase strike keys."""
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS slskd_user_stats (
+                username_lower TEXT PRIMARY KEY,
+                attempts INTEGER NOT NULL DEFAULT 0,
+                successes INTEGER NOT NULL DEFAULT 0,
+                window_started_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+            )
+            """
+        )
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS slskd_pinned_sources (
+                release_id TEXT PRIMARY KEY,
+                track_id TEXT REFERENCES library_tracks(id) ON DELETE CASCADE,
+                album_id TEXT,
+                request_id TEXT,
+                username TEXT NOT NULL,
+                filename TEXT NOT NULL,
+                size_bytes INTEGER NOT NULL DEFAULT 0,
+                title TEXT NOT NULL,
+                artist TEXT,
+                quality TEXT,
+                score INTEGER NOT NULL DEFAULT 0,
+                strikes INTEGER NOT NULL DEFAULT 0,
+                retry_after TEXT,
+                last_tried_at TEXT,
+                created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+            )
+            """
+        )
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_slskd_pins_track ON slskd_pinned_sources(track_id)")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_slskd_pins_retry ON slskd_pinned_sources(retry_after)")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_active_downloads_request ON active_downloads(request_id)")
+        cur.execute("PRAGMA table_info(slskd_challenges)")
+        chal_cols = {row[1] for row in cur.fetchall()}
+        if "surfaced" not in chal_cols:
+            cur.execute("ALTER TABLE slskd_challenges ADD COLUMN surfaced INTEGER NOT NULL DEFAULT 1")
+        self._normalize_slskd_strike_keys(cur)
+
+    def _migration_v120(self, cur: sqlite3.Cursor) -> None:
+        """v120: add for_me_snapshots table for cached per-user For Me recommendation feeds."""
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS for_me_snapshots (
+                user_id TEXT PRIMARY KEY,
+                payload TEXT NOT NULL,
+                built_at TEXT NOT NULL
+            )
+            """
+        )
+
+    def _migration_v121(self, cur: sqlite3.Cursor) -> None:
+        """v121: add discover_row_prefs table for per-user Discover feed row order and visibility."""
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS discover_row_prefs (
+                user_id TEXT NOT NULL,
+                row_key TEXT NOT NULL,
+                position INTEGER NOT NULL,
+                hidden INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (user_id, row_key)
+            )
+            """
+        )
+
+    def _migration_v122(self, cur: sqlite3.Cursor) -> None:
+        """v122: strip ISO time suffixes from release_date in library_albums and music_requests."""
+        cur.execute(
+            "UPDATE library_albums SET release_date = substr(release_date, 1, 10) "
+            "WHERE release_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T*'"
+        )
+        cur.execute(
+            "UPDATE music_requests SET release_date = substr(release_date, 1, 10) "
+            "WHERE release_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T*'"
+        )
 
     def _migration_v117(self, cur: sqlite3.Cursor) -> None:
         """v117: replace fingerprint_on_weak_match with three-way import_fingerprint and add import_link_musicbrainz."""

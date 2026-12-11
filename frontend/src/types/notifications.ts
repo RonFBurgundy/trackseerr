@@ -32,6 +32,7 @@ export type NotificationEventId =
   | 'request_rejected'
   | 'download_started'
   | 'item_available'
+  | 'import_completed'
   | 'download_failed'
   | 'issue_reported'
   | 'issue_updated'
@@ -54,6 +55,7 @@ export const NOTIFICATION_EVENTS: ReadonlyArray<{ id: NotificationEventId; label
   { id: 'request_rejected', label: 'Request rejected' },
   { id: 'download_started', label: 'Download started' },
   { id: 'item_available', label: 'Item available' },
+  { id: 'import_completed', label: 'Import completed (for scripts and tools)' },
   { id: 'download_failed', label: 'Download failed' },
   { id: 'issue_reported', label: 'Issue reported' },
   { id: 'issue_updated', label: 'Issue updated' },
@@ -102,6 +104,7 @@ export const NOTIFICATION_EVENT_GROUPS: ReadonlyArray<{ title: string; events: N
       'download_stalled',
       'import_needs_attention',
       'item_available',
+      'import_completed',
       'quality_unavailable',
       'slskd_challenge',
     ],

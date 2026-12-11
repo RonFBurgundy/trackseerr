@@ -107,8 +107,10 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
       try {
         await onToggleTrackMonitored(trackId, !current);
         patchMonitored(trackId, !current);
-        if (!current && album.monitored !== true && onRefresh) {
-          trackDrivenAlbumChangeRef.current = true;
+        if (onRefresh) {
+          if (!current && album.monitored !== true) {
+            trackDrivenAlbumChangeRef.current = true;
+          }
           onRefresh();
         }
       } catch (err: unknown) {
