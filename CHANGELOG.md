@@ -19,6 +19,8 @@ heading becomes the version and date.
 - **At home**: mark the CDs, vinyl and tapes you own on an album and choose what to do about a digital copy: rip it yourself, download one too, or none. Albums show a small format chip, and you can mark many albums at once.
 - **Where your music came from**: every new import records whether it was downloaded, bought (and from which store), ripped, or imported by hand, and files TrackSeerr downloaded before are marked too. The album window shows it, and the library filters and smart collections can use **At home** and **Got it from**.
 - **Inbox folder** for CD rips and music you bought. Folders that clearly match one album are imported every 15 minutes, and the rest wait for Manual import. Subfolders like `rips/` or `purchases/bandcamp/` record where the music came from, and scripts or rippers can call `POST /api/inbox/scan` to import right away. See the new guide, [Buy it, rip it, or download it](docs/COLLECT_YOUR_WAY.md).
+- **Upcoming shows near you**: pick your city and distance in Account, and Discover shows upcoming concerts by artists in your library, with a pink Tickets link. Artist pages get an **On tour** section. Listings come from Ticketmaster (free key in Settings → Metadata Sources), Showpass and MusicBrainz, refreshed daily by the new Concert Refresh task.
+- **Add to calendar** on any show saves it to TrackSeerr's Calendar and lets you download it as a calendar file. Account has a private calendar link your phone can subscribe to; making a new link turns the old one off.
 
 ### Changed
 
