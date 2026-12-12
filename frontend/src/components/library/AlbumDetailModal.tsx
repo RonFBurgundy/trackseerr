@@ -372,7 +372,7 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
               <h3 className="text-sm sm:text-lg font-bold text-white truncate font-mono" title={album.title ?? undefined}>
                 {album.title}
               </h3>
-              <ItemOriginCaption entity="album" entityId={album.id} title={album.title ?? ""} />
+              <ItemOriginCaption entity="album" entityId={album.id} title={album.title ?? ""} canReject={isAdmin && !lidarrMode} onToast={onToast} />
               <button
                 type="button"
                 onClick={goToArtist}
