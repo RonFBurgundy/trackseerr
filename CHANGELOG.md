@@ -22,6 +22,9 @@ heading becomes the version and date.
 - **Upcoming shows near you**: pick your city and distance in Account, and Discover shows upcoming concerts by artists in your library, with a pink Tickets link. Artist pages get an **On tour** section. Listings come from Ticketmaster, SeatGeek and Edmtrain (keys in Settings → Metadata Sources), Showpass and MusicBrainz, refreshed daily by the new Concert Refresh task. The row says when nothing is near you yet, and you can hide or move it under Customize rows.
 - **Add to calendar** on any show saves it to TrackSeerr's Calendar and lets you download it as a calendar file. Account has a private calendar link your phone can subscribe to; making a new link turns the old one off.
 
+- **Approve or reject selected requests**: tick requests on Requests → Pending to approve or reject just those.
+- **Edit permissions for several users at once** on Settings → Users. You still can't remove your own admin rights or demote the last admin.
+
 ### Changed
 
 - On phones, a list row with only one action shows that button directly instead of hiding it behind ⋯ (for example Choose in the city search).
@@ -35,6 +38,8 @@ heading becomes the version and date.
 - Changing a playlist's users (or turning it on or off, or changing how it's monitored) no longer reloads the page and throws you back to the top; the change shows at once.
 - Upcoming shows no longer pick up the wrong artist from a word in an event title (a venue like "The Common", or "Kieran Campbell" for Campbell); a title has to name the act exactly. Shows that stop matching drop off at the next Concert Refresh, except ones you saved, and the same show no longer appears twice. Concert card buttons also fit on narrow phone cards.
 - A release is no longer rejected just because the server was busy for a moment while checking it against your quality profile; the check gets a second, longer try first.
+- A download that came back as "couldn't be matched" is no longer grabbed again by automatic searches for the same request, so removing it from the queue sticks. A manual search still shows it.
+- Importing a request's download by hand now marks the request available and links it to the song you picked. If that copy is below your quality cutoff, later searches only take a better release, not the same file again.
 
 ## [0.10.17] - 2026-12-11
 
