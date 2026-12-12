@@ -20,7 +20,7 @@ heading becomes the version and date.
 - **Where your music came from**: every new import records whether it was downloaded, bought (and from which store), ripped, or imported by hand, and files TrackSeerr downloaded before are marked too. The album window shows it, and the library filters and smart collections can use **At home** and **Got it from**.
 - **Inbox folder** for CD rips and music you bought. Folders that clearly match one album are imported every 15 minutes, and the rest wait for Manual import. Subfolders like `rips/` or `purchases/bandcamp/` record where the music came from, and scripts or rippers can call `POST /api/inbox/scan` to import right away. See the new guide, [Buy it, rip it, or download it](docs/COLLECT_YOUR_WAY.md).
 - **Upcoming shows near you**: pick your city and distance in Account, and Discover shows upcoming concerts by artists in your library, with a pink Tickets link. Artist pages get an **On tour** section. Listings come from Ticketmaster, SeatGeek and Edmtrain (keys in Settings → Metadata Sources), Showpass and MusicBrainz, refreshed daily by the new Concert Refresh task. The row says when nothing is near you yet, and you can hide or move it under Customize rows.
-- **Add to calendar** on any show saves it to TrackSeerr's Calendar and lets you download it as a calendar file. Account has a private calendar link your phone can subscribe to; making a new link turns the old one off.
+- **Add to calendar** on any show saves it to TrackSeerr's Calendar and lets you download it as a calendar file. Account has a private calendar link your phone can subscribe to. Making a new link turns the old one off.
 
 - **Approve or reject selected requests**: tick requests on Requests → Pending to approve or reject just those.
 - **Edit permissions for several users at once** on Settings → Users. You still can't remove your own admin rights or demote the last admin.
@@ -35,9 +35,9 @@ heading becomes the version and date.
 
 ### Fixed
 
-- Changing a playlist's users (or turning it on or off, or changing how it's monitored) no longer reloads the page and throws you back to the top; the change shows at once.
-- Upcoming shows no longer pick up the wrong artist from a word in an event title (a venue like "The Common", or "Kieran Campbell" for Campbell); a title has to name the act exactly. Shows that stop matching drop off at the next Concert Refresh, except ones you saved, and the same show no longer appears twice. Concert card buttons also fit on narrow phone cards.
-- A release is no longer rejected just because the server was busy for a moment while checking it against your quality profile; the check gets a second, longer try first.
+- Changing a playlist's users (or turning it on or off, or changing how it's monitored) no longer reloads the page and throws you back to the top. The change shows at once.
+- Upcoming shows no longer pick up the wrong artist from a word in an event title (a venue like "The Common", or "Kieran Campbell" for Campbell). A title has to name the act exactly. Shows that stop matching drop off at the next Concert Refresh, except ones you saved, and the same show no longer appears twice. Concert card buttons also fit on narrow phone cards.
+- A release is no longer rejected just because the server was busy for a moment while checking it against your quality profile. The check gets a second, longer try first.
 - A download that came back as "couldn't be matched" is no longer grabbed again by automatic searches for the same request, so removing it from the queue sticks. A manual search still shows it.
 - Importing a request's download by hand now marks the request available and links it to the song you picked. If that copy is below your quality cutoff, later searches only take a better release, not the same file again.
 
@@ -45,19 +45,19 @@ heading becomes the version and date.
 
 ### Added
 
-- **Discover is now one scrolling page** for every user, with rows of music you don't have yet: albums out soon and just out from any artist in the library (following each artist's metadata profile), Trending and New releases, ListenBrainz's top songs, albums and artists this week, songs you play on Last.fm but don't own, ListenBrainz picks and recommendations for you, "Because you listen to…", rotating **Spotlight** rows ("You like X — check these out") that change every refresh, and artists similar to your library. Rows scroll sideways, load more as you go, and end with **See all**; every card opens the same preview as before.
+- **Discover is now one scrolling page** for every user, with rows of music you don't have yet. There are rows for albums out soon and just out from any artist in the library (following each artist's metadata profile), Trending and New releases, and ListenBrainz's top songs, albums and artists this week. Others show songs you play on Last.fm but don't own, ListenBrainz picks for you, "Because you listen to…", and artists similar to your library. **Spotlight** rows ("You like X, check these out") change every refresh. Rows scroll sideways, load more as you go, and end with **See all**. Every card opens the same preview as before.
 - **Customize** on Discover lets each user hide and reorder rows.
 - Cards on Discover show their status as a coloured strip down the left edge: the release date for albums out soon or just out (blue or amber), **Partly here**, or **In library**.
 - New **Import completed** webhook event for scripts and tools: it sends the album folder and every imported file after each download or manual import. [Webhooks guide](docs/WEBHOOKS.md), including a ready-made template that runs RSGain (ReplayGain tags) on each new album.
-- **Unblock Other Soulseek Users** on the Tasks page turns old Soulseek blocks caused by a user being offline or slow into short timeouts, so those copies get tried again. Run it once; it only runs when you start it.
+- **Unblock Other Soulseek Users** on the Tasks page turns old Soulseek blocks caused by a user being offline or slow into short timeouts, so those copies get tried again. Run it once. It only runs when you start it.
 - Rare songs on Soulseek: when only one user has a song, TrackSeerr remembers them, waits longer in their queue, and keeps trying them even after they go offline and vanish from search results.
 
 ### Changed
 
 - The compose examples and Unraid templates list more optional settings (admin username, Jellyfin user, Subsonic API key, log level, update check), and the minimal compose example no longer ships a sample feed token.
 - Soulseek never blocks a user or file because they were offline, busy or slow. Each failure starts a timeout that grows (1 hour, 6 hours, 1 day, 1 week), and a successful download from that user clears it. Users who almost never deliver are tried last instead of being blocked.
-- Chat "human check" messages from Soulseek users only reach you when no other source can be found; otherwise TrackSeerr moves on quietly, and the message clears itself once the song arrives.
-- A brief hiccup from slskd (an error reply or a timeout) no longer fails and blocklists the download; TrackSeerr simply checks again on the next poll. Album downloads from Soulseek where some files failed get the same timeout instead of a block.
+- Chat "human check" messages from Soulseek users only reach you when no other source can be found. Otherwise TrackSeerr tries the next source without telling you, and the message clears itself once the song arrives.
+- A brief hiccup from slskd (an error reply or a timeout) no longer fails and blocklists the download. TrackSeerr checks again on its next look at the download. Album downloads from Soulseek where some files failed get the same timeout instead of a block.
 - Activity → Blocklist shows which blocks cover one Soulseek user only. Removing a block also clears that user's timeout.
 
 ### Fixed
@@ -68,17 +68,17 @@ heading becomes the version and date.
 - Discover's release strips (Out soon, New, Partly here) are worked out when the page loads instead of up to 12 hours earlier, and in Lidarr mode For Me checks your Lidarr library.
 - Self-Heal files collaboration credits saved as one artist ("Weiss (UK), Purple Disco Machine") under the real artist in the credit when MusicBrainz confirms the full name is not an artist, folding the moved copy into the same release.
 - Requests now show the same state on every page, straight away and after a reload: Discover rows, cards and previews, artist pages, the library, playlists, search and the Requests page agree on Requested, Processing, Monitored and In Library.
-- An album that is monitored in the library but not downloaded yet shows "Monitored" instead of offering a Request button; songs you own below your quality cutoff count as owned.
+- An album that is monitored in the library but not downloaded yet shows "Monitored" instead of offering a Request button. Songs you own below your quality cutoff count as owned.
 - Requests for an album always add and monitor that artist's own copy, including "Request N missing" and "Add all", and an album that was not in the library yet is added.
 - Unmonitoring an album or track by hand closes its open requests with "Unmonitored in library", so they are not searched again.
 - Requests waiting for an album's release say "Waiting for release on …" on the Requests page.
 - On the separate Requests site, Discover, its Customize and refresh, and the Requests page filters work again, and request states survive a reload.
 - Requests that are approved straight away (for example an admin's own) now add and monitor the album in the library at once, instead of waiting for the next hourly sweep.
-- Albums that are not out yet are no longer searched for. Searching starts on the release day; an approved request for an upcoming album is monitored at once and searched once it is out.
+- Albums that are not out yet are no longer searched for. Searching starts on the release day. An approved request for an upcoming album is monitored at once and searched once it is out.
 - Release dates no longer carry a time ("2027-01-29T08:00:00Z" is stored as 2027-01-29), so "monitor future releases" judges those albums by their real day and the Discover preview shows a plain date.
 - The calendar only shows releases with a known day. Albums dated only by year or month no longer pile up on January 1 or the first of the month.
-- Usenet and torrent results must now start with the artist you want, so a song by The Coup no longer grabs Eminem's *Coup De Grace* every day, and an artist called "16bit" no longer matches every release with "16BIT" in its name.
-- A better copy of a song you already own (same format, higher score) now replaces the old file instead of failing and being blocklisted; a copy that is not better is discarded and not grabbed again.
+- Usenet and torrent results must now start with the artist you want. A song by The Coup no longer grabs Eminem's *Coup De Grace* every day, and an artist called "16bit" no longer matches every release with "16BIT" in its name.
+- A better copy of a song you already own (same format, higher score) now replaces the old file instead of failing and being blocklisted. A copy that is not better is thrown away and not grabbed again.
 - The fingerprint check no longer calls a correct file the "Wrong song" when the artist matches and one title is a shorter form of the other (for example "Steamroller" and "Steamroller Blues") and the two are the same length.
 - Library track badges no longer show FLAC files as "MP3" with a bitrate such as "MP3 731". They show the stored quality, or the file's real format (for example "FLAC 24bit").
 - A song you have twice in the same folder (for example on an album and a single with the same name) no longer downloads again every day and fails with "Destination escaped music root". It's recognised as already in your library, a better copy replaces the existing file, and a different version is held for you to check instead of failing.
@@ -88,8 +88,8 @@ heading becomes the version and date.
 
 ### Added
 
-- **Fingerprint on import** (Settings → Metadata Sources) chooses when downloads are checked by their audio fingerprint: Every import (new default), Only when tags are unsure, or Off. You need an AcoustID API key. With Every import, a download that turns out to be a different song is stopped before it reaches your library: an automated single-song download (request or Wanted search) is blocklisted and searched again (up to three times), a manual interactive grab is flagged for you to review, and on an album only that file is held back. Songs that check out get an `ACOUSTID_ID` tag, the same one MusicBrainz Picard writes.
-- **Link to MusicBrainz after import** (on by default) matches a newly imported album to MusicBrainz straight away when TrackSeerr didn't have it linked yet. Certain matches link on their own; the rest wait in Not on MusicBrainz.
+- **Fingerprint on import** (Settings → Metadata Sources) chooses when downloads are checked by their audio fingerprint: Every import (new default), Only when tags are unsure, or Off. You need an AcoustID API key. With Every import, a download that turns out to be a different song is stopped before it reaches your library. A single song TrackSeerr downloaded on its own (for a request or a Wanted search) is blocklisted and searched again, up to three times. A release you picked by hand is flagged for you to review. On an album, only that file is held back. Songs that check out get an `ACOUSTID_ID` tag, the same one MusicBrainz Picard writes.
+- **Link to MusicBrainz after import** (on by default) matches a newly imported album to MusicBrainz straight away when TrackSeerr didn't have it linked yet. Certain matches link on their own. The rest wait in Not on MusicBrainz.
 - An eye button next to Sort on the Library Artists, Albums and Tracks tabs filters by status: Monitored, Missing, Upgrade wanted, Done, Unmonitored, Downloading, Upcoming, and Ended for artists. It replaces **Monitored only** in the ⋯ menu.
 - The library stats line shows **Below cutoff**: how many songs you have that are still waiting for a better-quality copy.
 - A playlist's song list shows **Requested**, **Downloading** or **Monitored** next to **Missing** when that song is already on its way.
@@ -103,29 +103,29 @@ heading becomes the version and date.
 
 ### Changed
 
-- Settings pages with set-once options (Root Folders & Naming, Metadata Sources, Clients, Indexers, Import Lists, Media Server and Lidarr) are tidier: advanced fields are hidden behind a **Show advanced** switch at the top (remembered in each browser), and longer descriptions tuck behind **More**.
+- Settings pages with set-once options are tidier: Root Folders & Naming, Metadata Sources, Clients, Indexers, Import Lists, Media Server and Lidarr. Advanced fields are hidden behind a **Show advanced** switch at the top, which each browser remembers. Longer descriptions tuck behind **More**.
 - Downloaded songs are tagged with the MusicBrainz IDs (including artist and album artist) and track count your library already has for that album and song, so Retag no longer finds changes on songs TrackSeerr just imported. With an AcoustID key set, each new song is also checked by its audio fingerprint within minutes of arriving, instead of waiting for the weekly Library Self-Heal.
 - TrackSeerr now identifies itself to the BrainzMash MusicBrainz mirror under its own name, with the mirror operators' approval.
 - TrackSeerr asks the MusicBrainz mirror for the same thing less often: an artist's album list is checked weekly instead of nightly, and a "not found" answer waits 1 day, then 7, then 30 days before it is asked again. The **Refresh** button on an artist page still checks straight away.
 - **Wrong files** no longer re-checks songs that were only renamed or moved: their saved AcoustID result carries over, so a check after a big rename is much faster.
 - Status filters now give short, separate lists: Upgrade wanted and Done only cover monitored items, Unmonitored on Albums and Tracks shows the unmonitored things you own, Upcoming covers artists you follow, and picking a status ignores Owned only. The eye button shows how many items the filter found.
 - An unmonitored artist, album or song now always shows the hollow light, even when you have its files.
-- The stats line under each Library tab now leads with that tab's numbers (Albums: complete, partly owned, not owned, below cutoff; Tracks: files, missing, below cutoff), and the status-light legend shows on Albums and Tracks too. Album tiles now use the same status lights as everywhere else.
-- Library status lights now say more at a glance: green means you have it, yellow-green means you have it but a better-quality copy is wanted, amber means monitored songs are missing, and a slowly pulsing blue light means something is downloading or importing right now. The lights update by themselves while the page is open.
+- The stats line under each Library tab now leads with that tab's numbers. Albums shows complete, partly owned, not owned and below cutoff. Tracks shows files, missing and below cutoff. The status-light legend shows on Albums and Tracks too. Album tiles now use the same status lights as everywhere else.
+- Library status lights now say more at a glance. Green means you have it. Yellow-green means you have it, but a better-quality copy is wanted. Amber means monitored songs are missing. A slowly pulsing blue light means something is downloading or importing right now. The lights update by themselves while the page is open.
 - **Needs review → weak tag matches** now explain why each match was weak (for example, a different track number or a close-but-not-exact title) and show the file next to the album song.
 - **Owned only** moved into the Library ⋯ menu, next to Monitored only, and now filters the Albums tab as well as Tracks. It's one setting for both tabs and starts on.
 - The album window only offers **Submit to MusicBrainz** for albums MusicBrainz doesn't know at all. Albums already linked to MusicBrainz just show the button that opens them there.
-- On phones and tablets, the Library **Tracks** list uses the same rows as Missing and Requests: tap a row to read the full name, expand it for album, artist, length, size, file and date added, and use ⋮ to open the album or artist or to change monitoring.
+- On phones and tablets, the Library **Tracks** list uses the same rows as Missing and Requests. Tap a row to read the full name. Expand it for album, artist, length, size, file and date added. Use ⋮ to open the album or artist, or to change monitoring.
 - On phones, the artist page's Monitor and Profile menus sit in their own full-width row under the artist picture, so their names no longer get cut off.
 - Song lists on the playlist, missing-songs and album pages are tidier on phones: the title gets the whole line and actions moved into the ⋮ menu. Computers keep one main button on the row.
 - Status badges use one set of colors everywhere: orange needs you, green is done, blue is in progress, red went wrong, grey is a plain fact.
 - Quality badges are green only when a file meets your quality profile. Files still waiting for an upgrade show orange.
-- Monitoring shows as a small amber light on rows and album cards. On phones you switch it from the ⋮ menu; on computers the switch stays on the row. The bookmark icon is gone.
+- Monitoring shows as a small amber light on rows and album cards. On phones you switch it from the ⋮ menu. On computers the switch stays on the row. The bookmark icon is gone.
 - Dim grey text is brighter and easier to read.
 - The sign-out button in the header is now an icon.
 - Every list in the app now uses the same compact row: title first, badges on the right, actions in the ⋮ menu (one main button stays on the row on computers). This covers Requests, Activity, Wanted, Playlists, settings lists (indexers, download clients, media servers, import lists, notifications, profiles, users, backups, scrobbling) and the library tools.
 - Info-heavy rows (manual search results, Rename, Retag, Wrong files, Duplicates, Manual import, Not on MusicBrainz) show the key facts on the row and the rest behind a chevron. File paths wrap instead of scrolling sideways.
-- Tool windows like Wrong files and Rename fold their header away while you scroll the list, and slide it back in after a couple of seconds of scrolling up (a small nudge or the bounce at the end of the list does not), when you reach the top, or when you tap **Filters**. The select and batch bar stays put.
+- Tool windows like Wrong files and Rename fold their header away while you scroll the list. It slides back in when you scroll up for a couple of seconds, reach the top, or tap **Filters**. A small nudge or the bounce at the end of the list doesn't bring it back. The select and batch bar stays put.
 - Tap a cut-off title to read it in full. Long badges, like a playlist name on a request, are capped and open on tap.
 - All badges are one height and use the same colors on every page, including task status, calendar, issues, history events and quality profiles. They grow with the Text size setting.
 - Deleting from a list now asks in a pop-up window instead of an inline confirm button.
@@ -173,7 +173,7 @@ heading becomes the version and date.
 
 ## [0.7.7] - 2026-12-04
 
-The first TrackSeerr release. It began as a fork of plex-playlist-sync. The earlier `v1.0.0`–`v1.0.3`
+The first TrackSeerr release. It began as a fork of plex-playlist-sync. The earlier `v1.0.0` to `v1.0.3`
 tags belong to that project.
 
 ### Added
@@ -188,7 +188,7 @@ tags belong to that project.
 - Library health checks against the media server, an issues tracker and a recycle bin.
 - Requests with approvals, quotas and auto-approve, plus per-item history.
 - Discovery with unified artist profiles and artist tags.
-- Import lists from Last.fm, ListenBrainz and MusicBrainz collections; iTunes library import.
+- Import lists from Last.fm, ListenBrainz and MusicBrainz collections, and iTunes library import.
 - Playlist sync from Spotify and Deezer, listening playlists, tailored mixes and scrobbling.
 - Plex, Jellyfin and Subsonic servers (Navidrome, Gonic, Airsonic), or no media server at all.
 - Local accounts with invites and two-factor authentication.
@@ -196,7 +196,7 @@ tags belong to that project.
 - Notifications through Discord, Telegram, Pushover, webhooks and email.
 - A Tasks page for scheduled jobs, log rotation and a mobile-first web UI.
 - Optional Lidarr mode with migration to the native library.
-- **Existing & future monitoring, additive bulk edit, and impact preview**: choose **Existing & future** to monitor every song you already own plus future releases; turn on **Keep current monitors (add-only)** in Library → Artists bulk edit to monitor owned files without unmonitoring hand-monitored or requested missing items; and see the exact album and track counts that will change before clicking Apply.
+- **Existing & future monitoring, add-only bulk edit, and a preview of changes**: choose **Existing & future** to monitor every song you already own plus future releases. In Library → Artists bulk edit, turn on **Keep current monitors (add-only)** to monitor owned files without unmonitoring anything you monitored by hand or requested. Before you click Apply, you see exactly how many albums and tracks will change.
 - **Navidrome users without passwords**: with a Navidrome admin account in Settings, TrackSeerr imports every Navidrome user and hands each person their playlists on their own account. They don't need to sign in to TrackSeerr or share their password.
 - **Sync Targets by server**: users are listed in a section per media server, and an admin can link a person's accounts when their names differ (Settings → Users).
 - **Share adopted playlists**: after adopting a server playlist, pick who else gets it, on the same server or another one. The original owner's playlist is never written over.

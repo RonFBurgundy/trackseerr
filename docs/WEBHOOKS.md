@@ -45,7 +45,7 @@ A `POST` with a JSON body:
 
 | Field | Meaning |
 |---|---|
-| `schema_version` | `1`. It goes up only if a field changes meaning or goes away; new fields can appear at any time. |
+| `schema_version` | `1`. It goes up only if a field changes meaning or goes away. New fields can appear at any time. |
 | `source` | `download` or `manual_import`. |
 | `album_folder` | The folder the files went into. For multi-disc albums it's the album folder above the disc folders. |
 | `imported_paths` | Every file placed by this import. |
@@ -71,7 +71,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends rsgain webhook 
 ENTRYPOINT ["webhook", "-hooks", "/config/hooks.json", "-verbose", "-port", "9000"]
 ```
 
-`hooks.json` (in the folder you mount at `/config`; replace `change-me` with your secret header):
+`hooks.json`, in the folder you mount at `/config`. Replace `change-me` with your secret header:
 
 ```json
 [

@@ -11,4 +11,4 @@ Ready-to-copy files for the ReplayGain recipe in [WEBHOOKS.md](../../WEBHOOKS.md
    **Secret header** = the same secret, and turn on **Import completed (for scripts and tools)**.
 
 Both containers must share a user-defined Docker network (one compose file does this for you). On Docker's default
-bridge network, container names don't resolve; use the host's IP and publish port 9000 instead.
+bridge network, container names don't resolve. Use the host's IP and publish port 9000 instead.
