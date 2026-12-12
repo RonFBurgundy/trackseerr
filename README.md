@@ -49,7 +49,8 @@ Settings and the API have held steady since 0.7.7. Until 1.0.0 that is not a pro
 
 ## What it does
 
-- **Discover.** Search artists, albums, and tracks. Browse charts and new releases. Play 30-second previews. No API keys needed.
+- **Discover.** One scrolling page of music you don't have yet: albums just out or coming soon from your artists, charts and new releases, ListenBrainz and Last.fm picks, and "Because you listen to…" rows. Search artists, albums, and tracks, and play 30-second previews. Each user can hide and reorder rows. No API keys needed.
+- **Upcoming shows.** Pick your city and how far you'll travel, and Discover lists concerts by artists in your library, with ticket links. Artist pages show when an artist is on tour. Save a show to the calendar or subscribe to it from your phone. Listings come from Ticketmaster, SeatGeek, Edmtrain (free keys), Showpass and MusicBrainz.
 - **Request.** Users request a track, an album, or a whole discography. You set quotas and approve requests, or let trusted users skip approval.
 - **Playlists.** Import playlists from Spotify, Deezer, YouTube Music, Last.fm, ListenBrainz, or plain text. TrackSeerr matches them to your library, keeps them in sync, and pushes them to your media server for each user.
 - **Get the music.** Search Usenet and torrent indexers, or Soulseek, and download through SABnzbd, NZBGet, qBittorrent, Deluge, Transmission, rTorrent, or slskd. Or send requests to Lidarr.
