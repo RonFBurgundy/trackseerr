@@ -46,11 +46,17 @@ def _seed_album(db, album_id="alb-1", tracks=3, owned=(), artist_id="art-1", tit
     return ids
 
 
-def _record_album_searches(db, album_id, count):
-    for _ in range(count):
+def _record_album_searches(db, album_id, count, error=None):
+    """``count`` separate album searches (each 20 minutes apart, so each is its own attempt)."""
+    for i in range(count):
         db.record_search(
-            source_name="slskd", source_type="slskd", query_artist="Some Artist", query_title="Big Album", rung=1, album_id=album_id
+            source_name="slskd", source_type="slskd", query_artist="Some Artist", query_title="Big Album", rung=1,
+            album_id=album_id, error=error,
         )
+        db.conn.execute(
+            "UPDATE search_log SET created_at = datetime('now', ?) WHERE id = last_insert_rowid()", (f"-{(i + 1) * 20} minutes",)
+        )
+    db.conn.commit()
 
 
 def _grab(success=True):
@@ -129,9 +135,9 @@ def test_upgrades_requests_and_playlist_missing_untouched(db, worker):
     missing_item = ("A", "Song", "Big Album", "track", None, 7, None, None, None, "alb-1")
     upgrade_item = ("A", "Song", "Big Album", "track", None, None, None, 5, "t2", "alb-1")
     items = [request_item, missing_item, upgrade_item]
-    out, only = worker._album_first(db, items, {})
+    out, only = worker._album_first(db, items)
     assert out == items and only == set()
-    out, only = worker._album_first(db, [track_item], {})
+    out, only = worker._album_first(db, [track_item])
     assert out[0][3] == "album" and out[1] == track_item and only == {"alb-1"}
 
 
@@ -215,3 +221,65 @@ def test_wanted_search_album_no_grab_falls_back_to_tracks(db, worker):
     calls = _calls(grab)
     assert calls[0] == ("album", "Big Album")
     assert [k for k, _ in calls[1:]] == ["track"] * 3
+
+
+def test_one_album_search_across_two_sources_counts_once(db, worker):
+    _seed_album(db)
+    for src in ("slskd", "Prowlarr"):
+        db.record_search(source_name=src, source_type="slskd", query_artist="Some Artist", query_title="Big Album", rung=1, album_id="alb-1")
+    assert db.album_search_attempts(["alb-1"])["alb-1"][0] == 1
+    grab = _grab(False)
+    with patch.object(acquisition_coordinator, "search_and_grab", grab):
+        worker._sweep(db)
+    assert _calls(grab) == [("album", "Big Album")]
+
+
+def test_errored_album_searches_count_toward_fallback(db, worker):
+    _seed_album(db)
+    _record_album_searches(db, "alb-1", ALBUM_FIRST_TRIES, error="timeout")
+    grab = _grab(False)
+    with patch.object(acquisition_coordinator, "search_and_grab", grab):
+        worker._sweep(db)
+    calls = _calls(grab)
+    assert calls[0] == ("album", "Big Album")
+    assert len(calls) == 4 and {k for k, _ in calls[1:]} == {"track"}
+
+
+def test_album_held_more_than_three_days_falls_back(db, worker):
+    _seed_album(db)
+    _record_album_searches(db, "alb-1", 1)
+    db.conn.execute("UPDATE search_log SET created_at = datetime('now', '-4 days') WHERE album_id = 'alb-1'")
+    db.conn.commit()
+    grab = _grab(False)
+    with patch.object(acquisition_coordinator, "search_and_grab", grab):
+        worker._sweep(db)
+    assert len(_calls(grab)) == 4
+
+
+def test_album_search_attempts_buckets_by_ten_minutes(db):
+    from datetime import datetime, timedelta, timezone
+
+    base = datetime.now(timezone.utc) - timedelta(hours=3)
+    base = base.replace(second=0, microsecond=0) - timedelta(seconds=int(base.timestamp()) % 600)  # bucket start
+
+    def add(album_id, when, track_id=None, rung=1, error=None):
+        db.record_search(
+            source_name="s", source_type="slskd", query_artist="a", query_title="t", rung=rung,
+            album_id=album_id, track_id=track_id, error=error,
+        )
+        db.conn.execute(
+            "UPDATE search_log SET created_at = ? WHERE id = last_insert_rowid()", (when.strftime("%Y-%m-%d %H:%M:%S"),)
+        )
+
+    add("a1", base)
+    add("a1", base + timedelta(seconds=599), error="boom")  # same bucket, errors count
+    add("a1", base + timedelta(seconds=600))  # next bucket
+    add("a1", base + timedelta(hours=1), track_id="t1")  # a song search is not an album attempt
+    add("a1", base + timedelta(hours=1), rung=2)
+    add("a1", base - timedelta(days=20))  # outside the window
+    add("a2", base)
+    db.conn.commit()
+    res = db.album_search_attempts(["a1", "a2", "none"])
+    assert set(res) == {"a1", "a2"}
+    assert res["a1"] == (2, base.strftime("%Y-%m-%d %H:%M:%S"))
+    assert res["a2"][0] == 1

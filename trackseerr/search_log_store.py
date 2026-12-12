@@ -29,6 +29,27 @@ class SearchLogStoreMixin:
             self.conn.execute("DELETE FROM search_log WHERE created_at < datetime('now', ?)", (RETENTION,))
             self.conn.commit()
 
+    def album_search_attempts(self, album_ids: list[str], days: int = 14) -> dict[str, tuple[int, str]]:
+        """Whole-album search attempts per album: ``album_id -> (attempts, first_searched_at)`` within the window.
+
+        Counts rung-1 rows that belong to the album itself (no track id), errored ones included. One attempt is one
+        10-minute bucket, so a single album search that logs a row per source counts once.
+        """
+        ids = sorted({str(i) for i in album_ids if i})
+        out: dict[str, tuple[int, str]] = {}
+        for start in range(0, len(ids), 500):
+            chunk = ids[start : start + 500]
+            marks = ", ".join("?" for _ in chunk)
+            with self._lock:
+                rows = self.conn.execute(
+                    "SELECT album_id, COUNT(DISTINCT CAST(strftime('%s', created_at) / 600 AS INTEGER)), MIN(created_at) "
+                    f"FROM search_log WHERE rung = 1 AND track_id IS NULL AND album_id IN ({marks}) "
+                    "AND created_at >= datetime('now', ?) GROUP BY album_id",
+                    (*chunk, f"-{int(days)} days"),
+                ).fetchall()
+            out.update({str(r[0]): (int(r[1]), str(r[2])) for r in rows})
+        return out
+
     def _search_log_where(
         self,
         source_type: str | None = None,

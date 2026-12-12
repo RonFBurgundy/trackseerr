@@ -207,6 +207,8 @@ BACKOFF_WINDOW_DAYS = 14
 # A fully missing album is searched as one album; after this many album searches in the window, its songs are
 # searched one by one again so an album nobody shares as one folder still gets filled.
 ALBUM_FIRST_TRIES = 2
+# ...or once the first album search is older than this, whatever the attempt count says.
+ALBUM_FIRST_MAX_WAIT = timedelta(days=3)
 BACKOFF_STEPS: tuple[tuple[int, timedelta], ...] = (
     (24, timedelta(hours=24)),
     (16, timedelta(hours=12)),
@@ -251,6 +253,23 @@ def _backoff_key(item: tuple) -> Optional[str]:
 def _is_native_missing_song(item: tuple) -> bool:
     """A native library missing-song sweep item: no request, no playlist missing row, not an upgrade, has an album."""
     return item[3] == "track" and item[4] is None and item[5] is None and item[7] is None and bool(item[9])
+
+
+def _album_first_fallback(attempt: Optional[tuple[int, str]], now: datetime) -> bool:
+    """True when an album's songs should be searched too: enough album searches, or the first one is too old."""
+    if attempt is None:
+        return False
+    count, first = attempt
+    if count >= ALBUM_FIRST_TRIES:
+        return True
+    try:
+        first_dt = datetime.fromisoformat(first.strip().replace("Z", "+00:00"))
+    except ValueError as exc:
+        logger.debug("Unparseable first album search time %r: %s", first, exc)
+        return False
+    if first_dt.tzinfo is None:
+        first_dt = first_dt.replace(tzinfo=timezone.utc)
+    return now - first_dt > ALBUM_FIRST_MAX_WAIT
 
 
 def _album_search_handled(res: dict[str, Any]) -> bool:
@@ -1218,14 +1237,13 @@ class WantedBacklogWorker:
         return handled
 
     @staticmethod
-    def _album_first(
-        db: Database, items: list[tuple], search_stats: dict[str, tuple[int, str]]
-    ) -> tuple[list[tuple], set[str]]:
+    def _album_first(db: Database, items: list[tuple]) -> tuple[list[tuple], set[str]]:
         """Put one album search before the songs of every fully missing monitored album.
 
         Only native missing-song items qualify (not requests, playlist missing rows or upgrades). Returns the new
         item list and the album ids whose songs wait this pass (album search first; once the album was searched
-        ``ALBUM_FIRST_TRIES`` times the songs stay in the pass as the fallback).
+        ``ALBUM_FIRST_TRIES`` times, or its first album search is older than ``ALBUM_FIRST_MAX_WAIT``, the songs stay
+        in the pass as the fallback).
         """
         by_album: dict[str, tuple] = {}
         for item in items:
@@ -1243,9 +1261,13 @@ class WantedBacklogWorker:
             first = by_album[album_id]
             if first[2]:
                 album_items[album_id] = (first[0], first[2], first[2], "album", None, None, first[6], None, None, album_id)
-        album_only = {
-            a for a in album_items if search_stats.get(a, (0, ""))[0] < ALBUM_FIRST_TRIES
-        }
+        try:
+            attempts = db.album_search_attempts(list(album_items), BACKOFF_WINDOW_DAYS)
+        except sqlite3.Error as exc:
+            logger.warning("Album-first attempt counts unavailable, holding songs back this pass: %s", exc)
+            attempts = {}
+        now = datetime.now(timezone.utc)
+        album_only = {a for a in album_items if not _album_first_fallback(attempts.get(a), now)}
         out: list[tuple] = []
         inserted: set[str] = set()
         for item in items:
@@ -1324,7 +1346,7 @@ class WantedBacklogWorker:
             search_stats = {}
 
         # Only native missing-song items qualify, so Lidarr mode (which collects none) passes through unchanged.
-        items, album_only = self._album_first(db, items, search_stats)
+        items, album_only = self._album_first(db, items)
         albums_grabbed: set[str] = set()
         now = datetime.now(timezone.utc)
         stopped_offline = False
