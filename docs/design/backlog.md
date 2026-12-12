@@ -6,12 +6,12 @@ contributions. Priority: P1 = user-facing bug or data risk, P2 = noticeable fric
 
 ## User QA list (2026-11-15)
 
-44. **P2 · Bulk edit user permissions.** Row selection on Settings → Users plus an "add / remove permissions for
+44. **DONE 2026-12-12 · P2 · Bulk edit user permissions.** Row selection on Settings → Users plus an "add / remove permissions for
    selected users" action. Needs a bulk endpoint (`POST /api/admin/users/bulk-permissions` with `ids`, `add`, `remove`
    bits), guarded so an admin can't strip their own admin bit, and the same `PermissionSwitches` component the
    create/edit dialogs use. Start: `trackseerr/api/routes/admin_users.py` (`apply_user_changes`), `UsersPanel.tsx`.
 
-45. **P3 · Select individual pending requests to approve or reject together.** "Approve all" (2026-11-15) covers the
+45. **DONE 2026-12-12 · P3 · Select individual pending requests to approve or reject together.** "Approve all" (2026-11-15) covers the
    common case; per-row checkboxes on Requests → Pending would feed the existing `POST /api/requests/bulk-approve`
    `ids` field. Add a matching bulk reject.
 
