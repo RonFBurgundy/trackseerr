@@ -24,6 +24,7 @@ heading becomes the version and date.
 
 - **Approve or reject selected requests**: tick requests on Requests → Pending to approve or reject just those.
 - **Edit permissions for several users at once** on Settings → Users. You still can't remove your own admin rights or demote the last admin.
+- **API key for scripts and AI agents**: a call with the API key now acts as a real account, the oldest admin by default. Add an `X-Api-User` header with a user's ID or username to act as that user, with only their permissions. Managing users and changing passwords or two-factor settings still need a person signed in.
 
 ### Changed
 
@@ -40,6 +41,7 @@ heading becomes the version and date.
 - A release is no longer rejected just because the server was busy for a moment while checking it against your quality profile. The check gets a second, longer try first.
 - A download that came back as "couldn't be matched" is no longer grabbed again by automatic searches for the same request, so removing it from the queue sticks. A manual search still shows it.
 - Importing a request's download by hand now marks the request available and links it to the song you picked. If that copy is below your quality cutoff, later searches only take a better release, not the same file again.
+- Admin changes made with the API key, such as linking a playlist song to a library song, no longer fail with a server error.
 
 ## [0.10.17] - 2026-12-11
 
