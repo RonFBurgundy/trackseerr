@@ -168,3 +168,17 @@ def test_x_api_user_header_ignored_without_api_key(env):
     # And with no credentials at all the header does not authenticate anything.
     res = env["client"].get("/api/missing/matches", headers={"X-Api-User": "admin-1"})
     assert res.status_code in (401, 403)
+
+
+def test_x_api_user_tombstoned_is_403(env):
+    env["db"].add_tombstone("1001", "admin-1")
+    res = env["client"].get("/api/missing/matches", headers={**env["key"], "X-Api-User": "1001"})
+    assert res.status_code == 403
+    assert res.json()["detail"] == "User in X-Api-User is deleted or disabled"
+
+
+def test_oldest_active_admin_skips_tombstoned(env):
+    db = env["db"]
+    db.add_tombstone("admin-1", "admin-2")
+    assert db.oldest_active_admin()["id"] == "admin-2"
+    assert env["client"].get("/api/missing/matches", headers=env["key"]).status_code == 200

@@ -520,8 +520,11 @@ def _api_key_principal(request: Request, db: Database) -> dict[str, Any]:
         user = db.get_user(requested) or db.get_user_by_username(requested)
         if user is None:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Unknown user in X-Api-User")
-        if user.get("disabled"):
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="User in X-Api-User is disabled")
+        state = db.get_auth_state(user["id"])
+        if user.get("disabled") or state["disabled"] or state["tombstoned"]:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN, detail="User in X-Api-User is deleted or disabled"
+            )
     else:
         user = db.oldest_active_admin()
         if user is None:
