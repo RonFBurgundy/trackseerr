@@ -14,13 +14,14 @@ from functools import reduce
 from typing import Any, Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Response, status
-from pydantic import BaseModel, Field, StrictBool, StrictInt, field_validator
+from pydantic import BaseModel, Field, StrictBool, StrictInt, field_validator, model_validator
 
 from trackseerr.api.dependencies import get_config, get_db, require_admin, tier_of
 from trackseerr.api.schemas.admin_users import (
     AccountSettings,
     AdminUser,
     AdminUserAck,
+    BulkPermissionsResult,
     CreatedAdminUser,
     PermissionLabel,
     ResetPasswordResponse,
@@ -182,6 +183,25 @@ class UpdateAdminUserBody(_QuotaBody):
     @classmethod
     def _check_permissions(cls, value: Optional[int]) -> Optional[int]:
         return None if value is None else validate_permissions(value)
+
+
+class BulkPermissionsBody(BaseModel):
+    ids: list[str] = Field(..., min_length=1, max_length=500)
+    add: StrictInt = 0
+    remove: StrictInt = 0
+
+    @field_validator("add", "remove")
+    @classmethod
+    def _check_bits(cls, value: int) -> int:
+        return validate_permissions(value)
+
+    @model_validator(mode="after")
+    def _check_combination(self) -> "BulkPermissionsBody":
+        if self.add == 0 and self.remove == 0:
+            raise ValueError("add or remove must be non-zero")
+        if self.add & self.remove:
+            raise ValueError("add and remove must not overlap")
+        return self
 
 
 class DeleteAdminUserBody(BaseModel):
@@ -364,6 +384,34 @@ def create_admin_user(
     response.headers["Cache-Control"] = "no-store"
     logger.info("Admin %s created local user %s", actor.get("id"), user["id"])
     return {"user": serialize_user(db, row), "invite_url": f"{base}/invite/{raw_token}"}
+
+
+@router.post("/users/bulk-permissions", response_model=BulkPermissionsResult, response_model_exclude_unset=True)
+def bulk_update_permissions(
+    body: BulkPermissionsBody,
+    actor: dict[str, Any] = Depends(admin_core_user),
+    db: Database = Depends(get_db),
+) -> dict[str, Any]:
+    """Adds and/or removes permission bits on many users, applying the single-user guards per id."""
+    updated: list[str] = []
+    unchanged: list[str] = []
+    failed: list[dict[str, str]] = []
+    for user_id in dict.fromkeys(body.ids):
+        try:
+            row = _require_row(db, user_id)
+            new_perms = (int(row["permissions"]) | body.add) & ~body.remove
+            if new_perms == int(row["permissions"]):
+                unchanged.append(user_id)
+                continue
+            apply_user_changes(db, actor, user_id, {"permissions": new_perms})
+            updated.append(user_id)
+        except HTTPException as exc:
+            failed.append({"id": user_id, "detail": str(exc.detail)})
+    logger.info(
+        "Admin %s bulk-edited permissions: %d updated, %d unchanged, %d failed",
+        actor.get("id"), len(updated), len(unchanged), len(failed),
+    )
+    return {"updated": updated, "unchanged": unchanged, "failed": failed}
 
 
 @router.patch("/users/{user_id}", response_model=AdminUser, response_model_exclude_unset=True)

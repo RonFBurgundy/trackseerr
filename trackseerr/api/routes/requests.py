@@ -28,6 +28,7 @@ from trackseerr.api.routes.activity import SORT_DIR_PATTERN
 from trackseerr.api.schemas.requests import (
     BatchCreatedResponse,
     BulkApproveResult,
+    BulkRejectResult,
     RequestDeleted,
     RequestIndexResponse,
     RequestListResponse,
@@ -356,6 +357,12 @@ class BulkApprovePayload(BaseModel):
     source: Optional[str] = Field(None, max_length=32)
 
 
+class BulkRejectPayload(BaseModel):
+    """Ids are required: there is no "reject everything" form."""
+
+    ids: list[str] = Field(..., min_length=1, max_length=1000)
+
+
 def _lidarr_item(req: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": req["id"],
@@ -522,17 +529,9 @@ def bulk_approve_requests(
     return {"approved": len(approved), "skipped": skipped}
 
 
-@router.post("/{request_id}/reject", response_model=RequestRecord, response_model_exclude_unset=True)
-def reject_request(
-    request_id: str,
-    db: Database = Depends(get_db),
-    current_user: dict[str, Any] = Depends(require_admin_or_permission(UserPermission.MANAGE_REQUESTS)),
-) -> dict[str, Any]:
-    """Endpoint to reject a request."""
-    req = db.get_request(request_id)
-    if not req:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Request not found")
-
+def _reject_one(db: Database, req: dict[str, Any], current_user: dict[str, Any]) -> dict[str, Any]:
+    """Marks ``req`` rejected, records the decline event and notifies; returns the updated row."""
+    request_id = req["id"]
     db.update_request_status(request_id, RequestStatus.REJECTED)
     updated = db.get_request(request_id)
     record_request_event(
@@ -547,6 +546,39 @@ def reject_request(
         dispatch_data["actor_user_id"] = str(current_user["id"])
     notification_dispatcher.dispatch(NotificationEvent.REQUEST_REJECTED, data=dispatch_data, db=db)
     return res_req
+
+
+@router.post("/bulk-reject", response_model=BulkRejectResult, response_model_exclude_unset=True)
+def bulk_reject_requests(
+    body: BulkRejectPayload,
+    db: Database = Depends(get_db),
+    current_user: dict[str, Any] = Depends(require_admin_or_permission(UserPermission.MANAGE_REQUESTS)),
+) -> dict[str, int]:
+    """Rejects the given pending requests; missing or non-pending ids are skipped."""
+    rejected = 0
+    skipped = 0
+    for request_id in body.ids:
+        req = db.get_request(request_id)
+        if not req or req.get("status") != RequestStatus.PENDING:
+            skipped += 1
+            continue
+        _reject_one(db, req, current_user)
+        rejected += 1
+    return {"rejected": rejected, "skipped": skipped}
+
+
+@router.post("/{request_id}/reject", response_model=RequestRecord, response_model_exclude_unset=True)
+def reject_request(
+    request_id: str,
+    db: Database = Depends(get_db),
+    current_user: dict[str, Any] = Depends(require_admin_or_permission(UserPermission.MANAGE_REQUESTS)),
+) -> dict[str, Any]:
+    """Endpoint to reject a request."""
+    req = db.get_request(request_id)
+    if not req:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Request not found")
+
+    return _reject_one(db, req, current_user)
 
 
 @router.delete("/{request_id}", response_model=RequestDeleted, response_model_exclude_unset=True)

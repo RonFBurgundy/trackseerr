@@ -116,6 +116,7 @@ ADMIN_ROUTES = [
     ("GET", "/api/admin/users", None),
     ("POST", "/api/admin/users", {"username": "newbie"}),
     ("PATCH", "/api/admin/users/1001", {"permissions": 2}),
+    ("POST", "/api/admin/users/bulk-permissions", {"ids": ["1001"], "add": 4}),
     ("POST", "/api/admin/users/1001/disable", None),
     ("POST", "/api/admin/users/1001/enable", None),
     ("POST", "/api/admin/users/1001/reset-password", None),
@@ -351,6 +352,71 @@ def test_patch_can_grant_and_revoke_admin_for_another_user_on_core(env):
     assert db.get_user("1001")["is_admin"] is True
     revoked = client.patch("/api/admin/users/1001", json={"permissions": 2}, headers=admin)
     assert revoked.status_code == 200 and revoked.json()["is_admin"] is False
+
+
+# --------------------------------------------------------------------------- bulk permissions
+
+
+def _bulk(env, body, headers=None):
+    return env["client"].post("/api/admin/users/bulk-permissions", json=body, headers=headers or env["admin"])
+
+
+def test_bulk_permissions_adds_and_removes_bits(env):
+    db = env["db"]
+    bob = _mk_local(db, "erin", perms=2 | 4)
+    res = _bulk(env, {"ids": ["1001", bob["id"], "ghost"], "add": 8, "remove": 4})
+    assert res.status_code == 200
+    body = res.json()
+    # alice 34 (2|32) gains 8 -> 42; bob 6 -> 10; unknown id is reported, not fatal.
+    assert body["updated"] == ["1001", bob["id"]]
+    assert body["unchanged"] == []
+    assert [f["id"] for f in body["failed"]] == ["ghost"]
+    assert db.get_user("1001")["permissions"] == 42
+    assert db.get_user(bob["id"])["permissions"] == 10
+    again = _bulk(env, {"ids": ["1001"], "add": 8}).json()
+    assert again == {"updated": [], "unchanged": ["1001"], "failed": []}
+
+
+def test_bulk_permissions_cannot_strip_own_admin(env):
+    db = env["db"]
+    res = _bulk(env, {"ids": ["admin-1", "1001"], "add": 4, "remove": 1})
+    assert res.status_code == 200
+    body = res.json()
+    assert [f["id"] for f in body["failed"]] == ["admin-1"]
+    assert body["updated"] == ["1001"]
+    assert db.get_user("admin-1")["is_admin"]
+
+
+def test_bulk_permissions_last_admin_guard(env, monkeypatch):
+    db = env["db"]
+    db.update_user_admin_fields("1001", {"permissions": 1 | 2})
+    assert db.get_user("1001")["is_admin"]
+    # Simulate 1001 being the only remaining active administrator.
+    monkeypatch.setattr(db, "count_active_admins", lambda exclude_id: 0)
+    other = _mk_local(db, "dave", perms=2)
+    res = _bulk(env, {"ids": ["1001", other["id"]], "remove": 1, "add": 4})
+    assert res.status_code == 200
+    body = res.json()
+    assert [f["id"] for f in body["failed"]] == ["1001"]
+    assert "last administrator" in body["failed"][0]["detail"]
+    assert body["updated"] == [other["id"]]
+    assert db.get_user("1001")["is_admin"]
+
+
+@pytest.mark.parametrize(
+    "body", [{"ids": ["1001"], "add": 4, "remove": 4 | 8}, {"ids": ["1001"]}, {"ids": [], "add": 4},
+             {"ids": ["1001"], "add": 256}]
+)
+def test_bulk_permissions_overlapping_add_remove_is_422(env, body):
+    res = _bulk(env, body)
+    assert res.status_code == 422
+    assert env["db"].get_user("1001")["permissions"] == 34
+
+
+def test_bulk_permissions_non_admin_forbidden(env):
+    res = _bulk(env, {"ids": ["1001"], "add": 4}, headers=env["alice"])
+    assert res.status_code == 403
+    assert env["db"].get_user("1001")["permissions"] == 34
 
 
 @pytest.mark.parametrize("perms", [256, 511, 1 << 20, -2])

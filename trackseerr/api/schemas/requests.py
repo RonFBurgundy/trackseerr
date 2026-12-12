@@ -70,6 +70,11 @@ class BulkApproveResult(ApiModel):
     skipped: int
 
 
+class BulkRejectResult(ApiModel):
+    rejected: int
+    skipped: int
+
+
 class RetryResult(ApiModel):
     success: bool
     status: str
