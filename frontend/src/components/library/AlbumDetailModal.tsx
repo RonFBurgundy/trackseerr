@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { BookmarkPlus, Disc, ExternalLink, FileText, Flag, FolderInput, House, ListFilter, Loader2, Search, ShoppingBag, Tag, Trash2, User } from 'lucide-react';
+import { Disc, ExternalLink, Flag, ListFilter, Loader2, ShoppingBag, User } from 'lucide-react';
 import type { AlbumItem, TrackItem } from '@/types/models';
-import { useAlbumDeleteFiles } from '@/hooks/useAlbumDeleteFiles';
+import { albumToolMenuItems, useAlbumTools, type AlbumToolKey } from '@/hooks/useAlbumTools';
 import { useAlbumTracks } from '@/hooks/useAlbumTracks';
 import { useLibraryInProgressView } from '@/hooks/useLibraryInProgress';
 import { useLidarrSearch } from '@/hooks/useLidarrSearch';
@@ -9,7 +9,7 @@ import { useMbSubmit } from '@/hooks/useMbSubmit';
 import { useStoreLinks } from '@/hooks/useStoreLinks';
 import { errorMessage } from '@/services/apiClient';
 import { getAlbumDetail, setAlbumCollecting } from '@/services/libraryService';
-import { ConfirmDialog, ExternalLinkKey, MonitorLed, ObsidianModal, StatusChip, OverflowMenu, TapeDeckButton, type ListRowAction, type OverflowMenuItem } from '@/components/ui';
+import { ExternalLinkKey, ObsidianModal, StatusChip, OverflowMenu, TapeDeckButton, type ListRowAction, type OverflowMenuItem } from '@/components/ui';
 import { IssueDetailModal, IssueReportButton, IssueStatusChip, ReportIssueModal } from '@/components/issues';
 import { CoverImage } from './CoverImage';
 import type { UseIssuesReturn } from '@/hooks/useIssues';
@@ -19,6 +19,9 @@ import type { ManualSearchTarget } from '@/types/manualSearch';
 import { AlbumTrackList } from './AlbumTrackList';
 import { ItemOriginCaption } from './ItemOriginCaption';
 import { AtHomeModal } from './AtHomeModal';
+import { AlbumDeleteFilesConfirm } from './AlbumDeleteFilesConfirm';
+import { AlbumExclusionDialogs } from './AlbumExclusionDialogs';
+import { ItemHistoryModal } from './ItemHistoryModal';
 import { sourceChip } from './physical';
 import { genreNames } from './genres';
 
@@ -62,8 +65,10 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
   onOpenAlbum,
 }) => {
   const { tracks, loading, error, patchMonitored, patchAllMonitored, reload } = useAlbumTracks(album ? album.id : null);
-  const { busy: deleteBusy, deleteFiles } = useAlbumDeleteFiles({ onToast });
   const [deleteOpen, setDeleteOpen] = useState<boolean>(false);
+  const [historyOpen, setHistoryOpen] = useState<boolean>(false);
+  const [excludeOpen, setExcludeOpen] = useState<boolean>(false);
+  const [removeExclusionOpen, setRemoveExclusionOpen] = useState<boolean>(false);
   const { settledVersion } = useLibraryInProgressView();
   const lastSettledRef = useRef<number>(settledVersion);
   useEffect(() => {
@@ -128,17 +133,14 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
       ? `https://musicbrainz.org/release-group/${album.mb_release_group_id}`
       : null;
 
-  const handleDeleteFiles = async (): Promise<void> => {
+  /** Re-reads the album and its tracks after a tool changed them. */
+  const refreshAlbum = async (): Promise<void> => {
     if (!album) return;
-    const ok = await deleteFiles(album.id);
-    setDeleteOpen(false);
-    if (ok) {
-      void reload();
-      try {
-        onAlbumUpdated?.(await getAlbumDetail(album.id));
-      } catch (err: unknown) {
-        onToast(errorMessage(err, 'Could not refresh the album'), 'error');
-      }
+    void reload();
+    try {
+      onAlbumUpdated?.(await getAlbumDetail(album.id));
+    } catch (err: unknown) {
+      onToast(errorMessage(err, 'Could not refresh the album'), 'error');
     }
   };
 
@@ -161,25 +163,6 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
   };
 
   const buyMenuItems: OverflowMenuItem[] = [];
-  if (isAdmin && !lidarrMode && album) {
-    buyMenuItems.push({
-      key: 'collecting',
-      label: 'Getting it myself',
-      icon: <MonitorLed state="collecting" />,
-      checked: !!album.collecting_since,
-      title: 'Stop automatic downloads for this album while you buy or rip it',
-      onSelect: () => void handleToggleCollecting(),
-    });
-  }
-  if (isAdmin && !lidarrMode && album) {
-    buyMenuItems.push({
-      key: 'at-home',
-      label: 'At home…',
-      icon: <House className="h-3.5 w-3.5" />,
-      title: 'Record the CD, vinyl or cassette you own',
-      onSelect: () => setAtHomeOpen(true),
-    });
-  }
   if (storeLinksLoading) {
     buyMenuItems.push({
       key: 'loading-stores',
@@ -200,6 +183,38 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
     }
   }
 
+  const tools = useAlbumTools({
+    album,
+    isAdmin,
+    lidarrMode,
+    canCollect,
+    searching,
+    handlers: {
+      onLidarrSearch: () => album && void lidarrSearch.searchAlbum(album.id),
+      onManualSearch: () =>
+        album &&
+        setSearchTarget({
+          artist: album.artist_name || 'Unknown Artist',
+          album: album.title,
+          itemType: 'album',
+          albumId: album.id,
+        }),
+      onHistory: () => setHistoryOpen(true),
+      onImport: () => album && onImportFiles(album),
+      onRename: onRenameFiles ? () => album && onRenameFiles(album) : undefined,
+      onRetag: onRetagFiles ? () => album && onRetagFiles(album) : undefined,
+      onDelete: () => setDeleteOpen(true),
+      onToggleCollecting: () => void handleToggleCollecting(),
+      onAtHome: () => setAtHomeOpen(true),
+      onExclude: () => setExcludeOpen(true),
+      onRemoveExclusion: () => setRemoveExclusionOpen(true),
+      onCollect: () => album && onCollect(album),
+    },
+  });
+  const BUTTON_KEYS: readonly AlbumToolKey[] = ['search', 'manual-search', 'import', 'rename', 'retag', 'delete'];
+  const buttonTools = tools.filter((t) => BUTTON_KEYS.includes(t.key));
+  const moreTools = tools.filter((t) => !BUTTON_KEYS.includes(t.key));
+
   const source = album ? sourceChip(album) : null;
   const genres = album ? genreNames(album.genres).join(', ') || null : null;
 
@@ -213,80 +228,20 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
       footer={
         <>
           <>
-            {isAdmin && lidarrMode && (
+            {buttonTools.map((tool) => (
               <TapeDeckButton
+                key={tool.key}
                 size="sm"
-                disabled={searching || album === null}
-                onClick={() => album && void lidarrSearch.searchAlbum(album.id)}
-                icon={searching ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Search className="h-3.5 w-3.5" />}
-                title="Ask Lidarr to search for this album"
+                variant={tool.destructive ? 'danger' : undefined}
+                disabled={tool.disabled}
+                onClick={tool.onSelect}
+                icon={tool.icon}
+                title={tool.title}
               >
-                Search
+                {tool.label}
               </TapeDeckButton>
-            )}
-            {isAdmin && !lidarrMode && (
-              <TapeDeckButton
-                size="sm"
-                disabled={album === null}
-                onClick={() =>
-                  album &&
-                  setSearchTarget({
-                    artist: album.artist_name || 'Unknown Artist',
-                    album: album.title,
-                    itemType: 'album',
-                    albumId: album.id,
-                  })
-                }
-                icon={<ListFilter className="h-3.5 w-3.5" />}
-                title="Search indexers and pick a release"
-              >
-                Manual search
-              </TapeDeckButton>
-            )}
-            {isAdmin && !lidarrMode && (
-              <TapeDeckButton
-                size="sm"
-                disabled={album === null}
-                onClick={() => album && onImportFiles(album)}
-                icon={<FolderInput className="h-3.5 w-3.5" />}
-              >
-                Import files&hellip;
-              </TapeDeckButton>
-            )}
-            {isAdmin && !lidarrMode && onRenameFiles && (
-              <TapeDeckButton
-                size="sm"
-                disabled={album === null}
-                onClick={() => album && onRenameFiles(album)}
-                icon={<FileText className="h-3.5 w-3.5" />}
-                title="Rename files for this album based on naming pattern"
-              >
-                Rename files&hellip;
-              </TapeDeckButton>
-            )}
-            {isAdmin && !lidarrMode && onRetagFiles && (
-              <TapeDeckButton
-                size="sm"
-                disabled={album === null}
-                onClick={() => album && onRetagFiles(album)}
-                icon={<Tag className="h-3.5 w-3.5" />}
-                title="Retag files for this album"
-              >
-                Retag files&hellip;
-              </TapeDeckButton>
-            )}
-            {isAdmin && !lidarrMode && (
-              <TapeDeckButton
-                size="sm"
-                variant="danger"
-                disabled={album === null || (album.track_file_count ?? 0) === 0}
-                onClick={() => setDeleteOpen(true)}
-                icon={<Trash2 className="h-3.5 w-3.5" />}
-                title="Move this album's files to the recycle bin"
-              >
-                Delete files&hellip;
-              </TapeDeckButton>
-            )}
+            ))}
+            {moreTools.length > 0 && <OverflowMenu label="More album tools" items={albumToolMenuItems(moreTools)} />}
             {mbAlbumUrl && (
               <ExternalLinkKey
                 href={mbAlbumUrl}
@@ -336,15 +291,6 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
                 isAdmin
                 issuesHook={issuesHook}
               />
-            )}
-            {canCollect && (
-              <TapeDeckButton
-                size="sm"
-                onClick={() => album && onCollect(album)}
-                icon={<BookmarkPlus className="h-3.5 w-3.5 text-[#e5a00d]" />}
-              >
-                Collect
-              </TapeDeckButton>
             )}
             <TapeDeckButton size="sm" onClick={goToArtist} icon={<User className="h-3.5 w-3.5" />}>
               Go to Artist
@@ -469,19 +415,36 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
         onSaved={(updated) => onAlbumUpdated?.(updated)}
         onToast={onToast}
       />
-      <ConfirmDialog
+      <AlbumDeleteFilesConfirm
         isOpen={deleteOpen}
-        title="Delete this album's files?"
-        confirmLabel="Delete files"
-        onConfirm={() => void handleDeleteFiles()}
-        onCancel={() => setDeleteOpen(false)}
-        busy={deleteBusy}
-      >
-        <p>
-          The files go to the recycle bin. The album stays in your library, and if it&apos;s monitored TrackSeerr will
-          look for it again. Files a download client is still seeding are kept.
-        </p>
-      </ConfirmDialog>
+        albumId={album ? album.id : null}
+        onClose={() => setDeleteOpen(false)}
+        onDeleted={() => void refreshAlbum()}
+        onToast={onToast}
+      />
+      {album && (
+        <AlbumExclusionDialogs
+          album={album}
+          excludeOpen={excludeOpen}
+          removeOpen={removeExclusionOpen}
+          onCloseExclude={() => setExcludeOpen(false)}
+          onCloseRemove={() => setRemoveExclusionOpen(false)}
+          onExcluded={() => void refreshAlbum()}
+          onRemoved={() => void refreshAlbum()}
+          onToast={onToast}
+        />
+      )}
+      {historyOpen && album && (
+        <ItemHistoryModal
+          isOpen
+          onClose={() => setHistoryOpen(false)}
+          entity="album"
+          entityId={String(album.id)}
+          title={album.title ?? ''}
+          canReject={isAdmin && !lidarrMode}
+          onToast={onToast}
+        />
+      )}
       <ManualSearchModal target={searchTarget} onClose={() => setSearchTarget(null)} onToast={onToast} />
       <ReportIssueModal
         isOpen={reportTrack !== null}
