@@ -10,6 +10,7 @@ import {
   approveRequest as apiApproveRequest,
   bulkApproveRequests as apiBulkApproveRequests,
   rejectRequest as apiRejectRequest,
+  bulkRejectRequests as apiBulkRejectRequests,
   deleteRequest as apiDeleteRequest,
   retryRequest as apiRetryRequest,
 } from '@/services/requestService';
@@ -64,6 +65,8 @@ export interface UseRequestsReturn {
   submitRequest: (item: RequestableItem) => Promise<RequestItem | null>;
   approve: (id: string) => Promise<void>;
   approveAll: () => Promise<Schema<'BulkApproveResult'>>;
+  approveSelected: (ids: string[]) => Promise<Schema<'BulkApproveResult'>>;
+  rejectSelected: (ids: string[]) => Promise<Schema<'BulkRejectResult'>>;
   reject: (id: string, reason?: string) => Promise<string | null>;
   remove: (id: string) => Promise<string | null>;
   retry: (id: string) => Promise<Schema<'RetryResult'>>;
@@ -247,6 +250,40 @@ export function useRequests(enabled: boolean = true, options?: UseRequestsOption
     }
   }, [source, list, loadSources, loadQuota]);
 
+  const approveSelected = useCallback(
+    async (ids: string[]) => {
+      setActionError(null);
+      try {
+        const result = await apiBulkApproveRequests({ ids });
+        list.reload();
+        await Promise.all([loadSources(), loadQuota()]);
+        return result;
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : 'Failed to approve requests';
+        setActionError(msg);
+        throw err;
+      }
+    },
+    [list, loadSources, loadQuota]
+  );
+
+  const rejectSelected = useCallback(
+    async (ids: string[]) => {
+      setActionError(null);
+      try {
+        const result = await apiBulkRejectRequests(ids);
+        list.reload();
+        await Promise.all([loadSources(), loadQuota()]);
+        return result;
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : 'Failed to reject requests';
+        setActionError(msg);
+        throw err;
+      }
+    },
+    [list, loadSources, loadQuota]
+  );
+
   const reject = useCallback(
     async (id: string, reason?: string): Promise<string | null> => {
       setActionError(null);
@@ -319,6 +356,8 @@ export function useRequests(enabled: boolean = true, options?: UseRequestsOption
     submitRequest,
     approve,
     approveAll,
+    approveSelected,
+    rejectSelected,
     reject,
     remove,
     retry,

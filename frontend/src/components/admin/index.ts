@@ -1,3 +1,4 @@
+export * from './BulkPermissionsModal';
 export * from './AccountDefaultsPanel';
 export * from './CreateUserModal';
 export * from './PermissionSwitches';

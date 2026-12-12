@@ -81,6 +81,14 @@ export async function bulkApproveRequests(
   });
 }
 
+export async function bulkRejectRequests(ids: string[]): Promise<Schema<'BulkRejectResult'>> {
+  const body: Schema<'BulkRejectPayload'> = { ids };
+  return apiRequest<Schema<'BulkRejectResult'>>('/api/requests/bulk-reject', {
+    method: 'POST',
+    body,
+  });
+}
+
 export async function rejectRequest(requestId: string, reason?: string): Promise<Schema<'RequestRecord'>> {
   return apiRequest<Schema<'RequestRecord'>>(`/api/requests/${requestId}/reject`, {
     method: 'POST',
