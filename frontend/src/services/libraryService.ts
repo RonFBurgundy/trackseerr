@@ -487,10 +487,19 @@ export async function deleteLibraryFile(fileId: string): Promise<void> {
   });
 }
 
-/** Moves every file of an album to the recycle bin (admin, native mode). Seeding files are kept. */
-export async function deleteAlbumFiles(albumId: number | string): Promise<Schema<'AlbumDeleteFilesResponse'>> {
+/**
+ * Moves an album's files to the recycle bin (admin, native mode); only `fileIds` when given. Seeding files are kept.
+ * With `unmonitor`, the tracks whose file was deleted stop being monitored.
+ */
+export async function deleteAlbumFiles(
+  albumId: number | string,
+  options: { fileIds?: string[]; unmonitor?: boolean } = {}
+): Promise<Schema<'AlbumDeleteFilesResponse'>> {
+  const body: { file_ids?: string[]; unmonitor?: boolean } = {};
+  if (options.fileIds) body.file_ids = options.fileIds;
+  if (options.unmonitor) body.unmonitor = true;
   return apiRequest<Schema<'AlbumDeleteFilesResponse'>>(
     `/api/library/albums/${encodeURIComponent(String(albumId))}/delete-files`,
-    { method: 'POST' }
+    { method: 'POST', body }
   );
 }

@@ -23,7 +23,7 @@ import {
 import { ManualSearchModal } from '@/components/manualSearch';
 import { AlbumTrackList } from './AlbumTrackList';
 import { ItemHistoryModal } from './ItemHistoryModal';
-import { AlbumDeleteFilesConfirm } from './AlbumDeleteFilesConfirm';
+import { DeleteFilesModal } from './DeleteFilesModal';
 import { AlbumExclusionDialogs } from './AlbumExclusionDialogs';
 import { AtHomeModal } from './AtHomeModal';
 import { physicalChipLabel } from './physical';
@@ -381,7 +381,7 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
         onRemoved={() => onRefresh?.()}
         onToast={onToast}
       />
-      <AlbumDeleteFilesConfirm
+      <DeleteFilesModal
         isOpen={deleteOpen}
         albumId={album.id}
         onClose={() => setDeleteOpen(false)}
