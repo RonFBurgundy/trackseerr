@@ -70,6 +70,12 @@ contributions. Priority: P1 = user-facing bug or data risk, P2 = noticeable fric
 48. **P3 · Concerts follow-ups.** SeatGeek, Edmtrain (17b3885a) and the card layout all shipped. Still open: check
     real SeatGeek and Edmtrain listings on a live instance once Ron has keys.
 
+49. **P3 · Admin changes made with the API key can fail with a server error.** API-key requests run as a stand-in user
+    (`api_key_user`, `trackseerr/api/dependencies.py` ~L534) that isn't in the `users` table. Any route that saves the
+    acting user into a column linked to `users(id)` then fails with a 500. Seen 2026-12-12 on `POST /api/missing/match`
+    (`match_overrides.created_by`). Fix in one place: store NULL for the stand-in user, or give it a real row. Then
+    check every `created_by`/`decided_by` column that links to `users(id)` in `storage_schema.sql`.
+
 ## Done
 
 Shipped items, one line each. Details are in the commit and in `CHANGELOG.md`.
