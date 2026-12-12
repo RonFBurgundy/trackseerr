@@ -36,6 +36,7 @@ heading becomes the version and date.
 - Settings switches no longer show their label twice.
 - Concert cards are shorter and match the other Discover cards: the date runs down a spine on the left, the card shows the act and venue, and there's one pink **Tickets** button. Tap a card for the full details (time, venue, city, distance, lineup) with **Add to calendar**, **Download .ics** and **Tickets**. The Calendar page opens the same window.
 - When every monitored song on an album is missing, the automatic search and **Search selected** on Wanted now look for the whole album as one release first, so the songs come from one source instead of many. After two tries or three days without a whole album, it goes back to song by song. Albums you partly have are searched song by song as before.
+- **Reject current release** on an album now blocklists every release its files came from and looks for the whole album as one release, then song by song if none turns up. On a single song it works as before.
 
 ### Fixed
 
