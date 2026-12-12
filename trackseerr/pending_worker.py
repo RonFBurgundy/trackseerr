@@ -60,6 +60,22 @@ def _drop(db: Database, row: dict[str, Any], reason: str, *, record_event: bool 
     return True
 
 
+def _active_download_reason(db: Database, row: dict[str, Any], request_id: Any) -> Optional[str]:
+    """Why an active download makes the parked row pointless (same request/release, or its album downloading whole)."""
+    release_title = str(row.get("title") or "").strip().casefold()
+    row_album = str(row.get("album_id") or "")
+    for dl in db.list_active_downloads(_LIVE_DOWNLOAD_STATUSES):
+        if dl.get("hidden_from_queue"):
+            continue
+        if row.get("track_id") and row_album and not dl.get("track_id") and str(dl.get("album_id") or "") == row_album:
+            return "its album is downloading as one release"
+        if (request_id and dl.get("request_id") == request_id) or (
+            release_title and str(dl.get("title") or "").strip().casefold() == release_title
+        ):
+            return "item already has an active download"
+    return None
+
+
 def stale_reason(db: Database, row: dict[str, Any], now: datetime) -> Optional[str]:
     """Why a due row must be dropped instead of grabbed (None when it is still wanted)."""
     try:
@@ -101,15 +117,10 @@ def stale_reason(db: Database, row: dict[str, Any], now: datetime) -> Optional[s
         ):
             return "item already has a file in the library"
 
-    release_title = str(row.get("title") or "").strip().casefold()
     cand = payload.get("candidate") or {}
-    for dl in db.list_active_downloads(_LIVE_DOWNLOAD_STATUSES):
-        if dl.get("hidden_from_queue"):
-            continue
-        if (request_id and dl.get("request_id") == request_id) or (
-            release_title and str(dl.get("title") or "").strip().casefold() == release_title
-        ):
-            return "item already has an active download"
+    download_reason = _active_download_reason(db, row, request_id)
+    if download_reason:
+        return download_reason
 
     try:
         candidate = delay_gate.candidate_from_dict(cand)

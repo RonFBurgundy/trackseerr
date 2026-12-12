@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import time
 import weakref
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -80,6 +80,7 @@ class _RetryContext:
     cooldowns_minutes: tuple[int, ...]
     now: datetime
     counts: dict[str, int]
+    active_albums: set[str] = field(default_factory=set)  # albums downloading as one release (no song id)
 
 
 def _is_folder_pin(release_id: str) -> bool:
@@ -104,6 +105,12 @@ def _active_download_keys(db: Database) -> tuple[set[str], set[str], set[str]]:
     request_ids = {str(d["request_id"]) for d in active if d.get("request_id")}
     release_ids = {str(d["download_hash"]).lower() for d in active if d.get("download_hash")}
     return track_ids, request_ids, release_ids
+
+
+def _active_album_download_ids(db: Database) -> set[str]:
+    """Albums with an active album-level download (an album id and no track id)."""
+    active = db.list_active_downloads(statuses=_ACTIVE_DOWNLOAD_STATUSES)
+    return {str(d["album_id"]) for d in active if d.get("album_id") and not d.get("track_id")}
 
 
 def _slskd_clients(db: Database) -> list[dict[str, Any]]:
@@ -295,6 +302,8 @@ def _should_skip_pin(ctx: _RetryContext, pin: dict[str, Any]) -> bool:
         return True
     if _has_active_download(ctx, release_id, track_id, request_id):
         return True
+    if album_id and album_id in ctx.active_albums:
+        return True  # the album is already downloading as one release
     # A parked release for the pin's song OR for its whole album holds the pin back, so look up both levels.
     pending = ctx.db.find_pending_releases(request_id=request_id, track_id=track_id)
     if album_id:
@@ -416,6 +425,7 @@ def retry_due_pins(db: Database, *, limit: int = 10) -> dict[str, int]:
         cooldowns_minutes=_slskd_cooldowns(clients),
         now=now,
         counts=counts,
+        active_albums=_active_album_download_ids(db),
     )
     for pin in pins:
         _retry_single_pin(ctx, pin)
