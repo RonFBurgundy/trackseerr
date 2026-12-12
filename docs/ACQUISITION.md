@@ -171,6 +171,8 @@ TrackSeerr searches in three ways:
 
 **Choosing the release yourself (admins).** TrackSeerr picks the best release on its own. To see the alternatives and pick one, open **Manual search** from a request on the Requests page, from **Wanted**, or from an album. It lists every result with its source (Usenet or torrent), indexer, size and seeders, and why any were rejected. Grabbing from a request links the download to it. People you invite only see the simple request button.
 
+A release you pick by hand replaces the files you already have, even at the same quality, for example one FLAC for another. So does **Reject current release** in an album's or song's history: it blocklists the release your files came from and fetches another. Your old files stay until the new ones import, then go to the recycle bin. Automatic searches still only replace a file with a better one.
+
 You can change the intervals with [environment variables](CONFIGURATION.md#background-jobs) and run each job by hand in **Settings > System > Tasks**.
 
 A release that fails (corrupt, password protected, no audio, stalled) is added to the blocklist and is not grabbed again. Manage the blocklist in **Activity > Blocklist**.

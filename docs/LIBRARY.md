@@ -213,6 +213,8 @@ TrackSeerr does not delete files right away.
 
 All of these are in **Root Folders & Naming**. Files stay in these folders until you deal with them or the recycle bin empties.
 
+To delete an album's files and keep the album, open the album and press **Delete files…**. The files go to the recycle bin. If the album is monitored, it goes back to **Wanted**. Files a download client is still seeding are kept, and TrackSeerr tells you how many.
+
 ## History
 
 Every artist, album, and track has a history: when it was grabbed, imported, upgraded, renamed, or deleted, and why. Open it with the history button on the item's page.
