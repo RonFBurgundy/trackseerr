@@ -32,3 +32,4 @@ export * from './MonitorLed';
 export * from './statusLed';
 export * from './FoldAway';
 export * from './useFoldOnScroll';
+export * from './EjectIcon';

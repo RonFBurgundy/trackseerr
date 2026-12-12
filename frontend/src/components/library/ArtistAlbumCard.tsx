@@ -1,18 +1,17 @@
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Ban, BookmarkPlus, ChevronDown, Disc, FolderInput, History, House, Info, ListFilter, Loader2, Search, ShoppingBag, Sliders } from 'lucide-react';
+import { Ban, ChevronDown, Disc, Info, ListFilter, Loader2, Sliders } from 'lucide-react';
 import type { AlbumItem } from '@/types/models';
 import type { ManualSearchTarget } from '@/types/manualSearch';
+import { useAlbumTools, albumToolMenuItems } from '@/hooks/useAlbumTools';
 import { useAlbumTracks } from '@/hooks/useAlbumTracks';
 import { useLibraryInProgressView } from '@/hooks/useLibraryInProgress';
 import { deriveAlbumLed } from './albumLed';
 import { textMatches } from '@/hooks/useDiscographyFilter';
 import { useLidarrSearch } from '@/hooks/useLidarrSearch';
 import { errorMessage } from '@/services/apiClient';
-import { deleteExclusion } from '@/services/exclusionsService';
 import { setAlbumCollecting } from '@/services/libraryService';
 import { CoverImage } from './CoverImage';
 import {
-  ConfirmDialog,
   MachinedCard,
   MonitorLed,
   OverflowMenu,
@@ -24,7 +23,8 @@ import {
 import { ManualSearchModal } from '@/components/manualSearch';
 import { AlbumTrackList } from './AlbumTrackList';
 import { ItemHistoryModal } from './ItemHistoryModal';
-import { ExcludeConfirm } from './ExcludeConfirm';
+import { AlbumDeleteFilesConfirm } from './AlbumDeleteFilesConfirm';
+import { AlbumExclusionDialogs } from './AlbumExclusionDialogs';
 import { AtHomeModal } from './AtHomeModal';
 import { physicalChipLabel } from './physical';
 
@@ -38,6 +38,10 @@ export interface ArtistAlbumCardProps {
   onOpenAlbum: (album: AlbumItem) => void;
   /** Opens Manual Import scoped to this album (native mode, admin). */
   onImportAlbum: (album: AlbumItem) => void;
+  /** Opens Batch Rename scoped to this album (native mode, admin). */
+  onRenameAlbum?: (album: AlbumItem) => void;
+  /** Opens Bulk Retag scoped to this album (native mode, admin). */
+  onRetagAlbum?: (album: AlbumItem) => void;
   onToggleAlbumMonitored: (albumId: number | string, currentMonitored: boolean) => void;
   onToggleTrackMonitored: (trackId: number | string, monitored: boolean) => Promise<void>;
   onToast: (msg: string, tone?: 'ok' | 'error') => void;
@@ -60,6 +64,8 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
   onCollect,
   onOpenAlbum,
   onImportAlbum,
+  onRenameAlbum,
+  onRetagAlbum,
   onToggleAlbumMonitored,
   onToggleTrackMonitored,
   onToast,
@@ -127,30 +133,9 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
   const [excludeOpen, setExcludeOpen] = useState<boolean>(false);
   const [removeConfirmOpen, setRemoveConfirmOpen] = useState<boolean>(false);
   const [atHomeOpen, setAtHomeOpen] = useState<boolean>(false);
-  const [removeBusy, setRemoveBusy] = useState<boolean>(false);
+  const [deleteOpen, setDeleteOpen] = useState<boolean>(false);
   const [searchTarget, setSearchTarget] = useState<ManualSearchTarget | null>(null);
   const toggleExpanded = (): void => setExpanded((v) => !v);
-
-  const isExcludedWithArtist = Boolean(
-    album.excluded &&
-      (artistExcluded ||
-        (album.exclusion_reason && album.exclusion_reason.toLowerCase().startsWith('excluded artist')))
-  );
-
-  const handleRemoveExclusion = async (): Promise<void> => {
-    if (!album.exclusion_id) return;
-    setRemoveBusy(true);
-    try {
-      await deleteExclusion(album.exclusion_id);
-      onToast('Exclusion removed', 'ok');
-      setRemoveConfirmOpen(false);
-      onRefresh?.();
-    } catch (err: unknown) {
-      onToast(errorMessage(err, 'Failed to remove exclusion'), 'error');
-    } finally {
-      setRemoveBusy(false);
-    }
-  };
 
   const handleToggleCollecting = async (): Promise<void> => {
     const next = !album.collecting_since;
@@ -167,6 +152,36 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
       onToast(errorMessage(err, 'Failed to update album status'), 'error');
     }
   };
+
+  const tools = useAlbumTools({
+    album,
+    isAdmin,
+    lidarrMode,
+    canCollect,
+    artistExcluded,
+    searching,
+    handlers: {
+      onLidarrSearch: () => void lidarrSearch.searchAlbum(album.id),
+      onManualSearch: () =>
+        setSearchTarget({
+          artist: album.artist_name || 'Unknown Artist',
+          album: album.title,
+          itemType: 'album',
+          albumId: album.id,
+        }),
+      onHistory: () => setHistoryOpen(true),
+      onImport: () => onImportAlbum(album),
+      onRename: onRenameAlbum ? () => onRenameAlbum(album) : undefined,
+      onRetag: onRetagAlbum ? () => onRetagAlbum(album) : undefined,
+      onDelete: () => setDeleteOpen(true),
+      onToggleCollecting: () => void handleToggleCollecting(),
+      onAtHome: () => setAtHomeOpen(true),
+      onWhereToBuy: () => onOpenAlbum(album),
+      onExclude: () => setExcludeOpen(true),
+      onRemoveExclusion: () => setRemoveConfirmOpen(true),
+      onCollect: () => onCollect(album),
+    },
+  });
 
   const menuItems: OverflowMenuItem[] = [];
   if (isAdmin) {
@@ -189,25 +204,6 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
         onSelect: () => onToggleAlbumMonitored(album.id, album.monitored === true),
       });
     }
-    if (!lidarrMode) {
-      menuItems.push({
-        key: 'collecting',
-        label: 'Getting it myself',
-        icon: <MonitorLed state="collecting" />,
-        checked: !!album.collecting_since,
-        title: 'Stop automatic downloads for this album while you buy or rip it',
-        onSelect: () => void handleToggleCollecting(),
-      });
-    }
-  }
-  if (isAdmin && lidarrMode) {
-    menuItems.push({
-      key: 'search',
-      label: 'Search',
-      icon: <Search className="h-3.5 w-3.5" />,
-      disabled: searching,
-      onSelect: () => void lidarrSearch.searchAlbum(album.id),
-    });
   }
   menuItems.push({
     key: 'details',
@@ -215,83 +211,7 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
     icon: <Info className="h-3.5 w-3.5" />,
     onSelect: () => onOpenAlbum(album),
   });
-  if (isAdmin && !lidarrMode) {
-    menuItems.push({
-      key: 'at-home',
-      label: 'At home…',
-      icon: <House className="h-3.5 w-3.5" />,
-      title: 'Record the CD, vinyl or cassette you own',
-      onSelect: () => setAtHomeOpen(true),
-    });
-  }
-  menuItems.push({
-    key: 'where-to-buy',
-    label: 'Where to buy…',
-    icon: <ShoppingBag className="h-3.5 w-3.5" />,
-    onSelect: () => onOpenAlbum(album),
-  });
-  if (isAdmin && !lidarrMode) {
-    menuItems.push({
-      key: 'manual-search',
-      label: 'Manual search…',
-      icon: <ListFilter className="h-3.5 w-3.5" />,
-      onSelect: () =>
-        setSearchTarget({
-          artist: album.artist_name || 'Unknown Artist',
-          album: album.title,
-          itemType: 'album',
-          albumId: album.id,
-        }),
-    });
-  }
-  menuItems.push({
-    key: 'history',
-    label: 'History',
-    icon: <History className="h-3.5 w-3.5" />,
-    onSelect: () => setHistoryOpen(true),
-  });
-  if (isAdmin && !lidarrMode) {
-    menuItems.push({
-      key: 'import',
-      label: 'Import files',
-      icon: <FolderInput className="h-3.5 w-3.5" />,
-      onSelect: () => onImportAlbum(album),
-    });
-    if (album.excluded) {
-      if (isExcludedWithArtist) {
-        menuItems.push({
-          key: 'exclude',
-          label: 'Excluded with the artist',
-          icon: <Ban className="h-3.5 w-3.5 text-neutral-500" />,
-          disabled: true,
-          title: 'Excluded with the artist (undo on artist page)',
-          onSelect: () => {},
-        });
-      } else {
-        menuItems.push({
-          key: 'exclude',
-          label: 'Remove exclusion',
-          icon: <Ban className="h-3.5 w-3.5 text-red-400" />,
-          onSelect: () => setRemoveConfirmOpen(true),
-        });
-      }
-    } else {
-      menuItems.push({
-        key: 'exclude',
-        label: 'Exclude album…',
-        icon: <Ban className="h-3.5 w-3.5" />,
-        onSelect: () => setExcludeOpen(true),
-      });
-    }
-  }
-  if (canCollect) {
-    menuItems.push({
-      key: 'collect',
-      label: 'Add to Collection',
-      icon: <BookmarkPlus className="h-3.5 w-3.5 text-[#e5a00d]" />,
-      onSelect: () => onCollect(album),
-    });
-  }
+  menuItems.push(...albumToolMenuItems(tools));
 
   return (
     <MachinedCard className={`relative p-2 sm:p-4 space-y-2 sm:space-y-4 ${selected?.checked ? 'ring-1 ring-[#e5a00d]' : ''}`}>
@@ -446,32 +366,31 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
         onSaved={() => onRefresh?.()}
         onToast={onToast}
       />
-      <ExcludeConfirm
-        isOpen={excludeOpen}
-        scope="album"
-        name={album.title ?? 'Album'}
-        payload={{ library_album_id: String(album.id) }}
-        onClose={() => setExcludeOpen(false)}
-        onSuccess={() => {
+      <AlbumExclusionDialogs
+        album={album}
+        excludeOpen={excludeOpen}
+        removeOpen={removeConfirmOpen}
+        onCloseExclude={() => setExcludeOpen(false)}
+        onCloseRemove={() => setRemoveConfirmOpen(false)}
+        onExcluded={() => {
           if (album.monitored) {
             onToggleAlbumMonitored(album.id, true);
           }
           onRefresh?.();
         }}
+        onRemoved={() => onRefresh?.()}
         onToast={onToast}
       />
-      <ConfirmDialog
-        isOpen={removeConfirmOpen}
-        title="Remove exclusion?"
-        confirmLabel="Remove exclusion"
-        onConfirm={() => void handleRemoveExclusion()}
-        onCancel={() => setRemoveConfirmOpen(false)}
-        busy={removeBusy}
-      >
-        <p className="text-xs sm:text-sm font-mono text-neutral-300">
-          Allow &ldquo;{album.title}&rdquo; again? It stays unmonitored until you monitor it.
-        </p>
-      </ConfirmDialog>
+      <AlbumDeleteFilesConfirm
+        isOpen={deleteOpen}
+        albumId={album.id}
+        onClose={() => setDeleteOpen(false)}
+        onDeleted={() => {
+          void reload();
+          onRefresh?.();
+        }}
+        onToast={onToast}
+      />
       <ManualSearchModal
         target={searchTarget}
         onClose={() => setSearchTarget(null)}

@@ -461,6 +461,8 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             onCollect={openCollectPicker}
             onOpenAlbum={drill.openAlbum}
             onImportAlbum={openAlbumImport}
+            onRenameAlbum={(album) => setRenameScope({ albumId: String(album.id), albumTitle: album.title || undefined })}
+            onRetagAlbum={(album) => setRetagScope({ albumId: String(album.id), albumTitle: album.title || undefined })}
             onRenameFiles={() => setRenameScope({ artistId: String(selectedArtistId) })}
             onRetagFiles={() => setRetagScope({ artistId: String(selectedArtistId) })}
             onOpenMbUnlinked={() => setIsMbUnlinkedOpen(true)}

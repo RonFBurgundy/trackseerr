@@ -76,6 +76,10 @@ export interface ArtistDetailProps {
   onOpenAlbum: (album: AlbumItem) => void;
   /** Opens Manual Import scoped to an album (native mode, admin). */
   onImportAlbum: (album: AlbumItem) => void;
+  /** Opens Batch Rename scoped to one album (native mode, admin). */
+  onRenameAlbum?: (album: AlbumItem) => void;
+  /** Opens Bulk Retag scoped to one album (native mode, admin). */
+  onRetagAlbum?: (album: AlbumItem) => void;
   /** Opens Batch Rename scoped to this artist (native mode, admin). */
   onRenameFiles?: () => void;
   /** Opens Bulk Retag scoped to this artist (native mode, admin). */
@@ -152,6 +156,8 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
   onCollect,
   onOpenAlbum,
   onImportAlbum,
+  onRenameAlbum,
+  onRetagAlbum,
   onRenameFiles,
   onRetagFiles,
   onOpenMbUnlinked,
@@ -731,6 +737,8 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
               onCollect={onCollect}
               onOpenAlbum={onOpenAlbum}
               onImportAlbum={onImportAlbum}
+              onRenameAlbum={onRenameAlbum}
+              onRetagAlbum={onRetagAlbum}
               onToggleAlbumMonitored={(id, cur) => void toggleAlbum(id, cur)}
               onToggleTrackMonitored={onToggleTrackMonitored}
               onToast={onToast}
