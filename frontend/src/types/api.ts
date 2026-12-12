@@ -14884,6 +14884,8 @@ export interface components {
             queued: number;
             /** Release */
             release?: string | null;
+            /** Releases */
+            releases?: string[];
         };
         /** ReleaseProfilePayload */
         ReleaseProfilePayload: {
