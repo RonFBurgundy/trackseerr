@@ -526,6 +526,31 @@ class ActivityStoreMixin:
             self.conn.commit()
             return cur.rowcount
 
+    def mark_album_tracks_searched(self, album_id: str) -> int:
+        """Stamps ``last_searched_at`` on every monitored track of the album (after a whole-album search grabbed it)."""
+        with self._lock:
+            cur = self.conn.execute(
+                "UPDATE library_tracks SET last_searched_at = CURRENT_TIMESTAMP WHERE album_id = ? AND monitored = 1",
+                (str(album_id),),
+            )
+            self.conn.commit()
+            return cur.rowcount
+
+    def monitored_track_ids_by_album(self, album_ids: list[str]) -> dict[str, set[str]]:
+        """Monitored track ids of each given album."""
+        ids = sorted({str(i) for i in album_ids if i})
+        out: dict[str, set[str]] = {}
+        for start in range(0, len(ids), 500):
+            chunk = ids[start : start + 500]
+            sql = (
+                "SELECT album_id, id FROM library_tracks WHERE monitored = 1 "
+                f"AND album_id IN ({', '.join('?' for _ in chunk)})"
+            )
+            with self.reader() as conn:
+                for r in conn.execute(sql, chunk).fetchall():
+                    out.setdefault(str(r["album_id"]), set()).add(str(r["id"]))
+        return out
+
     # -------------------------------------------------------------------------
     # Catalog Wanted Queries
     # -------------------------------------------------------------------------
@@ -576,6 +601,34 @@ class ActivityStoreMixin:
                     d["year"] = int(d["year"])
                 rows.append(d)
             return rows
+
+    def fully_missing_album_ids(self, album_ids: list[str]) -> set[str]:
+        """The given albums that are monitored, released, not being collected, have 2+ monitored tracks and no file.
+
+        Same conditions as ``get_monitored_missing_catalog_tracks``, plus "none of the monitored tracks has a file",
+        so an album that is partly owned is never treated as one whole missing album.
+        """
+        ids = sorted({str(i) for i in album_ids if i})
+        found: set[str] = set()
+        for start in range(0, len(ids), 500):
+            chunk = ids[start : start + 500]
+            sql = f"""
+                SELECT al.id AS album_id
+                FROM library_albums al
+                JOIN library_artists ar ON al.artist_id = ar.id
+                JOIN library_tracks t ON t.album_id = al.id AND t.monitored = 1
+                LEFT JOIN library_files f ON f.track_id = t.id
+                WHERE al.id IN ({', '.join('?' for _ in chunk)})
+                  AND al.monitored = 1
+                  AND ar.monitored = 1
+                  AND al.collecting_since IS NULL
+                  AND {album_released_sql("al")}
+                GROUP BY al.id
+                HAVING COUNT(DISTINCT t.id) >= 2 AND COUNT(f.id) = 0
+            """
+            with self.reader() as conn:
+                found.update(str(r["album_id"]) for r in conn.execute(sql, chunk).fetchall())
+        return found
 
     def get_cutoff_unmet_catalog_tracks(
         self, limit: int = 100
