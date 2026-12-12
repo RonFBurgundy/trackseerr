@@ -117,7 +117,7 @@ Scripts and AI agents can call the API with the API key in the `X-Api-Key` heade
 
 A call with the key acts as a real account:
 
-- With no other header, it acts as the oldest admin account that is still enabled. Anything it creates, such as a request, is saved as that admin's.
+- With no other header, it acts as the oldest admin account that is still enabled. Anything it creates, such as a request, is saved as that admin's. Before any admin account exists, for example when Prowlarr is set up first, the key still works with admin access but isn't tied to an account.
 - With `X-Api-User` set to a user's ID or username, it acts as that user, with only that user's permissions. Use this when an agent works for one person: their requests are theirs, and admin pages answer 403. An unknown user gets 401. A disabled or deleted user gets 403.
 
 Some things always need a person signed in, and the key is refused for them: managing users and permissions, and changing a password or two-factor settings. The interactive API docs are off unless you set `ENABLE_API_DOCS=1`.
