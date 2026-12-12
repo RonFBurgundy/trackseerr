@@ -19,6 +19,7 @@ import { AdminIssuesPanel, IssueDetailModal, IssueStatusChip, MyIssuesList, Repo
 import { ManualSearchModal } from '@/components/manualSearch';
 import { formatRequestSourceBadge, formatSourceLabel } from '@/components/requests';
 import { useToast } from '@/hooks/useToast';
+import { useListSelection } from '@/hooks/useListSelection';
 import type { UseIssuesReturn } from '@/hooks/useIssues';
 import type { AccountInfo } from '@/types/account';
 import type { ManualSearchTarget } from '@/types/manualSearch';
@@ -75,6 +76,8 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
     setFilter,
     approve,
     approveAll,
+    approveSelected,
+    rejectSelected,
     reject,
     remove,
     retry,
@@ -84,6 +87,9 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
 
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [approvingAll, setApprovingAll] = useState<boolean>(false);
+  const [bulkBusy, setBulkBusy] = useState<boolean>(false);
+  const { selected, setSelected, clear: clearSelection } = useListSelection();
+  const selectable = sub === 'pending' && canManage;
   const [searchTarget, setSearchTarget] = useState<ManualSearchTarget | null>(null);
   const [reportRequest, setReportRequest] = useState<RequestItem | null>(null);
   const [viewIssueId, setViewIssueId] = useState<string | null>(null);
@@ -93,6 +99,11 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
   useEffect(() => {
     if (sub !== 'issues') setFilter(sub);
   }, [sub, setFilter]);
+
+  // Selection never outlives the view it was made in.
+  useEffect(() => {
+    clearSelection();
+  }, [sub, source, clearSelection]);
 
   const filters: Array<{ id: RequestFilter; label: string }> = [
     { id: 'all', label: 'All' },
@@ -139,6 +150,26 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
       showToast(err instanceof Error ? err.message : 'Failed to approve requests', 'error');
     } finally {
       setApprovingAll(false);
+    }
+  };
+
+  const handleBulk = async (kind: 'approve' | 'reject') => {
+    const ids = Array.from(selected).map(String);
+    if (ids.length === 0) return;
+    setBulkBusy(true);
+    try {
+      if (kind === 'approve') {
+        const r = await approveSelected(ids);
+        showToast(`Approved ${r.approved} · ${r.skipped} skipped`);
+      } else {
+        const r = await rejectSelected(ids);
+        showToast(`Rejected ${r.rejected} · ${r.skipped} skipped`);
+      }
+      clearSelection();
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : `Failed to ${kind} requests`, 'error');
+    } finally {
+      setBulkBusy(false);
     }
   };
 
@@ -532,6 +563,28 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
                 onConfirm={() => void handleApproveAll()}
               />
             )}
+            {selectable && selected.size > 0 && (
+              <>
+                <TapeDeckButton
+                  size="sm"
+                  variant="amber"
+                  disabled={bulkBusy}
+                  onClick={() => void handleBulk('approve')}
+                  icon={<Check className="h-3.5 w-3.5" />}
+                >
+                  Approve selected ({selected.size})
+                </TapeDeckButton>
+                <ConfirmDangerButton
+                  icon={<X className="h-3.5 w-3.5" />}
+                  idleLabel={`Reject selected (${selected.size})`}
+                  ariaLabel="Reject selected requests"
+                  confirmLabel="Reject"
+                  collapseLabel={false}
+                  disabled={bulkBusy}
+                  onConfirm={() => void handleBulk('reject')}
+                />
+              </>
+            )}
             <TabStrip aria-label="Request source filters">
               <TapeDeckButton
                 size="sm"
@@ -591,6 +644,8 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
             columns={columns}
             list={list}
             getKey={getKey}
+            selectedKeys={selectable ? selected : undefined}
+            onSelectedKeysChange={selectable ? setSelected : undefined}
             sortKey="created_at"
             sortDir="desc"
             onSortChange={() => undefined}

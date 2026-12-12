@@ -11,6 +11,7 @@ import {
   createLocalUser,
   updateAdminUser,
   setUserDisabled,
+  bulkUpdatePermissions,
   resetUserPassword,
   resetUserMfa,
   revokeUserSessions,
@@ -18,6 +19,7 @@ import {
   getAccountDefaults,
   updateAccountDefaults,
 } from '@/services/adminUsersService';
+import type { Schema } from '@/types/apiSchema';
 import { errorMessage } from '@/services/apiClient';
 
 export interface UseAdminUsersReturn {
@@ -30,6 +32,7 @@ export interface UseAdminUsersReturn {
   create: (payload: CreateLocalUserPayload) => Promise<CreateLocalUserResult>;
   update: (id: string, payload: UpdateUserPayload) => Promise<void>;
   setDisabled: (id: string, disabled: boolean) => Promise<void>;
+  bulkPermissions: (ids: string[], add: number, remove: number) => Promise<Schema<'BulkPermissionsResult'>>;
   resetPassword: (id: string) => Promise<string>;
   resetMfa: (id: string) => Promise<void>;
   revokeSessions: (id: string) => Promise<void>;
@@ -88,6 +91,17 @@ export function useAdminUsers(enabled: boolean): UseAdminUsersReturn {
     [refresh]
   );
 
+  const bulkPermissions = useCallback(
+    async (ids: string[], add: number, remove: number) => {
+      try {
+        return await bulkUpdatePermissions(ids, add, remove);
+      } finally {
+        await refresh();
+      }
+    },
+    [refresh]
+  );
+
   const resetPassword = useCallback(async (id: string) => {
     const res = await resetUserPassword(id);
     return res.reset_url;
@@ -126,6 +140,7 @@ export function useAdminUsers(enabled: boolean): UseAdminUsersReturn {
     create,
     update,
     setDisabled,
+    bulkPermissions,
     resetPassword,
     resetMfa,
     revokeSessions,
