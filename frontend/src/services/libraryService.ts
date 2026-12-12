@@ -486,3 +486,11 @@ export async function deleteLibraryFile(fileId: string): Promise<void> {
     method: 'DELETE',
   });
 }
+
+/** Moves every file of an album to the recycle bin (admin, native mode). Seeding files are kept. */
+export async function deleteAlbumFiles(albumId: number | string): Promise<Schema<'AlbumDeleteFilesResponse'>> {
+  return apiRequest<Schema<'AlbumDeleteFilesResponse'>>(
+    `/api/library/albums/${encodeURIComponent(String(albumId))}/delete-files`,
+    { method: 'POST' }
+  );
+}

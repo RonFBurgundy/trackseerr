@@ -677,30 +677,35 @@ def _enrich_artists(db: Database, artists: list[dict[str, Any]]) -> list[dict[st
         results.append(a_dict)
     return _with_discovery_ids(db, results)
 
-def _unlink_library_file(db: Database, file_row: dict[str, Any]) -> None:
+def _unlink_library_file(db: Database, file_row: dict[str, Any]) -> Optional[str]:
     """Disposes of a library file's bytes on an admin's request through the recycle bin (or a permanent delete when that setting is on).
 
     A file outside the library root or inside a download client's folder is kept; a failure is logged, and a
-    recycle/delete lands in item history.
+    recycle/delete lands in item history. Returns None when the bytes are gone (or were already missing), else the
+    reason they were kept.
     """
     path = Path(file_row["file_path"])
     try:
         if not os.path.lexists(path):
-            return
+            return None
         mm = db.get_media_management_settings()
         library_root = _library_root(mm)
         if library_root is None:
             logger.warning("No library root folder is configured; %s was left on disk", path)
-            return
+            return "No library root folder is configured"
         result = dispose_for_settings(mm, library_root, path, _client_roots(db, mm))
     except OSError as exc:
         logger.warning("Failed to delete file %s from disk: %s", path, exc)
-        return
+        return f"Could not remove the file: {exc}"
     if result.status == "kept":
         logger.warning("Kept %s on disk: %s", path, result.reason)
-        return
-    if result.status not in ("recycled", "deleted") or not file_row.get("track_id"):
-        return
+        return str(result.reason or "Kept on disk")
+    if result.status == "missing":
+        return None
+    if result.status not in ("recycled", "deleted"):
+        return str(result.reason or "Kept on disk")
+    if not file_row.get("track_id"):
+        return None
     message = f"Moved {path.name} to the recycle bin" if result.status == "recycled" else f"Deleted {path.name} from disk"
     emit(
         db, "file_deleted", track_id=str(file_row["track_id"]), message=message,
@@ -709,6 +714,7 @@ def _unlink_library_file(db: Database, file_row: dict[str, Any]) -> None:
             "recycled_to": str(result.dest) if result.dest else None,
         },
     )
+    return None
 
 def _attach_album_at_home(db: Database, albums: list[dict[str, Any]]) -> None:
     """Adds physical_formats, file_sources and file_source_stores to each album dict, using two batched queries."""

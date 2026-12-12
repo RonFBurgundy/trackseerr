@@ -307,6 +307,16 @@ class ActivityStoreMixin:
             ).fetchone()
         return str(row[0])[len(REPLACEMENT_MESSAGE_PREFIX):] if row else None
 
+    def get_download_grab_trigger(self, download_id: str) -> Optional[str]:
+        """The ``trigger`` kind stamped on a download's newest ``grabbed`` history row, or None."""
+        with self.reader() as conn:
+            row = conn.execute(
+                'SELECT "trigger" FROM download_history WHERE event = \'grabbed\' AND download_id = ? '
+                "ORDER BY rowid DESC LIMIT 1",
+                (str(download_id),),
+            ).fetchone()
+        return str(row[0]) if row and row[0] else None
+
     def list_native_queue(
         self, page: int, page_size: int, sort_key: str, sort_dir: str
     ) -> tuple[list[dict[str, Any]], int]:

@@ -502,6 +502,16 @@ class AlbumsUpdatedResponse(ApiModel):
     skipped_excluded: Optional[int] = None
 
 
+class KeptFile(ApiModel):
+    path: str
+    reason: str
+
+
+class AlbumDeleteFilesResponse(ApiModel):
+    deleted: int
+    kept: list[KeptFile]
+
+
 class TracksUpdatedResponse(ApiModel):
     tracks_updated: int
     skipped_excluded: Optional[int] = None

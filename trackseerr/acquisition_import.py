@@ -40,7 +40,7 @@ from trackseerr.recycle_bin import (
     restore_recycled,
 )
 from trackseerr.import_quality_check import CHECK_OFF, check_files, normalize_check_mode
-from trackseerr.item_history import TRIGGER_MANUAL, download_trigger_kwargs, emit
+from trackseerr.item_history import TRIGGER_ISSUE, TRIGGER_MANUAL, download_trigger_kwargs, emit
 from trackseerr.library_health import clear_weak_match, record_weak_match
 from trackseerr.library_monitoring import NATIVE_MONITOR_OPTIONS
 from trackseerr.library import (
@@ -1936,7 +1936,9 @@ class ImportPipelineMixin(ImportCatalogMixin):
     ) -> bool:
         """True when the new file may replace the one on disk for the download's own track.
 
-        An explicit issue replacement always may. When the new file's quality or the quality profile cannot be
+        An explicit issue replacement always may, and so does a grab picked by hand (an interactive search or a
+        rejected-release replacement, trigger ``manual`` or ``issue``): the admin chose it, so a same-quality file
+        replaces the old one. Automatic grabs keep the rules below. When the new file's quality or the quality profile cannot be
         evaluated there is nothing to compare, so the grab replaces as it always did. When the download's release
         title parses to the same quality as the file's codec, score it against ``current_upgrade_floor`` just like
         the backlog search so same-tier higher-format-score upgrades are accepted; otherwise compare tiers.
@@ -1946,6 +1948,12 @@ class ImportPipelineMixin(ImportCatalogMixin):
                 return True
         except sqlite3.Error as exc:
             logger.warning("Could not look up replacement issue for %s: %s", job.download_id, safe_exc(exc))
+        try:
+            if db.get_download_grab_trigger(str(job.download_id)) in (TRIGGER_MANUAL, TRIGGER_ISSUE):
+                logger.info("Replacing %s: chosen by hand", job.download_id)
+                return True
+        except sqlite3.Error as exc:
+            logger.warning("Could not look up grab trigger for %s: %s", job.download_id, safe_exc(exc))
         new_quality = _quality_from_codec(metadata)
         old_quality = str(existing.get("quality_name") or "")
         if not new_quality:

@@ -2509,6 +2509,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/library/albums/{album_id}/delete-files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Delete Album Files
+         * @description Moves every file of the album's tracks to the recycle bin and keeps the album and its tracks.
+         *
+         *     A file that was kept on disk (outside the library, in a download client's folder, ...) keeps its record and is
+         *     listed in ``kept`` with the reason.
+         */
+        post: operations["delete_album_files_api_library_albums__album_id__delete_files_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/library/albums/{album_id}/monitored": {
         parameters: {
             query?: never;
@@ -7862,6 +7885,13 @@ export interface components {
             /** Collecting */
             collecting: boolean;
         };
+        /** AlbumDeleteFilesResponse */
+        AlbumDeleteFilesResponse: {
+            /** Deleted */
+            deleted: number;
+            /** Kept */
+            kept: components["schemas"]["KeptFile"][];
+        };
         /** AlbumMonitoredRequest */
         AlbumMonitoredRequest: {
             /**
@@ -10844,6 +10874,13 @@ export interface components {
             state: string;
             /** Task Id */
             task_id: string;
+        };
+        /** KeptFile */
+        KeptFile: {
+            /** Path */
+            path: string;
+            /** Reason */
+            reason: string;
         };
         /**
          * LastSearch
@@ -21726,6 +21763,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_album_files_api_library_albums__album_id__delete_files_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                album_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlbumDeleteFilesResponse"];
                 };
             };
             /** @description Validation Error */
