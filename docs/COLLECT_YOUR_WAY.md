@@ -16,7 +16,7 @@ If a link is missing, add it to the album or artist on MusicBrainz. Everyone who
 
 ## Getting it myself
 
-If you plan to buy or rip an album, turn on **Getting it myself** in the album's **⋯** menu or in its **Where to buy** menu. While it's on:
+If you plan to buy or rip an album, turn on **Getting it myself** in the album's **⋯** menu (on the artist page or in the album window). While it's on:
 
 - TrackSeerr doesn't search for the album or download it automatically. This covers the wanted search, requests, RSS, playlists, and grabs that are waiting out a delay.
 - The album stays on **Wanted > Missing** with a **Getting it myself** badge, so you don't lose track of it.
@@ -30,7 +30,7 @@ On **Discover**, albums you're getting yourself show a violet **GETTING IT** str
 
 ## At home: CDs, vinyl and tapes
 
-Open an album's **⋯** menu (or its **Where to buy** menu) and choose **At home…**. Tick the copies you own (CD, Vinyl, Cassette, Other) and pick what to do about a digital copy:
+Open an album's **⋯** menu and choose **At home…**. Tick the copies you own (CD, Vinyl, Cassette, Other) and pick what to do about a digital copy:
 
 - **I'll rip it**: the album becomes **Getting it myself** (violet light, no downloads) until your rip arrives through the inbox.
 - **Download one too**: the album is monitored as usual and TrackSeerr downloads it.

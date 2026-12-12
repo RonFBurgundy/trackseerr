@@ -37,6 +37,8 @@ heading becomes the version and date.
 - Concert cards are shorter and match the other Discover cards: the date runs down a spine on the left, the card shows the act and venue, and there's one pink **Tickets** button. Tap a card for the full details (time, venue, city, distance, lineup) with **Add to calendar**, **Download .ics** and **Tickets**. The Calendar page opens the same window.
 - When every monitored song on an album is missing, the automatic search and **Search selected** on Wanted now look for the whole album as one release first, so the songs come from one source instead of many. After two tries or three days without a whole album, it goes back to song by song. Albums you partly have are searched song by song as before.
 - **Reject current release** on an album now blocklists every release its files came from and looks for the whole album as one release, then song by song if none turns up. On a single song it works as before.
+- The album window and an album's **⋯** menu on the artist page now offer the same tools: Manual search, History, Import, Rename, Retag, Delete files, Getting it myself, At home, Where to buy, Exclude and Add to Collection. In the album window, the less-used ones sit under a new **⋯** button.
+- **Reject current release** has its own eject icon, so it no longer looks like Exclude. It's in every album's and song's **History**, including the one in the album window.
 
 ### Fixed
 
