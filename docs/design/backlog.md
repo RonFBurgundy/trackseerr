@@ -4,17 +4,6 @@ Persistent working list (orchestrator-maintained). Items here are NOT part of `v
 per-track credits, VA naming, Appears On/Remixes, single-compilation requests, misfiled detection and MB/AcoustID
 contributions. Priority: P1 = user-facing bug or data risk, P2 = noticeable friction, P3 = polish.
 
-## User QA list (2026-11-15)
-
-44. **DONE 2026-12-12 · P2 · Bulk edit user permissions.** Row selection on Settings → Users plus an "add / remove permissions for
-   selected users" action. Needs a bulk endpoint (`POST /api/admin/users/bulk-permissions` with `ids`, `add`, `remove`
-   bits), guarded so an admin can't strip their own admin bit, and the same `PermissionSwitches` component the
-   create/edit dialogs use. Start: `trackseerr/api/routes/admin_users.py` (`apply_user_changes`), `UsersPanel.tsx`.
-
-45. **DONE 2026-12-12 · P3 · Select individual pending requests to approve or reject together.** "Approve all" (2026-11-15) covers the
-   common case; per-row checkboxes on Requests → Pending would feed the existing `POST /api/requests/bulk-approve`
-   `ids` field. Add a matching bulk reject.
-
 ## Post-1.0 features
 
 35. **PARTLY DONE 2026-12-11 (1.0 slice: Getting it myself, inbox + scan webhook, where to buy) · P2 · Collect your way: ripping and buying, not only downloading** (requested 2026-11-07). Help users get music
@@ -39,6 +28,8 @@ contributions. Priority: P1 = user-facing bug or data risk, P2 = noticeable fric
     the library count for requests as usual, wherever they came from. A Discogs copy with **no files** is "owned on
     vinyl/CD, not ripped": it does not count as in the library, so requests and playlists still want a digital copy;
     the item shows the physical copy so the admin can choose to rip it. Store links live in the existing tools menu.
+    Also shipped with the 1.0 slice: **At home** (mark owned CDs, vinyl and tapes per album) and a per-file record of
+    where music came from, which covers the "owned on vinyl/CD, not ripped" state the Discogs piece needs.
     Still open after 1.0: CD rip logs, Discogs, Bandcamp collection sync. Requester uploads are #43, which revisits
     the admin-only decision.
 
@@ -72,16 +63,12 @@ contributions. Priority: P1 = user-facing bug or data risk, P2 = noticeable fric
 
 ## From the 2026-12-11 concerts round
 
-46. **DONE 2026-12-11 · P3 · Settings search can't find the concert keys.** Add Ticketmaster / SeatGeek / Edmtrain entries to
-    `frontend/src/components/layout/navSearchIndex.ts` (next to the AcoustID ones, leaf `metadata`).
-47. **P2 · A slow moment can reject a good release.** Root cause of the 2026-12-11 CI flake: the quality check's
-    0.25 s regex time budget (`safe_regex.Budget`, `decision_engine.evaluate_prepared`) ran out on a stalled CI worker,
-    so a valid release was rejected ("No acceptable releases…") instead of parked. Tests now use a generous budget
-    (conftest `_generous_regex_budget`), but the same can happen on a busy server: a budget overrun should mean "check
-    again later", not "reject". Separately, notification dispatcher threads (`Notify-*`) outlive test databases
+47. **P3 · Notification threads outlive test databases.** The main part of this item (a slow moment rejecting a good
+    release) shipped in e9b1cd17: a regex budget overrun now gets a second try with four times the budget before it
+    rejects. Still open: notification dispatcher threads (`Notify-*`) outlive test databases
     (`no such table: user_notification_prefs` warnings); stop them in test teardown.
-48. **P3 · Concerts follow-ups.** Edmtrain client waits on Ron's call about its terms (no combining with other
-    sources). SeatGeek and the row layout are done (2026-12-11).
+48. **P3 · Concerts follow-ups.** SeatGeek, Edmtrain (17b3885a) and the card layout all shipped. Still open: check
+    real SeatGeek and Edmtrain listings on a live instance once Ron has keys.
 
 ## Done
 
@@ -126,4 +113,10 @@ Shipped items, one line each. Details are in the commit and in `CHANGELOG.md`.
 - #37 · 2026-12-10 (86458e2d) · Discover chart cards show placeholder art that the preview has
 - #39 · 2026-12-10 (879fd23d) · Lidarr mode: For Me library check
 - #40 · 2026-12-10 (879fd23d) · For Me release-date strip can be 12 h stale
+- #38 · 2026-12-10 · Dropped: the partial badge on same-title releases was correct (ce01a95a)
 - #41 · 2026-12-10 (3911bffb, Self-Heal refile) · Clean up comma-joined "artists"
+- #46 · 2026-12-11 · Settings search finds the concert keys (Ticketmaster, SeatGeek, Edmtrain)
+- #47 (main part) · 2026-12-11 (e9b1cd17) · A slow moment no longer rejects a good release
+- #44 · 2026-12-12 (caffd0d3) · Bulk edit user permissions
+- #45 · 2026-12-12 (caffd0d3) · Select pending requests to approve or reject together
+- 2026-12-12 (0c81877a) · Held downloads re-grabbed for the same request; manual import now closes the request
