@@ -139,11 +139,14 @@ def bypass_reason(
 def item_key(
     request_id: Optional[str], album_id: Optional[str], track_id: Optional[str], artist: str, title: str, album: Optional[str]
 ) -> str:
-    """Canonical key: ``album:`` > ``track:`` > ``req:`` > name. (Rows also store every id; see ``find_pending_releases``.)"""
-    if album_id:
-        return f"album:{album_id}"
+    """Canonical key: ``track:`` > ``album:`` > ``req:`` > name. (Rows also store every id; see ``find_pending_releases``.)
+
+    A song outranks its album so a song search never shares (and overwrites) its album's parked row.
+    """
     if track_id:
         return f"track:{track_id}"
+    if album_id:
+        return f"album:{album_id}"
     if request_id:
         return f"req:{request_id}"
     return "name:" + "|".join(str(x or "").strip().lower() for x in (artist, title, album))

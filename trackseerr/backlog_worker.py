@@ -9,6 +9,7 @@
 from difflib import SequenceMatcher
 import dataclasses
 from dataclasses import dataclass, field
+from enum import Enum
 from datetime import datetime, timedelta, timezone
 import logging
 import sqlite3
@@ -204,6 +205,11 @@ def _matches_request(candidate: AcquisitionSearchResult, req: dict[str, Any]) ->
 # A track searched this recently is not searched again by a manual Wanted search.
 RECENT_SEARCH_WINDOW = timedelta(minutes=10)
 BACKOFF_WINDOW_DAYS = 14
+# A fully missing album is searched as one album; after this many album searches in the window, its songs are
+# searched one by one again so an album nobody shares as one folder still gets filled.
+ALBUM_FIRST_TRIES = 2
+# ...or once the first album search is older than this, whatever the attempt count says.
+ALBUM_FIRST_MAX_WAIT = timedelta(days=3)
 BACKOFF_STEPS: tuple[tuple[int, timedelta], ...] = (
     (24, timedelta(hours=24)),
     (16, timedelta(hours=12)),
@@ -243,6 +249,94 @@ def _backoff_key(item: tuple) -> Optional[str]:
     if item[4] is not None:
         return str(item[4])
     return _missing_ref(item[0], item[1]) if item[5] is not None else None
+
+
+def _is_native_missing_song(item: tuple) -> bool:
+    """A native library missing-song sweep item: no request, no playlist missing row, not an upgrade, has an album."""
+    return item[3] == "track" and item[4] is None and item[5] is None and item[7] is None and bool(item[9])
+
+
+def _album_first_fallback(attempt: Optional[tuple[int, str]], now: datetime) -> bool:
+    """True when an album's songs should be searched too: enough album searches, or the first one is too old."""
+    if attempt is None:
+        return False
+    count, first = attempt
+    if count >= ALBUM_FIRST_TRIES:
+        return True
+    try:
+        first_dt = datetime.fromisoformat(first.strip().replace("Z", "+00:00"))
+    except ValueError as exc:
+        logger.debug("Unparseable first album search time %r: %s", first, exc)
+        return False
+    if first_dt.tzinfo is None:
+        first_dt = first_dt.replace(tzinfo=timezone.utc)
+    return now - first_dt > ALBUM_FIRST_MAX_WAIT
+
+
+class _SweepOutcome(Enum):
+    """How a sweep item's search ended, so album-first knows whether to hold the album's songs back."""
+
+    HANDLED = "handled"  # grabbed, or parked by the delay profile
+    NOT_HANDLED = "not_handled"  # searched, nothing taken (or "getting it myself")
+    ERROR = "error"  # the search raised
+
+
+_SWEEP_ACTIVE_STATUSES = [
+    DownloadStatus.QUEUED.value,
+    DownloadStatus.DOWNLOADING.value,
+    DownloadStatus.IMPORTING.value,
+    DownloadStatus.COMPLETED.value,
+    DownloadStatus.WARNING.value,
+]
+
+
+def _warned_unplaced(download: dict[str, Any]) -> bool:
+    """A WARNING download that placed no files: it must not block the album's songs (nothing was imported)."""
+    return download.get("status") == DownloadStatus.WARNING.value and not download.get("placed_files")
+
+
+def _active_album_ids_any(db: Database) -> Optional[set[str]]:
+    """Albums with ANY active download (album-level or a song of it); None when the lookup failed."""
+    try:
+        rows = _pending_active_downloads(db.list_active_downloads(statuses=_SWEEP_ACTIVE_STATUSES))
+    except sqlite3.Error as exc:
+        logger.warning("Album-first skipped, could not list active downloads: %s", exc)
+        return None
+    return {str(d["album_id"]) for d in rows if d.get("album_id")}
+
+
+def _stamp_album_searched(db: Database, album_id: str) -> None:
+    """Mark the album's songs searched; a failure is logged and never undoes the grab."""
+    try:
+        db.mark_album_tracks_searched(album_id)
+    except sqlite3.Error as exc:
+        logger.warning("Failed to stamp tracks of album %s as searched: %s", album_id, exc)
+
+
+def _insert_album_items(
+    items: list[tuple], album_items: dict[str, tuple], album_only: set[str]
+) -> tuple[list[tuple], set[str]]:
+    """Insert each album item before its album's first song; every other item keeps its order."""
+    out: list[tuple] = []
+    inserted: set[str] = set()
+    for item in items:
+        if _is_native_missing_song(item):
+            album_id = str(item[9])
+            if album_id in album_items and album_id not in inserted:
+                inserted.add(album_id)
+                out.append(album_items[album_id])
+        out.append(item)
+    if inserted:
+        logger.info(
+            "Album-first: %d fully missing album(s) searched as one album (%d holding their songs back)",
+            len(inserted), len(album_only),
+        )
+    return out, album_only
+
+
+def _album_search_handled(res: dict[str, Any]) -> bool:
+    """An album search took the album: grabbed, or its release is parked by the delay profile."""
+    return bool(res.get("success") or res.get("delayed"))
 
 
 def _search_trigger(
@@ -312,6 +406,7 @@ class _SweepCollect:
     tag_cache: dict[str, list[str]] = field(default_factory=dict)
     active_req_ids: set[str] = field(default_factory=set)
     active_track_ids: set[str] = field(default_factory=set)
+    active_album_ids: set[str] = field(default_factory=set)
     active_artist_titles: set[tuple[str, str]] = field(default_factory=set)
     enable_upgrades: bool = True
     library_mode: str = "native"
@@ -559,7 +654,12 @@ class WantedBacklogWorker:
 
         def _run() -> None:
             tag_cache: dict[str, list[str]] = {}
+            album_grabbed, stop = self._wanted_album_first(db, runnable, replacement, actor_user_id)
+            if stop:
+                return
             for t in runnable:
+                if t.get("album_id") and str(t["album_id"]) in album_grabbed and not t.get("current_quality"):
+                    continue
                 try:
                     min_score: Optional[int] = None
                     qp_id = t.get("quality_profile_id")
@@ -609,18 +709,80 @@ class WantedBacklogWorker:
         thread.start()
         return len(runnable)
 
+    def _wanted_album_candidates(
+        self, db: Database, runnable: list[dict[str, Any]]
+    ) -> dict[str, dict[str, Any]]:
+        """Fully missing albums whose every monitored track is selected (and that have no active download).
+
+        Maps album id to the album's own info (artist, title, quality profile). Empty when nothing qualifies or the
+        lookups fail.
+        """
+        selected: dict[str, set[str]] = {}
+        for t in runnable:
+            if t.get("album_id") and t.get("track_id") and not t.get("current_quality"):
+                selected.setdefault(str(t["album_id"]), set()).add(str(t["track_id"]))
+        active = _active_album_ids_any(db)
+        if not selected or active is None:
+            return {}
+        try:
+            whole = db.fully_missing_album_ids(list(selected))
+            owned_by = db.monitored_track_ids_by_album(list(whole))
+        except sqlite3.Error as exc:
+            logger.warning("Manual wanted album-first search skipped, album lookup failed: %s", exc)
+            return {}
+        return {
+            a: info
+            for a, info in whole.items()
+            if a not in active and owned_by.get(a) and owned_by[a] <= selected[a] and info.get("artist") and info.get("album_title")
+        }
+
+    def _wanted_album_first(
+        self,
+        db: Database,
+        runnable: list[dict[str, Any]],
+        replacement: Optional[ReplacementSpec],
+        actor_user_id: Optional[str],
+    ) -> tuple[set[str], bool]:
+        """Search each fully selected, fully missing album as one album before its songs.
+
+        Returns the album ids that were taken (their songs are skipped) and whether the batch must stop (the
+        library manager switched to Lidarr, or Soulseek is not connected). An album that is not taken falls back
+        to song-by-song searching at once, since an admin asked for the search.
+        """
+        if replacement is not None:
+            return set(), False
+        grabbed: set[str] = set()
+        for album_id, info in sorted(self._wanted_album_candidates(db, runnable).items()):
+            try:
+                res = acquisition_coordinator.search_and_grab(
+                    artist=info["artist"],
+                    title=info["album_title"],
+                    album=info["album_title"],
+                    item_type="album",
+                    db=db,
+                    quality_profile_id=info.get("quality_profile_id"),
+                    album_id=album_id,
+                    trigger=_search_trigger(None, None, actor_user_id),
+                )
+                if res.get("mode_changed"):
+                    logger.info("Manual wanted search stopped: library manager switched to Lidarr")
+                    return grabbed, True
+                if _album_search_handled(res):
+                    grabbed.add(album_id)
+                    _stamp_album_searched(db, album_id)
+            except Exception as e:  # one failing album search must not abort the batch; its songs are searched next
+                logger.error("Manual wanted album search failed for '%s - %s': %s", info["artist"], info["album_title"], redact_text(str(e)))
+            if acquisition_coordinator.soulseek_offline_flagged():
+                logger.info("Manual wanted search stopped: Soulseek is not connected")
+                return grabbed, True
+            if self.pace_delay > 0:
+                time.sleep(min(float(self.pace_delay), 5.0))
+        return grabbed, False
+
     def _collect_active_downloads(self, ctx: _SweepCollect) -> None:
         """Query active downloads to populate deduplication sets."""
         try:
-            active_dls = ctx.db.list_active_downloads(
-                statuses=[
-                    DownloadStatus.QUEUED.value,
-                    DownloadStatus.DOWNLOADING.value,
-                    DownloadStatus.IMPORTING.value,
-                    DownloadStatus.COMPLETED.value,
-                    DownloadStatus.WARNING.value,
-                ]
-            )
+            active_dls = ctx.db.list_active_downloads(statuses=_SWEEP_ACTIVE_STATUSES)
         except Exception as e:
             logger.error("WantedBacklogWorker error querying active downloads: %s", e)
             active_dls = []
@@ -630,6 +792,9 @@ class WantedBacklogWorker:
         active_dls = _pending_active_downloads(active_dls)
         ctx.active_req_ids = {d["request_id"] for d in active_dls if d.get("request_id")}
         ctx.active_track_ids = {d["track_id"] for d in active_dls if d.get("track_id")}
+        ctx.active_album_ids = {
+            str(d["album_id"]) for d in active_dls if d.get("album_id") and not d.get("track_id") and not _warned_unplaced(d)
+        }
         ctx.active_artist_titles = {
             ((d.get("artist") or "").strip().lower(), (d.get("title") or "").strip().lower())
             for d in active_dls
@@ -912,7 +1077,11 @@ class WantedBacklogWorker:
                     (t.get("artist_name") or "").strip().lower(),
                     (t.get("track_title") or "").strip().lower(),
                 )
-                if t_id in ctx.active_track_ids or t_pair in ctx.active_artist_titles:
+                if (
+                    t_id in ctx.active_track_ids
+                    or t_pair in ctx.active_artist_titles
+                    or (t.get("album_id") and str(t["album_id"]) in ctx.active_album_ids)
+                ):
                     continue
                 artist_id = t.get("artist_id")
                 if not artist_id:
@@ -967,7 +1136,11 @@ class WantedBacklogWorker:
                     (t.get("artist_name") or "").strip().lower(),
                     (t.get("track_title") or "").strip().lower(),
                 )
-                if t_id in ctx.active_track_ids or t_pair in ctx.active_artist_titles:
+                if (
+                    t_id in ctx.active_track_ids
+                    or t_pair in ctx.active_artist_titles
+                    or (t.get("album_id") and str(t["album_id"]) in ctx.active_album_ids)
+                ):
                     continue
 
                 qp_id = t.get("quality_profile_id")
@@ -1051,8 +1224,12 @@ class WantedBacklogWorker:
 
     def _search_sweep_item(
         self, db: Database, item: tuple, stats: dict[str, int]
-    ) -> None:
-        """Search indexers and grab a release for a single backlog item."""
+    ) -> _SweepOutcome:
+        """Search indexers and grab a release for a single backlog item.
+
+        Returns HANDLED when the item was grabbed (or its release is parked by the delay profile), so the caller can
+        stop searching the songs of an album that was just taken as one release; ERROR when the search raised.
+        """
         (
             artist,
             title,
@@ -1067,6 +1244,7 @@ class WantedBacklogWorker:
         ) = item
 
         stats["items_checked"] += 1
+        outcome = _SweepOutcome.NOT_HANDLED
         trigger = _search_trigger(None, min_score)
         if missing_id is not None and req_id is None and track_id is None and album_id is None:
             trigger = dataclasses.replace(trigger, ref=_missing_ref(artist, title))
@@ -1088,9 +1266,11 @@ class WantedBacklogWorker:
                 # The admin is getting this album themselves: not a search, so no "searched" mark and no pacing.
                 stats["items_collecting"] = stats.get("items_collecting", 0) + 1
                 logger.info("WantedBacklogWorker skipped '%s - %s': getting it myself", artist, title)
-                return
+                return _SweepOutcome.NOT_HANDLED
             if track_id and not acquisition_coordinator.soulseek_offline_flagged():
                 db.mark_tracks_searched([str(track_id)])
+            if _album_search_handled(res):
+                outcome = _SweepOutcome.HANDLED
             if res.get("success"):
                 stats["items_grabbed"] += 1
                 logger.info(
@@ -1109,6 +1289,9 @@ class WantedBacklogWorker:
         except Exception as e:
             logger.error("Error during search_and_grab for '%s - %s': %s", artist, title, e)
             stats["errors"] += 1
+            outcome = _SweepOutcome.ERROR
+        if outcome is _SweepOutcome.HANDLED and item_type == "album" and album_id:
+            _stamp_album_searched(db, str(album_id))
 
         # Pacing delay between calls
         if self.pace_delay > 0 and not self._stop_event.is_set():
@@ -1117,6 +1300,72 @@ class WantedBacklogWorker:
                 step = min(0.2, self.pace_delay - slept)
                 self._stop_event.wait(step)
                 slept += step
+        return outcome
+
+    @staticmethod
+    def _album_first(
+        db: Database, items: list[tuple], active_album_any: Optional[set[str]] = None
+    ) -> tuple[list[tuple], set[str]]:
+        """Put one album search before the songs of every fully missing monitored album.
+
+        Only native missing-song items qualify (not requests, playlist missing rows or upgrades). Returns the new
+        item list and the album ids whose songs wait this pass (album search first; once the album was searched
+        ``ALBUM_FIRST_TRIES`` times, or its first album search is older than ``ALBUM_FIRST_MAX_WAIT``, the songs stay
+        in the pass as the fallback). Albums with any active download (even of one song) are left alone, and the
+        album item uses the album's own artist and quality profile (Various Artists and collab albums).
+        """
+        by_album: dict[str, tuple] = {}
+        for item in items:
+            if _is_native_missing_song(item):
+                by_album.setdefault(str(item[9]), item)
+        if not by_album:
+            return items, set()
+        try:
+            whole = db.fully_missing_album_ids(list(by_album))
+        except sqlite3.Error as exc:
+            logger.warning("Album-first search skipped, could not check which albums are fully missing: %s", exc)
+            return items, set()
+        album_items: dict[str, tuple] = {}
+        for album_id, info in whole.items():
+            if album_id in (active_album_any or ()) or not info.get("artist") or not info.get("album_title"):
+                continue
+            album_items[album_id] = (
+                info["artist"], info["album_title"], info["album_title"], "album", None, None,
+                info.get("quality_profile_id"), None, None, album_id,
+            )
+        try:
+            attempts = db.album_search_attempts(list(album_items), BACKOFF_WINDOW_DAYS)
+        except sqlite3.Error as exc:
+            logger.warning("Album-first attempt counts unavailable, searching songs too this pass: %s", exc)
+            return _insert_album_items(items, album_items, set())
+        now = datetime.now(timezone.utc)
+        album_only = {a for a in album_items if not _album_first_fallback(attempts.get(a), now)}
+        return _insert_album_items(items, album_items, album_only)
+
+    def _album_first_pass(self, db: Database, items: list[tuple]) -> tuple[list[tuple], set[str]]:
+        """``_album_first`` guarded by the active-download lookup (no album-first when it cannot be read)."""
+        active_album_any = _active_album_ids_any(db)
+        if active_album_any is None:
+            return items, set()
+        return self._album_first(db, items, active_album_any)
+
+    def _skip_sweep_item(
+        self, db: Database, item: tuple, search_stats: dict[str, tuple[int, str]], now: datetime, stats: dict[str, int]
+    ) -> bool:
+        """True when the item is excluded or backed off (and counts it in ``stats``)."""
+        hit = find_exclusion(
+            db,
+            artist=item[0],
+            title=item[1] if item[3] == "track" else None,
+            album=item[2] if item[3] == "track" else item[1],
+        )
+        if hit is not None:
+            stats["items_excluded"] += 1
+            return True
+        if is_backed_off(search_stats, _backoff_key(item), now):
+            stats["items_backed_off"] += 1
+            return True
+        return False
 
     def _sweep(self, db: Database) -> dict[str, int]:
         """Perform a backlog sweep across unfulfilled requests and missing tracks."""
@@ -1164,6 +1413,9 @@ class WantedBacklogWorker:
             logger.warning("Failed to query recent search stats for backoff: %s", exc)
             search_stats = {}
 
+        # Only native missing-song items qualify, so Lidarr mode (which collects none) passes through unchanged.
+        items, album_only = self._album_first_pass(db, items)
+        albums_grabbed: set[str] = set()
         now = datetime.now(timezone.utc)
         stopped_offline = False
         for item in items:
@@ -1175,22 +1427,17 @@ class WantedBacklogWorker:
             if not artist or not title:
                 continue
 
-            hit = find_exclusion(
-                db,
-                artist=item[0],
-                title=item[1] if item[3] == "track" else None,
-                album=item[2] if item[3] == "track" else item[1],
-            )
-            if hit is not None:
-                stats["items_excluded"] += 1
+            if _is_native_missing_song(item) and str(item[9]) in (albums_grabbed | album_only):
+                continue
+            if self._skip_sweep_item(db, item, search_stats, now, stats):
                 continue
 
-            key = _backoff_key(item)
-            if is_backed_off(search_stats, key, now):
-                stats["items_backed_off"] += 1
-                continue
-
-            self._search_sweep_item(db, item, stats)
+            outcome = self._search_sweep_item(db, item, stats)
+            if item[3] == "album" and item[9]:
+                if outcome is _SweepOutcome.HANDLED:
+                    albums_grabbed.add(str(item[9]))
+                elif outcome is _SweepOutcome.ERROR:
+                    album_only.discard(str(item[9]))  # the album search failed: search its songs in this pass
             if acquisition_coordinator.soulseek_offline_flagged():
                 logger.info("WantedBacklogWorker sweep stopped: Soulseek is not connected")
                 stopped_offline = True

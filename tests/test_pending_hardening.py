@@ -178,8 +178,9 @@ def test_endpoint_and_tick_race_grabs_once(db, clients, clock):
 # ---------------------------------------------------------------------------------------------- 2. canonical keys
 
 
-def test_item_key_prefers_album_then_track_then_request():
-    assert delay_gate.item_key("r", "a", "t", "x", "y", None) == "album:a"
+def test_item_key_prefers_track_then_album_then_request():
+    assert delay_gate.item_key("r", "a", "t", "x", "y", None) == "track:t"
+    assert delay_gate.item_key("r", "a", None, "x", "y", None) == "album:a"
     assert delay_gate.item_key("r", None, "t", "x", "y", None) == "track:t"
     assert delay_gate.item_key("r", None, None, "x", "y", None) == "req:r"
 
@@ -218,7 +219,9 @@ def test_clear_pending_for_item_matches_album_and_track_ids(db):
     db.upsert_pending_release({"item_key": "k-a", "album_id": "alb-1", **ts})
     db.upsert_pending_release({"item_key": "k-t", "track_id": "trk-1", **ts})
     db.upsert_pending_release({"item_key": "k-o", "track_id": "trk-2", **ts})
-    assert db.clear_pending_for_item(None, "alb-1", "trk-1") == 2
+    # a song matches only its own track rows; an album-level item only album-level rows
+    assert db.clear_pending_for_item(None, "alb-1", "trk-1") == 1
+    assert db.clear_pending_for_item(None, "alb-1", None) == 1
     assert db.clear_pending_for_item() == 0
     assert [r["item_key"] for r in db.list_pending_releases()] == ["k-o"]
 
