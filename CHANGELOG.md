@@ -25,7 +25,7 @@ heading becomes the version and date.
 - **Approve or reject selected requests**: tick requests on Requests → Pending to approve or reject just those.
 - **Edit permissions for several users at once** on Settings → Users. You still can't remove your own admin rights or demote the last admin.
 - **API key for scripts and AI agents**: a call with the API key now acts as a real account, the oldest admin by default. Add an `X-Api-User` header with a user's ID or username to act as that user, with only their permissions. Managing users and changing passwords or two-factor settings still need a person signed in.
-- **Delete files…** in the album window moves an album's files to the recycle bin and keeps the album. A monitored album goes back to Wanted. Files still seeding are kept.
+- **Delete files…** for an album lists its files so you can pick one, some or all, and moves them to the recycle bin while keeping the album. Deleted songs go back to Wanted, or tick **Also unmonitor these songs** so they aren't downloaded again. Files still seeding are kept.
 - Manual search shows each Soulseek user's upload speed, and whether they have a free slot or how many files are queued ahead of you. A new **Speed** sort puts free slots and the fastest users first.
 
 ### Changed
