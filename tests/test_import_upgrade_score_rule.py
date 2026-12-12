@@ -974,3 +974,55 @@ def test_floor_ignores_discarded_history_rows(tmp_path: Path, db: Database) -> N
         current_upgrade_floor(db, prof, "FLAC 16bit", track_id="trk-hb", album_id="alb-hb")
         == expected_floor
     )
+
+
+def _same_quality_grab(db: Database, tmp_path: Path, dl_id: str, trigger: str):
+    """A same-quality, no-better-score FLAC grab whose ``grabbed`` row carries ``trigger``; returns what the import left."""
+    music, staging, existing_path = _seed_track(
+        db, tmp_path, imported_release_title="Crazy P - Heartbreaker (Huxley Remix) [FLAC 16bit] [WEB]"
+    )
+    db.create_active_download(
+        ActiveDownload(
+            id=dl_id,
+            client_id="c1",
+            title="Crazy P - Heartbreaker (Huxley Remix) [FLAC 16bit]",
+            artist="Crazy P",
+            item_type="track",
+            status=DownloadStatus.DOWNLOADING.value,
+            download_hash=f"hash-{dl_id}",
+            album_id="alb-hb",
+            track_id="trk-hb",
+        )
+    )
+    db.record_download_event("grabbed", download_id=dl_id, trigger=trigger)
+    dl = staging / "Crazy.P.Heartbreaker.FLAC"
+    _flac(dl / "01 - Heartbreaker (Huxley Remix).flac", payload=b"replacement-16bit")
+    metas = {
+        "01 - Heartbreaker (Huxley Remix).flac": {
+            "title": "Heartbreaker (Huxley Remix)", "track_number": 1, "duration": 410.0, "bits_per_sample": 16,
+        }
+    }
+    stats, _, _ = _run_worker(db, dl, staging, metas)
+    return music, existing_path, stats
+
+
+def test_manual_grab_replaces_same_quality_file(tmp_path: Path, db: Database) -> None:
+    music, existing_path, stats = _same_quality_grab(db, tmp_path, "dl-hand", "manual")
+    assert stats["imported"] == 1
+    assert existing_path.read_bytes().endswith(b"replacement-16bit")
+    assert len(list((music / ".trackseerr-recycle").rglob("01 - Heartbreaker (Huxley Remix).flac"))) == 1
+    assert db.list_blocklist() == []
+
+
+def test_rejected_release_replacement_replaces_same_quality_file(tmp_path: Path, db: Database) -> None:
+    music, existing_path, stats = _same_quality_grab(db, tmp_path, "dl-rej", "issue")
+    assert stats["imported"] == 1
+    assert existing_path.read_bytes().endswith(b"replacement-16bit")
+    assert len(list((music / ".trackseerr-recycle").rglob("01 - Heartbreaker (Huxley Remix).flac"))) == 1
+
+
+def test_automatic_wanted_grab_still_needs_better_file(tmp_path: Path, db: Database) -> None:
+    music, existing_path, stats = _same_quality_grab(db, tmp_path, "dl-auto", "wanted")
+    assert not existing_path.read_bytes().endswith(b"replacement-16bit")
+    assert db.get_active_download("dl-auto")["error_message"] == NOT_BETTER_DISCARD_MESSAGE
+    assert not list((music / ".trackseerr-recycle").rglob("*.flac"))

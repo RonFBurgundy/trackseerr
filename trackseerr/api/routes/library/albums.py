@@ -2,6 +2,7 @@
 
 import logging
 import time
+from pathlib import Path
 from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
@@ -13,6 +14,7 @@ from trackseerr import lidarr_library
 from trackseerr.match_suggestions import MIN_SUGGEST_CONFIDENCE
 from trackseerr.api.dependencies import (
     get_db,
+    get_media_client,
     get_discovery_client,
     get_lidarr_client,
     get_mbid_enricher,
@@ -22,6 +24,7 @@ from trackseerr.api.dependencies import (
     track_admin_actor,
 )
 from trackseerr.api.schemas.library import (
+    AlbumDeleteFilesResponse,
     AlbumsUpdatedResponse,
     CommandResponse,
     LibraryAlbumRecord,
@@ -50,6 +53,8 @@ from trackseerr.exclusions import annotate_exclusions, find_exclusion
 from trackseerr.album_track_hydration import hydrate_album_tracks
 from trackseerr.clients.mbid_enricher import MbidEnricherClient
 from trackseerr import match_suggestions
+from trackseerr.media_servers import as_media_server
+from trackseerr.media_servers.refresh_scheduler import request_library_refresh
 from trackseerr.mb_seed import build_release_seed, link_album_release
 from trackseerr.storage import Database
 
@@ -545,6 +550,42 @@ def delete_album(
 
     success = db.delete_library_album(album_id)
     return {"success": success}
+
+
+@router.post("/albums/{album_id}/delete-files", dependencies=[Depends(require_core_tier), Depends(native_only), Depends(track_admin_actor)], response_model=AlbumDeleteFilesResponse, response_model_exclude_unset=True)
+def delete_album_files(
+    album_id: str,
+    db: Database = Depends(get_db),
+    media_client: Optional[Any] = Depends(get_media_client),
+    _admin: dict[str, Any] = Depends(require_admin),
+) -> dict[str, Any]:
+    """Moves every file of the album's tracks to the recycle bin and keeps the album and its tracks.
+
+    A file that was kept on disk (outside the library, in a download client's folder, ...) keeps its record and is
+    listed in ``kept`` with the reason.
+    """
+    album = db.get_library_album(album_id)
+    if album is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Album not found")
+
+    deleted = 0
+    kept: list[dict[str, str]] = []
+    folders: set[str] = set()
+    for t in db.list_library_tracks(album_id=album_id, limit=10000):
+        for f in db.list_library_files_for_track(t["id"]):
+            if not f.get("file_path"):
+                continue
+            reason = _unlink_library_file(db, f)
+            if reason is None:
+                db.delete_library_file(str(f["id"]))
+                deleted += 1
+                folders.add(str(Path(str(f["file_path"])).parent))
+            else:
+                kept.append({"path": str(f["file_path"]), "reason": reason})
+
+    if deleted:
+        request_library_refresh(as_media_server(media_client), reason="album files deleted", paths=sorted(folders), db=db)
+    return {"deleted": deleted, "kept": kept}
 
 
 @router.get(
