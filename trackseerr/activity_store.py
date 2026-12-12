@@ -156,6 +156,28 @@ class ActivityStoreMixin:
             self.conn.commit()
         return event_id
 
+    def release_held_for_request(
+        self, request_id: str, release_title: Optional[str], info_hash: Optional[str]
+    ) -> bool:
+        """True when this release (by title or info hash) already came back ``held`` for the request."""
+        clauses = []
+        params: list[Any] = [str(request_id)]
+        if release_title:
+            clauses.append("release_title = ?")
+            params.append(str(release_title))
+        if info_hash:
+            clauses.append("LOWER(info_hash) = LOWER(?)")
+            params.append(str(info_hash))
+        if not clauses:
+            return False
+        with self.reader() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM download_history WHERE event = 'held' AND request_id = ? "
+                f"AND ({' OR '.join(clauses)}) LIMIT 1",
+                params,
+            ).fetchone()
+        return row is not None
+
     def set_download_release_meta(
         self,
         download_id: str,

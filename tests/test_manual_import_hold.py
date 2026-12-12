@@ -24,6 +24,8 @@ from trackseerr.models import (
     LibraryArtist,
     LibraryFile,
     LibraryTrack,
+    MusicRequest,
+    RequestStatus,
 )
 from trackseerr.storage import SCHEMA_VERSION, Database
 
@@ -453,6 +455,51 @@ def test_commit_clears_warning_only_when_all_held_files_are_done(tmp_path, db, c
     assert row["status"] == "imported"
     assert not row["error_message"]
     assert row["unmatched_files"] == []
+
+
+def _link_request(db: Database, status: RequestStatus = RequestStatus.PROCESSING) -> None:
+    db.create_request(MusicRequest(
+        id="req-1", user_id="admin-1", item_type="track", title="One More Time", artist="Daft Punk",
+        status=status, cutoff_met=0,
+    ))
+    db.conn.execute("UPDATE active_downloads SET request_id = 'req-1' WHERE id = 'dl-1'")
+    db.conn.commit()
+
+
+def test_commit_marks_request_available_with_file_quality(tmp_path, db, client, headers):
+    music, files = _held_download(db, tmp_path, ["a.flac"])
+    _link_request(db)
+
+    out = _commit(client, headers, [_item(files[0], "trk-1", 1, "One More Time")])
+
+    assert out["imported_count"] == 1
+    req = db.get_request("req-1")
+    assert req["status"] == "available"
+    file_row = db.get_library_file_for_track("trk-1")
+    assert req["current_quality"] == file_row["quality_name"]
+    assert bool(req["cutoff_met"]) == bool(file_row["cutoff_met"])
+    assert db.get_request_catalog_link("req-1")[0] == "trk-1"
+
+
+def test_commit_failed_item_leaves_request_open(tmp_path, db, client, headers):
+    music, files = _held_download(db, tmp_path, ["a.flac"])
+    _link_request(db)
+
+    out = _commit(client, headers, [{"source_path": str(files[0].parent / "missing.flac")}])
+
+    assert out["failed_count"] == 1
+    req = db.get_request("req-1")
+    assert req["status"] == "processing"
+    assert db.get_request_catalog_link("req-1")[0] is None
+
+
+def test_commit_leaves_rejected_request_untouched(tmp_path, db, client, headers):
+    music, files = _held_download(db, tmp_path, ["a.flac"])
+    _link_request(db, RequestStatus.REJECTED)
+
+    _commit(client, headers, [_item(files[0], "trk-1", 1, "One More Time")])
+
+    assert db.get_request("req-1")["status"] == "rejected"
 
 
 def test_commit_clears_warning_when_remaining_files_no_longer_exist(tmp_path, db, client, headers):

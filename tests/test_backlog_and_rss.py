@@ -300,6 +300,48 @@ class TestWantedBacklogWorker:
             assert stats["items_grabbed"] == 0
             assert test_db.get_library_track("trk-remaster")["monitored"] is False
 
+    def _seed_owned_request(self, test_db, seeded_users, *, file_cutoff_met, linked, title="Whole Lot of BS"):
+        test_db.upsert_library_artist({"id": "art-fk", "name": "Funkadelic", "monitored": True})
+        test_db.upsert_library_album({"id": "alb-fk", "artist_id": "art-fk", "title": "Cosmic Slop", "monitored": True})
+        test_db.upsert_library_track({
+            "id": "trk-fk", "album_id": "alb-fk", "artist_id": "art-fk",
+            "title": "Whole Lot of BS - 1972 Version", "monitored": True,
+        })
+        test_db.upsert_library_file({
+            "track_id": "trk-fk", "file_path": "/music/Funkadelic/bs.mp3",
+            "quality_name": "MP3-320", "cutoff_met": file_cutoff_met,
+        })
+        test_db.create_request(MusicRequest(
+            id="req-fk", user_id=seeded_users["alice"]["id"], item_type="track", title=title,
+            artist="Funkadelic", status=RequestStatus.PROCESSING,
+        ))
+        if linked:
+            test_db.set_request_catalog("req-fk", status="seeded", track_id="trk-fk", album_id="alb-fk")
+
+    def _collect_request_items(self, test_db):
+        worker = WantedBacklogWorker()
+        with patch.object(acquisition_coordinator, "search_and_grab", MagicMock()):
+            items = worker._collect_sweep_items(test_db)
+        assert items is not None
+        return [i for i in items if i[4] == "req-fk"]
+
+    def test_request_owned_below_cutoff_searches_as_upgrade(self, test_db, seeded_users):
+        self._seed_owned_request(test_db, seeded_users, file_cutoff_met=False, linked=False,
+                                 title="Whole Lot of BS - 1972 Version")
+        items = self._collect_request_items(test_db)
+        assert len(items) == 1
+        assert items[0][7] is not None
+        req = test_db.get_request("req-fk")
+        assert req["cutoff_met"] == 0
+        assert req["current_quality"]
+
+    def test_request_linked_track_file_counts_as_owned(self, test_db, seeded_users):
+        self._seed_owned_request(test_db, seeded_users, file_cutoff_met=True, linked=True,
+                                 title="Totally Different Title")
+        assert self._collect_request_items(test_db) == []
+        req = test_db.get_request("req-fk")
+        assert req["status"] == "available"
+
     def test_missing_sweep_keeps_monitoring_when_multiple_editions_allowed(self, test_db, seeded_users):
         """Setting allow_multiple_editions True keeps missing tracks monitored and searched."""
         test_db.update_media_management_settings({"allow_multiple_editions": True})
