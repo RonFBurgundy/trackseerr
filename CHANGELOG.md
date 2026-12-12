@@ -35,6 +35,7 @@ heading becomes the version and date.
 - Links that leave TrackSeerr are pink everywhere: the album window now has a labelled **View on MusicBrainz** key next to a pink **Where to buy** key.
 - Settings switches no longer show their label twice.
 - Concert cards are shorter and match the other Discover cards: the date runs down a spine on the left, the card shows the act and venue, and there's one pink **Tickets** button. Tap a card for the full details (time, venue, city, distance, lineup) with **Add to calendar**, **Download .ics** and **Tickets**. The Calendar page opens the same window.
+- When every monitored song on an album is missing, the automatic search and **Search selected** on Wanted now look for the whole album as one release first, so the songs come from one source instead of many. After two tries or three days without a whole album, it goes back to song by song. Albums you partly have are searched song by song as before.
 
 ### Fixed
 
@@ -45,6 +46,7 @@ heading becomes the version and date.
 - Importing a request's download by hand now marks the request available and links it to the song you picked. If that copy is below your quality cutoff, later searches only take a better release, not the same file again.
 - Admin changes made with the API key, such as linking a playlist song to a library song, no longer fail with a server error.
 - A release you pick yourself, in Manual search or with **Reject current release**, now replaces your files even at the same quality (for example FLAC for FLAC). Before, it was thrown away as a duplicate. Automatic searches still need a better file.
+- With a delay profile on, a release waiting out its delay for an album and one waiting for a song from that album no longer cancel each other out.
 
 ## [0.10.17] - 2026-12-11
 
