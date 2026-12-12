@@ -134,12 +134,25 @@ def test_x_api_user_disabled_is_403(env):
     assert res.status_code == 403
 
 
-def test_api_key_no_admin_and_no_header_is_503(env):
+def test_api_key_with_no_admin_falls_back_to_machine_access(env):
     db = env["db"]
     db.set_disabled("admin-1", True)
     db.set_disabled("admin-2", True)
     res = env["client"].get("/api/missing/matches", headers=env["key"])
-    assert res.status_code == 503 and res.json()["detail"] == "No administrator account to act as"
+    assert res.status_code == 200
+    from trackseerr.api.dependencies import _api_key_principal
+
+    class _Req:
+        headers: dict = {}
+
+    assert _api_key_principal(_Req(), db)["id"] == "api_key_user"  # type: ignore[arg-type]
+
+
+def test_actor_id_is_none_for_machine_principal():
+    from trackseerr.api.dependencies import actor_id
+
+    assert actor_id({"id": "api_key_user"}) is None
+    assert actor_id({"id": "admin-1"}) == "admin-1"
 
 
 def test_api_key_still_refused_for_user_management_and_password_mfa(env):

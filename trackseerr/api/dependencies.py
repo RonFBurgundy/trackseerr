@@ -528,10 +528,14 @@ def _api_key_principal(request: Request, db: Database) -> dict[str, Any]:
     else:
         user = db.oldest_active_admin()
         if user is None:
-            logger.warning("API key used but no active administrator account exists to act as")
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="No administrator account to act as"
-            )
+            logger.debug("API key used but no active administrator exists; using machine principal")
+            return {
+                "id": "api_key_user",
+                "username": "api_key",
+                "is_admin": True,
+                "permissions": int(UserPermission.ADMIN),
+                "via_api_key": True,
+            }
     if user.get("permissions") is None:
         user["permissions"] = int(UserPermission.ADMIN if user.get("is_admin") else UserPermission.DEFAULT)
     elif int(user["permissions"]) & int(UserPermission.ADMIN):
@@ -650,7 +654,7 @@ def require_admin_or_permission(permission: UserPermission):
 def actor_id(user: dict[str, Any]) -> Optional[str]:
     """The user id to persist as an actor (an API-key call carries the real account it acts as)."""
     uid = user.get("id")
-    return str(uid) if uid else None
+    return str(uid) if uid and uid != "api_key_user" else None
 
 
 def require_admin(current_user: dict[str, Any] = Depends(get_current_user_or_api_key)) -> dict[str, Any]:
