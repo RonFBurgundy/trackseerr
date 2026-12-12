@@ -5,8 +5,9 @@ import time
 from pathlib import Path
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
+from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, status
 from fastapi.responses import RedirectResponse
+from pydantic import BaseModel, Field
 
 
 from trackseerr import art_pipeline
@@ -552,40 +553,71 @@ def delete_album(
     return {"success": success}
 
 
+class AlbumDeleteFilesRequest(BaseModel):
+    file_ids: Optional[list[str]] = Field(default=None, max_length=2000)
+    unmonitor: bool = False
+
+
+def _unmonitor_tracks(db: Database, album_id: str, track_ids: set[str]) -> int:
+    """Unmonitors the given tracks, and the album once none of its tracks is monitored. Returns the track count."""
+    count = 0
+    for tid in sorted(track_ids):
+        track = db.get_library_track(tid)
+        if track is None or not track.get("monitored"):
+            continue
+        if db.set_track_monitored(tid, False, by_hand=True):
+            count += 1
+    if count and not any(t.get("monitored") for t in db.list_library_tracks(album_id=album_id, limit=10000)):
+        db.set_album_monitored(album_id, False, cascade_tracks=False, by_hand=True)
+    return count
+
+
 @router.post("/albums/{album_id}/delete-files", dependencies=[Depends(require_core_tier), Depends(native_only), Depends(track_admin_actor)], response_model=AlbumDeleteFilesResponse, response_model_exclude_unset=True)
 def delete_album_files(
     album_id: str,
+    body: Optional[AlbumDeleteFilesRequest] = Body(None),
     db: Database = Depends(get_db),
     media_client: Optional[Any] = Depends(get_media_client),
     _admin: dict[str, Any] = Depends(require_admin),
 ) -> dict[str, Any]:
-    """Moves every file of the album's tracks to the recycle bin and keeps the album and its tracks.
+    """Moves the album's files (all, or only the ``file_ids`` given) to the recycle bin and keeps the album and tracks.
 
     A file that was kept on disk (outside the library, in a download client's folder, ...) keeps its record and is
-    listed in ``kept`` with the reason.
+    listed in ``kept`` with the reason. Ids that are not files of this album are ignored and counted in ``skipped``.
+    With ``unmonitor`` the tracks whose file was deleted are unmonitored (and the album too once none is left).
     """
     album = db.get_library_album(album_id)
     if album is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Album not found")
 
+    wanted = set(body.file_ids) if body is not None and body.file_ids is not None else None
     deleted = 0
     kept: list[dict[str, str]] = []
     folders: set[str] = set()
+    seen: set[str] = set()
+    deleted_tracks: set[str] = set()
     for t in db.list_library_tracks(album_id=album_id, limit=10000):
         for f in db.list_library_files_for_track(t["id"]):
+            fid = str(f["id"])
+            seen.add(fid)
+            if wanted is not None and fid not in wanted:
+                continue
             if not f.get("file_path"):
                 continue
             reason = _unlink_library_file(db, f)
             if reason is None:
-                db.delete_library_file(str(f["id"]))
+                db.delete_library_file(fid)
                 deleted += 1
+                deleted_tracks.add(str(t["id"]))
                 folders.add(str(Path(str(f["file_path"])).parent))
             else:
                 kept.append({"path": str(f["file_path"]), "reason": reason})
 
+    skipped = len(wanted - seen) if wanted is not None else 0
     if deleted:
         request_library_refresh(as_media_server(media_client), reason="album files deleted", paths=sorted(folders), db=db)
-    return {"deleted": deleted, "kept": kept}
+    unmonitored = _unmonitor_tracks(db, album_id, deleted_tracks) if body is not None and body.unmonitor else 0
+    return {"deleted": deleted, "kept": kept, "skipped": skipped, "unmonitored": unmonitored}
 
 
 @router.get(

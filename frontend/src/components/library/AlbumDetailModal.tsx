@@ -19,7 +19,7 @@ import type { ManualSearchTarget } from '@/types/manualSearch';
 import { AlbumTrackList } from './AlbumTrackList';
 import { ItemOriginCaption } from './ItemOriginCaption';
 import { AtHomeModal } from './AtHomeModal';
-import { AlbumDeleteFilesConfirm } from './AlbumDeleteFilesConfirm';
+import { DeleteFilesModal } from './DeleteFilesModal';
 import { AlbumExclusionDialogs } from './AlbumExclusionDialogs';
 import { ItemHistoryModal } from './ItemHistoryModal';
 import { sourceChip } from './physical';
@@ -415,7 +415,7 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
         onSaved={(updated) => onAlbumUpdated?.(updated)}
         onToast={onToast}
       />
-      <AlbumDeleteFilesConfirm
+      <DeleteFilesModal
         isOpen={deleteOpen}
         albumId={album ? album.id : null}
         onClose={() => setDeleteOpen(false)}

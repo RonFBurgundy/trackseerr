@@ -8,8 +8,18 @@ export interface UseAlbumDeleteFilesOptions {
 
 export interface UseAlbumDeleteFilesReturn {
   busy: boolean;
-  /** Moves the album's files to the recycle bin; resolves true when the request went through. Failures are toasted. */
-  deleteFiles: (albumId: number | string) => Promise<boolean>;
+  /**
+   * Moves the chosen files of an album to the recycle bin (`fileIds`), optionally unmonitoring their songs.
+   * Resolves true when the request went through. Failures are toasted.
+   */
+  deleteFiles: (albumId: number | string, fileIds: string[], unmonitor: boolean) => Promise<boolean>;
+}
+
+function resultMessage(deleted: number, kept: number, unmonitored: number): string {
+  let message = `Moved ${deleted} ${deleted === 1 ? 'file' : 'files'} to the recycle bin`;
+  if (kept > 0) message += ` · ${kept} kept (still seeding or outside the library)`;
+  if (unmonitored > 0) message += ` · ${unmonitored} unmonitored`;
+  return message;
 }
 
 /** "Delete files" for one album: owns the busy flag and the result toast. */
@@ -17,13 +27,11 @@ export function useAlbumDeleteFiles({ onToast }: UseAlbumDeleteFilesOptions): Us
   const [busy, setBusy] = useState<boolean>(false);
 
   const deleteFiles = useCallback(
-    async (albumId: number | string): Promise<boolean> => {
+    async (albumId: number | string, fileIds: string[], unmonitor: boolean): Promise<boolean> => {
       setBusy(true);
       try {
-        const result = await deleteAlbumFiles(albumId);
-        const kept = result.kept.length;
-        const moved = `Moved ${result.deleted} ${result.deleted === 1 ? 'file' : 'files'} to the recycle bin`;
-        onToast(kept > 0 ? `${moved} · ${kept} kept (still seeding or outside the library)` : moved, 'ok');
+        const result = await deleteAlbumFiles(albumId, { fileIds, unmonitor });
+        onToast(resultMessage(result.deleted, result.kept.length, result.unmonitored ?? 0), 'ok');
         return true;
       } catch (err: unknown) {
         onToast(errorMessage(err, 'Failed to delete files'), 'error');

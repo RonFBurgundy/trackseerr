@@ -15,7 +15,7 @@ export * from './AlbumTrackList';
 export * from './AlbumDetailModal';
 export * from './AddToCollectionModal';
 export * from './ArtistAlbumCard';
-export * from './AlbumDeleteFilesConfirm';
+export * from './DeleteFilesModal';
 export * from './AlbumExclusionDialogs';
 export * from './ArtistDetail';
 export * from './CollectionArt';
