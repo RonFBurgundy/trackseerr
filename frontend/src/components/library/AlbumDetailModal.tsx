@@ -8,7 +8,7 @@ import { useLidarrSearch } from '@/hooks/useLidarrSearch';
 import { useMbSubmit } from '@/hooks/useMbSubmit';
 import { useStoreLinks } from '@/hooks/useStoreLinks';
 import { errorMessage } from '@/services/apiClient';
-import { setAlbumCollecting } from '@/services/libraryService';
+import { getAlbumDetail, setAlbumCollecting } from '@/services/libraryService';
 import { ConfirmDialog, ExternalLinkKey, MonitorLed, ObsidianModal, StatusChip, OverflowMenu, TapeDeckButton, type ListRowAction, type OverflowMenuItem } from '@/components/ui';
 import { IssueDetailModal, IssueReportButton, IssueStatusChip, ReportIssueModal } from '@/components/issues';
 import { CoverImage } from './CoverImage';
@@ -133,8 +133,12 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
     const ok = await deleteFiles(album.id);
     setDeleteOpen(false);
     if (ok) {
-      onAlbumUpdated?.(album);
       void reload();
+      try {
+        onAlbumUpdated?.(await getAlbumDetail(album.id));
+      } catch (err: unknown) {
+        onToast(errorMessage(err, 'Could not refresh the album'), 'error');
+      }
     }
   };
 
