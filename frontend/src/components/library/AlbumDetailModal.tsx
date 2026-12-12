@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { BookmarkPlus, Disc, ExternalLink, FileText, Flag, FolderInput, House, ListFilter, Loader2, Search, ShoppingBag, Tag, User } from 'lucide-react';
+import { BookmarkPlus, Disc, ExternalLink, FileText, Flag, FolderInput, House, ListFilter, Loader2, Search, ShoppingBag, Tag, Trash2, User } from 'lucide-react';
 import type { AlbumItem, TrackItem } from '@/types/models';
+import { useAlbumDeleteFiles } from '@/hooks/useAlbumDeleteFiles';
 import { useAlbumTracks } from '@/hooks/useAlbumTracks';
 import { useLibraryInProgressView } from '@/hooks/useLibraryInProgress';
 import { useLidarrSearch } from '@/hooks/useLidarrSearch';
@@ -8,7 +9,7 @@ import { useMbSubmit } from '@/hooks/useMbSubmit';
 import { useStoreLinks } from '@/hooks/useStoreLinks';
 import { errorMessage } from '@/services/apiClient';
 import { setAlbumCollecting } from '@/services/libraryService';
-import { ExternalLinkKey, MonitorLed, ObsidianModal, StatusChip, OverflowMenu, TapeDeckButton, type ListRowAction, type OverflowMenuItem } from '@/components/ui';
+import { ConfirmDialog, ExternalLinkKey, MonitorLed, ObsidianModal, StatusChip, OverflowMenu, TapeDeckButton, type ListRowAction, type OverflowMenuItem } from '@/components/ui';
 import { IssueDetailModal, IssueReportButton, IssueStatusChip, ReportIssueModal } from '@/components/issues';
 import { CoverImage } from './CoverImage';
 import type { UseIssuesReturn } from '@/hooks/useIssues';
@@ -61,6 +62,8 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
   onOpenAlbum,
 }) => {
   const { tracks, loading, error, patchMonitored, patchAllMonitored, reload } = useAlbumTracks(album ? album.id : null);
+  const { busy: deleteBusy, deleteFiles } = useAlbumDeleteFiles({ onToast });
+  const [deleteOpen, setDeleteOpen] = useState<boolean>(false);
   const { settledVersion } = useLibraryInProgressView();
   const lastSettledRef = useRef<number>(settledVersion);
   useEffect(() => {
@@ -124,6 +127,16 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
     : album?.mb_release_group_id
       ? `https://musicbrainz.org/release-group/${album.mb_release_group_id}`
       : null;
+
+  const handleDeleteFiles = async (): Promise<void> => {
+    if (!album) return;
+    const ok = await deleteFiles(album.id);
+    setDeleteOpen(false);
+    if (ok) {
+      onAlbumUpdated?.(album);
+      void reload();
+    }
+  };
 
   const handleToggleCollecting = async (): Promise<void> => {
     if (!album) return;
@@ -256,6 +269,18 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
                 title="Retag files for this album"
               >
                 Retag files&hellip;
+              </TapeDeckButton>
+            )}
+            {isAdmin && !lidarrMode && (
+              <TapeDeckButton
+                size="sm"
+                variant="danger"
+                disabled={album === null || (album.track_file_count ?? 0) === 0}
+                onClick={() => setDeleteOpen(true)}
+                icon={<Trash2 className="h-3.5 w-3.5" />}
+                title="Move this album's files to the recycle bin"
+              >
+                Delete files&hellip;
               </TapeDeckButton>
             )}
             {mbAlbumUrl && (
@@ -440,6 +465,19 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
         onSaved={(updated) => onAlbumUpdated?.(updated)}
         onToast={onToast}
       />
+      <ConfirmDialog
+        isOpen={deleteOpen}
+        title="Delete this album's files?"
+        confirmLabel="Delete files"
+        onConfirm={() => void handleDeleteFiles()}
+        onCancel={() => setDeleteOpen(false)}
+        busy={deleteBusy}
+      >
+        <p>
+          The files go to the recycle bin. The album stays in your library, and if it&apos;s monitored TrackSeerr will
+          look for it again. Files a download client is still seeding are kept.
+        </p>
+      </ConfirmDialog>
       <ManualSearchModal target={searchTarget} onClose={() => setSearchTarget(null)} onToast={onToast} />
       <ReportIssueModal
         isOpen={reportTrack !== null}
