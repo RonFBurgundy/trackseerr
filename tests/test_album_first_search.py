@@ -452,3 +452,99 @@ def test_wanted_album_handled_stamps_tracks_searched(db, worker):
         _run_wanted(worker, db, _wanted_targets(db, "alb-1", ids))
     rows = db.conn.execute("SELECT last_searched_at FROM library_tracks WHERE album_id = 'alb-1'").fetchall()
     assert all(r[0] is not None for r in rows)
+
+
+# ------------------------------------------------------------------------------- gaps: held songs vs album download
+
+_TS = {"added_at": "2026-01-01T12:00:00Z", "release_at": "2026-01-01T13:00:00Z", "title": "t"}
+
+
+def test_album_grab_clears_held_song_releases_of_that_album(db):
+    from tests.test_pending_hardening import cand, grab
+
+    db.create_download_client(
+        {"id": "c-qbit", "name": "qBit", "driver_type": "qbittorrent", "host_url": "http://q:8080", "enabled": True}
+    )
+    _seed_album(db)
+    _park(db, "track:alb-1-t1", album_id="alb-1", track_id="alb-1-t1")
+    _park(db, "track:alb-2-t1", album_id="alb-2", track_id="alb-2-t1")
+    res, _ = grab(db, [cand()], album_id="alb-1")
+    assert res["success"] is True
+    assert [r["item_key"] for r in db.list_pending_releases()] == ["track:alb-2-t1"]
+
+
+def test_album_grab_keeps_request_song_holds(db):
+    _park(db, "track:a", album_id="alb-1", track_id="alb-1-t1", request_id="req-1")
+    _park(db, "track:b", album_id="alb-1", track_id="alb-1-t2")
+    _park(db, "album:alb-1", album_id="alb-1")
+    assert db.clear_track_pending_for_album("alb-1") == 1
+    assert sorted(r["item_key"] for r in db.list_pending_releases()) == ["album:alb-1", "track:a"]
+
+
+def test_held_song_release_dropped_while_album_downloads(db):
+    from datetime import datetime, timezone
+
+    from trackseerr import pending_worker
+
+    _seed_album(db)
+    _park(db, "track:alb-1-t1", album_id="alb-1", track_id="alb-1-t1")
+    row = db.find_pending_releases(None, "alb-1", "alb-1-t1")[0]
+    now = datetime(2026, 1, 1, 12, 30, tzinfo=timezone.utc)
+    assert pending_worker.stale_reason(db, row, now) is None
+    _download(db, "alb-1")
+    assert pending_worker.stale_reason(db, row, now) == "its album is downloading as one release"
+
+
+def test_pin_skipped_while_its_album_downloads_as_one_release(db):
+    from tests.test_reaudit_fix_pinned import _pin, _run_retry, _seed_slskd_client, _seed_track
+
+    _seed_slskd_client(db)
+    _seed_track(db, track_id="trk-1", album_id="alb-1", title="Track One")
+    _pin(db, release_id="alice::Music%2FTrack%20One.flac", track_id="trk-1", album_id="alb-1", title="Track One")
+    db.create_active_download(
+        ActiveDownload(
+            id="dl-alb", client_id="cl-slskd", download_hash="hh", title="Rare Album", artist="Rare Artist",
+            item_type="album", status=DownloadStatus.DOWNLOADING, album_id="alb-1",
+        )
+    )
+    counts, _drv, grab_mock = _run_retry(db)
+    grab_mock.assert_not_called()
+    assert counts["grabbed"] == 0 and counts["tried"] == 0
+
+
+def test_failed_album_research_does_not_fan_out_to_songs(db, worker):
+    from trackseerr.acquisition_worker import _research_after_failure
+    from trackseerr.backlog_worker import backlog_worker
+
+    _seed_album(db)
+    backlog_worker.pace_delay = 0.0
+    grab = _grab(False)
+    with patch.object(acquisition_coordinator, "search_and_grab", grab):
+        _research_after_failure(db, {"id": "dl-x", "album_id": "alb-1"}, "failed")
+        if backlog_worker.last_search_thread:
+            backlog_worker.last_search_thread.join(timeout=5.0)
+    assert _calls(grab) == [("album", "Big Album")]  # the sweep's tries/age rule decides about the songs
+
+
+def test_manual_wanted_album_search_still_falls_back_to_songs(db, worker):
+    ids = _seed_album(db)
+    grab = _grab(False)
+    with patch.object(acquisition_coordinator, "search_and_grab", grab):
+        _run_wanted(worker, db, _wanted_targets(db, "alb-1", ids))
+    assert len(_calls(grab)) == 4
+
+
+def test_album_served_window_does_not_skip_song_delay(db):
+    db.mark_delay_window_served("album:alb-1", "torrent", "2026-01-01T12:00:00Z", album_id="alb-1")
+    since = "2025-12-31T00:00:00Z"
+    assert db.delay_window_served_since("torrent", since, "track:alb-1-t1", "alb-1", "alb-1-t1") is None
+    assert db.delay_window_served_since("torrent", since, "album:alb-1", "alb-1", None) is not None
+
+
+def test_song_served_window_does_not_skip_album_delay(db):
+    db.mark_delay_window_served("track:alb-1-t1", "torrent", "2026-01-01T12:00:00Z", album_id="alb-1", track_id="alb-1-t1")
+    since = "2025-12-31T00:00:00Z"
+    assert db.delay_window_served_since("torrent", since, "album:alb-1", "alb-1", None) is None
+    assert db.delay_window_served_since("torrent", since, "track:alb-1-t1", "alb-1", "alb-1-t1") is not None
+    db.mark_delay_window_served("req:r1", "torrent", "2026-01-01T12:00:00Z", request_id="r1")
+    assert db.delay_window_served_since("torrent", since, "x", None, None, "r1") is not None

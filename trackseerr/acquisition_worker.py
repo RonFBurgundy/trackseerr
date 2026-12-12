@@ -447,7 +447,7 @@ def _research_after_failure(db: Database, item: dict[str, Any], reason: str) -> 
             return
         targets = db.list_wanted_search_targets(track_ids=track_ids) if track_ids else []
         if targets:
-            res = backlog_worker.queue_wanted_search(db, targets)
+            res = backlog_worker.queue_wanted_search(db, targets, song_fallback=False)
             logger.info("Re-searching %d track(s) after failed download %s (%s): %s", len(track_ids), item.get("id"), reason, res)
     except sqlite3.Error as exc:
         logger.warning("Could not queue re-search after failed download %s: %s", item.get("id"), exc)

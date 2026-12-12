@@ -2340,6 +2340,8 @@ class AcquisitionCoordinator:
         )
         try:  # any grab of the item supersedes whatever is parked for it, under any of its identifiers
             db.clear_pending_for_item(request_id, album_id, track_id)
+            if album_id and not track_id:  # an album grab also makes the album's parked song releases pointless
+                db.clear_track_pending_for_album(album_id)
         except sqlite3.Error as clear_err:
             logger.warning("Failed to clear pending releases for '%s': %s", top_candidate.title, type(clear_err).__name__)
         try:

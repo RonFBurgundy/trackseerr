@@ -366,13 +366,23 @@ class DelayProfileMixin:
         track_id: Optional[str] = None,
         request_id: Optional[str] = None,
     ) -> Optional[str]:
-        """Newest ``served_at >= since`` for ``protocol`` matching ``item_key`` or any non-empty id."""
+        """Newest ``served_at >= since`` for ``protocol`` matching ``item_key`` or the item's own rows.
+
+        Matches by kind like ``_pending_match``: a song matches its own track rows, an album-level item only
+        album-level rows (``track_id IS NULL``), and a request id its own rows, so an album's served window never
+        skips a song's delay (or the reverse).
+        """
         clauses = ["item_key = ?"]
         params: list[Any] = [item_key]
-        for column, value in (("album_id", album_id), ("track_id", track_id), ("request_id", request_id)):
-            if value:
-                clauses.append(f"{column} = ?")
-                params.append(str(value))
+        if track_id:
+            clauses.append("track_id = ?")
+            params.append(str(track_id))
+        elif album_id:
+            clauses.append("(album_id = ? AND track_id IS NULL)")
+            params.append(str(album_id))
+        if request_id:
+            clauses.append("request_id = ?")
+            params.append(str(request_id))
         norm_proto = (protocol or "").strip().lower()
         with self._lock:
             row = self.conn.execute(
@@ -497,6 +507,19 @@ class DelayProfileMixin:
             return 0
         with self._lock:
             cur = self.conn.execute(f"DELETE FROM pending_releases WHERE {where}", params)
+            self.conn.commit()
+            return int(cur.rowcount)
+
+    def clear_track_pending_for_album(self, album_id: str) -> int:
+        """Deletes the parked song-level releases of an album that was just grabbed as one release.
+
+        Rows that belong to a request (``request_id`` set) are kept; returns the number deleted.
+        """
+        with self._lock:
+            cur = self.conn.execute(
+                "DELETE FROM pending_releases WHERE album_id = ? AND track_id IS NOT NULL AND request_id IS NULL",
+                (str(album_id),),
+            )
             self.conn.commit()
             return int(cur.rowcount)
 

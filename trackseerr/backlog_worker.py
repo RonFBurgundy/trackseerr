@@ -599,6 +599,7 @@ class WantedBacklogWorker:
         targets: list[dict[str, Any]],
         replacement: Optional[ReplacementSpec] = None,
         actor_user_id: Optional[str] = None,
+        song_fallback: bool = True,
     ) -> dict[str, Any]:
         """Queues indexer searches for Wanted rows; returns ``{"queued": n}`` plus a ``message`` when nothing/less ran.
 
@@ -617,7 +618,9 @@ class WantedBacklogWorker:
                     skipped += 1
                 else:
                     fresh.append(t)
-            queued = self.search_wanted_tracks(db, fresh, replacement=replacement, actor_user_id=actor_user_id)
+            queued = self.search_wanted_tracks(
+                db, fresh, replacement=replacement, actor_user_id=actor_user_id, song_fallback=song_fallback
+            )
         out: dict[str, Any] = {"queued": queued}
         if skipped and queued:
             out["message"] = f"Skipped {skipped} searched in the last 10 minutes"
@@ -631,8 +634,12 @@ class WantedBacklogWorker:
         targets: list[dict[str, Any]],
         replacement: Optional[ReplacementSpec] = None,
         actor_user_id: Optional[str] = None,
+        song_fallback: bool = True,
     ) -> int:
         """Queues indexer searches for the given Wanted rows and returns how many were queued.
+
+        With ``song_fallback=False`` (a failed download's re-search) a fully missing album that was searched as one
+        album but not taken does not fan out to its songs; the sweep's tries/age rule decides that later.
 
         The searches run on a daemon thread, paced like the periodic sweep; each one goes through
         ``acquisition_coordinator.search_and_grab`` (which takes the native work guard itself). Rows that already
@@ -654,7 +661,7 @@ class WantedBacklogWorker:
 
         def _run() -> None:
             tag_cache: dict[str, list[str]] = {}
-            album_grabbed, stop = self._wanted_album_first(db, runnable, replacement, actor_user_id)
+            album_grabbed, stop = self._wanted_album_first(db, runnable, replacement, actor_user_id, song_fallback)
             if stop:
                 return
             for t in runnable:
@@ -742,10 +749,11 @@ class WantedBacklogWorker:
         runnable: list[dict[str, Any]],
         replacement: Optional[ReplacementSpec],
         actor_user_id: Optional[str],
+        song_fallback: bool = True,
     ) -> tuple[set[str], bool]:
         """Search each fully selected, fully missing album as one album before its songs.
 
-        Returns the album ids that were taken (their songs are skipped) and whether the batch must stop (the
+        Returns the album ids whose songs are skipped (taken, or with ``song_fallback=False`` just searched) and whether the batch must stop (the
         library manager switched to Lidarr, or Soulseek is not connected). An album that is not taken falls back
         to song-by-song searching at once, since an admin asked for the search.
         """
@@ -770,8 +778,12 @@ class WantedBacklogWorker:
                 if _album_search_handled(res):
                     grabbed.add(album_id)
                     _stamp_album_searched(db, album_id)
+                elif not song_fallback:
+                    grabbed.add(album_id)
             except Exception as e:  # one failing album search must not abort the batch; its songs are searched next
                 logger.error("Manual wanted album search failed for '%s - %s': %s", info["artist"], info["album_title"], redact_text(str(e)))
+                if not song_fallback:
+                    grabbed.add(album_id)
             if acquisition_coordinator.soulseek_offline_flagged():
                 logger.info("Manual wanted search stopped: Soulseek is not connected")
                 return grabbed, True
