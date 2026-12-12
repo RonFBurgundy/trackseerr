@@ -32,6 +32,7 @@ heading becomes the version and date.
 
 ### Fixed
 
+- Changing a playlist's users (or turning it on or off, or changing how it's monitored) no longer reloads the page and throws you back to the top; the change shows at once.
 - Upcoming shows no longer pick up the wrong artist from a word in an event title (a venue like "The Common", or "Kieran Campbell" for Campbell); a title has to name the act exactly. Shows that stop matching drop off at the next Concert Refresh, except ones you saved, and the same show no longer appears twice. Concert card buttons also fit on narrow phone cards.
 - A release is no longer rejected just because the server was busy for a moment while checking it against your quality profile; the check gets a second, longer try first.
 

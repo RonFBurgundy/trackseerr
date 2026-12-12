@@ -462,6 +462,7 @@ const SyncPlaylistsPanel: React.FC<PlaylistsViewProps> = ({
   const [isOverridesModalOpen, setIsOverridesModalOpen] = useState<boolean>(false);
   const [openTargets, setOpenTargets] = useState<ReadonlySet<string>>(new Set());
   const [openServers, setOpenServers] = useState<ReadonlySet<string>>(new Set());
+  const [optimisticTargets, setOptimisticTargets] = useState<Record<string, string[]>>({});
   const [optimisticExcludes, setOptimisticExcludes] = useState<Record<string, string[]>>({});
 
   useEffect(() => {
@@ -501,11 +502,29 @@ const SyncPlaylistsPanel: React.FC<PlaylistsViewProps> = ({
   };
 
   const handleTargetClick = async (playlist: Playlist, userIdStr: string) => {
-    const existing = playlist.targets;
+    const plId = String(playlist.id);
+    const existing = optimisticTargets[plId] ?? playlist.targets;
     const updated = existing.includes(userIdStr)
       ? existing.filter((id) => id !== userIdStr)
       : [...existing, userIdStr];
-    await onToggleTarget(playlist.id, updated);
+    setOptimisticTargets((prev) => ({ ...prev, [plId]: updated }));
+    try {
+      await onToggleTarget(playlist.id, updated);
+      setOptimisticTargets((prev) => {
+        if (prev[plId] !== updated) return prev;
+        const next = { ...prev };
+        delete next[plId];
+        return next;
+      });
+    } catch (err: unknown) {
+      setOptimisticTargets((prev) => {
+        const next = { ...prev };
+        delete next[plId];
+        return next;
+      });
+      await onPlaylistsChanged?.();
+      showToast(errorMessage(err, 'Could not update playlist users'), 'error');
+    }
   };
 
   const handleServerClick = async (playlist: Playlist, serverId: string) => {
@@ -643,7 +662,7 @@ const SyncPlaylistsPanel: React.FC<PlaylistsViewProps> = ({
       {toast && <ToastBanner message={toast.message} tone={toast.tone} />}
 
       {/* Loading state */}
-      {isLoading && (
+      {isLoading && playlists.length === 0 && (
         <div className="py-16">
           <CassetteLoader size="md" />
         </div>
@@ -656,7 +675,7 @@ const SyncPlaylistsPanel: React.FC<PlaylistsViewProps> = ({
         </div>
       )}
 
-      {!isLoading && playlists.length > 0 && (
+      {playlists.length > 0 && (
         <div aria-label="Playlists" className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 content-start">
           {playlists.map((pl) => {
             const missingCount = missingHook.missingCountByPlaylist[pl.id] || 0;
@@ -795,7 +814,7 @@ const SyncPlaylistsPanel: React.FC<PlaylistsViewProps> = ({
               )}
               {hasMediaServer && canTargetUsers && (
                 <SyncTargetsSection
-                  playlist={pl}
+                  playlist={{ ...pl, targets: optimisticTargets[String(pl.id)] ?? pl.targets }}
                   users={targetUsers}
                   serverLinks={serverLinksHook.groups}
                   isAdmin={isAdmin}
