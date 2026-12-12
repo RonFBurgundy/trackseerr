@@ -186,7 +186,7 @@ Using TrackSeerr:
 - [Buy it, rip it, or download it](docs/COLLECT_YOUR_WAY.md): where to buy, Getting it myself, At home, the inbox folder, CD rippers
 - [Upcoming shows near you](docs/CONCERTS.md): picking your city, show listings, calendar links, concert keys
 - [Library management](docs/LIBRARY.md): scanning, importing, tagging, renaming, MusicBrainz linking, quality, cleanup
-- [Webhooks for scripts and tools](docs/WEBHOOKS.md): the Import completed event and its payload
+- [Webhooks for scripts and tools](docs/WEBHOOKS.md): the Import completed event and what it sends
 
 Reference:
 

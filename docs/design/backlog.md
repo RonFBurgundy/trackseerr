@@ -119,4 +119,4 @@ Shipped items, one line each. Details are in the commit and in `CHANGELOG.md`.
 - #47 (main part) · 2026-12-11 (e9b1cd17) · A slow moment no longer rejects a good release
 - #44 · 2026-12-12 (caffd0d3) · Bulk edit user permissions
 - #45 · 2026-12-12 (caffd0d3) · Select pending requests to approve or reject together
-- 2026-12-12 (0c81877a) · Held downloads re-grabbed for the same request; manual import now closes the request
+- 2026-12-12 (0c81877a) · Held downloads were grabbed again for the same request. Manual import now closes the request
