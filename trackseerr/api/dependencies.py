@@ -512,6 +512,34 @@ def authenticate_request(
     return user
 
 
+def _api_key_principal(request: Request, db: Database) -> dict[str, Any]:
+    """The real account a valid API key acts as: ``X-Api-User`` (id or username) with that user's own
+    permissions, else the oldest active admin. Never elevates beyond the named user."""
+    requested = (request.headers.get("X-Api-User") or "").strip()
+    if requested:
+        user = db.get_user(requested) or db.get_user_by_username(requested)
+        if user is None:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Unknown user in X-Api-User")
+        state = db.get_auth_state(user["id"])
+        if user.get("disabled") or state["disabled"] or state["tombstoned"]:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN, detail="User in X-Api-User is deleted or disabled"
+            )
+    else:
+        user = db.oldest_active_admin()
+        if user is None:
+            logger.warning("API key used but no active administrator account exists to act as")
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="No administrator account to act as"
+            )
+    if user.get("permissions") is None:
+        user["permissions"] = int(UserPermission.ADMIN if user.get("is_admin") else UserPermission.DEFAULT)
+    elif int(user["permissions"]) & int(UserPermission.ADMIN):
+        user["is_admin"] = True
+    user["via_api_key"] = True
+    return user
+
+
 def get_current_user_or_api_key(
     request: Request,
     db: Database = Depends(get_db),
@@ -530,12 +558,7 @@ def get_current_user_or_api_key(
     )
     if api_key is not None:
         if db.validate_api_key(api_key):
-            return {
-                "id": "api_key_user",
-                "username": "api_key",
-                "is_admin": True,
-                "permissions": int(UserPermission.ADMIN),
-            }
+            return _api_key_principal(request, db)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid API key",
@@ -625,9 +648,9 @@ def require_admin_or_permission(permission: UserPermission):
 
 
 def actor_id(user: dict[str, Any]) -> Optional[str]:
-    """The user id to persist as an actor: None for non-user principals such as the API key."""
+    """The user id to persist as an actor (an API-key call carries the real account it acts as)."""
     uid = user.get("id")
-    return str(uid) if uid and uid != "api_key_user" else None
+    return str(uid) if uid else None
 
 
 def require_admin(current_user: dict[str, Any] = Depends(get_current_user_or_api_key)) -> dict[str, Any]:
@@ -652,12 +675,11 @@ async def track_admin_actor(current_user: dict[str, Any] = Depends(require_admin
     ``async`` on purpose: the ContextVar it sets lives in the request task and is copied into the thread the (sync)
     endpoint then runs in. The task ends with the request, so nothing leaks to other requests.
     """
-    actor_id = current_user.get("id")
     set_provenance(
         GrabTrigger(
             TRIGGER_USER,
             label=current_user.get("username"),
-            actor_user_id=str(actor_id) if actor_id and actor_id != "api_key_user" else None,
+            actor_user_id=actor_id(current_user),
         )
     )
 

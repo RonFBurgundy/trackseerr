@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 from trackseerr.item_history import TRIGGER_PLAYLIST, GrabTrigger
 from trackseerr.acquisition_coordinator import acquisition_coordinator
 from trackseerr.api.dependencies import (
+    actor_id,
     get_config,
     get_db,
     get_media_client,
@@ -511,12 +512,11 @@ def _playlist_trigger(db: Database, track: dict[str, Any], admin: dict[str, Any]
     """A missing track's grab comes from its playlist (ref = playlist id, label = playlist name)."""
     playlist_id = str(track.get("playlist_id") or "") or None
     playlist = db.get_playlist(playlist_id) if playlist_id else None
-    uid = admin.get("id")
     return GrabTrigger(
         TRIGGER_PLAYLIST,
         ref=playlist_id,
         label=(playlist or {}).get("name"),
-        actor_user_id=str(uid) if uid and uid != "api_key_user" else None,
+        actor_user_id=actor_id(admin),
     )
 
 

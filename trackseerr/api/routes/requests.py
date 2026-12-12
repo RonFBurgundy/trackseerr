@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 from trackseerr.acquisition_coordinator import acquisition_coordinator
 from trackseerr.redaction import redact_text
 from trackseerr.api.dependencies import (
+    actor_id,
     get_config,
     get_current_user,
     get_db,
@@ -316,7 +317,7 @@ def create_batch_requests(  # noqa: C901
         def _native_batch() -> None:
             if not native_is_configured(db):
                 return
-            actor_user_id = _actor_id(current_user)
+            actor_user_id = actor_id(current_user)
             fallback_username = current_user.get("username")
             for created in processing_items:
                 req_with_user = (
@@ -336,11 +337,6 @@ def create_batch_requests(  # noqa: C901
             logger.warning("Library manager kept changing; %d approved request(s) stay in processing", len(processing_items))
 
     return {"created": created_items, "count": len(created_items)}
-
-
-def _actor_id(user: dict[str, Any]) -> Optional[str]:
-    uid = user.get("id")
-    return str(uid) if uid and uid != "api_key_user" else None
 
 
 # Approval searches run one at a time so approving many requests doesn't fire many indexer searches at once.
@@ -471,7 +467,7 @@ def _mark_approved(db: Database, req: dict[str, Any], current_user: dict[str, An
     updated = db.get_request(request_id)
     record_request_event(
         db, "request_approved", req, message="Approved",
-        actor_user_id=_actor_id(current_user),
+        actor_user_id=actor_id(current_user),
     )
     res_req = updated or req
     dispatch_data = dict(res_req)
@@ -498,7 +494,7 @@ def approve_request(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Request not found")
 
     res_req = _mark_approved(db, req, current_user)
-    background_tasks.add_task(_dispatch_approved, db, config, [req], _actor_id(current_user), lidarr_client)
+    background_tasks.add_task(_dispatch_approved, db, config, [req], actor_id(current_user), lidarr_client)
     return res_req
 
 
@@ -525,7 +521,7 @@ def bulk_approve_requests(
         _mark_approved(db, req, current_user)
         approved.append(req)
     if approved:
-        background_tasks.add_task(_dispatch_approved, db, config, approved, _actor_id(current_user), lidarr_client)
+        background_tasks.add_task(_dispatch_approved, db, config, approved, actor_id(current_user), lidarr_client)
     return {"approved": len(approved), "skipped": skipped}
 
 
@@ -536,7 +532,7 @@ def _reject_one(db: Database, req: dict[str, Any], current_user: dict[str, Any])
     updated = db.get_request(request_id)
     record_request_event(
         db, "request_declined", req, message="Declined",
-        actor_user_id=_actor_id(current_user),
+        actor_user_id=actor_id(current_user),
     )
     res_req = updated or req
     dispatch_data = dict(res_req)
@@ -702,7 +698,7 @@ def retry_request(
                     item_type=item_type,
                     request_id=request_id,
                     db=db,
-                    trigger=request_trigger(db, req, kind=TRIGGER_RETRY, actor_user_id=_actor_id(_admin)),
+                    trigger=request_trigger(db, req, kind=TRIGGER_RETRY, actor_user_id=actor_id(_admin)),
                 )
                 if grab_res.get("success"):
                     grabbed = True

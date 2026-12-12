@@ -26,7 +26,7 @@ from trackseerr.acquisition_coordinator import (
     supports_partial_download,
 )
 from trackseerr import delay_gate
-from trackseerr.api.dependencies import get_db, require_admin, require_core_tier
+from trackseerr.api.dependencies import actor_id, get_db, require_admin, require_core_tier
 from trackseerr.api.schemas.acquisition import (
     BlocklistEntry,
     BlocklistRemovedResponse,
@@ -709,7 +709,7 @@ def _grab_release(payload: ManualGrabPayload, db: Database, admin: dict[str, Any
                 TRIGGER_MANUAL,
                 ref=payload.request_id,
                 label="Interactive search",
-                actor_user_id=str(admin["id"]) if admin.get("id") and admin["id"] != "api_key_user" else None,
+                actor_user_id=actor_id(admin),
             ),
         )
     except Exception as e:
@@ -816,7 +816,7 @@ def grab_pending_now(
         trigger = GrabTrigger(
             TRIGGER_MANUAL,
             label=str(admin.get("username") or "") or None,
-            actor_user_id=str(admin["id"]) if admin.get("id") and admin["id"] != "api_key_user" else None,
+            actor_user_id=actor_id(admin),
         )
         result = grab_pending(db, row, count_failure=False, trigger_override=trigger)
     except ModeChanged as exc:

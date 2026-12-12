@@ -37,6 +37,7 @@ from trackseerr.track_matching import (
     resolve_download_expected_tracks,
 )
 from trackseerr.api.dependencies import (
+    actor_id,
     get_db,
     get_media_client,
     require_admin,
@@ -374,7 +375,7 @@ def _prepare_commit(
     set_provenance(
         GrabTrigger(
             TRIGGER_MANUAL_IMPORT, label=_admin.get("username"),
-            actor_user_id=str(_admin["id"]) if _admin.get("id") and _admin["id"] != "api_key_user" else None,
+            actor_user_id=actor_id(_admin),
         )
     )
 

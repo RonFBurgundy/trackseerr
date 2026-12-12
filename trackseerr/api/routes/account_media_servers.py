@@ -24,11 +24,11 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
-_NON_ACCOUNT_IDS = frozenset({"api_key_user", "feed_token_user", "gateway_service"})
+_NON_ACCOUNT_IDS = frozenset({"feed_token_user", "gateway_service"})
 
 
 def _session_user(current_user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
-    if str(current_user.get("id")) in _NON_ACCOUNT_IDS:
+    if current_user.get("via_api_key") or str(current_user.get("id")) in _NON_ACCOUNT_IDS:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Account endpoints require a user session",

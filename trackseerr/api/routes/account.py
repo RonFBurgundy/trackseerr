@@ -48,7 +48,7 @@ PENDING_TTL_SECONDS = 10 * 60
 PENDING_MAX_ATTEMPTS = 5
 ACCOUNT_FAILURE_LIMIT = 5
 
-_NON_ACCOUNT_IDS = frozenset({"api_key_user", "feed_token_user", "gateway_service"})
+_NON_ACCOUNT_IDS = frozenset({"feed_token_user", "gateway_service"})
 
 _pending_lock = threading.Lock()
 # user_id -> (secret_b32, expires_at_monotonic, failed_attempts). Held in memory only; never persisted.
@@ -74,7 +74,7 @@ class PasswordAndCodeRequest(BaseModel):
 
 
 def account_user(current_user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
-    if str(current_user.get("id")) in _NON_ACCOUNT_IDS:
+    if current_user.get("via_api_key") or str(current_user.get("id")) in _NON_ACCOUNT_IDS:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account endpoints require a user session")
     return current_user
 

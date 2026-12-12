@@ -302,18 +302,15 @@ def test_recycle_purge_records_all_paths_with_one_lookup_and_bulk_write(db):  # 
         ("post", "/api/activity/history/h-1/failed", "native_mark_history_failed"),
     ],
 )
-def test_api_key_principal_is_not_persisted_as_actor(db, config, method, url, service_fn):  # noqa: F811
+def test_api_key_principal_is_persisted_as_its_real_account(db, config, method, url, service_fn):  # noqa: F811
     app = create_app(db=db, config=config)
     app.dependency_overrides[get_db] = lambda: db
     app.dependency_overrides[get_config] = lambda: config
-    app.dependency_overrides[require_admin] = lambda: {"id": "api_key_user", "username": "api", "is_admin": True}
     from fastapi.testclient import TestClient
 
-    with patch(f"trackseerr.activity_service.{service_fn}", return_value={"success": True, "message": "ok"}) as fn:
-        assert getattr(TestClient(app), method)(url).status_code == 200
-    assert fn.call_args.args[2] is None
-
-    app.dependency_overrides[require_admin] = lambda: {"id": "admin-1", "username": "admin_user", "is_admin": True}
+    app.dependency_overrides[require_admin] = lambda: {
+        "id": "admin-1", "username": "admin_user", "is_admin": True, "via_api_key": True,
+    }
     with patch(f"trackseerr.activity_service.{service_fn}", return_value={"success": True, "message": "ok"}) as fn:
         assert getattr(TestClient(app), method)(url).status_code == 200
     assert fn.call_args.args[2] == "admin-1"

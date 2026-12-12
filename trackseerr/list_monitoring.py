@@ -616,11 +616,7 @@ def list_actor(db: Database, preferred_user_id: Optional[str] = None) -> Optiona
         user = db.get_user(str(preferred_user_id))
         if user is not None:
             return user
-    admins = [u for u in db.list_users() if u.get("is_admin") and not u.get("disabled")]
-    if not admins:
-        return None
-    oldest = min(admins, key=lambda u: (str(u.get("created_at") or ""), str(u["id"])))
-    return db.get_user(str(oldest["id"])) or oldest
+    return db.oldest_active_admin()
 
 
 def _creator_may_use_mode(db: Database, playlist: dict[str, Any]) -> bool:
