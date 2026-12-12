@@ -1074,6 +1074,65 @@ class TestMusicRequestsAPI:
         res = client.post("/api/requests/bulk-approve", json={}, headers=alice_headers)
         assert res.status_code == 403
 
+    def test_bulk_reject_ids_rejects_pending_and_skips_others(
+        self, app_and_client, test_db, test_config, seeded_users
+    ):
+        _, client = app_and_client
+        admin_headers = _auth_headers(seeded_users["admin"], test_db, test_config)
+        ids = self._make_pending(test_db, seeded_users["alice"], 3)
+        test_db.update_request_status(ids[2], RequestStatus.PROCESSING)
+        with patch("trackseerr.api.routes.requests.notification_dispatcher") as mock_notify:
+            res = client.post(
+                "/api/requests/bulk-reject",
+                json={"ids": [ids[0], ids[1], ids[2], "no-such-id"]},
+                headers=admin_headers,
+            )
+        assert res.status_code == 200
+        assert res.json() == {"rejected": 2, "skipped": 2}
+        assert test_db.get_request(ids[0])["status"] == "rejected"
+        assert test_db.get_request(ids[1])["status"] == "rejected"
+        assert test_db.get_request(ids[2])["status"] == "processing"
+        assert mock_notify.dispatch.call_count == 2
+
+    def test_bulk_reject_requires_manage_permission(
+        self, app_and_client, test_db, test_config, seeded_users
+    ):
+        _, client = app_and_client
+        alice_headers = _auth_headers(seeded_users["alice"], test_db, test_config)
+        (rid,) = self._make_pending(test_db, seeded_users["alice"], 1)
+        res = client.post("/api/requests/bulk-reject", json={"ids": [rid]}, headers=alice_headers)
+        assert res.status_code == 403
+        assert test_db.get_request(rid)["status"] == "pending"
+
+    @pytest.mark.parametrize("body", [{}, {"ids": []}])
+    def test_bulk_reject_empty_ids_is_422(
+        self, app_and_client, test_db, test_config, seeded_users, body
+    ):
+        _, client = app_and_client
+        admin_headers = _auth_headers(seeded_users["admin"], test_db, test_config)
+        res = client.post("/api/requests/bulk-reject", json=body, headers=admin_headers)
+        assert res.status_code == 422
+
+    def test_single_reject_still_notifies(
+        self, app_and_client, test_db, test_config, seeded_users
+    ):
+        from trackseerr.models import NotificationEvent
+
+        _, client = app_and_client
+        admin_headers = _auth_headers(seeded_users["admin"], test_db, test_config)
+        (rid,) = self._make_pending(test_db, seeded_users["alice"], 1)
+        with (
+            patch("trackseerr.api.routes.requests.notification_dispatcher") as mock_notify,
+            patch("trackseerr.api.routes.requests.record_request_event") as mock_event,
+        ):
+            res = client.post(f"/api/requests/{rid}/reject", headers=admin_headers)
+        assert res.status_code == 200
+        assert res.json()["status"] == "rejected"
+        assert mock_event.call_args.args[1] == "request_declined"
+        mock_notify.dispatch.assert_called_once()
+        assert mock_notify.dispatch.call_args.args[0] == NotificationEvent.REQUEST_REJECTED
+        assert client.post("/api/requests/missing/reject", headers=admin_headers).status_code == 404
+
     def test_dispatch_approved_runs_searches_in_order(self, test_db, test_config, seeded_users):
         from trackseerr.api.routes.requests import _dispatch_approved
 
