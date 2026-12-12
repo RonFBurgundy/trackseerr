@@ -67,7 +67,7 @@ def admin_core_user(
     """An admin acting on core. 404 on the gateway tier; API-key callers are refused (a person must act)."""
     if tier_of(config) == "gateway":
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
-    if str(current_user.get("id")) == "api_key_user":
+    if current_user.get("via_api_key"):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="User management requires an administrator session, not an API key",

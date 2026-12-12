@@ -401,12 +401,12 @@ class TestWebPushFailureHandling:
 
 
 class TestUserNotificationsApi:
-    def test_api_key_user_gets_403(self, app_and_client, test_db):
-        """API-key pseudo user receives 403 on account notification routes."""
+    def test_api_key_acts_as_a_real_user_on_notification_routes(self, app_and_client, test_db):
+        """An API key acts as a real account, so it may read that account's notification inbox."""
         _, client = app_and_client
         api_key = test_db.get_api_key()
         res = client.get("/api/account/notifications/inbox", headers={"X-Api-Key": api_key})
-        assert res.status_code == status.HTTP_403_FORBIDDEN
+        assert res.status_code != status.HTTP_403_FORBIDDEN
 
     def test_inbox_ownership_isolation(self, app_and_client, test_db, test_config, seeded_users):
         """User Bob cannot read, mark, or delete Alice's inbox items."""

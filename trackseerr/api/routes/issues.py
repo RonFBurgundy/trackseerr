@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_vali
 from trackseerr.api.response_models import ApiModel
 
 from trackseerr.api.dependencies import (
+    actor_id,
     get_config,
     get_db,
     get_lidarr_client,
@@ -329,13 +330,12 @@ def _record_issue_event(
     db: Database, event: str, issue: dict[str, Any], user: dict[str, Any], message: str, **details: Any
 ) -> None:
     """``issue_opened`` / ``issue_resolved`` on the item an issue is about (library ids, else a name match)."""
-    uid = user.get("id")
     common: dict[str, Any] = {
         "message": message,
         "trigger": TRIGGER_USER,
         "trigger_ref": str(issue["id"]),
         "trigger_label": user.get("username"),
-        "actor_user_id": str(uid) if uid and uid != "api_key_user" else None,
+        "actor_user_id": actor_id(user),
         "request_id": issue.get("request_id"),
         "details": {"issue_id": issue["id"], "issue_type": issue.get("issue_type"), **details},
     }
