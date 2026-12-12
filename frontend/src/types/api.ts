@@ -991,6 +991,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/users/bulk-permissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bulk Update Permissions
+         * @description Adds and/or removes permission bits on many users, applying the single-user guards per id.
+         */
+        post: operations["bulk_update_permissions_api_admin_users_bulk_permissions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/users/{user_id}": {
         parameters: {
             query?: never;
@@ -5146,6 +5166,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/requests/bulk-reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bulk Reject Requests
+         * @description Rejects the given pending requests; missing or non-pending ids are skipped.
+         */
+        post: operations["bulk_reject_requests_api_requests_bulk_reject_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/requests/index": {
         parameters: {
             query?: never;
@@ -8268,6 +8308,52 @@ export interface components {
             message: string;
             /** Success */
             success: boolean;
+        };
+        /** BulkPermissionFailure */
+        BulkPermissionFailure: {
+            /** Detail */
+            detail: string;
+            /** Id */
+            id: string;
+        };
+        /** BulkPermissionsBody */
+        BulkPermissionsBody: {
+            /**
+             * Add
+             * @default 0
+             */
+            add: number;
+            /** Ids */
+            ids: string[];
+            /**
+             * Remove
+             * @default 0
+             */
+            remove: number;
+        };
+        /** BulkPermissionsResult */
+        BulkPermissionsResult: {
+            /** Failed */
+            failed: components["schemas"]["BulkPermissionFailure"][];
+            /** Unchanged */
+            unchanged: string[];
+            /** Updated */
+            updated: string[];
+        };
+        /**
+         * BulkRejectPayload
+         * @description Ids are required: there is no "reject everything" form.
+         */
+        BulkRejectPayload: {
+            /** Ids */
+            ids: string[];
+        };
+        /** BulkRejectResult */
+        BulkRejectResult: {
+            /** Rejected */
+            rejected: number;
+            /** Skipped */
+            skipped: number;
         };
         /** CalendarFeedCreated */
         CalendarFeedCreated: {
@@ -18917,6 +19003,39 @@ export interface operations {
             };
         };
     };
+    bulk_update_permissions_api_admin_users_bulk_permissions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkPermissionsBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkPermissionsResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     delete_admin_user_api_admin_users__user_id__delete: {
         parameters: {
             query?: never;
@@ -26264,6 +26383,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BulkApproveResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bulk_reject_requests_api_requests_bulk_reject_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkRejectPayload"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkRejectResult"];
                 };
             };
             /** @description Validation Error */
