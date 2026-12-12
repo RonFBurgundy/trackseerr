@@ -57,6 +57,7 @@ from trackseerr.library_monitoring import (
 from trackseerr.models import (
     DownloadStatus,
     NotificationEvent,
+    RequestStatus,
 )
 from trackseerr.notifications import (
     build_import_completed_payload,
@@ -835,6 +836,9 @@ def commit_manual_import(
     download_cleared = False
     if run.download_row is not None and str(run.download_row.get("status")) == DownloadStatus.WARNING.value:
         download_cleared = _settle_download_after_manual_import(db, run.download_row, run.results, run.media_settings)
+    if run.download_row is not None and run.download_row.get("request_id"):
+        if any(r.get("status") == "imported" for r in run.results):
+            _complete_request_after_manual_import(db, str(run.download_row["request_id"]), run.results)
 
     imported_paths = [
         r["destination_path"]
@@ -916,6 +920,33 @@ def _dispatch_manual_import_completed(
         )
     except Exception as ex:
         logger.warning("Failed to dispatch IMPORT_COMPLETED notification for manual import: %s", ex)
+
+def _complete_request_after_manual_import(
+    db: Database, request_id: str, results: list[dict[str, Any]]
+) -> None:
+    """Closes the request a manually imported download belongs to: available, file quality, catalog link."""
+    result = next((r for r in results if r.get("status") == "imported" and r.get("track_id")), None)
+    if result is None:
+        return
+    try:
+        request = db.get_request(request_id)
+        if request is None or str(request.get("status")) in ("rejected", "declined"):
+            return
+        db.update_request_status(request_id, RequestStatus.AVAILABLE)
+        file_row = db.get_library_file_for_track(str(result["track_id"])) or {}
+        db.update_request_quality(
+            request_id,
+            current_quality=file_row.get("quality_name"),
+            cutoff_met=1 if file_row.get("cutoff_met") else 0,
+        )
+        linked_track, _linked_album = db.get_request_catalog_link(request_id)
+        if linked_track is None:
+            db.set_request_catalog(
+                request_id, status="seeded", track_id=result["track_id"], album_id=result.get("album_id")
+            )
+    except sqlite3.Error as exc:
+        logger.warning("Could not complete request %s after manual import: %s", request_id, redact_text(str(exc)))
+
 
 def _settle_download_after_manual_import(
     db: Database,

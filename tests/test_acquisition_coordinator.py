@@ -1097,6 +1097,41 @@ def test_search_and_grab_uses_fallback(test_db):
     assert res["success"] is False
 
 
+def _held_search(test_db, trigger_kind, held_request="req-h", search_request="req-h"):
+    """Runs _search_and_grab with one candidate whose release was held for ``held_request``; returns ranked input."""
+    cand = AcquisitionSearchResult(
+        download_id="slsk-1", title="user/Funkadelic - Whole Lot of BS.flac", artist="Funkadelic",
+        item_type="track", source="slskd", protocol="soulseek",
+    )
+    test_db.record_download_event("held", None, request_id=held_request, release_title=cand.title)
+    seen: list = []
+
+    def fake_rank(**kwargs):
+        seen.extend(kwargs["candidates"])
+        return []
+
+    coord = AcquisitionCoordinator()
+    with patch.object(AcquisitionCoordinator, "search_with_fallback", return_value=[cand]), \
+         patch.object(AcquisitionCoordinator, "evaluate_and_rank", side_effect=fake_rank):
+        coord.search_and_grab(
+            "Funkadelic", "Whole Lot of BS", db=test_db, request_id=search_request,
+            trigger=GrabTrigger(trigger_kind),
+        )
+    return seen
+
+
+def test_wanted_search_skips_release_held_for_same_request(test_db):
+    assert _held_search(test_db, "wanted") == []
+
+
+def test_manual_trigger_keeps_previously_held_release(test_db):
+    assert len(_held_search(test_db, "manual")) == 1
+
+
+def test_held_release_for_other_request_is_not_skipped(test_db):
+    assert len(_held_search(test_db, "wanted", held_request="req-other")) == 1
+
+
 def test_search_all_indexers_logs_per_source(test_db, caplog):
     test_db.create_indexer(
         IndexerConfig(

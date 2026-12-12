@@ -756,17 +756,54 @@ class WantedBacklogWorker:
                 logger.warning("Failed to lookup files for owned track %s: %s", track_id, exc)
         return fallback
 
+    def _owned_for_request(self, ctx: _SweepCollect, r: dict[str, Any]) -> Optional[dict[str, Any]]:
+        """The owned track for a track request: its linked catalog track's file first, else a title match."""
+        try:
+            track_id, _album_id = ctx.db.get_request_catalog_link(str(r["id"]))
+            files = ctx.db.list_library_files_for_track(track_id) if track_id else []
+        except sqlite3.Error as exc:
+            logger.warning("Failed to read linked track for request %s: %s", r.get("id"), exc)
+            track_id, files = None, []
+        if track_id and files:
+            best = next((f for f in files if f.get("cutoff_met")), files[0])
+            track = ctx.db.get_library_track(track_id) or {}
+            return {
+                "id": track_id,
+                "title": track.get("title"),
+                "cutoff_met": bool(best.get("cutoff_met")),
+                "quality_name": best.get("quality_name"),
+            }
+        owned = find_owned_for_item(ctx.db, {"artist": r.get("artist")}, r.get("title") or "")
+        if owned and not owned.get("quality_name") and owned.get("id"):
+            try:
+                owned_files = ctx.db.list_library_files_for_track(str(owned["id"]))
+            except sqlite3.Error as exc:
+                logger.warning("Failed to lookup files for owned track %s: %s", owned["id"], exc)
+                owned_files = []
+            owned = {**owned, "quality_name": next((f["quality_name"] for f in owned_files if f.get("quality_name")), None)}
+        return owned
+
     def _skip_owned_track_request(
         self, ctx: _SweepCollect, r: dict[str, Any], is_upgrade: bool
     ) -> bool:
-        """Return True and update request state when a track request is already satisfied at cutoff."""
+        """Return True and update request state when a track request is already satisfied at cutoff.
+
+        When the owned copy is below cutoff, records its quality on the request (mutating ``r`` so the caller
+        searches it as an upgrade) and returns False.
+        """
         if r.get("item_type", "track") != "track":
             return False
-        owned = find_owned_for_item(
-            ctx.db,
-            {"artist": r.get("artist")},
-            r.get("title") or "",
-        )
+        owned = self._owned_for_request(ctx, r)
+        if owned and not owned.get("cutoff_met"):
+            quality = self._owned_cutoff_quality(ctx.db, owned, r.get("current_quality"))
+            try:
+                ctx.db.update_request_quality(r["id"], current_quality=quality, cutoff_met=0)
+            except sqlite3.Error as exc:
+                logger.warning("Failed to record owned quality for request %s: %s", r["id"], exc)
+                return False
+            r["current_quality"] = quality
+            r["cutoff_met"] = 0
+            return False
         if not (owned and owned.get("cutoff_met")):
             return False
         if is_upgrade:
@@ -812,6 +849,7 @@ class WantedBacklogWorker:
             is_upgrade = (r.get("status") == "available" or r.get("cutoff_met") == 0)
             if self._skip_owned_track_request(ctx, r, is_upgrade):
                 continue
+            is_upgrade = is_upgrade or r.get("cutoff_met") == 0
             min_score = None
             qp_id = r.get("quality_profile_id")
             if is_upgrade:

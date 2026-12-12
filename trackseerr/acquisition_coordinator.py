@@ -34,7 +34,15 @@ from trackseerr.clients.acquisition.slskd import SlskdNotLoggedInError
 from trackseerr.collecting import blocks_automatic_grab
 from trackseerr.exclusions import find_exclusion
 from trackseerr.indexer_status import indexer_status
-from trackseerr.item_history import GrabTrigger, emit, emit_named, trigger_kwargs
+from trackseerr.item_history import (
+    TRIGGER_ISSUE,
+    TRIGGER_MANUAL,
+    TRIGGER_USER,
+    GrabTrigger,
+    emit,
+    emit_named,
+    trigger_kwargs,
+)
 from trackseerr.library_manager import MODE_NATIVE, ModeChanged, work_guard
 from trackseerr.read_only import ReadOnlyBlocked, is_read_only, log_blocked
 from trackseerr.redaction import redact_text
@@ -641,6 +649,29 @@ def _apply_blocklist(
                     "indexer": None,
                 },
             }
+        kept.append(candidate)
+    return kept
+
+
+_HELD_RETRY_TRIGGERS = frozenset({TRIGGER_MANUAL, TRIGGER_ISSUE, TRIGGER_USER})
+
+
+def _drop_previously_held(
+    db: Database, request_id: str, candidates: list[AcquisitionSearchResult]
+) -> list[AcquisitionSearchResult]:
+    """Drops releases that already came back held (unmatched) for this request, so automation doesn't re-grab them."""
+    kept: list[AcquisitionSearchResult] = []
+    for candidate in candidates:
+        try:
+            held = db.release_held_for_request(
+                request_id, candidate.title, _extract_info_hash(candidate) or candidate.download_id
+            )
+        except sqlite3.Error as exc:
+            logger.warning("Held-release lookup failed for request %s: %s", request_id, exc)
+            held = False
+        if held:
+            logger.info("Skipping '%s' for request %s: it was already held as unmatched", candidate.title, request_id)
+            continue
         kept.append(candidate)
     return kept
 
@@ -1804,6 +1835,8 @@ class AcquisitionCoordinator:
         candidates = self.search_with_fallback(
             artist, title, album, db, context=search_context, dropped_candidates=dropped_candidates
         )
+        if request_id and trigger.kind not in _HELD_RETRY_TRIGGERS:
+            candidates = _drop_previously_held(db, request_id, candidates)
 
         # 3. Evaluate and rank (protocol preference comes from the delay profile that applies to this artist)
         tags = delay_gate.artist_tags(db, artist)
