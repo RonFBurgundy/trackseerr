@@ -1,0 +1,131 @@
+import React, { useCallback } from 'react';
+import { CalendarCheck, CalendarPlus, Download, Ticket } from 'lucide-react';
+import type { ConcertShow } from '@/types/concerts';
+import { ObsidianModal, TapeDeckButton } from '@/components/ui';
+import { downloadShowCalendar } from '@/services/concertService';
+import { errorMessage } from '@/services/apiClient';
+import {
+  OUT_LINK_CLASS,
+  formatDistance,
+  formatShowDate,
+  providerLabel,
+  showHeadliner,
+  showLinkLabel,
+  showStartTime,
+} from './showFormat';
+
+export interface ShowDetailModalProps {
+  show: ConcertShow | null;
+  onClose: () => void;
+  onToggleSaved: (show: ConcertShow) => void;
+  onToast?: (message: string, tone?: 'ok' | 'error') => void;
+}
+
+export const ShowDetailModal: React.FC<ShowDetailModalProps> = ({ show, onClose, onToggleSaved, onToast }) => {
+  const showId = show?.id ?? null;
+
+  const handleDownload = useCallback(async (): Promise<void> => {
+    if (showId === null) return;
+    try {
+      await downloadShowCalendar(showId);
+    } catch (err: unknown) {
+      onToast?.(errorMessage(err, 'Could not download the calendar file'), 'error');
+    }
+  }, [showId, onToast]);
+
+  if (!show) return null;
+
+  const headliner = showHeadliner(show);
+  const time = showStartTime(show);
+  const dateLine = [formatShowDate(show.local_date), time].filter(Boolean).join(' · ');
+  const place = [show.city, show.region, show.country_code].filter((p): p is string => Boolean(p)).join(', ');
+  const meta = [formatDistance(show.distance_km), providerLabel(show.provider)].filter(Boolean).join(' · ');
+  const lineup = show.artists.length > 1
+    ? [
+        ...show.artists.filter((a) => a.role === 'headliner'),
+        ...show.artists.filter((a) => a.role !== 'headliner'),
+      ]
+    : [];
+
+  return (
+    <ObsidianModal
+      isOpen
+      onClose={onClose}
+      title="Show"
+      subtitle={headliner}
+      maxWidth="sm:max-w-md"
+      footer={
+        <div className="flex w-full flex-col items-stretch justify-end gap-2 sm:flex-row sm:items-center">
+          <TapeDeckButton
+            type="button"
+            size="md"
+            onClick={() => void handleDownload()}
+            icon={<Download className="h-3.5 w-3.5" />}
+          >
+            Download .ics
+          </TapeDeckButton>
+          <TapeDeckButton
+            type="button"
+            size="md"
+            variant={show.saved ? 'default' : 'amber'}
+            aria-pressed={show.saved}
+            onClick={() => onToggleSaved(show)}
+            icon={show.saved ? <CalendarCheck className="h-3.5 w-3.5" /> : <CalendarPlus className="h-3.5 w-3.5" />}
+          >
+            {show.saved ? 'Saved to calendar' : 'Add to calendar'}
+          </TapeDeckButton>
+          {show.ticket_url && (
+            <a
+              href={show.ticket_url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={`${OUT_LINK_CLASS} h-10 sm:h-9`}
+            >
+              <Ticket className="h-3.5 w-3.5 shrink-0" />
+              {showLinkLabel(show)}
+            </a>
+          )}
+        </div>
+      }
+    >
+      <div className="space-y-4">
+        <div className="flex items-start gap-3 sm:gap-4">
+          {show.image_url ? (
+            <img
+              src={show.image_url}
+              alt=""
+              width={112}
+              height={112}
+              decoding="async"
+              className="h-28 w-28 shrink-0 rounded-[3px] border border-[#222222] object-cover"
+            />
+          ) : (
+            <div className="flex h-28 w-28 shrink-0 items-center justify-center rounded-[3px] border border-[#222222] bg-[#151515]">
+              <Ticket className="h-10 w-10 text-neutral-600" />
+            </div>
+          )}
+          <div className="min-w-0 flex-1 space-y-1">
+            <h4 className="break-words text-sm font-bold text-white sm:text-base">{headliner}</h4>
+            {show.name !== headliner && <p className="break-words text-sm text-neutral-300">{show.name}</p>}
+            <p className="break-words text-xs font-semibold text-neutral-200">{dateLine}</p>
+            {show.venue_name && <p className="break-words text-xs text-neutral-300">{show.venue_name}</p>}
+            {place && <p className="break-words text-xs text-neutral-400">{place}</p>}
+            {meta && <p className="break-words font-mono text-micro text-neutral-500">{meta}</p>}
+          </div>
+        </div>
+        {lineup.length > 0 && (
+          <div>
+            <h5 className="mb-1 font-mono text-micro font-bold uppercase tracking-wider text-neutral-500">Lineup</h5>
+            <ul className="space-y-0.5">
+              {lineup.map((a, i) => (
+                <li key={`${a.artist_name}-${i}`} className="break-words text-xs text-neutral-300">
+                  {a.artist_name}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
+    </ObsidianModal>
+  );
+};

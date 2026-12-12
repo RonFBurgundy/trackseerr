@@ -2,7 +2,8 @@ import React, { useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Loader2, Rss } from 'lucide-react';
 import { PageFrame } from '@/components/layout';
 import { TactileSwitch, TapeDeckButton, ToastBanner } from '@/components/ui';
-import { CalendarAgenda, CalendarGrid, CalendarShowDetail, CalendarSubscribeModal } from '@/components/calendar';
+import { CalendarAgenda, CalendarGrid, CalendarSubscribeModal } from '@/components/calendar';
+import { ShowDetailModal } from '@/components/concerts';
 import { useSavedShows } from '@/hooks/useConcerts';
 import type { ConcertShow } from '@/types/concerts';
 import { useCalendar } from '@/hooks/useCalendar';
@@ -143,10 +144,15 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onNavigate, tabs }) 
         <CalendarAgenda items={items} onNavigateToAlbum={handleOpenAlbum} shows={visibleShows} onOpenShow={setOpenShow} />
       </div>
 
-      <CalendarShowDetail
+      <ShowDetailModal
         show={openShow}
         onClose={() => setOpenShow(null)}
-        onRemove={(show) => void savedShows.toggleSaved(show)}
+        onToggleSaved={(show) => {
+          const wasSaved = show.saved;
+          void savedShows.toggleSaved(show);
+          if (wasSaved) setOpenShow(null);
+        }}
+        onToast={showToast}
       />
 
       {/* Subscribe Modal */}

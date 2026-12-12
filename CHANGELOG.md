@@ -28,6 +28,7 @@ heading becomes the version and date.
 
 - Links that leave TrackSeerr are pink everywhere: the album window now has a labelled **View on MusicBrainz** key next to a pink **Where to buy** key.
 - Settings switches no longer show their label twice.
+- Concert cards are shorter and match the other Discover cards: the date runs down a spine on the left, the card shows the act and venue, and there's one pink **Tickets** button. Tap a card for the full details (time, venue, city, distance, lineup) with **Add to calendar**, **Download .ics** and **Tickets**. The Calendar page opens the same window.
 
 ### Fixed
 

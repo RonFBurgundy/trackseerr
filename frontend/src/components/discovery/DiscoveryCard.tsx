@@ -4,6 +4,7 @@ import type { AudioPreviewTrack, DiscoveryItem, DiscoveryStatus } from '@/types/
 import { MachinedCard, StatusChip, TapeDeckButton } from '@/components/ui';
 import type { StatusTone } from '@/components/ui';
 import { ArtistNameLink } from './ArtistNameLink';
+import { formatSpineDate } from './spineDate';
 import { isOwnedStatus, isPendingStatus } from './profileItems';
 
 export interface DiscoveryCardProps {
@@ -21,24 +22,6 @@ interface ReleaseBadgeMeta {
   tone: StatusTone;
   label: string;
   hint: string;
-}
-
-function formatSpineDate(releaseDate: string | null | undefined): string | null {
-  if (!releaseDate) return null;
-  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(releaseDate);
-  const date = match
-    ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
-    : new Date(releaseDate);
-  if (Number.isNaN(date.getTime())) return releaseDate;
-
-  const includeYear = date.getFullYear() !== new Date().getFullYear();
-  return new Intl.DateTimeFormat(undefined, {
-    month: 'short',
-    day: 'numeric',
-    ...(includeYear ? { year: 'numeric' } : {}),
-  })
-    .format(date)
-    .toUpperCase();
 }
 
 function getReleaseStatusMeta(

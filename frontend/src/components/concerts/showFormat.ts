@@ -27,8 +27,9 @@ export function showHeadliner(show: ConcertShow): string {
   return headliner?.artist_name ?? show.name;
 }
 
+/** Card line: the venue, or the city when the venue is unknown. */
 export function showPlace(show: ConcertShow): string {
-  return [show.venue_name, show.city].filter((part): part is string => Boolean(part)).join(' · ');
+  return show.venue_name || show.city || '';
 }
 
 export function formatDistance(distanceKm: number | null | undefined): string | null {
@@ -43,3 +44,11 @@ export function showLinkLabel(show: ConcertShow): string {
 
 export const OUT_LINK_CLASS =
   'inline-flex items-center justify-center gap-1.5 h-9 sm:h-8 px-3 rounded-[3px] border border-[#ba478f]/40 bg-[#ba478f]/20 text-[#e599cf] hover:bg-[#ba478f]/30 text-xs font-semibold uppercase tracking-wider select-none';
+
+/** Local start time ("7:30 PM") from `starts_at`, or null when absent or unparseable. */
+export function showStartTime(show: ConcertShow): string | null {
+  if (!show.starts_at) return null;
+  const date = new Date(show.starts_at);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+}

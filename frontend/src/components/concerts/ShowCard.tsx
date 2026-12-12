@@ -1,18 +1,10 @@
-import React, { useCallback } from 'react';
-import { CalendarCheck, CalendarPlus, Download, ExternalLink, Ticket } from 'lucide-react';
+import React, { useState } from 'react';
+import { CalendarCheck, Info, Ticket } from 'lucide-react';
 import type { ConcertShow } from '@/types/concerts';
-import { MachinedCard, OverflowMenu, TapeDeckButton, type OverflowMenuItem } from '@/components/ui';
-import { downloadShowCalendar } from '@/services/concertService';
-import { errorMessage } from '@/services/apiClient';
-import {
-  OUT_LINK_CLASS,
-  formatDistance,
-  formatShowDate,
-  providerLabel,
-  showHeadliner,
-  showLinkLabel,
-  showPlace,
-} from './showFormat';
+import { MachinedCard, StatusChip, TapeDeckButton } from '@/components/ui';
+import { formatSpineDate } from '@/components/discovery/spineDate';
+import { ShowDetailModal } from './ShowDetailModal';
+import { OUT_LINK_CLASS, formatShowDate, showHeadliner, showLinkLabel, showPlace } from './showFormat';
 
 export interface ShowCardProps {
   show: ConcertShow;
@@ -22,93 +14,114 @@ export interface ShowCardProps {
 }
 
 export const ShowCard: React.FC<ShowCardProps> = React.memo(({ show, onToggleSaved, onToast, className = '' }) => {
+  const [open, setOpen] = useState(false);
   const headliner = showHeadliner(show);
-  const distance = formatDistance(show.distance_km);
   const place = showPlace(show);
 
-  const handleDownload = useCallback(async (): Promise<void> => {
-    try {
-      await downloadShowCalendar(show.id);
-    } catch (err: unknown) {
-      onToast?.(errorMessage(err, 'Could not download the calendar file'), 'error');
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>): void => {
+    if (e.target !== e.currentTarget) return;
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      setOpen(true);
     }
-  }, [show.id, onToast]);
-
-  const menuItems: OverflowMenuItem[] = [
-    {
-      key: 'ics',
-      label: 'Download calendar file',
-      icon: <Download className="h-3.5 w-3.5" />,
-      onSelect: () => void handleDownload(),
-    },
-  ];
+  };
 
   return (
-    <MachinedCard className={`flex flex-col overflow-hidden [container-type:inline-size] ${className}`}>
-      <div className="relative aspect-square w-full bg-[#1c1c1c] overflow-hidden">
-        {show.image_url ? (
-          <img
-            src={show.image_url}
-            alt={headliner}
-            width={240}
-            height={240}
-            loading="lazy"
-            decoding="async"
-            className="h-full w-full object-cover"
-          />
-        ) : (
-          <div className="flex h-full w-full items-center justify-center bg-[#151515]">
-            <Ticket className="h-10 w-10 text-neutral-600" />
-          </div>
-        )}
-        <span className="absolute left-2 top-2 rounded-[2px] bg-black/80 px-2 py-0.5 font-mono text-micro font-bold uppercase tracking-wider text-white">
-          {formatShowDate(show.local_date)}
-        </span>
-      </div>
-
-      <div className="flex flex-1 flex-col justify-between gap-2 p-3">
-        <div className="min-w-0">
-          <h3 className="truncate text-xs font-bold text-white sm:text-sm" title={headliner}>
-            {headliner}
-          </h3>
-          {place && (
-            <p className="truncate text-tiny text-neutral-400 sm:text-xs" title={place}>
-              {place}
-            </p>
+    <>
+      <MachinedCard
+        interactive
+        onClick={() => setOpen(true)}
+        onKeyDown={handleKeyDown}
+        role="button"
+        tabIndex={0}
+        aria-label={`Show details for ${headliner}`}
+        className={`flex flex-col overflow-hidden ${className}`}
+      >
+        <div className="relative aspect-square w-full bg-[#1c1c1c] overflow-hidden flex">
+          <StatusChip
+            tone="neutral"
+            solid
+            title={formatShowDate(show.local_date)}
+            className="w-[13px] sm:w-[14px] !h-full !gap-0 shrink-0 rounded-none border-0 border-r border-black/35 !px-0 !py-0 justify-center overflow-hidden [&>span]:p-0 [&>span]:w-full [&>span]:h-full [&>span]:items-center [&>span]:justify-center [&>span]:gap-0"
+          >
+            <span className="[writing-mode:vertical-rl] rotate-180 uppercase font-mono font-bold text-[11px] sm:text-[12px] tracking-wider whitespace-nowrap leading-none overflow-hidden text-ellipsis max-h-full">
+              {formatSpineDate(show.local_date) ?? formatShowDate(show.local_date)}
+            </span>
+          </StatusChip>
+          <div className="relative flex-1 min-w-0 h-full overflow-hidden">
+          {show.image_url ? (
+            <img
+              src={show.image_url}
+              alt={headliner}
+              width={240}
+              height={240}
+              loading="lazy"
+              decoding="async"
+              className="h-full w-full object-cover"
+            />
+          ) : (
+            <div className="flex h-full w-full items-center justify-center bg-[#151515]">
+              <Ticket className="h-10 w-10 text-neutral-600" />
+            </div>
           )}
-          <p className="truncate font-mono text-micro text-neutral-500">
-            {[distance, providerLabel(show.provider)].filter(Boolean).join(' · ')}
-          </p>
+          {show.saved && (
+            <span
+              className="absolute right-2 top-2 rounded-[2px] bg-black/80 p-1 text-white"
+              aria-label="On your calendar"
+              role="img"
+            >
+              <CalendarCheck className="h-3.5 w-3.5" />
+            </span>
+          )}
+          </div>
         </div>
 
-        <div className="flex flex-col gap-1.5">
-          {show.ticket_url && (
-            <a href={show.ticket_url} target="_blank" rel="noopener noreferrer" className={`${OUT_LINK_CLASS} w-full min-w-0`}>
-              <ExternalLink className="h-3.5 w-3.5 shrink-0" />
-              <span className="min-w-0 truncate">{showLinkLabel(show)}</span>
+        <div className="flex flex-1 flex-col justify-between gap-2 p-3">
+          <div className="min-w-0">
+            <h3 className="truncate text-xs font-bold text-white sm:text-sm" title={headliner}>
+              {headliner}
+            </h3>
+            {place && (
+              <p className="truncate text-tiny text-neutral-400 sm:text-xs" title={place}>
+                {place}
+              </p>
+            )}
+          </div>
+
+          {show.ticket_url ? (
+            <a
+              href={show.ticket_url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={`${OUT_LINK_CLASS} w-full min-w-0 !px-2 whitespace-nowrap tracking-normal`}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <Ticket className="h-3.5 w-3.5 shrink-0" />
+              {showLinkLabel(show)}
             </a>
-          )}
-          <div className="flex min-w-0 items-center gap-1.5">
+          ) : (
             <TapeDeckButton
               type="button"
               size="sm"
-              variant={show.saved ? 'default' : 'amber'}
-              aria-pressed={show.saved}
-              onClick={() => onToggleSaved(show)}
-              className="min-w-0 flex-1 overflow-hidden whitespace-nowrap !px-1"
-              aria-label={show.saved ? 'Remove from calendar' : 'Add to calendar'}
-              title={show.saved ? 'Remove from calendar' : 'Add to calendar'}
-              icon={show.saved ? <CalendarCheck className="h-3.5 w-3.5" /> : <CalendarPlus className="h-3.5 w-3.5" />}
+              className="w-full"
+              onClick={(e) => {
+                e.stopPropagation();
+                setOpen(true);
+              }}
+              icon={<Info className="h-3.5 w-3.5" />}
             >
-              <span className="hidden truncate [@container(min-width:9.5rem)]:inline">
-                {show.saved ? 'Saved' : 'Calendar'}
-              </span>
+              Details
             </TapeDeckButton>
-            <OverflowMenu items={menuItems} label={`More actions for ${headliner}`} />
-          </div>
+          )}
         </div>
-      </div>
-    </MachinedCard>
+      </MachinedCard>
+      <ShowDetailModal
+        show={open ? show : null}
+        onClose={() => setOpen(false)}
+        onToggleSaved={onToggleSaved}
+        onToast={onToast}
+      />
+    </>
   );
 });
 
