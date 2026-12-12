@@ -189,6 +189,9 @@ def test_manual_import_commit_dispatches_import_completed(tmp_path) -> None:
         "title": "Discovery",
         "mb_release_group_id": "rg-mbid-1",
     }
+    db.get_request.return_value = {"id": "req-99", "status": "approved"}
+    db.get_request_catalog_link.return_value = (None, None)
+    db.get_library_file_for_track.return_value = {}
 
     body = ManualImportCommitRequest(
         items=[
