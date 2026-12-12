@@ -440,6 +440,7 @@ WORKER_THREAD_TASKS: dict[str, str] = {
     "LidarrTrickleWorkerThread": "lidarr_auto_trickle",
     "WantedBacklogWorkerThread": "wanted_backlog_sweep",
     "WantedManualSearchThread": "wanted_backlog_sweep",
+    "WantedAlbumReplacementThread": "wanted_backlog_sweep",
     "RSSSyncWorkerThread": "indexer_rss_sync",
     "ArtistRefreshWorkerThread": "artist_metadata_refresh",
     "AutoArtistHydrationThread": "artist_metadata_refresh",
