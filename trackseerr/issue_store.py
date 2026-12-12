@@ -613,6 +613,36 @@ class IssueStoreMixin:
                     return dict(row)
         return None
 
+    def list_current_release_sources(self, album_id: str, track_ids: list[str]) -> list[dict[str, Any]]:
+        """Every release behind an album's current files: each track's newest ``imported`` row plus the newest
+        album-level import, deduplicated by release guid / info hash / title, newest first."""
+        sql = (
+            "SELECT rowid AS _rowid, * FROM download_history WHERE event = 'imported' "
+            "AND release_title IS NOT NULL AND release_title <> '' AND "
+        )
+        rows: list[dict[str, Any]] = []
+        with self._lock:
+            row = self.conn.execute(
+                sql + "album_id = ? AND track_id IS NULL ORDER BY rowid DESC LIMIT 1", (str(album_id),)
+            ).fetchone()
+            if row:
+                rows.append(dict(row))
+            for track_id in track_ids:
+                row = self.conn.execute(sql + "track_id = ? ORDER BY rowid DESC LIMIT 1", (str(track_id),)).fetchone()
+                if row:
+                    rows.append(dict(row))
+        rows.sort(key=lambda r: int(r.pop("_rowid", 0) or 0), reverse=True)
+        seen: set[str] = set()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            keys = {
+                str(v).strip().lower() for v in (r.get("release_guid"), r.get("info_hash")) if v
+            } or {str(r.get("release_title")).strip().lower()}
+            if not keys & seen:
+                seen |= keys
+                out.append(r)
+        return out
+
     def delete_issue(self, issue_id: str) -> bool:
         """Deletes a media issue by ID (its comments cascade)."""
         with self._lock:
