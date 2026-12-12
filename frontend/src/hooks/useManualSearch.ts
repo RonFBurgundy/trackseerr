@@ -53,10 +53,32 @@ function publishedMs(r: SearchRelease): number {
   return Number.isNaN(t) ? 0 : t;
 }
 
+/** Soulseek peer info from `extra.peer`; null for results without it. */
+function peerOf(r: SearchRelease): { free: boolean; speed: number; queue: number } | null {
+  if (!isRecord(r.extra) || !isRecord(r.extra.peer)) return null;
+  const p = r.extra.peer;
+  return {
+    free: p.has_free_slot === true,
+    speed: typeof p.upload_speed === 'number' ? p.upload_speed : 0,
+    queue: typeof p.queue_length === 'number' ? p.queue_length : 0,
+  };
+}
+
+/** Free slot first, then fastest, then shortest queue; results without peer info keep their order at the end. */
+function bySpeed(a: SearchRelease, b: SearchRelease): number {
+  const pa = peerOf(a);
+  const pb = peerOf(b);
+  if (!pa || !pb) return pa ? -1 : pb ? 1 : 0;
+  if (pa.free !== pb.free) return pa.free ? -1 : 1;
+  if (pa.speed !== pb.speed) return pb.speed - pa.speed;
+  return pa.queue - pb.queue;
+}
+
 const SORTERS: Record<Exclude<ManualSearchSort, 'default'>, (a: SearchRelease, b: SearchRelease) => number> = {
   score: (a, b) => b.score - a.score,
   size: (a, b) => b.size_bytes - a.size_bytes,
   seeders: (a, b) => (b.seeders ?? -1) - (a.seeders ?? -1),
+  speed: bySpeed,
   age: (a, b) => publishedMs(b) - publishedMs(a),
 };
 
