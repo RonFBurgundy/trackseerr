@@ -47,14 +47,14 @@ def _seed_album(db, album_id="alb-1", tracks=3, owned=(), artist_id="art-1", tit
 
 
 def _record_album_searches(db, album_id, count, error=None):
-    """``count`` separate album searches (each 20 minutes apart, so each is its own attempt)."""
+    """``count`` separate album searches (each an hour apart, so each is its own attempt)."""
     for i in range(count):
         db.record_search(
             source_name="slskd", source_type="slskd", query_artist="Some Artist", query_title="Big Album", rung=1,
             album_id=album_id, error=error,
         )
         db.conn.execute(
-            "UPDATE search_log SET created_at = datetime('now', ?) WHERE id = last_insert_rowid()", (f"-{(i + 1) * 20} minutes",)
+            "UPDATE search_log SET created_at = datetime('now', ?) WHERE id = last_insert_rowid()", (f"-{(i + 1) * 60} minutes",)
         )
     db.conn.commit()
 
@@ -256,11 +256,10 @@ def test_album_held_more_than_three_days_falls_back(db, worker):
     assert len(_calls(grab)) == 4
 
 
-def test_album_search_attempts_buckets_by_ten_minutes(db):
+def test_album_search_attempts_clusters_by_thirty_minute_gaps(db):
     from datetime import datetime, timedelta, timezone
 
-    base = datetime.now(timezone.utc) - timedelta(hours=3)
-    base = base.replace(second=0, microsecond=0) - timedelta(seconds=int(base.timestamp()) % 600)  # bucket start
+    base = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(hours=10)
 
     def add(album_id, when, track_id=None, rung=1, error=None):
         db.record_search(
@@ -272,10 +271,11 @@ def test_album_search_attempts_buckets_by_ten_minutes(db):
         )
 
     add("a1", base)
-    add("a1", base + timedelta(seconds=599), error="boom")  # same bucket, errors count
-    add("a1", base + timedelta(seconds=600))  # next bucket
-    add("a1", base + timedelta(hours=1), track_id="t1")  # a song search is not an album attempt
-    add("a1", base + timedelta(hours=1), rung=2)
+    add("a1", base + timedelta(minutes=29), error="boom")  # within 30 min of the previous row: same attempt
+    add("a1", base + timedelta(minutes=58))  # 29 min after the previous row: still the same attempt (chained)
+    add("a1", base + timedelta(minutes=89))  # 31 min gap: new attempt
+    add("a1", base + timedelta(hours=5), track_id="t1")  # a song search is not an album attempt
+    add("a1", base + timedelta(hours=5), rung=2)
     add("a1", base - timedelta(days=20))  # outside the window
     add("a2", base)
     db.conn.commit()
@@ -283,3 +283,172 @@ def test_album_search_attempts_buckets_by_ten_minutes(db):
     assert set(res) == {"a1", "a2"}
     assert res["a1"] == (2, base.strftime("%Y-%m-%d %H:%M:%S"))
     assert res["a2"][0] == 1
+
+
+# ------------------------------------------------------------------------------- delay holds
+
+
+def _park(db, key, **ids):
+    db.upsert_pending_release(
+        {"item_key": key, "added_at": "2026-01-01T12:00:00Z", "release_at": "2026-01-01T13:00:00Z", "title": "t", **ids}
+    )
+
+
+def test_parked_album_release_survives_song_search(db):
+    from trackseerr import delay_gate
+
+    _park(db, "album:alb-1", album_id="alb-1", request_id="req-1")
+    _park(db, "track:alb-1-t1", album_id="alb-1", track_id="alb-1-t1")
+    assert [r["item_key"] for r in db.find_pending_releases(None, "alb-1", "alb-1-t1")] == ["track:alb-1-t1"]
+    assert [r["item_key"] for r in db.find_pending_releases(None, "alb-1", None)] == ["album:alb-1"]
+    assert [r["item_key"] for r in db.find_pending_releases("req-1", None, None)] == ["album:alb-1"]
+    # a song and its album no longer share a parked-row key
+    assert delay_gate.item_key(None, "alb-1", "alb-1-t1", "a", "t", "al") == "track:alb-1-t1"
+    assert delay_gate.item_key(None, "alb-1", None, "a", "t", "al") == "album:alb-1"
+
+
+def test_song_grab_does_not_clear_album_hold(db):
+    _park(db, "album:alb-1", album_id="alb-1", request_id="req-1")
+    _park(db, "track:alb-1-t1", album_id="alb-1", track_id="alb-1-t1")
+    assert db.clear_pending_for_item(None, "alb-1", "alb-1-t1") == 1
+    assert [r["item_key"] for r in db.list_pending_releases()] == ["album:alb-1"]
+
+
+def test_album_search_does_not_delete_song_holds(db):
+    _park(db, "album:alb-1", album_id="alb-1", request_id="req-1")
+    _park(db, "track:alb-1-t1", album_id="alb-1", track_id="alb-1-t1")
+    assert db.clear_pending_for_item(None, "alb-1", None) == 1
+    assert [r["item_key"] for r in db.list_pending_releases()] == ["track:alb-1-t1"]
+    # an album request clears its own album-level row by request id
+    _park(db, "album:alb-2", album_id="alb-2", request_id="req-2")
+    assert db.clear_pending_for_item("req-2", "alb-2", None) == 1
+
+
+# ------------------------------------------------------------------------------- active downloads
+
+
+def _download(db, album_id, track_id=None, status=DownloadStatus.DOWNLOADING, dl_id="dl-1"):
+    db.create_download_client(
+        {"id": "c-2", "name": "slskd", "driver_type": "slskd", "host_url": "http://127.0.0.1:5030", "enabled": True}
+    ) if not db.get_download_client("c-2") else None
+    db.create_active_download(
+        ActiveDownload(
+            id=dl_id, client_id="c-2", download_hash="h", title="Big Album", artist="Some Artist",
+            item_type="album" if not track_id else "track", status=status, album_id=album_id, track_id=track_id,
+        )
+    )
+
+
+def test_no_album_first_while_a_song_of_it_is_downloading(db, worker):
+    ids = _seed_album(db)
+    _download(db, "alb-1", track_id=ids[0])
+    grab = _grab(False)
+    with patch.object(acquisition_coordinator, "search_and_grab", grab):
+        worker._sweep(db)
+    calls = _calls(grab)
+    assert ("album", "Big Album") not in calls
+    assert {k for k, _ in calls} == {"track"}
+
+
+def test_manual_search_selected_skips_album_with_active_download(db, worker):
+    ids = _seed_album(db)
+    _download(db, "alb-1", track_id=ids[0])
+    grab = _grab(False)
+    with patch.object(acquisition_coordinator, "search_and_grab", grab):
+        _run_wanted(worker, db, _wanted_targets(db, "alb-1", ids))
+    assert {k for k, _ in _calls(grab)} == {"track"}
+
+
+def test_warned_album_download_with_nothing_placed_does_not_block_songs(db, worker):
+    _seed_album(db)
+    _download(db, "alb-1", status=DownloadStatus.WARNING)
+    grab = _grab(False)
+    with patch.object(acquisition_coordinator, "search_and_grab", grab):
+        items = worker._collect_sweep_items(db)
+        assert len([i for i in items if i[3] == "track"]) == 3  # songs are not blocked
+        worker._sweep(db)
+    calls = _calls(grab)
+    assert ("album", "Big Album") not in calls  # the same release is not grabbed again
+    assert len(calls) == 3
+
+
+def test_warned_album_download_with_placed_files_still_blocks_songs(db, worker):
+    _seed_album(db)
+    _download(db, "alb-1", status=DownloadStatus.WARNING)
+    db.add_download_placed_files("dl-1", ["/m/x.flac"], "copy")
+    items = worker._collect_sweep_items(db)
+    assert [i for i in items if i[3] == "track"] == []
+
+
+# ------------------------------------------------------------------------------- stuck states
+
+
+def test_attempts_lookup_failure_falls_back_to_songs(db, worker):
+    import sqlite3
+
+    _seed_album(db)
+    grab = _grab(False)
+    with patch.object(acquisition_coordinator, "search_and_grab", grab), patch.object(
+        type(db), "album_search_attempts", side_effect=sqlite3.OperationalError("boom")
+    ):
+        worker._sweep(db)
+    calls = _calls(grab)
+    assert calls[0] == ("album", "Big Album") and len(calls) == 4
+
+
+def test_album_search_error_searches_songs_same_pass(db, worker):
+    _seed_album(db)
+
+    def fake(**kw):
+        if kw["item_type"] == "album":
+            raise RuntimeError("indexer down")
+        return {"success": False}
+
+    grab = MagicMock(side_effect=fake)
+    with patch.object(acquisition_coordinator, "search_and_grab", grab):
+        stats = worker._sweep(db)
+    calls = _calls(grab)
+    assert calls[0] == ("album", "Big Album") and len(calls) == 4
+    assert stats["errors"] == 1
+
+
+def test_album_item_uses_album_artist_and_profile_for_various_artists(db, worker):
+    db.upsert_library_artist({"id": "art-va", "name": "Various Artists", "monitored": True})
+    db.upsert_library_artist({"id": "art-x", "name": "Guest Singer", "monitored": True})
+    db.upsert_library_album({"id": "alb-va", "artist_id": "art-va", "title": "Now Hits", "monitored": True})
+    for n in (1, 2):
+        db.upsert_library_track(
+            {"id": f"va-t{n}", "album_id": "alb-va", "artist_id": "art-x", "title": f"Hit {n}", "track_number": n, "monitored": True}
+        )
+    info = db.fully_missing_album_ids(["alb-va"])["alb-va"]
+    assert info["artist"] == "Various Artists" and info["album_title"] == "Now Hits"
+    grab = _grab(True)
+    with patch.object(acquisition_coordinator, "search_and_grab", grab):
+        worker._sweep(db)
+    assert grab.call_count == 1
+    assert grab.call_args.kwargs["artist"] == "Various Artists"
+    assert grab.call_args.kwargs["title"] == "Now Hits"
+
+
+def test_stamp_failure_does_not_turn_grab_into_not_handled(db, worker):
+    import sqlite3
+
+    _seed_album(db)
+    grab = _grab(True)
+    with patch.object(acquisition_coordinator, "search_and_grab", grab), patch.object(
+        type(db), "mark_album_tracks_searched", side_effect=sqlite3.OperationalError("locked")
+    ):
+        stats = worker._sweep(db)
+    assert _calls(grab) == [("album", "Big Album")]  # songs still skipped
+    assert stats["items_grabbed"] == 1 and stats["errors"] == 0
+
+
+def test_wanted_album_handled_stamps_tracks_searched(db, worker):
+    ids = _seed_album(db)
+    db.conn.execute("UPDATE library_tracks SET last_searched_at = NULL")
+    db.conn.commit()
+    grab = _grab(True)
+    with patch.object(acquisition_coordinator, "search_and_grab", grab), patch.object(type(db), "mark_tracks_searched", return_value=0):
+        _run_wanted(worker, db, _wanted_targets(db, "alb-1", ids))
+    rows = db.conn.execute("SELECT last_searched_at FROM library_tracks WHERE album_id = 'alb-1'").fetchall()
+    assert all(r[0] is not None for r in rows)

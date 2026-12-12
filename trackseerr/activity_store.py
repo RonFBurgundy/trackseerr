@@ -602,18 +602,20 @@ class ActivityStoreMixin:
                 rows.append(d)
             return rows
 
-    def fully_missing_album_ids(self, album_ids: list[str]) -> set[str]:
+    def fully_missing_album_ids(self, album_ids: list[str]) -> dict[str, dict[str, Any]]:
         """The given albums that are monitored, released, not being collected, have 2+ monitored tracks and no file.
 
         Same conditions as ``get_monitored_missing_catalog_tracks``, plus "none of the monitored tracks has a file",
-        so an album that is partly owned is never treated as one whole missing album.
+        so an album that is partly owned is never treated as one whole missing album. Returns album id to the
+        album's own ``artist`` (the album artist, not a song's), ``album_title`` and ``quality_profile_id``.
         """
         ids = sorted({str(i) for i in album_ids if i})
-        found: set[str] = set()
+        found: dict[str, dict[str, Any]] = {}
         for start in range(0, len(ids), 500):
             chunk = ids[start : start + 500]
             sql = f"""
-                SELECT al.id AS album_id
+                SELECT al.id AS album_id, al.title AS album_title, ar.name AS artist,
+                       ar.quality_profile_id AS quality_profile_id
                 FROM library_albums al
                 JOIN library_artists ar ON al.artist_id = ar.id
                 JOIN library_tracks t ON t.album_id = al.id AND t.monitored = 1
@@ -627,7 +629,12 @@ class ActivityStoreMixin:
                 HAVING COUNT(DISTINCT t.id) >= 2 AND COUNT(f.id) = 0
             """
             with self.reader() as conn:
-                found.update(str(r["album_id"]) for r in conn.execute(sql, chunk).fetchall())
+                for r in conn.execute(sql, chunk).fetchall():
+                    found[str(r["album_id"])] = {
+                        "artist": str(r["artist"] or "").strip(),
+                        "album_title": str(r["album_title"] or "").strip(),
+                        "quality_profile_id": r["quality_profile_id"],
+                    }
         return found
 
     def get_cutoff_unmet_catalog_tracks(

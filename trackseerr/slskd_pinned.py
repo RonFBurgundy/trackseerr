@@ -295,11 +295,10 @@ def _should_skip_pin(ctx: _RetryContext, pin: dict[str, Any]) -> bool:
         return True
     if _has_active_download(ctx, release_id, track_id, request_id):
         return True
-    pending = ctx.db.find_pending_releases(
-        request_id=request_id,
-        album_id=album_id,
-        track_id=track_id,
-    )
+    # A parked release for the pin's song OR for its whole album holds the pin back, so look up both levels.
+    pending = ctx.db.find_pending_releases(request_id=request_id, track_id=track_id)
+    if album_id:
+        pending += ctx.db.find_pending_releases(album_id=album_id)
     if any(_pending_row_matches_pin(row, request_id, album_id, track_id) for row in pending):
         return True
     return ctx.db.slskd_cooldown(release_id) is not None
