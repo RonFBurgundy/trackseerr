@@ -70,6 +70,18 @@ contributions. Priority: P1 = user-facing bug or data risk, P2 = noticeable fric
 48. **P3 · Concerts follow-ups.** SeatGeek, Edmtrain (17b3885a) and the card layout all shipped. Still open: check
     real SeatGeek and Edmtrain listings on a live instance once Ron has keys.
 
+50. **P2 · Prefer complete releases (opt-in upgrade)** (Ron, 2026-12-12). Queued: start after album-first search
+    (feat/album-first-search) ships and has run for a while. A switch next to the upgrade settings, off by default.
+    When it's on, an album whose files came from more than one download (per-file source records) is upgraded to one
+    whole release: a single folder or torrent from one source that matches the tracklist (album-first's match). Rules:
+    the release must meet the quality profile and be at least as good as every file it replaces (never a
+    downgrade); an album whose files all come from one download is done and is never revisited; replaced files go to
+    the recycle bin; files still seeding are kept; it's recorded in the album's history as an upgrade ("whole
+    release"); albums are fed through the normal upgrade sweep's pacing and back-off, so turning it on doesn't start a
+    flood. Partly owned albums also search album-first while it's on. Needs a media-management setting (migration and
+    snapshot), the mixed-source check, an import-side rule letting a whole-release grab replace same-quality files,
+    the UI switch, docs, and a read-only audit of the integration before shipping.
+
 ## Done
 
 Shipped items, one line each. Details are in the commit and in `CHANGELOG.md`.
