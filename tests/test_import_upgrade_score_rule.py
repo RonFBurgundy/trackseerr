@@ -1026,3 +1026,34 @@ def test_automatic_wanted_grab_still_needs_better_file(tmp_path: Path, db: Datab
     assert not existing_path.read_bytes().endswith(b"replacement-16bit")
     assert db.get_active_download("dl-auto")["error_message"] == NOT_BETTER_DISCARD_MESSAGE
     assert not list((music / ".trackseerr-recycle").rglob("*.flac"))
+
+
+def test_album_replacement_grab_replaces_same_quality_files(tmp_path: Path, db: Database) -> None:
+    """A whole-album grab tagged as a rejected-release replacement (manual trigger) swaps a FLAC for a FLAC."""
+    music, staging, existing_path = _seed_track(
+        db, tmp_path, imported_release_title="Crazy P - Heartbreaker [FLAC 16bit] [WEB]"
+    )
+    db.create_active_download(
+        ActiveDownload(
+            id="dl-album-rej",
+            client_id="c1",
+            title="Crazy P - Heartbreaker [FLAC 16bit]",
+            artist="Crazy P",
+            item_type="album",
+            status=DownloadStatus.DOWNLOADING.value,
+            download_hash="hash-dl-album-rej",
+            album_id="alb-hb",
+        )
+    )
+    db.record_download_event("grabbed", download_id="dl-album-rej", trigger="manual")
+    dl = staging / "Crazy.P.Heartbreaker.FLAC"
+    _flac(dl / "01 - Heartbreaker (Huxley Remix).flac", payload=b"replacement-16bit")
+    metas = {
+        "01 - Heartbreaker (Huxley Remix).flac": {
+            "title": "Heartbreaker (Huxley Remix)", "track_number": 1, "duration": 410.0, "bits_per_sample": 16,
+        }
+    }
+    stats, _, _ = _run_worker(db, dl, staging, metas)
+    assert stats["imported"] == 1
+    assert existing_path.read_bytes().endswith(b"replacement-16bit")
+    assert len(list((music / ".trackseerr-recycle").rglob("01 - Heartbreaker (Huxley Remix).flac"))) == 1

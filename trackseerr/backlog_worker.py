@@ -716,6 +716,82 @@ class WantedBacklogWorker:
         thread.start()
         return len(runnable)
 
+    def queue_album_replacement(
+        self, db: Database, album_id: str, actor_user_id: Optional[str] = None
+    ) -> dict[str, Any]:
+        """After an admin rejected an album: search for it as one whole release, then song by song if none is taken.
+
+        Nothing is searched while the album has any active download. The search runs on a daemon thread; the
+        grab carries the "Rejected release replacement" trigger so same-quality files are replaced on import.
+        """
+        reason = _gate_search(db, "WantedBacklogWorker", self)
+        if reason:
+            return {"queued": 0, "message": reason}
+        active = _active_album_ids_any(db)
+        if active is not None and str(album_id) in active:
+            return {"queued": 0, "message": "This album is already downloading."}
+        album = db.get_library_album(album_id)
+        artist = db.get_library_artist(str(album["artist_id"])) if album and album.get("artist_id") else None
+        if not album or not artist or not (artist.get("name") or "").strip() or not (album.get("title") or "").strip():
+            return {"queued": 0, "message": "The album or its artist could not be found."}
+        acquisition_coordinator.clear_soulseek_offline_flag()
+        track_ids = [str(t["id"]) for t in db.list_library_tracks(album_id=album_id, limit=1000)]
+        info = {
+            "artist": str(artist["name"]).strip(),
+            "album_title": str(album["title"]).strip(),
+            "quality_profile_id": artist.get("quality_profile_id"),
+        }
+        thread = threading.Thread(
+            target=self._run_album_replacement,
+            args=(db, str(album_id), info, track_ids, actor_user_id),
+            daemon=True,
+            name="WantedAlbumReplacementThread",
+        )
+        self.last_search_thread = thread
+        thread.start()
+        return {"queued": 1, "message": "Searching for the whole album as one release."}
+
+    def _run_album_replacement(
+        self,
+        db: Database,
+        album_id: str,
+        info: dict[str, Any],
+        track_ids: list[str],
+        actor_user_id: Optional[str],
+    ) -> None:
+        """Thread body of ``queue_album_replacement``: one album search, else the songs one by one."""
+        spec = ReplacementSpec(issue_id=None, require_better=False)
+        try:
+            res = acquisition_coordinator.search_and_grab(
+                artist=info["artist"],
+                title=info["album_title"],
+                album=info["album_title"],
+                item_type="album",
+                db=db,
+                quality_profile_id=info.get("quality_profile_id"),
+                album_id=album_id,
+                bypass_delay=True,
+                trigger=_search_trigger(spec, None, actor_user_id),
+            )
+            if res.get("mode_changed"):
+                logger.info("Album replacement search stopped: library manager switched to Lidarr")
+                return
+            if _album_search_handled(res):
+                _stamp_album_searched(db, album_id)
+                return
+        except Exception as e:  # a failing album search must not skip the song-by-song fallback
+            logger.error(
+                "Album replacement search failed for '%s - %s': %s",
+                info["artist"], info["album_title"], redact_text(str(e)),
+            )
+        if acquisition_coordinator.soulseek_offline_flagged():
+            logger.info("Album replacement search stopped: Soulseek is not connected")
+            return
+        logger.info("No whole album found for '%s - %s'; searching its songs", info["artist"], info["album_title"])
+        self.search_wanted_tracks(
+            db, db.list_wanted_search_targets(track_ids=track_ids), replacement=spec, actor_user_id=actor_user_id
+        )
+
     def _wanted_album_candidates(
         self, db: Database, runnable: list[dict[str, Any]]
     ) -> dict[str, dict[str, Any]]:

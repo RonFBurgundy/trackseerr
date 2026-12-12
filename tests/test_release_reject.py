@@ -17,6 +17,14 @@ from tests.test_governance_and_issues import (  # noqa: F401  (fixtures)
 )
 
 
+@pytest.fixture(autouse=True)
+def _restore_search_thread():
+    """The album replacement tests stub the worker thread; never leave the stub on the shared worker."""
+    saved = backlog_worker.last_search_thread
+    yield
+    backlog_worker.last_search_thread = saved
+
+
 @pytest.fixture
 def client(test_db, test_config, seeded_users):
     app = create_app(db=test_db, config=test_config)
@@ -64,14 +72,13 @@ def _reject(client, headers, entity, entity_id):
 
 def test_reject_album_blocklists_source_and_queues_replacement(client, hdr, library, test_db):
     _record_import(test_db)
-    with patch.object(backlog_worker, "queue_wanted_search", return_value={"queued": 2}) as queue:
+    with patch.object(backlog_worker, "queue_album_replacement", return_value={"queued": 1}) as queue:
         res = _reject(client, hdr["admin"], "album", "alb-1")
     assert res.status_code == 200, res.text
     body = res.json()
-    assert body["blocklisted"] is True and body["release"] == "Bad.Release.FLAC" and body["queued"] == 2
-    spec = queue.call_args.kwargs["replacement"]
-    assert isinstance(spec, ReplacementSpec) and spec.issue_id is None and spec.require_better is False
-    assert sorted(t["track_id"] for t in queue.call_args.args[1]) == ["trk-1", "trk-2"]
+    assert body["blocklisted"] is True and body["release"] == "Bad.Release.FLAC" and body["queued"] == 1
+    assert body["releases"] == ["Bad.Release.FLAC"]
+    assert queue.call_args.args[1] == "alb-1"
     entry = test_db.find_blocklist_entry(release_title="Bad.Release.FLAC")
     assert entry["reason"] == "Rejected from the library"
     # The current files are untouched.
@@ -112,11 +119,11 @@ def test_reject_records_blocklisted_item_event(client, hdr, library, test_db):
 
 
 def test_reject_without_source_still_searches(client, hdr, library, test_db):
-    with patch.object(backlog_worker, "queue_wanted_search", return_value={"queued": 2}) as queue:
+    with patch.object(backlog_worker, "queue_album_replacement", return_value={"queued": 1}) as queue:
         res = _reject(client, hdr["admin"], "album", "alb-1")
     assert res.status_code == 200, res.text
     body = res.json()
-    assert body["blocklisted"] is False and body["release"] is None and body["queued"] == 2
+    assert body["blocklisted"] is False and body["release"] is None and body["queued"] == 1
     assert "could not be identified" in body["message"]
     assert queue.called
     assert test_db.list_blocklist() == []
@@ -128,16 +135,19 @@ def test_reject_no_files_409(client, hdr, test_db):
     test_db.upsert_library_track(
         {"id": "trk-9", "album_id": "alb-9", "artist_id": "ar-1", "title": "S", "track_number": 1}
     )
-    with patch.object(backlog_worker, "queue_wanted_search") as queue:
+    with patch.object(backlog_worker, "queue_wanted_search") as queue, patch.object(
+        backlog_worker, "queue_album_replacement"
+    ) as album_queue:
         assert _reject(client, hdr["admin"], "album", "alb-9").status_code == 409
         assert _reject(client, hdr["admin"], "track", "trk-9").status_code == 409
         assert _reject(client, hdr["admin"], "album", "missing").status_code == 404
     queue.assert_not_called()
+    album_queue.assert_not_called()
 
 
 def test_reject_lidarr_mode_409(client, hdr, library, test_db):
     lm.switch_mode(test_db, lm.MODE_LIDARR, source="test")
-    with patch.object(backlog_worker, "queue_wanted_search") as queue:
+    with patch.object(backlog_worker, "queue_album_replacement") as queue:
         res = _reject(client, hdr["admin"], "album", "alb-1")
     assert res.status_code == 409 and "Lidarr" in res.json()["detail"]
     queue.assert_not_called()
@@ -146,3 +156,113 @@ def test_reject_lidarr_mode_409(client, hdr, library, test_db):
 def test_reject_requires_admin(client, hdr, library):
     assert _reject(client, hdr["alice"], "album", "alb-1").status_code == 403
     assert client.post("/api/library/album/alb-1/reject-current").status_code == 401
+
+
+# --- album reject: every source, whole album first -----------------------------------------------------------
+
+
+def _record_two_sources(db) -> None:
+    db.record_download_event(
+        "imported", track_id="trk-1", release_title="Release.A", info_hash="aaaa", artist="The Beatles"
+    )
+    db.record_download_event(
+        "imported", track_id="trk-2", release_title="Release.B", info_hash="bbbb", artist="The Beatles"
+    )
+    db.record_download_event(
+        "imported", track_id="trk-3", release_title="Release.B", info_hash="bbbb", artist="The Beatles"
+    )
+
+
+@pytest.fixture
+def three_song_album(test_db, library):
+    test_db.upsert_library_track(
+        {"id": "trk-3", "album_id": "alb-1", "artist_id": "ar-1", "title": "Song 3", "track_number": 3}
+    )
+    _add_file(test_db, "trk-3")
+
+
+def test_album_reject_blocklists_every_source_of_current_files(client, hdr, three_song_album, test_db):
+    _record_two_sources(test_db)
+    with patch.object(backlog_worker, "queue_album_replacement", return_value={"queued": 1}):
+        res = _reject(client, hdr["admin"], "album", "alb-1")
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert sorted(body["releases"]) == ["Release.A", "Release.B"]
+    assert "Blocklisted 2 releases" in body["message"] and "whole album as one release" in body["message"]
+    assert len(test_db.list_blocklist()) == 2
+
+
+def test_album_reject_skips_already_blocklisted_source(client, hdr, three_song_album, test_db):
+    _record_two_sources(test_db)
+    test_db.add_to_blocklist(source_title="Release.A", info_hash="aaaa", reason="earlier")
+    with patch.object(backlog_worker, "queue_album_replacement", return_value={"queued": 1}):
+        res = _reject(client, hdr["admin"], "album", "alb-1")
+    assert res.json()["releases"] == ["Release.B"]
+    assert len(test_db.list_blocklist()) == 2
+
+
+def _run_replacement(db, search_side_effect, targets_ret=None):
+    """Runs the album replacement thread body synchronously with the search mocked."""
+    from trackseerr.acquisition_coordinator import acquisition_coordinator
+
+    with patch("trackseerr.backlog_worker._gate_search", return_value=None), patch.object(
+        acquisition_coordinator, "search_and_grab", side_effect=search_side_effect
+    ) as grab, patch.object(
+        backlog_worker, "search_wanted_tracks", return_value=2
+    ) as songs, patch("trackseerr.backlog_worker.threading.Thread") as thread_cls:
+        res = backlog_worker.queue_album_replacement(db, "alb-1", "admin-1")
+        assert thread_cls.call_args.kwargs["name"] == "WantedAlbumReplacementThread"
+        target, args = thread_cls.call_args.kwargs["target"], thread_cls.call_args.kwargs["args"]
+        target(*args)
+    return res, grab, songs
+
+
+def test_album_reject_searches_whole_album_first(test_db, library):
+    res, grab, songs = _run_replacement(test_db, [{"success": True}])
+    assert res["queued"] == 1
+    assert grab.call_count == 1
+    kwargs = grab.call_args.kwargs
+    assert kwargs["item_type"] == "album" and kwargs["bypass_delay"] is True and kwargs["album_id"] == "alb-1"
+    assert kwargs["artist"] == "The Beatles" and kwargs["title"] == "Abbey Road"
+    assert kwargs["trigger"].label == "Rejected release replacement"
+    songs.assert_not_called()
+
+
+def test_album_reject_falls_back_to_songs_when_no_album_found(test_db, library):
+    _res, grab, songs = _run_replacement(test_db, [{"success": False}])
+    assert grab.call_count == 1
+    assert songs.call_count == 1
+    assert sorted(t["track_id"] for t in songs.call_args.args[1]) == ["trk-1", "trk-2"]
+    spec = songs.call_args.kwargs["replacement"]
+    assert spec.issue_id is None and spec.require_better is False
+
+
+def test_album_reject_falls_back_to_songs_when_album_search_raises(test_db, library):
+    _res, _grab, songs = _run_replacement(test_db, RuntimeError("indexer down"))
+    assert songs.call_count == 1
+
+
+def test_album_reject_while_album_downloading_queues_nothing(test_db, library):
+    from trackseerr.acquisition_coordinator import acquisition_coordinator
+
+    with patch("trackseerr.backlog_worker._active_album_ids_any", return_value={"alb-1"}), patch.object(
+        acquisition_coordinator, "search_and_grab"
+    ) as grab, patch.object(backlog_worker, "search_wanted_tracks") as songs, patch(
+        "trackseerr.backlog_worker._gate_search", return_value=None
+    ):
+        res = backlog_worker.queue_album_replacement(test_db, "alb-1", "admin-1")
+    assert res == {"queued": 0, "message": "This album is already downloading."}
+    grab.assert_not_called()
+    songs.assert_not_called()
+
+
+def test_track_reject_unchanged(client, hdr, library, test_db):
+    _record_import(test_db)
+    with patch.object(backlog_worker, "queue_wanted_search", return_value={"queued": 1}) as songs, patch.object(
+        backlog_worker, "queue_album_replacement"
+    ) as album:
+        res = _reject(client, hdr["admin"], "track", "trk-1")
+    assert res.status_code == 200, res.text
+    assert len(test_db.list_blocklist()) == 1
+    assert [t["track_id"] for t in songs.call_args.args[1]] == ["trk-1"]
+    album.assert_not_called()

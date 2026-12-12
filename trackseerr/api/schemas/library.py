@@ -956,5 +956,6 @@ class RejectCurrentResponse(ApiModel):
 
     blocklisted: bool
     release: Optional[str] = None
+    releases: list[str] = Field(default_factory=list)
     queued: int = 0
     message: str
