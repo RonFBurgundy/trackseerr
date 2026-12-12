@@ -510,6 +510,8 @@ class KeptFile(ApiModel):
 class AlbumDeleteFilesResponse(ApiModel):
     deleted: int
     kept: list[KeptFile]
+    skipped: int = 0
+    unmonitored: int = 0
 
 
 class TracksUpdatedResponse(ApiModel):
