@@ -29,6 +29,7 @@ const SORTS: ReadonlyArray<{ value: ManualSearchSort; label: string }> = [
   { value: 'score', label: 'Score' },
   { value: 'size', label: 'Size' },
   { value: 'seeders', label: 'Seeders' },
+  { value: 'speed', label: 'Speed' },
   { value: 'age', label: 'Newest' },
 ];
 
@@ -82,6 +83,33 @@ function parsePackMeta(extra: unknown): ReleasePackMeta | null {
   };
 }
 
+interface PeerMeta {
+  has_free_slot: boolean;
+  queue_length: number;
+  upload_speed: number;
+}
+
+/** Soulseek user info carried in `extra.peer`; null for torrent/usenet results. */
+function parsePeerMeta(extra: unknown): PeerMeta | null {
+  if (!extra || typeof extra !== 'object') return null;
+  const peer = (extra as Record<string, unknown>).peer;
+  if (!peer || typeof peer !== 'object') return null;
+  const obj = peer as Record<string, unknown>;
+  const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
+  return {
+    has_free_slot: obj.has_free_slot === true,
+    queue_length: Math.floor(num(obj.queue_length)),
+    upload_speed: num(obj.upload_speed),
+  };
+}
+
+/** Upload speed in bytes per second as `850 KB/s` or `1.2 MB/s`. */
+function formatSpeed(bytesPerSec: number): string {
+  if (bytesPerSec >= 1_000_000) return `${(bytesPerSec / 1_000_000).toFixed(1)} MB/s`;
+  if (bytesPerSec >= 1_000) return `${Math.round(bytesPerSec / 1_000)} KB/s`;
+  return `${Math.round(bytesPerSec)} B/s`;
+}
+
 function pathBasename(path: string): string {
   const normalized = path.replace(/\\/g, '/');
   const parts = normalized.split('/').filter(Boolean);
@@ -117,6 +145,7 @@ const StatusIcon: React.FC<{ release: SearchRelease }> = ({ release }) => {
 
 const ReleaseRow = React.memo<ReleaseRowProps>(({ release: r, expanded, busy, grabbed, onToggle, onGrab, onConfirmGrab }) => {
   const packMeta = parsePackMeta(r.extra);
+  const peer = parsePeerMeta(r.extra);
   const note = blocklistNote(r);
   const breakdown = r.breakdown ? Object.entries(r.breakdown) : [];
   const packTooltip = packMeta
@@ -152,6 +181,21 @@ const ReleaseRow = React.memo<ReleaseRowProps>(({ release: r, expanded, busy, gr
       {r.protocol === 'torrent' && r.seeders != null && (
         <StatusChip tone="neutral">{r.seeders} seeds</StatusChip>
       )}
+      {peer && peer.upload_speed > 0 && (
+        <StatusChip tone="neutral" className="!hidden sm:!inline-flex" title="This user's upload speed">
+          {formatSpeed(peer.upload_speed)}
+        </StatusChip>
+      )}
+      {peer &&
+        (peer.has_free_slot ? (
+          <StatusChip tone="success" title="This user can start sending right away">
+            Free slot
+          </StatusChip>
+        ) : (
+          <StatusChip tone="attention" title="Files waiting ahead of you in this user's queue">
+            Queue {peer.queue_length}
+          </StatusChip>
+        ))}
       {statusChip}
     </>
   );
@@ -186,6 +230,12 @@ const ReleaseRow = React.memo<ReleaseRowProps>(({ release: r, expanded, busy, gr
         {r.format_score !== 0 ? ` (format ${r.format_score})` : ''}
         {r.indexer_priority != null ? ` · Indexer priority ${r.indexer_priority}` : ''}
       </p>
+      {peer && (
+        <p className="text-neutral-400">
+          Soulseek user: {peer.upload_speed > 0 ? `${formatSpeed(peer.upload_speed)}, ` : ''}
+          {peer.has_free_slot ? 'free slot' : `${peer.queue_length} files in queue`}
+        </p>
+      )}
       {hasDetailChips && (
         <div className="flex flex-wrap gap-1">
           {packMeta && (

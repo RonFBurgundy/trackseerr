@@ -15,7 +15,7 @@ export interface ManualSearchTarget {
 }
 
 export type ManualSearchFilter = 'all' | 'accepted' | 'rejected';
-export type ManualSearchSort = 'default' | 'score' | 'size' | 'seeders' | 'age';
+export type ManualSearchSort = 'default' | 'score' | 'size' | 'seeders' | 'speed' | 'age';
 
 export interface IndexerSearchError {
   source: string;
