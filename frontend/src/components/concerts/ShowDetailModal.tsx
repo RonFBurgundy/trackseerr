@@ -53,12 +53,12 @@ export const ShowDetailModal: React.FC<ShowDetailModalProps> = ({ show, onClose,
       onClose={onClose}
       title="Show"
       subtitle={headliner}
-      maxWidth="sm:max-w-md"
       footer={
-        <div className="flex w-full flex-col items-stretch justify-end gap-2 sm:flex-row sm:items-center">
+        <div className="flex w-full flex-col items-stretch justify-end gap-2 sm:flex-row sm:flex-wrap sm:items-center">
           <TapeDeckButton
             type="button"
             size="md"
+            className="whitespace-nowrap shrink-0"
             onClick={() => void handleDownload()}
             icon={<Download className="h-3.5 w-3.5" />}
           >
@@ -67,6 +67,7 @@ export const ShowDetailModal: React.FC<ShowDetailModalProps> = ({ show, onClose,
           <TapeDeckButton
             type="button"
             size="md"
+            className="whitespace-nowrap shrink-0"
             variant={show.saved ? 'default' : 'amber'}
             aria-pressed={show.saved}
             onClick={() => onToggleSaved(show)}
@@ -79,7 +80,7 @@ export const ShowDetailModal: React.FC<ShowDetailModalProps> = ({ show, onClose,
               href={show.ticket_url}
               target="_blank"
               rel="noopener noreferrer"
-              className={`${OUT_LINK_CLASS} h-10 sm:h-9`}
+              className={`${OUT_LINK_CLASS} h-10 whitespace-nowrap shrink-0 sm:h-9`}
             >
               <Ticket className="h-3.5 w-3.5 shrink-0" />
               {showLinkLabel(show)}
@@ -97,11 +98,11 @@ export const ShowDetailModal: React.FC<ShowDetailModalProps> = ({ show, onClose,
               width={112}
               height={112}
               decoding="async"
-              className="h-28 w-28 shrink-0 rounded-[3px] border border-[#222222] object-cover"
+              className="aspect-square h-28 w-28 sm:h-56 sm:w-56 md:h-64 md:w-64 shrink-0 rounded-[3px] border border-[#222222] object-cover"
             />
           ) : (
-            <div className="flex h-28 w-28 shrink-0 items-center justify-center rounded-[3px] border border-[#222222] bg-[#151515]">
-              <Ticket className="h-10 w-10 text-neutral-600" />
+            <div className="flex aspect-square h-28 w-28 sm:h-56 sm:w-56 md:h-64 md:w-64 shrink-0 items-center justify-center rounded-[3px] border border-[#222222] bg-[#151515]">
+              <Ticket className="h-10 w-10 sm:h-16 sm:w-16 text-neutral-600" />
             </div>
           )}
           <div className="min-w-0 flex-1 space-y-1">
@@ -111,20 +112,20 @@ export const ShowDetailModal: React.FC<ShowDetailModalProps> = ({ show, onClose,
             {show.venue_name && <p className="break-words text-xs text-neutral-300">{show.venue_name}</p>}
             {place && <p className="break-words text-xs text-neutral-400">{place}</p>}
             {meta && <p className="break-words font-mono text-micro text-neutral-500">{meta}</p>}
+          {lineup.length > 0 && (
+            <div className="pt-2">
+              <h5 className="mb-1 font-mono text-micro font-bold uppercase tracking-wider text-neutral-500">Lineup</h5>
+              <ul className="space-y-0.5">
+                {lineup.map((a, i) => (
+                  <li key={`${a.artist_name}-${i}`} className="break-words text-xs text-neutral-300">
+                    {a.artist_name}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           </div>
         </div>
-        {lineup.length > 0 && (
-          <div>
-            <h5 className="mb-1 font-mono text-micro font-bold uppercase tracking-wider text-neutral-500">Lineup</h5>
-            <ul className="space-y-0.5">
-              {lineup.map((a, i) => (
-                <li key={`${a.artist_name}-${i}`} className="break-words text-xs text-neutral-300">
-                  {a.artist_name}
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
       </div>
     </ObsidianModal>
   );
