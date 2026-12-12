@@ -2520,10 +2520,11 @@ export interface paths {
         put?: never;
         /**
          * Delete Album Files
-         * @description Moves every file of the album's tracks to the recycle bin and keeps the album and its tracks.
+         * @description Moves the album's files (all, or only the ``file_ids`` given) to the recycle bin and keeps the album and tracks.
          *
          *     A file that was kept on disk (outside the library, in a download client's folder, ...) keeps its record and is
-         *     listed in ``kept`` with the reason.
+         *     listed in ``kept`` with the reason. Ids that are not files of this album are ignored and counted in ``skipped``.
+         *     With ``unmonitor`` the tracks whose file was deleted are unmonitored (and the album too once none is left).
          */
         post: operations["delete_album_files_api_library_albums__album_id__delete_files_post"];
         delete?: never;
@@ -7885,12 +7886,32 @@ export interface components {
             /** Collecting */
             collecting: boolean;
         };
+        /** AlbumDeleteFilesRequest */
+        AlbumDeleteFilesRequest: {
+            /** File Ids */
+            file_ids?: string[] | null;
+            /**
+             * Unmonitor
+             * @default false
+             */
+            unmonitor: boolean;
+        };
         /** AlbumDeleteFilesResponse */
         AlbumDeleteFilesResponse: {
             /** Deleted */
             deleted: number;
             /** Kept */
             kept: components["schemas"]["KeptFile"][];
+            /**
+             * Skipped
+             * @default 0
+             */
+            skipped: number;
+            /**
+             * Unmonitored
+             * @default 0
+             */
+            unmonitored: number;
         };
         /** AlbumMonitoredRequest */
         AlbumMonitoredRequest: {
@@ -21787,7 +21808,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["AlbumDeleteFilesRequest"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
