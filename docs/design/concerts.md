@@ -1,6 +1,6 @@
 # Concerts: upcoming shows near you
 
-Status: planned 2026-12-11, pre-1.0. Orchestrator-maintained.
+Status: shipped on dev 2026-12-11/12 (all slices, plus SeatGeek and Edmtrain). User guide: [docs/CONCERTS.md](../CONCERTS.md). Orchestrator-maintained.
 
 ## Goal
 
@@ -30,8 +30,8 @@ to TrackSeerr's Calendar and to a private per-user calendar feed (.ics) phones c
 |---|---|---|
 | Ticketmaster Discovery | free key, 5000 calls/day | Primary. `latlong` + `radius` + `classificationName=music`. Includes TicketWeb/Universe. |
 | Showpass public discovery | none | Works server-side. `categories=music` (~1,500 events, mostly Canada); no geo filter, so page all (50/page) and filter by distance locally using `location.position`. `artists` is filled on about a third of events; otherwise match the event name. |
-| SeatGeek | client id, approval | Later, same provider interface. |
-| Edmtrain | assigned key | Later, EDM. |
+| SeatGeek | client id, approval | Shipped 2026-12-11, same provider interface. |
+| Edmtrain | assigned key | Shipped 2026-12-11 (17b3885a), EDM. Sends the state as well as lat/lng. |
 | MusicBrainz events | none | Artist-keyed (`arid:`) with performer MBIDs; place has no coordinates without a second lookup. Fallback only, 1 req/s. |
 | Open-Meteo geocoding | none | City search for the Account location picker. |
 
