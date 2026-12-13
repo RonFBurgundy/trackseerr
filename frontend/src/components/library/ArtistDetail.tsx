@@ -29,6 +29,7 @@ import { useDiscographyFilter } from '@/hooks/useDiscographyFilter';
 import { useAlbumStatusFilter } from '@/hooks/useAlbumStatusFilter';
 import { useBulkSelection } from '@/hooks/useBulkSelection';
 import { useAlbumBulkEdit, type AlbumPhysicalChange } from '@/hooks/useAlbumBulkEdit';
+import { useAlbumBulkActions } from '@/hooks/useAlbumBulkActions';
 import { useStoreLinks } from '@/hooks/useStoreLinks';
 import { useArtistShows } from '@/hooks/useConcerts';
 import { ShowsRow } from '@/components/concerts';
@@ -71,7 +72,6 @@ export interface ArtistDetailProps {
   /** Lidarr manages the library: per-track monitoring is unavailable and Search buttons appear. */
   lidarrMode: boolean;
   onBack: () => void;
-  onCollect: (album: AlbumItem) => void;
   /** Opens the album detail modal (route-driven). */
   onOpenAlbum: (album: AlbumItem) => void;
   /** Opens Manual Import scoped to an album (native mode, admin). */
@@ -153,7 +153,6 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
   canCollect,
   lidarrMode,
   onBack,
-  onCollect,
   onOpenAlbum,
   onImportAlbum,
   onRenameAlbum,
@@ -303,6 +302,7 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
   const selection = useBulkSelection();
   const { exit: exitSelection } = selection;
   const bulk = useAlbumBulkEdit(onToast);
+  const bulkActions = useAlbumBulkActions(Array.from(selection.selected), onToast, () => void reloadArtist());
 
   const handleBulkPhysical = async (change: AlbumPhysicalChange): Promise<boolean> => {
     const ok = await bulk.applyPhysical(Array.from(selection.selected), change);
@@ -711,6 +711,7 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
               onDone={exitSelection}
               onApply={handleBulkApply}
               onApplyPhysical={handleBulkPhysical}
+              actions={bulkActions}
             />
           </div>
         )}
@@ -734,7 +735,6 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
               canCollect={canCollect}
               lidarrMode={lidarrMode}
               artistExcluded={artist?.excluded === true}
-              onCollect={onCollect}
               onOpenAlbum={onOpenAlbum}
               onImportAlbum={onImportAlbum}
               onRenameAlbum={onRenameAlbum}

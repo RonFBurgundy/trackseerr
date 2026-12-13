@@ -5,6 +5,7 @@ import type { AlbumItem } from '@/types/models';
 import { MachinedCard, MonitorLed, SelectionCheckbox, type MonitorLedState } from '@/components/ui';
 import type { TileSelection } from './ArtistTile';
 import { CoverImage } from './CoverImage';
+import { Toolbox, type ToolboxHost } from './toolbox';
 
 export interface AlbumTileProps {
   album: AlbumItem;
@@ -12,10 +13,12 @@ export interface AlbumTileProps {
   onOpen: (album: AlbumItem) => void;
   /** Present while the bulk editor is active. */
   selection?: TileSelection;
+  /** Wiring for the ⋯ toolbox in the art's corner. Left out, the tile has no menu. */
+  toolbox?: ToolboxHost;
 }
 
 /** Compact cover tile for the albums grid. Monitoring and collections live in the album detail. */
-export const AlbumTile: React.FC<AlbumTileProps> = React.memo(({ album, ledState, onOpen, selection }) => (
+export const AlbumTile: React.FC<AlbumTileProps> = React.memo(({ album, ledState, onOpen, selection, toolbox }) => (
   <MachinedCard
     interactive
     role="button"
@@ -44,7 +47,7 @@ export const AlbumTile: React.FC<AlbumTileProps> = React.memo(({ album, ledState
     <span className="absolute right-1 top-1 z-10 flex h-[14px] w-[14px] items-center justify-center rounded-[3px] border border-[#1f1f1f] bg-[#0d0d0d]/90 shadow-[inset_0_1px_2px_rgba(0,0,0,0.8)]">
       <MonitorLed state={ledState} className="!h-[7px] !w-[7px]" />
     </span>
-    <div className="aspect-square w-full bg-[var(--bg-surface-elevated)] flex items-center justify-center overflow-hidden">
+    <div className="relative aspect-square w-full bg-[var(--bg-surface-elevated)] flex items-center justify-center overflow-hidden">
       <CoverImage
         src={album.cover_url ? tileArtSources(album.cover_url).src : null}
         srcSet={album.cover_url ? tileArtSources(album.cover_url).srcSet : undefined}
@@ -56,6 +59,23 @@ export const AlbumTile: React.FC<AlbumTileProps> = React.memo(({ album, ledState
         decoding="async"
         fallback={<Disc className="h-1/3 w-1/3 text-neutral-700" />}
       />
+      {toolbox && !selection && (
+        // Taps here must not open the album (menus and dialogs portal out but their events still bubble through here).
+        <span
+          className="absolute bottom-1 right-1 z-10"
+          onClick={(e) => e.stopPropagation()}
+          onKeyDown={(e) => e.stopPropagation()}
+        >
+          <Toolbox
+            entity="album"
+            item={album}
+            context="library-tile"
+            host={toolbox}
+            label={`Tools for ${album.title ?? 'album'}`}
+            compact
+          />
+        </span>
+      )}
     </div>
     <div className="p-1.5 space-y-0.5">
       <h4

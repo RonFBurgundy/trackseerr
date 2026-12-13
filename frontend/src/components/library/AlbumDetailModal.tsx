@@ -1,14 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Disc, ExternalLink, Flag, ListFilter, Loader2, ShoppingBag, User } from 'lucide-react';
+import { Disc, ExternalLink, Flag, ListFilter, Loader2, MoreHorizontal, ShoppingBag, User } from 'lucide-react';
 import type { AlbumItem, TrackItem } from '@/types/models';
-import { albumToolMenuItems, useAlbumTools, type AlbumToolKey } from '@/hooks/useAlbumTools';
 import { useAlbumTracks } from '@/hooks/useAlbumTracks';
 import { useLibraryInProgressView } from '@/hooks/useLibraryInProgress';
-import { useLidarrSearch } from '@/hooks/useLidarrSearch';
 import { useMbSubmit } from '@/hooks/useMbSubmit';
 import { useStoreLinks } from '@/hooks/useStoreLinks';
 import { errorMessage } from '@/services/apiClient';
-import { getAlbumDetail, setAlbumCollecting } from '@/services/libraryService';
+import { getAlbumDetail } from '@/services/libraryService';
 import { ExternalLinkKey, ObsidianModal, StatusChip, OverflowMenu, TapeDeckButton, type ListRowAction, type OverflowMenuItem } from '@/components/ui';
 import { IssueDetailModal, IssueReportButton, IssueStatusChip, ReportIssueModal } from '@/components/issues';
 import { CoverImage } from './CoverImage';
@@ -18,10 +16,7 @@ import { ManualSearchModal } from '@/components/manualSearch';
 import type { ManualSearchTarget } from '@/types/manualSearch';
 import { AlbumTrackList } from './AlbumTrackList';
 import { ItemOriginCaption } from './ItemOriginCaption';
-import { AtHomeModal } from './AtHomeModal';
-import { DeleteFilesModal } from './DeleteFilesModal';
-import { AlbumExclusionDialogs } from './AlbumExclusionDialogs';
-import { ItemHistoryModal } from './ItemHistoryModal';
+import { Toolbox, type ToolboxHost } from './toolbox';
 import { sourceChip } from './physical';
 import { genreNames } from './genres';
 
@@ -33,7 +28,6 @@ export interface AlbumDetailModalProps {
   canCollect: boolean;
   lidarrMode: boolean;
   onClose: () => void;
-  onCollect: (album: AlbumItem) => void;
   onGoToArtist: (artistId: number | string) => void;
   /** Opens Manual Import scoped to this album (native mode, admin). */
   onImportFiles: (album: AlbumItem) => void;
@@ -54,7 +48,6 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
   canCollect,
   lidarrMode,
   onClose,
-  onCollect,
   onGoToArtist,
   onImportFiles,
   onRenameFiles,
@@ -65,10 +58,6 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
   onOpenAlbum,
 }) => {
   const { tracks, loading, error, patchMonitored, patchAllMonitored, reload } = useAlbumTracks(album ? album.id : null);
-  const [deleteOpen, setDeleteOpen] = useState<boolean>(false);
-  const [historyOpen, setHistoryOpen] = useState<boolean>(false);
-  const [excludeOpen, setExcludeOpen] = useState<boolean>(false);
-  const [removeExclusionOpen, setRemoveExclusionOpen] = useState<boolean>(false);
   const { settledVersion } = useLibraryInProgressView();
   const lastSettledRef = useRef<number>(settledVersion);
   useEffect(() => {
@@ -94,7 +83,6 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
     }
   }, [album, patchAllMonitored, reload]);
   const mbSubmit = useMbSubmit();
-  const lidarrSearch = useLidarrSearch(onToast);
   const { links: storeLinks, loading: storeLinksLoading } = useStoreLinks(
     {
       releaseGroupMbid: album?.mb_release_group_id,
@@ -104,10 +92,8 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
     album !== null
   );
   const [searchTarget, setSearchTarget] = useState<ManualSearchTarget | null>(null);
-  const [atHomeOpen, setAtHomeOpen] = useState<boolean>(false);
   const [reportTrack, setReportTrack] = useState<TrackItem | null>(null);
   const [viewIssueId, setViewIssueId] = useState<string | null>(null);
-  const searching = album !== null && lidarrSearch.busyKey === `album:${album.id}`;
 
   const handleToggle = useCallback(
     async (trackId: number | string, current: boolean): Promise<void> => {
@@ -144,24 +130,6 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
     }
   };
 
-  const handleToggleCollecting = async (): Promise<void> => {
-    if (!album) return;
-    const next = !album.collecting_since;
-    try {
-      const updated = await setAlbumCollecting(album.id, next);
-      onToast(
-        next
-          ? 'Getting it myself: automatic downloads are off for this album'
-          : 'Automatic downloads are back on for this album',
-        'ok'
-      );
-      onAlbumUpdated?.(updated);
-      void reload();
-    } catch (err: unknown) {
-      onToast(errorMessage(err, 'Failed to update album status'), 'error');
-    }
-  };
-
   const buyMenuItems: OverflowMenuItem[] = [];
   if (storeLinksLoading) {
     buyMenuItems.push({
@@ -183,37 +151,23 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
     }
   }
 
-  const tools = useAlbumTools({
-    album,
+  const toolboxHost: ToolboxHost = {
     isAdmin,
     lidarrMode,
     canCollect,
-    searching,
-    handlers: {
-      onLidarrSearch: () => album && void lidarrSearch.searchAlbum(album.id),
-      onManualSearch: () =>
-        album &&
-        setSearchTarget({
-          artist: album.artist_name || 'Unknown Artist',
-          album: album.title,
-          itemType: 'album',
-          albumId: album.id,
-        }),
-      onHistory: () => setHistoryOpen(true),
-      onImport: () => album && onImportFiles(album),
-      onRename: onRenameFiles ? () => album && onRenameFiles(album) : undefined,
-      onRetag: onRetagFiles ? () => album && onRetagFiles(album) : undefined,
-      onDelete: () => setDeleteOpen(true),
-      onToggleCollecting: () => void handleToggleCollecting(),
-      onAtHome: () => setAtHomeOpen(true),
-      onExclude: () => setExcludeOpen(true),
-      onRemoveExclusion: () => setRemoveExclusionOpen(true),
-      onCollect: () => album && onCollect(album),
+    onToast,
+    onChanged: (updated) => {
+      if (updated) {
+        onAlbumUpdated?.(updated);
+        void reload();
+      } else {
+        void refreshAlbum();
+      }
     },
-  });
-  const BUTTON_KEYS: readonly AlbumToolKey[] = ['search', 'manual-search', 'import', 'rename', 'retag', 'delete'];
-  const buttonTools = tools.filter((t) => BUTTON_KEYS.includes(t.key));
-  const moreTools = tools.filter((t) => !BUTTON_KEYS.includes(t.key));
+    onImport: onImportFiles,
+    onRename: onRenameFiles,
+    onRetag: onRetagFiles,
+  };
 
   const source = album ? sourceChip(album) : null;
   const genres = album ? genreNames(album.genres).join(', ') || null : null;
@@ -225,23 +179,21 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
       historyBacked={false}
       title="Album Details"
       subtitle={album ? `${album.title}${album.artist_name ? ` • ${album.artist_name}` : ''}` : undefined}
+      headerActions={
+        album ? (
+          <Toolbox
+            entity="album"
+            item={album}
+            context="album-window"
+            host={toolboxHost}
+            label="Tools"
+            triggerIcon={<MoreHorizontal className="h-5 w-5" />}
+          />
+        ) : undefined
+      }
       footer={
         <>
           <>
-            {buttonTools.map((tool) => (
-              <TapeDeckButton
-                key={tool.key}
-                size="sm"
-                variant={tool.destructive ? 'danger' : undefined}
-                disabled={tool.disabled}
-                onClick={tool.onSelect}
-                icon={tool.icon}
-                title={tool.title}
-              >
-                {tool.label}
-              </TapeDeckButton>
-            ))}
-            {moreTools.length > 0 && <OverflowMenu label="More album tools" items={albumToolMenuItems(moreTools)} />}
             {mbAlbumUrl && (
               <ExternalLinkKey
                 href={mbAlbumUrl}
@@ -408,42 +360,6 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
             onToggleMonitored={(id, cur) => void handleToggle(id, cur)}
           />
         </div>
-      )}
-      <AtHomeModal
-        album={atHomeOpen ? album : null}
-        onClose={() => setAtHomeOpen(false)}
-        onSaved={(updated) => onAlbumUpdated?.(updated)}
-        onToast={onToast}
-      />
-      <DeleteFilesModal
-        isOpen={deleteOpen}
-        albumId={album ? album.id : null}
-        onClose={() => setDeleteOpen(false)}
-        onDeleted={() => void refreshAlbum()}
-        onToast={onToast}
-      />
-      {album && (
-        <AlbumExclusionDialogs
-          album={album}
-          excludeOpen={excludeOpen}
-          removeOpen={removeExclusionOpen}
-          onCloseExclude={() => setExcludeOpen(false)}
-          onCloseRemove={() => setRemoveExclusionOpen(false)}
-          onExcluded={() => void refreshAlbum()}
-          onRemoved={() => void refreshAlbum()}
-          onToast={onToast}
-        />
-      )}
-      {historyOpen && album && (
-        <ItemHistoryModal
-          isOpen
-          onClose={() => setHistoryOpen(false)}
-          entity="album"
-          entityId={String(album.id)}
-          title={album.title ?? ''}
-          canReject={isAdmin && !lidarrMode}
-          onToast={onToast}
-        />
       )}
       <ManualSearchModal target={searchTarget} onClose={() => setSearchTarget(null)} onToast={onToast} />
       <ReportIssueModal

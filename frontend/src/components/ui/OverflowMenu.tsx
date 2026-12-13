@@ -14,6 +14,11 @@ export interface OverflowMenuItem {
   onSelect: () => void;
   /** Optional nested items revealed inline when this disclosure row is toggled. */
   children?: OverflowMenuItem[];
+  /**
+   * Section heading: a small uppercase label with a divider above it. Not focusable, skipped by the arrow keys,
+   * and `onSelect` is never called.
+   */
+  heading?: boolean;
 }
 
 const GUTTER = 16;
@@ -35,6 +40,8 @@ export interface OverflowMenuProps {
   /** `external` colours the labelled trigger as an out-link key (pink): the menu opens other sites. */
   triggerTone?: 'default' | 'external';
   triggerBadge?: React.ReactNode;
+  /** Small 24px icon trigger for overlaying art tiles. The hit area still extends past the visible key. */
+  compact?: boolean;
   className?: string;
 }
 
@@ -47,6 +54,7 @@ export const OverflowMenu: React.FC<OverflowMenuProps> = ({
   triggerLabel,
   triggerTone = 'default',
   triggerBadge,
+  compact = false,
   className = '',
 }) => {
   const [open, setOpen] = useState<boolean>(false);
@@ -188,7 +196,9 @@ export const OverflowMenu: React.FC<OverflowMenuProps> = ({
                   ? 'tape-deck-btn--external'
                   : 'text-neutral-300 hover:text-white'
               }`
-            : 'relative inline-flex h-9 w-9 items-center justify-center rounded-[3px] text-neutral-400 hover:text-white hover:bg-[#1c1c1c] focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]'
+            : compact
+              ? "relative inline-flex h-6 w-6 items-center justify-center rounded-[3px] border border-[#2a2a2a] bg-black/70 text-neutral-300 hover:text-white after:absolute after:content-[''] after:-inset-2 focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
+              : 'relative inline-flex h-9 w-9 items-center justify-center rounded-[3px] text-neutral-400 hover:text-white hover:bg-[#1c1c1c] focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]'
         }
       >
         {triggerLabel ? (
@@ -199,7 +209,7 @@ export const OverflowMenu: React.FC<OverflowMenuProps> = ({
             <span>{triggerLabel}</span>
           </>
         ) : (
-          triggerIcon ?? <MoreVertical className="h-5 w-5" />
+          triggerIcon ?? <MoreVertical className={compact ? 'h-3.5 w-3.5' : 'h-5 w-5'} />
         )}
         {triggerBadge ? (
           <span aria-hidden="true" className="pointer-events-none absolute top-1 right-1 flex items-center justify-center">
@@ -222,7 +232,20 @@ export const OverflowMenu: React.FC<OverflowMenuProps> = ({
           style={{ top: pos?.top ?? 0, right: pos?.right ?? 0, visibility: pos ? 'visible' : 'hidden' }}
           className="fixed z-[70] max-h-[calc(100dvh-2rem)] overflow-y-auto min-w-[11rem] rounded-[4px] border border-[#2a2a2a] bg-[#181818] py-1 shadow-[0_8px_20px_rgba(0,0,0,0.6)]"
         >
-          {items.map((item) => {
+          {items.map((item, index) => {
+            if (item.heading) {
+              return (
+                <div
+                  key={item.key}
+                  role="presentation"
+                  className={`px-3 pb-1 pt-2 text-micro font-mono font-bold uppercase tracking-wider text-neutral-500 ${
+                    index > 0 ? 'mt-1 border-t border-[#2a2a2a]' : ''
+                  }`}
+                >
+                  {item.label}
+                </div>
+              );
+            }
             const hasChildren = Boolean(item.children && item.children.length > 0);
             const isExpanded = hasChildren && expandedKeys.has(item.key);
             if (hasChildren) {
