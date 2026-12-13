@@ -2573,6 +2573,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/library/albums/{album_id}/edition": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apply Album Edition
+         * @description Applies a MusicBrainz edition to an album and pins it.
+         */
+        post: operations["apply_album_edition_api_library_albums__album_id__edition_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/albums/{album_id}/editions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Album Editions
+         * @description Lists MusicBrainz editions for an album, grouped by identical tracklist.
+         */
+        get: operations["get_album_editions_api_library_albums__album_id__editions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/albums/{album_id}/editions/{release_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preview Album Edition
+         * @description Previews tracklist changes for switching an album to a MusicBrainz edition.
+         */
+        get: operations["preview_album_edition_api_library_albums__album_id__editions__release_id__preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/library/albums/{album_id}/monitored": {
         parameters: {
             query?: never;
@@ -8062,6 +8122,147 @@ export interface components {
              */
             unmonitored: number;
         };
+        /**
+         * AlbumEdition
+         * @description A MusicBrainz release (or grouped tracklist edition) for an album.
+         */
+        AlbumEdition: {
+            /** Countries */
+            countries?: string[];
+            /** Country */
+            country?: string | null;
+            /** Date */
+            date?: string | null;
+            /** Disc Track Counts */
+            disc_track_counts?: number[];
+            /** Earliest Date */
+            earliest_date?: string | null;
+            /**
+             * Files Matched
+             * @default 0
+             */
+            files_matched: number;
+            /**
+             * Files Total
+             * @default 0
+             */
+            files_total: number;
+            /** Formats */
+            formats?: string[];
+            /**
+             * Is Current
+             * @default false
+             */
+            is_current: boolean;
+            /**
+             * Release Count
+             * @default 1
+             */
+            release_count: number;
+            /** Release Id */
+            release_id: string;
+            /** Release Ids */
+            release_ids?: string[];
+            /** Status */
+            status?: string | null;
+            /** Title */
+            title?: string | null;
+            /** Track Count */
+            track_count?: number | null;
+        };
+        /**
+         * AlbumEditionApplyRequest
+         * @description Request body for applying a MusicBrainz edition to an album.
+         */
+        AlbumEditionApplyRequest: {
+            /** Release Id */
+            release_id: string;
+        };
+        /**
+         * AlbumEditionApplyResponse
+         * @description Outcome of applying a MusicBrainz edition to an album.
+         */
+        AlbumEditionApplyResponse: {
+            /** Album Id */
+            album_id: string;
+            /** Release Id */
+            release_id: string;
+            /** Summary */
+            summary?: {
+                [key: string]: number;
+            };
+        };
+        /**
+         * AlbumEditionPreview
+         * @description Preview of tracklist changes when switching to a chosen MusicBrainz edition.
+         */
+        AlbumEditionPreview: {
+            edition: components["schemas"]["AlbumEdition"];
+            /** Rows */
+            rows?: components["schemas"]["AlbumEditionPreviewRow"][];
+            /** Summary */
+            summary?: {
+                [key: string]: number;
+            };
+        };
+        /**
+         * AlbumEditionPreviewRow
+         * @description One track-level change in an edition switch preview.
+         */
+        AlbumEditionPreviewRow: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "same" | "update" | "add" | "keep" | "remove";
+            /** Current Disc */
+            current_disc?: number | null;
+            /** Current Number */
+            current_number?: number | null;
+            /** Current Title */
+            current_title?: string | null;
+            /**
+             * Has File
+             * @default false
+             */
+            has_file: boolean;
+            /** New Disc */
+            new_disc?: number | null;
+            /** New Number */
+            new_number?: number | null;
+            /** New Title */
+            new_title?: string | null;
+            /** Reason */
+            reason?: string | null;
+            /** Recording Id */
+            recording_id?: string | null;
+            /** Track Id */
+            track_id?: string | null;
+        };
+        /**
+         * AlbumEditionsResponse
+         * @description Grouped MusicBrainz editions for a library album.
+         */
+        AlbumEditionsResponse: {
+            /** Album Id */
+            album_id: string;
+            /** Current Release Id */
+            current_release_id?: string | null;
+            /** Editions */
+            editions?: components["schemas"]["AlbumEdition"][];
+            /**
+             * Musicbrainz Unavailable
+             * @default false
+             */
+            musicbrainz_unavailable: boolean;
+            /**
+             * Pinned
+             * @default false
+             */
+            pinned: boolean;
+            /** Release Group Id */
+            release_group_id?: string | null;
+        };
         /** AlbumMonitoredRequest */
         AlbumMonitoredRequest: {
             /**
@@ -11141,6 +11342,8 @@ export interface components {
             created_at?: string | null;
             /** Cutoff Unmet Track Count */
             cutoff_unmet_track_count?: number | null;
+            /** Edition Pinned */
+            edition_pinned?: boolean | null;
             /** Excluded */
             excluded?: boolean | null;
             /** Exclusion Id */
@@ -22179,6 +22382,104 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AlbumDeleteFilesResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    apply_album_edition_api_library_albums__album_id__edition_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                album_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlbumEditionApplyRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlbumEditionApplyResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_album_editions_api_library_albums__album_id__editions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                album_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlbumEditionsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_album_edition_api_library_albums__album_id__editions__release_id__preview_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                album_id: string;
+                release_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlbumEditionPreview"];
                 };
             };
             /** @description Validation Error */

@@ -87,6 +87,16 @@ contributions. Priority: P1 = user-facing bug or data risk, P2 = noticeable fric
     snapshot), the mixed-source check, an import-side rule letting a whole-release grab replace same-quality files,
     the UI switch, docs, and a read-only audit of the integration before shipping.
 
+51. **P3 · Keep more than one edition of an album** (Ron, 2026-12-13). For collectors: the standard edition, the
+    deluxe and a remaster side by side, each with its own files, tracklist and folder. Today the library holds one
+    album per artist per release group: lookups, the twin and duplicate-album merges in Self-Heal, Wanted and
+    imports all assume that, so a second edition would be merged back into the first. Needs: an album keyed by
+    release group plus pinned edition (builds on the pinned-edition flag from Change edition), "Add another
+    edition" in Change edition, merges and Self-Heal that leave pinned editions apart, imports that pick the edition
+    whose tracklist and file count fit, folder names that include the edition, and Wanted/requests counting a song
+    owned if any edition has it. Off unless an album has more than one edition, so nothing changes for everyone
+    else. Read-only integration audit before shipping.
+
 ## Done
 
 Shipped items, one line each. Details are in the commit and in `CHANGELOG.md`.
