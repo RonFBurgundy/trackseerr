@@ -544,7 +544,7 @@ def _repair_one_placeholder_album(db: Any, enricher: Any, album: dict[str, Any],
     counts["albums"] += 1
     if str(album.get("mb_release_group_id") or "").strip() or str(album.get("mb_release_id") or "").strip():
         db.set_album_mb_release_group_id(album_id, "")
-        db.set_album_mb_release_id(album_id, "")
+        db.set_album_edition(album_id, "", pinned=False)
         counts["unlinked"] += 1
 
     artist = db.get_library_artist(str(album["artist_id"])) or {}

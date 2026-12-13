@@ -156,6 +156,15 @@ def _merge_album_rows(cur: sqlite3.Cursor, keep_album: str, dupe_album: sqlite3.
     _carry_album_collect_state(cur, keep_album, dupe_id)
     cur.execute("DELETE FROM library_albums WHERE id = ?", (dupe_id,))
     _fill_empty(cur, "library_albums", _ALBUM_FILL_COLUMNS, keep_album, dupe_album)
+    if int(dupe_album["edition_pinned"] or 0):
+        dupe_rel = str(dupe_album["mb_release_id"] or "").strip()
+        if dupe_rel:
+            row = cur.execute(
+                "SELECT mb_release_id, edition_pinned FROM library_albums WHERE id = ?",
+                (keep_album,),
+            ).fetchone()
+            if row and not int(row["edition_pinned"] or 0) and str(row["mb_release_id"] or "").strip() == dupe_rel:
+                cur.execute("UPDATE library_albums SET edition_pinned = 1 WHERE id = ?", (keep_album,))
     if dupe_album["monitored"]:
         cur.execute("UPDATE library_albums SET monitored = 1 WHERE id = ?", (keep_album,))
 
@@ -519,7 +528,7 @@ def _drop_wrong_discography(db: Any, artist_id: str) -> int:
                 cur.execute("DELETE FROM library_albums WHERE id = ?", (album_id,))
             cur.execute(
                 "UPDATE library_albums SET mb_release_group_id = NULL, mb_release_id = NULL, "
-                "updated_at = CURRENT_TIMESTAMP WHERE artist_id = ? "
+                "edition_pinned = 0, updated_at = CURRENT_TIMESTAMP WHERE artist_id = ? "
                 "AND (mb_release_group_id IS NOT NULL OR mb_release_id IS NOT NULL)",
                 (artist_id,),
             )
