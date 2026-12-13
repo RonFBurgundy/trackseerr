@@ -109,6 +109,7 @@ export function parseInviteToken(pathname: string): string | null {
 function requestStatusToDiscovery(status: string | null | undefined): DiscoveryStatus {
   if (status === 'processing' || status === 'approved') return 'processing';
   if (status === 'available') return 'available';
+  if (status === 'pending') return 'pending';
   return 'requested';
 }
 

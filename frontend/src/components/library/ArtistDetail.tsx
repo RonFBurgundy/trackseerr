@@ -419,7 +419,7 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
                 <h2 className="text-[length:calc(17px*var(--text-scale,1))] sm:text-3xl font-black text-white font-mono tracking-tight leading-tight line-clamp-2 sm:line-clamp-1 break-words text-left">
                   {artist?.name}
                 </h2>
-                {artist && <ItemOriginCaption entity="artist" entityId={artist.id} title={artist.name} />}
+                {!lidarrMode && artist && <ItemOriginCaption entity="artist" entityId={artist.id} title={artist.name} />}
               </div>
               <div className="flex shrink-0 items-center gap-1.5 empty:hidden">
                 {isAdmin && lidarrMode && (
@@ -704,7 +704,7 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
           onAlbumAdded={handleAlbumAdded}
           issuesHook={issuesHook}
           onToast={onToast}
-          canCollect={!lidarrMode}
+          canCollect={canCollect}
         />
       )}
       <ConfirmDialog

@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { bulkEditAlbums, bulkExcludeAlbums, searchAlbums } from '@/services/libraryService';
 import { errorMessage } from '@/services/apiClient';
+import { chunkArray } from '@/utils/batch';
 import { useAddToCollection, type UseAddToCollectionReturn } from './useAddToCollection';
 
 export interface UseAlbumBulkActionsReturn {
@@ -36,8 +37,15 @@ export function useAlbumBulkActions(
     if (ids.length === 0) return;
     setBusy(true);
     try {
-      const res = await searchAlbums(ids);
-      onToast(res.message ?? `Search started for ${ids.length.toLocaleString()} ${ids.length === 1 ? 'album' : 'albums'}`);
+      const batches = chunkArray(ids);
+      let singleMessage: string | undefined;
+      for (const batch of batches) {
+        const res = await searchAlbums(batch);
+        if (batches.length === 1) singleMessage = res.message ?? undefined;
+      }
+      onToast(
+        singleMessage ?? `Search started for ${ids.length.toLocaleString()} ${ids.length === 1 ? 'album' : 'albums'}`
+      );
     } catch (err: unknown) {
       onToast(errorMessage(err, 'Search failed'), 'error');
     } finally {
@@ -50,10 +58,15 @@ export function useAlbumBulkActions(
       if (ids.length === 0) return false;
       setBusy(true);
       try {
-        const res = await bulkEditAlbums({ album_ids: [...ids], collecting, physical_mode: 'replace' });
-        const skipped = res.skipped_excluded ?? 0;
+        let albumsUpdated = 0;
+        let skipped = 0;
+        for (const batch of chunkArray(ids)) {
+          const res = await bulkEditAlbums({ album_ids: batch, collecting, physical_mode: 'replace' });
+          albumsUpdated += res.albums_updated;
+          skipped += res.skipped_excluded ?? 0;
+        }
         onToast(
-          `${res.albums_updated.toLocaleString()} ${res.albums_updated === 1 ? 'album' : 'albums'}: Getting it myself ${collecting ? 'on' : 'off'}` +
+          `${albumsUpdated.toLocaleString()} ${albumsUpdated === 1 ? 'album' : 'albums'}: Getting it myself ${collecting ? 'on' : 'off'}` +
             (skipped > 0 ? `, ${skipped.toLocaleString()} excluded skipped` : '')
         );
         await onChanged();
@@ -73,10 +86,17 @@ export function useAlbumBulkActions(
       if (ids.length === 0) return false;
       setBusy(true);
       try {
-        const res = await bulkExcludeAlbums(ids, reason.trim() || undefined);
+        const trimmed = reason.trim() || undefined;
+        let excluded = 0;
+        let skipped = 0;
+        for (const batch of chunkArray(ids)) {
+          const res = await bulkExcludeAlbums(batch, trimmed);
+          excluded += res.excluded;
+          skipped += res.skipped;
+        }
         onToast(
-          `Excluded ${res.excluded.toLocaleString()} ${res.excluded === 1 ? 'album' : 'albums'}` +
-            (res.skipped > 0 ? `, ${res.skipped.toLocaleString()} skipped` : '')
+          `Excluded ${excluded.toLocaleString()} ${excluded === 1 ? 'album' : 'albums'}` +
+            (skipped > 0 ? `, ${skipped.toLocaleString()} skipped` : '')
         );
         await onChanged();
         return true;

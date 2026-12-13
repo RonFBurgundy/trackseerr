@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 import { bulkEditAlbums } from '@/services/libraryService';
 import { errorMessage } from '@/services/apiClient';
+import { chunkArray } from '@/utils/batch';
 import type { PhysicalFormat, PhysicalPlan } from '@/types/models';
 
 /** What a bulk "At home" edit changes; an omitted field is left as it is. */
@@ -50,16 +51,24 @@ export function useAlbumBulkEdit(onToast: (msg: string, tone?: 'ok' | 'error') =
       if (albumIds.length === 0) return false;
       setBusy(true);
       try {
-        const res = await bulkEditAlbums({
-          album_ids: albumIds.map(String),
-          ...(change.monitored !== undefined ? { monitored: change.monitored } : {}),
-          ...(change.collecting !== undefined ? { collecting: change.collecting } : {}),
-          // Choosing a format adds it; an empty list ("Clear At home") or no format change uses 'replace'.
-          physical_mode: change.formats !== undefined && change.formats.length > 0 ? 'add' : 'replace',
-          ...(change.formats !== undefined ? { physical_formats: [...change.formats] } : {}),
-          ...(change.plan !== undefined ? { physical_plan: change.plan } : {}),
-        });
-        onToast(formatEditToast(res.albums_updated, res.skipped_excluded, change));
+        const batches = chunkArray(albumIds.map(String));
+        const physicalMode = change.formats !== undefined && change.formats.length > 0 ? 'add' : 'replace';
+        let albumsUpdated = 0;
+        let skippedExcluded = 0;
+        for (const batch of batches) {
+          const res = await bulkEditAlbums({
+            album_ids: batch,
+            ...(change.monitored !== undefined ? { monitored: change.monitored } : {}),
+            ...(change.collecting !== undefined ? { collecting: change.collecting } : {}),
+            // Choosing a format adds it; an empty list ("Clear At home") or no format change uses 'replace'.
+            physical_mode: physicalMode,
+            ...(change.formats !== undefined ? { physical_formats: [...change.formats] } : {}),
+            ...(change.plan !== undefined ? { physical_plan: change.plan } : {}),
+          });
+          albumsUpdated += res.albums_updated;
+          skippedExcluded += res.skipped_excluded ?? 0;
+        }
+        onToast(formatEditToast(albumsUpdated, skippedExcluded, change));
         return true;
       } catch (err: unknown) {
         onToast(errorMessage(err, 'Bulk edit failed'), 'error');

@@ -37,7 +37,7 @@ export const ProfileStatusBadge: React.FC<ProfileStatusBadgeProps> = React.memo(
   if (isPendingStatus(status)) {
     return (
       <StatusChip solid tone="info" className={className}>
-        {requestStatus === 'pending' ? 'Pending approval' : 'Requested'}
+        {status === 'pending' || requestStatus?.toLowerCase() === 'pending' ? 'Pending approval' : 'Requested'}
       </StatusChip>
     );
   }

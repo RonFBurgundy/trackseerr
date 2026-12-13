@@ -128,6 +128,7 @@ export const PlaylistTracksModal: React.FC<PlaylistTracksModalProps> = ({
           playlistId={playlistId}
           playlistName={playlistName}
           track={{ title: fixing.title, artist: fixing.artist }}
+          isAdmin={isAdmin}
           requestedIds={requestedIds}
           onRequested={() => {
             setRequestedSinceOpen(true);

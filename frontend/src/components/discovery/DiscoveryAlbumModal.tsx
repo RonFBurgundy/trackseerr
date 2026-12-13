@@ -11,7 +11,7 @@ import { MEDIA_ISSUE_TYPES } from '@/types/models';
 import { ArtistNameLink } from './ArtistNameLink';
 import { ProfileRequestButton } from './ProfileRequestButton';
 import { ProfileStatusBadge } from './ProfileStatusBadge';
-import { effectiveStatus, isActiveStatus, isOwnedStatus, libraryAlbumIdOf } from './profileItems';
+import { effectiveStatus, isActiveStatus, isLiveRequest, isOwnedStatus, libraryAlbumIdOf } from './profileItems';
 
 export interface DiscoveryAlbumModalProps {
   album: DiscoveryItem;
@@ -233,10 +233,15 @@ export const DiscoveryAlbumModal: React.FC<DiscoveryAlbumModalProps> = ({
                         !isOwnedStatus(rawTrackStatus) && !isActiveStatus(rawTrackStatus) && isActiveStatus(albumStatus)
                           ? albumStatus
                           : rawTrackStatus;
+                      const trackRequestStatus = isLiveRequest(t.request_id, t.request_status)
+                        ? t.request_status
+                        : trackStatus === albumStatus
+                          ? album.request_status
+                          : undefined;
                       return (
                         <ProfileRequestButton
                           status={trackStatus}
-                          requestStatus={t.request_status ?? (trackStatus === albumStatus ? album.request_status : undefined)}
+                          requestStatus={trackRequestStatus}
                           isAdmin={isAdmin}
                           busy={requestingId === t.id}
                           label="Request"

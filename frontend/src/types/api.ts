@@ -9290,6 +9290,8 @@ export interface components {
             album?: string | null;
             /** Album Discovery Id */
             album_discovery_id?: string | null;
+            /** Album Request Status */
+            album_request_status?: string | null;
             /** Album Status */
             album_status?: string | null;
             /** Artist */

@@ -39,7 +39,7 @@ export interface ForMeFeedProps {
     locationLabel?: string | null;
     lastCheckedAt?: string | null;
   };
-  onToggleShow?: (show: ConcertShow) => void;
+  onToggleShow?: (show: ConcertShow) => void | Promise<void>;
   onToast?: (message: string, tone?: 'ok' | 'error') => void;
   onOpenAccount?: () => void;
   /** Admins only: jumps to Settings, Tasks (shown in the empty shows row). */

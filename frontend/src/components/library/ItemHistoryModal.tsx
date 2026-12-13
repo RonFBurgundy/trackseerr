@@ -125,7 +125,7 @@ export const ItemHistoryModal: React.FC<ItemHistoryModalProps> = ({
                 icon={<Ban className="h-3.5 w-3.5" />}
                 onClick={() => setExcludeOpen(true)}
               >
-                Exclude track…
+                Exclude song…
               </TapeDeckButton>
             )
           )}
