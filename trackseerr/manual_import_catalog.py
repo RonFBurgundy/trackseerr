@@ -6,6 +6,7 @@ from typing import Any, Optional
 import requests
 
 from trackseerr import (
+    album_editions as _album_editions,
     artist_ingest,
     compilation_filing,
     held_song_catalog,
@@ -176,14 +177,6 @@ def search_targets(db: Any, enricher: Any, query: str, artist: Optional[str]) ->
     return {"hits": hits[:40], "musicbrainz_unavailable": mb_unavailable}
 
 
-def _edition_formats(release: dict[str, Any]) -> list[str]:
-    return sorted({
-        str(m["format"]).strip()
-        for m in (release.get("media") or [])
-        if isinstance(m, dict) and m.get("format") and str(m["format"]).strip()
-    })
-
-
 def _edition_sort_key(edition: dict[str, Any], current_release_id: Optional[str]) -> tuple[int, int, int, str, str]:
     is_not_current = 0 if (current_release_id and edition["release_id"] == current_release_id) else 1
     is_not_official = 0 if (edition.get("status") or "").casefold() == "official" else 1
@@ -202,15 +195,7 @@ def album_editions(db: Any, enricher: Any, release_group_id: str, album_id: Opti
 
     releases = enricher.get_release_group_releases(release_group_id) or []
     editions = [
-        {
-            "release_id": rel["id"],
-            "title": rel.get("title"),
-            "date": rel.get("date"),
-            "country": rel.get("country"),
-            "status": rel.get("status"),
-            "track_count": rel.get("track_count"),
-            "formats": _edition_formats(rel),
-        }
+        {k: v for k, v in _album_editions.edition_row(rel).items() if k != "disc_track_counts"}
         for rel in releases
         if rel.get("id")
     ]

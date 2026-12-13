@@ -473,7 +473,7 @@ def _hydrate_release_group_tracks(
             tracks = _deezer_fallback_tracks(st, rg, title, album_id=album_id)
 
     if tracks:
-        _store_total_tracks(st.db, album_id, len(tracks))
+        _store_total_tracks(st.db, album_id, len(tracks), authoritative=bool(pinned_release_id))
         monitor_opt = st.artist.get("monitor_option", "all")
         with album_hydration_lock(album_id):
             for trk in tracks:
