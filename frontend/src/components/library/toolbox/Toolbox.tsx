@@ -2,7 +2,14 @@ import React from 'react';
 import type { AlbumItem, ArtistItem, TrackItem } from '@/types/models';
 import { OverflowMenu } from '@/components/ui';
 import { ToolboxDialogs } from './ToolboxDialogs';
-import type { AlbumToolboxHost, ArtistToolboxHost, ToolContext, TrackToolboxHost } from './hosts';
+import type {
+  AlbumToolboxHost,
+  ArtistToolboxHost,
+  LibraryToolbarItem,
+  LibraryToolboxHost,
+  ToolContext,
+  TrackToolboxHost,
+} from './hosts';
 import { useToolbox } from './useToolbox';
 
 interface ToolboxLook {
@@ -19,7 +26,8 @@ interface ToolboxLook {
 export type ToolboxProps =
   | (ToolboxLook & { entity: 'album'; item: AlbumItem | null; host: AlbumToolboxHost })
   | (ToolboxLook & { entity: 'artist'; item: ArtistItem | null; host: ArtistToolboxHost })
-  | (ToolboxLook & { entity: 'track'; item: TrackItem | null; host: TrackToolboxHost });
+  | (ToolboxLook & { entity: 'track'; item: TrackItem | null; host: TrackToolboxHost })
+  | (ToolboxLook & { entity: 'library'; item: LibraryToolbarItem | null; host: LibraryToolboxHost });
 
 type ForEntity<E extends ToolboxProps['entity']> = Extract<ToolboxProps, { entity: E }>;
 
@@ -53,6 +61,11 @@ const TrackToolbox: React.FC<ForEntity<'track'>> = ({ item, context, host, label
   );
 };
 
+const LibraryToolbox: React.FC<ForEntity<'library'>> = ({ item, context, host, label, compact = false, triggerIcon, className }) => {
+  const toolbox = useToolbox('library', item, context, host);
+  return <OverflowMenu items={toolbox.items} label={label} compact={compact} triggerIcon={triggerIcon} className={className} />;
+};
+
 /**
  * The ⋯ toolbox: a grouped OverflowMenu plus every dialog its tools open. The same component serves albums, artists
  * and songs wherever they appear, so each shows the same menu.
@@ -65,5 +78,7 @@ export const Toolbox: React.FC<ToolboxProps> = (props) => {
       return <ArtistToolbox {...props} />;
     case 'track':
       return <TrackToolbox {...props} />;
+    case 'library':
+      return <LibraryToolbox {...props} />;
   }
 };
