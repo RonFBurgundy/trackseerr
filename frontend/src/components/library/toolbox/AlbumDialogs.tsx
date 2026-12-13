@@ -7,6 +7,7 @@ import { errorMessage } from '@/services/apiClient';
 import { deleteExclusion } from '@/services/exclusionsService';
 import { AddToCollectionModal } from '../AddToCollectionModal';
 import { AtHomeModal } from '../AtHomeModal';
+import { ChangeEditionModal } from '../ChangeEditionModal';
 import { DeleteFilesModal } from '../DeleteFilesModal';
 import { ExcludeConfirm } from '../ExcludeConfirm';
 import { ItemHistoryModal } from '../ItemHistoryModal';
@@ -62,6 +63,31 @@ export const AlbumDialogs: React.FC<AlbumDialogsProps> = ({ album, host, toolbox
           onClose={closeDialog}
           onDeleted={() => onChanged()}
           onToast={onToast}
+        />
+      )}
+      {dialog === 'change-edition' && (
+        <ChangeEditionModal
+          isOpen
+          album={album}
+          onClose={closeDialog}
+          onApplied={() => onChanged()}
+          onToast={onToast}
+          onRename={
+            host.onRename
+              ? () => {
+                  closeDialog();
+                  host.onRename?.(album);
+                }
+              : undefined
+          }
+          onRetag={
+            host.onRetag
+              ? () => {
+                  closeDialog();
+                  host.onRetag?.(album);
+                }
+              : undefined
+          }
         />
       )}
       {dialog === 'history' && (

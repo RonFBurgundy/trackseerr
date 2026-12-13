@@ -1,5 +1,8 @@
 import type { Schema } from '@/types/apiSchema';
 import type {
+  AlbumEditionApplyResponse,
+  AlbumEditionPreview,
+  AlbumEditionsResponse,
   DuplicateChoicesResponse,
   DuplicateResolveChoice,
   DuplicateResolveResponse,
@@ -493,6 +496,40 @@ export async function linkMbRelease(albumId: string | number, releaseMbid: strin
     method: 'POST',
     body: { release_mbid: releaseMbid },
   });
+}
+
+export async function getAlbumEditions(
+  albumId: string | number,
+  signal?: AbortSignal
+): Promise<AlbumEditionsResponse> {
+  return apiRequest<AlbumEditionsResponse>(
+    `/api/library/albums/${encodeURIComponent(String(albumId))}/editions`,
+    { signal }
+  );
+}
+
+export async function previewAlbumEdition(
+  albumId: string | number,
+  releaseId: string,
+  signal?: AbortSignal
+): Promise<AlbumEditionPreview> {
+  return apiRequest<AlbumEditionPreview>(
+    `/api/library/albums/${encodeURIComponent(String(albumId))}/editions/${encodeURIComponent(releaseId)}/preview`,
+    { signal }
+  );
+}
+
+export async function applyAlbumEdition(
+  albumId: string | number,
+  releaseId: string
+): Promise<AlbumEditionApplyResponse> {
+  return apiRequest<AlbumEditionApplyResponse>(
+    `/api/library/albums/${encodeURIComponent(String(albumId))}/edition`,
+    {
+      method: 'POST',
+      body: { release_id: releaseId },
+    }
+  );
 }
 
 export async function getAcoustidContributions(signal?: AbortSignal): Promise<Schema<'AcoustidContributionsResponse'>> {

@@ -5,6 +5,7 @@ export * from './useForMe';
 export * from './useDiscoverLayout';
 export * from './useAlbumCollecting';
 export * from './useAlbumDeleteFiles';
+export * from './useAlbumEditions';
 export * from './useAlbumBulkActions';
 export * from './useDiscoveryAlbum';
 export * from './useDiscoveryTrack';
