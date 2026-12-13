@@ -14,7 +14,7 @@ from collections.abc import Callable, Iterable
 from typing import Any, Optional
 
 from trackseerr.clients.mbid_enricher import artist_name_key
-from trackseerr.lidarr_release import _fold, _is_noise
+from trackseerr.lidarr_release import _VERSION_WORD_RE, _fold, _is_noise
 from trackseerr.redaction import safe_exc
 from trackseerr.release_matching import (
     _album_artist_name,
@@ -36,7 +36,7 @@ _TRACK_NUMBER_RE = re.compile(
     r"^\s*(?:\d{1,2}-\d{1,3}(?:\s*-\s*|\s+)|[A-Da-d]?\d{1,3}\s+-\s*|[A-Da-d]?\d{2,3}-\s*|[A-Da-d]?\d{1,3}\.\s+)"
 )
 _ARTIST_PREFIX_RE = re.compile(r"^(?P<artist>[^-]+?)\s+-\s+(?P<rest>.+)$")
-_SOUNDTRACK_DASH_RE = re.compile(r"\s+-\s+from\s+the\b.*$", re.IGNORECASE)
+_SOUNDTRACK_DASH_RE = re.compile(r"\s+[-–—]\s+from\s+.*$", re.IGNORECASE)
 _SOUNDTRACK_BRACKET_RE = re.compile(r"\s*[\(\[]\s*from\s[^\)\]]*[\)\]]", re.IGNORECASE)
 _FEAT_BRACKET_RE = re.compile(r"\s*[\(\[]\s*(?:feat\.?|ft\.?|featuring)\s[^\)\]]*[\)\]]", re.IGNORECASE)
 _FEAT_TAIL_RE = re.compile(r"\s+(?:feat\.?|ft\.?|featuring)\s+.*$", re.IGNORECASE)
@@ -73,7 +73,9 @@ def search_title(title: str, artist: str | None = None) -> str:
         match = _ARTIST_PREFIX_RE.match(text)
         if match and artist_name_key(match.group("artist")) == artist_name_key(artist):
             text = match.group("rest")
-    text = _SOUNDTRACK_DASH_RE.sub("", text)
+    m_soundtrack = _SOUNDTRACK_DASH_RE.search(text)
+    if m_soundtrack and not _VERSION_WORD_RE.search(_fold(m_soundtrack.group(0))):
+        text = text[: m_soundtrack.start()]
     text = _SOUNDTRACK_BRACKET_RE.sub("", text)
     text = _FEAT_BRACKET_RE.sub("", text)
     text = _FEAT_TAIL_RE.sub("", text)

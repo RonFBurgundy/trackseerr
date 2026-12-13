@@ -157,3 +157,10 @@ def test_banned_term_queries_album_only_and_short_title():
     assert short_title_queries == ["The *eatles XO"]
 
 
+def test_soulseek_file_matches_track_multi_dash_noise_and_from_tails():
+    assert soulseek_file_matches_track("01 - Black Sabbath - Hand of Doom - 2012 - Remaster.flac", "Hand of Doom")
+    assert soulseek_file_matches_track(
+        "01 - Artist - Draw You Out - From The Hunger Games - The Album.flac", "Draw You Out"
+    )
+
+

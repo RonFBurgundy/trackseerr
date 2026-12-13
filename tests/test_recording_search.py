@@ -323,7 +323,13 @@ def test_fill_from_search_uses_primary_credit(db: Database, tmp_path: Path):
         ("Song (Original Mix)", "Song (Original Mix)"),
         ("Song (Single Version)", "Song (Single Version)"),
         ("Song – Bonus Track", "Song"),
+        ("Song - From Barbie - 2023", "Song"),
+        ("Song – From The Album – Deluxe", "Song"),
     ],
 )
 def test_search_title_keeps_version_words_and_strips_en_dash_noise(raw: str, expected: str):
     assert search_title(raw) == expected
+
+
+def test_search_title_keeps_live_on_from_dash_tail():
+    assert "Live" in search_title("Song - From Barbie - Live")

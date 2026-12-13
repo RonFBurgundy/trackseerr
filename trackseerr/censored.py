@@ -7,11 +7,11 @@ from typing import Optional
 
 from trackseerr.storage_common import clean_library_name
 
-CENSOR_RUN = re.compile(r"\*{2,}")
+CENSOR_RUN = re.compile(r"(?<=\w)\*+(?=\w)|\*{2,}")
 
 
 def is_censored(title: str) -> bool:
-    """True when the title contains a run of two or more asterisks."""
+    """True when the title contains an asterisk censor mask."""
     return bool(title and CENSOR_RUN.search(title))
 
 

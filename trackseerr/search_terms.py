@@ -10,7 +10,7 @@ import re
 from typing import Optional
 
 from trackseerr.decision_engine import phrase_score
-from trackseerr.lidarr_release import _fold, _is_noise, norm_title
+from trackseerr.lidarr_release import _DASH_SPLIT, _fold, norm_title, strip_dash_noise_parts
 from trackseerr.storage_common import clean_library_name, compact_library_name
 from trackseerr.text_limits import cap
 
@@ -256,6 +256,22 @@ _TRACK_NO_RE = re.compile(r"(?:^|(?<=[\s\-_.]))(?:\d{1,2}-\d{1,2}|\d{1,2}(?:[._-
 _HEX_HASH_RE = re.compile(r"-[0-9a-fA-F]{6,}$")
 
 
+def _append_dash_candidates(text: str, candidates: list[str]) -> None:
+    parts = [p.strip() for p in _DASH_SPLIT.split(text) if p.strip()]
+    if len(parts) > 1:
+        candidates.append(parts[-1])
+        cleaned = strip_dash_noise_parts([_fold(p) for p in parts])
+        if len(cleaned) < len(parts):
+            candidates.append(cleaned[-1])
+            if len(cleaned) > 1:
+                candidates.append(" - ".join(cleaned[1:]))
+            candidates.append(" - ".join(parts[-2:]))
+    elif "-" in text:
+        candidates.append(text.split("-")[-1].strip())
+    else:
+        candidates.append(text.strip())
+
+
 def soulseek_file_titles(file_name: str) -> list[str]:
     """Candidate track titles extracted from a Soulseek file result name or path."""
     base = _DIR_SPLIT_RE.split(file_name)[-1].strip()
@@ -270,17 +286,7 @@ def soulseek_file_titles(file_name: str) -> list[str]:
     candidates: list[str] = []
     name_no_hash = _HEX_HASH_RE.sub("", name).strip()
     for s in (name, name_no_hash):
-        if " - " in s:
-            parts = s.split(" - ")
-            candidates.append(parts[-1].strip())
-            if len(parts) > 1 and _is_noise(_fold(parts[-1])):
-                candidates.append(parts[-2].strip())
-                candidates.append(" - ".join(parts[-2:]).strip())
-        elif "-" in s:
-            parts = s.split("-")
-            candidates.append(parts[-1].strip())
-        else:
-            candidates.append(s.strip())
+        _append_dash_candidates(s, candidates)
 
     m = _TRACK_NO_RE.search(name)
     if m:
@@ -290,14 +296,7 @@ def soulseek_file_titles(file_name: str) -> list[str]:
             after_no_hash = _HEX_HASH_RE.sub("", after).strip()
             if after_no_hash != after:
                 candidates.append(after_no_hash)
-            if " - " in after_no_hash:
-                parts = after_no_hash.split(" - ")
-                candidates.append(parts[-1].strip())
-                if len(parts) > 1 and _is_noise(_fold(parts[-1])):
-                    candidates.append(parts[-2].strip())
-                    candidates.append(" - ".join(parts[-2:]).strip())
-            elif "-" in after_no_hash:
-                candidates.append(after_no_hash.split("-")[-1].strip())
+            _append_dash_candidates(after_no_hash, candidates)
 
     seen: set[str] = set()
     result: list[str] = []
