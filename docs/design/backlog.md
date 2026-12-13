@@ -78,7 +78,12 @@ contributions. Priority: P1 = user-facing bug or data risk, P2 = noticeable fric
     downgrade); an album whose files all come from one download is done and is never revisited; replaced files go to
     the recycle bin; files still seeding are kept; it's recorded in the album's history as an upgrade ("whole
     release"); albums are fed through the normal upgrade sweep's pacing and back-off, so turning it on doesn't start a
-    flood. Partly owned albums also search album-first while it's on. Needs a media-management setting (migration and
+    flood. Partly owned albums also search album-first while it's on. **Forward only (Ron, 2026-12-13):** turning the setting on only affects what's imported from then on (a new
+    import that leaves an album mixed). It never starts searching albums you already have. A manual **Prefer
+    Complete Releases** task on the Tasks page goes back over the existing library: it finds mixed-source albums,
+    marks them for a whole-release upgrade (listed under Wanted → Cutoff Unmet with a "Mixed sources" reason), and
+    the normal upgrade sweep then works through them at its usual pace. The task is narrow, shows what it marked, is
+    safe to run twice, and never runs on its own. Needs a media-management setting (migration and
     snapshot), the mixed-source check, an import-side rule letting a whole-release grab replace same-quality files,
     the UI switch, docs, and a read-only audit of the integration before shipping.
 
