@@ -260,6 +260,40 @@ def test_bonus_track_added_and_imported(tmp_path: Path, db: Database, monkeypatc
     assert len(fake.search_calls) == 1
 
 
+def test_bonus_track_suffix_wanted_title_resolves(
+    tmp_path: Path, db: Database, monkeypatch: pytest.MonkeyPatch
+):
+    _, staging, _, _, _ = _seed_funkadelic(
+        db, tmp_path, title="Whole Lot of BS (1972 Version) - Bonus Track"
+    )
+    dl = staging / "Funkadelic - Whole Lot of BS"
+    f = dl / "09_Whole Lot of BS (1972 Version).flac"
+    _flac(f)
+    metas = {
+        f.name: {
+            "title": "Whole Lot of BS (1972 Version)",
+            "duration": 240.0,
+            "duration_seconds": 240.0,
+            "track_number": 9,
+        }
+    }
+    fake = _FakeEnricher(
+        search_results_by_title={"Whole Lot of BS (1972 Version)": [_r1_candidate(241000)]},
+        release_groups={"R1": [{"id": "RG1", "title": "Maggot Brain", "primary_type": "Album"}]},
+    )
+    monkeypatch.setattr(trackseerr.mb_metadata_store, "get_shared_enricher", lambda d: fake)
+
+    _run_worker(db, dl, staging, metas)
+
+    dl_row = db.get_active_download("dl-1")
+    assert dl_row["status"] == DownloadStatus.IMPORTED.value
+    new_trk = db.get_library_track_by_mb_recording_id("R1", album_id="alb-mb")
+    assert new_trk is not None
+    assert new_trk["track_number"] == 9
+    assert db.get_library_file_for_track(str(new_trk["id"])) is not None
+    assert fake.search_calls == [("Funkadelic", "Whole Lot of BS (1972 Version)")]
+
+
 def test_file_title_not_the_wanted_song_still_holds(
     tmp_path: Path, db: Database, monkeypatch: pytest.MonkeyPatch
 ):
