@@ -595,6 +595,8 @@ def _bulk_edit_native(
 def _search_wanted_for_albums(db: Database, album_ids: list[str], admin: dict[str, Any]) -> dict[str, Any]:
     """Queues the same search Wanted's "Search selected" runs for every wanted song on the albums."""
     track_ids = db.wanted_track_ids_for_albums(album_ids)
+    if not track_ids and len(album_ids) == 1 and db.wanted_track_ids_for_albums(album_ids, released_only=False):
+        return {"success": True, "message": "This album isn't out yet, so it isn't searched."}
     if not track_ids:
         return {"success": True, "message": "Nothing on this album is wanted" if len(album_ids) == 1 else "Nothing on these albums is wanted"}
     result = backlog_worker.queue_wanted_search(

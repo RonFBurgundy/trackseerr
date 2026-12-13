@@ -513,8 +513,12 @@ class ActivityStoreMixin:
                 )
             return [dict(r) for r in cur.fetchall()]
 
-    def wanted_track_ids_for_albums(self, album_ids: list[str]) -> list[str]:
-        """Track ids on the given albums that sit in Wanted Missing or Cutoff Unmet (same conditions as those lists)."""
+    def wanted_track_ids_for_albums(self, album_ids: list[str], released_only: bool = True) -> list[str]:
+        """Track ids on the given albums that sit in Wanted Missing or Cutoff Unmet (same conditions as those lists).
+
+        Albums that are not out yet are never searched, so they are skipped unless ``released_only`` is False.
+        """
+        released = f" AND {album_released_sql('al')}" if released_only else ""
         ids = sorted({str(i) for i in album_ids if i})
         found: dict[str, None] = {}
         for start in range(0, len(ids), 500):
@@ -523,7 +527,7 @@ class ActivityStoreMixin:
             with self.reader() as conn:
                 for frm in (self._WANTED_MISSING_FROM, self._WANTED_CUTOFF_FROM):
                     rows = conn.execute(
-                        f"SELECT t.id AS id {frm} AND t.album_id IN ({marks}) ORDER BY t.id", chunk
+                        f"SELECT t.id AS id {frm}{released} AND t.album_id IN ({marks}) ORDER BY t.id", chunk
                     ).fetchall()
                     for r in rows:
                         found[str(r["id"])] = None

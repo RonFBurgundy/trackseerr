@@ -200,3 +200,18 @@ def test_lidarr_album_search_unchanged(api, test_db, admin_h):
     assert res.json() == {"success": True, "message": "Search queued in Lidarr"}
     search.assert_called_once()
     grab.assert_not_called()
+
+
+def test_unreleased_album_search_queues_nothing(api, test_db, admin_h):
+    _library(test_db)
+    _whole_album(test_db)
+    test_db.upsert_library_album(
+        {"id": "al-3", "artist_id": "ar-3", "title": "Third", "year": 2999, "release_date": "2999-01-01", "monitored": True}
+    )
+    with patch(SEARCH) as search:
+        one = api.post("/api/library/albums/al-3/search", headers=admin_h)
+        bulk = api.post("/api/library/albums/search", json={"album_ids": ["al-3"]}, headers=admin_h)
+    assert one.json() == {"success": True, "message": "This album isn't out yet, so it isn't searched."}
+    assert bulk.status_code == 200
+    search.assert_not_called()
+    assert test_db.wanted_track_ids_for_albums(["al-3"]) == []
