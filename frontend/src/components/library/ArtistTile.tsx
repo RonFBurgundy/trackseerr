@@ -6,7 +6,6 @@ import { useLibraryInProgressView } from '@/hooks/useLibraryInProgress';
 import { MachinedCard, SelectionCheckbox } from '@/components/ui';
 import { ArtistStatusBadge } from './ArtistStatusBadge';
 import { CoverImage } from './CoverImage';
-import { Toolbox, type ArtistToolboxHost } from './toolbox';
 
 /** Selection-mode wiring for a tile: clicking selects instead of opening. */
 export interface TileSelection {
@@ -22,12 +21,10 @@ export interface ArtistTileProps {
   onOpen: (artistId: number | string) => void;
   /** Present while the bulk editor is active. */
   selection?: TileSelection;
-  /** Wiring for the ⋯ toolbox in the art's corner. Left out, the tile has no menu. */
-  toolbox?: ArtistToolboxHost;
 }
 
 /** Compact artwork tile for the artists grid: art, name, counts and the status LED. Monitoring lives in the detail view. */
-export const ArtistTile: React.FC<ArtistTileProps> = React.memo(({ artist, monitored, onOpen, selection, toolbox }) => {
+export const ArtistTile: React.FC<ArtistTileProps> = React.memo(({ artist, monitored, onOpen, selection }) => {
   const { isArtistActive } = useLibraryInProgressView();
   return (
   <MachinedCard
@@ -75,23 +72,6 @@ export const ArtistTile: React.FC<ArtistTileProps> = React.memo(({ artist, monit
         decoding="async"
         fallback={<User className="h-1/3 w-1/3 text-neutral-700" />}
       />
-      {toolbox && !selection && (
-        // Taps here must not open the artist (menus and dialogs portal out but their events still bubble through here).
-        <span
-          className="absolute bottom-1 right-1 z-10"
-          onClick={(e) => e.stopPropagation()}
-          onKeyDown={(e) => e.stopPropagation()}
-        >
-          <Toolbox
-            entity="artist"
-            item={artist}
-            context="library-tile"
-            host={toolbox}
-            label={`Tools for ${artist.name}`}
-            compact
-          />
-        </span>
-      )}
     </div>
     <div className="p-1.5 space-y-0.5">
       <h4

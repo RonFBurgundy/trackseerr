@@ -5,7 +5,7 @@ import type { UseIssuesReturn } from '@/hooks/useIssues';
 export type ToolEntity = 'album' | 'artist' | 'track' | 'library';
 
 /** Where a toolbox is shown. A context only filters which tools appear. */
-export type ToolContext = 'artist-page' | 'library-tile' | 'album-window' | 'tracklist' | 'tracks-tab' | 'library-toolbar';
+export type ToolContext = 'artist-page' | 'album-window' | 'tracklist' | 'tracks-tab' | 'library-toolbar';
 
 /** The viewer and library mode a tool list is built for. */
 export interface ToolEnv {
@@ -43,7 +43,7 @@ export interface AlbumToolboxHost extends ToolboxHostBase {
   onExcluded?: (album: AlbumItem) => void;
 }
 
-/** What a place that shows artists (the artist page or a Library tile) supplies. */
+/** What a place that shows artists (the artist page) supplies. */
 export interface ArtistToolboxHost extends ToolboxHostBase {
   /** Enters album selection (artist page). */
   onSelectAlbums?: () => void;

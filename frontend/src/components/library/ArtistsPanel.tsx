@@ -15,7 +15,6 @@ import { LibrarySortControl } from './LibrarySortControl';
 import { LibraryStatusControl, type LibraryStatus } from './LibraryStatusControl';
 import { LibraryToolbarPortal, type LibrarySelectAction } from './LibraryToolbarPortal';
 import { ArtistTile } from './ArtistTile';
-import type { ArtistToolboxHost } from './toolbox';
 import { ArtistBulkBar } from './ArtistBulkBar';
 
 const SORT_OPTIONS: ReadonlyArray<LibrarySortOption> = [
@@ -45,14 +44,6 @@ export interface ArtistsPanelProps {
   /** Bumps when background work settles; refreshes visible rows in place. */
   refreshToken?: number;
   onOpenArtist: (artistId: number | string) => void;
-  /** Collections exist (native mode). */
-  canCollect: boolean;
-  /** Opens Batch Rename scoped to this artist. */
-  onRenameArtist: (artist: ArtistItem) => void;
-  /** Opens Bulk Retag scoped to this artist. */
-  onRetagArtist: (artist: ArtistItem) => void;
-  /** Opens the "Not on MusicBrainz" list. */
-  onOpenMbUnlinked: () => void;
   /** Toolbar slot in the page header row; select and sort render there. */
   toolbarSlot: HTMLElement | null;
   /** Stats footer, rendered after the last row inside the scroll area. */
@@ -76,10 +67,6 @@ export const ArtistsPanel: React.FC<ArtistsPanelProps> = ({
   reloadToken,
   refreshToken = 0,
   onOpenArtist,
-  canCollect,
-  onRenameArtist,
-  onRetagArtist,
-  onOpenMbUnlinked,
   toolbarSlot,
   footer,
   onModeChange,
@@ -138,27 +125,12 @@ export const ArtistsPanel: React.FC<ArtistsPanelProps> = ({
     if (refreshToken > 0) void refresh();
   }, [refreshToken, refresh]);
 
-  const toolboxHost = useMemo<ArtistToolboxHost>(
-    () => ({
-      isAdmin,
-      lidarrMode,
-      canCollect,
-      onToast,
-      onChanged: () => void refresh(),
-      onRename: onRenameArtist,
-      onRetag: onRetagArtist,
-      onOpenMbUnlinked: onOpenMbUnlinked,
-    }),
-    [isAdmin, lidarrMode, canCollect, onToast, refresh, onRenameArtist, onRetagArtist, onOpenMbUnlinked]
-  );
-
   const renderItem = useCallback(
     (artist: ArtistItem): React.ReactNode => (
       <ArtistTile
         artist={artist}
         monitored={artist.monitored === true}
         onOpen={onOpenArtist}
-        toolbox={toolboxHost}
         selection={
           selecting
             ? { checked: isSelected(artist.id), locked: allMatching, onToggle: () => toggleSelected(artist.id) }
@@ -166,7 +138,7 @@ export const ArtistsPanel: React.FC<ArtistsPanelProps> = ({
         }
       />
     ),
-    [onOpenArtist, toolboxHost, selecting, isSelected, allMatching, toggleSelected]
+    [onOpenArtist, selecting, isSelected, allMatching, toggleSelected]
   );
 
   return (
