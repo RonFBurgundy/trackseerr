@@ -268,7 +268,7 @@ export const ArtistProfileView: React.FC<ArtistProfileViewProps> = ({
 
   const handleOpenAlbum = useCallback(
     (album: ArtistProfileAlbum): void => {
-      onOpenAlbum(profileAlbumToItem(album, effectiveStatus(album.status, album.id, requestedIds)));
+      onOpenAlbum(profileAlbumToItem(album, effectiveStatus(album.status, album.id, requestedIds, album.request_id, album.request_status)));
     },
     [onOpenAlbum, requestedIds]
   );
@@ -371,7 +371,7 @@ export const ArtistProfileView: React.FC<ArtistProfileViewProps> = ({
                   key={track.id}
                   index={idx}
                   track={track}
-                  status={effectiveStatus(track.status, track.id, requestedIds)}
+                  status={effectiveStatus(track.status, track.id, requestedIds, track.request_id, track.request_status)}
                   busy={busyIds.has(track.id)}
                   isPlaying={isPreviewPlaying && currentPreviewTrackId === track.id}
                   onPlay={handlePlay}
@@ -396,7 +396,7 @@ export const ArtistProfileView: React.FC<ArtistProfileViewProps> = ({
                   <ProfileAlbumCard
                     key={album.id}
                     album={album}
-                    status={effectiveStatus(album.status, album.id, requestedIds)}
+                    status={effectiveStatus(album.status, album.id, requestedIds, album.request_id, album.request_status)}
                     busy={busyIds.has(album.id)}
                     onOpen={handleOpenAlbum}
                     onRequest={handleRequestAlbum}

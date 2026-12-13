@@ -58,7 +58,7 @@ export const DiscoveryAlbumModal: React.FC<DiscoveryAlbumModalProps> = ({
   collectingBusy = false,
   onSetCollecting,
 }) => {
-  const serverStatus = effectiveStatus(album.status, album.id, requestedIds, album.request_id);
+  const serverStatus = effectiveStatus(album.status, album.id, requestedIds, album.request_id, album.request_status);
   // The toggle answers at once; the server status catches up the next time the album opens.
   const [collectingOverride, setCollectingOverride] = useState<boolean | null>(null);
   // Once the server status (or library id) changes, it wins over the optimistic answer.
@@ -226,7 +226,7 @@ export const DiscoveryAlbumModal: React.FC<DiscoveryAlbumModalProps> = ({
                       />
                     )}
                     {(() => {
-                      const rawTrackStatus = effectiveStatus(t.status, t.id, requestedIds);
+                      const rawTrackStatus = effectiveStatus(t.status, t.id, requestedIds, t.request_id, t.request_status);
                       const trackStatus: DiscoveryStatus =
                         !isOwnedStatus(rawTrackStatus) && !isActiveStatus(rawTrackStatus) && isActiveStatus(albumStatus)
                           ? albumStatus

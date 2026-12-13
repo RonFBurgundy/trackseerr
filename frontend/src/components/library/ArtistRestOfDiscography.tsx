@@ -110,7 +110,7 @@ export const ArtistRestOfDiscography: React.FC<ArtistRestOfDiscographyProps> = (
   }, [profile]);
 
   const requestable = useMemo(
-    () => releases.filter((a) => ACTIONABLE.has(effectiveStatus(a.status, a.id, requestedIds))),
+    () => releases.filter((a) => ACTIONABLE.has(effectiveStatus(a.status, a.id, requestedIds, a.request_id, a.request_status))),
     [releases, requestedIds]
   );
   const artistName = profile?.artist.name ?? '';
@@ -195,7 +195,7 @@ export const ArtistRestOfDiscography: React.FC<ArtistRestOfDiscographyProps> = (
         ) : (
           <ul className="divide-y divide-[#1f1f1f] overflow-hidden rounded-[4px] border border-[#1f1f1f]">
             {releases.map((a) => {
-              const status = effectiveStatus(a.status, a.id, requestedIds);
+              const status = effectiveStatus(a.status, a.id, requestedIds, a.request_id, a.request_status);
               const meta = [releaseYear(a.release_date), a.record_type].filter(Boolean).join(' / ');
               return (
                 <li key={a.id} className="flex items-center gap-2 p-2 sm:gap-3 sm:p-2.5">

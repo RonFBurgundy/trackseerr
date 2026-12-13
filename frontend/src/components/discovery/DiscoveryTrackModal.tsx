@@ -76,7 +76,7 @@ export const DiscoveryTrackModal: React.FC<DiscoveryTrackModalProps> = ({
   const previewUrl = detail?.preview_url ?? track.preview_url ?? undefined;
   const releaseDate = detail?.release_date ?? track.release_date ?? undefined;
 
-  const rawTrackStatus = effectiveStatus(detail?.status ?? track.status, track.id, requestedIds);
+  const rawTrackStatus = effectiveStatus(detail?.status ?? track.status, track.id, requestedIds, track.request_id, track.request_status);
   const trackBusy = requestingId === track.id;
   const albumStatus = albumId ? effectiveStatus(detail?.album_status, albumId, requestedIds) : 'none';
   const albumBusy = albumId ? requestingId === albumId : false;
