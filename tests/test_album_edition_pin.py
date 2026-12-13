@@ -273,3 +273,130 @@ def test_auto_release_match_skips_pinned_album(db: Database):
     batch_counts = match_album_releases(db, enricher)
     assert batch_counts["matched"] == 0
     enricher.get_release_group_releases.assert_not_called()
+
+
+def test_drop_wrong_discography_unpins_album(db: Database):
+    from trackseerr.artist_repair import _drop_wrong_discography
+    from trackseerr.models import LibraryTrack
+
+    _seed_artist_and_album(db, release_id="rel-deluxe")
+    db.set_album_edition("alb-pin-1", "rel-deluxe", pinned=True)
+    db.upsert_library_track(
+        LibraryTrack(
+            id="trk-pin-1",
+            album_id="alb-pin-1",
+            artist_id="art-pin-1",
+            title="Track 1",
+            track_number=1,
+        )
+    )
+    with db._lock:
+        db.conn.execute("UPDATE library_tracks SET has_file = 1 WHERE id = ?", ("trk-pin-1",))
+        db.conn.commit()
+
+    _drop_wrong_discography(db, "art-pin-1")
+
+    after = db.get_library_album("alb-pin-1")
+    assert after is not None
+    assert after["mb_release_group_id"] is None
+    assert after["mb_release_id"] is None
+    assert after["edition_pinned"] is False
+
+
+def test_merge_album_rows_carries_pin_to_unpinned_keeper(db: Database):
+    from trackseerr.artist_repair import _merge_album_rows
+
+    _seed_artist_and_album(db, album_id="alb-keep", release_id=None)
+    db.upsert_library_album(
+        LibraryAlbum(
+            id="alb-dupe",
+            artist_id="art-pin-1",
+            title="Pin Album",
+            mb_release_group_id="rg-pin-1",
+            mb_release_id="rel-deluxe",
+            monitored=True,
+        )
+    )
+    db.set_album_edition("alb-dupe", "rel-deluxe", pinned=True)
+
+    with db._lock:
+        cur = db.conn.cursor()
+        dupe_row = cur.execute("SELECT * FROM library_albums WHERE id = ?", ("alb-dupe",)).fetchone()
+        assert dupe_row is not None
+        _merge_album_rows(cur, "alb-keep", dupe_row, "art-pin-1")
+        db.conn.commit()
+
+    keeper = db.get_library_album("alb-keep")
+    assert keeper is not None
+    assert keeper["mb_release_id"] == "rel-deluxe"
+    assert keeper["edition_pinned"] is True
+
+
+def test_placeholder_repair_unpins_album(db: Database):
+    from trackseerr.models import LibraryTrack
+    from trackseerr.release_matching import _repair_one_placeholder_album
+
+    _seed_artist_and_album(db, release_id="rel-deluxe")
+    db.set_album_edition("alb-pin-1", "rel-deluxe", pinned=True)
+    db.upsert_library_track(
+        LibraryTrack(
+            id="trk-pin-1",
+            album_id="alb-pin-1",
+            artist_id="art-pin-1",
+            title="Track 1",
+            track_number=1,
+        )
+    )
+    with db._lock:
+        db.conn.execute("UPDATE library_tracks SET has_file = 1 WHERE id = ?", ("trk-pin-1",))
+        db.conn.commit()
+    album = db.get_library_album("alb-pin-1")
+    assert album is not None
+
+    counts = {"albums": 0, "unlinked": 0, "wanted_removed": 0, "emptied": 0}
+    _repair_one_placeholder_album(db, MagicMock(), album, counts)
+
+    assert counts["unlinked"] == 1
+    after = db.get_library_album("alb-pin-1")
+    assert after is not None
+    assert after["mb_release_group_id"] == ""
+    assert after["mb_release_id"] == ""
+    assert after["edition_pinned"] is False
+
+
+def test_iter_albums_missing_release_skips_pinned(db: Database):
+    from trackseerr.models import LibraryTrack
+
+    _seed_artist_and_album(db, release_id=None)
+    db.set_album_edition("alb-pin-1", "", pinned=True)
+    db.upsert_library_track(
+        LibraryTrack(
+            id="trk-pin-1",
+            album_id="alb-pin-1",
+            artist_id="art-pin-1",
+            title="Track 1",
+            track_number=1,
+        )
+    )
+    with db._lock:
+        db.conn.execute("UPDATE library_tracks SET has_file = 1 WHERE id = ?", ("trk-pin-1",))
+        db.conn.commit()
+
+    assert list(db.iter_albums_missing_release()) == []
+    assert db.count_albums_missing_release() == 0
+
+
+def test_set_album_mb_release_group_id_unpins_on_change_only(db: Database):
+    _seed_artist_and_album(db, release_id="rel-deluxe")
+    db.set_album_edition("alb-pin-1", "rel-deluxe", pinned=True)
+
+    db.set_album_mb_release_group_id("alb-pin-1", "rg-pin-1")
+    same = db.get_library_album("alb-pin-1")
+    assert same is not None
+    assert same["edition_pinned"] is True
+
+    db.set_album_mb_release_group_id("alb-pin-1", "rg-other")
+    changed = db.get_library_album("alb-pin-1")
+    assert changed is not None
+    assert changed["mb_release_group_id"] == "rg-other"
+    assert changed["edition_pinned"] is False

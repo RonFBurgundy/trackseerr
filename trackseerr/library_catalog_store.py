@@ -1346,6 +1346,7 @@ class LibraryCatalogStoreMixin:
     _ALBUMS_MISSING_RELEASE_WHERE = (
         "a.mb_release_group_id IS NOT NULL AND a.mb_release_group_id != '' "
         "AND (a.mb_release_id IS NULL OR a.mb_release_id = '') "
+        "AND COALESCE(a.edition_pinned, 0) = 0 "
         "AND EXISTS (SELECT 1 FROM library_tracks t WHERE t.album_id = a.id "
         "AND (t.has_file = 1 OR EXISTS (SELECT 1 FROM library_files f WHERE f.track_id = t.id)))"
     )
@@ -1357,7 +1358,8 @@ class LibraryCatalogStoreMixin:
         after_id: Optional[str] = None
         while True:
             sql = (
-                "SELECT a.id, a.title, a.mb_release_group_id, a.total_tracks "
+                "SELECT a.id, a.title, a.mb_release_group_id, a.total_tracks, "
+                "COALESCE(a.edition_pinned, 0) AS edition_pinned "
                 "FROM library_albums a "
                 f"WHERE {self._ALBUMS_MISSING_RELEASE_WHERE} "
             )
@@ -1380,6 +1382,7 @@ class LibraryCatalogStoreMixin:
                     "title": str(row["title"] or ""),
                     "mb_release_group_id": str(row["mb_release_group_id"]),
                     "total_tracks": int(row["total_tracks"]) if row["total_tracks"] is not None else None,
+                    "edition_pinned": bool(row["edition_pinned"]),
                 }
 
             after_id = str(rows[-1]["id"])
@@ -1414,10 +1417,13 @@ class LibraryCatalogStoreMixin:
 
     def set_album_mb_release_group_id(self, album_id: str, release_group_id: str) -> None:
         """Sets library_albums.mb_release_group_id for an album."""
+        rg = str(release_group_id).strip()
         with self._lock:
             self.conn.execute(
-                "UPDATE library_albums SET mb_release_group_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-                (str(release_group_id).strip(), str(album_id)),
+                "UPDATE library_albums SET mb_release_group_id = ?, "
+                "edition_pinned = CASE WHEN COALESCE(mb_release_group_id, '') != ? THEN 0 ELSE edition_pinned END, "
+                "updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (rg, rg, str(album_id)),
             )
             self.conn.commit()
 
