@@ -384,6 +384,7 @@ def test_missing_grab_trigger_is_explicit_admin_and_bypasses_collecting(db: Data
 
     _seed_album(db, album_id="alb-1", artist=ARTIST, title=ALBUM, collecting=True)
     trigger = _playlist_trigger(db, {"playlist_id": None}, {"id": "admin-1", "username": "admin"})
+    assert trigger.kind == "wanted"
     assert trigger.actor_user_id and trigger.ref is None
     assert blocks_automatic_grab(db, trigger, album_id="alb-1") is None
 

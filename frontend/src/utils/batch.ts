@@ -9,3 +9,8 @@ export function chunkArray<T>(items: ReadonlyArray<T>, size: number = BULK_ALBUM
   }
   return chunks;
 }
+
+/** Appends how many albums were already done to a chunked bulk action's error message. */
+export function partialFailure(message: string, done: number): string {
+  return done > 0 ? `${message} (${done.toLocaleString()} ${done === 1 ? 'album' : 'albums'} done before it stopped)` : message;
+}

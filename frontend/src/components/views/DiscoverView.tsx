@@ -243,6 +243,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
           key={route.artistId}
           discoveryId={route.artistId}
           isAdmin={isAdmin}
+          nativeMode={manager.state?.mode === 'native'}
           onBack={() => onNavigateUp(DISCOVER_HOME)}
           onNavigate={onNavigate}
           onToast={showToast}
@@ -321,7 +322,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
               locationLabel: nearbyShows.locationLabel,
               lastCheckedAt: nearbyShows.lastCheckedAt,
             }}
-            onToggleShow={(show) => nearbyShows.toggleSaved(show)}
+            onToggleShow={async (show) => { await nearbyShows.toggleSaved(show); }}
             onToast={showToast}
             onOpenAccount={() => onNavigate({ tab: 'settings', sub: 'account' })}
             onOpenTasks={isAdmin ? () => onNavigate(settingsRouteFor('system', 'tasks')) : undefined}

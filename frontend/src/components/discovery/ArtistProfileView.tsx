@@ -35,6 +35,8 @@ export interface ArtistProfileViewProps {
   discoveryId: string;
   /** Library UI (chips, links) renders only for admins; requesters never get these fields from the server either. */
   isAdmin: boolean;
+  /** True in native mode; the origin caption is library-native only (Lidarr mode has no such history). */
+  nativeMode?: boolean;
   onBack: () => void;
   onNavigate: (route: AppRoute) => void;
   onToast?: (message: string, tone?: 'ok' | 'error') => void;
@@ -118,6 +120,7 @@ const LibraryOnlySection: React.FC<LibraryOnlySectionProps> = ({ items, onOpen }
 interface HeroProps {
   profile: ArtistProfile;
   isAdmin: boolean;
+  nativeMode: boolean;
   missingCount: number;
   bulkBusy: boolean;
   onOpenLibrary: () => void;
@@ -125,7 +128,7 @@ interface HeroProps {
   onAddArtist?: () => void;
 }
 
-const ProfileHero: React.FC<HeroProps> = React.memo(({ profile, isAdmin, missingCount, bulkBusy, onOpenLibrary, onRequestMissing, onAddArtist }) => {
+const ProfileHero: React.FC<HeroProps> = React.memo(({ profile, isAdmin, nativeMode, missingCount, bulkBusy, onOpenLibrary, onRequestMissing, onAddArtist }) => {
   const { artist, library } = profile;
   const inLibrary = Boolean(artist.library_artist_id);
   const showLibrary = isAdmin && library !== null && inLibrary;
@@ -144,7 +147,7 @@ const ProfileHero: React.FC<HeroProps> = React.memo(({ profile, isAdmin, missing
           <div className="min-w-0">
             <span className="hidden font-mono text-micro uppercase tracking-widest text-[#e5a00d] sm:block">Artist</span>
             <h2 className="line-clamp-2 break-words font-mono text-[length:calc(17px*var(--text-scale,1))] font-black leading-tight tracking-tight text-white sm:text-3xl">{artist.name}</h2>
-            {showLibrary && <ItemOriginCaption entity="artist" entityId={artist.library_artist_id} title={artist.name} />}
+            {showLibrary && nativeMode && <ItemOriginCaption entity="artist" entityId={artist.library_artist_id} title={artist.name} />}
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
             {showLibrary && library && (
@@ -188,6 +191,7 @@ ProfileHero.displayName = 'ProfileHero';
 export const ArtistProfileView: React.FC<ArtistProfileViewProps> = ({
   discoveryId,
   isAdmin,
+  nativeMode = false,
   onBack,
   onNavigate,
   onToast,
@@ -355,6 +359,7 @@ export const ArtistProfileView: React.FC<ArtistProfileViewProps> = ({
         <ProfileHero
           profile={profile}
           isAdmin={isAdmin}
+          nativeMode={nativeMode}
           missingCount={missing.length}
           bulkBusy={requests.bulkBusy}
           onOpenLibrary={openLibrary}
@@ -384,7 +389,7 @@ export const ArtistProfileView: React.FC<ArtistProfileViewProps> = ({
           </section>
         )}
 
-        <ShowsRow title="On tour" shows={artistShows.items} limit={6} onToggleSaved={(show) => artistShows.toggleSaved(show)} onToast={onToast} />
+        <ShowsRow title="On tour" shows={artistShows.items} limit={6} onToggleSaved={async (show) => { await artistShows.toggleSaved(show); }} onToast={onToast} />
 
         {GROUPS.map(({ key, title }) => {
           const albums = discography[key];

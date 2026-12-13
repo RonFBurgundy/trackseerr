@@ -488,9 +488,9 @@ class ActivityStoreMixin:
             return build_index(conn, "FROM download_blocklist b", [], self.BLOCKLIST_INDEX_SORTS[sort_key], sort_dir)
 
     def list_wanted_search_targets(
-        self, kind: Optional[str] = None, track_ids: Optional[list[str]] = None, limit: int = 1000
+        self, kind: Optional[str] = None, track_ids: Optional[list[str]] = None, limit: Optional[int] = None
     ) -> list[dict[str, Any]]:
-        """Rows to search for: every Wanted row of ``kind`` (capped at ``limit``), or the given track ids.
+        """Rows to search for: every Wanted row of ``kind`` (capped at ``limit``, default 1000), or the given track ids (uncapped unless ``limit`` is passed).
 
         Rows carry ``current_quality`` when the track already has a file (so an upgrade search can be scored).
         """
@@ -501,17 +501,23 @@ class ActivityStoreMixin:
         )
         with self.reader() as conn:
             if track_ids is not None:
-                ids = [str(i) for i in track_ids][:limit]
+                ids = [str(i) for i in track_ids][:limit] if limit is not None else [str(i) for i in track_ids]
                 if not ids:
                     return []
-                marks = ", ".join("?" for _ in ids)
-                cur = conn.execute(
-                    select
-                    + " FROM library_tracks t JOIN library_albums al ON al.id = t.album_id"
-                    " JOIN library_artists ar ON ar.id = t.artist_id"
-                    f" WHERE t.id IN ({marks})",
-                    ids,
-                )
+                rows: list[Any] = []
+                for start in range(0, len(ids), 500):
+                    chunk = ids[start : start + 500]
+                    marks = ", ".join("?" for _ in chunk)
+                    rows.extend(
+                        conn.execute(
+                            select
+                            + " FROM library_tracks t JOIN library_albums al ON al.id = t.album_id"
+                            " JOIN library_artists ar ON ar.id = t.artist_id"
+                            f" WHERE t.id IN ({marks})",
+                            chunk,
+                        ).fetchall()
+                    )
+                return [dict(r) for r in rows]
             else:
                 if kind not in ("missing", "cutoff"):
                     raise ValueError(f"Unknown wanted list: {kind!r}")
@@ -520,7 +526,7 @@ class ActivityStoreMixin:
                 else:
                     frm = self._WANTED_CUTOFF_FROM
                 cur = conn.execute(
-                    select + frm + " ORDER BY ar.name COLLATE NOCASE ASC, t.id ASC LIMIT ?", (int(limit),)
+                    select + frm + " ORDER BY ar.name COLLATE NOCASE ASC, t.id ASC LIMIT ?", (int(limit if limit is not None else 1000),)
                 )
             return [dict(r) for r in cur.fetchall()]
 

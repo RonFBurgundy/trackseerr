@@ -149,8 +149,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ onNavigate, tabs }) 
         onClose={() => setOpenShow(null)}
         onToggleSaved={async (show) => {
           const wasSaved = show.saved;
-          await savedShows.toggleSaved(show);
-          if (wasSaved) setOpenShow(null);
+          const ok = await savedShows.toggleSaved(show);
+          if (ok && wasSaved) setOpenShow(null);
         }}
         onToast={showToast}
       />

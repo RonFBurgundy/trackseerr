@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { bulkEditAlbums, bulkExcludeAlbums, searchAlbums } from '@/services/libraryService';
 import { errorMessage } from '@/services/apiClient';
-import { chunkArray } from '@/utils/batch';
+import { chunkArray, partialFailure } from '@/utils/batch';
 import { useAddToCollection, type UseAddToCollectionReturn } from './useAddToCollection';
 
 export interface UseAlbumBulkActionsReturn {
@@ -37,14 +37,10 @@ export function useAlbumBulkActions(
     if (ids.length === 0) return;
     setBusy(true);
     try {
-      const batches = chunkArray(ids);
-      let singleMessage: string | undefined;
-      for (const batch of batches) {
-        const res = await searchAlbums(batch);
-        if (batches.length === 1) singleMessage = res.message ?? undefined;
-      }
+      // One request: the server allows a single manual search batch at a time, so chunking would drop all but the first.
+      const res = await searchAlbums(ids);
       onToast(
-        singleMessage ?? `Search started for ${ids.length.toLocaleString()} ${ids.length === 1 ? 'album' : 'albums'}`
+        res.message ?? `Search started for ${ids.length.toLocaleString()} ${ids.length === 1 ? 'album' : 'albums'}`
       );
     } catch (err: unknown) {
       onToast(errorMessage(err, 'Search failed'), 'error');
@@ -57,9 +53,9 @@ export function useAlbumBulkActions(
     async (collecting: boolean): Promise<boolean> => {
       if (ids.length === 0) return false;
       setBusy(true);
+      let albumsUpdated = 0;
+      let skipped = 0;
       try {
-        let albumsUpdated = 0;
-        let skipped = 0;
         for (const batch of chunkArray(ids)) {
           const res = await bulkEditAlbums({ album_ids: batch, collecting, physical_mode: 'replace' });
           albumsUpdated += res.albums_updated;
@@ -72,7 +68,8 @@ export function useAlbumBulkActions(
         await onChanged();
         return true;
       } catch (err: unknown) {
-        onToast(errorMessage(err, 'Bulk edit failed'), 'error');
+        onToast(partialFailure(errorMessage(err, 'Bulk edit failed'), albumsUpdated), 'error');
+        if (albumsUpdated > 0) await onChanged();
         return false;
       } finally {
         setBusy(false);
@@ -85,10 +82,10 @@ export function useAlbumBulkActions(
     async (reason: string): Promise<boolean> => {
       if (ids.length === 0) return false;
       setBusy(true);
+      let excluded = 0;
+      let skipped = 0;
       try {
         const trimmed = reason.trim() || undefined;
-        let excluded = 0;
-        let skipped = 0;
         for (const batch of chunkArray(ids)) {
           const res = await bulkExcludeAlbums(batch, trimmed);
           excluded += res.excluded;
@@ -101,7 +98,8 @@ export function useAlbumBulkActions(
         await onChanged();
         return true;
       } catch (err: unknown) {
-        onToast(errorMessage(err, 'Failed to exclude albums'), 'error');
+        onToast(partialFailure(errorMessage(err, 'Failed to exclude albums'), excluded), 'error');
+        if (excluded > 0) await onChanged();
         return false;
       } finally {
         setBusy(false);
