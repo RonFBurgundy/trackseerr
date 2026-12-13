@@ -8,6 +8,7 @@ from trackseerr.album_titles import (
     album_titles_match,
     clean_new_album_title,
     is_placeholder_album_title,
+    is_placeholder_track_title,
     strip_album_junk,
     strip_edition,
 )
@@ -122,3 +123,25 @@ def test_clean_new_album_title() -> None:
 )
 def test_is_placeholder_album_title(title: object, expected: bool) -> None:
     assert is_placeholder_album_title(title) is expected
+
+
+@pytest.mark.parametrize(
+    ("title", "expected"),
+    [
+        ("Track 2", True),
+        ("track 12", True),
+        ("Untitled", True),
+        ("[untitled]", True),
+        ("Unknown Track", True),
+        ("[unknown]", True),
+        ("", True),
+        (None, True),
+        ("Track Star", False),
+        ("Back on Track", False),
+        ("Prologue", False),
+        ("2", False),
+        ("Track 2 (Remix)", False),
+    ],
+)
+def test_is_placeholder_track_title(title: object, expected: bool) -> None:
+    assert is_placeholder_track_title(title) is expected
