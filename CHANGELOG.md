@@ -45,6 +45,7 @@ heading becomes the version and date.
 - Blocklisting has its own eject icon everywhere (Reject current release, the Blocklist tab, blocklisted history entries), so it no longer looks like Exclude. **Reject current release** is in every album's and song's **History** and shows its name.
 
 ### Fixed
+- A held song whose request title ends in "Bonus Track", "Remaster" or "Deluxe Edition" (common on Spotify) now gets added to its album from MusicBrainz and imports, instead of waiting for a manual import.
 - A held download that failed its import retry no longer retries over and over every few seconds. It now gets one retry, then waits for you.
 - Changing a playlist's users (or turning it on or off, or changing how it's monitored) no longer reloads the page and throws you back to the top. The change shows at once.
 - Upcoming shows no longer pick up the wrong artist from a word in an event title (a venue like "The Common", or "Kieran Campbell" for Campbell). A title has to name the act exactly. Shows that stop matching drop off at the next Concert Refresh, except ones you saved, and the same show no longer appears twice. Concert card buttons also fit on narrow phone cards.
