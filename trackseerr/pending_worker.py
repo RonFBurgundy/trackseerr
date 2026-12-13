@@ -141,7 +141,14 @@ def stale_reason(db: Database, row: dict[str, Any], now: datetime) -> Optional[s
         req = db.get_request(str(request_id))
         if req is None:
             return "request no longer exists"
-        if str(req.get("status") or "").lower() in _DEAD_REQUEST_STATUSES:
+        req_status = str(req.get("status") or "").lower()
+        # A fulfilled request still below cutoff keeps its delayed upgrades (they are not dead).
+        live_upgrade = (
+            payload.get("upgrade_floor") is not None
+            and req_status in ("available", "fulfilled")
+            and req.get("cutoff_met") == 0
+        )
+        if req_status in _DEAD_REQUEST_STATUSES and not live_upgrade:
             return f"request is {req.get('status')}"
     else:
         native_reason = _native_unwanted_reason(db, row)

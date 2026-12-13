@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING, Any, Optional
 from trackseerr.item_history import (
     TRIGGER_ISSUE,
     TRIGGER_MANUAL,
-    TRIGGER_PLAYLIST,
     TRIGGER_RETRY,
     TRIGGER_UPGRADE,
     TRIGGER_WANTED,
@@ -131,11 +130,11 @@ def blocks_automatic_grab(
 
     Explicit admin actions bypass: manual, retry and issue triggers, and ``wanted``, ``upgrade`` or ``playlist``
     when ``actor_user_id`` is set (an admin pressed Search or Grab). Everything else (request, request_approved,
-    rss, mix, import_list, system, and scheduled wanted/upgrade/playlist sweeps without an actor) stays blocked.
+    rss, mix, import_list, system, playlist syncs, and scheduled wanted/upgrade sweeps without an actor) stays blocked.
     """
     if trigger.kind in (TRIGGER_MANUAL, TRIGGER_RETRY, TRIGGER_ISSUE):
         return None
-    if trigger.kind in (TRIGGER_WANTED, TRIGGER_UPGRADE, TRIGGER_PLAYLIST) and trigger.actor_user_id:
+    if trigger.kind in (TRIGGER_WANTED, TRIGGER_UPGRADE) and trigger.actor_user_id:
         return None
     return find_collecting_album(
         db,

@@ -1092,7 +1092,15 @@ class WantedBacklogWorker:
                 return False
             r["current_quality"] = quality
             r["cutoff_met"] = 0
-            if not self._request_upgrades_allowed(ctx, r):
+            if self._request_upgrades_allowed(ctx, r):
+                # Owned but below cutoff: available (as get_cutoff_unmet_requests lists it), searched as an upgrade.
+                try:
+                    if r.get("status") != RequestStatus.AVAILABLE.value:
+                        ctx.db.update_request_status(r["id"], RequestStatus.AVAILABLE)
+                        r["status"] = RequestStatus.AVAILABLE.value
+                except sqlite3.Error as exc:
+                    logger.warning("Failed to mark request %s available: %s", r["id"], exc)
+            else:
                 logger.info(
                     "Request %s already owned (%s) and upgrades are disabled; marking available",
                     r.get("id"),
@@ -1464,6 +1472,7 @@ class WantedBacklogWorker:
         except sqlite3.Error as exc:
             logger.warning("Album-first search skipped, could not check which albums are fully missing: %s", exc)
             return items, set()
+        requested_albums = {str(i[9]) for i in items if i[3] == "album" and i[4] is not None and i[9]}
         album_items: dict[str, tuple] = {}
         for album_id, info in whole.items():
             if album_id in (active_album_any or ()) or not info.get("artist") or not info.get("album_title"):
@@ -1479,6 +1488,9 @@ class WantedBacklogWorker:
             return _insert_album_items(items, album_items, set())
         now = datetime.now(timezone.utc)
         album_only = {a for a in album_items if not _album_first_fallback(attempts.get(a), now)}
+        # An open album request already searches the album: hold its songs but add no second album search.
+        for a in requested_albums & set(album_items):
+            del album_items[a]
         return _insert_album_items(items, album_items, album_only)
 
     def _album_first_pass(self, db: Database, items: list[tuple]) -> tuple[list[tuple], set[str]]:
@@ -1531,6 +1543,7 @@ class WantedBacklogWorker:
             "pinned_dropped": 0,
         }
         try:
+            db.close_fulfilled_catalog_requests()
             cleared_collecting = db.clear_collected_albums()
             if cleared_collecting > 0:
                 logger.info("Cleared 'getting it myself' on %d completed album(s)", cleared_collecting)
@@ -1958,6 +1971,18 @@ class RSSSyncWorker:
         """Apply delay-gate rules to determine if the candidate can be grabbed immediately."""
         claimed_pending = None
         if eval_res is not None and req_profile is not None:
+            track_id, album_id = resolve_request_catalog_ids(db, matched_req)
+            floor: Optional[int] = None
+            if matched_req.get("current_quality") and (
+                matched_req.get("cutoff_met") == 0 or matched_req.get("status") == "available"
+            ):
+                floor = current_upgrade_floor(
+                    db,
+                    req_profile,
+                    matched_req["current_quality"],
+                    request_id=matched_req.get("id"),
+                    artist_tags=req_artist_tags,
+                )
             delay_profile = delay_gate.resolve_delay_profile(
                 db, matched_req.get("artist") or candidate.artist, tags=req_artist_tags
             )
@@ -1973,9 +1998,10 @@ class RSSSyncWorker:
                 album=matched_req.get("album"),
                 item_type=str(matched_req.get("item_type") or "track"),
                 request_id=str(matched_req["id"]),
-                album_id=None,
-                track_id=None,
+                album_id=album_id,
+                track_id=track_id,
                 quality_profile_id=matched_req.get("quality_profile_id"),
+                upgrade_floor=floor,
                 trigger=rss_trigger,
             )
             if not decision.grab:
@@ -2028,6 +2054,7 @@ class RSSSyncWorker:
 
         # Record active download in database
         download_id = f"dl-{uuid.uuid4().hex[:12]}"
+        track_id, album_id = resolve_request_catalog_ids(db, matched_req)
         active_dl = ActiveDownload(
             id=download_id,
             request_id=matched_req["id"],
@@ -2041,6 +2068,8 @@ class RSSSyncWorker:
             size_bytes=candidate.size_bytes,
             source_path=None,
             target_path=None,
+            track_id=track_id,
+            album_id=album_id,
         )
         try:
             db.create_active_download(active_dl)
@@ -2059,7 +2088,9 @@ class RSSSyncWorker:
                 )
             except sqlite3.Error as hist_err:
                 logger.warning("Failed to record grab history for %s: %s", download_id, type(hist_err).__name__)
-            db.clear_pending_for_item(str(matched_req["id"]))
+            db.clear_pending_for_item(str(matched_req["id"]), album_id, track_id)
+            if album_id and not track_id:  # an album grab makes the album's parked song releases pointless
+                db.clear_track_pending_for_album(album_id)
             db.update_request_status(matched_req["id"], RequestStatus.PROCESSING)
             if active_req_ids is not None:
                 active_req_ids.add(matched_req["id"])

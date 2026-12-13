@@ -951,6 +951,7 @@ class LibraryScanner:
         if not self._stop_event.is_set():
             request_library_refresh(as_media_server(run.plex_client), reason="library scan")
             try:
+                run.db.close_fulfilled_catalog_requests()
                 run.db.clear_collected_albums()
             except sqlite3.Error as exc:
                 logger.warning(

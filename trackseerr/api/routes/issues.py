@@ -30,7 +30,8 @@ from trackseerr.api.schemas.issues import IssueCount, IssueDeleted, IssueSeen
 from trackseerr.api.routes.library.manual_import import manual_import_album_tracks
 from trackseerr.api.routes import requests as requests_routes
 from trackseerr.api.routes import wanted as wanted_routes
-from trackseerr.release_reject import blocklist_current_release
+from trackseerr.backlog_worker import backlog_worker
+from trackseerr.release_reject import blocklist_album_releases, blocklist_current_release
 from trackseerr.clients.lidarr import LidarrClient
 from trackseerr.config import Config
 from trackseerr.item_history import TRIGGER_USER, emit, emit_named
@@ -765,6 +766,25 @@ def _blocklist_current_release(db: Database, issue: dict[str, Any], album_id: st
     return result
 
 
+def _blocklist_and_research_album(
+    db: Database, issue: dict[str, Any], album_id: str, actor_user_id: Optional[str]
+) -> dict[str, Any]:
+    """Album-level issue: blocklist every release behind the album's files, then search it as one release."""
+    track_ids = [str(t["id"]) for t in db.list_library_tracks(album_id=album_id, limit=1000)]
+    sources = db.list_current_release_sources(album_id, track_ids)
+    if not sources:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="The release that produced this album's files is not on record, so it cannot be blocklisted. "
+            "Use manual import to replace the files instead.",
+        )
+    titles = blocklist_album_releases(
+        db, album_id, track_ids, f"Wrong release reported in issue {issue['id']}", sources=sources
+    )
+    search = backlog_worker.queue_album_replacement(db, album_id, actor_user_id)
+    return {"blocklisted": bool(titles), "release": titles[0] if titles else None, "releases": titles, "search": search}
+
+
 @router.post(
     "/{issue_id}/actions/{action}",
     response_model=ActionResponse,
@@ -812,8 +832,11 @@ def run_issue_action(
             )
     elif action == ACTION_BLOCKLIST_AND_RESEARCH:
         assert album_id is not None
-        blocklisted = _blocklist_current_release(db, issue, album_id)
-        result = {**blocklisted, "search": _queue_album_search(db, issue, album_id, actor)}
+        if issue.get("track_id"):
+            blocklisted = _blocklist_current_release(db, issue, album_id)
+            result = {**blocklisted, "search": _queue_album_search(db, issue, album_id, actor)}
+        else:
+            result = _blocklist_and_research_album(db, issue, album_id, actor)
     else:  # ACTION_REMATCH: a read; hands the UI what the manual import modal needs
         assert album_id is not None
         album = db.get_library_album(album_id) or {}

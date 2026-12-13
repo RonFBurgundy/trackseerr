@@ -968,6 +968,7 @@ class ImportPipelineMixin(ImportCatalogMixin):
         self._complete_request(db, ctx, job)
         if ctx.media_settings.get("library_mode") != "lidarr":
             try:
+                db.close_fulfilled_catalog_requests()
                 db.clear_collected_albums()
             except sqlite3.Error as exc:
                 logger.warning("Failed to clear completed 'getting it myself' albums: %s", safe_exc(exc))

@@ -662,3 +662,22 @@ def test_inconsistency1_album_search_attempts_uses_reader(db):
         attempts = db.album_search_attempts(["alb-1"])
     reader_spy.assert_called_once()
     assert attempts["alb-1"][0] == 2
+
+
+def test_album_request_and_album_first_search_the_album_once(db, worker):
+    from trackseerr.models import MusicRequest, RequestStatus
+
+    _seed_album(db)
+    user = db.upsert_user("u-1", "alice", "alice@example.com", is_admin=False)
+    db.create_request(
+        MusicRequest(
+            id="req-alb", user_id=user["id"], item_type="album", title="Big Album", artist="Some Artist",
+            album="Big Album", status=RequestStatus.PROCESSING,
+        )
+    )
+    db.set_request_catalog("req-alb", status="matched", album_id="alb-1")
+    grab = _grab(True)
+    with patch.object(acquisition_coordinator, "search_and_grab", grab):
+        worker._sweep(db)
+    assert [c for c in _calls(grab) if c[0] == "album"] == [("album", "Big Album")]
+    assert not [c for c in _calls(grab) if c[0] == "track"]

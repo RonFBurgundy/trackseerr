@@ -531,7 +531,7 @@ def test_route_callers_assign_request_approved_retry_manual_and_playlist(db, use
     )
     assert (retry.kind, retry.label, retry.actor_user_id) == ("retry", "alice", "admin-1")
     assert (playlist.kind, playlist.ref, playlist.label, playlist.actor_user_id) == (
-        "playlist", "pl-1", "Road Trip", "admin-1",
+        "manual", "pl-1", "Road Trip", "admin-1",
     )
     kinds = [e["event"] for e in db.conn.execute("SELECT event FROM item_events").fetchall()]
     assert "request_approved" in kinds
