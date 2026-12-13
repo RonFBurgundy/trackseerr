@@ -67,6 +67,7 @@ class LibraryArtistStoreMixin:
         res.pop("search_clean", None)
         res["monitored"] = bool(res.get("monitored", 1))
         res["monitored_by_hand"] = bool(res.get("monitored_by_hand", 0))
+        res["edition_pinned"] = bool(res.get("edition_pinned", 0))
         if res.get("year") is not None:
             res["year"] = int(res["year"])
         if res.get("total_tracks") is not None:

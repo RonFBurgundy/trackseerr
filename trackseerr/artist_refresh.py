@@ -13,6 +13,7 @@ import requests
 
 from trackseerr import art_pipeline
 from trackseerr.album_years import merge_album_year, merge_release_date, normalize_release_date, plausible_year
+from trackseerr.match_suggestions import _release_tracks
 from trackseerr.mb_metadata_store import get_shared_discovery_client, get_shared_enricher
 from trackseerr.track_matching import (
     reconcile_audio_file_to_track,
@@ -424,6 +425,27 @@ def _deezer_fallback_tracks(
     return tracks
 
 
+def _fetch_pinned_release_tracks(
+    st: _RefreshState, rg_id: str, album_id: str, release_id: str
+) -> Optional[list[dict[str, Any]]]:
+    """Fetch tracklist for a pinned MusicBrainz release, or None if unavailable."""
+    if st.source_unavailable:
+        logger.info("Skipping hydration for pinned album %s: MusicBrainz unavailable", album_id)
+        return None
+    releases = st.enricher.get_release_group_releases(rg_id, force=st.force)
+    if not st.enricher.source_available():
+        st.source_unavailable = True
+    target = str(release_id).strip()
+    for rel in releases or []:
+        if str(rel.get("id") or "").strip() == target:
+            tracks = _release_tracks(rel)
+            if tracks:
+                return tracks
+            break
+    logger.info("Skipping hydration for pinned album %s: pinned release %s not found", album_id, target)
+    return None
+
+
 def _hydrate_release_group_tracks(
     st: _RefreshState, rg: dict[str, Any], album_id: str, title: str
 ) -> None:
@@ -431,13 +453,24 @@ def _hydrate_release_group_tracks(
     rg_id = rg.get("id")
     if not rg_id:
         return
-    tracks = None
-    if not st.source_unavailable:
-        tracks = st.enricher.get_release_group_tracks(rg_id, force=st.force)
-        if not st.enricher.source_available():
-            st.source_unavailable = True
-    if not tracks and st.discovery_client:
-        tracks = _deezer_fallback_tracks(st, rg, title, album_id=album_id)
+    album = st.db.get_library_album(album_id)
+    pinned_release_id = (
+        str(album.get("mb_release_id") or "").strip()
+        if album and album.get("edition_pinned")
+        else ""
+    )
+    if pinned_release_id:
+        tracks = _fetch_pinned_release_tracks(st, rg_id, album_id, pinned_release_id)
+        if not tracks:
+            return
+    else:
+        tracks = None
+        if not st.source_unavailable:
+            tracks = st.enricher.get_release_group_tracks(rg_id, force=st.force)
+            if not st.enricher.source_available():
+                st.source_unavailable = True
+        if not tracks and st.discovery_client:
+            tracks = _deezer_fallback_tracks(st, rg, title, album_id=album_id)
 
     if tracks:
         _store_total_tracks(st.db, album_id, len(tracks))

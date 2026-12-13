@@ -760,6 +760,7 @@ class LibraryAlbum:
     total_tracks: Optional[int] = None
     mb_release_group_id: Optional[str] = None
     mb_release_id: Optional[str] = None
+    edition_pinned: bool = False
     genres: Optional[str] = None
     secondary_types: Optional[list[str]] = None  # MusicBrainz secondary types; None = unknown (treated as studio)
     created_at: Optional[str] = None
@@ -781,6 +782,7 @@ class LibraryAlbum:
             "total_tracks": int(self.total_tracks) if self.total_tracks is not None else None,
             "mb_release_group_id": self.mb_release_group_id,
             "mb_release_id": self.mb_release_id,
+            "edition_pinned": bool(self.edition_pinned),
             "genres": self.genres,
             "secondary_types": list(self.secondary_types) if self.secondary_types is not None else None,
             "created_at": self.created_at,
