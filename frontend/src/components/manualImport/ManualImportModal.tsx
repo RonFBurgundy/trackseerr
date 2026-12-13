@@ -119,7 +119,8 @@ export const ManualImportModal: React.FC<ManualImportModalProps> = ({ scope, onC
                   disabled={busy}
                   onToggle={mi.toggleRow}
                   onSelectTrack={mi.selectTrack}
-                  onChangeAlbum={mi.changeAlbum}
+                  onPickTarget={mi.pickTarget}
+                  onChangeEdition={mi.changeEdition}
                   onIdentify={mi.identifyRow}
                 />
               ))}
