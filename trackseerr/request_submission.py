@@ -19,6 +19,7 @@ import uuid
 from typing import Any, Optional
 
 from trackseerr.acquisition_coordinator import acquisition_coordinator
+from trackseerr.collecting import resolve_request_catalog_ids
 from trackseerr.exclusions import find_exclusion
 from trackseerr.item_history import (
     GrabTrigger,
@@ -595,6 +596,7 @@ def run_submission_followups(
             _record_unreleased_outcome(db, created, until)
             logger.info("Not released until %s; will search after release", until)
             return False
+        req_track_id, req_album_id = resolve_request_catalog_ids(db, created)
         try:
             grab_res = acquisition_coordinator.search_and_grab(
                 artist=clean_artist,
@@ -603,6 +605,8 @@ def run_submission_followups(
                 item_type=item_type,
                 request_id=req_id,
                 db=db,
+                track_id=req_track_id,
+                album_id=req_album_id,
                 trigger=request_trigger(db, {**created, "username": created.get("username") or user.get("username")}),
             )
             if grab_res.get("success"):

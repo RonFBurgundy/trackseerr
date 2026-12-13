@@ -241,6 +241,7 @@ class RequestStoreMixin:
             SELECT r.id, r.user_id, r.item_type, r.title, r.artist, r.album,
                    r.cover_url, r.preview_url, r.status, r.release_date, r.foreign_id,
                    r.quality_profile_id, r.current_quality, r.cutoff_met,
+                   r.catalog_track_id, r.catalog_album_id,
                    r.created_at, r.updated_at, u.username
             FROM music_requests r
             LEFT JOIN users u ON r.user_id = u.id

@@ -266,3 +266,58 @@ def test_track_reject_unchanged(client, hdr, library, test_db):
     assert len(test_db.list_blocklist()) == 1
     assert [t["track_id"] for t in songs.call_args.args[1]] == ["trk-1"]
     album.assert_not_called()
+
+
+def test_bug9_queue_album_replacement_respects_lock_runs_inline_and_skips_unmonitored_fileless(test_db, library):
+    import threading
+    from trackseerr.acquisition_coordinator import acquisition_coordinator
+
+    # Add trk-3 (unmonitored, has file) and trk-4 (unmonitored, no file)
+    test_db.upsert_library_track(
+        {"id": "trk-3", "album_id": "alb-1", "artist_id": "ar-1", "title": "Song 3", "track_number": 3, "monitored": False}
+    )
+    _add_file(test_db, "trk-3")
+    test_db.upsert_library_track(
+        {"id": "trk-4", "album_id": "alb-1", "artist_id": "ar-1", "title": "Song 4", "track_number": 4, "monitored": False}
+    )
+
+    # While a search batch is running, queue_album_replacement refuses to queue another.
+    gate = threading.Event()
+    blocker = threading.Thread(target=gate.wait, daemon=True)
+    blocker.start()
+    backlog_worker.last_search_thread = blocker
+    try:
+        busy = backlog_worker.queue_album_replacement(test_db, "alb-1", "admin-1")
+        assert busy == {"queued": 0, "message": "A search batch is already running"}
+    finally:
+        gate.set()
+        blocker.join(timeout=2.0)
+
+    # Otherwise, album fallback runs inline on WantedAlbumReplacementThread and skips trk-4.
+    saved_pace = backlog_worker.pace_delay
+    backlog_worker.pace_delay = 0.0
+    calls: list[tuple[str, str | None, str]] = []
+
+    def fake_grab(**kwargs):
+        calls.append((kwargs["item_type"], kwargs.get("track_id"), kwargs["title"]))
+        return {"success": False}
+
+    try:
+        with patch("trackseerr.backlog_worker._gate_search", return_value=None), patch.object(
+            acquisition_coordinator, "search_and_grab", side_effect=fake_grab
+        ):
+            res = backlog_worker.queue_album_replacement(test_db, "alb-1", "admin-1")
+            assert res["queued"] == 1
+            thread = backlog_worker.last_search_thread
+            assert thread is not None and thread.name == "WantedAlbumReplacementThread"
+            thread.join(timeout=5.0)
+            assert backlog_worker.last_search_thread is thread
+    finally:
+        backlog_worker.pace_delay = saved_pace
+
+    assert calls == [
+        ("album", None, "Abbey Road"),
+        ("track", "trk-1", "Song 1"),
+        ("track", "trk-2", "Song 2"),
+        ("track", "trk-3", "Song 3"),
+    ]
