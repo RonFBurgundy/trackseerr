@@ -28,6 +28,7 @@ class DiscoveryItem(ApiModel):
     status: Optional[str] = None  # available | in_library | partial | cutoff_unmet | collecting | monitored | processing | requested | rejected | none
     quality: Optional[str] = None
     request_id: Optional[str] = None
+    request_status: Optional[str] = None  # the matched request's own status (pending, approved, rejected, ...)
     library_artist_id: Optional[str] = None  # admin sessions only (see annotate_item_statuses)
     library_album_id: Optional[str] = None  # admin sessions only; set for in-library albums
     artist_discovery_id: Optional[str] = None
@@ -160,6 +161,7 @@ class ProfileTopTrack(ApiModel):
     preview_url: Optional[str] = None
     status: str
     request_id: Optional[str] = None
+    request_status: Optional[str] = None  # the matched request's own status (pending, approved, rejected, ...)
 
 
 class ProfileAlbum(ApiModel):
@@ -176,6 +178,7 @@ class ProfileAlbum(ApiModel):
     track_count: Optional[int] = None
     status: Optional[str] = None  # available | in_library | partial | cutoff_unmet | collecting | monitored | processing | requested | rejected | none
     request_id: Optional[str] = None
+    request_status: Optional[str] = None  # the matched request's own status (pending, approved, rejected, ...)
     quality: Optional[str] = None  # admin-only
     year: Optional[int] = None
     have_tracks: Optional[int] = None

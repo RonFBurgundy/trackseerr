@@ -27,17 +27,31 @@ export function isActiveStatus(status: DiscoveryStatus | undefined): boolean {
   );
 }
 
-/** Status to display: a partly owned item with a request is `requested`; server owned or active statuses win; otherwise the optimistic status for that id, else the server status. */
+/** Request statuses (as stored) that no longer block a new request. */
+const DEAD_REQUEST_STATUSES: ReadonlySet<string> = new Set(['rejected', 'declined']);
+
+/** True while the request is still live, or its state is unknown (a request id with no status counts as live). */
+export function isLiveRequest(requestId?: string | null, requestStatus?: string | null): boolean {
+  if (!requestId) return false;
+  return !(requestStatus != null && DEAD_REQUEST_STATUSES.has(requestStatus.toLowerCase()));
+}
+
+/**
+ * Status to display. Server owned, monitored and collecting statuses win. Otherwise a live request (an id whose status is
+ * not rejected or declined) makes the item `requested`, whatever the library status (`partial`, `none`) says; a rejected
+ * request leaves it requestable. Without a request, other active server statuses win, then the optimistic status, else the server status.
+ */
 export function effectiveStatus(
   status: string | null | undefined,
   id: string,
   optimistic: ReadonlyMap<string, DiscoveryStatus>,
-  requestId?: string | null
+  requestId?: string | null,
+  requestStatus?: string | null
 ): DiscoveryStatus {
   const base: DiscoveryStatus = isDiscoveryStatus(status) ? status : 'none';
-  // A partly owned item that already has a request shows Requested (the library `partial` status would hide it).
-  if (base === 'partial' && requestId) return 'requested';
-  if (isOwnedStatus(base) || isActiveStatus(base)) return base;
+  if (isOwnedStatus(base) || base === 'monitored' || base === 'collecting') return base;
+  if (isLiveRequest(requestId, requestStatus)) return base === 'processing' ? 'processing' : 'requested';
+  if (isActiveStatus(base)) return base;
   return optimistic.get(id) ?? base;
 }
 
@@ -53,6 +67,8 @@ export function profileAlbumToItem(album: ArtistProfileAlbum, status: DiscoveryS
     status,
     artist_discovery_id: album.artist_discovery_id ?? undefined,
     library_album_id: album.library_album_id ?? undefined,
+    request_id: album.request_id ?? undefined,
+    request_status: album.request_status ?? undefined,
   };
 }
 
@@ -73,6 +89,8 @@ export function profileTrackToItem(track: ArtistProfileTrack, artist: string, co
     type: 'track',
     preview_url: track.preview_url ?? undefined,
     status: track.status,
+    request_id: track.request_id ?? undefined,
+    request_status: track.request_status ?? undefined,
   };
 }
 

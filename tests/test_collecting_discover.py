@@ -221,3 +221,38 @@ def test_admin_discover_item_carries_library_album_id(db: Database) -> None:
     assert admin[0]["library_album_id"] == "alb-1"
     user = annotate_item_statuses([item], db=db, user={"id": 2, "is_admin": False})
     assert "library_album_id" not in user[0]
+
+
+@pytest.mark.parametrize("req_status", ["pending", "approved", "processing", "available", "rejected"])
+def test_items_carry_request_status(req_status: str) -> None:
+    item: dict[str, Any] = {"item_type": "album", "title": ALBUM, "artist": ARTIST}
+    _apply_item_status(item, None, {"id": "req-1", "status": req_status})
+    assert item["request_id"] == "req-1"
+    assert item["request_status"] == req_status
+
+
+def test_items_without_request_have_no_request_status() -> None:
+    item: dict[str, Any] = {"item_type": "album", "title": ALBUM, "artist": ARTIST}
+    _apply_item_status(item, None, None)
+    assert "request_id" not in item and "request_status" not in item
+
+
+def test_rejected_request_status_exposed_even_when_library_has_it(db: Database) -> None:
+    _seed_album(db, collecting=True)
+    avail = get_item_availability(db, artist_name=ARTIST, album_title=ALBUM)
+    item: dict[str, Any] = {"item_type": "album", "title": ALBUM, "artist": ARTIST}
+    _apply_item_status(item, avail, {"id": "req-7", "status": "rejected"})
+    assert item["request_id"] == "req-7"
+    assert item["request_status"] == "rejected"
+
+
+def test_core_annotations_carry_request_status() -> None:
+    from trackseerr.api.routes.discovery import _copy_core_annotations
+
+    items = [{"title": "A", "request_status": "stale"}, {"title": "B", "request_status": "stale"}]
+    out = _copy_core_annotations(
+        items,
+        [{"status": "rejected", "request_id": "r1", "request_status": "rejected"}, {"status": "none"}],
+    )
+    assert out[0]["request_status"] == "rejected"
+    assert "request_status" not in out[1]

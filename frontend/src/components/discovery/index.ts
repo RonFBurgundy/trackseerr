@@ -1,4 +1,5 @@
 export * from './profileItems';
+export * from './itemStatus';
 export * from './spineDate';
 export * from './ProfileStatusBadge';
 export * from './ProfileRequestButton';

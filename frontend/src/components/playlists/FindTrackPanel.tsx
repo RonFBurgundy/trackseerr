@@ -143,7 +143,7 @@ export const FindTrackPanel: React.FC<FindTrackPanelProps> = ({
             <ul className="flex flex-col gap-1">
               {fix.results.map((item) => {
                 const owned = isDiscoveryStatus(item.status) && isOwnedStatus(item.status);
-                const status = effectiveStatus(item.status, item.id, allRequested, item.request_id);
+                const status = effectiveStatus(item.status, item.id, allRequested, item.request_id, item.request_status);
                 return (
                   <li key={item.id} className="rounded-[3px] border border-[#222222] bg-[#141414] px-2.5 py-2">
                     <div className="flex items-center gap-3">

@@ -10,6 +10,8 @@ export interface DiscoveryAlbumTrack {
   disc_number?: number;
   preview_url?: string;
   status?: DiscoveryStatus;
+  request_id?: string | null;
+  request_status?: string | null;
   album_discovery_id?: string;
 }
 
@@ -67,6 +69,8 @@ function mergeAlbumHeader(prev: DiscoveryItem, data: Record<string, unknown>): D
     artist_discovery_id: textField(data, 'artist_discovery_id') ?? prev.artist_discovery_id,
     status: (status as DiscoveryStatus | undefined) ?? prev.status,
     library_album_id: textField(data, 'library_album_id') ?? prev.library_album_id,
+    request_id: textField(data, 'request_id') ?? prev.request_id,
+    request_status: textField(data, 'request_status') ?? prev.request_status,
   };
 }
 

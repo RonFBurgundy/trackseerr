@@ -80,6 +80,10 @@ def _copy_core_annotations(
             it["request_id"] = entry["request_id"]
         else:
             it.pop("request_id", None)
+        if entry.get("request_status") is not None:
+            it["request_status"] = entry["request_status"]
+        else:
+            it.pop("request_status", None)
         if entry.get("quality") is not None:
             it["quality"] = entry["quality"]
         else:
@@ -116,6 +120,7 @@ def _annotate_via_core(
             it = dict(item)
             it["status"] = "none"
             it.pop("request_id", None)
+            it.pop("request_status", None)
             it.pop("quality", None)
             fallback.append(it)
         return fallback
@@ -502,6 +507,13 @@ def _native_availability(item: dict[str, Any], db: Database) -> dict[str, Any]:
     )
 
 
+def _set_request_fields(it: dict[str, Any], matched_req: dict[str, Any]) -> None:
+    """Stamps the matched request's id and its own stored status string onto a discovery item."""
+    it["request_id"] = matched_req.get("id")
+    status = matched_req.get("status")
+    it["request_status"] = str(status) if status is not None else None
+
+
 def _apply_item_status(
     it: dict[str, Any],
     avail: Optional[dict[str, Any]],
@@ -513,17 +525,17 @@ def _apply_item_status(
             it["status"] = "collecting"
             it["quality"] = avail.get("quality")
             if matched_req:
-                it["request_id"] = matched_req.get("id")
+                _set_request_fields(it, matched_req)
             return
         if not _has_no_files(avail, item_type=_item_type(it)):
             it["status"] = avail["status"]
             it["quality"] = avail.get("quality")
             if matched_req:
-                it["request_id"] = matched_req.get("id")
+                _set_request_fields(it, matched_req)
             return
         if matched_req:
             it["status"] = _request_status_for_item(matched_req)
-            it["request_id"] = matched_req.get("id")
+            _set_request_fields(it, matched_req)
         elif avail.get("monitored"):
             it["status"] = "monitored"
         else:
@@ -532,7 +544,7 @@ def _apply_item_status(
 
     if matched_req:
         it["status"] = _request_status_for_item(matched_req)
-        it["request_id"] = matched_req.get("id")
+        _set_request_fields(it, matched_req)
     else:
         it["status"] = "none"
 

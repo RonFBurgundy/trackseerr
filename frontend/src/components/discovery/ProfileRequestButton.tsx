@@ -2,7 +2,7 @@ import React from 'react';
 import { Check, Loader2, Plus } from 'lucide-react';
 import { TapeDeckButton } from '@/components/ui';
 import type { DiscoveryStatus } from '@/types/models';
-import { isOwnedStatus, isPendingStatus } from './profileItems';
+import { requestStateOf } from './itemStatus';
 
 export interface ProfileRequestButtonProps {
   status: DiscoveryStatus;
@@ -19,35 +19,36 @@ export interface ProfileRequestButtonProps {
 export const ProfileRequestButton: React.FC<ProfileRequestButtonProps> = React.memo(
   ({ status, busy, onRequest, label = 'Request', size = 'sm', className = '' }) => {
     const iconClass = size === 'sm' ? 'h-3.5 w-3.5' : 'h-4 w-4';
-    if (isOwnedStatus(status)) {
+    const state = requestStateOf(status);
+    if (state === 'owned') {
       return (
         <TapeDeckButton size={size} disabled className={`text-emerald-400 border-emerald-500/30 bg-emerald-950/20 ${className}`} icon={<Check className={iconClass} />}>
           In Library
         </TapeDeckButton>
       );
     }
-    if (status === 'collecting') {
+    if (state === 'collecting') {
       return (
         <TapeDeckButton size={size} disabled className={`text-status-collecting border-status-collecting/30 ${className}`} icon={<Check className={iconClass} />}>
           Getting it myself
         </TapeDeckButton>
       );
     }
-    if (status === 'monitored') {
+    if (state === 'monitored') {
       return (
         <TapeDeckButton size={size} disabled className={`text-info-400 border-info-500/30 ${className}`} icon={<Check className={iconClass} />}>
           Monitored
         </TapeDeckButton>
       );
     }
-    if (isPendingStatus(status)) {
+    if (state === 'requested') {
       return (
         <TapeDeckButton size={size} disabled className={`text-info-400 border-info-500/30 ${className}`} icon={<Check className={iconClass} />}>
           Requested
         </TapeDeckButton>
       );
     }
-    if (busy || status === 'processing') {
+    if (busy || state === 'processing') {
       return (
         <TapeDeckButton size={size} disabled className={`text-info-400 border-info-500/30 ${className}`} icon={<Loader2 className={`${iconClass} animate-spin`} />}>
           Processing

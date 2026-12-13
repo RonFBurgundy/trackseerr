@@ -296,6 +296,7 @@ def _shape_top_tracks(raw: list[dict[str, Any]], annotate: Any) -> list[dict[str
         }
         if t.get("request_id") is not None:
             entry["request_id"] = t["request_id"]
+            entry["request_status"] = t.get("request_status")
         result.append(entry)
     return result
 
@@ -362,6 +363,7 @@ def _annotate_pending_albums(
             if fresh.get("request_id") is not None and fresh_status in _REQUEST_STATUSES:
                 original["status"] = fresh_status
                 original["request_id"] = fresh["request_id"]
+                original["request_status"] = fresh.get("request_status")
             elif fresh_status in ("requested", "rejected", "monitored"):
                 original["status"] = fresh_status
             elif fresh_status == "processing" and not monitored_by_id.get(lib_alb_id):
@@ -374,6 +376,7 @@ def _annotate_pending_albums(
         original["status"] = fresh_status
         if fresh.get("request_id") is not None:
             original["request_id"] = fresh["request_id"]
+            original["request_status"] = fresh.get("request_status")
         if fresh.get("quality") is not None:
             original["quality"] = fresh["quality"]
 
@@ -489,7 +492,7 @@ def warm_profile_cache(db: Database, discovery: Any, library_artist_id: str) -> 
 # identifies or manages a library object (library ids, paths, files, quality, monitoring) is deliberately absent.
 _REQUESTER_ITEM_KEYS = (
     "id", "item_type", "title", "artist", "album", "cover_url", "release_date", "record_type", "track_count",
-    "status", "request_id", "have_tracks", "total_tracks", "artist_discovery_id",
+    "status", "request_id", "request_status", "have_tracks", "total_tracks", "artist_discovery_id",
 )
 
 

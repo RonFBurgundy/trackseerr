@@ -9143,6 +9143,8 @@ export interface components {
             release_status?: string | null;
             /** Request Id */
             request_id?: string | null;
+            /** Request Status */
+            request_status?: string | null;
             /** Status */
             status?: string | null;
             /** Title */
@@ -9188,6 +9190,8 @@ export interface components {
             release_status?: string | null;
             /** Request Id */
             request_id?: string | null;
+            /** Request Status */
+            request_status?: string | null;
             /** Status */
             status?: string | null;
             /** Title */
@@ -9251,6 +9255,8 @@ export interface components {
             release_status?: string | null;
             /** Request Id */
             request_id?: string | null;
+            /** Request Status */
+            request_status?: string | null;
             /** Status */
             status?: string | null;
             /** Title */
@@ -9328,6 +9334,8 @@ export interface components {
             release_status?: string | null;
             /** Request Id */
             request_id?: string | null;
+            /** Request Status */
+            request_status?: string | null;
             /** Status */
             status?: string | null;
             /** Title */
@@ -14386,6 +14394,8 @@ export interface components {
             release_date?: string | null;
             /** Request Id */
             request_id?: string | null;
+            /** Request Status */
+            request_status?: string | null;
             /** Status */
             status?: string | null;
             /** Title */
@@ -14451,6 +14461,8 @@ export interface components {
             preview_url?: string | null;
             /** Request Id */
             request_id?: string | null;
+            /** Request Status */
+            request_status?: string | null;
             /** Status */
             status: string;
             /** Title */
