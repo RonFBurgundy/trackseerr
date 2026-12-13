@@ -1,11 +1,11 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { AlertOctagon, AlertTriangle, ArrowUpCircle, Ban, CheckCircle2, Download, Trash2, XCircle } from 'lucide-react';
+import { AlertOctagon, AlertTriangle, ArrowUpCircle, CheckCircle2, Download, Trash2, XCircle } from 'lucide-react';
 import type { ActivityHistoryEvent, ActivityHistoryRecord, ListSortDir } from '@/types/activity';
 import { getActivityHistory, getActivityHistoryIndex, markHistoryFailed } from '@/services/activityService';
 import { errorMessage } from '@/services/apiClient';
 import { pagedFetcher, useVirtualPagedList } from '@/hooks/useVirtualPagedList';
 import { useGroupIndex } from '@/hooks/useGroupIndex';
-import { ConfirmDialog, StatusChip, TapeDeckButton, TabStrip, type OverflowMenuItem, type StatusTone } from '@/components/ui';
+import { ConfirmDialog, EjectIcon, StatusChip, TapeDeckButton, TabStrip, type OverflowMenuItem, type StatusTone } from '@/components/ui';
 import { FlatList, ListPanel, ScrubberRail, formatDateTime, orDash, type FlatListColumn } from '@/components/lists';
 import type { ActivityPanelProps } from './ActivityQueuePanel';
 import { LibraryLink } from './LibraryLink';
@@ -29,7 +29,7 @@ const EVENT_STYLE: Readonly<Record<string, { tone: StatusTone; icon: React.React
   failed: { tone: 'error', icon: <XCircle className="h-3 w-3" /> },
   held: { tone: 'attention', icon: <AlertTriangle className="h-3 w-3" /> },
   deleted: { tone: 'off', icon: <Trash2 className="h-3 w-3" /> },
-  blocklisted: { tone: 'error', icon: <Ban className="h-3 w-3" /> },
+  blocklisted: { tone: 'error', icon: <EjectIcon className="h-3 w-3" /> },
   upgraded: { tone: 'success', icon: <ArrowUpCircle className="h-3 w-3" /> },
 };
 

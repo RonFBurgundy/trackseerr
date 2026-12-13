@@ -35,7 +35,6 @@ export const RejectCurrentButton: React.FC<RejectCurrentButtonProps> = ({ entity
         idleLabel="Reject current release"
         ariaLabel={`Reject current release. ${HELP}`}
         confirmLabel="Blocklist & search"
-        collapseLabel
         disabled={busy}
         onConfirm={run}
       />
