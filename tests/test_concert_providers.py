@@ -42,7 +42,7 @@ def _tm_event(i, **kw):
         "name": f"Show {i}",
         "url": f"https://tm/{i}",
         "dates": {"start": {"localDate": "2026-12-20", "dateTime": "2026-12-21T03:00:00Z"}},
-        "images": [{"url": "small", "width": 100}, {"url": "big", "width": 1000}],
+        "images": [{"url": "https://tm/img/small", "width": 100}, {"url": "https://tm/img/big", "width": 1000}],
         "_embedded": {
             "venues": [
                 {
@@ -69,7 +69,7 @@ def test_ticketmaster_maps_event_fields():
     assert e["id"] == "ticketmaster:E1" and e["local_date"] == "2026-12-20"
     assert e["venue_name"] == "Saddledome" and e["city"] == "Calgary" and e["region"] == "AB"
     assert e["country_code"] == "CA" and e["latitude"] == 51.03 and e["longitude"] == -114.05
-    assert e["image_url"] == "big" and e["ticket_url"] == "https://tm/1"
+    assert e["image_url"] == "https://tm/img/big" and e["ticket_url"] == "https://tm/1"
     assert e["performers"] == [
         {"name": "Headliner", "mbid": "mbid-1", "role": "headliner"},
         {"name": "Opener", "mbid": None, "role": "support"},
@@ -318,8 +318,8 @@ def _sg_event(i, **kw):
             "location": {"lat": 51.03, "lon": -114.05},
         },
         "performers": [
-            {"name": "Opener", "image": "opener.jpg"},
-            {"name": "Headliner", "primary": True, "image": "head.jpg"},
+            {"name": "Opener", "image": "https://sg/img/opener.jpg"},
+            {"name": "Headliner", "primary": True, "image": "https://sg/img/head.jpg"},
         ],
     }
     ev.update(kw)
@@ -337,7 +337,7 @@ def test_seatgeek_maps_event_fields():
         ("Headliner", "headliner", None),
         ("Opener", "support", None),
     ]
-    assert a["image_url"] == "opener.jpg" and a["ticket_url"] == "https://sg/1"
+    assert a["image_url"] == "https://sg/img/opener.jpg" and a["ticket_url"] == "https://sg/1"
     params = s.calls[0][1]
     assert s.calls[0][0] == cp.SEATGEEK_URL
     assert params["client_id"] == "CID" and params["range"] == "80km" and params["page"] == 1
@@ -499,3 +499,36 @@ def test_edmtrain_tolerates_missing_fields(caplog):
     with caplog.at_level(logging.DEBUG):
         assert _ed(s) == []
     assert "top-level keys" in caplog.text
+
+
+def test_provider_ingest_sanitizes_unsafe_urls():
+    """Regression (#4): unsafe schemes are dropped and CR/LF/NUL stripped on provider ingest."""
+    raw = _tm_event(
+        99,
+        url="javascript:alert(1)",
+        images=[{"url": "https://cdn.example/a.jpg\r\nX-Test: 1\x00", "width": 800}],
+    )
+    mapped = cp._map_ticketmaster_event(raw)
+    assert mapped is not None
+    assert mapped["ticket_url"] is None
+    assert mapped["image_url"] == "https://cdn.example/a.jpgX-Test: 1"
+
+
+def test_redaction_covers_client_id_and_seatgeek_client_id(caplog):
+    """Regression (#5): central redaction scrubs client_id and seatgeek_client_id in URLs and logs."""
+    from trackseerr.redaction import RedactLogFilter, redact_log_text, redact_text
+
+    assert "SG_SECRET" not in redact_text("https://api.seatgeek.com/2/events?client_id=SG_SECRET&lat=1")
+    assert "SG_SECRET" not in redact_text("https://x.test/cb?seatgeek_client_id=SG_SECRET")
+    assert "SG_SECRET" not in redact_log_text("{'seatgeek_client_id': 'SG_SECRET', 'client_id': 'SG_SECRET'}")
+
+    log = logging.getLogger("test.redaction.seatgeek")
+    handler = logging.StreamHandler()
+    handler.addFilter(RedactLogFilter())
+    with caplog.at_level(logging.WARNING):
+        caplog.handler.addFilter(RedactLogFilter())
+        try:
+            log.warning("GET /2/events?client_id=SG_SECRET seatgeek_client_id=SG_SECRET2")
+        finally:
+            caplog.handler.filters = [f for f in caplog.handler.filters if not isinstance(f, RedactLogFilter)]
+    assert "SG_SECRET" not in caplog.text and "SG_SECRET2" not in caplog.text

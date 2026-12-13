@@ -19,7 +19,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import requests
 
 from trackseerr.clients.mbid_enricher import MB_USER_AGENT
-from trackseerr.concert_store import _haversine_km
+from trackseerr.concert_store import _haversine_km, safe_http_url
 
 logger = logging.getLogger(__name__)
 
@@ -159,6 +159,8 @@ def _event(provider: str, provider_event_id: str, local_date: str, **fields: Any
         "performers": [],
     }
     base.update(fields)
+    base["ticket_url"] = safe_http_url(base.get("ticket_url"))
+    base["image_url"] = safe_http_url(base.get("image_url"))
     return base
 
 

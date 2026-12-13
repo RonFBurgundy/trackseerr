@@ -893,3 +893,40 @@ def test_api_docs_disabled_by_default_and_enabled_by_env(db, tmp_path, monkeypat
 def test_ensure_user_rejects_non_ascii_digits(db):
     with pytest.raises(PermissionError):
         db.ensure_user("\u0663\u0663", "mallory")
+
+
+def test_gateway_service_rate_limit_buckets_are_separate(gateway):
+    """Regression (#10): calendar feeds, invites, and media-server use separate rate-limit buckets."""
+    client, _, _ = gateway
+    fake = ProxyResponse(200, b"{}", {"Content-Type": "application/json"})
+    with patch.object(CoreClient, "proxy", return_value=fake):
+        for _ in range(30):
+            assert client.get("/api/concerts/feed/" + "k" * 43 + ".ics").status_code == 200
+        assert client.get("/api/concerts/feed/" + "k" * 43 + ".ics").status_code == 429
+        # Invite and media-server buckets must remain untouched.
+        assert client.get("/api/auth/invite/" + "i" * 24).status_code == 200
+        assert client.get("/api/system/media-server").status_code == 200
+
+
+def test_gateway_preserves_safe_content_disposition_and_drops_unsafe(gateway):
+    """Regression (#14): gateway keeps safe attachment Content-Disposition for .ics and drops unsafe values."""
+    client, _, headers = gateway
+    safe_fake = ProxyResponse(
+        200,
+        b"BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n",
+        {"Content-Type": "text/calendar; charset=utf-8", "Content-Disposition": 'attachment; filename="radiohead-live.ics"'},
+    )
+    with patch.object(CoreClient, "proxy", return_value=safe_fake):
+        r_safe = client.get("/api/concerts/tm:1/calendar.ics", headers=headers)
+    assert r_safe.status_code == 200
+    assert r_safe.headers.get("content-disposition") == 'attachment; filename="radiohead-live.ics"'
+
+    unsafe_fake = ProxyResponse(
+        200,
+        b"BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n",
+        {"Content-Type": "text/calendar", "Content-Disposition": 'inline; filename="../evil.html"'},
+    )
+    with patch.object(CoreClient, "proxy", return_value=unsafe_fake):
+        r_unsafe = client.get("/api/concerts/tm:1/calendar.ics", headers=headers)
+    assert r_unsafe.status_code == 200
+    assert "content-disposition" not in r_unsafe.headers

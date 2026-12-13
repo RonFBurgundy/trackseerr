@@ -665,7 +665,7 @@ def _inbox_path_errors(
         errors.append("Inbox folder must not be the library folder or inside it")
     elif lib is not None and _under(lib, p):
         errors.append("Inbox folder must not contain the library folder")
-    if any(r != p and (_under(p, r) or _under(r, p)) for r in client_roots):
+    if any(_under(p, r) or _under(r, p) for r in client_roots):
         errors.append("Inbox folder must not be a download client folder, or inside or around one")
     if staging is not None and (_under(p, staging) or _under(staging, p)):
         errors.append("Inbox folder must not be the extra import folder, or inside or around it")

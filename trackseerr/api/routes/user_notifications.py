@@ -31,7 +31,7 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
-_NON_ACCOUNT_IDS = frozenset({"feed_token_user", "gateway_service"})
+_NON_ACCOUNT_IDS = frozenset({"api_key_user", "feed_token_user", "gateway_service"})
 ALLOWED_USER_CHANNEL_TYPES = frozenset({"discord", "telegram", "pushover", "webhook"})
 
 

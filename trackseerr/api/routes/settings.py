@@ -626,7 +626,7 @@ def update_media_management_settings(
     if any(k in updates for k in _STORAGE_PATH_KEYS):
         merged = {**stored_settings, **{k: v for k, v in updates.items() if v is not None}}
         try:
-            client_roots = allowed_roots_for_all_clients(db, merged).roots
+            client_roots = allowed_roots_for_all_clients(db, merged, include_inbox=False).roots
         except (sqlite3.Error, OSError, ValueError) as exc:
             logger.warning("Could not read download client folders to validate storage paths: %s", safe_exc(exc))
             client_roots = []

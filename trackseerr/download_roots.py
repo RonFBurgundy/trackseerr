@@ -200,6 +200,7 @@ def build_allowed_roots(
     *,
     extra_roots: Iterable[str] = (),
     driver: Any = None,
+    include_inbox: bool = True,
 ) -> AllowedRoots:
     """Allowed roots for the given clients plus legacy staging.
 
@@ -227,9 +228,10 @@ def build_allowed_roots(
     legacy = _legacy_staging(media_settings)
     if legacy:
         seen.append(legacy)
-    inbox = _inbox_folder(media_settings)
-    if inbox:
-        seen.append(inbox)
+    if include_inbox:
+        inbox = _inbox_folder(media_settings)
+        if inbox:
+            seen.append(inbox)
     seen.extend(str(r) for r in extra_roots if str(r or "").strip())
     for raw in seen:
         resolved = Path(raw).resolve()
@@ -245,7 +247,9 @@ def allowed_roots_for_client(
     return build_allowed_roots(media_settings, [client_cfg], driver=driver)
 
 
-def allowed_roots_for_all_clients(db: Any, media_settings: Optional[dict[str, Any]] = None) -> AllowedRoots:
+def allowed_roots_for_all_clients(
+    db: Any, media_settings: Optional[dict[str, Any]] = None, *, include_inbox: bool = True
+) -> AllowedRoots:
     """Allowed roots across every enabled client (manual import, library health)."""
     mm = media_settings if media_settings is not None else db.get_media_management_settings()
     try:
@@ -253,7 +257,7 @@ def allowed_roots_for_all_clients(db: Any, media_settings: Optional[dict[str, An
     except sqlite3.Error as exc:
         logger.warning("Could not list download clients for allowed roots: %s", safe_exc(exc))
         clients = []
-    return build_allowed_roots(mm, clients)
+    return build_allowed_roots(mm, clients, include_inbox=include_inbox)
 
 
 def describe_client_roots(db: Any, *, force: bool = False) -> list[dict[str, Any]]:

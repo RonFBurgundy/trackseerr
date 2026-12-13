@@ -900,3 +900,39 @@ def test_non_admin_cannot_set_admin_event(app_and_client, seeded_users, test_db,
     )
     assert res_get.status_code == status.HTTP_400_BAD_REQUEST
 
+
+def test_api_key_without_admin_refused_403_on_user_notifications(app_and_client, test_db):
+    """Regression (#1): api_key_user fallback must never write into user-linked notification tables."""
+    _, client = app_and_client
+    api_key = test_db.get_api_key()
+    headers = {"X-Api-Key": api_key}
+
+    r_pref = client.put(
+        "/api/account/notifications/prefs/request_approved",
+        json={"in_app": True, "push": False},
+        headers=headers,
+    )
+    assert r_pref.status_code == status.HTTP_403_FORBIDDEN
+
+    r_push = client.post(
+        "/api/account/notifications/push/subscribe",
+        json={"endpoint": "https://push.example/sub", "keys": {"p256dh": "a", "auth": "b"}},
+        headers=headers,
+    )
+    assert r_push.status_code == status.HTTP_403_FORBIDDEN
+
+    r_chan = client.post(
+        "/api/account/notifications/channels",
+        json={
+            "name": "Key Chan",
+            "channel_type": "discord",
+            "config": {"webhook_url": "https://discord.com/api/webhooks/123/token"},
+            "events": ["item_available"],
+        },
+        headers=headers,
+    )
+    assert r_chan.status_code == status.HTTP_403_FORBIDDEN
+    assert test_db.conn.execute("SELECT COUNT(*) FROM user_notification_prefs WHERE user_id = 'api_key_user'").fetchone()[0] == 0
+    assert test_db.conn.execute("SELECT COUNT(*) FROM web_push_subscriptions WHERE user_id = 'api_key_user'").fetchone()[0] == 0
+    assert test_db.conn.execute("SELECT COUNT(*) FROM notification_channels WHERE owner_user_id = 'api_key_user'").fetchone()[0] == 0
+

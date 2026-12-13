@@ -214,12 +214,14 @@ def get_calendar_feed(
 
 @router.post("/calendar-feed", response_model=CalendarFeedCreated)
 def create_calendar_feed(
+    response: Response,
     db: Database = Depends(get_db),
     current_user: dict[str, Any] = Depends(account_user),
 ) -> CalendarFeedCreated:
     """Create or rotate the caller's calendar feed link. The raw token appears only in this response."""
     token = secrets.token_urlsafe(32)
     db.set_calendar_feed_token_hash(current_user["id"], hashlib.sha256(token.encode("utf-8")).hexdigest())
+    response.headers["Cache-Control"] = "no-store"
     return CalendarFeedCreated(enabled=True, path=f"/api/concerts/feed/{token}.ics")
 
 

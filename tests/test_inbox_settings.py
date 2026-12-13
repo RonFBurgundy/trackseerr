@@ -84,14 +84,26 @@ def test_validate_storage_paths_rejects_inbox_equal_to_recycle(tmp_path: Path) -
 def test_validate_storage_paths_accepts_sibling_inbox(tmp_path: Path) -> None:
     lib = tmp_path / "library"
     inbox = tmp_path / "inbox"
+    dl = tmp_path / "downloads"
     lib.mkdir()
     inbox.mkdir()
     errors, warnings = validate_storage_paths(
         {"root_folder_path": str(lib), "inbox_folder_path": str(inbox)},
-        [inbox.resolve()],
+        [dl.resolve()],
     )
     assert errors == []
     assert warnings == []
+
+
+def test_validate_storage_paths_rejects_inbox_equal_to_client_root(tmp_path: Path) -> None:
+    """Regression (#3): inbox equal to a download client root must be rejected."""
+    lib = tmp_path / "library"
+    dl = tmp_path / "downloads"
+    errors, _warnings = validate_storage_paths(
+        {"root_folder_path": str(lib), "inbox_folder_path": str(dl)},
+        [dl.resolve()],
+    )
+    assert "Inbox folder must not be a download client folder, or inside or around one" in errors
 
 
 def test_validate_storage_paths_rejects_library_inside_inbox(tmp_path: Path) -> None:
@@ -174,5 +186,21 @@ def test_api_media_management_inbox_settings(tmp_path: Path) -> None:
         settings = get_resp.json()["settings"]
         assert settings["inbox_folder_path"] == str(inbox)
         assert settings["inbox_auto_import"] is False
+
+        from unittest.mock import patch
+        from trackseerr.download_roots import build_allowed_roots
+
+        dl_dir = tmp_path / "dl-complete"
+        dl_dir.mkdir()
+        fake_cfg = {"id": "c1", "name": "qBit", "driver_type": "qbittorrent", "enabled": True, "extra_settings": {"remote_path_mappings": [{"remote_path": "/r", "local_path": str(dl_dir)}]}}
+        with patch.object(db, "list_download_clients", return_value=[fake_cfg]):
+            eq_resp = client.put(
+                "/api/settings/media-management",
+                json={"inbox_folder_path": str(dl_dir)},
+                headers=admin_headers,
+            )
+        assert eq_resp.status_code == 422
+        assert "download client folder" in eq_resp.json()["detail"]
+        assert build_allowed_roots({"inbox_folder_path": str(inbox)}, [], include_inbox=False).roots == []
     finally:
         db.close()
