@@ -3283,6 +3283,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/library/manual-import/edition-tracks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Manual Import Edition Tracks
+         * @description Return an edition's tracklist merged with any existing library album tracks.
+         */
+        get: operations["manual_import_edition_tracks_api_library_manual_import_edition_tracks_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/manual-import/editions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Manual Import Editions
+         * @description List MusicBrainz editions for a release group.
+         */
+        get: operations["manual_import_editions_api_library_manual_import_editions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/manual-import/ensure-track": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Manual Import Ensure Track
+         * @description Ensure the artist, release-group album, and edition track exist in the library before import.
+         */
+        post: operations["manual_import_ensure_track_api_library_manual_import_ensure_track_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/library/manual-import/fingerprint": {
         parameters: {
             query?: never;
@@ -3321,6 +3381,26 @@ export interface paths {
          *     tracks that have no file), otherwise a plain folder scan with the tag-based match.
          */
         post: operations["manual_import_scan_api_library_manual_import_scan_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/manual-import/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Manual Import Search
+         * @description Search library albums and MusicBrainz songs/albums for manual import.
+         */
+        get: operations["manual_import_search_api_library_manual_import_search_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -12110,6 +12190,15 @@ export interface components {
             has_file: boolean;
             /** Id */
             id: string;
+            /**
+             * In Library
+             * @default true
+             */
+            in_library: boolean;
+            /** Mb Recording Id */
+            mb_recording_id?: string | null;
+            /** Release Id */
+            release_id?: string | null;
             /** Title */
             title?: string | null;
             /** Track Number */
@@ -12134,6 +12223,48 @@ export interface components {
             imported_count: number;
             /** Results */
             results: components["schemas"]["ManualImportResult"][];
+        };
+        /** ManualImportEdition */
+        ManualImportEdition: {
+            /** Country */
+            country?: string | null;
+            /** Date */
+            date?: string | null;
+            /** Formats */
+            formats?: string[];
+            /** Release Id */
+            release_id: string;
+            /** Status */
+            status?: string | null;
+            /** Title */
+            title?: string | null;
+            /** Track Count */
+            track_count?: number | null;
+        };
+        /** ManualImportEditionsResponse */
+        ManualImportEditionsResponse: {
+            /** Current Release Id */
+            current_release_id?: string | null;
+            /** Editions */
+            editions: components["schemas"]["ManualImportEdition"][];
+        };
+        /** ManualImportEnsureTrackRequest */
+        ManualImportEnsureTrackRequest: {
+            /** Artist Mbid */
+            artist_mbid?: string | null;
+            /** Artist Name */
+            artist_name: string;
+            /** Recording Id */
+            recording_id: string;
+            release_group: components["schemas"]["ManualImportReleaseGroupRef"];
+            /** Release Id */
+            release_id: string;
+        };
+        /** ManualImportEnsureTrackResponse */
+        ManualImportEnsureTrackResponse: {
+            /** Album Id */
+            album_id: string;
+            track: components["schemas"]["ManualImportCandidateTrack"];
         };
         /** ManualImportItem */
         ManualImportItem: {
@@ -12166,6 +12297,19 @@ export interface components {
             write_tags?: boolean | null;
             /** Year */
             year?: number | null;
+        };
+        /** ManualImportReleaseGroupRef */
+        ManualImportReleaseGroupRef: {
+            /** First Release Date */
+            first_release_date?: string | null;
+            /** Id */
+            id: string;
+            /** Primary Type */
+            primary_type?: string | null;
+            /** Secondary Types */
+            secondary_types?: string[];
+            /** Title */
+            title: string;
         };
         /** ManualImportResult */
         ManualImportResult: {
@@ -12230,6 +12374,45 @@ export interface components {
             file_paths?: string[] | null;
             /** Folder Path */
             folder_path?: string | null;
+        };
+        /** ManualImportSearchHit */
+        ManualImportSearchHit: {
+            /** Album Id */
+            album_id?: string | null;
+            /** Album Title */
+            album_title?: string | null;
+            /** Artist Mbid */
+            artist_mbid?: string | null;
+            /** Artist Name */
+            artist_name?: string | null;
+            /** First Release Date */
+            first_release_date?: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "library_album" | "mb_album" | "mb_song";
+            /** Length Seconds */
+            length_seconds?: number | null;
+            /** Primary Type */
+            primary_type?: string | null;
+            /** Recording Id */
+            recording_id?: string | null;
+            /** Release Group Id */
+            release_group_id?: string | null;
+            /** Secondary Types */
+            secondary_types?: string[] | null;
+            /** Title */
+            title?: string | null;
+            /** Year */
+            year?: number | null;
+        };
+        /** ManualImportSearchResponse */
+        ManualImportSearchResponse: {
+            /** Hits */
+            hits: components["schemas"]["ManualImportSearchHit"][];
+            /** Musicbrainz Unavailable */
+            musicbrainz_unavailable: boolean;
         };
         /**
          * ManualImportTags
@@ -23239,6 +23422,104 @@ export interface operations {
             };
         };
     };
+    manual_import_edition_tracks_api_library_manual_import_edition_tracks_get: {
+        parameters: {
+            query: {
+                release_group_id: string;
+                release_id: string;
+                album_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManualImportCandidateTrack"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    manual_import_editions_api_library_manual_import_editions_get: {
+        parameters: {
+            query: {
+                release_group_id: string;
+                album_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManualImportEditionsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    manual_import_ensure_track_api_library_manual_import_ensure_track_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ManualImportEnsureTrackRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManualImportEnsureTrackResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     fingerprint_file_api_library_manual_import_fingerprint_post: {
         parameters: {
             query?: never;
@@ -23292,6 +23573,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ManualImportScanItem"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    manual_import_search_api_library_manual_import_search_get: {
+        parameters: {
+            query: {
+                q: string;
+                artist?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManualImportSearchResponse"];
                 };
             };
             /** @description Validation Error */
