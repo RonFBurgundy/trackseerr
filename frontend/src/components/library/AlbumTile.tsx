@@ -5,7 +5,7 @@ import type { AlbumItem } from '@/types/models';
 import { MachinedCard, MonitorLed, SelectionCheckbox, type MonitorLedState } from '@/components/ui';
 import type { TileSelection } from './ArtistTile';
 import { CoverImage } from './CoverImage';
-import { Toolbox, type ToolboxHost } from './toolbox';
+import { Toolbox, type AlbumToolboxHost } from './toolbox';
 
 export interface AlbumTileProps {
   album: AlbumItem;
@@ -14,7 +14,7 @@ export interface AlbumTileProps {
   /** Present while the bulk editor is active. */
   selection?: TileSelection;
   /** Wiring for the ⋯ toolbox in the art's corner. Left out, the tile has no menu. */
-  toolbox?: ToolboxHost;
+  toolbox?: AlbumToolboxHost;
 }
 
 /** Compact cover tile for the albums grid. Monitoring and collections live in the album detail. */

@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useMemo } from 'react';
-import { Disc, User } from 'lucide-react';
 import type { TrackItem } from '@/types/models';
 import { getTracksIndex, getTracksPaged } from '@/services/libraryService';
 import { errorMessage } from '@/services/apiClient';
@@ -20,12 +19,14 @@ import {
   type FlatListColumn,
 } from '@/components/lists';
 import { formatDuration } from '@/components/system/formatters';
-import { MonitorLed, OverflowMenu, StatusChip, TactileSwitch, deriveStatusLed, type OverflowMenuItem } from '@/components/ui';
+import { MonitorLed, StatusChip, TactileSwitch, deriveStatusLed } from '@/components/ui';
+import type { UseIssuesReturn } from '@/hooks/useIssues';
 import { LibrarySortControl } from './LibrarySortControl';
 import { LibraryStatusControl, type LibraryStatus } from './LibraryStatusControl';
 import { LibraryToolbarPortal, type LibrarySelectAction } from './LibraryToolbarPortal';
 import { AlbumBulkBar } from './AlbumBulkBar';
 import { getQualityBadge } from './trackFormat';
+import { Toolbox, type TrackToolboxHost } from './toolbox';
 
 const SORT_OPTIONS: ReadonlyArray<LibrarySortOption> = [
   { key: 'title', label: 'Title', defaultDir: 'asc' },
@@ -88,6 +89,8 @@ export interface TracksPanelProps {
   facets?: Readonly<Record<string, string | readonly string[]>>;
   onOpenArtist: (artistId: string) => void;
   onOpenAlbum: (albumId: string) => void;
+  /** The reader's issue list; lets a song's ⋮ report a problem. */
+  issues?: UseIssuesReturn;
 }
 
 /** Every track as a virtualized table with a scrubber (native library only). */
@@ -110,6 +113,7 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
   facets,
   onOpenArtist,
   onOpenAlbum,
+  issues,
 }) => {
   const isDesktop = useMediaQuery('(min-width: 1024px)');
   const { isTrackActive } = useLibraryInProgressView();
@@ -263,106 +267,94 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
     [isDesktop, onOpenArtist, onOpenAlbum]
   );
 
-  const buildMonitorMenuItem = useCallback(
-    (t: TrackItem, monitored: boolean | null, isExcluded: boolean): OverflowMenuItem => ({
-      key: 'monitor',
-      label: isExcluded ? 'Excluded' : 'Monitored',
-      checked: !isExcluded && monitored === true,
-      disabled: isExcluded,
-      title: isExcluded
-        ? `${t.exclusion_reason || 'Excluded'}. Remove the exclusion to monitor it.`
-        : undefined,
-      onSelect: () => void handleToggle(t.id, !(monitored === true)),
+  const resolveMonitored = useCallback(
+    (t: TrackItem): boolean | null => overrides.resolve(t.id, t.monitored ?? null),
+    [overrides]
+  );
+
+  // The desktop table has its own monitor switch; phones get Monitored as the first row of the toolbox.
+  const tableHost = useMemo<TrackToolboxHost>(
+    () => ({
+      isAdmin,
+      lidarrMode,
+      canCollect: !lidarrMode,
+      onToast,
+      onChanged: () => void refresh(),
+      onOpenAlbum,
+      onOpenArtist,
+      issues,
     }),
-    [handleToggle]
+    [isAdmin, lidarrMode, onToast, refresh, onOpenAlbum, onOpenArtist, issues]
+  );
+  const phoneHost = useMemo<TrackToolboxHost>(
+    () => ({
+      ...tableHost,
+      resolveMonitored,
+      onToggleMonitored: (t) => void handleToggle(t.id, !(resolveMonitored(t) === true)),
+    }),
+    [tableHost, resolveMonitored, handleToggle]
   );
 
   const rowActions = useCallback(
     (t: TrackItem): React.ReactNode => {
       const isExcluded = t.excluded === true;
-      const monitored = overrides.resolve(t.id, t.monitored ?? null);
+      const monitored = resolveMonitored(t);
       const active = isTrackActive(t);
       const hasFile = Boolean(t.has_file || t.file);
       // Unknown (Lidarr mode may not report it): no indicator at all rather than a false "Unmonitored".
-      if (monitored === null && !isExcluded && !active && !hasFile) return null;
+      const showState = monitored !== null || isExcluded || active || hasFile;
       const exclusionTooltip = isExcluded
         ? `${t.exclusion_reason || 'Excluded'}. Remove the exclusion to monitor it.`
         : undefined;
       return (
         <div className="flex items-center justify-end gap-2">
-          <MonitorLed
-            state={deriveStatusLed({
-              monitored,
-              excluded: isExcluded,
-              total: 1,
-              files: hasFile ? 1 : 0,
-              cutoffUnmet: t.file?.cutoff_met === false ? 1 : 0,
-              inProgress: active,
-              collecting: t.album_collecting === true,
-            })}
-          />
-          {isAdmin && (
-            <>
-              <span className="hidden sm:inline-flex">
-                <TactileSwitch
-                  checked={!isExcluded && monitored === true}
-                  disabled={isExcluded}
-                  variant={isExcluded ? 'danger' : 'default'}
-                  onChange={(val) => void handleToggle(t.id, val)}
-                  title={exclusionTooltip ?? (monitored ? 'Monitored' : 'Unmonitored')}
-                  ariaLabel={isExcluded ? `Excluded: ${t.title}` : `Monitor ${t.title}`}
-                />
-              </span>
-              <span className="sm:hidden">
-                <OverflowMenu
-                  label={`Actions for ${t.title ?? 'track'}`}
-                  items={[buildMonitorMenuItem(t, monitored, isExcluded)]}
-                />
-              </span>
-            </>
+          {showState && (
+            <MonitorLed
+              state={deriveStatusLed({
+                monitored,
+                excluded: isExcluded,
+                total: 1,
+                files: hasFile ? 1 : 0,
+                cutoffUnmet: t.file?.cutoff_met === false ? 1 : 0,
+                inProgress: active,
+                collecting: t.album_collecting === true,
+              })}
+            />
           )}
+          {isAdmin && showState && (
+            <TactileSwitch
+              checked={!isExcluded && monitored === true}
+              disabled={isExcluded}
+              variant={isExcluded ? 'danger' : 'default'}
+              onChange={(val) => void handleToggle(t.id, val)}
+              title={exclusionTooltip ?? (monitored ? 'Monitored' : 'Unmonitored')}
+              ariaLabel={isExcluded ? `Excluded: ${t.title}` : `Monitor ${t.title}`}
+            />
+          )}
+          <Toolbox
+            entity="track"
+            item={t}
+            context="tracks-tab"
+            host={tableHost}
+            label={`Tools for ${t.title ?? 'song'}`}
+          />
         </div>
       );
     },
-    [overrides, isTrackActive, isAdmin, handleToggle, buildMonitorMenuItem]
+    [resolveMonitored, isTrackActive, isAdmin, handleToggle, tableHost]
   );
 
-  const rowMenu = useCallback(
-    (t: TrackItem): OverflowMenuItem[] => {
-      const items: OverflowMenuItem[] = [];
-      if (t.album_id) {
-        const albumId = t.album_id;
-        items.push({
-          key: 'open-album',
-          label: 'Open album',
-          icon: <Disc className="h-3.5 w-3.5" />,
-          onSelect: () => onOpenAlbum(albumId),
-        });
-      }
-      if (t.artist_id) {
-        const artistId = t.artist_id;
-        items.push({
-          key: 'open-artist',
-          label: 'Open artist',
-          icon: <User className="h-3.5 w-3.5" />,
-          onSelect: () => onOpenArtist(artistId),
-        });
-      }
-      if (isAdmin) {
-        const isExcluded = t.excluded === true;
-        const monitored = overrides.resolve(t.id, t.monitored ?? null);
-        if (monitored !== null || isExcluded) {
-          items.push(buildMonitorMenuItem(t, monitored, isExcluded));
-        }
-      }
-      return items;
-    },
-    [isAdmin, overrides, buildMonitorMenuItem, onOpenAlbum, onOpenArtist]
-  );
-
-  const rowMenuLabel = useCallback(
-    (t: TrackItem): string => `Actions for ${t.title ?? 'track'}`,
-    []
+  const rowMenuNode = useCallback(
+    (t: TrackItem): React.ReactNode => (
+      <Toolbox
+        entity="track"
+        item={t}
+        context="tracks-tab"
+        host={phoneHost}
+        label={`Actions for ${t.title ?? 'track'}`}
+      />
+    ),
+    [phoneHost]
   );
 
   const rowMonitor = useCallback(
@@ -457,8 +449,7 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
         layout={isDesktop ? 'table' : 'card'}
         mobileLayout="compact"
         hideMobileSortBar
-        rowMenu={!isDesktop ? rowMenu : undefined}
-        rowMenuLabel={!isDesktop ? rowMenuLabel : undefined}
+        rowMenuNode={!isDesktop ? rowMenuNode : undefined}
         rowMonitor={!isDesktop ? rowMonitor : undefined}
         rowDetails={!isDesktop ? rowDetails : undefined}
         emptyMessage={

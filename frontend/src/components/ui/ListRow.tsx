@@ -12,6 +12,10 @@ export interface ListRowAction {
   variant?: 'default' | 'amber' | 'danger';
   disabled?: boolean;
   title?: string;
+  /** Reflects a toggled state (a checkable menu row). */
+  checked?: boolean;
+  /** A section heading in the ⋮ menu: not a real action, never shown as a key. */
+  heading?: boolean;
   onSelect: () => void;
 }
 
@@ -143,6 +147,8 @@ export const ListRow: React.FC<ListRowProps> = React.memo(({
       icon: a.icon,
       disabled: a.disabled,
       title: a.title,
+      checked: a.checked,
+      heading: a.heading,
       highlight: a.variant === 'amber',
       onSelect: a.onSelect,
     })),
@@ -242,6 +248,8 @@ export const ListRow: React.FC<ListRowProps> = React.memo(({
               icon: a.icon,
               disabled: a.disabled,
               title: a.title,
+              checked: a.checked,
+              heading: a.heading,
               highlight: a.variant === 'amber',
               onSelect: a.onSelect,
             }))}

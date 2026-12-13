@@ -1,117 +1,25 @@
-import React, { useMemo, useState } from 'react';
-import type { AlbumItem } from '@/types/models';
-import { ConfirmDialog } from '@/components/ui';
-import { ManualSearchModal } from '@/components/manualSearch';
-import type { ManualSearchTarget } from '@/types/manualSearch';
-import { errorMessage } from '@/services/apiClient';
-import { deleteExclusion } from '@/services/exclusionsService';
-import { AddToCollectionModal } from '../AddToCollectionModal';
-import { AtHomeModal } from '../AtHomeModal';
-import { DeleteFilesModal } from '../DeleteFilesModal';
-import { ExcludeConfirm } from '../ExcludeConfirm';
-import { ItemHistoryModal } from '../ItemHistoryModal';
-import type { ToolboxHost, UseToolboxReturn } from './useToolbox';
+import React from 'react';
+import type { AlbumItem, ArtistItem, TrackItem } from '@/types/models';
+import { AlbumDialogs } from './AlbumDialogs';
+import { ArtistDialogs } from './ArtistDialogs';
+import { TrackDialogs } from './TrackDialogs';
+import type { AlbumToolboxHost, ArtistToolboxHost, TrackToolboxHost } from './hosts';
+import type { UseToolboxReturn } from './useToolbox';
 
-export interface ToolboxDialogsProps {
-  album: AlbumItem;
-  host: ToolboxHost;
-  toolbox: UseToolboxReturn;
-}
+/** The dialogs for one entity, chosen by `entity` so each branch is fully typed. */
+export type ToolboxDialogsProps =
+  | { entity: 'album'; item: AlbumItem; host: AlbumToolboxHost; toolbox: UseToolboxReturn }
+  | { entity: 'artist'; item: ArtistItem; host: ArtistToolboxHost; toolbox: UseToolboxReturn }
+  | { entity: 'track'; item: TrackItem; host: TrackToolboxHost; toolbox: UseToolboxReturn };
 
-/** The one place the dialogs opened by album tools are rendered; only the open one is mounted. */
-export const ToolboxDialogs: React.FC<ToolboxDialogsProps> = ({ album, host, toolbox }) => {
-  const { dialog, closeDialog, picker } = toolbox;
-  const { onToast, onChanged } = host;
-  const [removeBusy, setRemoveBusy] = useState<boolean>(false);
-
-  // The search restarts whenever the target object changes, so keep it stable across renders.
-  const searchTarget = useMemo<ManualSearchTarget>(
-    () => ({
-      artist: album.artist_name || 'Unknown Artist',
-      album: album.title,
-      itemType: 'album',
-      albumId: album.id,
-    }),
-    [album.artist_name, album.title, album.id]
-  );
-
-  const removeExclusion = async (): Promise<void> => {
-    if (!album.exclusion_id) return;
-    setRemoveBusy(true);
-    try {
-      await deleteExclusion(album.exclusion_id);
-      onToast('Exclusion removed', 'ok');
-      closeDialog();
-      onChanged();
-    } catch (err: unknown) {
-      onToast(errorMessage(err, 'Failed to remove exclusion'), 'error');
-    } finally {
-      setRemoveBusy(false);
-    }
-  };
-
-  return (
-    <>
-      {dialog === 'delete' && (
-        <DeleteFilesModal
-          isOpen
-          albumId={album.id}
-          onClose={closeDialog}
-          onDeleted={() => onChanged()}
-          onToast={onToast}
-        />
-      )}
-      {dialog === 'history' && (
-        <ItemHistoryModal
-          isOpen
-          onClose={closeDialog}
-          entity="album"
-          entityId={String(album.id)}
-          title={album.title ?? ''}
-          canReject={host.isAdmin && !host.lidarrMode}
-          onToast={onToast}
-        />
-      )}
-      {dialog === 'manual-search' && (
-        <ManualSearchModal
-          target={searchTarget}
-          onClose={closeDialog}
-          onToast={onToast}
-          onGrabbed={() => onChanged()}
-        />
-      )}
-      {dialog === 'at-home' && (
-        <AtHomeModal album={album} onClose={closeDialog} onSaved={(updated) => onChanged(updated)} onToast={onToast} />
-      )}
-      {dialog === 'exclude' && (
-        <ExcludeConfirm
-          isOpen
-          scope="album"
-          name={album.title ?? 'Album'}
-          payload={{ library_album_id: String(album.id) }}
-          onClose={closeDialog}
-          onSuccess={() => {
-            host.onExcluded?.(album);
-            onChanged();
-          }}
-          onToast={onToast}
-        />
-      )}
-      {dialog === 'remove-exclusion' && (
-        <ConfirmDialog
-          isOpen
-          title="Remove exclusion?"
-          confirmLabel="Remove exclusion"
-          onConfirm={() => void removeExclusion()}
-          onCancel={closeDialog}
-          busy={removeBusy}
-        >
-          <p className="text-xs sm:text-sm font-mono text-neutral-300">
-            Allow &ldquo;{album.title}&rdquo; again? It stays unmonitored until you monitor it.
-          </p>
-        </ConfirmDialog>
-      )}
-      {picker.album !== null && <AddToCollectionModal picker={picker} />}
-    </>
-  );
+/** The one place the dialogs opened by tools are rendered; only the open one is mounted. */
+export const ToolboxDialogs: React.FC<ToolboxDialogsProps> = (props) => {
+  switch (props.entity) {
+    case 'album':
+      return <AlbumDialogs album={props.item} host={props.host} toolbox={props.toolbox} />;
+    case 'artist':
+      return <ArtistDialogs artist={props.item} host={props.host} toolbox={props.toolbox} />;
+    case 'track':
+      return <TrackDialogs track={props.item} host={props.host} toolbox={props.toolbox} />;
+  }
 };

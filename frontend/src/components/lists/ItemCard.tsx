@@ -13,6 +13,8 @@ export interface ItemCardProps<T> {
   end?: ReadonlyArray<FlatListColumn<T>>;
   menu?: OverflowMenuItem[];
   menuLabel: string;
+  /** Replaces the ⋮ built from `menu` (a row that owns its own menu and dialogs). */
+  menuNode?: React.ReactNode;
   monitor?: React.ReactNode;
   details?: React.ReactNode | null;
   attention?: { label: string; onSelect: () => void } | null;
@@ -34,6 +36,7 @@ function ItemCardInner<T>({
   end,
   menu,
   menuLabel,
+  menuNode,
   monitor,
   details,
   attention,
@@ -191,9 +194,8 @@ function ItemCardInner<T>({
                 <ChevronDown className={`h-4 w-4 transition-transform duration-150 ${expanded ? 'rotate-180' : ''}`} />
               </button>
             )}
-            {menu && menu.length > 0 && (
-              <OverflowMenu items={menu} label={menuLabel} attention={!!attention} />
-            )}
+            {menuNode ??
+              (menu && menu.length > 0 && <OverflowMenu items={menu} label={menuLabel} attention={!!attention} />)}
           </div>
         </div>
 

@@ -1,22 +1,20 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Disc, ExternalLink, Flag, ListFilter, Loader2, MoreHorizontal, ShoppingBag, User } from 'lucide-react';
-import type { AlbumItem, TrackItem } from '@/types/models';
+import React, { useCallback, useEffect, useRef } from 'react';
+import { Disc, ExternalLink, Loader2, MoreHorizontal, ShoppingBag, User } from 'lucide-react';
+import type { AlbumItem } from '@/types/models';
+import { MEDIA_ISSUE_TYPES } from '@/types/models';
 import { useAlbumTracks } from '@/hooks/useAlbumTracks';
 import { useLibraryInProgressView } from '@/hooks/useLibraryInProgress';
 import { useMbSubmit } from '@/hooks/useMbSubmit';
 import { useStoreLinks } from '@/hooks/useStoreLinks';
 import { errorMessage } from '@/services/apiClient';
 import { getAlbumDetail } from '@/services/libraryService';
-import { ExternalLinkKey, ObsidianModal, StatusChip, OverflowMenu, TapeDeckButton, type ListRowAction, type OverflowMenuItem } from '@/components/ui';
-import { IssueDetailModal, IssueReportButton, IssueStatusChip, ReportIssueModal } from '@/components/issues';
+import { ExternalLinkKey, ObsidianModal, StatusChip, OverflowMenu, TapeDeckButton, type OverflowMenuItem } from '@/components/ui';
+import { IssueReportButton, IssueStatusChip } from '@/components/issues';
 import { CoverImage } from './CoverImage';
 import type { UseIssuesReturn } from '@/hooks/useIssues';
-import { MEDIA_ISSUE_TYPES } from '@/types/models';
-import { ManualSearchModal } from '@/components/manualSearch';
-import type { ManualSearchTarget } from '@/types/manualSearch';
 import { AlbumTrackList } from './AlbumTrackList';
 import { ItemOriginCaption } from './ItemOriginCaption';
-import { Toolbox, type ToolboxHost } from './toolbox';
+import { Toolbox, type AlbumToolboxHost, type TrackToolboxHost } from './toolbox';
 import { sourceChip } from './physical';
 import { genreNames } from './genres';
 
@@ -91,9 +89,6 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
     },
     album !== null
   );
-  const [searchTarget, setSearchTarget] = useState<ManualSearchTarget | null>(null);
-  const [reportTrack, setReportTrack] = useState<TrackItem | null>(null);
-  const [viewIssueId, setViewIssueId] = useState<string | null>(null);
 
   const handleToggle = useCallback(
     async (trackId: number | string, current: boolean): Promise<void> => {
@@ -151,7 +146,7 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
     }
   }
 
-  const toolboxHost: ToolboxHost = {
+  const toolboxHost: AlbumToolboxHost = {
     isAdmin,
     lidarrMode,
     canCollect,
@@ -168,6 +163,22 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
     onRename: onRenameFiles,
     onRetag: onRetagFiles,
   };
+
+  const artistExcluded =
+    album?.excluded === true ||
+    (album?.exclusion_reason ? album.exclusion_reason.toLowerCase().startsWith('excluded artist') : false);
+  const trackHost: TrackToolboxHost | null = album
+    ? {
+        isAdmin,
+        lidarrMode,
+        canCollect,
+        artistExcluded,
+        onToast,
+        onChanged: () => void reload(),
+        parent: { albumId: album.id, albumTitle: album.title, artistName: album.artist_name || 'Unknown Artist' },
+        issues: issuesHook,
+      }
+    : null;
 
   const source = album ? sourceChip(album) : null;
   const genres = album ? genreNames(album.genres).join(', ') || null : null;
@@ -254,7 +265,7 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
         </>
       }
     >
-      {album && (
+      {album && trackHost && (
         <div className="space-y-4">
           <div className="flex items-center gap-4 p-3 bg-[#181818] border border-[#262626] rounded-[4px]">
             <div className="h-16 w-16 sm:h-20 sm:w-20 rounded-[3px] bg-[#1a1a1a] border border-[#2a2a2a] overflow-hidden flex-shrink-0 flex items-center justify-center shadow-md">
@@ -305,54 +316,10 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
             error={error}
             isAdmin={isAdmin}
             canMonitorTracks={!lidarrMode}
-            canReject={isAdmin && !lidarrMode}
-            onToast={onToast}
+            toolbox={trackHost}
             albumMonitored={album.monitored === true}
             albumCollecting={!!album.collecting_since}
-            artistExcluded={album?.excluded === true || (album?.exclusion_reason ? album.exclusion_reason.toLowerCase().startsWith('excluded artist') : false)}
-            onRefresh={reload}
             onOpenAlbum={onOpenAlbum}
-            rowActions={
-              isAdmin
-                ? (t) => {
-                    const artist = album.artist_name || 'Unknown Artist';
-                    const actions: ListRowAction[] = [];
-                    if (!lidarrMode) {
-                      actions.push({
-                        key: 'search',
-                        label: 'Manual search',
-                        icon: <ListFilter className="h-3.5 w-3.5" />,
-                        onSelect: () =>
-                          setSearchTarget({
-                            artist,
-                            album: album.title,
-                            title: t.title,
-                            itemType: 'track',
-                            albumId: album.id,
-                            trackId: t.id,
-                          }),
-                      });
-                    }
-                    const existing = issuesHook.findActive(t.title ?? '', artist);
-                    if (existing) {
-                      actions.push({
-                        key: 'report',
-                        label: 'View your report',
-                        icon: <Flag className="h-3.5 w-3.5" />,
-                        onSelect: () => setViewIssueId(existing.id),
-                      });
-                    } else {
-                      actions.push({
-                        key: 'report',
-                        label: 'Report issue',
-                        icon: <Flag className="h-3.5 w-3.5" />,
-                        onSelect: () => setReportTrack(t),
-                      });
-                    }
-                    return actions;
-                  }
-                : undefined
-            }
             rowChips={(t) => {
               const ex = issuesHook.findActive(t.title ?? '', album.artist_name || 'Unknown Artist');
               return ex ? <IssueStatusChip status={ex.status} /> : null;
@@ -361,26 +328,6 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
           />
         </div>
       )}
-      <ManualSearchModal target={searchTarget} onClose={() => setSearchTarget(null)} onToast={onToast} />
-      <ReportIssueModal
-        isOpen={reportTrack !== null}
-        onClose={() => setReportTrack(null)}
-        mediaTitle={reportTrack?.title ?? ''}
-        artist={album?.artist_name || 'Unknown Artist'}
-        reference={album && reportTrack ? { albumId: String(album.id), trackId: String(reportTrack.id) } : undefined}
-        types={MEDIA_ISSUE_TYPES}
-        isAdmin
-        onSubmit={issuesHook.submit}
-      />
-      <IssueDetailModal
-        issueId={viewIssueId}
-        isAdmin={false}
-        onClose={() => setViewIssueId(null)}
-        onChanged={(c) => {
-          if (c) issuesHook.patch(c);
-          else void issuesHook.refresh();
-        }}
-      />
     </ObsidianModal>
   );
 };
