@@ -1,0 +1,143 @@
+import React, { useMemo, useState } from 'react';
+import type { TrackItem } from '@/types/models';
+import { MEDIA_ISSUE_TYPES } from '@/types/models';
+import { ConfirmDialog } from '@/components/ui';
+import { IssueDetailModal, ReportIssueModal } from '@/components/issues';
+import { ManualSearchModal } from '@/components/manualSearch';
+import type { ManualSearchTarget } from '@/types/manualSearch';
+import type { UseIssuesReturn } from '@/hooks/useIssues';
+import { errorMessage } from '@/services/apiClient';
+import { deleteExclusion } from '@/services/exclusionsService';
+import { ExcludeConfirm } from '../ExcludeConfirm';
+import { ItemHistoryModal } from '../ItemHistoryModal';
+import type { TrackToolboxHost } from './hosts';
+import { trackArtistName } from './tools';
+import type { UseToolboxReturn } from './useToolbox';
+
+export interface TrackDialogsProps {
+  track: TrackItem;
+  host: TrackToolboxHost;
+  toolbox: UseToolboxReturn;
+}
+
+interface ViewReportProps {
+  track: TrackItem;
+  host: TrackToolboxHost;
+  issues: UseIssuesReturn;
+  onClose: () => void;
+}
+
+/** The reader's open report for a song. The issue is fixed when the window opens so closing it there keeps the window up. */
+const ViewReportDialog: React.FC<ViewReportProps> = ({ track, host, issues, onClose }) => {
+  const [issueId] = useState<string | null>(
+    () => issues.findActive(track.title ?? '', trackArtistName(track, host))?.id ?? null
+  );
+  return (
+    <IssueDetailModal
+      issueId={issueId}
+      isAdmin={false}
+      onClose={onClose}
+      onChanged={(changed) => {
+        if (changed) issues.patch(changed);
+        else void issues.refresh();
+      }}
+    />
+  );
+};
+
+/** The dialogs opened by song tools; only the open one is mounted. */
+export const TrackDialogs: React.FC<TrackDialogsProps> = ({ track, host, toolbox }) => {
+  const { dialog, closeDialog } = toolbox;
+  const { onToast, onChanged, issues } = host;
+  const [removeBusy, setRemoveBusy] = useState<boolean>(false);
+  const artist = trackArtistName(track, host);
+  const albumId = host.parent?.albumId ?? track.album_id ?? null;
+  const albumTitle = host.parent?.albumTitle ?? track.album_title ?? null;
+
+  // The search restarts whenever the target object changes, so keep it stable across renders.
+  const searchTarget = useMemo<ManualSearchTarget>(
+    () => ({ artist, album: albumTitle, title: track.title, itemType: 'track', albumId, trackId: track.id }),
+    [artist, albumTitle, track.title, albumId, track.id]
+  );
+
+  const removeExclusion = async (): Promise<void> => {
+    if (!track.exclusion_id) return;
+    setRemoveBusy(true);
+    try {
+      await deleteExclusion(track.exclusion_id);
+      onToast('Exclusion removed', 'ok');
+      closeDialog();
+      onChanged();
+    } catch (err: unknown) {
+      onToast(errorMessage(err, 'Failed to remove exclusion'), 'error');
+    } finally {
+      setRemoveBusy(false);
+    }
+  };
+
+  return (
+    <>
+      {dialog === 'history' && (
+        <ItemHistoryModal
+          isOpen
+          onClose={closeDialog}
+          entity="track"
+          entityId={String(track.id)}
+          title={track.title ?? ''}
+          canReject={host.isAdmin && !host.lidarrMode}
+          onToast={onToast}
+          excluded={track.excluded === true}
+          exclusionId={track.exclusion_id}
+          exclusionReason={track.exclusion_reason}
+          artistExcluded={
+            host.artistExcluded === true || (track.exclusion_reason?.toLowerCase().startsWith('excluded artist') ?? false)
+          }
+          onExclusionChanged={onChanged}
+        />
+      )}
+      {dialog === 'manual-search' && (
+        <ManualSearchModal target={searchTarget} onClose={closeDialog} onToast={onToast} onGrabbed={onChanged} />
+      )}
+      {dialog === 'exclude' && (
+        <ExcludeConfirm
+          isOpen
+          scope="track"
+          name={track.title ?? 'Song'}
+          payload={{ library_track_id: String(track.id) }}
+          onClose={closeDialog}
+          onSuccess={onChanged}
+          onToast={onToast}
+        />
+      )}
+      {dialog === 'remove-exclusion' && (
+        <ConfirmDialog
+          isOpen
+          title="Remove exclusion?"
+          confirmLabel="Remove exclusion"
+          onConfirm={() => void removeExclusion()}
+          onCancel={closeDialog}
+          busy={removeBusy}
+        >
+          <p className="text-xs sm:text-sm font-mono text-neutral-300">
+            Allow &ldquo;{track.title}&rdquo; again? It stays unmonitored until you monitor it.
+          </p>
+        </ConfirmDialog>
+      )}
+      {dialog === 'report' && issues && (
+        <ReportIssueModal
+          isOpen
+          onClose={closeDialog}
+          mediaTitle={track.title ?? ''}
+          artist={artist}
+          reference={albumId !== null ? { albumId: String(albumId), trackId: String(track.id) } : undefined}
+          types={MEDIA_ISSUE_TYPES}
+          isAdmin
+          onSubmit={issues.submit}
+        />
+      )}
+      {dialog === 'view-report' && issues && (
+        <ViewReportDialog track={track} host={host} issues={issues} onClose={closeDialog} />
+      )}
+    </>
+  );
+};

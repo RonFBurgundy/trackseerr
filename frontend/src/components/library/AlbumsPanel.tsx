@@ -16,7 +16,7 @@ import { LibraryStatusControl, type LibraryStatus } from './LibraryStatusControl
 import { LibraryToolbarPortal, type LibrarySelectAction } from './LibraryToolbarPortal';
 import { AlbumTile } from './AlbumTile';
 import { AlbumBulkBar } from './AlbumBulkBar';
-import type { ToolboxHost } from './toolbox';
+import type { AlbumToolboxHost } from './toolbox';
 
 const SORT_OPTIONS: ReadonlyArray<LibrarySortOption> = [
   { key: 'title', label: 'Title', defaultDir: 'asc' },
@@ -174,7 +174,7 @@ export const AlbumsPanel: React.FC<AlbumsPanelProps> = ({
 
   const { isAlbumActive } = useLibraryInProgressView();
 
-  const toolboxHost = useMemo<ToolboxHost>(
+  const toolboxHost = useMemo<AlbumToolboxHost>(
     () => ({
       isAdmin,
       lidarrMode,

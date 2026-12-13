@@ -1,20 +1,14 @@
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
-  Ban,
-  CheckSquare,
   Disc,
   ExternalLink,
-  FileText,
   Globe,
   HardDrive,
   Loader2,
   Music,
   Radio,
-  RefreshCw,
   Search,
-  ShoppingBag,
   Shuffle,
-  Tag,
   User,
 } from 'lucide-react';
 import type { AlbumItem, ArtistDiscographyAlbum, AudioPreviewTrack, DiscoveryItem, DiscoveryStatus, RequestItemOptions } from '@/types/models';
@@ -34,13 +28,12 @@ import { useStoreLinks } from '@/hooks/useStoreLinks';
 import { useArtistShows } from '@/hooks/useConcerts';
 import { ShowsRow } from '@/components/concerts';
 import { errorMessage } from '@/services/apiClient';
-import { deleteExclusion } from '@/services/exclusionsService';
-import { ConfirmDialog, MachinedCard, MonitorLed, TactileSwitch, TapeDeckButton, TabStrip, CassetteLoader, OverflowMenu, deriveStatusLed, type OverflowMenuItem } from '@/components/ui';
+import { ConfirmDialog, MachinedCard, MonitorLed, TactileSwitch, TapeDeckButton, TabStrip, CassetteLoader, deriveStatusLed } from '@/components/ui';
 import { DetailHeaderBar, PageFrame } from '@/components/layout';
 
 import { ArtistAlbumCard } from './ArtistAlbumCard';
 import { ItemOriginCaption } from './ItemOriginCaption';
-import { ExcludeConfirm } from './ExcludeConfirm';
+import { Toolbox, type ArtistToolboxHost } from './toolbox';
 import { AlbumBulkBar } from './AlbumBulkBar';
 import { DiscographyFilter } from './DiscographyFilter';
 import { LibraryStatusControl } from './LibraryStatusControl';
@@ -178,7 +171,7 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
   const detail = useArtistDetail(artistId, onToast, onChanged);
   const showsTarget = useMemo(() => (isAdmin ? { artistId } : null), [isAdmin, artistId]);
   const artistShows = useArtistShows(showsTarget, onToast);
-  const { artist, loading, refreshing, patchAlbumMonitored, patchArtistMonitored, patchArtistTags, reloadArtist } = detail;
+  const { artist, loading, patchAlbumMonitored, patchArtistMonitored, patchArtistTags, reloadArtist } = detail;
   const { links: artistStoreLinks } = useStoreLinks(
     { artistMbid: artist?.mbid, artist: artist?.name },
     !!artist
@@ -191,24 +184,6 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
       void reloadArtist();
     }
   }, [settledVersion, reloadArtist]);
-  const [excludeOpen, setExcludeOpen] = useState<boolean>(false);
-  const [removeArtistConfirmOpen, setRemoveArtistConfirmOpen] = useState<boolean>(false);
-  const [removeArtistBusy, setRemoveArtistBusy] = useState<boolean>(false);
-
-  const handleRemoveArtistExclusion = async (): Promise<void> => {
-    if (!artist?.exclusion_id) return;
-    setRemoveArtistBusy(true);
-    try {
-      await deleteExclusion(artist.exclusion_id);
-      onToast('Exclusion removed', 'ok');
-      setRemoveArtistConfirmOpen(false);
-      await reloadArtist();
-    } catch (err: unknown) {
-      onToast(errorMessage(err, 'Failed to remove exclusion'), 'error');
-    } finally {
-      setRemoveArtistBusy(false);
-    }
-  };
   const [tab, setTab] = useState<DiscographyTab>('studio');
   const filter = useDiscographyFilter(artistId);
   const { filterAlbums } = filter;
@@ -375,87 +350,24 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
     return withCounts;
   }, [filteredCategorized, tab]);
 
-  const artistToolItems: OverflowMenuItem[] = [];
-  if (canBulkEdit && !loading && !selection.active) {
-    artistToolItems.push({
-      key: 'select',
-      label: 'Select albums',
-      icon: <CheckSquare className="h-3.5 w-3.5" />,
-      onSelect: selection.enter,
-    });
-  }
-  if (hasOutside) {
-    artistToolItems.push({
-      key: 'hide-outside',
-      label: 'Hide outside profile',
-      checked: hideOutside,
-      onSelect: () => setHideOutside((v) => !v),
-    });
-  }
-  artistToolItems.push({
-    key: 'refresh',
-    label: 'Refresh discography',
-    icon: refreshing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />,
-    disabled: refreshing,
-    onSelect: () => void detail.refreshDiscography(),
-  });
-  if (!lidarrMode && onRenameFiles) {
-    artistToolItems.push({
-      key: 'rename',
-      label: 'Rename files…',
-      icon: <FileText className="h-3.5 w-3.5" />,
-      onSelect: onRenameFiles,
-    });
-  }
-  if (!lidarrMode && onRetagFiles) {
-    artistToolItems.push({
-      key: 'retag',
-      label: 'Retag files…',
-      icon: <Tag className="h-3.5 w-3.5" />,
-      onSelect: onRetagFiles,
-    });
-  }
-  if (isAdmin && !lidarrMode && onOpenMbUnlinked) {
-    artistToolItems.push({
-      key: 'musicbrainz-unlinked',
-      label: 'Not on MusicBrainz…',
-      icon: <Disc className="h-3.5 w-3.5" />,
-      onSelect: onOpenMbUnlinked,
-    });
-  }
-  if (isAdmin && !lidarrMode) {
-    if (artist?.excluded) {
-      artistToolItems.push({
-        key: 'exclude',
-        label: 'Remove exclusion',
-        icon: <Ban className="h-3.5 w-3.5 text-red-400" />,
-        onSelect: () => setRemoveArtistConfirmOpen(true),
-      });
-    } else {
-      artistToolItems.push({
-        key: 'exclude',
-        label: 'Exclude artist…',
-        icon: <Ban className="h-3.5 w-3.5" />,
-        onSelect: () => setExcludeOpen(true),
-      });
-    }
-  }
-  if (artistStoreLinks.length > 0) {
-    artistToolItems.push({
-      key: 'where-to-buy',
-      label: 'Where to buy',
-      icon: <ShoppingBag className="h-3.5 w-3.5" />,
-      onSelect: () => {},
-      children: artistStoreLinks.map((link) => ({
-        key: `store-${link.store}-${link.url}`,
-        label: link.label,
-        icon: <ExternalLink className="h-3.5 w-3.5 text-[#e599cf]" />,
-        onSelect: () => {
-          window.open(link.url, '_blank', 'noopener,noreferrer');
-        },
-      })),
-    });
-  }
+  const artistHost: ArtistToolboxHost = {
+    isAdmin,
+    lidarrMode,
+    canCollect,
+    onToast,
+    onChanged: () => {
+      onChanged();
+      void reloadArtist();
+    },
+    onSelectAlbums: canBulkEdit && !loading && !selection.active ? selection.enter : undefined,
+    hideOutside: hasOutside ? { active: hideOutside, onToggle: () => setHideOutside((v) => !v) } : undefined,
+    onRefreshDiscography: detail.refreshDiscography,
+    onRename: onRenameFiles,
+    onRetag: onRetagFiles,
+    onOpenMbUnlinked,
+    onExcluded: () => patchArtistMonitored(false),
+    storeLinks: artistStoreLinks,
+  };
 
   return (
     <PageFrame nav={<DetailHeaderBar parentLabel="Artists" title={artist?.name} onBack={onBack} />}>
@@ -512,9 +424,14 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
                       title="Ask Lidarr to search for this artist's monitored missing albums"
                     />
                   )}
-                  {artistToolItems.length > 0 && (
-                    <OverflowMenu label="Artist tools" className="shrink-0" items={artistToolItems} />
-                  )}
+                  <Toolbox
+                    entity="artist"
+                    item={artist}
+                    context="artist-page"
+                    host={artistHost}
+                    label="Artist tools"
+                    className="shrink-0"
+                  />
                 </div>
               )}
             </div>
@@ -743,6 +660,7 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
               onToggleTrackMonitored={onToggleTrackMonitored}
               onToast={onToast}
               onRefresh={() => void reloadArtist()}
+              issues={issuesHook}
               trackFilter={filter.trackFilterFor(album.id)}
               selected={
                 canBulkEdit && selection.active
@@ -790,35 +708,6 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
           this artist will be replaced.
         </p>
       </ConfirmDialog>
-      {artist && (
-        <>
-          <ExcludeConfirm
-            isOpen={excludeOpen}
-            scope="artist"
-            name={artist.name}
-            payload={{ library_artist_id: String(artist.id) }}
-            onClose={() => setExcludeOpen(false)}
-            onSuccess={() => {
-              patchArtistMonitored(false);
-              onChanged();
-              void reloadArtist();
-            }}
-            onToast={onToast}
-          />
-          <ConfirmDialog
-            isOpen={removeArtistConfirmOpen}
-            title="Remove exclusion?"
-            confirmLabel="Remove exclusion"
-            onConfirm={() => void handleRemoveArtistExclusion()}
-            onCancel={() => setRemoveArtistConfirmOpen(false)}
-            busy={removeArtistBusy}
-          >
-            <p className="text-xs sm:text-sm font-mono text-neutral-300">
-              Allow &ldquo;{artist.name}&rdquo; again? It stays unmonitored until you monitor it.
-            </p>
-          </ConfirmDialog>
-        </>
-      )}
     </div>
     </PageFrame>
   );

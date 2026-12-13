@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { ChevronDown, Disc, ListFilter, Loader2 } from 'lucide-react';
+import { ChevronDown, Disc, Loader2 } from 'lucide-react';
 import type { AlbumItem } from '@/types/models';
-import type { ManualSearchTarget } from '@/types/manualSearch';
+import type { UseIssuesReturn } from '@/hooks/useIssues';
 import { useAlbumTracks } from '@/hooks/useAlbumTracks';
 import { useLibraryInProgressView } from '@/hooks/useLibraryInProgress';
 import { deriveAlbumLed } from './albumLed';
@@ -15,9 +15,8 @@ import {
   StatusChip,
   TactileSwitch,
 } from '@/components/ui';
-import { ManualSearchModal } from '@/components/manualSearch';
 import { AlbumTrackList } from './AlbumTrackList';
-import { Toolbox, type ToolboxHost } from './toolbox';
+import { Toolbox, type AlbumToolboxHost, type TrackToolboxHost } from './toolbox';
 import { physicalChipLabel } from './physical';
 
 export interface ArtistAlbumCardProps {
@@ -44,6 +43,8 @@ export interface ArtistAlbumCardProps {
   artistExcluded?: boolean;
   /** Refreshes parent record when exclusions change. */
   onRefresh?: () => void;
+  /** The reader's issue list; lets a song's ⋮ report a problem. */
+  issues?: UseIssuesReturn;
 }
 
 /** One release in an artist's discography; expanding it loads the tracks through the paged endpoint. */
@@ -63,6 +64,7 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
   trackFilter,
   artistExcluded = false,
   onRefresh,
+  issues,
 }) => {
   const { isAlbumActive } = useLibraryInProgressView();
   const [expanded, setExpanded] = useState<boolean>(false);
@@ -117,10 +119,23 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
     [onToggleTrackMonitored, patchMonitored, album.monitored, onRefresh, onToast]
   );
 
-  const [searchTarget, setSearchTarget] = useState<ManualSearchTarget | null>(null);
   const toggleExpanded = (): void => setExpanded((v) => !v);
 
-  const toolboxHost: ToolboxHost = {
+  const trackHost: TrackToolboxHost = {
+    isAdmin,
+    lidarrMode,
+    canCollect,
+    artistExcluded: artistExcluded || album.excluded === true,
+    onToast,
+    onChanged: () => {
+      void reload();
+      onRefresh?.();
+    },
+    parent: { albumId: album.id, albumTitle: album.title, artistName: album.artist_name || 'Unknown Artist' },
+    issues,
+  };
+
+  const toolboxHost: AlbumToolboxHost = {
     isAdmin,
     lidarrMode,
     canCollect,
@@ -251,45 +266,13 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
             error={error}
             isAdmin={isAdmin}
             canMonitorTracks={!lidarrMode}
-            canReject={isAdmin && !lidarrMode}
-            onToast={onToast}
+            toolbox={trackHost}
             albumMonitored={album.monitored === true}
             albumCollecting={!!album.collecting_since}
-            artistExcluded={artistExcluded || album.excluded === true}
-            rowActions={
-              isAdmin && !lidarrMode
-                ? (t) => [
-                    {
-                      key: 'search',
-                      label: 'Manual search',
-                      icon: <ListFilter className="h-3.5 w-3.5" />,
-                      onSelect: () =>
-                        setSearchTarget({
-                          artist: album.artist_name || 'Unknown Artist',
-                          album: album.title,
-                          title: t.title,
-                          itemType: 'track',
-                          albumId: album.id,
-                          trackId: t.id,
-                        }),
-                    },
-                  ]
-                : undefined
-            }
             onToggleMonitored={(id, cur) => void handleTrackToggle(id, cur)}
-            onRefresh={() => {
-              void reload();
-              onRefresh?.();
-            }}
           />
         </div>
       )}
-      <ManualSearchModal
-        target={searchTarget}
-        onClose={() => setSearchTarget(null)}
-        onToast={onToast}
-        onGrabbed={() => void reload()}
-      />
     </MachinedCard>
   );
 };

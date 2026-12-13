@@ -2,28 +2,34 @@ import React from 'react';
 import {
   Ban,
   BookmarkPlus,
+  CheckSquare,
+  Disc,
+  ExternalLink,
   FileText,
+  Flag,
   FolderInput,
   History,
   House,
   ListFilter,
+  RefreshCw,
   Search,
   ShoppingBag,
   Sliders,
   Tag,
   Trash2,
+  User,
 } from 'lucide-react';
 import type { AlbumItem, ArtistItem, TrackItem } from '@/types/models';
-import { MonitorLed } from '@/components/ui';
-
-/** What a tool acts on. Run 1 ships the album tools; artist and track tools join this same list. */
-export type ToolEntity = 'album' | 'artist' | 'track';
-
-/** Menu sections in their fixed display order. `top` has no heading. */
-export type ToolSection = 'top' | 'search' | 'files' | 'collect' | 'library' | 'goto';
-
-/** Where a toolbox is shown. A context only filters which tools appear. */
-export type ToolContext = 'artist-page' | 'library-tile' | 'album-window' | 'tracklist' | 'tracks-tab';
+import { MonitorLed, type OverflowMenuItem } from '@/components/ui';
+import { refreshArtist, searchAlbum, setAlbumCollecting, toggleAlbumMonitored } from '@/services/libraryService';
+import {
+  type ToolboxDialogKind,
+  type ToolContext,
+  type ToolEntity,
+  type ToolEnv,
+  type ToolHostMap,
+  type TrackToolboxHost,
+} from './hosts';
 
 export interface ToolItemMap {
   album: AlbumItem;
@@ -31,19 +37,21 @@ export interface ToolItemMap {
   track: TrackItem;
 }
 
-/** The viewer and library mode a tool list is built for. */
-export interface ToolEnv {
-  isAdmin: boolean;
-  /** True when Lidarr manages the library. */
-  lidarrMode: boolean;
-  /** Collections exist (native mode). */
-  canCollect: boolean;
-  /** True when the parent artist is excluded. */
-  artistExcluded?: boolean;
-}
+/** Menu sections in their fixed display order. `top` has no heading. */
+export type ToolSection = 'top' | 'search' | 'files' | 'collect' | 'library' | 'goto';
 
-/** Host callbacks a tool may need. A tool whose `needs` callback is missing is left out of the menu. */
-export type ToolHandlerKey = 'onImport' | 'onRename' | 'onRetag' | 'onOpenAlbum';
+/** Host callbacks and data a tool may need. A tool whose `needs` entry is missing from the host is left out. */
+export type ToolHandlerKey =
+  | 'onImport'
+  | 'onRename'
+  | 'onRetag'
+  | 'onOpenAlbum'
+  | 'onOpenArtist'
+  | 'onToggleMonitored'
+  | 'onSelectAlbums'
+  | 'hideOutside'
+  | 'onOpenMbUnlinked'
+  | 'issues';
 
 export interface ToolEnabled {
   disabled: boolean;
@@ -58,7 +66,22 @@ export interface ToolView {
   /** Set for toggles ("Monitored", "Getting it myself"). */
   checked?: boolean;
   title?: string;
+  /** Turns the row into a disclosure with these nested rows (store links). */
+  children?: OverflowMenuItem[];
 }
+
+/** What choosing a tool does. */
+export type ToolAction<E extends ToolEntity> =
+  /** Nothing itself (a disclosure whose children act). */
+  | { kind: 'none' }
+  /** Opens a dialog the host component renders; a function picks the dialog from the item's state. */
+  | { kind: 'dialog'; dialog: ToolboxDialogKind | ((item: ToolItemMap[E], host: ToolHostMap[E]) => ToolboxDialogKind) }
+  /** Calls the host (opens a window the host owns). */
+  | { kind: 'call'; call: (item: ToolItemMap[E], host: ToolHostMap[E]) => void }
+  /** Calls the server; the menu row shows a spinner meanwhile and `failure` is the toast on error. */
+  | { kind: 'run'; run: (item: ToolItemMap[E], host: ToolHostMap[E]) => Promise<void>; failure: string }
+  /** Opens the collection picker for the album the item stands for. */
+  | { kind: 'picker'; album: (item: ToolItemMap[E]) => AlbumItem };
 
 export type AlbumToolId =
   | 'monitored'
@@ -75,7 +98,27 @@ export type AlbumToolId =
   | 'add-to-collection'
   | 'exclude';
 
-export type ToolId = AlbumToolId;
+export type ArtistToolId =
+  | 'select-albums'
+  | 'hide-outside'
+  | 'rename'
+  | 'retag'
+  | 'where-to-buy'
+  | 'refresh'
+  | 'mb-unlinked'
+  | 'exclude';
+
+export type TrackToolId =
+  | 'monitored'
+  | 'manual-search'
+  | 'history'
+  | 'report'
+  | 'exclude'
+  | 'open-album'
+  | 'open-artist'
+  | 'musicbrainz';
+
+export type ToolId = AlbumToolId | ArtistToolId | TrackToolId;
 
 /** One entry of the registry. */
 export interface ToolDef<E extends ToolEntity = ToolEntity, Id extends string = string> {
@@ -98,11 +141,16 @@ export interface ToolDef<E extends ToolEntity = ToolEntity, Id extends string = 
   needs?: ToolHandlerKey;
   /** Hidden unless collections exist. */
   requiresCollect?: boolean;
-  isEnabled?: (item: ToolItemMap[E], env: ToolEnv) => ToolEnabled;
-  view?: (item: ToolItemMap[E], env: ToolEnv) => ToolView;
+  /** Hidden for items the tool is meaningless on (no album to open, no recording to link). */
+  isVisible?: (item: ToolItemMap[E], host: ToolHostMap[E]) => boolean;
+  isEnabled?: (item: ToolItemMap[E], host: ToolHostMap[E]) => ToolEnabled;
+  view?: (item: ToolItemMap[E], host: ToolHostMap[E]) => ToolView;
+  act: ToolAction<E>;
 }
 
 export type AlbumToolDef = ToolDef<'album', AlbumToolId>;
+export type ArtistToolDef = ToolDef<'artist', ArtistToolId>;
+export type TrackToolDef = ToolDef<'track', TrackToolId>;
 
 const ICON = 'h-3.5 w-3.5';
 
@@ -127,6 +175,18 @@ export const ALBUM_TOOLS: readonly AlbumToolDef[] = [
   {
     id: 'monitored',
     entity: 'album',
+    act: {
+      kind: 'run',
+      failure: 'Failed to update monitoring',
+      run: async (album, host) => {
+        if (host.onToggleMonitored) {
+          host.onToggleMonitored(album);
+          return;
+        }
+        await toggleAlbumMonitored(album.id, album.monitored !== true);
+        host.onChanged();
+      },
+    },
     section: 'top',
     label: 'Monitored',
     icon: <Sliders className={`${ICON} text-[#e5a00d]`} />,
@@ -147,6 +207,14 @@ export const ALBUM_TOOLS: readonly AlbumToolDef[] = [
   {
     id: 'search-now',
     entity: 'album',
+    act: {
+      kind: 'run',
+      failure: 'Failed to search for album',
+      run: async (album, host) => {
+        const res = await searchAlbum(album.id);
+        host.onToast(res.message ?? (host.lidarrMode ? 'Album search queued in Lidarr' : 'Search started'));
+      },
+    },
     section: 'search',
     label: 'Search now',
     icon: <Search className={ICON} />,
@@ -160,6 +228,7 @@ export const ALBUM_TOOLS: readonly AlbumToolDef[] = [
   {
     id: 'manual-search',
     entity: 'album',
+    act: { kind: 'dialog', dialog: 'manual-search' },
     section: 'search',
     label: 'Manual search…',
     icon: <ListFilter className={ICON} />,
@@ -171,6 +240,7 @@ export const ALBUM_TOOLS: readonly AlbumToolDef[] = [
   {
     id: 'import',
     entity: 'album',
+    act: { kind: 'call', call: (album, host) => host.onImport?.(album) },
     section: 'files',
     label: 'Import files…',
     icon: <FolderInput className={ICON} />,
@@ -182,6 +252,7 @@ export const ALBUM_TOOLS: readonly AlbumToolDef[] = [
   {
     id: 'rename',
     entity: 'album',
+    act: { kind: 'call', call: (album, host) => host.onRename?.(album) },
     section: 'files',
     label: 'Rename files…',
     icon: <FileText className={ICON} />,
@@ -194,6 +265,7 @@ export const ALBUM_TOOLS: readonly AlbumToolDef[] = [
   {
     id: 'retag',
     entity: 'album',
+    act: { kind: 'call', call: (album, host) => host.onRetag?.(album) },
     section: 'files',
     label: 'Retag files…',
     icon: <Tag className={ICON} />,
@@ -206,6 +278,7 @@ export const ALBUM_TOOLS: readonly AlbumToolDef[] = [
   {
     id: 'delete',
     entity: 'album',
+    act: { kind: 'dialog', dialog: 'delete' },
     section: 'files',
     label: 'Delete files…',
     icon: <Trash2 className={`${ICON} text-red-400`} />,
@@ -220,6 +293,20 @@ export const ALBUM_TOOLS: readonly AlbumToolDef[] = [
   {
     id: 'collecting',
     entity: 'album',
+    act: {
+      kind: 'run',
+      failure: 'Failed to update album status',
+      run: async (album, host) => {
+        const next = !album.collecting_since;
+        const updated = await setAlbumCollecting(album.id, next);
+        host.onToast(
+          next
+            ? 'Getting it myself: automatic downloads are off for this album'
+            : 'Automatic downloads are back on for this album'
+        );
+        host.onChanged(updated);
+      },
+    },
     section: 'collect',
     label: 'Getting it myself',
     icon: <MonitorLed state="collecting" />,
@@ -235,6 +322,7 @@ export const ALBUM_TOOLS: readonly AlbumToolDef[] = [
   {
     id: 'at-home',
     entity: 'album',
+    act: { kind: 'dialog', dialog: 'at-home' },
     section: 'collect',
     label: 'At home…',
     icon: <House className={ICON} />,
@@ -247,6 +335,7 @@ export const ALBUM_TOOLS: readonly AlbumToolDef[] = [
   {
     id: 'where-to-buy',
     entity: 'album',
+    act: { kind: 'call', call: (album, host) => host.onOpenAlbum?.(album) },
     section: 'collect',
     label: 'Where to buy…',
     icon: <ShoppingBag className={ICON} />,
@@ -259,6 +348,7 @@ export const ALBUM_TOOLS: readonly AlbumToolDef[] = [
   {
     id: 'history',
     entity: 'album',
+    act: { kind: 'dialog', dialog: 'history' },
     section: 'library',
     label: 'History',
     icon: <History className={ICON} />,
@@ -269,6 +359,7 @@ export const ALBUM_TOOLS: readonly AlbumToolDef[] = [
   {
     id: 'add-to-collection',
     entity: 'album',
+    act: { kind: 'picker', album: (album) => album },
     section: 'library',
     label: 'Add to Collection',
     icon: <BookmarkPlus className={`${ICON} text-[#e5a00d]`} />,
@@ -280,6 +371,7 @@ export const ALBUM_TOOLS: readonly AlbumToolDef[] = [
   {
     id: 'exclude',
     entity: 'album',
+    act: { kind: 'dialog', dialog: (album) => (album.excluded ? 'remove-exclusion' : 'exclude') },
     section: 'library',
     label: 'Exclude album…',
     icon: <Ban className={ICON} />,
@@ -300,8 +392,294 @@ export const ALBUM_TOOLS: readonly AlbumToolDef[] = [
   },
 ];
 
-/** The registry. Artist and track tools are added to this same list. */
-export const TOOLS: readonly AlbumToolDef[] = ALBUM_TOOLS;
+/** Every artist tool, in menu order within each section. */
+export const ARTIST_TOOLS: readonly ArtistToolDef[] = [
+  {
+    id: 'select-albums',
+    entity: 'artist',
+    section: 'top',
+    label: 'Select albums',
+    icon: <CheckSquare className={ICON} />,
+    adminOnly: true,
+    destructive: false,
+    contexts: ['artist-page'],
+    needs: 'onSelectAlbums',
+    act: { kind: 'call', call: (_artist, host) => host.onSelectAlbums?.() },
+  },
+  {
+    id: 'hide-outside',
+    entity: 'artist',
+    section: 'top',
+    label: 'Hide outside profile',
+    icon: <ListFilter className={ICON} />,
+    adminOnly: false,
+    destructive: false,
+    contexts: ['artist-page'],
+    needs: 'hideOutside',
+    view: (_artist, host) => ({
+      checked: host.hideOutside?.active === true,
+      title: 'Hide releases the metadata profile leaves out',
+    }),
+    act: { kind: 'call', call: (_artist, host) => host.hideOutside?.onToggle() },
+  },
+  {
+    id: 'rename',
+    entity: 'artist',
+    section: 'files',
+    label: 'Rename files…',
+    icon: <FileText className={ICON} />,
+    adminOnly: true,
+    nativeOnly: true,
+    destructive: false,
+    needs: 'onRename',
+    view: () => ({ title: "Rename this artist's files based on the naming pattern" }),
+    act: { kind: 'call', call: (artist, host) => host.onRename?.(artist) },
+  },
+  {
+    id: 'retag',
+    entity: 'artist',
+    section: 'files',
+    label: 'Retag files…',
+    icon: <Tag className={ICON} />,
+    adminOnly: true,
+    nativeOnly: true,
+    destructive: false,
+    needs: 'onRetag',
+    view: () => ({ title: "Retag this artist's files" }),
+    act: { kind: 'call', call: (artist, host) => host.onRetag?.(artist) },
+  },
+  {
+    id: 'where-to-buy',
+    entity: 'artist',
+    section: 'collect',
+    label: 'Where to buy',
+    icon: <ShoppingBag className={ICON} />,
+    adminOnly: false,
+    destructive: false,
+    // Store links are looked up per artist, so only the artist page has them.
+    contexts: ['artist-page'],
+    isVisible: (_artist, host) => (host.storeLinks?.length ?? 0) > 0,
+    view: (_artist, host) => ({
+      children: (host.storeLinks ?? []).map((link) => ({
+        key: `store-${link.store}-${link.url}`,
+        label: link.label,
+        icon: <ExternalLink className={`${ICON} text-[#e599cf]`} />,
+        onSelect: () => {
+          window.open(link.url, '_blank', 'noopener,noreferrer');
+        },
+      })),
+    }),
+    act: { kind: 'none' },
+  },
+  {
+    id: 'refresh',
+    entity: 'artist',
+    section: 'library',
+    label: 'Refresh discography',
+    icon: <RefreshCw className={ICON} />,
+    adminOnly: false,
+    destructive: false,
+    view: () => ({ title: 'Look for new releases from this artist' }),
+    act: {
+      kind: 'run',
+      failure: 'Failed to refresh discography',
+      run: async (artist, host) => {
+        if (host.onRefreshDiscography) {
+          await host.onRefreshDiscography();
+          return;
+        }
+        await refreshArtist(artist.id);
+        host.onToast('Discography refreshed');
+        host.onChanged();
+      },
+    },
+  },
+  {
+    id: 'mb-unlinked',
+    entity: 'artist',
+    section: 'library',
+    label: 'Not on MusicBrainz…',
+    icon: <Disc className={ICON} />,
+    adminOnly: true,
+    nativeOnly: true,
+    destructive: false,
+    needs: 'onOpenMbUnlinked',
+    view: () => ({ title: 'Releases and songs that could not be matched to MusicBrainz' }),
+    act: { kind: 'call', call: (artist, host) => host.onOpenMbUnlinked?.(artist) },
+  },
+  {
+    id: 'exclude',
+    entity: 'artist',
+    section: 'library',
+    label: 'Exclude artist…',
+    icon: <Ban className={ICON} />,
+    adminOnly: true,
+    nativeOnly: true,
+    destructive: false,
+    view: (artist) =>
+      artist.excluded ? { label: 'Remove exclusion', icon: <Ban className={`${ICON} text-red-400`} /> } : {},
+    act: { kind: 'dialog', dialog: (artist) => (artist.excluded ? 'remove-exclusion' : 'exclude') },
+  },
+];
+
+const EXCLUDED_WITH_ARTIST = 'excluded artist';
+
+function trackExcludedWithArtist(track: TrackItem, host: TrackToolboxHost): boolean {
+  return Boolean(host.artistExcluded || track.exclusion_reason?.toLowerCase().startsWith(EXCLUDED_WITH_ARTIST));
+}
+
+/** The artist a song belongs to: the tracklist's own album first, then the song record. */
+export function trackArtistName(track: TrackItem, host: TrackToolboxHost): string {
+  return host.parent?.artistName || track.artist_name || 'Unknown Artist';
+}
+
+/** Every song tool, in menu order within each section. */
+export const TRACK_TOOLS: readonly TrackToolDef[] = [
+  {
+    id: 'monitored',
+    entity: 'track',
+    section: 'top',
+    label: 'Monitored',
+    icon: <Sliders className={`${ICON} text-[#e5a00d]`} />,
+    adminOnly: true,
+    nativeOnly: true,
+    destructive: false,
+    // The tracklist rows and the desktop table carry their own monitor switch.
+    contexts: ['tracks-tab'],
+    needs: 'onToggleMonitored',
+    isVisible: (track, host) => track.excluded === true || (host.resolveMonitored?.(track) ?? track.monitored ?? null) !== null,
+    isEnabled: (track) => ({ disabled: track.excluded === true }),
+    view: (track, host) =>
+      track.excluded
+        ? {
+            label: 'Excluded',
+            icon: <Ban className={`${ICON} text-red-400`} />,
+            checked: false,
+            title: `${track.exclusion_reason || 'Excluded'}. Remove the exclusion to monitor it.`,
+          }
+        : { checked: (host.resolveMonitored?.(track) ?? track.monitored) === true },
+    act: { kind: 'call', call: (track, host) => host.onToggleMonitored?.(track) },
+  },
+  {
+    id: 'manual-search',
+    entity: 'track',
+    section: 'search',
+    label: 'Manual search…',
+    icon: <ListFilter className={ICON} />,
+    adminOnly: true,
+    nativeOnly: true,
+    destructive: false,
+    view: () => ({ title: 'Search indexers and pick a release' }),
+    act: { kind: 'dialog', dialog: 'manual-search' },
+  },
+  {
+    id: 'history',
+    entity: 'track',
+    section: 'library',
+    label: 'History',
+    icon: <History className={ICON} />,
+    adminOnly: false,
+    destructive: false,
+    view: () => ({ title: 'See what happened to this song' }),
+    act: { kind: 'dialog', dialog: 'history' },
+  },
+  {
+    id: 'report',
+    entity: 'track',
+    section: 'library',
+    label: 'Report issue',
+    icon: <Flag className={ICON} />,
+    adminOnly: true,
+    destructive: false,
+    needs: 'issues',
+    view: (track, host) =>
+      host.issues?.findActive(track.title ?? '', trackArtistName(track, host)) ? { label: 'View your report' } : {},
+    act: {
+      kind: 'dialog',
+      dialog: (track, host) =>
+        host.issues?.findActive(track.title ?? '', trackArtistName(track, host)) ? 'view-report' : 'report',
+    },
+  },
+  {
+    id: 'exclude',
+    entity: 'track',
+    section: 'library',
+    label: 'Exclude song…',
+    icon: <Ban className={ICON} />,
+    adminOnly: true,
+    nativeOnly: true,
+    destructive: false,
+    isEnabled: (track, host) =>
+      track.excluded && trackExcludedWithArtist(track, host)
+        ? { disabled: true, reason: 'Excluded with the artist (undo on artist page)' }
+        : { disabled: false },
+    view: (track, host) => {
+      if (!track.excluded) return {};
+      return trackExcludedWithArtist(track, host)
+        ? { label: 'Excluded with the artist', icon: <Ban className={`${ICON} text-neutral-500`} /> }
+        : { label: 'Remove exclusion', icon: <Ban className={`${ICON} text-red-400`} /> };
+    },
+    act: { kind: 'dialog', dialog: (track) => (track.excluded ? 'remove-exclusion' : 'exclude') },
+  },
+  {
+    id: 'open-album',
+    entity: 'track',
+    section: 'goto',
+    label: 'Open album',
+    icon: <Disc className={ICON} />,
+    adminOnly: false,
+    destructive: false,
+    // A tracklist already sits inside its album.
+    contexts: ['tracks-tab'],
+    needs: 'onOpenAlbum',
+    isVisible: (track) => Boolean(track.album_id),
+    act: { kind: 'call', call: (track, host) => (track.album_id ? host.onOpenAlbum?.(track.album_id) : undefined) },
+  },
+  {
+    id: 'open-artist',
+    entity: 'track',
+    section: 'goto',
+    label: 'Open artist',
+    icon: <User className={ICON} />,
+    adminOnly: false,
+    destructive: false,
+    contexts: ['tracks-tab'],
+    needs: 'onOpenArtist',
+    isVisible: (track) => Boolean(track.artist_id),
+    act: { kind: 'call', call: (track, host) => (track.artist_id ? host.onOpenArtist?.(track.artist_id) : undefined) },
+  },
+  {
+    id: 'musicbrainz',
+    entity: 'track',
+    section: 'goto',
+    label: 'Open on MusicBrainz',
+    icon: <ExternalLink className={ICON} />,
+    adminOnly: false,
+    destructive: false,
+    contexts: ['tracklist'],
+    isVisible: (track) => Boolean(track.mb_recording_id),
+    act: {
+      kind: 'call',
+      call: (track) => {
+        window.open(`https://musicbrainz.org/recording/${track.mb_recording_id}`, '_blank', 'noopener,noreferrer');
+      },
+    },
+  },
+];
+
+/** The registry, one list per entity. */
+export type ToolsByEntity = { [E in ToolEntity]: readonly ToolDef<E>[] };
+
+export const TOOLS_BY_ENTITY: ToolsByEntity = {
+  album: ALBUM_TOOLS,
+  artist: ARTIST_TOOLS,
+  track: TRACK_TOOLS,
+};
+
+/** The tools of one entity. */
+export function toolsFor<E extends ToolEntity>(entity: E): readonly ToolDef<E>[] {
+  return TOOLS_BY_ENTITY[entity];
+}
 
 /** Host callbacks, only the presence of which matters here. */
 export type ToolHandlerPresence = Readonly<Partial<Record<ToolHandlerKey, unknown>>>;

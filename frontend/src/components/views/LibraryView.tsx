@@ -739,6 +739,10 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
           reloadToken={catalogVersion}
           refreshToken={liveRefreshToken}
           onOpenArtist={drill.openArtist}
+          canCollect={canCollect}
+          onRenameArtist={(artist) => setRenameScope({ artistId: String(artist.id) })}
+          onRetagArtist={(artist) => setRetagScope({ artistId: String(artist.id) })}
+          onOpenMbUnlinked={() => setIsMbUnlinkedOpen(true)}
           toolbarSlot={toolbarSlot}
           footer={statsFooter}
           onModeChange={setListMode}
@@ -799,6 +803,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             onSelectActionChange={setSelectAction}
             onOpenArtist={drill.openArtist}
             onOpenAlbum={openAlbumById}
+            issues={issuesHook}
           />
         ))}
 
