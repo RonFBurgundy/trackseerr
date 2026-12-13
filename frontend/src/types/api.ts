@@ -2405,6 +2405,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/library/albums/bulk-exclude": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bulk Exclude Albums
+         * @description Excludes many albums like the single exclusion does (and unmonitors them); already-excluded ones are skipped.
+         */
+        post: operations["bulk_exclude_albums_api_library_albums_bulk_exclude_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/library/albums/index": {
         parameters: {
             query?: never;
@@ -2439,6 +2459,26 @@ export interface paths {
         get: operations["paged_albums_api_library_albums_paged_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/albums/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Search Albums
+         * @description Searches for the wanted songs on all the selected albums in one batch (native mode).
+         */
+        post: operations["search_albums_api_library_albums_search_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2624,7 +2664,7 @@ export interface paths {
         put?: never;
         /**
          * Search Album
-         * @description Asks Lidarr to search for the album (Lidarr mode only).
+         * @description Searches for the album: Lidarr runs its own search, native queues the album's wanted songs.
          */
         post: operations["search_album_api_library_albums__album_id__search_post"];
         delete?: never;
@@ -3057,6 +3097,26 @@ export interface paths {
          * @description Adds an album to a collection with optional order_index.
          */
         post: operations["add_album_to_collection_api_library_collections__collection_id__albums_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/collections/{collection_id}/albums/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Albums To Collection
+         * @description Adds many albums to a collection; unknown albums and ones already in it are skipped.
+         */
+        post: operations["add_albums_to_collection_api_library_collections__collection_id__albums_bulk_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7868,6 +7928,8 @@ export interface components {
         AlbumBulkEditRequest: {
             /** Album Ids */
             album_ids: string[];
+            /** Collecting */
+            collecting?: boolean | null;
             /** Monitored */
             monitored?: boolean | null;
             /** Physical Formats */
@@ -7880,6 +7942,13 @@ export interface components {
             physical_mode: "replace" | "add";
             /** Physical Plan */
             physical_plan?: ("rip" | "download" | "none") | null;
+        };
+        /** AlbumBulkExcludeRequest */
+        AlbumBulkExcludeRequest: {
+            /** Album Ids */
+            album_ids: string[];
+            /** Reason */
+            reason?: string | null;
         };
         /** AlbumCollectingRequest */
         AlbumCollectingRequest: {
@@ -7929,6 +7998,23 @@ export interface components {
             formats?: ("cd" | "vinyl" | "cassette" | "other")[];
             /** Plan */
             plan?: ("rip" | "download" | "none") | null;
+        };
+        /** AlbumSearchBulkRequest */
+        AlbumSearchBulkRequest: {
+            /** Album Ids */
+            album_ids: string[];
+        };
+        /** AlbumsBulkCollectionRequest */
+        AlbumsBulkCollectionRequest: {
+            /** Album Ids */
+            album_ids: string[];
+        };
+        /** AlbumsExcludedResponse */
+        AlbumsExcludedResponse: {
+            /** Excluded */
+            excluded: number;
+            /** Skipped */
+            skipped: number;
         };
         /** AlbumsPage */
         AlbumsPage: {
@@ -8519,6 +8605,13 @@ export interface components {
             collection_id: string;
             /** Success */
             success: boolean;
+        };
+        /** CollectionAlbumsBulkResponse */
+        CollectionAlbumsBulkResponse: {
+            /** Added */
+            added: number;
+            /** Skipped */
+            skipped: number;
         };
         /** CollectionDeleteResponse */
         CollectionDeleteResponse: {
@@ -21550,6 +21643,39 @@ export interface operations {
             };
         };
     };
+    bulk_exclude_albums_api_library_albums_bulk_exclude_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlbumBulkExcludeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlbumsExcludedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     albums_index_api_library_albums_index_get: {
         parameters: {
             query?: {
@@ -21649,6 +21775,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AlbumsPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    search_albums_api_library_albums_search_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlbumSearchBulkRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommandResponse"];
                 };
             };
             /** @description Validation Error */
@@ -22792,6 +22951,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CollectionAlbumResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_albums_to_collection_api_library_collections__collection_id__albums_bulk_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                collection_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlbumsBulkCollectionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CollectionAlbumsBulkResponse"];
                 };
             };
             /** @description Validation Error */
