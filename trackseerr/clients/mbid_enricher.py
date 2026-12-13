@@ -2129,7 +2129,7 @@ class MbidEnricherClient:
         if self._store is not None:
             clean_rg_id = self._store.resolve_redirect(clean_rg_id)
 
-        cache_key = f"releases:rg:v2:{clean_rg_id.lower()}"
+        cache_key = f"releases:rg:v3:{clean_rg_id.lower()}"
         hit, cached_data = self._lookup(cache_key, force=force)
         if hit and isinstance(cached_data, list):
             return cached_data
@@ -2190,7 +2190,9 @@ def _parse_release_media(raw_media: list[dict[str, Any]]) -> list[dict[str, Any]
         track_items = [
             _parse_release_track(t) for t in raw_tracks if isinstance(t, dict)
         ]
-        media_list.append({"position": med_pos, "tracks": track_items})
+        raw_fmt = medium.get("format")
+        med_fmt = str(raw_fmt).strip() if raw_fmt else None
+        media_list.append({"position": med_pos, "format": med_fmt or None, "tracks": track_items})
     return media_list
 
 
