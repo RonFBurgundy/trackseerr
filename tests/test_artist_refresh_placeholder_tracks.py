@@ -7,7 +7,12 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from trackseerr.artist_refresh import _RefreshState, _hydrate_deezer_album_tracks, refresh_single_artist
+from trackseerr.artist_refresh import (
+    _RefreshState,
+    _drop_placeholder_rows,
+    _hydrate_deezer_album_tracks,
+    refresh_single_artist,
+)
 from trackseerr.clients.mbid_enricher import MbidEnricherClient
 from trackseerr.mediacover import mediacover_service
 from trackseerr.models import LibraryAlbum, LibraryArtist
@@ -227,3 +232,131 @@ def test_deezer_album_refresh_replaces_placeholders(db: Database) -> None:
     assert [t["id"] for t in tracks] == ["dz-ph-1", "dz-ph-2", "dz-ph-3"]
     assert [t["title"] for t in tracks] == ["Alpha", "Beta", "Gamma"]
     assert all(bool(t["monitored"]) for t in tracks)
+
+
+def test_refresh_cleans_stale_placeholders_when_album_has_real_untitled_track(db: Database) -> None:
+    _seed_artist_and_album(db)
+    _seed_track(db, track_id="real-1", title="Alpha", track_number=1, mb_recording_id="rec-a")
+    _seed_track(db, track_id="real-2", title="Beta", track_number=2, mb_recording_id="rec-b")
+    _seed_track(db, track_id="ph-1", title="Track 1", track_number=1)
+    _seed_track(db, track_id="ph-2", title="Track 2", track_number=2)
+    _seed_track(db, track_id="ph-4", title="Track 4", track_number=4)
+
+    enricher = _make_enricher(
+        default_tracks=[
+            {"track_number": 1, "disc_number": 1, "title": "Alpha", "duration_seconds": 180.0, "mb_recording_id": "rec-a"},
+            {"track_number": 2, "disc_number": 1, "title": "Beta", "duration_seconds": 190.0, "mb_recording_id": "rec-b"},
+            {"track_number": 3, "disc_number": 1, "title": "Untitled", "duration_seconds": 200.0, "mb_recording_id": "rec-u"},
+        ]
+    )
+    discovery = _make_discovery()
+
+    with patch.object(mediacover_service, "ensure_artwork", return_value=Path("/tmp/cover.jpg")):
+        result = refresh_single_artist(artist_id="art-ph-1", db=db, enricher=enricher, discovery_client=discovery)
+
+    assert result["success"] is True
+    tracks = sorted(db.list_library_tracks(album_id="alb-ph-1", limit=100), key=lambda t: t["track_number"])
+    assert [t["title"] for t in tracks] == ["Alpha", "Beta", "Untitled"]
+    assert [t["track_number"] for t in tracks] == [1, 2, 3]
+
+
+def test_slot_map_prefers_fileless_placeholder_over_filed_placeholder(db: Database) -> None:
+    _seed_artist_and_album(db)
+    _seed_track(db, track_id="ph-fileless-2", title="Track 2", track_number=2, monitored=True)
+    _seed_track(db, track_id="ph-filed-2", title="Track 2", track_number=2, monitored=True)
+    db.upsert_library_file(
+        {
+            "id": "file-ph-2",
+            "track_id": "ph-filed-2",
+            "file_path": "/music/PH Artist/PH Album/02 Track 2.flac",
+            "relative_path": "02 Track 2.flac",
+            "codec": "FLAC",
+            "quality_name": "FLAC",
+            "size_bytes": 1024,
+        }
+    )
+
+    enricher = _make_enricher(
+        default_tracks=[
+            {"track_number": 2, "disc_number": 1, "title": "Beta", "duration_seconds": 190.0, "mb_recording_id": "rec-b"},
+        ]
+    )
+    discovery = _make_discovery()
+
+    with patch.object(mediacover_service, "ensure_artwork", return_value=Path("/tmp/cover.jpg")):
+        result = refresh_single_artist(artist_id="art-ph-1", db=db, enricher=enricher, discovery_client=discovery)
+
+    assert result["success"] is True
+    tracks = db.list_library_tracks(album_id="alb-ph-1", limit=100)
+    by_id = {t["id"]: t for t in tracks}
+    assert len(tracks) == 2
+    assert by_id["ph-fileless-2"]["title"] == "Beta"
+    assert by_id["ph-filed-2"]["title"] == "Track 2"
+    assert db.get_library_file_for_track("ph-filed-2") is not None
+
+
+def test_drop_placeholder_skips_active_download_and_delete_cleans_orphans(db: Database) -> None:
+    _seed_artist_and_album(db)
+    _seed_track(db, track_id="ph-active", title="Track 1", track_number=1)
+    _seed_track(db, track_id="ph-orphan", title="Track 2", track_number=2)
+    with db._lock:
+        db.conn.execute(
+            "INSERT INTO download_clients (id, name, driver_type, host_url) VALUES (?, ?, ?, ?)",
+            ("dc-ph-1", "qBittorrent", "qbittorrent", "http://localhost:8080"),
+        )
+        db.conn.commit()
+    db.create_active_download(
+        {
+            "id": "dl-ph-1",
+            "client_id": "dc-ph-1",
+            "title": "PH Artist - Track 1",
+            "artist": "PH Artist",
+            "item_type": "track",
+            "status": "downloading",
+            "track_id": "ph-active",
+            "album_id": "alb-ph-1",
+        }
+    )
+
+    _drop_placeholder_rows(db, "alb-ph-1", {(1, 3): "Gamma"})
+
+    remaining_ids = {t["id"] for t in db.list_library_tracks(album_id="alb-ph-1", limit=100)}
+    assert "ph-active" in remaining_ids
+    assert "ph-orphan" not in remaining_ids
+
+    with db._lock:
+        db.conn.execute(
+            "INSERT INTO users (id, username, email, password_hash) VALUES (?, ?, ?, ?)",
+            ("user-ph-1", "phuser", "ph@example.com", "hash"),
+        )
+        db.conn.execute(
+            "INSERT INTO pending_releases (item_key, title, artist_name, track_id, album_id, added_at, release_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (
+                "key-ph-1",
+                "PH Artist - Track 1",
+                "PH Artist",
+                "ph-active",
+                "alb-ph-1",
+                "2026-01-01T00:00:00Z",
+                "2026-01-01T01:00:00Z",
+            ),
+        )
+        db.conn.execute(
+            "INSERT INTO media_issues (id, media_title, artist, issue_type, problem_details, user_id, track_id, album_id) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            ("iss-ph-1", "Track 1", "PH Artist", "audio", "broken", "user-ph-1", "ph-active", "alb-ph-1"),
+        )
+        db.conn.commit()
+
+    assert db.delete_library_track("ph-active") is True
+    with db._lock:
+        pending_count = db.conn.execute(
+            "SELECT COUNT(*) FROM pending_releases WHERE track_id = ?", ("ph-active",)
+        ).fetchone()[0]
+        issue_row = db.conn.execute(
+            "SELECT track_id FROM media_issues WHERE id = ?", ("iss-ph-1",)
+        ).fetchone()
+    assert pending_count == 0
+    assert issue_row is not None
+    assert issue_row["track_id"] is None
