@@ -167,9 +167,12 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
               onChange={selected.onToggle}
             />
           )}
-          <div className="flex items-center gap-2 sm:gap-3 cursor-pointer min-w-0 flex-1" onClick={toggleExpanded}>
-          <div
-            className={`h-10 w-10 sm:h-12 sm:w-12 rounded-[3px] bg-[#1a1a1a] border border-[#262626] overflow-hidden flex-shrink-0 flex items-center justify-center ${
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
+          <button
+            type="button"
+            aria-label={`Open ${album.title ?? 'album'}`}
+            onClick={() => onOpenAlbum(album)}
+            className={`h-10 w-10 sm:h-12 sm:w-12 rounded-[3px] bg-[#1a1a1a] border border-[#262626] overflow-hidden flex-shrink-0 flex items-center justify-center cursor-pointer p-0 focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d] ${
               album.in_profile === false ? 'opacity-60' : ''
             }`}
           >
@@ -180,10 +183,17 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
               loading="lazy"
               fallback={<Disc className="h-6 w-6 text-neutral-600" />}
             />
-          </div>
+          </button>
           <div className="min-w-0 flex-1">
             <h4 className="font-bold text-compact sm:text-sm leading-tight text-white truncate" title={album.title ?? undefined}>
-              {album.title}
+              <button
+                type="button"
+                aria-label={`Open ${album.title ?? 'album'}`}
+                onClick={() => onOpenAlbum(album)}
+                className="max-w-full truncate text-left font-bold cursor-pointer hover:underline focus:outline-none focus-visible:underline focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
+              >
+                {album.title}
+              </button>
             </h4>
             <p className="text-tiny sm:text-xs text-neutral-400 font-mono mt-0.5">
               {album.release_date ? album.release_date.substring(0, 4) : (album.year ?? 'Unknown Year')} &bull;{' '}
