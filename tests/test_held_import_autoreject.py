@@ -1340,3 +1340,48 @@ def test_missing_grab_wrong_song_still_goes_through_wrong_version_hold(db: Datab
     assert db.get_kv("auto_reject:track:trk-traffic") == "1"
     assert db.get_active_download("dl-missing-1") is None
     assert db.is_blocklisted(release_title="07 Traffic in the Sky [FLAC 24bit 192kHz]")
+
+
+def test_third_wrong_version_reject_on_retried_item_has_single_prefix(db: Database, tmp_path: Path):
+    from trackseerr.acquisition_import import _ImportJob
+
+    music, staging = _init_env(db, tmp_path)
+    _seed_track_hold(
+        db,
+        music,
+        artist_name="James Taylor",
+        album_title="Sweet Baby James",
+        req_title="Steamroller Blues",
+        req_album="Sweet Baby James",
+        release_title="James.Taylor.Live.FLAC",
+    )
+    db.set_kv("auto_reject:req-1", "3")
+    dl_row = db.get_active_download("dl-1")
+    dl_row["error_message"] = "Retried import onto a matching track"
+    held_path = str(staging / "steamroller.flac")
+    job = _ImportJob(
+        item=dl_row,
+        download_id="dl-1",
+        client_id="c1",
+        client_config={},
+        driver=MagicMock(),
+        driver_type="slskd",
+        import_mode="move",
+        status_dict={},
+        target_lookup={},
+        db=db,
+        req=db.get_request("req-1"),
+        held_files=[held_path],
+        held_meta={held_path: {"title": "Steamroller Blues", "album": "Live", "duration": 250.0}},
+        wrong_song_files={},
+        held_msg="Retried import: Wrong version",
+    )
+
+    rejected = AcquisitionWorker()._handle_wrong_version_hold(db, job)
+
+    assert rejected is True
+    updated = db.get_active_download("dl-1")
+    assert updated is not None
+    err = updated["error_message"] or ""
+    assert err.startswith("Retried import: ")
+    assert err.count("Retried import: ") == 1

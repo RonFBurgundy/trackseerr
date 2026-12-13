@@ -1209,6 +1209,9 @@ class AcquisitionWorker(ImportPipelineMixin):
         if can_requeue:
             if requeued_paths is not None:
                 requeued_paths.update(retry_import_paths)
+            if len(_IMPORT_RETRY_TRIED) > 5000:
+                # Bound module-level set so long-running workers do not accumulate unbounded entries.
+                _IMPORT_RETRY_TRIED.clear()
             for p in retry_import_paths:
                 _IMPORT_RETRY_TRIED.add((item["id"], p))
             logger.info("Requeuing download %s for import retry onto matching track", item["id"])
@@ -1238,6 +1241,8 @@ class AcquisitionWorker(ImportPipelineMixin):
             )
             db.set_download_unmatched_files(item["id"], remaining_paths)
             msg = f"{len(remaining_paths)} file(s) couldn't be matched — manual import required"
+            if str(item.get("error_message") or "").startswith("Retried import"):
+                msg = f"Retried import: {msg}"
             db.update_download_status(item["id"], status=DownloadStatus.WARNING.value, error_message=msg)
 
     def _resolve_parked_duplicates(self, db: Database, ctx: _PollContext) -> None:

@@ -1778,8 +1778,11 @@ class ImportPipelineMixin(ImportCatalogMixin):
             reject_count = 0
 
         if reject_count >= 3:
-            msg = f"Wrong version three times — check this one by hand: {job.held_msg}"
-            if str(job.item.get("error_message") or "").startswith("Retried import"):
+            held_msg = str(job.held_msg or "").removeprefix("Retried import: ")
+            msg = f"Wrong version three times — check this one by hand: {held_msg}"
+            if str(job.item.get("error_message") or "").startswith("Retried import") and not msg.startswith(
+                "Retried import: "
+            ):
                 msg = f"Retried import: {msg}"
             db.update_download_status(
                 job.download_id, status=DownloadStatus.WARNING.value, error_message=msg
@@ -1798,7 +1801,9 @@ class ImportPipelineMixin(ImportCatalogMixin):
             msg = f"Wrong song ({fp_title} / {fp_artist}); blocklisted and searching again"
         else:
             msg = f"Different version ({file_title} / {file_album}); blocklisted and searching again"
-        if str(job.item.get("error_message") or "").startswith("Retried import"):
+        if str(job.item.get("error_message") or "").startswith("Retried import") and not msg.startswith(
+            "Retried import: "
+        ):
             msg = f"Retried import: {msg}"
         db.update_download_status(
             job.download_id, status=DownloadStatus.WARNING.value, error_message=msg

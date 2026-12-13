@@ -22,6 +22,7 @@ from trackseerr.release_matching import (
     _extract_owned_rec_ids,
     _missing_recording_tracks,
     _titles_close,
+    _version_words,
 )
 
 logger = logging.getLogger(__name__)
@@ -39,7 +40,7 @@ _SOUNDTRACK_DASH_RE = re.compile(r"\s+-\s+from\s+the\b.*$", re.IGNORECASE)
 _SOUNDTRACK_BRACKET_RE = re.compile(r"\s*[\(\[]\s*from\s[^\)\]]*[\)\]]", re.IGNORECASE)
 _FEAT_BRACKET_RE = re.compile(r"\s*[\(\[]\s*(?:feat\.?|ft\.?|featuring)\s[^\)\]]*[\)\]]", re.IGNORECASE)
 _FEAT_TAIL_RE = re.compile(r"\s+(?:feat\.?|ft\.?|featuring)\s+.*$", re.IGNORECASE)
-_TAIL_QUALIFIER_RE = re.compile(r"\s*(?:[\(\[]([^\(\)\[\]]*)[\)\]]|\s-\s([^-]+))\s*$")
+_TAIL_QUALIFIER_RE = re.compile(r"\s*(?:[\(\[]([^\(\)\[\]]*)[\)\]]|\s[-–—]\s([^-–—]+))\s*$")
 
 
 def _strip_noise_tails(text: str) -> str:
@@ -49,7 +50,9 @@ def _strip_noise_tails(text: str) -> str:
         if not match:
             break
         qualifier = match.group(1) if match.group(1) is not None else match.group(2)
-        if not _is_noise(_fold(qualifier)):
+        if qualifier.strip().lower().startswith("from "):
+            break
+        if not _is_noise(_fold(qualifier)) or _version_words(qualifier):
             break
         candidate = text[: match.start()].strip()
         if not candidate:
