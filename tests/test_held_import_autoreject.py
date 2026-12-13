@@ -1268,3 +1268,75 @@ def test_unfinished_warning_torrent_is_still_cancelled_and_deleted(db: Database,
 
     mock_driver.cancel.assert_called_once_with("hash-tor-partial")
     assert db.get_active_download("dl-tor-partial") is None
+
+
+def test_missing_grab_wrong_song_still_goes_through_wrong_version_hold(db: Database, tmp_path: Path):
+    """An admin's Missing > Grab picks the release automatically, so a wrong song is auto-rejected like any wanted grab."""
+    from trackseerr.acquisition_import import _ImportJob
+    from trackseerr.item_history import GrabTrigger, TRIGGER_WANTED
+
+    music, staging = _init_env(db, tmp_path)
+    db.upsert_library_artist(LibraryArtist(id="art-mm", name="Mac Miller", path=str(music / "Mac Miller")))
+    db.upsert_library_album(LibraryAlbum(id="alb-kids", artist_id="art-mm", title="K.I.D.S.", year=2010))
+    db.upsert_library_track(
+        LibraryTrack(
+            id="trk-traffic",
+            album_id="alb-kids",
+            artist_id="art-mm",
+            title="Traffic in the Sky",
+            duration_seconds=175.0,
+            track_number=7,
+            disc_number=1,
+            monitored=True,
+        )
+    )
+    dl_row = db.create_active_download(
+        ActiveDownload(
+            id="dl-missing-1",
+            client_id="c1",
+            request_id=None,
+            title="07 Traffic in the Sky [FLAC 24bit 192kHz]",
+            artist="Mac Miller",
+            item_type="track",
+            status=DownloadStatus.DOWNLOADING.value,
+            download_hash="h-mm-missing",
+            album_id="alb-kids",
+            track_id="trk-traffic",
+        )
+    )
+    db.record_download_grab(
+        "dl-missing-1",
+        indexer="Soulseek",
+        quality="FLAC 24bit",
+        protocol="slskd",
+        trigger=GrabTrigger(TRIGGER_WANTED, ref="pl-1", label="Road Trip", actor_user_id="admin-1"),
+    )
+
+    held_path = str(staging / "07 Traffic in the Sky.flac")
+    job = _ImportJob(
+        item=dl_row,
+        download_id="dl-missing-1",
+        client_id="c1",
+        client_config={},
+        driver=MagicMock(),
+        driver_type="slskd",
+        import_mode="move",
+        status_dict={},
+        target_lookup={},
+        db=db,
+        req=None,
+        held_files=[held_path],
+        held_meta={held_path: {"title": "Traffic in the Sky", "album": "K.I.D.S.", "duration": 175.0}},
+        wrong_song_files={held_path: {"title": "Don't Mind If I Do", "artist": "Mac Miller", "score": 0.98}},
+        held_msg='Wrong song: the audio is "Don\'t Mind If I Do" by Mac Miller, not "Traffic in the Sky"',
+    )
+    mock_search = MagicMock(return_value={"success": False, "message": "Nothing found"})
+
+    with patch("trackseerr.acquisition_import.threading.Thread", _InlineThread), \
+         patch("trackseerr.acquisition_coordinator.acquisition_coordinator.search_and_grab", mock_search):
+        rejected = AcquisitionWorker()._handle_wrong_version_hold(db, job)
+
+    assert rejected is True
+    assert db.get_kv("auto_reject:track:trk-traffic") == "1"
+    assert db.get_active_download("dl-missing-1") is None
+    assert db.is_blocklisted(release_title="07 Traffic in the Sky [FLAC 24bit 192kHz]")

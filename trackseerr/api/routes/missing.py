@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from trackseerr.item_history import TRIGGER_MANUAL, GrabTrigger
+from trackseerr.item_history import TRIGGER_WANTED, GrabTrigger
 from trackseerr.acquisition_coordinator import acquisition_coordinator
 from trackseerr.api.dependencies import (
     actor_id,
@@ -509,11 +509,11 @@ def delete_track_alias(
 
 
 def _playlist_trigger(db: Database, track: dict[str, Any], admin: dict[str, Any]) -> GrabTrigger:
-    """An admin's explicit grab of a missing track (ref = its playlist id, label = playlist name); manual so it bypasses collecting."""
+    """An admin's explicit grab of a missing track (ref = its playlist id, label = playlist name); an actor-backed wanted grab, so it bypasses collecting but not the import holds."""
     playlist_id = str(track.get("playlist_id") or "") or None
     playlist = db.get_playlist(playlist_id) if playlist_id else None
     return GrabTrigger(
-        TRIGGER_MANUAL,
+        TRIGGER_WANTED,
         ref=playlist_id,
         label=(playlist or {}).get("name"),
         actor_user_id=actor_id(admin),

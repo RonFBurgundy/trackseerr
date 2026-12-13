@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 import type { AlbumItem, CollectionItem } from '@/types/models';
 import { addAlbumToCollection, addAlbumsToCollection, getCollections } from '@/services/libraryService';
 import { errorMessage } from '@/services/apiClient';
-import { chunkArray } from '@/utils/batch';
+import { chunkArray, partialFailure } from '@/utils/batch';
 
 export interface UseAddToCollectionReturn {
   /** The single album being added, or null. */
@@ -76,10 +76,19 @@ export function useAddToCollection(
         if (bulkIds) {
           let added = 0;
           let skipped = 0;
-          for (const batch of chunkArray(bulkIds)) {
-            const res = await addAlbumsToCollection(collectionId, batch);
-            added += res.added;
-            skipped += res.skipped;
+          try {
+            for (const batch of chunkArray(bulkIds)) {
+              const res = await addAlbumsToCollection(collectionId, batch);
+              added += res.added;
+              skipped += res.skipped;
+            }
+          } catch (err: unknown) {
+            if (added + skipped > 0) {
+              onToast(partialFailure(errorMessage(err, 'Error adding albums to collection'), added + skipped), 'error');
+              await onAdded();
+              return;
+            }
+            throw err;
           }
           onToast(
             `Added ${added.toLocaleString()} ${added === 1 ? 'album' : 'albums'} to ${collectionName}` +

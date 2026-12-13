@@ -504,14 +504,20 @@ class ActivityStoreMixin:
                 ids = [str(i) for i in track_ids][:limit]
                 if not ids:
                     return []
-                marks = ", ".join("?" for _ in ids)
-                cur = conn.execute(
-                    select
-                    + " FROM library_tracks t JOIN library_albums al ON al.id = t.album_id"
-                    " JOIN library_artists ar ON ar.id = t.artist_id"
-                    f" WHERE t.id IN ({marks})",
-                    ids,
-                )
+                rows: list[Any] = []
+                for start in range(0, len(ids), 500):
+                    chunk = ids[start : start + 500]
+                    marks = ", ".join("?" for _ in chunk)
+                    rows.extend(
+                        conn.execute(
+                            select
+                            + " FROM library_tracks t JOIN library_albums al ON al.id = t.album_id"
+                            " JOIN library_artists ar ON ar.id = t.artist_id"
+                            f" WHERE t.id IN ({marks})",
+                            chunk,
+                        ).fetchall()
+                    )
+                return [dict(r) for r in rows]
             else:
                 if kind not in ("missing", "cutoff"):
                     raise ValueError(f"Unknown wanted list: {kind!r}")

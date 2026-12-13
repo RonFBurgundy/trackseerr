@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
 import { bulkEditAlbums } from '@/services/libraryService';
 import { errorMessage } from '@/services/apiClient';
-import { chunkArray } from '@/utils/batch';
+import { chunkArray, partialFailure } from '@/utils/batch';
 import type { PhysicalFormat, PhysicalPlan } from '@/types/models';
 
 /** What a bulk "At home" edit changes; an omitted field is left as it is. */
@@ -50,11 +50,11 @@ export function useAlbumBulkEdit(onToast: (msg: string, tone?: 'ok' | 'error') =
     async (albumIds: ReadonlyArray<string | number>, change: AlbumBulkEditChange): Promise<boolean> => {
       if (albumIds.length === 0) return false;
       setBusy(true);
+      let albumsUpdated = 0;
+      let skippedExcluded = 0;
       try {
         const batches = chunkArray(albumIds.map(String));
         const physicalMode = change.formats !== undefined && change.formats.length > 0 ? 'add' : 'replace';
-        let albumsUpdated = 0;
-        let skippedExcluded = 0;
         for (const batch of batches) {
           const res = await bulkEditAlbums({
             album_ids: batch,
@@ -71,8 +71,9 @@ export function useAlbumBulkEdit(onToast: (msg: string, tone?: 'ok' | 'error') =
         onToast(formatEditToast(albumsUpdated, skippedExcluded, change));
         return true;
       } catch (err: unknown) {
-        onToast(errorMessage(err, 'Bulk edit failed'), 'error');
-        return false;
+        onToast(partialFailure(errorMessage(err, 'Bulk edit failed'), albumsUpdated), 'error');
+        // Some batches landed: report true so the caller still refreshes what changed.
+        return albumsUpdated > 0;
       } finally {
         setBusy(false);
       }

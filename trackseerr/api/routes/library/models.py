@@ -108,7 +108,7 @@ class AlbumBulkEditRequest(BaseModel):
     collecting: Optional[bool] = None
 
 class AlbumSearchBulkRequest(BaseModel):
-    album_ids: list[str] = Field(min_length=1, max_length=500)
+    album_ids: list[str] = Field(min_length=1, max_length=5000)
 
 class AlbumBulkExcludeRequest(BaseModel):
     album_ids: list[str] = Field(min_length=1, max_length=500)

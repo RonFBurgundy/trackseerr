@@ -88,9 +88,24 @@ def test_bulk_album_search(api, test_db, admin_h):
     assert tracks == {"t-missing", "t-missing-b", "t-low", "t3-1", "t3-2", "t3-3"}
 
 
+def test_bulk_album_search_1200_albums_queues_once(api, test_db, admin_h):
+    _library(test_db)
+    backlog_worker.pace_delay = 0
+    ids = ["al-1", "al-2"] + [f"missing-{i}" for i in range(1198)]
+    with patch(SEARCH, return_value={"success": False, "message": "none"}), patch.object(
+        backlog_worker, "queue_wanted_search", wraps=backlog_worker.queue_wanted_search
+    ) as queue:
+        res = api.post("/api/library/albums/search", json={"album_ids": ids}, headers=admin_h)
+        assert res.status_code == 200
+        assert res.json()["success"] is True
+        assert "already running" not in res.json()["message"]
+        backlog_worker.last_search_thread.join(timeout=5)
+    assert queue.call_count == 1
+
+
 def test_bulk_album_search_validates_ids(api, admin_h):
     assert api.post("/api/library/albums/search", json={"album_ids": []}, headers=admin_h).status_code == 422
-    too_many = {"album_ids": [f"a{i}" for i in range(501)]}
+    too_many = {"album_ids": [f"a{i}" for i in range(5001)]}
     assert api.post("/api/library/albums/search", json=too_many, headers=admin_h).status_code == 422
 
 

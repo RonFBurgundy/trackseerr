@@ -20,7 +20,8 @@ interface ShowListState {
   isLoading: boolean;
   error: string | null;
   reload: () => Promise<void>;
-  toggleSaved: (show: ConcertShow) => Promise<void>;
+  /** Resolves true when the server accepted the change (false after a rollback). */
+  toggleSaved: (show: ConcertShow) => Promise<boolean>;
 }
 
 /**
@@ -74,7 +75,7 @@ function useShowList(
   }, [enabled, load]);
 
   const toggleSaved = useCallback(
-    async (show: ConcertShow): Promise<void> => {
+    async (show: ConcertShow): Promise<boolean> => {
       const next = !show.saved;
       const patch = (saved: boolean): void => {
         setItems((prev) =>
@@ -87,9 +88,11 @@ function useShowList(
       try {
         if (next) await saveShow(show.id);
         else await unsaveShow(show.id);
+        return true;
       } catch (err: unknown) {
         setItems((prev) => (prev.some((s) => s.id === show.id) ? prev.map((s) => (s.id === show.id ? { ...s, saved: show.saved } : s)) : [...prev, show]));
         toastRef.current?.(errorMessage(err, next ? 'Could not save this show' : 'Could not remove this show'), 'error');
+        return false;
       }
     },
     [dropWhenUnsaved]

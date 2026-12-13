@@ -128,7 +128,7 @@ def blocks_automatic_grab(
 ) -> Optional[dict[str, Any]]:
     """Return collecting metadata when an automatic grab should be skipped.
 
-    Explicit admin actions bypass: manual, retry and issue triggers, and ``wanted``, ``upgrade`` or ``playlist``
+    Explicit admin actions bypass: manual, retry and issue triggers, and ``wanted`` or ``upgrade``
     when ``actor_user_id`` is set (an admin pressed Search or Grab). Everything else (request, request_approved,
     rss, mix, import_list, system, playlist syncs, and scheduled wanted/upgrade sweeps without an actor) stays blocked.
     """

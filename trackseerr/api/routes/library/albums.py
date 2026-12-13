@@ -614,7 +614,7 @@ def _search_wanted_for_albums(db: Database, album_ids: list[str], admin: dict[st
     if not track_ids:
         return {"success": True, "message": "Nothing on this album is wanted" if len(album_ids) == 1 else "Nothing on these albums is wanted"}
     result = backlog_worker.queue_wanted_search(
-        db, db.list_wanted_search_targets(track_ids=track_ids), actor_user_id=actor_id(admin)
+        db, db.list_wanted_search_targets(track_ids=track_ids, limit=len(track_ids)), actor_user_id=actor_id(admin)
     )
     queued = int(result.get("queued") or 0)
     message = result.get("message")

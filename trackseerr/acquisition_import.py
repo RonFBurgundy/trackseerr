@@ -809,7 +809,7 @@ def _select_files_for_album(job: _ImportJob) -> list[Path]:
 
 
 
-from trackseerr.acquisition_catalog import ImportCatalogMixin
+from trackseerr.acquisition_catalog import ImportCatalogMixin, _imported_album_ids
 
 
 def _find_importing_twin(db: Database, job: _ImportJob) -> Optional[str]:
@@ -968,7 +968,16 @@ class ImportPipelineMixin(ImportCatalogMixin):
         self._complete_request(db, ctx, job)
         if ctx.media_settings.get("library_mode") != "lidarr":
             try:
-                db.close_fulfilled_catalog_requests()
+                scoped_albums = _imported_album_ids(db, job.imported_paths)
+                scoped_tracks = [
+                    str(f["track_id"])
+                    for f in (db.get_library_file_by_path(p) for p in job.imported_paths)
+                    if f and f.get("track_id")
+                ]
+                if scoped_albums or scoped_tracks:
+                    db.close_fulfilled_catalog_requests(album_ids=scoped_albums, track_ids=scoped_tracks)
+                else:
+                    db.close_fulfilled_catalog_requests()
                 db.clear_collected_albums()
             except sqlite3.Error as exc:
                 logger.warning("Failed to clear completed 'getting it myself' albums: %s", safe_exc(exc))
