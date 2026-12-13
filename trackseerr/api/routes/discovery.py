@@ -263,7 +263,9 @@ def _request_visible_to_user(
     *,
     can_manage: bool = False,
 ) -> bool:
-    """Processing/approved/available requests apply globally; pending is also visible to request managers; rejected stays owner-only."""
+    """Processing/approved/available requests apply globally; pending and deleted-media requests are visible to managers and owners; rejected stays owner-only."""
+    if _is_deleted_media_request(req):
+        return can_manage or (user_id is not None and str(req.get("user_id") or "") == user_id)
     req_status = str(req.get("status") or "").strip().lower()
     if req_status in _GLOBAL_REQUEST_STATUSES:
         return True
