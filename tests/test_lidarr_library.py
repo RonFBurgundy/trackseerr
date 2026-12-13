@@ -631,8 +631,9 @@ class TestDetailAndActions:
         assert lidarr.puts == []
 
     def test_search_routes_409_in_native_mode(self, api, admin_h, test_db):
+        # Artist search stays Lidarr-only. Album search is allowed in native mode (it
+        # queues the album's wanted songs); that is covered in tests/test_album_tools_bulk_api.py.
         assert api.post("/api/library/artists/1/search", headers=admin_h).status_code == 409
-        assert api.post("/api/library/albums/1/search", headers=admin_h).status_code == 409
 
 
 # ------------------------------------------------------------------------------- tracks, native-only routes
