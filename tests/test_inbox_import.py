@@ -20,7 +20,7 @@ from trackseerr.api.app import create_app
 from trackseerr.api.dependencies import get_config, get_db
 from trackseerr.auth import create_session_token, get_or_create_secret_key
 from trackseerr.config import Config
-from trackseerr.models import LibraryAlbum, LibraryArtist, LibraryFile, LibraryTrack
+from trackseerr.models import LibraryAlbum, LibraryArtist, LibraryFile, LibraryTrack, MusicRequest, RequestStatus
 from trackseerr.storage import Database
 
 
@@ -45,16 +45,13 @@ def _age_files(folder: Path, seconds_ago: int = 600) -> None:
 
 @pytest.fixture(autouse=True)
 def _reset_inbox_state(monkeypatch: pytest.MonkeyPatch) -> Generator[None, None, None]:
-    inbox_mod._seen_signatures.clear()
     _clock_skew[0] = 0.0
     monkeypatch.setattr(inbox_mod, "time", SimpleNamespace(time=lambda: time.time() + _clock_skew[0]))
     yield
-    inbox_mod._seen_signatures.clear()
 
 
 def _run_settled(db: Database) -> inbox_mod.InboxResult:
-    """First run records folder signatures (folders wait); the second run sees them unchanged."""
-    inbox_mod.run_inbox_import(db)
+    """Run an inbox scan once files are aged past ``SETTLE_SECONDS``."""
     return inbox_mod.run_inbox_import(db)
 
 
@@ -405,27 +402,146 @@ def test_overlap_with_staging_is_skipped(db: Database, tmp_path: Path) -> None:
     assert res.skip_reason is not None and res.skip_reason.startswith("Inbox folder overlaps")
 
 
-def test_first_sighting_waits_then_imports(db: Database, tmp_path: Path) -> None:
-    music, inbox_dir = _seed_library(db, tmp_path)
+def test_bug1_settled_folder_imports_on_first_scan(db: Database, tmp_path: Path) -> None:
+    _, inbox_dir = _seed_library(db, tmp_path)
     folder, f1 = _import_one_folder(db, inbox_dir)
     inspect = _inspect_map(_ONE_TRACK)
     with patch("trackseerr.api.routes.library.manual_import.inspect_audio_file", side_effect=inspect):
         first = inbox_mod.run_inbox_import(db)
-        assert first.waiting_folders == [str(folder)]
-        assert f1.exists()
-        second = inbox_mod.run_inbox_import(db)
-    assert second.imported_folders == 1
+    assert first.waiting_folders == []
+    assert first.imported_folders == 1
     assert not f1.exists()
+    assert not folder.exists()
 
 
-def test_changed_signature_waits_again(db: Database, tmp_path: Path) -> None:
+def test_bug1_fresh_addition_waits_until_settle_elapsed(db: Database, tmp_path: Path) -> None:
     _, inbox_dir = _seed_library(db, tmp_path)
     folder, _f1 = _import_one_folder(db, inbox_dir)
-    inbox_mod.run_inbox_import(db)
+    _clock_skew[0] = 0.0  # return clock to present before a fresh file lands
     _flac(folder / "02 - Aerodynamic.flac")
-    _age_files(folder, 600)
     res = inbox_mod.run_inbox_import(db)
     assert res.waiting_folders == [str(folder)]
+
+
+def test_bug1_settle_seconds_matches_docs_two_minutes(db: Database, tmp_path: Path) -> None:
+    assert inbox_mod.SETTLE_SECONDS == 120
+    _, inbox_dir = _seed_library(db, tmp_path)
+    folder = inbox_dir / "Discovery"
+    f1 = folder / "01 - One More Time.flac"
+    _flac(f1)
+    _age_files(folder, 119)
+    waiting = inbox_mod.run_inbox_import(db)
+    assert waiting.waiting_folders == [str(folder)]
+
+    _age_files(folder, 121)
+    inspect = _inspect_map(_ONE_TRACK)
+    with patch("trackseerr.api.routes.library.manual_import.inspect_audio_file", side_effect=inspect):
+        imported = inbox_mod.run_inbox_import(db)
+    assert imported.imported_folders == 1
+
+
+def test_bug1_webhook_scan_imports_fresh_rip_immediately(
+    db: Database, config: Config, tmp_path: Path
+) -> None:
+    music, inbox_dir = _seed_library(db, tmp_path)
+    folder = inbox_dir / "rips" / "Discovery"
+    f1 = folder / "01 - One More Time.flac"
+    _flac(f1)  # brand new rip, age = 0s
+    inspect = _inspect_map(_ONE_TRACK)
+    client = _client(db, config)
+    headers = _headers(db, config, admin=True)
+
+    with patch("trackseerr.api.routes.library.manual_import.inspect_audio_file", side_effect=inspect):
+        resp = client.post("/api/inbox/scan", headers=headers)
+        assert resp.status_code == 202
+        assert resp.json()["started"] is True
+        deadline = time.monotonic() + 5.0
+        while inbox_mod.get_status()["running"] and time.monotonic() < deadline:
+            time.sleep(0.02)
+
+    assert not inbox_mod.get_status()["running"]
+    assert not f1.exists()
+    assert len(list(music.rglob("*.flac"))) == 1
+
+
+def test_bug2_inbox_import_closes_collecting_album_request_and_clears_collecting(
+    db: Database, tmp_path: Path
+) -> None:
+    _, inbox_dir = _seed_library(db, tmp_path)
+    db.upsert_user("admin-1", "admin_user", "admin@example.com", is_admin=True)
+    db.create_request(
+        MusicRequest(
+            id="req-alb",
+            user_id="admin-1",
+            item_type="album",
+            title="Discovery",
+            artist="Daft Punk",
+            status=RequestStatus.PROCESSING,
+            cutoff_met=0,
+        )
+    )
+    db.set_request_catalog("req-alb", status="seeded", track_id=None, album_id="alb-1")
+    db.set_request_outcome("req-alb", "collecting", "Getting it myself", schedule=False)
+    db.set_album_collecting("alb-1", True)
+
+    # Partial import (only track 1 of 2 monitored tracks): stays processing & collecting
+    folder_partial = inbox_dir / "rips" / "Discovery-part1"
+    f1 = folder_partial / "01 - One More Time.flac"
+    _flac(f1)
+    _age_files(folder_partial, 200)
+    with patch(
+        "trackseerr.api.routes.library.manual_import.inspect_audio_file",
+        side_effect=_inspect_map({f1.name: {"title": "One More Time", "track_number": 1}}),
+    ):
+        res1 = inbox_mod.run_inbox_import(db)
+    assert res1.imported_files == 1
+    assert db.get_request("req-alb")["status"] == "processing"
+    assert db.album_collecting_since("alb-1") is not None
+
+    # Remaining monitored track arrives: closes request to available and clears collecting_since
+    folder_rest = inbox_dir / "rips" / "Discovery-part2"
+    f2 = folder_rest / "02 - Aerodynamic.flac"
+    _flac(f2)
+    _age_files(folder_rest, 200)
+    with patch(
+        "trackseerr.api.routes.library.manual_import.inspect_audio_file",
+        side_effect=_inspect_map({f2.name: {"title": "Aerodynamic", "track_number": 2}}),
+    ):
+        res2 = inbox_mod.run_inbox_import(db)
+    assert res2.imported_files == 1
+    req = db.get_request("req-alb")
+    assert req["status"] == "available"
+    assert req["status_reason"] is None
+    assert req["current_quality"] == db.get_library_file_for_track("trk-1")["quality_name"]
+    assert req["cutoff_met"] == 1
+    assert db.album_collecting_since("alb-1") is None
+
+
+def test_bug2_inbox_import_closes_open_track_request(db: Database, tmp_path: Path) -> None:
+    _, inbox_dir = _seed_library(db, tmp_path)
+    db.upsert_user("u-1", "user", "u@example.com", is_admin=False)
+    db.create_request(
+        MusicRequest(
+            id="req-trk",
+            user_id="u-1",
+            item_type="track",
+            title="One More Time",
+            artist="Daft Punk",
+            album="Discovery",
+            status=RequestStatus.PROCESSING,
+            cutoff_met=0,
+        )
+    )
+    db.set_request_catalog("req-trk", status="seeded", track_id="trk-1", album_id="alb-1")
+
+    folder, _f1 = _import_one_folder(db, inbox_dir)
+    with patch("trackseerr.api.routes.library.manual_import.inspect_audio_file", side_effect=_inspect_map(_ONE_TRACK)):
+        res = inbox_mod.run_inbox_import(db)
+    assert res.imported_files == 1
+    req = db.get_request("req-trk")
+    assert req["status"] == "available"
+    assert req["current_quality"] == db.get_library_file_for_track("trk-1")["quality_name"]
+    assert req["cutoff_met"] == 1
 
 
 def test_two_editions_go_to_review(db: Database, tmp_path: Path) -> None:

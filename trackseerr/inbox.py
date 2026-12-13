@@ -32,7 +32,7 @@ from trackseerr.task_manager import (
 
 logger = logging.getLogger(__name__)
 
-SETTLE_SECONDS = 300
+SETTLE_SECONDS = 120
 RIP_DIRS: frozenset[str] = frozenset({"rip", "rips", "cd", "cds", "cd rips"})
 PURCHASE_DIRS: frozenset[str] = frozenset({"purchase", "purchases", "bought", "store", "stores"})
 KNOWN_STORES: frozenset[str] = frozenset(STORE_ORDER) | {"apple", "amazon"}
@@ -84,31 +84,22 @@ _status_lock = threading.Lock()
 _run_lock = threading.Lock()
 _running = False
 _last_run: dict[str, Any] = {}
-# folder -> (file count, total size) seen on the previous run; a folder is only imported once it repeats.
-_seen_signatures: dict[Path, tuple[int, int]] = {}
 
 
-def _folder_state(folder: Path) -> tuple[float, tuple[int, int]]:
-    """Newest ``max(mtime, ctime)`` and ``(file count, total size)`` over every file directly in ``folder``."""
+def _newest_file_mtime(folder: Path) -> float:
+    """Newest ``max(mtime, ctime)`` over every regular file directly in ``folder``."""
     newest = 0.0
-    count = 0
-    size = 0
     for entry in folder.iterdir():
         st = entry.lstat()
         if not stat.S_ISREG(st.st_mode):
             continue
         newest = max(newest, st.st_mtime, st.st_ctime)
-        count += 1
-        size += st.st_size
-    return newest, (count, size)
+    return newest
 
 
 def _is_settled(folder: Path, now: float) -> bool:
-    """True when the folder's files are old enough and unchanged since the previous run."""
-    newest, signature = _folder_state(folder)
-    previous = _seen_signatures.get(folder)
-    _seen_signatures[folder] = signature
-    return (now - newest) >= SETTLE_SECONDS and previous == signature
+    """True when the folder's files have been untouched for at least ``SETTLE_SECONDS``."""
+    return (now - _newest_file_mtime(folder)) >= SETTLE_SECONDS
 
 
 def _has_outside_links(inbox: Path, files: list[Path]) -> bool:
@@ -218,7 +209,9 @@ def _import_matched_folder(
     trigger = GrabTrigger(TRIGGER_MANUAL_IMPORT, ref=tag, label=f"Inbox ({tag})")
     # commit_manual_import sets the ambient trigger itself; the context manager resets it so it never leaks.
     with provenance(trigger):
-        res = commit_manual_import(body, db, media_client, actor={"id": None, "username": "Inbox"}, trigger=trigger)
+        res = commit_manual_import(
+            body, db, media_client, actor={"id": None, "username": "Inbox"}, trigger=trigger, clear_collecting=False
+        )
     imported_count = int(res.get("imported_count") or 0)
     failed_count = int(res.get("failed_count") or 0)
     result.imported_files += imported_count
@@ -239,6 +232,8 @@ def _process_folder(
     media_client: Optional[Any],
     result: InboxResult,
     now: float,
+    *,
+    settle: bool = True,
 ) -> None:
     """Evaluate and optionally import one folder inside the inbox."""
     if _has_outside_links(inbox, files):
@@ -246,7 +241,7 @@ def _process_folder(
         result.review_folders.append(str(folder))
         return
 
-    if not _is_settled(folder, now):
+    if settle and not _is_settled(folder, now):
         result.waiting_folders.append(str(folder))
         return
 
@@ -293,6 +288,13 @@ def _overlap_reason(db: Any, settings: dict[str, Any], inbox: Path) -> Optional[
     return None
 
 
+def _close_fulfilled_requests(db: Any) -> None:
+    try:
+        db.close_fulfilled_catalog_requests()
+    except sqlite3.Error as exc:
+        logger.warning("Failed to close fulfilled requests after inbox import: %s", safe_exc(exc))
+
+
 def _clear_collecting(db: Any) -> None:
     try:
         db.clear_collected_albums()
@@ -306,14 +308,14 @@ def _skip(reason: str) -> InboxResult:
     return result
 
 
-def _scan_inbox(db: Any, config: Any, settings: dict[str, Any], inbox: Path) -> InboxResult:
+def _scan_inbox(
+    db: Any, config: Any, settings: dict[str, Any], inbox: Path, *, settle: bool = True
+) -> InboxResult:
     from trackseerr.api.routes.library.manual_import import _walk_audio_files
 
     by_folder: dict[Path, list[Path]] = defaultdict(list)
     for audio_file in _walk_audio_files(inbox):
         by_folder[audio_file.parent].append(audio_file)
-    for stale in [f for f in _seen_signatures if f not in by_folder]:
-        del _seen_signatures[stale]
 
     auto_import = bool(settings.get("inbox_auto_import", True))
     media_client = registry.client_for(registry.primary_server(config)) if config is not None else None
@@ -322,17 +324,20 @@ def _scan_inbox(db: Any, config: Any, settings: dict[str, Any], inbox: Path) -> 
 
     for folder in sorted(by_folder):
         try:
-            _process_folder(db, inbox, folder, by_folder[folder], auto_import, media_client, result, now)
+            _process_folder(
+                db, inbox, folder, by_folder[folder], auto_import, media_client, result, now, settle=settle
+            )
         except (OSError, sqlite3.Error, ValueError, HTTPException) as exc:
             logger.warning("Inbox import failed for %s: %s", folder, safe_exc(exc))
             result.errors.append(f"{folder}: {safe_exc(exc)}")
 
-    if result.imported_folders > 0:
+    if result.imported_files > 0:
+        _close_fulfilled_requests(db)
         _clear_collecting(db)
     return result
 
 
-def _run_locked(db: Any, config: Any) -> InboxResult:
+def _run_locked(db: Any, config: Any, *, settle: bool = True) -> InboxResult:
     settings = db.get_media_management_settings()
     if str(settings.get("library_mode") or "").lower() == "lidarr":
         return _skip("Skipped: Lidarr manages the library")
@@ -349,12 +354,12 @@ def _run_locked(db: Any, config: Any) -> InboxResult:
     if overlap:
         return _skip(overlap)
 
-    result = _scan_inbox(db, config, settings, inbox)
+    result = _scan_inbox(db, config, settings, inbox, settle=settle)
     _record_last_run(result)
     return result
 
 
-def run_inbox_import(db: Any, config: Any = None) -> InboxResult:
+def run_inbox_import(db: Any, config: Any = None, *, settle: bool = True) -> InboxResult:
     """Scan the configured Inbox folder and auto-import settled, unambiguous album folders."""
     if is_read_only():
         log_blocked("inbox import")
@@ -362,7 +367,7 @@ def run_inbox_import(db: Any, config: Any = None) -> InboxResult:
     if not _run_lock.acquire(blocking=False):
         return InboxResult(skip_reason="An inbox scan is already running")
     try:
-        return _run_locked(db, config)
+        return _run_locked(db, config, settle=settle)
     finally:
         _run_lock.release()
 
@@ -372,15 +377,15 @@ def get_status() -> dict[str, Any]:
         return {"running": _running or _run_lock.locked(), "last_run": dict(_last_run) or None}
 
 
-def _run_recorded(db: Any, trigger: str, config: Any = None) -> InboxResult:
+def _run_recorded(db: Any, trigger: str, config: Any = None, *, settle: bool = True) -> InboxResult:
     """``run_inbox_import`` wrapped in the task run history."""
     with record_task_run(db, "inbox_import", trigger) as run:
-        result = run_inbox_import(db, config=config)
+        result = run_inbox_import(db, config=config, settle=settle)
         run.message = result.summary()
         return result
 
 
-def start_inbox_import_async(db: Any, config: Any = None) -> bool:
+def start_inbox_import_async(db: Any, config: Any = None, *, settle: bool = False) -> bool:
     """Run one inbox scan in a background thread. Returns False when one is already running."""
     global _running
     with _status_lock:
@@ -391,7 +396,7 @@ def start_inbox_import_async(db: Any, config: Any = None) -> bool:
     def _go() -> None:
         global _running
         try:
-            _run_recorded(db, TRIGGER_MANUAL, config=config)
+            _run_recorded(db, TRIGGER_MANUAL, config=config, settle=settle)
         except Exception:
             logger.exception("Inbox import failed")
         finally:

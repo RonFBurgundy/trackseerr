@@ -186,3 +186,142 @@ def test_backfill_uses_latest_manual_import_per_track(db: Database) -> None:
         "SELECT source, source_store FROM library_files WHERE track_id = 'alb-1-t1'"
     ).fetchone()
     assert tuple(row) == ("purchase", "qobuz")
+
+
+# 7. Inconsistency #6: collecting_since cleared after manual import, download import, and library scan ----------
+
+
+def _write_test_flac(path: Path) -> None:
+    import struct
+
+    sr = struct.pack(">BBBBBI", 0x0A, 0xC4, 0x42, 0xF0, 0x00, 44100)
+    streaminfo = struct.pack(">HH3s3s", 4096, 4096, b"\x00\x00\x00", b"\x00\x00\x00") + sr + b"\x00" * 16
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"fLaC\x80\x00\x00\x22" + streaminfo)
+
+
+def test_inconsistency6_manual_import_clears_collecting_immediately(db: Database, tmp_path: Path) -> None:
+    from trackseerr.api.routes.library.manual_import import commit_manual_import
+    from trackseerr.api.routes.library.models import ManualImportCommitRequest, ManualImportItem
+
+    _seed(db, collecting=True)
+    staging = tmp_path / "staging"
+    staging.mkdir(exist_ok=True)
+    db.update_media_management_settings(
+        {"staging_folder_path": str(staging), "enrich_mbids": False, "write_audio_tags": False}
+    )
+    f1, f2 = staging / "1.flac", staging / "2.flac"
+    _write_test_flac(f1)
+    _write_test_flac(f2)
+
+    body = ManualImportCommitRequest(
+        items=[
+            ManualImportItem(source_path=str(f1), artist_id="art-1", album_id="alb-1", track_id="alb-1-t1", mode="move", write_tags=False),
+            ManualImportItem(source_path=str(f2), artist_id="art-1", album_id="alb-1", track_id="alb-1-t2", mode="move", write_tags=False),
+        ]
+    )
+    with patch(
+        "trackseerr.api.routes.library.manual_import.inspect_audio_file",
+        return_value={"title": "Song", "codec": "FLAC", "file_path": "x"},
+    ):
+        commit_manual_import(body, db, None, {"id": "admin-1", "username": "admin"})
+    assert db.album_collecting_since("alb-1") is None
+
+
+def test_inconsistency6_download_import_clears_collecting_immediately(db: Database, tmp_path: Path) -> None:
+    from unittest.mock import MagicMock
+    from trackseerr.acquisition_worker import AcquisitionWorker
+    from trackseerr.models import ActiveDownload, DownloadClientConfig, DownloadDriverType, DownloadStatus
+
+    _seed(db, collecting=True)
+    staging = tmp_path / "staging"
+    dl_dir = staging / "Radiohead.OK.Computer"
+    _write_test_flac(dl_dir / "01.flac")
+    _write_test_flac(dl_dir / "02.flac")
+    db.update_media_management_settings(
+        {"staging_folder_path": str(staging), "enrich_mbids": False, "write_audio_tags": False}
+    )
+    db.create_download_client(
+        DownloadClientConfig(id="c1", name="C", driver_type=DownloadDriverType.SLSKD, host_url="http://slskd:5030")
+    )
+    db.create_active_download(
+        ActiveDownload(
+            id="dl-1",
+            client_id="c1",
+            title="Radiohead - OK Computer FLAC",
+            artist=ARTIST,
+            item_type="album",
+            status=DownloadStatus.DOWNLOADING.value,
+            download_hash="h1",
+            album_id="alb-1",
+        )
+    )
+    driver = MagicMock()
+    driver.get_status.return_value = {
+        "status": DownloadStatus.COMPLETED.value,
+        "progress": 100.0,
+        "size_bytes": 1,
+        "speed_bps": 0,
+        "eta_seconds": 0,
+        "source_path": str(dl_dir),
+        "error_message": None,
+    }
+
+    def inspect(path: Path) -> dict[str, Any]:
+        num = 1 if Path(path).name == "01.flac" else 2
+        return {
+            "artist": ARTIST,
+            "album": ALBUM,
+            "title": f"Song {num}",
+            "track_number": num,
+            "disc_number": 1,
+            "codec": "FLAC",
+            "bits_per_sample": 16,
+            "bitrate": 900,
+            "sample_rate": 44100,
+            "extension": ".flac",
+            "file_path": str(path),
+        }
+
+    with (
+        patch("trackseerr.acquisition_worker.get_acquisition_driver", return_value=driver),
+        patch("trackseerr.acquisition_import.inspect_audio_file", side_effect=inspect),
+        patch("trackseerr.acquisition_catalog.inspect_audio_file", side_effect=inspect),
+        patch("trackseerr.track_matching.fingerprint_and_lookup", return_value={"status": "no_result", "matches": []}),
+    ):
+        stats = AcquisitionWorker().poll_once(db=db, staging_dir=str(staging))
+    assert stats["imported"] == 1
+    assert db.album_collecting_since("alb-1") is None
+
+
+def test_inconsistency6_library_scanner_clears_collecting_immediately(db: Database, tmp_path: Path) -> None:
+    from trackseerr.library_scanner import LibraryScanner
+
+    _seed(db, collecting=True)
+    music = tmp_path / "music"
+    album_dir = music / ARTIST / ALBUM
+    f1 = album_dir / "01 - Song 1.flac"
+    f2 = album_dir / "02 - Song 2.flac"
+    _write_test_flac(f1)
+    _write_test_flac(f2)
+
+    def inspect(path: Path) -> dict[str, Any]:
+        num = 1 if Path(path).name.startswith("01") else 2
+        return {
+            "artist": ARTIST,
+            "album": ALBUM,
+            "title": f"Song {num}",
+            "track_number": num,
+            "disc_number": 1,
+            "codec": "FLAC",
+            "bits_per_sample": 16,
+            "bitrate": 900,
+            "sample_rate": 44100,
+            "extension": ".flac",
+            "file_path": str(path),
+        }
+
+    with patch("trackseerr.library_scanner.inspect_audio_file", side_effect=inspect):
+        res = LibraryScanner().scan(db, root_folder=str(music))
+    assert res["status"] == "completed"
+    assert db.album_collecting_since("alb-1") is None
