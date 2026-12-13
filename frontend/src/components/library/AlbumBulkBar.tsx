@@ -1,12 +1,16 @@
 import React, { useId, useState } from 'react';
-import { Loader2, X } from 'lucide-react';
+import { Ban, BookmarkPlus, Loader2, Search, X } from 'lucide-react';
 import { ConfirmDialog, TapeDeckButton } from '@/components/ui';
 import type { AlbumPhysicalChange } from '@/hooks/useAlbumBulkEdit';
+import type { UseAlbumBulkActionsReturn } from '@/hooks/useAlbumBulkActions';
 import { PHYSICAL_FORMATS, PHYSICAL_PLANS, isPhysicalFormat, isPhysicalPlan } from './physical';
 import type { PhysicalFormat, PhysicalPlan } from '@/types/models';
 import { BulkEditSheet, BulkField, bulkSelectClass } from './BulkEditSheet';
+import { AddToCollectionModal } from './AddToCollectionModal';
 
 type MonitoredChoice = '' | 'true' | 'false';
+
+type CollectingChoice = '' | 'on' | 'off';
 
 type AtHomeChoice = '' | 'clear' | PhysicalFormat;
 type PlanChoice = '' | PhysicalPlan;
@@ -36,6 +40,11 @@ export interface AlbumBulkBarProps {
   onApply: (monitored: boolean) => Promise<boolean>;
   /** Albums only: when given, the bar also offers the At home and Digital copy fields. */
   onApplyPhysical?: (change: AlbumPhysicalChange) => Promise<boolean>;
+  /**
+   * Albums only: when given, the bar also offers Getting it myself, Search selected, Exclude and Add to Collection
+   * for the selection these actions were built for.
+   */
+  actions?: UseAlbumBulkActionsReturn;
 }
 
 /**
@@ -53,8 +62,12 @@ export const AlbumBulkBar: React.FC<AlbumBulkBarProps> = ({
   onDone,
   onApply,
   onApplyPhysical,
+  actions,
 }) => {
   const uid = useId();
+  const [collecting, setCollecting] = useState<CollectingChoice>('');
+  const [excluding, setExcluding] = useState<boolean>(false);
+  const [excludeReason, setExcludeReason] = useState<string>('');
   const [monitored, setMonitored] = useState<MonitoredChoice>('');
   const [atHome, setAtHome] = useState<AtHomeChoice>('');
   const [plan, setPlan] = useState<PlanChoice>('');
@@ -68,12 +81,16 @@ export const AlbumBulkBar: React.FC<AlbumBulkBarProps> = ({
   };
   const hasPhysical = onApplyPhysical !== undefined && Object.keys(physicalChange).length > 0;
   const hasMonitored = monitored !== '';
+  const hasCollecting = actions !== undefined && collecting !== '';
+  const barBusy = busy || (actions?.busy ?? false);
 
   const handleConfirm = async (): Promise<void> => {
     let ok = true;
     if (hasMonitored && !(await onApply(monitored === 'true'))) ok = false;
     if (ok && hasPhysical && onApplyPhysical && !(await onApplyPhysical(physicalChange))) ok = false;
+    if (ok && hasCollecting && actions && !(await actions.setCollecting(collecting === 'on'))) ok = false;
     if (ok) {
+      setCollecting('');
       setMonitored('');
       setAtHome('');
       setPlan('');
@@ -84,6 +101,7 @@ export const AlbumBulkBar: React.FC<AlbumBulkBarProps> = ({
   const summary = [
     hasMonitored ? `${monitored === 'true' ? 'Monitored' : 'Unmonitored'}` : null,
     atHome === 'clear' ? 'At home: cleared' : atHome !== '' ? `At home: ${addLabel(PHYSICAL_FORMATS.find((f) => f.value === atHome)?.label ?? atHome)}` : null,
+    hasCollecting ? `Getting it myself: ${collecting === 'on' ? 'on' : 'off'}` : null,
     plan !== '' ? `Digital copy: ${PHYSICAL_PLANS.find((p) => p.value === plan)?.label ?? plan}` : null,
   ].filter((s): s is string => s !== null);
 
@@ -92,21 +110,61 @@ export const AlbumBulkBar: React.FC<AlbumBulkBarProps> = ({
       <BulkEditSheet
         ariaLabel={`Bulk edit ${noun}`}
         countLabel={`${count.toLocaleString()} selected`}
-        applyDisabled={count === 0 || (!hasMonitored && !hasPhysical) || selectBusy}
-        busy={busy}
+        applyDisabled={count === 0 || (!hasMonitored && !hasPhysical && !hasCollecting) || selectBusy}
+        busy={barBusy}
         onApply={() => setConfirming(true)}
+        actions={
+          actions ? (
+            <>
+              <TapeDeckButton
+                type="button"
+                size="sm"
+                collapseLabel
+                icon={<Search className="h-3.5 w-3.5" />}
+                disabled={count === 0 || barBusy}
+                title="Search for the missing songs of the selected albums"
+                onClick={() => void actions.searchSelected()}
+              >
+                Search selected
+              </TapeDeckButton>
+              <TapeDeckButton
+                type="button"
+                size="sm"
+                collapseLabel
+                icon={<BookmarkPlus className="h-3.5 w-3.5 text-[#e5a00d]" />}
+                disabled={count === 0 || barBusy}
+                title="Add the selected albums to a collection"
+                onClick={() => void actions.picker.openBulk(actions.selectedIds)}
+              >
+                Add to Collection…
+              </TapeDeckButton>
+              <TapeDeckButton
+                type="button"
+                size="sm"
+                variant="danger"
+                collapseLabel
+                icon={<Ban className="h-3.5 w-3.5" />}
+                disabled={count === 0 || barBusy}
+                title="Exclude the selected albums"
+                onClick={() => setExcluding(true)}
+              >
+                Exclude…
+              </TapeDeckButton>
+            </>
+          ) : undefined
+        }
         headerActions={
           <>
             <TapeDeckButton
               type="button"
               size="sm"
               onClick={onSelectAll}
-              disabled={busy || selectBusy}
+              disabled={barBusy || selectBusy}
               icon={selectBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : undefined}
             >
               {selectLabel}
             </TapeDeckButton>
-            <TapeDeckButton type="button" size="sm" onClick={onClear} disabled={count === 0 || busy}>
+            <TapeDeckButton type="button" size="sm" onClick={onClear} disabled={count === 0 || barBusy}>
               Clear selection
             </TapeDeckButton>
             <TapeDeckButton type="button" size="sm" onClick={onDone} icon={<X className="h-3.5 w-3.5" />}>
@@ -131,6 +189,25 @@ export const AlbumBulkBar: React.FC<AlbumBulkBarProps> = ({
             <option value="false">Unmonitored</option>
           </select>
         </BulkField>
+        {actions && (
+          <BulkField id={`${uid}-collecting`} label="Getting it myself">
+            <select
+              id={`${uid}-collecting`}
+              name="bulk-collecting"
+              value={collecting}
+              disabled={barBusy}
+              onChange={(e) => {
+                const v = e.target.value;
+                if (v === '' || v === 'on' || v === 'off') setCollecting(v);
+              }}
+              className={bulkSelectClass}
+            >
+              <option value="">No change</option>
+              <option value="on">On</option>
+              <option value="off">Off</option>
+            </select>
+          </BulkField>
+        )}
         {onApplyPhysical && (
           <>
             <BulkField id={`${uid}-at-home`} label="At home">
@@ -181,7 +258,7 @@ export const AlbumBulkBar: React.FC<AlbumBulkBarProps> = ({
         isOpen={confirming}
         title="Apply bulk edit"
         confirmLabel="Apply"
-        busy={busy}
+        busy={barBusy}
         onConfirm={() => void handleConfirm()}
         onCancel={() => setConfirming(false)}
       >
@@ -189,6 +266,51 @@ export const AlbumBulkBar: React.FC<AlbumBulkBarProps> = ({
           {`Set ${targetLabel}: ${summary.join(', ')}`}
         </p>
       </ConfirmDialog>
+      {actions && (
+        <>
+          <ConfirmDialog
+            isOpen={excluding}
+            title={`Exclude ${targetLabel}?`}
+            confirmLabel="Exclude"
+            busy={actions.busy}
+            onConfirm={() => {
+              void actions.excludeSelected(excludeReason).then((ok) => {
+                if (ok) {
+                  setExcludeReason('');
+                  setExcluding(false);
+                }
+              });
+            }}
+            onCancel={() => setExcluding(false)}
+          >
+            <div className="space-y-4">
+              <p className="text-xs sm:text-sm font-mono text-neutral-300">
+                TrackSeerr will never search for, request or add these albums again, including from playlists and lists.
+                They are unmonitored now. You can remove an exclusion later in Activity &rarr; Exclusions.
+              </p>
+              <div className="space-y-1.5">
+                <label
+                  htmlFor={`${uid}-exclude-reason`}
+                  className="block text-xs font-mono uppercase tracking-wider text-neutral-400"
+                >
+                  Reason (optional)
+                </label>
+                <input
+                  id={`${uid}-exclude-reason`}
+                  name="bulk-exclusion-reason"
+                  type="text"
+                  value={excludeReason}
+                  onChange={(e) => setExcludeReason(e.target.value)}
+                  disabled={actions.busy}
+                  placeholder="e.g. Disliked artist, low quality release"
+                  className="w-full h-9 sm:h-8 px-2.5 text-compact font-mono bg-[#0d0d0d] border border-[#2a2a2a] rounded-[3px] text-neutral-200 placeholder:text-neutral-600 focus:border-[#e5a00d] focus:outline-none transition-colors"
+                />
+              </div>
+            </div>
+          </ConfirmDialog>
+          {actions.picker.bulkIds !== null && <AddToCollectionModal picker={actions.picker} />}
+        </>
+      )}
     </>
   );
 };

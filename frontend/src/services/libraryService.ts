@@ -148,6 +148,36 @@ export async function searchAlbum(albumId: number | string): Promise<LidarrSearc
   return apiRequest<LidarrSearchResult>(`/api/library/albums/${albumId}/search`, { method: 'POST' });
 }
 
+/** Native mode, admin: search for the wanted songs of every selected album. */
+export async function searchAlbums(albumIds: ReadonlyArray<string | number>): Promise<Schema<'CommandResponse'>> {
+  return apiRequest<Schema<'CommandResponse'>>('/api/library/albums/search', {
+    method: 'POST',
+    body: { album_ids: albumIds.map(String) },
+  });
+}
+
+/** Native mode, admin: exclude every selected album. */
+export async function bulkExcludeAlbums(
+  albumIds: ReadonlyArray<string | number>,
+  reason?: string
+): Promise<Schema<'AlbumsExcludedResponse'>> {
+  return apiRequest<Schema<'AlbumsExcludedResponse'>>('/api/library/albums/bulk-exclude', {
+    method: 'POST',
+    body: { album_ids: albumIds.map(String), ...(reason ? { reason } : {}) },
+  });
+}
+
+/** Adds every selected album to a collection; albums already in it are skipped. */
+export async function addAlbumsToCollection(
+  collectionId: string,
+  albumIds: ReadonlyArray<string | number>
+): Promise<Schema<'CollectionAlbumsBulkResponse'>> {
+  return apiRequest<Schema<'CollectionAlbumsBulkResponse'>>(`/api/library/collections/${collectionId}/albums/bulk`, {
+    method: 'POST',
+    body: { album_ids: albumIds.map(String) },
+  });
+}
+
 /** Native mode, admin: blocklist the release behind an album's/track's files and queue a replacement search. */
 export async function rejectCurrentRelease(
   entity: 'album' | 'track',

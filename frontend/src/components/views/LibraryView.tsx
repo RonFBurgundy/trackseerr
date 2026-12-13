@@ -4,7 +4,6 @@ import type { UseLibraryReturn, LibraryTab } from '@/hooks/useLibrary';
 import type { AppRoute, LibraryRoute, NavigateOptions } from '@/hooks/useAppRoute';
 import { useLibraryDrilldown } from '@/hooks/useLibraryDrilldown';
 import type { AlbumItem, ArtistDiscographyAlbum, AudioPreviewTrack, DiscoveryItem, DiscoveryStatus, RequestItemOptions, User as UserModel } from '@/types/models';
-import { useAddToCollection } from '@/hooks/useAddToCollection';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { useLibraryManager } from '@/hooks/useLibraryManager';
 import { useLibrarySearch, type LibrarySearchItem } from '@/hooks/useLibrarySearch';
@@ -22,7 +21,6 @@ import { PageFrame } from '@/components/layout';
 import { SearchBar, TapeDeckButton, TabStrip, ToastBanner, CassetteLoader, OverflowMenu, type OverflowMenuItem } from '@/components/ui';
 import {
   AddArtistDialog,
-  AddToCollectionModal,
   AlbumDetailModal,
   AlbumsPanel,
   ArtistDetail,
@@ -241,8 +239,6 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
     if (lidarrMode && activeTab === 'collections') onSubChange('artists', { replace: true });
   }, [lidarrMode, activeTab, onSubChange]);
 
-  const picker = useAddToCollection(showToast, refresh);
-
   const handleDeleteCollection = useCallback(
     async (id: string, name: string): Promise<void> => {
       try {
@@ -267,13 +263,6 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       showToast(`Collection "${name}" created`);
     },
     [refresh, showToast]
-  );
-
-  const openCollectPicker = useCallback(
-    (album: AlbumItem): void => {
-      void picker.open(album);
-    },
-    [picker]
   );
 
   const openAlbumImport = useCallback(
@@ -366,7 +355,6 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
         canCollect={canCollect}
         lidarrMode={lidarrMode}
         onClose={drill.closeAlbum}
-        onCollect={openCollectPicker}
         onGoToArtist={drill.openArtist}
         onImportFiles={openAlbumImport}
         onRenameFiles={(album) => setRenameScope({ albumId: String(album.id), albumTitle: album.title || undefined })}
@@ -379,7 +367,6 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
         onToast={showToast}
         onOpenAlbum={(albumId) => onNavigate({ tab: 'library', sub: 'albums', detail: { albumId } })}
       />
-      <AddToCollectionModal picker={picker} />
       <ManualImportModal
         scope={importScope}
         onClose={() => setImportScope(null)}
@@ -458,8 +445,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             canCollect={canCollect}
             lidarrMode={lidarrMode}
             onBack={closeDetail}
-            onCollect={openCollectPicker}
-            onOpenAlbum={drill.openAlbum}
+                onOpenAlbum={drill.openAlbum}
             onImportAlbum={openAlbumImport}
             onRenameAlbum={(album) => setRenameScope({ albumId: String(album.id), albumTitle: album.title || undefined })}
             onRetagAlbum={(album) => setRetagScope({ albumId: String(album.id), albumTitle: album.title || undefined })}
@@ -776,6 +762,10 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
           reloadToken={catalogVersion}
           refreshToken={liveRefreshToken}
           onOpenAlbum={drill.openAlbum}
+          canCollect={canCollect}
+          onImportAlbum={openAlbumImport}
+          onRenameAlbum={(album) => setRenameScope({ albumId: String(album.id), albumTitle: album.title || undefined })}
+          onRetagAlbum={(album) => setRetagScope({ albumId: String(album.id), albumTitle: album.title || undefined })}
           toolbarSlot={toolbarSlot}
           footer={statsFooter}
           onModeChange={setListMode}

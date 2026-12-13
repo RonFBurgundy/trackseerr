@@ -9,10 +9,14 @@ export interface AddToCollectionModalProps {
 
 export const AddToCollectionModal: React.FC<AddToCollectionModalProps> = ({ picker }) => (
   <ObsidianModal
-    isOpen={picker.album !== null}
+    isOpen={picker.album !== null || picker.bulkIds !== null}
     onClose={picker.close}
     title="Add to Collection"
-    subtitle={`Select a collection to add "${picker.album?.title ?? ''}"`}
+    subtitle={
+      picker.bulkIds
+        ? `Select a collection to add ${picker.bulkIds.length.toLocaleString()} ${picker.bulkIds.length === 1 ? 'album' : 'albums'}`
+        : `Select a collection to add "${picker.album?.title ?? ''}"`
+    }
   >
     <div className="space-y-3">
       {picker.loading ? (
