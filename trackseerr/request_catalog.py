@@ -128,9 +128,12 @@ def _hydrate_album_tracks(
     album_details: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Hydrates an album's tracks from discovery metadata if not yet present in catalog."""
-    if not fill_missing:
-        existing_tracks = db.list_library_tracks(album_id=album_id)
-        if existing_tracks:
+    existing_tracks = db.list_library_tracks(album_id=album_id)
+    if existing_tracks:
+        if not fill_missing:
+            return existing_tracks
+        album = db.get_library_album(album_id)
+        if album and album.get("edition_pinned"):
             return existing_tracks
     if album_details is None:
         if not foreign_album_id:
