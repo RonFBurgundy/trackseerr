@@ -737,6 +737,66 @@ class ManualImportCandidateTrack(ApiModel):
     artist_id: Optional[str] = None
     artist_name: Optional[str] = None
     has_file: bool
+    in_library: bool = True
+    mb_recording_id: Optional[str] = None
+    release_id: Optional[str] = None
+
+
+class ManualImportSearchHit(ApiModel):
+    kind: Literal["library_album", "mb_album", "mb_song"]
+    album_id: Optional[str] = None
+    title: Optional[str] = None
+    artist_name: Optional[str] = None
+    artist_mbid: Optional[str] = None
+    year: Optional[int] = None
+    release_group_id: Optional[str] = None
+    recording_id: Optional[str] = None
+    length_seconds: Optional[float] = None
+    album_title: Optional[str] = None
+    primary_type: Optional[str] = None
+    secondary_types: Optional[list[str]] = None
+    first_release_date: Optional[str] = None
+
+
+class ManualImportSearchResponse(ApiModel):
+    hits: list[ManualImportSearchHit]
+    musicbrainz_unavailable: bool
+
+
+class ManualImportEdition(ApiModel):
+    release_id: str
+    title: Optional[str] = None
+    date: Optional[str] = None
+    country: Optional[str] = None
+    status: Optional[str] = None
+    track_count: Optional[int] = None
+    formats: list[str] = Field(default_factory=list)
+
+
+class ManualImportEditionsResponse(ApiModel):
+    current_release_id: Optional[str] = None
+    editions: list[ManualImportEdition]
+
+
+class ManualImportReleaseGroupRef(ApiModel):
+    id: str
+    title: str
+    primary_type: Optional[str] = None
+    secondary_types: list[str] = Field(default_factory=list)
+    first_release_date: Optional[str] = None
+
+
+class ManualImportEnsureTrackRequest(ApiModel):
+    release_group: ManualImportReleaseGroupRef
+    release_id: str
+    recording_id: str
+    artist_mbid: Optional[str] = None
+    artist_name: str
+
+
+class ManualImportEnsureTrackResponse(ApiModel):
+    album_id: str
+    track: ManualImportCandidateTrack
 
 
 class ManualImportScanItem(ApiModel):

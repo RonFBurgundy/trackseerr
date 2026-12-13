@@ -11,7 +11,9 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 
-from trackseerr import delay_gate
+from trackseerr import delay_gate, manual_import_catalog
+from trackseerr.clients.discovery import DiscoveryClient
+from trackseerr.clients.mbid_enricher import MbidEnricherClient
 from trackseerr.acquisition_coordinator import _to_quality_profile
 from trackseerr.download_roots import allowed_roots_for_all_clients
 from trackseerr.item_history import TRIGGER_MANUAL_IMPORT, TRIGGER_USER, GrabTrigger, emit, provenance
@@ -40,6 +42,8 @@ from trackseerr.track_matching import (
 from trackseerr.api.dependencies import (
     actor_id,
     get_db,
+    get_discovery_client,
+    get_mbid_enricher,
     get_media_client,
     require_admin,
     require_core_tier,
@@ -49,7 +53,11 @@ from trackseerr.api.schemas.library import (
     FingerprintResponse,
     ManualImportCandidateTrack,
     ManualImportCommitResponse,
+    ManualImportEditionsResponse,
+    ManualImportEnsureTrackRequest,
+    ManualImportEnsureTrackResponse,
     ManualImportScanItem,
+    ManualImportSearchResponse,
 )
 from trackseerr.media_servers import as_media_server
 from trackseerr.media_servers.refresh_scheduler import request_library_refresh
@@ -118,33 +126,6 @@ def _scan_fallback_tags(p: Path) -> dict[str, Any]:
         "file_path": str(p),
     }
 
-def _candidate_tracks(db: Database, tracks: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Tracks in the manual-import picker shape, with artist/album names and whether a library file exists."""
-    artist_names: dict[str, str] = {}
-    album_titles: dict[str, str] = {}
-    out: list[dict[str, Any]] = []
-    for t in tracks:
-        art_id = t.get("artist_id")
-        if art_id and art_id not in artist_names:
-            art = db.get_library_artist(art_id)
-            artist_names[art_id] = art["name"] if art else "Unknown Artist"
-        alb_id = t.get("album_id")
-        if alb_id and alb_id not in album_titles:
-            alb = db.get_library_album(alb_id)
-            album_titles[alb_id] = alb["title"] if alb else "Unknown Album"
-        out.append({
-            "id": t["id"],
-            "title": t.get("title"),
-            "track_number": t.get("track_number"),
-            "disc_number": t.get("disc_number"),
-            "album_id": alb_id,
-            "album_title": album_titles.get(alb_id) if alb_id else None,
-            "artist_id": art_id,
-            "artist_name": artist_names.get(art_id) if art_id else None,
-            "has_file": db.get_library_file_for_track(t["id"]) is not None,
-        })
-    return out
-
 def _tracks_without_file(db: Database, tracks: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [t for t in tracks if db.get_library_file_for_track(t["id"]) is None]
 
@@ -208,7 +189,7 @@ def _unscoped_match_fields(db: Database, item: dict[str, Any]) -> dict[str, Any]
         strength = "none"
     candidates: list[dict[str, Any]] = []
     if item["matched_album_id"]:
-        candidates = _candidate_tracks(db, db.list_library_tracks(album_id=item["matched_album_id"], limit=1000))
+        candidates = manual_import_catalog.candidate_tracks(db, db.list_library_tracks(album_id=item["matched_album_id"], limit=1000))
     return {
         "match_strength": strength,
         "suggested_track_id": item["matched_track_id"],
@@ -323,7 +304,7 @@ def manual_import_scan(  # noqa: C901
         if req.album_id:
             scoped_tracks = _tracks_without_file(db, db.list_library_tracks(album_id=req.album_id, limit=1000))
 
-    all_candidates = _candidate_tracks(db, scoped_tracks) if scoped_tracks is not None else []
+    all_candidates = manual_import_catalog.candidate_tracks(db, scoped_tracks) if scoped_tracks is not None else []
     remaining = list(scoped_tracks) if scoped_tracks is not None else []
 
     results: list[dict[str, Any]] = []
@@ -345,7 +326,68 @@ def manual_import_album_tracks(
     """An album's tracks in the manual-import picker shape (``has_file`` marks tracks that already have a file)."""
     if db.get_library_album(album_id) is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Album not found")
-    return _candidate_tracks(db, db.list_library_tracks(album_id=album_id, limit=1000))
+    return manual_import_catalog.candidate_tracks(db, db.list_library_tracks(album_id=album_id, limit=1000))
+
+
+@router.get("/manual-import/search", dependencies=[Depends(require_core_tier), Depends(native_only)], response_model=ManualImportSearchResponse, response_model_exclude_unset=True)
+def manual_import_search(
+    q: str = Query(..., min_length=2),
+    artist: Optional[str] = Query(None),
+    db: Database = Depends(get_db),
+    enricher: MbidEnricherClient = Depends(get_mbid_enricher),
+    _admin: dict[str, Any] = Depends(require_admin),
+) -> dict[str, Any]:
+    """Search library albums and MusicBrainz songs/albums for manual import."""
+    return manual_import_catalog.search_targets(db, enricher, q, artist)
+
+
+@router.get("/manual-import/editions", dependencies=[Depends(require_core_tier), Depends(native_only)], response_model=ManualImportEditionsResponse, response_model_exclude_unset=True)
+def manual_import_editions(
+    release_group_id: str = Query(..., min_length=1),
+    album_id: Optional[str] = Query(None),
+    db: Database = Depends(get_db),
+    enricher: MbidEnricherClient = Depends(get_mbid_enricher),
+    _admin: dict[str, Any] = Depends(require_admin),
+) -> dict[str, Any]:
+    """List MusicBrainz editions for a release group."""
+    return manual_import_catalog.album_editions(db, enricher, release_group_id, album_id)
+
+
+@router.get("/manual-import/edition-tracks", dependencies=[Depends(require_core_tier), Depends(native_only)], response_model=list[ManualImportCandidateTrack], response_model_exclude_unset=True)
+def manual_import_edition_tracks(
+    release_group_id: str = Query(..., min_length=1),
+    release_id: str = Query(..., min_length=1),
+    album_id: Optional[str] = Query(None),
+    db: Database = Depends(get_db),
+    enricher: MbidEnricherClient = Depends(get_mbid_enricher),
+    _admin: dict[str, Any] = Depends(require_admin),
+) -> list[dict[str, Any]]:
+    """Return an edition's tracklist merged with any existing library album tracks."""
+    return manual_import_catalog.edition_tracks(db, enricher, release_group_id, release_id, album_id)
+
+
+@router.post("/manual-import/ensure-track", dependencies=[Depends(require_core_tier), Depends(native_only), Depends(track_admin_actor)], response_model=ManualImportEnsureTrackResponse, response_model_exclude_unset=True)
+def manual_import_ensure_track(
+    body: ManualImportEnsureTrackRequest,
+    db: Database = Depends(get_db),
+    enricher: MbidEnricherClient = Depends(get_mbid_enricher),
+    discovery_client: DiscoveryClient = Depends(get_discovery_client),
+    _admin: dict[str, Any] = Depends(require_admin),
+) -> dict[str, Any]:
+    """Ensure the artist, release-group album, and edition track exist in the library before import."""
+    try:
+        return manual_import_catalog.ensure_track(
+            db,
+            enricher,
+            discovery_client,
+            release_group=body.release_group.model_dump(),
+            release_id=body.release_id,
+            recording_id=body.recording_id,
+            artist_mbid=body.artist_mbid,
+            artist_name=body.artist_name,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 @dataclass
 class _CommitRun:
