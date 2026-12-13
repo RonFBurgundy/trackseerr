@@ -312,3 +312,17 @@ def test_fill_from_search_uses_primary_credit(db: Database, tmp_path: Path):
     searched_artist = enricher.search_recordings.call_args[0][0]
     assert searched_artist == "Bob Marley & The Wailers"
     assert counts["filled"] == 1
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("Song (Radio Edit)", "Song (Radio Edit)"),
+        ("Song - Edit", "Song - Edit"),
+        ("Song (Original Mix)", "Song (Original Mix)"),
+        ("Song (Single Version)", "Song (Single Version)"),
+        ("Song – Bonus Track", "Song"),
+    ],
+)
+def test_search_title_keeps_version_words_and_strips_en_dash_noise(raw: str, expected: str):
+    assert search_title(raw) == expected
