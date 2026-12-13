@@ -462,13 +462,38 @@ def _fetch_pinned_release_tracks(
     return None
 
 
-def _build_slot_map(rows: list[dict[str, Any]]) -> dict[tuple[int, int], dict[str, Any]]:
-    """Map ``(disc_number, track_number)`` to an existing row, preferring non-placeholder titles."""
+def _list_all_album_tracks(db: Database, album_id: str) -> list[dict[str, Any]]:
+    """Return every library track row for ``album_id`` by paginating in 500-row chunks."""
+    rows: list[dict[str, Any]] = []
+    offset = 0
+    page_size = 500
+    while True:
+        page = db.list_library_tracks(album_id=album_id, limit=page_size, offset=offset)
+        rows.extend(page)
+        if len(page) < page_size:
+            return rows
+        offset += page_size
+
+
+def _slot_rank(row: dict[str, Any], db: Optional[Database] = None) -> tuple[int, int]:
+    """Rank a track row for slot deduplication: real title > fileless placeholder > filed placeholder."""
+    if not is_placeholder_track_title(row.get("title")):
+        return (2, 0)
+    has_file = bool(row.get("has_file"))
+    if not has_file and db is not None and row.get("id"):
+        has_file = db.get_library_file_for_track(str(row["id"])) is not None
+    return (0, 0) if has_file else (1, 0)
+
+
+def _build_slot_map(
+    rows: list[dict[str, Any]], db: Optional[Database] = None
+) -> dict[tuple[int, int], dict[str, Any]]:
+    """Map ``(disc_number, track_number)`` to an existing row, preferring real titles then fileless placeholders."""
     slot_map: dict[tuple[int, int], dict[str, Any]] = {}
     for row in rows:
         slot = (int(row.get("disc_number") or 1), int(row.get("track_number") or 1))
         existing = slot_map.get(slot)
-        if existing is None or is_placeholder_track_title(existing.get("title")):
+        if existing is None or _slot_rank(row, db) > _slot_rank(existing, db):
             slot_map[slot] = row
     return slot_map
 
@@ -504,15 +529,30 @@ def _placeholder_slot(
     return slot_row
 
 
-def _drop_placeholder_rows(db: Database, album_id: str, fetched_titles: list[str]) -> None:
-    """Remove leftover fileless placeholder rows when the fetched tracklist has only real titles."""
-    if not fetched_titles or any(is_placeholder_track_title(t) for t in fetched_titles):
+def _drop_placeholder_rows(
+    db: Database, album_id: str, fetched_slots: dict[tuple[int, int], str]
+) -> None:
+    """Remove leftover fileless placeholder rows when fetched tracks include at least one real title."""
+    if not any(not is_placeholder_track_title(title) for title in fetched_slots.values()):
         return
+    fetched_placeholder_slots = {
+        slot for slot, title in fetched_slots.items() if is_placeholder_track_title(title)
+    }
+    active_track_ids = {
+        str(d["track_id"]) for d in db.list_active_downloads() if d.get("track_id")
+    }
     removed = 0
-    for row in db.list_library_tracks(album_id=album_id, limit=1000):
-        if is_placeholder_track_title(row.get("title")) and db.get_library_file_for_track(str(row["id"])) is None:
-            if db.delete_library_track(str(row["id"])):
-                removed += 1
+    for row in _list_all_album_tracks(db, album_id):
+        if not is_placeholder_track_title(row.get("title")):
+            continue
+        slot = (int(row.get("disc_number") or 1), int(row.get("track_number") or 1))
+        if slot in fetched_placeholder_slots:
+            continue
+        row_id = str(row["id"])
+        if row_id in active_track_ids or db.get_library_file_for_track(row_id) is not None:
+            continue
+        if db.delete_library_track(row_id):
+            removed += 1
     if removed > 0:
         logger.info("Removed %d placeholder song row(s) from album %s", removed, album_id)
 
@@ -523,13 +563,13 @@ def _upsert_rg_track(
     monitor_opt: str,
     slot_map: dict[tuple[int, int], dict[str, Any]],
     trk: dict[str, Any],
-    fetched_titles: list[str],
+    fetched_slots: dict[tuple[int, int], str],
 ) -> None:
     """Resolve and upsert a single MusicBrainz release-group track, reusing fileless placeholders."""
     trk_title = trk.get("title") or "Unknown Track"
-    fetched_titles.append(trk_title)
     trk_num = int(trk.get("track_number") or 1)
     disc_num = int(trk.get("disc_number") or 1)
+    fetched_slots[(disc_num, trk_num)] = trk_title
     if _skip_placeholder_over_real(slot_map, disc_num, trk_num, trk_title):
         return
     dur = trk.get("duration_seconds")
@@ -602,11 +642,11 @@ def _hydrate_release_group_tracks(
         _store_total_tracks(st.db, album_id, len(tracks), authoritative=bool(pinned_release_id))
         monitor_opt = st.artist.get("monitor_option", "all")
         with album_hydration_lock(album_id):
-            slot_map = _build_slot_map(st.db.list_library_tracks(album_id=album_id, limit=1000))
-            fetched_titles: list[str] = []
+            slot_map = _build_slot_map(_list_all_album_tracks(st.db, album_id), db=st.db)
+            fetched_slots: dict[tuple[int, int], str] = {}
             for trk in tracks:
-                _upsert_rg_track(st, album_id, monitor_opt, slot_map, trk, fetched_titles)
-            _drop_placeholder_rows(st.db, album_id, fetched_titles)
+                _upsert_rg_track(st, album_id, monitor_opt, slot_map, trk, fetched_slots)
+            _drop_placeholder_rows(st.db, album_id, fetched_slots)
             st.db.merge_album_track_twins(album_id)
 
 
@@ -952,13 +992,13 @@ def _hydrate_deezer_album_tracks(
     if album_details and isinstance(album_details.get("tracks"), list):
         monitor_opt = st.artist.get("monitor_option", "all")
         with album_hydration_lock(album_id):
-            slot_map = _build_slot_map(st.db.list_library_tracks(album_id=album_id, limit=1000))
-            fetched_titles: list[str] = []
+            slot_map = _build_slot_map(_list_all_album_tracks(st.db, album_id), db=st.db)
+            fetched_slots: dict[tuple[int, int], str] = {}
             for trk in album_details["tracks"]:
                 trk_title = trk.get("title") or "Unknown Track"
-                fetched_titles.append(trk_title)
                 trk_num = int(trk.get("track_number") or 1)
                 disc_num = int(trk.get("disc_number") or 1)
+                fetched_slots[(disc_num, trk_num)] = trk_title
                 if _skip_placeholder_over_real(slot_map, disc_num, trk_num, trk_title):
                     continue
                 foreign_track_id = trk.get("id")
@@ -1005,7 +1045,8 @@ def _hydrate_deezer_album_tracks(
                     )
                 )
                 slot_map[(disc_num, trk_num)] = saved
-            _drop_placeholder_rows(st.db, album_id, fetched_titles)
+            _drop_placeholder_rows(st.db, album_id, fetched_slots)
+            st.db.merge_album_track_twins(album_id)
 
 
 def _sync_deezer_discography(st: _RefreshState) -> None:

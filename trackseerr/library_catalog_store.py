@@ -1937,6 +1937,14 @@ class LibraryCatalogStoreMixin:
                 "catalog_seeded_at = NULL, catalog_seed_status = NULL WHERE catalog_track_id = ?",
                 (tid,),
             )
+            self.conn.execute(
+                "DELETE FROM pending_releases WHERE track_id = ?",
+                (tid,),
+            )
+            self.conn.execute(
+                "UPDATE media_issues SET track_id = NULL WHERE track_id = ?",
+                (tid,),
+            )
             cur = self.conn.execute(
                 "DELETE FROM library_tracks WHERE id = ?",
                 (tid,),
