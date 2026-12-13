@@ -28,6 +28,7 @@ from typing import Any, Callable, Optional
 import httpx
 
 from trackseerr import lidarr_library
+from trackseerr.album_track_hydration import pinned_release_tracks
 from trackseerr.clients.lidarr import LidarrApiError, LidarrClient
 from trackseerr.clients.mbid_enricher import MbidEnricherClient
 from trackseerr.exclusions import find_exclusion
@@ -226,7 +227,14 @@ def _hydrate_album_tracks(
     db: Database, enricher: MbidEnricherClient, artist_id: str, album_id: str, rg_id: str
 ) -> None:
     """Fills the album's tracklist from MusicBrainz; tracks already present keep their monitored flag."""
-    for trk in enricher.get_release_group_tracks(rg_id) or []:
+    album = db.get_library_album(album_id)
+    if album and album.get("edition_pinned"):
+        tracks = pinned_release_tracks(enricher, album)
+        if tracks is None:
+            return
+    else:
+        tracks = enricher.get_release_group_tracks(rg_id) or []
+    for trk in tracks:
         title = trk.get("title") or "Unknown Track"
         number = int(trk.get("track_number") or 1)
         existing = db.get_library_track_by_title(

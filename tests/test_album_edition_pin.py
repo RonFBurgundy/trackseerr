@@ -7,11 +7,14 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from trackseerr.artist_refresh import refresh_single_artist
+from trackseerr.album_track_hydration import clear_negative_cache, hydrate_album_tracks
+from trackseerr.artist_refresh import _hydrate_deezer_album_tracks, _RefreshState, _update_album_from_release_group, refresh_single_artist
 from trackseerr.clients.mbid_enricher import MbidEnricherClient
+from trackseerr.list_monitoring import _hydrate_album_tracks as list_hydrate_album_tracks
 from trackseerr.mediacover import mediacover_service
 from trackseerr.models import LibraryAlbum, LibraryArtist
 from trackseerr.release_matching import _match_one_album, match_album_releases
+from trackseerr.request_catalog import _hydrate_album_tracks as catalog_hydrate_album_tracks
 from trackseerr.storage import SCHEMA_VERSION, Database
 
 
@@ -273,3 +276,195 @@ def test_auto_release_match_skips_pinned_album(db: Database):
     batch_counts = match_album_releases(db, enricher)
     assert batch_counts["matched"] == 0
     enricher.get_release_group_releases.assert_not_called()
+
+
+def test_deezer_fallback_skips_pinned_album(db: Database):
+    _seed_artist_and_album(db)
+    db.set_album_edition("alb-pin-1", "rel-deluxe", pinned=True)
+    db.upsert_library_track(
+        {
+            "id": "existing-trk-1",
+            "album_id": "alb-pin-1",
+            "artist_id": "art-pin-1",
+            "title": "Pinned Track 1",
+            "track_number": 1,
+            "disc_number": 2,
+            "monitored": True,
+        }
+    )
+
+    discovery = _make_discovery()
+    discovery.get_album_details.return_value = {
+        "track_count": 2,
+        "tracks": [
+            {"id": "dz-1", "title": "Deezer Track 1", "track_number": 1, "disc_number": 1, "duration_seconds": 180.0},
+            {"id": "dz-2", "title": "Deezer Track 2", "track_number": 2, "disc_number": 1, "duration_seconds": 200.0},
+        ],
+    }
+    enricher = _make_enricher(default_tracks=[], releases=[])
+    st = _RefreshState(
+        artist_id="art-pin-1",
+        artist={"id": "art-pin-1", "name": "Pin Artist", "monitor_option": "all"},
+        db=db,
+        enricher=enricher,
+        discovery_client=discovery,
+        force=False,
+        artist_name="Pin Artist",
+        metadata_profile=None,
+        mbid="mbid-pin-art",
+        foreign_artist_id="dz-art-1",
+    )
+
+    _hydrate_deezer_album_tracks(st, "dz-alb-1", "alb-pin-1")
+
+    discovery.get_album_details.assert_not_called()
+    tracks = db.list_library_tracks(album_id="alb-pin-1", limit=100)
+    assert len(tracks) == 1
+    assert tracks[0]["id"] == "existing-trk-1"
+    assert tracks[0]["title"] == "Pinned Track 1"
+
+
+def test_hydrate_album_tracks_uses_pinned_release(db: Database):
+    clear_negative_cache()
+    _seed_artist_and_album(db)
+    db.set_album_edition("alb-pin-1", "rel-deluxe", pinned=True)
+
+    enricher = _make_enricher(
+        default_tracks=_default_12_tracks(),
+        releases=[_deluxe_16_release("rel-deluxe")],
+    )
+
+    created = hydrate_album_tracks(db, enricher, "alb-pin-1")
+    assert created == 16
+    tracks = db.list_library_tracks(album_id="alb-pin-1", limit=100)
+    assert len(tracks) == 16
+    assert any(t["disc_number"] == 2 for t in tracks)
+    enricher.get_release_group_tracks.assert_not_called()
+
+
+def test_hydrate_album_tracks_pinned_missing_skips_without_negative_cache(db: Database):
+    clear_negative_cache()
+    _seed_artist_and_album(db)
+    db.set_album_edition("alb-pin-1", "rel-missing", pinned=True)
+
+    enricher = _make_enricher(
+        default_tracks=_default_12_tracks(),
+        releases=[_deluxe_16_release("rel-other")],
+    )
+
+    created = hydrate_album_tracks(db, enricher, "alb-pin-1")
+    assert created == 0
+    assert db.list_library_tracks(album_id="alb-pin-1", limit=100) == []
+    enricher.get_release_group_tracks.assert_not_called()
+
+    # Subsequent call after release appears must not be blocked by negative cache.
+    enricher.get_release_group_releases.return_value = [_deluxe_16_release("rel-missing")]
+    assert hydrate_album_tracks(db, enricher, "alb-pin-1") == 16
+
+
+def test_list_monitoring_hydrate_uses_pinned_release(db: Database):
+    _seed_artist_and_album(db)
+    db.set_album_edition("alb-pin-1", "rel-deluxe", pinned=True)
+
+    enricher = _make_enricher(
+        default_tracks=_default_12_tracks(),
+        releases=[_deluxe_16_release("rel-deluxe")],
+    )
+
+    list_hydrate_album_tracks(db, enricher, "art-pin-1", "alb-pin-1", "rg-pin-1")
+
+    tracks = db.list_library_tracks(album_id="alb-pin-1", limit=100)
+    assert len(tracks) == 16
+    assert any(t["disc_number"] == 2 for t in tracks)
+    enricher.get_release_group_tracks.assert_not_called()
+
+
+def test_request_catalog_fill_missing_leaves_pinned_album_alone(db: Database):
+    _seed_artist_and_album(db)
+    db.set_album_edition("alb-pin-1", "rel-deluxe", pinned=True)
+    db.upsert_library_track(
+        {
+            "id": "pinned-trk-1",
+            "album_id": "alb-pin-1",
+            "artist_id": "art-pin-1",
+            "title": "Pinned Track 1",
+            "track_number": 1,
+            "disc_number": 1,
+            "monitored": True,
+        }
+    )
+
+    discovery = _make_discovery()
+    discovery.get_album_details.return_value = {
+        "tracks": [
+            {"id": "dz-1", "title": "Deezer Replacement", "track_number": 1, "disc_number": 1, "duration_seconds": 180.0},
+            {"id": "dz-2", "title": "Deezer Extra", "track_number": 2, "disc_number": 1, "duration_seconds": 190.0},
+        ]
+    }
+
+    result = catalog_hydrate_album_tracks(
+        db, discovery, "art-pin-1", "alb-pin-1", "dz-alb-1", fill_missing=True
+    )
+
+    discovery.get_album_details.assert_not_called()
+    assert len(result) == 1
+    assert result[0]["id"] == "pinned-trk-1"
+    tracks = db.list_library_tracks(album_id="alb-pin-1", limit=100)
+    assert len(tracks) == 1
+    assert tracks[0]["title"] == "Pinned Track 1"
+
+
+def test_update_album_from_release_group_change_clears_pin(db: Database):
+    _seed_artist_and_album(db, rg_id="rg-old")
+    db.set_album_edition("alb-pin-1", "rel-deluxe", pinned=True)
+    existing = db.get_library_album("alb-pin-1")
+    assert existing is not None
+
+    _update_album_from_release_group(db, existing, {"id": "rg-new", "title": "Pin Album"}, "rg-new")
+
+    after = db.get_library_album("alb-pin-1")
+    assert after is not None
+    assert after["mb_release_group_id"] == "rg-new"
+    assert after["mb_release_id"] == ""
+    assert after["edition_pinned"] is False
+
+
+def test_refresh_pinned_total_tracks_not_below_filed_count(db: Database):
+    _seed_artist_and_album(db)
+    db.set_album_edition("alb-pin-1", "rel-deluxe", pinned=True)
+    # 16 tracks on pinned release, plus 1 extra filed track (17 filed total).
+    for i in range(1, 18):
+        trk_id = f"filed-trk-{i}"
+        db.upsert_library_track(
+            {
+                "id": trk_id,
+                "album_id": "alb-pin-1",
+                "artist_id": "art-pin-1",
+                "title": f"Filed Track {i}",
+                "track_number": i,
+                "disc_number": 1,
+                "monitored": True,
+            }
+        )
+        with db._lock:
+            db.conn.execute(
+                "INSERT INTO library_files "
+                "(id, track_id, file_path, relative_path, codec, quality_name, size_bytes) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (f"file-{i}", trk_id, f"/music/t{i}.flac", f"t{i}.flac", "FLAC", "FLAC", 1000),
+            )
+            db.conn.commit()
+
+    enricher = _make_enricher(
+        default_tracks=_default_12_tracks(),
+        releases=[_deluxe_16_release("rel-deluxe")],
+    )
+    discovery = _make_discovery()
+
+    with patch.object(mediacover_service, "ensure_artwork", return_value=Path("/tmp/cover.jpg")):
+        result = refresh_single_artist(artist_id="art-pin-1", db=db, enricher=enricher, discovery_client=discovery)
+
+    assert result["success"] is True
+    after = db.get_library_album("alb-pin-1")
+    assert after is not None
+    assert after["total_tracks"] == 17

@@ -21,6 +21,7 @@ from typing import Any, Iterator, Optional
 from trackseerr.clients.discovery import DiscoveryClient
 from trackseerr.clients.mbid_enricher import MbidEnricherClient
 from trackseerr.library_monitoring import hydrated_track_monitored
+from trackseerr.match_suggestions import _release_tracks
 from trackseerr.models import LibraryTrack
 from trackseerr.request_catalog import DISCOVERY_ERRORS
 from trackseerr.storage import Database, clean_library_name
@@ -91,6 +92,29 @@ _MBID_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F
 
 def _is_mbid(value: str) -> bool:
     return bool(_MBID_RE.match(value))
+
+
+def pinned_release_tracks(
+    enricher: MbidEnricherClient,
+    album: Optional[dict[str, Any]],
+    *,
+    force: bool = False,
+) -> Optional[list[dict[str, Any]]]:
+    """Fetch the tracklist for a pinned album's MusicBrainz release, or None if unpinned or unavailable."""
+    if not album or not album.get("edition_pinned"):
+        return None
+    rg_id = str(album.get("mb_release_group_id") or "").strip()
+    release_id = str(album.get("mb_release_id") or "").strip()
+    if not rg_id or not release_id:
+        return None
+    releases = enricher.get_release_group_releases(rg_id, force=force)
+    for rel in releases or []:
+        if str(rel.get("id") or "").strip() == release_id:
+            tracks = _release_tracks(rel)
+            if tracks:
+                return tracks
+            break
+    return None
 
 
 def _fetch_tracks(
@@ -218,10 +242,17 @@ def hydrate_album_tracks(
         album = db.get_library_album(album_id)
         if album is None or db.list_library_tracks(album_id=album_id, limit=1):
             return 0
+        pinned = bool(album.get("edition_pinned"))
         rg_id = str(album.get("mb_release_group_id") or "").strip()
         foreign_album_id = str(album.get("foreign_album_id") or "").strip()
-        use_discovery = not rg_id and discovery is not None and bool(foreign_album_id) and not _is_mbid(foreign_album_id)
-        if not rg_id and not use_discovery:
+        use_discovery = (
+            not pinned
+            and not rg_id
+            and discovery is not None
+            and bool(foreign_album_id)
+            and not _is_mbid(foreign_album_id)
+        )
+        if not pinned and not rg_id and not use_discovery:
             return 0
         budget = remaining()
         if budget <= 0:
@@ -232,7 +263,11 @@ def hydrate_album_tracks(
         option = str((artist or {}).get("monitor_option") or "")
         follow_album = bool(album.get("monitored")) and bool((artist or {}).get("monitored", True))
 
-        if rg_id:
+        if pinned:
+            fetched = pinned_release_tracks(enricher, album)
+            if not fetched:
+                return 0
+        elif rg_id:
             fetched = _fetch_tracks(enricher, rg_id, budget)
         elif discovery is not None:
             fetched = _fetch_discovery_tracks(discovery, foreign_album_id)

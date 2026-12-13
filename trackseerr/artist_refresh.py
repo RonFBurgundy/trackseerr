@@ -13,13 +13,12 @@ import requests
 
 from trackseerr import art_pipeline
 from trackseerr.album_years import merge_album_year, merge_release_date, normalize_release_date, plausible_year
-from trackseerr.match_suggestions import _release_tracks
 from trackseerr.mb_metadata_store import get_shared_discovery_client, get_shared_enricher
 from trackseerr.track_matching import (
     reconcile_audio_file_to_track,
 )
 from trackseerr.clients.discovery import DiscoveryClient
-from trackseerr.album_track_hydration import album_hydration_lock
+from trackseerr.album_track_hydration import album_hydration_lock, pinned_release_tracks
 from trackseerr.clients.mbid_enricher import MbidEnricherClient, VARIOUS_ARTISTS_MBID, artist_name_key
 from trackseerr.library_monitoring import (
     album_monitored_for_option,
@@ -59,16 +58,30 @@ def _rg_release_date(rg: dict[str, Any]) -> Optional[str]:
     """Release date of an enricher release group (``first_release_date``; legacy ``release_date`` accepted)."""
     return rg.get("first_release_date") or rg.get("release_date") or None
 
+def _filed_track_count(db: Database, album_id: str) -> int:
+    """Count of tracks on ``album_id`` that have at least one file."""
+    with db.reader() as conn:
+        row = conn.execute(
+            "SELECT COUNT(*) FROM library_tracks t WHERE t.album_id = ? "
+            "AND EXISTS (SELECT 1 FROM library_files f WHERE f.track_id = t.id)",
+            (str(album_id),),
+        ).fetchone()
+    return int(row[0]) if row else 0
+
+
 def _store_total_tracks(db: Database, album_id: str, count: Any, authoritative: bool = False) -> None:
     """Persists a provider-reported release track count on ``library_albums.total_tracks`` (ignored when unknown).
 
     Rule: the stored value only ever grows (``max(existing, new)``), because a provider may describe a shorter edition
     (Deezer's standard cut, a MusicBrainz first release without bonus discs) than the one already recorded. Pass
-    ``authoritative=True`` only for a full MusicBrainz release with all media, which may replace the value outright.
+    ``authoritative=True`` only for a full MusicBrainz release with all media, which may replace the value outright
+    (never below the album's count of tracks that have files).
     """
     n = _positive_int(count)
     if n is None:
         return
+    if authoritative:
+        n = max(n, _filed_track_count(db, album_id))
     db.set_library_album_total_tracks(album_id, n, authoritative=authoritative)
 
 def _album_track_counts(db: Database, artist_id: str) -> tuple[dict[str, int], dict[str, int]]:
@@ -314,7 +327,8 @@ def _update_album_from_release_group(
     """Update existing library album with MusicBrainz release group attributes."""
     upd_album: list[str] = []
     upd_params: list[Any] = []
-    if rg_id and existing_alb.get("mb_release_group_id") != rg_id:
+    rg_changed = bool(rg_id and existing_alb.get("mb_release_group_id") != rg_id)
+    if rg_changed:
         upd_album.append("mb_release_group_id = ?")
         upd_params.append(rg_id)
     if _art_missing(existing_alb.get("cover_url")) and rg.get("cover_url"):
@@ -332,6 +346,8 @@ def _update_album_from_release_group(
         with db._lock:
             db.conn.execute(alb_sql, upd_params)
             db.conn.commit()
+    if rg_changed:
+        db.set_album_edition(str(existing_alb["id"]), "", pinned=False)
 
 
 def _upsert_album_for_release_group(st: _RefreshState, rg: dict[str, Any]) -> tuple[Optional[str], bool]:
@@ -432,17 +448,16 @@ def _fetch_pinned_release_tracks(
     if st.source_unavailable:
         logger.info("Skipping hydration for pinned album %s: MusicBrainz unavailable", album_id)
         return None
-    releases = st.enricher.get_release_group_releases(rg_id, force=st.force)
+    tracks = pinned_release_tracks(
+        st.enricher,
+        {"edition_pinned": True, "mb_release_group_id": rg_id, "mb_release_id": release_id},
+        force=st.force,
+    )
     if not st.enricher.source_available():
         st.source_unavailable = True
-    target = str(release_id).strip()
-    for rel in releases or []:
-        if str(rel.get("id") or "").strip() == target:
-            tracks = _release_tracks(rel)
-            if tracks:
-                return tracks
-            break
-    logger.info("Skipping hydration for pinned album %s: pinned release %s not found", album_id, target)
+    if tracks:
+        return tracks
+    logger.info("Skipping hydration for pinned album %s: pinned release %s not found", album_id, str(release_id).strip())
     return None
 
 
@@ -847,6 +862,10 @@ def _hydrate_deezer_album_tracks(
     st: _RefreshState, foreign_album_id: Any, album_id: str
 ) -> None:
     """Hydrate canonical tracks for a monitored Deezer album."""
+    album = st.db.get_library_album(album_id)
+    if album and album.get("edition_pinned"):
+        logger.debug("Skipping Deezer track hydration for pinned album %s", album_id)
+        return
     album_details = None
     try:
         album_details = st.discovery_client.get_album_details(foreign_album_id, force=st.force)
