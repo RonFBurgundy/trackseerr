@@ -97,7 +97,7 @@ const ForMeRowSection: React.FC<ForMeRowSectionProps> = React.memo(({
       onNearEnd={handleNearEnd}
     >
       {row.items.map((item) => {
-        const resolved = effectiveStatus(item.status, item.id, requestedIds);
+        const resolved = effectiveStatus(item.status, item.id, requestedIds, item.request_id);
         const status: DiscoveryStatus = requestingId === item.id ? 'processing' : resolved;
         const isPlayingThis = currentPreviewTrackId === item.id && isPreviewPlaying;
 

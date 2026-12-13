@@ -74,7 +74,9 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = React.memo(({
     ? { tone: 'success', label: 'IN LIBRARY', hint: 'In library' }
     : status === 'collecting'
       ? { tone: 'collecting', label: 'GETTING IT', hint: 'Getting it myself' }
-      : releaseBadge;
+      : status === 'partial' || item.status === 'partial'
+        ? getReleaseStatusMeta('partial', null)
+        : releaseBadge;
 
   return (
     <MachinedCard

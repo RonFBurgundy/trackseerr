@@ -58,7 +58,7 @@ export const DiscoveryAlbumModal: React.FC<DiscoveryAlbumModalProps> = ({
   collectingBusy = false,
   onSetCollecting,
 }) => {
-  const serverStatus = effectiveStatus(album.status, album.id, requestedIds);
+  const serverStatus = effectiveStatus(album.status, album.id, requestedIds, album.request_id);
   // The toggle answers at once; the server status catches up the next time the album opens.
   const [collectingOverride, setCollectingOverride] = useState<boolean | null>(null);
   // Once the server status (or library id) changes, it wins over the optimistic answer.
@@ -110,7 +110,7 @@ export const DiscoveryAlbumModal: React.FC<DiscoveryAlbumModalProps> = ({
   }
   const isInLibrary = isOwnedStatus(albumStatus);
   // Reports are about media we have, so only for items that are (partly) in the library.
-  const canReport = isInLibrary || albumStatus === 'partial';
+  const canReport = isInLibrary || albumStatus === 'partial' || album.status === 'partial';
 
   return (
     <ObsidianModal

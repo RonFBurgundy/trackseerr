@@ -27,13 +27,16 @@ export function isActiveStatus(status: DiscoveryStatus | undefined): boolean {
   );
 }
 
-/** Status to display: server owned or active statuses win; otherwise the optimistic status for that id, else the server status. */
+/** Status to display: a partly owned item with a request is `requested`; server owned or active statuses win; otherwise the optimistic status for that id, else the server status. */
 export function effectiveStatus(
   status: string | null | undefined,
   id: string,
-  optimistic: ReadonlyMap<string, DiscoveryStatus>
+  optimistic: ReadonlyMap<string, DiscoveryStatus>,
+  requestId?: string | null
 ): DiscoveryStatus {
   const base: DiscoveryStatus = isDiscoveryStatus(status) ? status : 'none';
+  // A partly owned item that already has a request shows Requested (the library `partial` status would hide it).
+  if (base === 'partial' && requestId) return 'requested';
   if (isOwnedStatus(base) || isActiveStatus(base)) return base;
   return optimistic.get(id) ?? base;
 }

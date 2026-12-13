@@ -357,7 +357,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
           {!discovery.isLoading && discovery.items.length > 0 && (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4">
               {discovery.items.map((item) => {
-                const resolved = effectiveStatus(item.status, item.id, requestedIds);
+                const resolved = effectiveStatus(item.status, item.id, requestedIds, item.request_id);
                 const status: DiscoveryStatus = requestingId === item.id ? 'processing' : resolved;
                 const isPlayingThis = currentPreviewTrackId === item.id && isPreviewPlaying;
 
