@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useId, useMemo, useState } from 'react';
 import { ShieldCheck, UserPlus } from 'lucide-react';
 import {
   ListRow,
@@ -44,6 +44,11 @@ export const UsersPanel: React.FC<UsersPanelProps> = ({ adminHook, currentUserId
   const [editingId, setEditingId] = useState<string | null>(null);
   const { selected, setSelected, clear: clearSelection } = useListSelection();
   const [bulkUsers, setBulkUsers] = useState<AdminUser[] | null>(null);
+  const selectAllId = useId();
+
+  useEffect(() => {
+    clearSelection();
+  }, [search, typeFilter, statusFilter, clearSelection]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -166,13 +171,16 @@ export const UsersPanel: React.FC<UsersPanelProps> = ({ adminHook, currentUserId
             <div className="flex flex-col gap-1">
               <div className="flex items-center gap-2 text-xs font-mono text-neutral-400">
                 <SelectionCheckbox
+                  id={selectAllId}
                   inline
                   name="select-all-users"
                   checked={allVisibleSelected}
                   label="Select all visible users"
                   onChange={toggleAllVisible}
                 />
-                <span>Select all ({filtered.length})</span>
+                <label htmlFor={selectAllId} className="cursor-pointer">
+                  Select all ({filtered.length})
+                </label>
               </div>
               {filtered.map((u) => (
                 <ListRow

@@ -51,8 +51,10 @@ export function useAlbumBulkActions(
       setBusy(true);
       try {
         const res = await bulkEditAlbums({ album_ids: [...ids], collecting, physical_mode: 'replace' });
+        const skipped = res.skipped_excluded ?? 0;
         onToast(
-          `${res.albums_updated.toLocaleString()} ${res.albums_updated === 1 ? 'album' : 'albums'}: Getting it myself ${collecting ? 'on' : 'off'}`
+          `${res.albums_updated.toLocaleString()} ${res.albums_updated === 1 ? 'album' : 'albums'}: Getting it myself ${collecting ? 'on' : 'off'}` +
+            (skipped > 0 ? `, ${skipped.toLocaleString()} excluded skipped` : '')
         );
         await onChanged();
         return true;

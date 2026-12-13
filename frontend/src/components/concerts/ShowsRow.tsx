@@ -11,7 +11,7 @@ const TRACK_CLASS =
 export interface ShowsRowProps {
   title: string;
   shows: ConcertShow[];
-  onToggleSaved: (show: ConcertShow) => void;
+  onToggleSaved: (show: ConcertShow) => void | Promise<void>;
   onToast?: (message: string, tone?: 'ok' | 'error') => void;
   /** Cap on cards shown (artist pages show 6). */
   limit?: number;

@@ -1,5 +1,5 @@
-import React, { useCallback } from 'react';
-import { CalendarCheck, CalendarPlus, Download, Ticket } from 'lucide-react';
+import React, { useCallback, useState } from 'react';
+import { CalendarCheck, CalendarPlus, Download, Loader2, Ticket } from 'lucide-react';
 import type { ConcertShow } from '@/types/concerts';
 import { ObsidianModal, TapeDeckButton } from '@/components/ui';
 import { downloadShowCalendar } from '@/services/concertService';
@@ -17,21 +17,36 @@ import {
 export interface ShowDetailModalProps {
   show: ConcertShow | null;
   onClose: () => void;
-  onToggleSaved: (show: ConcertShow) => void;
+  onToggleSaved: (show: ConcertShow) => void | Promise<void>;
   onToast?: (message: string, tone?: 'ok' | 'error') => void;
 }
 
 export const ShowDetailModal: React.FC<ShowDetailModalProps> = ({ show, onClose, onToggleSaved, onToast }) => {
   const showId = show?.id ?? null;
+  const [downloading, setDownloading] = useState<boolean>(false);
+  const [saving, setSaving] = useState<boolean>(false);
 
   const handleDownload = useCallback(async (): Promise<void> => {
-    if (showId === null) return;
+    if (showId === null || downloading) return;
+    setDownloading(true);
     try {
       await downloadShowCalendar(showId);
     } catch (err: unknown) {
       onToast?.(errorMessage(err, 'Could not download the calendar file'), 'error');
+    } finally {
+      setDownloading(false);
     }
-  }, [showId, onToast]);
+  }, [showId, downloading, onToast]);
+
+  const handleToggleSaved = useCallback(async (): Promise<void> => {
+    if (!show || saving) return;
+    setSaving(true);
+    try {
+      await Promise.resolve(onToggleSaved(show));
+    } finally {
+      setSaving(false);
+    }
+  }, [show, saving, onToggleSaved]);
 
   if (!show) return null;
 
@@ -59,8 +74,9 @@ export const ShowDetailModal: React.FC<ShowDetailModalProps> = ({ show, onClose,
             type="button"
             size="md"
             className="whitespace-nowrap shrink-0"
+            disabled={downloading}
             onClick={() => void handleDownload()}
-            icon={<Download className="h-3.5 w-3.5" />}
+            icon={downloading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
           >
             Download .ics
           </TapeDeckButton>
@@ -70,8 +86,17 @@ export const ShowDetailModal: React.FC<ShowDetailModalProps> = ({ show, onClose,
             className="whitespace-nowrap shrink-0"
             variant={show.saved ? 'default' : 'amber'}
             aria-pressed={show.saved}
-            onClick={() => onToggleSaved(show)}
-            icon={show.saved ? <CalendarCheck className="h-3.5 w-3.5" /> : <CalendarPlus className="h-3.5 w-3.5" />}
+            disabled={saving}
+            onClick={() => void handleToggleSaved()}
+            icon={
+              saving ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : show.saved ? (
+                <CalendarCheck className="h-3.5 w-3.5" />
+              ) : (
+                <CalendarPlus className="h-3.5 w-3.5" />
+              )
+            }
           >
             {show.saved ? 'Saved to calendar' : 'Add to calendar'}
           </TapeDeckButton>

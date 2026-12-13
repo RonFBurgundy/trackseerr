@@ -198,7 +198,7 @@ export const OverflowMenu: React.FC<OverflowMenuProps> = ({
               }`
             : compact
               ? "relative inline-flex h-6 w-6 items-center justify-center rounded-[3px] border border-[#2a2a2a] bg-black/70 text-neutral-300 hover:text-white after:absolute after:content-[''] after:-inset-2 focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
-              : 'relative inline-flex h-9 w-9 items-center justify-center rounded-[3px] text-neutral-400 hover:text-white hover:bg-[#1c1c1c] focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]'
+              : "relative inline-flex h-9 w-9 items-center justify-center rounded-[3px] text-neutral-400 hover:text-white hover:bg-[#1c1c1c] after:absolute after:content-[''] after:-inset-[2px] sm:after:hidden focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
         }
       >
         {triggerLabel ? (
@@ -230,7 +230,7 @@ export const OverflowMenu: React.FC<OverflowMenuProps> = ({
           role="menu"
           aria-label={label}
           style={{ top: pos?.top ?? 0, right: pos?.right ?? 0, visibility: pos ? 'visible' : 'hidden' }}
-          className="fixed z-[70] max-h-[calc(100dvh-2rem)] overflow-y-auto min-w-[11rem] rounded-[4px] border border-[#2a2a2a] bg-[#181818] py-1 shadow-[0_8px_20px_rgba(0,0,0,0.6)]"
+          className="fixed z-[70] max-h-[calc(100dvh-2rem)] max-w-[calc(100vw-2rem)] overflow-y-auto min-w-[11rem] rounded-[4px] border border-[#2a2a2a] bg-[#181818] py-1 shadow-[0_8px_20px_rgba(0,0,0,0.6)]"
         >
           {items.map((item, index) => {
             if (item.heading) {

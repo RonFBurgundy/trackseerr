@@ -61,7 +61,7 @@ const FacetChipGroup: React.FC<FacetChipGroupProps> = ({ headingId, heading, opt
             type="button"
             aria-pressed={isSelected}
             onClick={() => onToggle(o.value)}
-            className={`relative inline-flex h-7 items-center gap-1 rounded-[3px] border px-2 text-xs font-mono transition-colors focus-visible:outline-none focus-visible:border-[var(--accent-amber)] ${
+            className={`relative inline-flex h-7 items-center gap-1 rounded-[3px] border px-2 text-xs font-mono transition-colors after:absolute after:content-[''] after:-inset-y-1.5 after:inset-x-0 sm:after:hidden focus-visible:outline-none focus-visible:border-[var(--accent-amber)] ${
               isSelected
                 ? 'border-amber/60 bg-amber/10 text-[var(--accent-amber)]'
                 : 'border-[var(--border-default)] bg-[var(--bg-surface-elevated)] text-[var(--text-secondary)] hover:text-white'
@@ -203,7 +203,7 @@ export const LibraryFilterFields: React.FC<LibraryFilterFieldsProps> = ({
                       });
                     }
                   }}
-                  className={`relative inline-flex h-7 items-center gap-1 rounded-[3px] border px-2 text-xs font-mono transition-colors focus-visible:outline-none focus-visible:border-[var(--accent-amber)] ${chipClass}`}
+                  className={`relative inline-flex h-7 items-center gap-1 rounded-[3px] border px-2 text-xs font-mono transition-colors after:absolute after:content-[''] after:-inset-y-1.5 after:inset-x-0 sm:after:hidden focus-visible:outline-none focus-visible:border-[var(--accent-amber)] ${chipClass}`}
                 >
                   <span className="truncate">{g.value}</span>
                   <span className="text-micro opacity-60">({g.count})</span>
@@ -264,7 +264,7 @@ export const LibraryFilterFields: React.FC<LibraryFilterFieldsProps> = ({
                         onChange({ ...filters, yearFrom: decFrom, yearTo: decTo });
                       }
                     }}
-                    className={`relative inline-flex h-7 items-center gap-1 rounded-[3px] border px-2 text-xs font-mono transition-colors focus-visible:outline-none focus-visible:border-[var(--accent-amber)] ${
+                    className={`relative inline-flex h-7 items-center gap-1 rounded-[3px] border px-2 text-xs font-mono transition-colors after:absolute after:content-[''] after:-inset-y-1.5 after:inset-x-0 sm:after:hidden focus-visible:outline-none focus-visible:border-[var(--accent-amber)] ${
                       selected
                         ? 'border-amber/60 bg-amber/10 text-[var(--accent-amber)]'
                         : 'border-[var(--border-default)] bg-[var(--bg-surface-elevated)] text-[var(--text-secondary)] hover:text-white'
@@ -352,7 +352,7 @@ export const LibraryFilterFields: React.FC<LibraryFilterFieldsProps> = ({
                         : [...filters.countries, c.value],
                     });
                   }}
-                  className={`relative inline-flex h-7 items-center gap-1 rounded-[3px] border px-2 text-xs font-mono transition-colors focus-visible:outline-none focus-visible:border-[var(--accent-amber)] ${
+                  className={`relative inline-flex h-7 items-center gap-1 rounded-[3px] border px-2 text-xs font-mono transition-colors after:absolute after:content-[''] after:-inset-y-1.5 after:inset-x-0 sm:after:hidden focus-visible:outline-none focus-visible:border-[var(--accent-amber)] ${
                     selected
                       ? 'border-amber/60 bg-amber/10 text-[var(--accent-amber)]'
                       : 'border-[var(--border-default)] bg-[var(--bg-surface-elevated)] text-[var(--text-secondary)] hover:text-white'
@@ -389,7 +389,7 @@ export const LibraryFilterFields: React.FC<LibraryFilterFieldsProps> = ({
                         : [...filters.albumTypes, t.value],
                     });
                   }}
-                  className={`relative inline-flex h-7 items-center gap-1 rounded-[3px] border px-2 text-xs font-mono transition-colors focus-visible:outline-none focus-visible:border-[var(--accent-amber)] ${
+                  className={`relative inline-flex h-7 items-center gap-1 rounded-[3px] border px-2 text-xs font-mono transition-colors after:absolute after:content-[''] after:-inset-y-1.5 after:inset-x-0 sm:after:hidden focus-visible:outline-none focus-visible:border-[var(--accent-amber)] ${
                     selected
                       ? 'border-amber/60 bg-amber/10 text-[var(--accent-amber)]'
                       : 'border-[var(--border-default)] bg-[var(--bg-surface-elevated)] text-[var(--text-secondary)] hover:text-white'
@@ -427,7 +427,7 @@ export const LibraryFilterFields: React.FC<LibraryFilterFieldsProps> = ({
                           : [...filters.artistTypes, t.value],
                       });
                     }}
-                    className={`relative inline-flex h-7 items-center gap-1 rounded-[3px] border px-2 text-xs font-mono transition-colors focus-visible:outline-none focus-visible:border-[var(--accent-amber)] ${
+                    className={`relative inline-flex h-7 items-center gap-1 rounded-[3px] border px-2 text-xs font-mono transition-colors after:absolute after:content-[''] after:-inset-y-1.5 after:inset-x-0 sm:after:hidden focus-visible:outline-none focus-visible:border-[var(--accent-amber)] ${
                       selected
                         ? 'border-amber/60 bg-amber/10 text-[var(--accent-amber)]'
                         : 'border-[var(--border-default)] bg-[var(--bg-surface-elevated)] text-[var(--text-secondary)] hover:text-white'

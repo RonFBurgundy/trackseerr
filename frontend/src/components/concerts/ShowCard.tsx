@@ -8,7 +8,7 @@ import { OUT_LINK_CLASS, formatShowDate, showHeadliner, showLinkLabel, showPlace
 
 export interface ShowCardProps {
   show: ConcertShow;
-  onToggleSaved: (show: ConcertShow) => void;
+  onToggleSaved: (show: ConcertShow) => void | Promise<void>;
   onToast?: (message: string, tone?: 'ok' | 'error') => void;
   className?: string;
 }
@@ -18,26 +18,19 @@ export const ShowCard: React.FC<ShowCardProps> = React.memo(({ show, onToggleSav
   const headliner = showHeadliner(show);
   const place = showPlace(show);
 
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>): void => {
-    if (e.target !== e.currentTarget) return;
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault();
-      setOpen(true);
-    }
-  };
-
   return (
     <>
       <MachinedCard
         interactive
-        onClick={() => setOpen(true)}
-        onKeyDown={handleKeyDown}
-        role="button"
-        tabIndex={0}
-        aria-label={`Show details for ${headliner}`}
         className={`flex flex-col overflow-hidden ${className}`}
       >
-        <div className="relative aspect-square w-full bg-[#1c1c1c] overflow-hidden flex">
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          aria-label={`Show details for ${headliner}`}
+          className="flex flex-1 flex-col text-left cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
+        >
+          <div className="relative aspect-square w-full bg-[#1c1c1c] overflow-hidden flex">
           <StatusChip
             tone="neutral"
             solid
@@ -74,10 +67,8 @@ export const ShowCard: React.FC<ShowCardProps> = React.memo(({ show, onToggleSav
             </span>
           )}
           </div>
-        </div>
-
-        <div className="flex flex-1 flex-col justify-between gap-2 p-3">
-          <div className="min-w-0">
+          </div>
+          <div className="w-full min-w-0 p-3 pb-2">
             <h3 className="truncate text-xs font-bold text-white sm:text-sm" title={headliner}>
               {headliner}
             </h3>
@@ -87,14 +78,15 @@ export const ShowCard: React.FC<ShowCardProps> = React.memo(({ show, onToggleSav
               </p>
             )}
           </div>
+        </button>
 
+        <div className="px-3 pb-3">
           {show.ticket_url ? (
             <a
               href={show.ticket_url}
               target="_blank"
               rel="noopener noreferrer"
               className={`${OUT_LINK_CLASS} w-full min-w-0 !px-2 whitespace-nowrap tracking-normal`}
-              onClick={(e) => e.stopPropagation()}
             >
               <Ticket className="h-3.5 w-3.5 shrink-0" />
               {showLinkLabel(show)}
@@ -104,10 +96,7 @@ export const ShowCard: React.FC<ShowCardProps> = React.memo(({ show, onToggleSav
               type="button"
               size="sm"
               className="w-full"
-              onClick={(e) => {
-                e.stopPropagation();
-                setOpen(true);
-              }}
+              onClick={() => setOpen(true)}
               icon={<Info className="h-3.5 w-3.5" />}
             >
               Details

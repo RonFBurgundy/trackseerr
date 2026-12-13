@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useId, useMemo, useState } from 'react';
 import { Loader2, Trash2 } from 'lucide-react';
 import { ConfirmDialog, ListRow, ObsidianModal, SelectionCheckbox, StatusChip, TapeDeckButton } from '@/components/ui';
 import { useAlbumDeleteFiles } from '@/hooks/useAlbumDeleteFiles';
@@ -40,6 +40,9 @@ export const DeleteFilesModal: React.FC<DeleteFilesModalProps> = ({ isOpen, albu
   const [unticked, setUnticked] = useState<Set<string>>(new Set());
   const [unmonitor, setUnmonitor] = useState<boolean>(false);
   const [confirmOpen, setConfirmOpen] = useState<boolean>(false);
+  const uid = useId();
+  const unmonitorId = `${uid}-unmonitor`;
+  const selectAllId = `${uid}-select-all`;
 
   useEffect(() => {
     if (!isOpen) {
@@ -85,13 +88,16 @@ export const DeleteFilesModal: React.FC<DeleteFilesModalProps> = ({ isOpen, albu
     <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center sm:justify-end">
       <div className="flex items-center gap-2 text-xs text-neutral-300 sm:mr-auto">
         <SelectionCheckbox
+          id={unmonitorId}
           name="delete-files-unmonitor"
           checked={unmonitor}
           onChange={() => setUnmonitor((v) => !v)}
           label="Also unmonitor these songs so they aren't downloaded again"
           inline
         />
-        <span>Also unmonitor these songs so they aren&apos;t downloaded again</span>
+        <label htmlFor={unmonitorId} className="cursor-pointer">
+          Also unmonitor these songs so they aren&apos;t downloaded again
+        </label>
       </div>
       <div className="flex items-center justify-end gap-2">
         <TapeDeckButton onClick={onClose}>Cancel</TapeDeckButton>
@@ -132,18 +138,21 @@ export const DeleteFilesModal: React.FC<DeleteFilesModalProps> = ({ isOpen, albu
             <>
               <div className="shrink-0 flex items-center gap-2 py-1.5 border-b border-[#222222] text-xs font-mono">
                 <SelectionCheckbox
+                  id={selectAllId}
                   name="delete-files-select-all"
                   checked={allSelected}
                   onChange={toggleAll}
                   label="Select all"
                   inline
                 />
-                <span className="text-neutral-300 whitespace-nowrap">Select all</span>
+                <label htmlFor={selectAllId} className="text-neutral-300 whitespace-nowrap cursor-pointer">
+                  Select all
+                </label>
                 <span className="text-neutral-400 whitespace-nowrap">
                   <strong className="text-white">{count}</strong> of {rows.length} files selected
                 </span>
               </div>
-              <div className="modal-body-scroll min-h-0 flex-1 overflow-y-auto">
+              <div className="space-y-1">
                 {rows.map(({ fileId, track }) => {
                   const badge = getQualityBadge(track);
                   const name = fileName(track.file?.file_path ?? track.file?.relative_path);

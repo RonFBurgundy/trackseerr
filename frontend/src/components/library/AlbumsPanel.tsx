@@ -6,7 +6,7 @@ import { useLibraryCatalog, type LibrarySortOption } from '@/hooks/useLibraryCat
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useSelectAllMatching } from '@/hooks/useSelectAllMatching';
 import { useBulkSelection } from '@/hooks/useBulkSelection';
-import { useAlbumBulkEdit, type AlbumPhysicalChange } from '@/hooks/useAlbumBulkEdit';
+import { useAlbumBulkEdit, type AlbumBulkEditChange } from '@/hooks/useAlbumBulkEdit';
 import { useAlbumBulkActions } from '@/hooks/useAlbumBulkActions';
 import { useLibraryInProgressView } from '@/hooks/useLibraryInProgress';
 import { deriveAlbumLed } from './albumLed';
@@ -133,18 +133,9 @@ export const AlbumsPanel: React.FC<AlbumsPanelProps> = ({
     };
   }, [canBulkEdit, selecting, exitSelection, selection.enter, onSelectActionChange]);
 
-  const handleBulkApply = useCallback(
-    async (monitored: boolean): Promise<boolean> => {
-      const ok = await bulk.apply(Array.from(selection.selected), monitored);
-      if (ok) reload();
-      return ok;
-    },
-    [bulk, selection.selected, reload]
-  );
-
-  const handleBulkPhysical = useCallback(
-    async (change: AlbumPhysicalChange): Promise<boolean> => {
-      const ok = await bulk.applyPhysical(Array.from(selection.selected), change);
+  const handleBulkEdit = useCallback(
+    async (change: AlbumBulkEditChange): Promise<boolean> => {
+      const ok = await bulk.applyEdit(Array.from(selection.selected), change);
       if (ok) reload();
       return ok;
     },
@@ -194,8 +185,7 @@ export const AlbumsPanel: React.FC<AlbumsPanelProps> = ({
           onSelectAll={() => void handleSelectAll()}
           onClear={selection.clear}
           onDone={exitSelection}
-          onApply={handleBulkApply}
-          onApplyPhysical={handleBulkPhysical}
+          onApplyEdit={handleBulkEdit}
           actions={bulkActions}
         />
       )}

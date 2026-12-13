@@ -1,7 +1,7 @@
 import React, { useId, useState } from 'react';
 import { Ban, BookmarkPlus, Loader2, Search, X } from 'lucide-react';
 import { ConfirmDialog, TapeDeckButton } from '@/components/ui';
-import type { AlbumPhysicalChange } from '@/hooks/useAlbumBulkEdit';
+import type { AlbumBulkEditChange, AlbumPhysicalChange } from '@/hooks/useAlbumBulkEdit';
 import type { UseAlbumBulkActionsReturn } from '@/hooks/useAlbumBulkActions';
 import { PHYSICAL_FORMATS, PHYSICAL_PLANS, isPhysicalFormat, isPhysicalPlan } from './physical';
 import type { PhysicalFormat, PhysicalPlan } from '@/types/models';
@@ -37,9 +37,11 @@ export interface AlbumBulkBarProps {
   onClear: () => void;
   onDone: () => void;
   /** Sends the change; resolves true when the server applied it. The selection stays so edits can be chained. */
-  onApply: (monitored: boolean) => Promise<boolean>;
+  onApply?: (monitored: boolean) => Promise<boolean>;
   /** Albums only: when given, the bar also offers the At home and Digital copy fields. */
   onApplyPhysical?: (change: AlbumPhysicalChange) => Promise<boolean>;
+  /** Albums only: sends monitored, collecting, and physical changes in one combined bulk-edit request. */
+  onApplyEdit?: (change: AlbumBulkEditChange) => Promise<boolean>;
   /**
    * Albums only: when given, the bar also offers Getting it myself, Search selected, Exclude and Add to Collection
    * for the selection these actions were built for.
@@ -62,6 +64,7 @@ export const AlbumBulkBar: React.FC<AlbumBulkBarProps> = ({
   onDone,
   onApply,
   onApplyPhysical,
+  onApplyEdit,
   actions,
 }) => {
   const uid = useId();
@@ -79,16 +82,24 @@ export const AlbumBulkBar: React.FC<AlbumBulkBarProps> = ({
     ...(atHome === 'clear' ? { formats: [] } : atHome !== '' ? { formats: [atHome] } : {}),
     ...(plan !== '' ? { plan } : {}),
   };
-  const hasPhysical = onApplyPhysical !== undefined && Object.keys(physicalChange).length > 0;
+  const hasPhysical = (onApplyEdit !== undefined || onApplyPhysical !== undefined) && Object.keys(physicalChange).length > 0;
   const hasMonitored = monitored !== '';
   const hasCollecting = actions !== undefined && collecting !== '';
   const barBusy = busy || (actions?.busy ?? false);
 
   const handleConfirm = async (): Promise<void> => {
     let ok = true;
-    if (hasMonitored && !(await onApply(monitored === 'true'))) ok = false;
-    if (ok && hasPhysical && onApplyPhysical && !(await onApplyPhysical(physicalChange))) ok = false;
-    if (ok && hasCollecting && actions && !(await actions.setCollecting(collecting === 'on'))) ok = false;
+    if (onApplyEdit) {
+      ok = await onApplyEdit({
+        ...(hasMonitored ? { monitored: monitored === 'true' } : {}),
+        ...(hasCollecting ? { collecting: collecting === 'on' } : {}),
+        ...physicalChange,
+      });
+    } else {
+      if (hasMonitored && onApply && !(await onApply(monitored === 'true'))) ok = false;
+      if (ok && hasPhysical && onApplyPhysical && !(await onApplyPhysical(physicalChange))) ok = false;
+      if (ok && hasCollecting && actions && !(await actions.setCollecting(collecting === 'on'))) ok = false;
+    }
     if (ok) {
       setCollecting('');
       setMonitored('');
@@ -178,7 +189,7 @@ export const AlbumBulkBar: React.FC<AlbumBulkBarProps> = ({
             id={`${uid}-monitored`}
             name="bulk-monitored"
             value={monitored}
-            disabled={busy}
+            disabled={barBusy}
             onChange={(e) => {
               if (isMonitoredChoice(e.target.value)) setMonitored(e.target.value);
             }}
@@ -208,14 +219,14 @@ export const AlbumBulkBar: React.FC<AlbumBulkBarProps> = ({
             </select>
           </BulkField>
         )}
-        {onApplyPhysical && (
+        {(onApplyEdit || onApplyPhysical) && (
           <>
             <BulkField id={`${uid}-at-home`} label="At home">
               <select
                 id={`${uid}-at-home`}
                 name="bulk-at-home"
                 value={atHome}
-                disabled={busy}
+                disabled={barBusy}
                 onChange={(e) => {
                   const v = e.target.value;
                   if (v === '' || v === 'clear' || isPhysicalFormat(v)) setAtHome(v);
@@ -236,7 +247,7 @@ export const AlbumBulkBar: React.FC<AlbumBulkBarProps> = ({
                 id={`${uid}-digital-copy`}
                 name="bulk-digital-copy"
                 value={plan}
-                disabled={busy}
+                disabled={barBusy}
                 onChange={(e) => {
                   const v = e.target.value;
                   if (v === '' || isPhysicalPlan(v)) setPlan(v);
@@ -281,7 +292,10 @@ export const AlbumBulkBar: React.FC<AlbumBulkBarProps> = ({
                 }
               });
             }}
-            onCancel={() => setExcluding(false)}
+            onCancel={() => {
+              setExcludeReason('');
+              setExcluding(false);
+            }}
           >
             <div className="space-y-4">
               <p className="text-xs sm:text-sm font-mono text-neutral-300">
