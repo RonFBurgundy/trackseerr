@@ -2035,6 +2035,7 @@ class ImportPipelineMixin(ImportCatalogMixin):
         matched_track: dict[str, Any],
         *,
         from_owned_upgrade: bool = False,
+        existing_file: Optional[dict[str, Any]] = None,
     ) -> bool:
         """True when ``matched_track`` is the song this download wanted (by ID or title for unlinked/upgrade matches)."""
         track_id = str(matched_track.get("id") or "")
@@ -2043,10 +2044,17 @@ class ImportPipelineMixin(ImportCatalogMixin):
             return True
         if str(job.item.get("item_type") or "track").lower() == "album" and not wanted_id:
             return False
+        if existing_file is None or existing_file.get("cutoff_met"):
+            return False
         if not wanted_id or from_owned_upgrade or db.get_library_file_for_track(wanted_id) is None:
-            wanted_title, _ = wanted_song(db, job.item)
-            if wanted_title and same_song_title(matched_track.get("title"), wanted_title):
-                return True
+            wanted_title, wanted_dur = wanted_song(db, job.item)
+            if not wanted_title or not same_song_title(matched_track.get("title"), wanted_title):
+                return False
+            matched_dur = matched_track.get("duration_seconds")
+            if wanted_dur and matched_dur and float(wanted_dur) > 0 and float(matched_dur) > 0:
+                if abs(float(wanted_dur) - float(matched_dur)) > 5.0:
+                    return False
+            return True
         return False
 
     def _existing_file_blocks_placement(
@@ -2075,7 +2083,9 @@ class ImportPipelineMixin(ImportCatalogMixin):
             matched.get("title"),
         )
         self._book_duplicate(job, matched, af)
-        if self._is_wanted_song_match(db, job, matched, from_owned_upgrade=from_owned_upgrade):
+        if self._is_wanted_song_match(
+            db, job, matched, from_owned_upgrade=from_owned_upgrade, existing_file=existing
+        ):
             job.duplicate_not_upgrade = True
         return True
 
@@ -2154,7 +2164,7 @@ class ImportPipelineMixin(ImportCatalogMixin):
                     matched_expected_track.get("title") or desired_path.name,
                 )
                 self._book_duplicate(job, matched_expected_track, af)
-                if self._is_wanted_song_match(db, job, matched_expected_track):
+                if self._is_wanted_song_match(db, job, matched_expected_track, existing_file=existing):
                     job.duplicate_not_upgrade = True
                 return "duplicate"
             if _is_recording_twin(owner, matched_expected_track):
