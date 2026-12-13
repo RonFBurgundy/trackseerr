@@ -1403,6 +1403,15 @@ class LibraryCatalogStoreMixin:
             )
             self.conn.commit()
 
+    def set_album_edition(self, album_id: str, release_id: str, *, pinned: bool) -> None:
+        """Sets library_albums.mb_release_id and edition_pinned for an album."""
+        with self._lock:
+            self.conn.execute(
+                "UPDATE library_albums SET mb_release_id = ?, edition_pinned = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (str(release_id).strip(), 1 if pinned else 0, str(album_id)),
+            )
+            self.conn.commit()
+
     def set_album_mb_release_group_id(self, album_id: str, release_group_id: str) -> None:
         """Sets library_albums.mb_release_group_id for an album."""
         with self._lock:

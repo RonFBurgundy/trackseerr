@@ -138,6 +138,10 @@ def _match_one_album(
     album: dict[str, Any],
     counts: dict[str, int],
 ) -> None:
+    if album.get("edition_pinned"):
+        counts["pinned"] = counts.get("pinned", 0) + 1
+        return
+
     raw_tracks = db.list_library_tracks(album_id=album["id"], limit=1000)
     owned = [t for t in raw_tracks if t.get("has_file")]
     if not owned and not any("has_file" in t for t in raw_tracks):

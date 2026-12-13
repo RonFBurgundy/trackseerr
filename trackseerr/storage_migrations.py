@@ -117,6 +117,7 @@ class MigrationsMixin:
                 (126, self._migration_v126),
                 (127, self._migration_v127),
                 (128, self._migration_v128),
+                (129, self._migration_v129),
             ]
 
             applied = 0
@@ -908,6 +909,13 @@ class MigrationsMixin:
         cur.execute(
             "CREATE INDEX IF NOT EXISTS idx_search_log_album_created ON search_log(album_id, created_at)"
         )
+
+    def _migration_v129(self, cur: sqlite3.Cursor) -> None:
+        """v129: add edition_pinned to library_albums so hand-picked MusicBrainz editions survive refreshes."""
+        cur.execute("PRAGMA table_info(library_albums)")
+        cols = {row[1] for row in cur.fetchall()}
+        if "edition_pinned" not in cols:
+            cur.execute("ALTER TABLE library_albums ADD COLUMN edition_pinned INTEGER NOT NULL DEFAULT 0")
 
     def _migration_v126(self, cur: sqlite3.Cursor) -> None:
         """v126: mark files that came from a recorded import with where they came from (safe to run twice).
