@@ -9,11 +9,21 @@ import threading
 from typing import Any, Optional
 
 
+from trackseerr.censored import censored_pattern, is_censored
 from trackseerr.library import (
     FingerprintUnavailable,
     fingerprint_and_lookup,
 )
-from trackseerr.lidarr_release import _BRACKETED, _DASH_SPLIT, _fold, _is_noise, _squash, norm_title, titles_match
+from trackseerr.lidarr_release import (
+    _BRACKETED,
+    _DASH_SPLIT,
+    _fold,
+    _is_noise,
+    _squash,
+    norm_title,
+    strip_dash_noise_parts,
+    titles_match,
+)
 from trackseerr.rename_verification import _same_song
 from trackseerr.search_terms import primary_artist, title_core
 from trackseerr.storage import Database, clean_library_name
@@ -46,7 +56,7 @@ def _title_qualifiers(title: str) -> frozenset[str]:
     """The identity-changing qualifiers of a title (instrumental, live, remix...); noise like "remastered" is ignored."""
     folded = _fold(title)
     found = {_clean_qualifier(m.group(1)) for m in _BRACKETED.finditer(folded)}
-    parts = _DASH_SPLIT.split(_BRACKETED.sub(" ", folded))
+    parts = strip_dash_noise_parts(_DASH_SPLIT.split(_BRACKETED.sub(" ", folded)))
     found.update(_clean_qualifier(p) for p in parts[1:])
     return frozenset(q for q in found if q)
 
@@ -762,6 +772,21 @@ def _same_artist_related_title(
     return not any(w in _SEQUEL_MARKERS for w in extra)
 
 
+def _censored_titles_match(left: str, right: str) -> bool:
+    """Symmetric censored-title match when qualifiers match."""
+    if not left or not right:
+        return False
+    if _title_qualifiers(left) != _title_qualifiers(right):
+        return False
+    if not (is_censored(left) or is_censored(right)):
+        return False
+    for masked, plain in ((left, right), (right, left)):
+        pattern = censored_pattern(masked)
+        if pattern is not None and pattern.fullmatch(clean_library_name(plain)):
+            return True
+    return False
+
+
 def match_owned_equivalent(
     candidates: list[dict[str, Any]],
     title: str,
@@ -786,7 +811,8 @@ def match_owned_equivalent(
         except (ValueError, TypeError):
             target_dur_val = None
 
-        if titles_match(track.get("title"), title):
+        cand_title = str(track.get("title") or "")
+        if titles_match(cand_title, title) or _censored_titles_match(cand_title, title):
             if (
                 target_dur_val is not None
                 and target_dur_val > 0

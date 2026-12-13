@@ -101,3 +101,16 @@ def test_norm_title_keeps_version_after_year() -> None:
     assert not titles_match("Song (2012 Remix)", "Song")
 
 
+def test_norm_title_keeps_version_on_from_tails() -> None:
+    assert not titles_match("Song - From Barbie - Live", "Song")
+    assert not titles_match("Song - From The Album - Acoustic", "Song")
+    assert not titles_match("Song - From The Soundtrack (Remix)", "Song")
+    assert not titles_match("Song (From Barbie - Live)", "Song")
+
+
+def test_norm_title_nested_parens_and_original_album_version() -> None:
+    assert titles_match('Song (From "A" (B) Soundtrack)', "Song")
+    assert norm_title("Song - Original Album Version") == "song"
+
+
+
