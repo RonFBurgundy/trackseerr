@@ -69,7 +69,8 @@ def test_search_title_cleans_real_examples():
     [
         ("The Recipe (Black Hippy Remix) - Bonus Track", "The Recipe (Black Hippy Remix)"),
         ("The Recipe (Bonus Track)", "The Recipe"),
-        ("Planet Caravan - 2012 - Remaster", "Planet Caravan - 2012"),
+        ("Planet Caravan - 2012 - Remaster", "Planet Caravan"),
+        ("Hand of Doom - 2012 - Remaster", "Hand of Doom"),
         ("Song (Deluxe Edition) [2011 Remaster]", "Song"),
         ("Bonus Track", "Bonus Track"),
     ],

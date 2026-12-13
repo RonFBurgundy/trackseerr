@@ -74,3 +74,30 @@ def test_norm_title_drops_from_source_label() -> None:
     assert norm_title("Sexy Magic (from GTAVI: The Album)") == "sexy magic"
     assert norm_title("Song - From the Motion Picture Barbie") == "song"
 
+
+def test_norm_title_drops_dash_year_remaster() -> None:
+    assert titles_match("Hand of Doom - 2012 - Remaster", "Hand of Doom")
+    assert titles_match("Electric Funeral - 2012 - Remaster", "Electric Funeral")
+    assert titles_match("Planet Caravan - 2012 - Remaster", "Planet Caravan")
+
+
+def test_norm_title_drops_bracket_year() -> None:
+    assert titles_match("Song (2012)", "Song")
+    assert titles_match("Song - 2009", "Song")
+
+
+def test_norm_title_drops_from_tail_with_inner_dash() -> None:
+    assert titles_match("Draw You Out - From The Hunger Games: Sunrise on the Reaping - The Album", "Draw You Out")
+
+
+def test_norm_title_keeps_year_only_title() -> None:
+    assert norm_title("1999") == "1999"
+    assert not titles_match("1999", "")
+    assert norm_title("2012 - Remaster") == "2012"
+
+
+def test_norm_title_keeps_version_after_year() -> None:
+    assert not titles_match("Song - 2012 - Live", "Song")
+    assert not titles_match("Song (2012 Remix)", "Song")
+
+

@@ -4,7 +4,7 @@ Lidarr's own album list already reflects the user's metadata profile, so every r
 albums Lidarr knows about; nothing here adds or edits a profile.
 
 Titles are compared by exact equality of their normalised form. Normalisation folds case, accents, ``&`` and
-punctuation and drops qualifiers that do not change which recording it is (remaster years, radio edit, explicit,
+punctuation and drops qualifiers that do not change which recording it is (remaster years, bare years, "From <work>" tails, radio edit, explicit,
 featuring credits, ...). Qualifiers that do change it (live, instrumental, remix, acoustic, demo, ...) are kept, so
 "Song (Live)" never matches the studio "Song".
 """
@@ -44,6 +44,7 @@ _NOISE = re.compile(
     r"|deluxe(?:\s+(?:edition|version))?"
     r"|(?:platinum|expanded|special|limited|collector'?s|anniversary|super\s+deluxe|remastered|(?:\d+(?:st|nd|rd|th)\s+)?anniversary)\s+edition"
     r"|\d{4}\s+edition"
+    r"|(?:19|20)\d{2}"
     r")$"
 )
 
@@ -87,6 +88,10 @@ def norm_title(text: Any) -> str:
 
     folded = _BRACKETED.sub(_bracket, folded)
     parts = _DASH_SPLIT.split(folded)
+    for i in range(1, len(parts)):
+        if _squash(parts[i]).startswith("from ") and _is_noise(parts[i]):
+            parts = parts[:i]
+            break
     while len(parts) > 1 and _is_noise(parts[-1]):
         parts.pop()
     folded = " - ".join(parts)
