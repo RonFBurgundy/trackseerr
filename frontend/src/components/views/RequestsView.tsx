@@ -28,7 +28,7 @@ import type { RequestsSub, NavigateOptions } from '@/hooks/useAppRoute';
 
 const noop = (): void => undefined;
 const isInfoNote = (r: RequestItem): boolean =>
-  r.status_reason === 'whole_release' || r.status_reason === 'unreleased';
+  r.status_reason === 'whole_release' || r.status_reason === 'unreleased' || r.status_reason === 'files_deleted';
 
 export interface RequestsViewProps {
   /** Route sub-page: a request filter, or 'issues'. */

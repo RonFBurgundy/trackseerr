@@ -246,6 +246,7 @@ class RequestStoreMixin:
             LEFT JOIN users u ON r.user_id = u.id
             LEFT JOIN quality_profiles qp ON qp.id = r.quality_profile_id
             WHERE r.status = 'available' AND r.cutoff_met = 0
+              AND COALESCE(r.status_reason, '') != 'files_deleted'
               AND COALESCE(
                     qp.upgrade_allowed,
                     (SELECT upgrade_allowed FROM quality_profiles WHERE is_default = 1 LIMIT 1),

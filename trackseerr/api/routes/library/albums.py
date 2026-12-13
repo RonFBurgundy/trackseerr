@@ -672,6 +672,7 @@ def delete_album(
                 if f.get("file_path"):
                     _unlink_library_file(db, f)
 
+    db.mark_requests_files_deleted_for_albums([album_id], cascade_tracks=True)
     success = db.delete_library_album(album_id)
     return {"success": success}
 
@@ -683,16 +684,19 @@ class AlbumDeleteFilesRequest(BaseModel):
 
 def _unmonitor_tracks(db: Database, album_id: str, track_ids: set[str]) -> int:
     """Unmonitors the given tracks, and the album once none of its tracks is monitored. Returns the track count."""
-    count = 0
+    unmonitored_tracks: list[str] = []
     for tid in sorted(track_ids):
         track = db.get_library_track(tid)
         if track is None or not track.get("monitored"):
             continue
         if db.set_track_monitored(tid, False, by_hand=True):
-            count += 1
-    if count and not any(t.get("monitored") for t in db.list_library_tracks(album_id=album_id, limit=10000)):
-        db.set_album_monitored(album_id, False, cascade_tracks=False, by_hand=True)
-    return count
+            unmonitored_tracks.append(tid)
+    if unmonitored_tracks:
+        db.mark_requests_files_deleted_for_tracks(unmonitored_tracks)
+        if not any(t.get("monitored") for t in db.list_library_tracks(album_id=album_id, limit=10000)):
+            db.set_album_monitored(album_id, False, cascade_tracks=False, by_hand=True)
+            db.mark_requests_files_deleted_for_albums([album_id], cascade_tracks=False)
+    return len(unmonitored_tracks)
 
 
 @router.post("/albums/{album_id}/delete-files", dependencies=[Depends(require_core_tier), Depends(native_only), Depends(track_admin_actor)], response_model=AlbumDeleteFilesResponse, response_model_exclude_unset=True)

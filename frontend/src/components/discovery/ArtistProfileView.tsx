@@ -373,6 +373,7 @@ export const ArtistProfileView: React.FC<ArtistProfileViewProps> = ({
                   track={track}
                   status={effectiveStatus(track.status, track.id, requestedIds, track.request_id, track.request_status)}
                   busy={busyIds.has(track.id)}
+                  isAdmin={isAdmin}
                   isPlaying={isPreviewPlaying && currentPreviewTrackId === track.id}
                   onPlay={handlePlay}
                   onRequest={handleRequestTrack}
@@ -398,6 +399,7 @@ export const ArtistProfileView: React.FC<ArtistProfileViewProps> = ({
                     album={album}
                     status={effectiveStatus(album.status, album.id, requestedIds, album.request_id, album.request_status)}
                     busy={busyIds.has(album.id)}
+                    isAdmin={isAdmin}
                     onOpen={handleOpenAlbum}
                     onRequest={handleRequestAlbum}
                   />

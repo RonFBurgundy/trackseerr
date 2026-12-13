@@ -18,6 +18,7 @@ export interface ForMeRowViewProps {
   onPlayTrack: (track: AudioPreviewTrack) => void;
   onOpenArtist: (discoveryId: string) => void;
   onDropOptimistic?: (ids: readonly string[]) => void;
+  isAdmin?: boolean;
 }
 
 export const ForMeRowView: React.FC<ForMeRowViewProps> = ({
@@ -32,6 +33,7 @@ export const ForMeRowView: React.FC<ForMeRowViewProps> = ({
   onPlayTrack,
   onOpenArtist,
   onDropOptimistic,
+  isAdmin = false,
 }) => {
   const { row, items, isLoading, error, hasMore, loadMore } = useForMeRow(rowKey, onDropOptimistic);
 
@@ -79,6 +81,7 @@ export const ForMeRowView: React.FC<ForMeRowViewProps> = ({
                 onRequest={onRequestClick}
                 onPlay={onPlayTrack}
                 onOpenArtist={onOpenArtist}
+                isAdmin={isAdmin}
               />
             );
           })}

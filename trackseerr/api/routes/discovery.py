@@ -238,8 +238,15 @@ def _has_no_files(avail: dict[str, Any], *, item_type: str = "") -> bool:
     return "file_count" in avail and avail["file_count"] == 0
 
 
+def _is_deleted_media_request(req: dict[str, Any]) -> bool:
+    """True when a fulfilled request's library files were deleted and it no longer blocks re-requesting."""
+    return str(req.get("status_reason") or "").strip().lower() == "files_deleted"
+
+
 def _request_status_for_item(matched_req: dict[str, Any]) -> str:
     """Maps a music_requests record status to its discovery annotation status."""
+    if _is_deleted_media_request(matched_req):
+        return "none"
     req_status = matched_req.get("status")
     if req_status in ("available", "completed"):
         return "available"
@@ -510,6 +517,9 @@ def _native_availability(item: dict[str, Any], db: Database) -> dict[str, Any]:
 def _set_request_fields(it: dict[str, Any], matched_req: dict[str, Any]) -> None:
     """Stamps the matched request's id and its own stored status string onto a discovery item."""
     it["request_id"] = matched_req.get("id")
+    if _is_deleted_media_request(matched_req):
+        it["request_status"] = "deleted"
+        return
     status = matched_req.get("status")
     it["request_status"] = str(status) if status is not None else None
 
@@ -533,13 +543,17 @@ def _apply_item_status(
             if matched_req:
                 _set_request_fields(it, matched_req)
             return
-        if matched_req:
+        if matched_req and not _is_deleted_media_request(matched_req):
             it["status"] = _request_status_for_item(matched_req)
             _set_request_fields(it, matched_req)
         elif avail.get("monitored"):
             it["status"] = "monitored"
+            if matched_req:
+                _set_request_fields(it, matched_req)
         else:
             it["status"] = "none"
+            if matched_req:
+                _set_request_fields(it, matched_req)
         return
 
     if matched_req:

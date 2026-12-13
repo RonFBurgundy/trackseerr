@@ -243,6 +243,11 @@ def delete_file(
         _unlink_library_file(db, row)
 
     success = db.delete_library_file(file_id)
+    if success and row.get("track_id"):
+        track_id = str(row["track_id"])
+        track = db.get_library_track(track_id)
+        if track is not None and not track.get("monitored"):
+            db.mark_requests_files_deleted_for_tracks([track_id])
     return {"success": success}
 
 _HISTORY_LOOKUPS: dict[str, str] = {

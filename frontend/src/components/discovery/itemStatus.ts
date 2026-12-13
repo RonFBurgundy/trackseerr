@@ -23,7 +23,7 @@ export interface StatusSource {
 }
 
 /** The top-left chip over a card's artwork. */
-export type StatusChipKind = 'Requested' | 'Monitored' | 'Processing';
+export type StatusChipKind = 'Requested' | 'Monitored' | 'Processing' | 'Pending approval';
 
 export interface ResolvedItemStatus {
   /** The one status shown everywhere for this item. */
@@ -67,12 +67,16 @@ export function spineFor(item: StatusSource, status: DiscoveryStatus): SpineMeta
 }
 
 /** Top-left chip for a resolved status. */
-export function chipFor(status: DiscoveryStatus): StatusChipKind | null {
+export function chipFor(
+  status: DiscoveryStatus,
+  isAdmin = true,
+  requestStatus?: string | null
+): StatusChipKind | null {
   switch (requestStateOf(status)) {
     case 'requested':
-      return 'Requested';
+      return requestStatus === 'pending' ? 'Pending approval' : 'Requested';
     case 'monitored':
-      return 'Monitored';
+      return isAdmin ? 'Monitored' : 'Requested';
     case 'processing':
       return 'Processing';
     default:
@@ -81,8 +85,13 @@ export function chipFor(status: DiscoveryStatus): StatusChipKind | null {
 }
 
 /** Describes an item whose display status is already known (for example after the optimistic overlay). */
-export function describeStatus(item: StatusSource, status: DiscoveryStatus): ResolvedItemStatus {
-  return { status, spine: spineFor(item, status), chip: chipFor(status), request: requestStateOf(status) };
+export function describeStatus(item: StatusSource, status: DiscoveryStatus, isAdmin = true): ResolvedItemStatus {
+  return {
+    status,
+    spine: spineFor(item, status),
+    chip: chipFor(status, isAdmin, item.request_status),
+    request: requestStateOf(status),
+  };
 }
 
 /**
@@ -92,10 +101,11 @@ export function describeStatus(item: StatusSource, status: DiscoveryStatus): Res
 export function resolveItemStatus(
   item: StatusSource,
   optimistic: ReadonlyMap<string, DiscoveryStatus> = new Map(),
-  busy = false
+  busy = false,
+  isAdmin = true
 ): ResolvedItemStatus {
   const status: DiscoveryStatus = busy
     ? 'processing'
     : effectiveStatus(item.status, item.id, optimistic, item.request_id, item.request_status);
-  return describeStatus(item, status);
+  return describeStatus(item, status, isAdmin);
 }

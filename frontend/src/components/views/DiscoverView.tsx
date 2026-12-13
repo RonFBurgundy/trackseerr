@@ -205,6 +205,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
       canCollect={isAdmin && manager.state?.mode === 'native'}
       collectingBusy={collecting.busy}
       onSetCollecting={(next) => collecting.setCollecting(current, next)}
+      isAdmin={isAdmin}
     />
   );
 
@@ -226,6 +227,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
       onRequestAlbum={(item) => void requestWithBusy(item)}
       onOpenArtist={openArtist}
       onOpenAlbum={openAlbumOfTrack}
+      isAdmin={isAdmin}
     />
   );
 
@@ -292,6 +294,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             onPlayTrack={onPlayTrack}
             onOpenArtist={openArtist}
             onDropOptimistic={onDropOptimistic}
+            isAdmin={isAdmin}
           />
         ) : (
           <ForMeFeed
@@ -329,6 +332,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             onRequestClick={handleRequestClick}
             onPlayTrack={onPlayTrack}
             onOpenArtist={openArtist}
+            isAdmin={isAdmin}
           />
         )
       ) : (
@@ -370,6 +374,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                     onRequest={handleRequestClick}
                     onPlay={onPlayTrack}
                     onOpenArtist={openArtist}
+                    isAdmin={isAdmin}
                   />
                 );
               })}

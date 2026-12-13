@@ -44,6 +44,7 @@ export interface ForMeFeedProps {
   onOpenAccount?: () => void;
   /** Admins only: jumps to Settings, Tasks (shown in the empty shows row). */
   onOpenTasks?: () => void;
+  isAdmin?: boolean;
 }
 
 interface ForMeRowSectionProps {
@@ -61,6 +62,7 @@ interface ForMeRowSectionProps {
   onRequestClick: (e: React.MouseEvent, item: DiscoveryItem) => void;
   onPlayTrack: (track: AudioPreviewTrack) => void;
   onOpenArtist: (discoveryId: string) => void;
+  isAdmin?: boolean;
   footer?: React.ReactNode;
 }
 
@@ -79,6 +81,7 @@ const ForMeRowSection: React.FC<ForMeRowSectionProps> = React.memo(({
   onRequestClick,
   onPlayTrack,
   onOpenArtist,
+  isAdmin = false,
 }) => {
   const hasMore = row.total > row.items.length;
 
@@ -110,6 +113,7 @@ const ForMeRowSection: React.FC<ForMeRowSectionProps> = React.memo(({
               onRequest={onRequestClick}
               onPlay={onPlayTrack}
               onOpenArtist={onOpenArtist}
+              isAdmin={isAdmin}
               className="h-full"
             />
           </div>
@@ -160,6 +164,7 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
   onToast,
   onOpenAccount,
   onOpenTasks,
+  isAdmin = false,
 }) => {
   const [isCustomizeOpen, setIsCustomizeOpen] = useState(false);
   const containerRef = useRef<HTMLElement | null>(null);
@@ -285,6 +290,7 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
               onRequestClick={onRequestClick}
               onPlayTrack={onPlayTrack}
               onOpenArtist={onOpenArtist}
+              isAdmin={isAdmin}
             />
           ))}
         </div>
