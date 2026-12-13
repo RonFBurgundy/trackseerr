@@ -17,6 +17,7 @@ export * from './AlbumDetailModal';
 export * from './AddToCollectionModal';
 export * from './ArtistAlbumCard';
 export * from './DeleteFilesModal';
+export * from './ChangeEditionModal';
 export * from './ArtistDetail';
 export * from './CollectionArt';
 export * from './CreateCollectionModal';

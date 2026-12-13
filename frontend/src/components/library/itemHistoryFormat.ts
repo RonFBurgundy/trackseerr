@@ -26,6 +26,7 @@ export const EVENT_LABELS: Readonly<Record<string, string>> = {
   health_finding: 'Health finding',
   renamed: 'Renamed',
   moved: 'Moved',
+  edition_changed: 'Edition changed',
   removed_from_library: 'Removed from library',
 };
 
@@ -48,6 +49,7 @@ const EVENT_CATEGORY: Readonly<Record<string, HistoryCategory>> = {
   restored: 'file',
   renamed: 'file',
   moved: 'file',
+  edition_changed: 'file',
   removed_from_library: 'file',
   monitored: 'monitoring',
   unmonitored: 'monitoring',

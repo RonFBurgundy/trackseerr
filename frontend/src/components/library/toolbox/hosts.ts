@@ -133,6 +133,7 @@ export interface ToolHostMap {
 /** The dialog a tool opened. The collection picker has its own state. */
 export type ToolboxDialogKind =
   | 'delete'
+  | 'change-edition'
   | 'history'
   | 'manual-search'
   | 'at-home'

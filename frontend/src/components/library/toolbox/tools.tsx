@@ -5,6 +5,7 @@ import {
   CheckSquare,
   Copy,
   Disc,
+  Disc3,
   ExternalLink,
   FileText,
   FileWarning,
@@ -99,6 +100,7 @@ export type AlbumToolId =
   | 'import'
   | 'rename'
   | 'retag'
+  | 'change-edition'
   | 'delete'
   | 'collecting'
   | 'at-home'
@@ -301,6 +303,21 @@ export const ALBUM_TOOLS: readonly AlbumToolDef[] = [
     destructive: false,
     needs: 'onRetag',
     view: () => ({ title: 'Retag files for this album' }),
+  },
+  {
+    id: 'change-edition',
+    entity: 'album',
+    act: { kind: 'dialog', dialog: 'change-edition' },
+    section: 'files',
+    label: 'Change edition…',
+    icon: <Disc3 className={ICON} />,
+    adminOnly: true,
+    nativeOnly: true,
+    destructive: false,
+    isEnabled: (album) =>
+      !album.mb_release_group_id
+        ? { disabled: true, reason: 'Link this album to MusicBrainz first (Find match)' }
+        : { disabled: false, reason: 'Pick which edition of this album you have' },
   },
   {
     id: 'delete',
