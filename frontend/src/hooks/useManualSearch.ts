@@ -53,15 +53,27 @@ function publishedMs(r: SearchRelease): number {
   return Number.isNaN(t) ? 0 : t;
 }
 
-/** Soulseek peer info from `extra.peer`; null for results without it. */
-function peerOf(r: SearchRelease): { free: boolean; speed: number; queue: number } | null {
-  if (!isRecord(r.extra) || !isRecord(r.extra.peer)) return null;
-  const p = r.extra.peer;
+export interface PeerMeta {
+  has_free_slot: boolean;
+  queue_length: number;
+  upload_speed: number;
+}
+
+/** Soulseek user info carried in `extra.peer`; null for torrent/usenet results. */
+export function parsePeerMeta(extra: unknown): PeerMeta | null {
+  if (!isRecord(extra) || !isRecord(extra.peer)) return null;
+  const peer = extra.peer;
+  const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
   return {
-    free: p.has_free_slot === true,
-    speed: typeof p.upload_speed === 'number' ? p.upload_speed : 0,
-    queue: typeof p.queue_length === 'number' ? p.queue_length : 0,
+    has_free_slot: peer.has_free_slot === true,
+    queue_length: Math.floor(num(peer.queue_length)),
+    upload_speed: num(peer.upload_speed),
   };
+}
+
+function peerOf(r: SearchRelease): { free: boolean; speed: number; queue: number } | null {
+  const p = parsePeerMeta(r.extra);
+  return p ? { free: p.has_free_slot, speed: p.upload_speed, queue: p.queue_length } : null;
 }
 
 /** Free slot first, then fastest, then shortest queue; results without peer info keep their order at the end. */

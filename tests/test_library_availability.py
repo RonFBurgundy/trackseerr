@@ -1562,6 +1562,8 @@ class TestCanonicalStatusRegressions:
         assert res_own.status_code == 200
         assert res_own.json()["album_status"] == "processing"
         assert res_own.json()["status"] == "available"
+        # The parent album's live request state travels with the track so every surface labels it the same.
+        assert res_own.json()["album_request_status"] == "processing"
 
     def test_library_album_detail_forwarded_uses_plain_cover_url_and_narrows_gateway_relay(
         self, db: Database, tmp_path

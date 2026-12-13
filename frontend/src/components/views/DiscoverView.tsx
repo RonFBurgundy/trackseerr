@@ -321,7 +321,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
               locationLabel: nearbyShows.locationLabel,
               lastCheckedAt: nearbyShows.lastCheckedAt,
             }}
-            onToggleShow={(show) => void nearbyShows.toggleSaved(show)}
+            onToggleShow={(show) => nearbyShows.toggleSaved(show)}
             onToast={showToast}
             onOpenAccount={() => onNavigate({ tab: 'settings', sub: 'account' })}
             onOpenTasks={isAdmin ? () => onNavigate(settingsRouteFor('system', 'tasks')) : undefined}

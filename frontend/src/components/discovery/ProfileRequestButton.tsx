@@ -46,7 +46,7 @@ export const ProfileRequestButton: React.FC<ProfileRequestButtonProps> = React.m
     if (state === 'requested') {
       return (
         <TapeDeckButton size={size} disabled className={`text-info-400 border-info-500/30 ${className}`} icon={<Check className={iconClass} />}>
-          {requestStatus === 'pending' ? 'Pending approval' : 'Requested'}
+          {status === 'pending' || requestStatus?.toLowerCase() === 'pending' ? 'Pending approval' : 'Requested'}
         </TapeDeckButton>
       );
     }

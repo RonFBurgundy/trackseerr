@@ -21,6 +21,7 @@ export interface FindTrackPanelProps {
   requestedIds?: ReadonlyMap<string, DiscoveryStatus>;
   /** Called after a request succeeds so the parent modal can refresh on Back. */
   onRequested?: () => void;
+  isAdmin?: boolean;
 }
 
 const fieldClass =
@@ -42,6 +43,7 @@ export const FindTrackPanel: React.FC<FindTrackPanelProps> = ({
   onDone,
   requestedIds,
   onRequested,
+  isAdmin = false,
 }) => {
   const ids = useId();
   const [query, setQuery] = useState<string>(() => searchPrefill(track.artist, track.title));
@@ -165,6 +167,8 @@ export const FindTrackPanel: React.FC<FindTrackPanelProps> = ({
                       ) : (
                         <ProfileRequestButton
                           status={status}
+                          requestStatus={item.request_status}
+                          isAdmin={isAdmin}
                           busy={busyId === item.id}
                           onRequest={() => void request(item)}
                           label="Request it"

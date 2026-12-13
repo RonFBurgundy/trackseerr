@@ -74,7 +74,7 @@ export function chipFor(
 ): StatusChipKind | null {
   switch (requestStateOf(status)) {
     case 'requested':
-      return requestStatus === 'pending' ? 'Pending approval' : 'Requested';
+      return status === 'pending' || requestStatus?.toLowerCase() === 'pending' ? 'Pending approval' : 'Requested';
     case 'monitored':
       return isAdmin ? 'Monitored' : 'Requested';
     case 'processing':

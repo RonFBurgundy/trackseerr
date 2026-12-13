@@ -1117,6 +1117,8 @@ def _propagate_album_status_to_tracks(
     for track in annotated_tracks:
         if track.get("status") in inheritable:
             track["status"] = album_status
+            if album_status in ("requested", "processing") and annotated_album.get("request_status"):
+                track["request_status"] = annotated_album["request_status"]
     return annotated_tracks
 
 
@@ -1302,6 +1304,7 @@ def get_track(
             [track_dict, parent_album], db=db, plex_client=plex_client, config=config, user=_user
         )
         annotated_track["album_status"] = annotated_album.get("status")
+        annotated_track["album_request_status"] = annotated_album.get("request_status")
         _propagate_album_status_to_tracks(annotated_album, [annotated_track])
         return annotated_track
     return annotate_item_statuses([track_dict], db=db, plex_client=plex_client, config=config, user=_user)[0]

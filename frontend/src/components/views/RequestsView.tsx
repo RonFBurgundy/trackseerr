@@ -1,10 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, X, Trash2, Clock, CheckCircle2, AlertTriangle, Info, RotateCw, Search, Flag, Loader2 } from 'lucide-react';
 import type { UseRequestsReturn, RequestFilter } from '@/hooks/useRequests';
 import type { RequestItem } from '@/types/models';
 import { MEDIA_ISSUE_TYPES, REQUEST_ISSUE_TYPES } from '@/types/models';
 import {
   ConfirmDangerButton,
+  ConfirmDialog,
   StatusChip,
   TabStrip,
   TapeDeckButton,
@@ -88,8 +89,11 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [approvingAll, setApprovingAll] = useState<boolean>(false);
   const [bulkBusy, setBulkBusy] = useState<boolean>(false);
+  const [confirmBulkReject, setConfirmBulkReject] = useState<boolean>(false);
+  const bulkBarRef = useRef<HTMLElement>(null);
   const { selected, setSelected, clear: clearSelection } = useListSelection();
   const selectable = sub === 'pending' && canManage;
+  const bulkBarOpen = selectable && selected.size > 0;
   const [searchTarget, setSearchTarget] = useState<ManualSearchTarget | null>(null);
   const [reportRequest, setReportRequest] = useState<RequestItem | null>(null);
   const [viewIssueId, setViewIssueId] = useState<string | null>(null);
@@ -507,6 +511,20 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
   const getKey = useCallback((r: RequestItem) => r.id, []);
   const rowMenuLabel = useCallback((r: RequestItem) => `Actions for ${r.title || r.artist || 'request'}`, []);
 
+  useEffect(() => {
+    const el = bulkBarRef.current;
+    if (!bulkBarOpen || !el) return undefined;
+    const root = document.documentElement;
+    const publish = (): void => root.style.setProperty('--bulk-sheet-offset', `${el.offsetHeight}px`);
+    publish();
+    const observer = new ResizeObserver(publish);
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty('--bulk-sheet-offset');
+    };
+  }, [bulkBarOpen]);
+
   return (
     <PageFrame
       bodyClassName="space-y-4"
@@ -681,8 +699,10 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
         isAdmin={isAdmin}
         onSubmit={issuesHook.submit}
       />
-      {selectable && selected.size > 0 && (
+      {bulkBarOpen && <div aria-hidden="true" className="sm:hidden" style={{ height: 'var(--bulk-sheet-offset, 0px)' }} />}
+      {bulkBarOpen && (
         <section
+          ref={bulkBarRef}
           aria-label="Bulk request actions"
           style={{ bottom: 'var(--player-offset, 0px)' }}
           className="fixed inset-x-0 z-30 flex items-center justify-between gap-2 border-t border-[#2a2a2a] bg-[#121212] p-2 pb-safe shadow-[0_-6px_16px_rgba(0,0,0,0.7)] sm:hidden"
@@ -700,21 +720,36 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
             >
               Approve
             </TapeDeckButton>
-            <ConfirmDangerButton
-              icon={<X className="h-3.5 w-3.5" />}
-              idleLabel="Reject"
-              ariaLabel="Reject selected requests"
-              confirmLabel="Confirm"
-              collapseLabel={false}
+            <TapeDeckButton
+              size="sm"
               disabled={bulkBusy}
-              onConfirm={() => void handleBulk('reject')}
-            />
+              onClick={() => setConfirmBulkReject(true)}
+              icon={<X className="h-3.5 w-3.5" />}
+              aria-label="Reject selected requests"
+            >
+              Reject
+            </TapeDeckButton>
             <TapeDeckButton size="sm" disabled={bulkBusy} onClick={clearSelection}>
               Clear
             </TapeDeckButton>
           </div>
         </section>
       )}
+      <ConfirmDialog
+        isOpen={confirmBulkReject}
+        title="Reject requests"
+        confirmLabel="Reject"
+        busy={bulkBusy}
+        onConfirm={() => {
+          setConfirmBulkReject(false);
+          void handleBulk('reject');
+        }}
+        onCancel={() => setConfirmBulkReject(false)}
+      >
+        <p className="font-mono text-xs text-white">
+          {`Reject ${selected.size} selected ${selected.size === 1 ? 'request' : 'requests'}?`}
+        </p>
+      </ConfirmDialog>
       <IssueDetailModal
         issueId={viewIssueId}
         isAdmin={isAdmin}

@@ -88,6 +88,7 @@ export const DiscoveryTrackModal: React.FC<DiscoveryTrackModalProps> = ({
     !isOwnedStatus(rawTrackStatus) && !isActiveStatus(rawTrackStatus) && isActiveStatus(albumStatus)
       ? albumStatus
       : rawTrackStatus;
+  const effectiveTrackRequestStatus = status === rawTrackStatus ? requestStatus : detail?.album_request_status;
   // Reports are about media we have, so only for tracks that are in the library.
   const canReport = isOwnedStatus(status) || status === 'partial';
   const isPlaying = currentPreviewTrackId === track.id && isPreviewPlaying;
@@ -106,7 +107,17 @@ export const DiscoveryTrackModal: React.FC<DiscoveryTrackModalProps> = ({
   };
   const albumItem: DiscoveryItem | null =
     albumId && albumTitle
-      ? { id: albumId, title: albumTitle, artist, album: albumTitle, cover_url: cover, release_date: releaseDate, type: 'album', artist_discovery_id: artistId }
+      ? {
+          id: albumId,
+          title: albumTitle,
+          artist,
+          album: albumTitle,
+          cover_url: cover,
+          release_date: releaseDate,
+          type: 'album',
+          artist_discovery_id: artistId,
+          request_status: detail?.album_request_status ?? undefined,
+        }
       : null;
 
   const position =
@@ -137,7 +148,7 @@ export const DiscoveryTrackModal: React.FC<DiscoveryTrackModalProps> = ({
           <ProfileRequestButton
             size="md"
             status={status}
-            requestStatus={requestStatus}
+            requestStatus={effectiveTrackRequestStatus}
             isAdmin={isAdmin}
             busy={trackBusy}
             label="Request Track"
@@ -178,7 +189,7 @@ export const DiscoveryTrackModal: React.FC<DiscoveryTrackModalProps> = ({
               </p>
             )}
             <div className="flex flex-wrap items-center gap-2 pt-1">
-              <ProfileStatusBadge status={status} />
+              <ProfileStatusBadge status={status} requestStatus={effectiveTrackRequestStatus} isAdmin={isAdmin} />
               {detail?.explicit && (
                 <span className="rounded-[2px] border border-neutral-600 px-1.5 py-0.5 font-mono text-micro font-bold text-neutral-300" title="Explicit">
                   E

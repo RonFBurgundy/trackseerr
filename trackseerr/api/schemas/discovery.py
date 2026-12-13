@@ -117,6 +117,7 @@ class DiscoveryTrackDetail(DiscoveryItem):
     label: Optional[str] = None
     genres: Optional[list[str]] = None
     album_status: Optional[str] = None
+    album_request_status: Optional[str] = None
 
 
 class DiscoveryArtistDetail(ApiModel):

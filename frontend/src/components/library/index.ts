@@ -1,4 +1,5 @@
 export * from './trackFormat';
+export * from './albumLed';
 export * from './LibrarySortControl';
 export * from './LibraryStatusControl';
 export * from './LibraryToolbarPortal';

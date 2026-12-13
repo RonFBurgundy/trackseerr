@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useState } from 'react';
 import { AlertTriangle, Check, Download, Loader2, RefreshCw, X } from 'lucide-react';
-import { useManualSearch } from '@/hooks/useManualSearch';
+import { parsePeerMeta, useManualSearch } from '@/hooks/useManualSearch';
 import type { ManualSearchFilter, ManualSearchSort, ManualSearchTarget, SearchRelease } from '@/types/manualSearch';
 import { CassetteLoader, ConfirmDialog, ListRow, ObsidianModal, StatusChip, TabStrip, TapeDeckButton, type ListRowAction } from '@/components/ui';
 import { ItemHistoryTimeline } from '@/components/library/ItemHistoryTimeline';
@@ -82,26 +82,6 @@ function parsePackMeta(extra: unknown): ReleasePackMeta | null {
     pack_title,
     pack_file_count: count,
     file_paths,
-  };
-}
-
-interface PeerMeta {
-  has_free_slot: boolean;
-  queue_length: number;
-  upload_speed: number;
-}
-
-/** Soulseek user info carried in `extra.peer`; null for torrent/usenet results. */
-function parsePeerMeta(extra: unknown): PeerMeta | null {
-  if (!extra || typeof extra !== 'object') return null;
-  const peer = (extra as Record<string, unknown>).peer;
-  if (!peer || typeof peer !== 'object') return null;
-  const obj = peer as Record<string, unknown>;
-  const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
-  return {
-    has_free_slot: obj.has_free_slot === true,
-    queue_length: Math.floor(num(obj.queue_length)),
-    upload_speed: num(obj.upload_speed),
   };
 }
 
@@ -338,6 +318,8 @@ export const ManualSearchModal: React.FC<ManualSearchModalProps> = ({ target, on
 
   useEffect(() => {
     setTab('releases');
+    setExpandedId(null);
+    setConfirmGrab(null);
   }, [target]);
 
   useEffect(() => {

@@ -51,7 +51,7 @@ export interface AlbumBulkBarProps {
 
 /**
  * Mass editor for a selection of albums or tracks (explicit ids; "all" is resolved client-side by paging
- * the filtered list). The backend bulk endpoints for both accept only `monitored`: no quality profile.
+ * the filtered list). The bulk edit covers monitored, Getting it myself and At home; there is no quality profile.
  */
 export const AlbumBulkBar: React.FC<AlbumBulkBarProps> = ({
   count,

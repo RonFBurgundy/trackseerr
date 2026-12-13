@@ -105,7 +105,7 @@ export const ShowDetailModal: React.FC<ShowDetailModalProps> = ({ show, onClose,
               href={show.ticket_url}
               target="_blank"
               rel="noopener noreferrer"
-              className={`${OUT_LINK_CLASS} h-10 whitespace-nowrap shrink-0 sm:h-9`}
+              className={`${OUT_LINK_CLASS} !h-10 whitespace-nowrap shrink-0 sm:!h-9`}
             >
               <Ticket className="h-3.5 w-3.5 shrink-0" />
               {showLinkLabel(show)}

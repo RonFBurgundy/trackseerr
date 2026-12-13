@@ -97,16 +97,28 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
     album !== null
   );
 
+  /** Re-reads the album and its tracks after a tool changed them. */
+  const refreshAlbum = useCallback(async (): Promise<void> => {
+    if (!album) return;
+    void reload();
+    try {
+      onAlbumUpdated?.(await getAlbumDetail(album.id));
+    } catch (err: unknown) {
+      onToast(errorMessage(err, 'Could not refresh the album'), 'error');
+    }
+  }, [album, reload, onAlbumUpdated, onToast]);
+
   const handleToggle = useCallback(
     async (trackId: number | string, current: boolean): Promise<void> => {
       try {
         await onToggleTrackMonitored(trackId, !current);
         patchMonitored(trackId, !current);
+        void refreshAlbum();
       } catch (err: unknown) {
         onToast(errorMessage(err, 'Failed to update track monitoring'), 'error');
       }
     },
-    [onToggleTrackMonitored, patchMonitored, onToast]
+    [onToggleTrackMonitored, patchMonitored, refreshAlbum, onToast]
   );
 
   const goToArtist = (): void => {
@@ -120,17 +132,6 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
     : album?.mb_release_group_id
       ? `https://musicbrainz.org/release-group/${album.mb_release_group_id}`
       : null;
-
-  /** Re-reads the album and its tracks after a tool changed them. */
-  const refreshAlbum = async (): Promise<void> => {
-    if (!album) return;
-    void reload();
-    try {
-      onAlbumUpdated?.(await getAlbumDetail(album.id));
-    } catch (err: unknown) {
-      onToast(errorMessage(err, 'Could not refresh the album'), 'error');
-    }
-  };
 
   const buyMenuItems: OverflowMenuItem[] = [];
   if (storeLinksLoading) {
@@ -289,14 +290,16 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
               <h3 className="text-sm sm:text-lg font-bold text-white truncate font-mono" title={album.title ?? undefined}>
                 {album.title}
               </h3>
-              <ItemOriginCaption
-                entity="album"
-                entityId={album.id}
-                title={album.title ?? ''}
-                canReject={isAdmin && !lidarrMode && (album.track_file_count ?? 0) > 0}
-                onToast={onToast}
-                onRejected={() => void refreshAlbum()}
-              />
+              {!lidarrMode && (
+                <ItemOriginCaption
+                  entity="album"
+                  entityId={album.id}
+                  title={album.title ?? ''}
+                  canReject={isAdmin && (album.track_file_count ?? 0) > 0}
+                  onToast={onToast}
+                  onRejected={() => void refreshAlbum()}
+                />
+              )}
               <button
                 type="button"
                 onClick={goToArtist}
