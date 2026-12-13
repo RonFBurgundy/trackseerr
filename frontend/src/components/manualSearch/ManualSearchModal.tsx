@@ -16,6 +16,8 @@ export interface ManualSearchModalProps {
   onToast: (msg: string, tone?: 'ok' | 'error') => void;
   /** Fires after a release was sent to a download client. */
   onGrabbed?: () => void;
+  /** Fires after the current release was rejected (blocklist + replacement search). */
+  onRejected?: () => void;
 }
 
 const FILTERS: ReadonlyArray<{ value: ManualSearchFilter; label: string }> = [
@@ -314,7 +316,7 @@ const ReleaseRow = React.memo<ReleaseRowProps>(({ release: r, expanded, busy, gr
 ReleaseRow.displayName = 'ReleaseRow';
 
 /** Interactive release search: every indexer is queried, results are ranked, and the admin picks one to grab. */
-export const ManualSearchModal: React.FC<ManualSearchModalProps> = ({ target, onClose, onToast, onGrabbed }) => {
+export const ManualSearchModal: React.FC<ManualSearchModalProps> = ({ target, onClose, onToast, onGrabbed, onRejected }) => {
   const search = useManualSearch(target, onToast, onGrabbed);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [confirmGrab, setConfirmGrab] = useState<SearchRelease | null>(null);
@@ -393,7 +395,7 @@ export const ManualSearchModal: React.FC<ManualSearchModalProps> = ({ target, on
               </TapeDeckButton>
             </TabStrip>
           )}
-          {historyEntity !== null && historyId !== null && (
+          {historyEntity !== null && historyId !== null && Boolean(target?.hasFiles) && (
             <RejectCurrentButton
               entity={historyEntity}
               entityId={historyId}
@@ -401,6 +403,7 @@ export const ManualSearchModal: React.FC<ManualSearchModalProps> = ({ target, on
               onDone={() => {
                 search.rerun();
                 setHistoryKey((k) => k + 1);
+                (onRejected ?? onGrabbed)?.();
               }}
             />
           )}

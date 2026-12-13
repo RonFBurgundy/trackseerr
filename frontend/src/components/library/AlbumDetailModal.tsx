@@ -66,10 +66,17 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
       }
     }
   }, [settledVersion, album, reload]);
+  const prevAlbumIdRef = useRef<string | number | null>(null);
   const prevAlbumMonitoredRef = useRef<boolean | undefined | null>(null);
   useEffect(() => {
+    const albumId = album ? album.id : null;
+    if (prevAlbumIdRef.current !== albumId) {
+      prevAlbumIdRef.current = albumId;
+      prevAlbumMonitoredRef.current = album?.monitored ?? null;
+      return;
+    }
     if (prevAlbumMonitoredRef.current === null) {
-      prevAlbumMonitoredRef.current = album?.monitored;
+      prevAlbumMonitoredRef.current = album?.monitored ?? null;
       return;
     }
     if (prevAlbumMonitoredRef.current !== album?.monitored) {
@@ -164,17 +171,17 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
     onRetag: onRetagFiles,
   };
 
-  const artistExcluded =
-    album?.excluded === true ||
-    (album?.exclusion_reason ? album.exclusion_reason.toLowerCase().startsWith('excluded artist') : false);
+  const artistExcluded = Boolean(album?.exclusion_reason?.toLowerCase().startsWith('excluded artist'));
+  const albumExcluded = Boolean(album?.excluded && !artistExcluded);
   const trackHost: TrackToolboxHost | null = album
     ? {
         isAdmin,
         lidarrMode,
         canCollect,
         artistExcluded,
+        albumExcluded,
         onToast,
-        onChanged: () => void reload(),
+        onChanged: () => void refreshAlbum(),
         parent: { albumId: album.id, albumTitle: album.title, artistName: album.artist_name || 'Unknown Artist' },
         issues: issuesHook,
       }
@@ -193,6 +200,7 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
       headerActions={
         album ? (
           <Toolbox
+            key={album.id}
             entity="album"
             item={album}
             context="album-window"
@@ -281,7 +289,14 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
               <h3 className="text-sm sm:text-lg font-bold text-white truncate font-mono" title={album.title ?? undefined}>
                 {album.title}
               </h3>
-              <ItemOriginCaption entity="album" entityId={album.id} title={album.title ?? ""} canReject={isAdmin && !lidarrMode} onToast={onToast} />
+              <ItemOriginCaption
+                entity="album"
+                entityId={album.id}
+                title={album.title ?? ''}
+                canReject={isAdmin && !lidarrMode && (album.track_file_count ?? 0) > 0}
+                onToast={onToast}
+                onRejected={() => void refreshAlbum()}
+              />
               <button
                 type="button"
                 onClick={goToArtist}

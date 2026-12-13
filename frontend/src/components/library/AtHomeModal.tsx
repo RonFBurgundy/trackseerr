@@ -16,7 +16,8 @@ export interface AtHomeModalProps {
   onToast: (msg: string, tone?: 'ok' | 'error') => void;
 }
 
-function defaultPlan(formats: ReadonlyArray<PhysicalFormat>): PhysicalPlan {
+function defaultPlan(formats: ReadonlyArray<PhysicalFormat>, excluded: boolean): PhysicalPlan {
+  if (excluded) return 'none';
   return formats.includes('cd') || formats.includes('cassette') ? 'rip' : 'download';
 }
 
@@ -27,6 +28,7 @@ export const AtHomeModal: React.FC<AtHomeModalProps> = ({ album, onClose, onSave
   const [plan, setPlan] = useState<PhysicalPlan>('download');
   const [planTouched, setPlanTouched] = useState<boolean>(false);
   const [busy, setBusy] = useState<boolean>(false);
+  const isExcluded = album?.excluded === true;
 
   const seededFor = useRef<string | null>(null);
   useEffect(() => {
@@ -38,13 +40,14 @@ export const AtHomeModal: React.FC<AtHomeModalProps> = ({ album, onClose, onSave
     if (seededFor.current === String(album.id)) return;
     seededFor.current = String(album.id);
     const current = (album.physical_formats ?? []).filter(isPhysicalFormat);
+    const excluded = album.excluded === true;
     setFormats(current);
     const savedPlan = album.physical_plan ?? '';
-    if (current.length > 0 && isPhysicalPlan(savedPlan)) {
+    if (current.length > 0 && isPhysicalPlan(savedPlan) && !(excluded && savedPlan !== 'none')) {
       setPlan(savedPlan);
       setPlanTouched(true);
     } else {
-      setPlan(defaultPlan(current));
+      setPlan(defaultPlan(current, excluded));
       setPlanTouched(false);
     }
   }, [album]);
@@ -52,7 +55,7 @@ export const AtHomeModal: React.FC<AtHomeModalProps> = ({ album, onClose, onSave
   const toggleFormat = (value: PhysicalFormat, on: boolean): void => {
     const next = on ? [...formats, value] : formats.filter((f) => f !== value);
     setFormats(next);
-    if (!planTouched) setPlan(defaultPlan(next));
+    if (!planTouched) setPlan(defaultPlan(next, isExcluded));
   };
 
   const save = async (): Promise<void> => {
@@ -132,12 +135,18 @@ export const AtHomeModal: React.FC<AtHomeModalProps> = ({ album, onClose, onSave
               className={inputClass}
             >
               {PHYSICAL_PLANS.map((p) => (
-                <option key={p.value} value={p.value}>
+                <option key={p.value} value={p.value} disabled={isExcluded && p.value !== 'none'}>
                   {p.label}
                 </option>
               ))}
             </select>
-            {activePlan && <p className="mt-1 text-tiny font-mono text-neutral-500">{activePlan.hint}</p>}
+            {isExcluded ? (
+              <p className="mt-1 text-tiny font-mono text-neutral-500">
+                Excluded albums cannot download or rip; remove the exclusion first.
+              </p>
+            ) : (
+              activePlan && <p className="mt-1 text-tiny font-mono text-neutral-500">{activePlan.hint}</p>
+            )}
           </div>
         )}
       </div>

@@ -24,6 +24,7 @@ export const AlbumDialogs: React.FC<AlbumDialogsProps> = ({ album, host, toolbox
   const { dialog, closeDialog, picker } = toolbox;
   const { onToast, onChanged } = host;
   const [removeBusy, setRemoveBusy] = useState<boolean>(false);
+  const hasFiles = (album.track_file_count ?? 0) > 0;
 
   // The search restarts whenever the target object changes, so keep it stable across renders.
   const searchTarget = useMemo<ManualSearchTarget>(
@@ -32,8 +33,9 @@ export const AlbumDialogs: React.FC<AlbumDialogsProps> = ({ album, host, toolbox
       album: album.title,
       itemType: 'album',
       albumId: album.id,
+      hasFiles,
     }),
-    [album.artist_name, album.title, album.id]
+    [album.artist_name, album.title, album.id, hasFiles]
   );
 
   const removeExclusion = async (): Promise<void> => {
@@ -69,8 +71,9 @@ export const AlbumDialogs: React.FC<AlbumDialogsProps> = ({ album, host, toolbox
           entity="album"
           entityId={String(album.id)}
           title={album.title ?? ''}
-          canReject={host.isAdmin && !host.lidarrMode}
+          canReject={host.isAdmin && !host.lidarrMode && hasFiles}
           onToast={onToast}
+          onRejected={() => onChanged()}
         />
       )}
       {dialog === 'manual-search' && (
@@ -79,6 +82,7 @@ export const AlbumDialogs: React.FC<AlbumDialogsProps> = ({ album, host, toolbox
           onClose={closeDialog}
           onToast={onToast}
           onGrabbed={() => onChanged()}
+          onRejected={() => onChanged()}
         />
       )}
       {dialog === 'at-home' && (

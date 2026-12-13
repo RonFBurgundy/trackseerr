@@ -16,6 +16,7 @@ import {
   TactileSwitch,
 } from '@/components/ui';
 import { AlbumTrackList } from './AlbumTrackList';
+import { IssueStatusChip } from '@/components/issues';
 import { Toolbox, type AlbumToolboxHost, type TrackToolboxHost } from './toolbox';
 import { physicalChipLabel } from './physical';
 
@@ -26,6 +27,8 @@ export interface ArtistAlbumCardProps {
   lidarrMode: boolean;
   /** Opens the album detail modal. */
   onOpenAlbum: (album: AlbumItem) => void;
+  /** Opens another album detail modal by id (for "On <album>" tracklist chips). */
+  onOpenAlbumById?: (albumId: string) => void;
   /** Opens Manual Import scoped to this album (native mode, admin). */
   onImportAlbum: (album: AlbumItem) => void;
   /** Opens Batch Rename scoped to this album (native mode, admin). */
@@ -54,6 +57,7 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
   canCollect,
   lidarrMode,
   onOpenAlbum,
+  onOpenAlbumById,
   onImportAlbum,
   onRenameAlbum,
   onRetagAlbum,
@@ -121,11 +125,16 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
 
   const toggleExpanded = (): void => setExpanded((v) => !v);
 
+  const trackArtistExcluded =
+    artistExcluded || Boolean(album.exclusion_reason?.toLowerCase().startsWith('excluded artist'));
+  const trackAlbumExcluded = album.excluded === true && !trackArtistExcluded;
+
   const trackHost: TrackToolboxHost = {
     isAdmin,
     lidarrMode,
     canCollect,
-    artistExcluded: artistExcluded || album.excluded === true,
+    artistExcluded: trackArtistExcluded,
+    albumExcluded: trackAlbumExcluded,
     onToast,
     onChanged: () => {
       void reload();
@@ -150,9 +159,6 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
     onRename: onRenameAlbum,
     onRetag: onRetagAlbum,
     onToggleMonitored: (a) => onToggleAlbumMonitored(a.id, a.monitored === true),
-    onExcluded: (a) => {
-      if (a.monitored) onToggleAlbumMonitored(a.id, true);
-    },
   };
 
   return (
@@ -279,6 +285,15 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
             toolbox={trackHost}
             albumMonitored={album.monitored === true}
             albumCollecting={!!album.collecting_since}
+            onOpenAlbum={onOpenAlbumById}
+            rowChips={
+              issues
+                ? (t) => {
+                    const ex = issues.findActive(t.title ?? '', album.artist_name || 'Unknown Artist');
+                    return ex ? <IssueStatusChip status={ex.status} /> : null;
+                  }
+                : undefined
+            }
             onToggleMonitored={(id, cur) => void handleTrackToggle(id, cur)}
           />
         </div>

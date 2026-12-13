@@ -21,6 +21,8 @@ export interface ListRowAction {
 
 export interface ListRowMonitor {
   state: MonitorLedState;
+  /** Explicit toggle state when the LED reflects a richer state (e.g. done/missing/active). */
+  checked?: boolean;
   onToggle?: () => void;
   disabled?: boolean;
   disabledReason?: string;
@@ -128,13 +130,17 @@ export const ListRow: React.FC<ListRowProps> = React.memo(({
     ? (primaryAction ? actions.filter((a) => a !== primaryAction) : actions)
     : [];
 
+  const monitorChecked = monitor
+    ? (monitor.checked ?? (monitor.state !== 'unmonitored' && monitor.state !== 'excluded'))
+    : false;
+
   const phoneMenuItems: OverflowMenuItem[] = [
     ...(monitor
       ? [
           {
             key: 'monitor',
             label: monitor.state === 'excluded' ? 'Excluded' : 'Monitored',
-            checked: monitor.state === 'monitored',
+            checked: monitorChecked,
             disabled: monitor.disabled || monitor.state === 'excluded' || !monitor.onToggle,
             title: monitor.disabledReason,
             onSelect: monitor.onToggle ?? (() => {}),
@@ -225,7 +231,7 @@ export const ListRow: React.FC<ListRowProps> = React.memo(({
           <MonitorLed state={monitor.state} />
           <span className="hidden sm:inline-flex">
             <TactileSwitch
-              checked={monitor.state === 'monitored'}
+              checked={monitorChecked}
               disabled={monitor.disabled || monitor.state === 'excluded' || !monitor.onToggle}
               variant={monitor.state === 'excluded' ? 'danger' : 'default'}
               title={monitor.disabledReason}
