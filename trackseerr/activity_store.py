@@ -513,6 +513,22 @@ class ActivityStoreMixin:
                 )
             return [dict(r) for r in cur.fetchall()]
 
+    def wanted_track_ids_for_albums(self, album_ids: list[str]) -> list[str]:
+        """Track ids on the given albums that sit in Wanted Missing or Cutoff Unmet (same conditions as those lists)."""
+        ids = sorted({str(i) for i in album_ids if i})
+        found: dict[str, None] = {}
+        for start in range(0, len(ids), 500):
+            chunk = ids[start : start + 500]
+            marks = ", ".join("?" for _ in chunk)
+            with self.reader() as conn:
+                for frm in (self._WANTED_MISSING_FROM, self._WANTED_CUTOFF_FROM):
+                    rows = conn.execute(
+                        f"SELECT t.id AS id {frm} AND t.album_id IN ({marks}) ORDER BY t.id", chunk
+                    ).fetchall()
+                    for r in rows:
+                        found[str(r["id"])] = None
+        return list(found)
+
     def mark_tracks_searched(self, track_ids: list[str]) -> int:
         """Stamps ``last_searched_at`` on the given library tracks."""
         ids = [str(i) for i in track_ids]

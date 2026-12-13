@@ -26,6 +26,7 @@ from trackseerr.api.dependencies import (
 )
 from trackseerr.api.schemas.library import (
     AlbumDeleteFilesResponse,
+    AlbumsExcludedResponse,
     AlbumsUpdatedResponse,
     CommandResponse,
     LibraryAlbumRecord,
@@ -51,6 +52,10 @@ from trackseerr.clients.lidarr import (
     LidarrNotFound,
 )
 from trackseerr.exclusions import annotate_exclusions, find_exclusion
+from trackseerr.api.dependencies import actor_id
+from trackseerr.api.routes.exclusions import create_exclusion_row
+from trackseerr.api.schemas.exclusions import ExclusionCreate
+from trackseerr.backlog_worker import backlog_worker
 from trackseerr.album_track_hydration import hydrate_album_tracks
 from trackseerr.clients.mbid_enricher import MbidEnricherClient
 from trackseerr import match_suggestions
@@ -65,7 +70,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 from ._shared import (_is_lidarr, native_only, _lidarr_fetch, _lidarr_mutation, _lidarr_image, _versioned_art_url, _art_media_type, _native_art, _unlink_library_file, _enrich_albums, _attach_album_at_home, _cutoff_unmet_counts, _missing_monitored_counts, _collecting_missing_counts)
-from .models import (AlbumPhysicalRequest, AlbumCollectingRequest, AlbumMonitoredRequest, AlbumBulkEditRequest)
+from .models import (AlbumBulkExcludeRequest, AlbumSearchBulkRequest, AlbumPhysicalRequest, AlbumCollectingRequest, AlbumMonitoredRequest, AlbumBulkEditRequest)
 
 # Most albums whose tracklists one bulk "monitor" request will fetch on demand.
 BULK_HYDRATE_LIMIT = 25
@@ -244,6 +249,27 @@ def set_album_monitored(
     return updated
 
 
+def _apply_collecting(
+    db: Database,
+    enricher: MbidEnricherClient,
+    discovery: Optional[DiscoveryClient],
+    album_id: str,
+    collecting: bool,
+    *,
+    hydrate: bool = True,
+    deadline: Optional[float] = None,
+) -> bool:
+    """Turns "getting it myself" on or off for one album; False when the album is unknown. 409 when excluded."""
+    album = db.get_library_album(album_id)
+    if album is not None and collecting:
+        _prepare_manual_monitor(db, enricher, discovery, album, hydrate=hydrate, deadline=deadline)
+    if not db.set_album_collecting(album_id, collecting):
+        return False
+    if album is not None and not collecting and album.get("physical_plan") == "rip":
+        db.set_album_physical_plan(album_id, "download")
+    return True
+
+
 @router.put(
     "/albums/{album_id}/collecting",
     dependencies=[Depends(require_core_tier), Depends(native_only), Depends(track_admin_actor)],
@@ -259,13 +285,8 @@ def set_album_collecting(
     _admin: dict[str, Any] = Depends(require_admin),
 ) -> dict[str, Any]:
     """Marks an album as one you are getting yourself (buying or ripping): automatic searches and grabs skip it until its files arrive."""
-    album = db.get_library_album(album_id)
-    if album is not None and body.collecting:
-        _prepare_manual_monitor(db, enricher, discovery, album)
-    if not db.set_album_collecting(album_id, body.collecting):
+    if not _apply_collecting(db, enricher, discovery, album_id, body.collecting):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Album not found")
-    if album is not None and not body.collecting and album.get("physical_plan") == "rip":
-        db.set_album_physical_plan(album_id, "download")
     updated = db.get_library_album(album_id)
     if updated is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Album not found")
@@ -465,9 +486,15 @@ def bulk_edit_albums(
     if not body.album_ids:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="album_ids must not be empty")
 
-    if body.monitored is None and body.physical_formats is None and body.physical_plan is None:
+    if (
+        body.monitored is None
+        and body.physical_formats is None
+        and body.physical_plan is None
+        and body.collecting is None
+    ):
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail="Give monitored, physical_formats or physical_plan to change"
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Give monitored, physical_formats, physical_plan or collecting to change",
         )
     if body.physical_formats and body.physical_plan is None and body.physical_mode != "add":
         raise HTTPException(
@@ -478,9 +505,15 @@ def bulk_edit_albums(
     skipped_excluded = 0
 
     if _is_lidarr(db):
-        if body.monitored is None or body.physical_formats is not None or body.physical_plan is not None:
+        if (
+            body.monitored is None
+            or body.physical_formats is not None
+            or body.physical_plan is not None
+            or body.collecting is not None
+        ):
             raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT, detail="Physical copies are only available in native mode"
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Physical copies and Getting it myself are only available in native mode"
             )
         lidarr = require_lidarr(client)
         if body.monitored:
@@ -495,7 +528,51 @@ def bulk_edit_albums(
             res["skipped_excluded"] = skipped_excluded
         return res
 
+    res = _bulk_edit_native(db, body, target_ids, enricher, discovery)
+    if body.collecting is not None:
+        done, excluded = _apply_bulk_collecting(db, enricher, discovery, target_ids, body.collecting)
+        only_collecting = body.monitored is None and body.physical_formats is None and body.physical_plan is None
+        res["albums_updated"] = done if only_collecting else max(res["albums_updated"], done)
+        if excluded:
+            res["skipped_excluded"] = res.get("skipped_excluded", 0) + excluded
+    return res
+
+
+def _apply_bulk_collecting(
+    db: Database,
+    enricher: MbidEnricherClient,
+    discovery: Optional[DiscoveryClient],
+    album_ids: list[str],
+    collecting: bool,
+) -> tuple[int, int]:
+    """Applies "getting it myself" to each album with the single-album logic; returns (updated, skipped as excluded)."""
+    done = 0
+    excluded = 0
+    deadline = time.monotonic() + BULK_HYDRATE_DEADLINE_SECONDS
+    for index, alb_id in enumerate(album_ids):
+        hydrate = index < BULK_HYDRATE_LIMIT and time.monotonic() < deadline
+        try:
+            if _apply_collecting(db, enricher, discovery, alb_id, collecting, hydrate=hydrate, deadline=deadline):
+                done += 1
+        except HTTPException as exc:
+            if exc.status_code != status.HTTP_409_CONFLICT:
+                raise
+            excluded += 1
+    return done, excluded
+
+
+def _bulk_edit_native(
+    db: Database,
+    body: AlbumBulkEditRequest,
+    target_ids: list[str],
+    enricher: MbidEnricherClient,
+    discovery: DiscoveryClient,
+) -> dict[str, Any]:
+    """Native monitored / physical part of the bulk edit."""
+    skipped_excluded = 0
     if body.monitored is None:
+        if body.physical_formats is None and body.physical_plan is None:
+            return {"albums_updated": 0}
         return _bulk_physical_response(*_apply_bulk_physical(db, target_ids, body, enricher, discovery))
     if body.monitored:
         target_ids, skipped_excluded = _filter_excluded_albums(db, target_ids)
@@ -515,6 +592,48 @@ def bulk_edit_albums(
         res_albums["skipped_excluded"] = skipped_excluded
     return res_albums
 
+def _search_wanted_for_albums(db: Database, album_ids: list[str], admin: dict[str, Any]) -> dict[str, Any]:
+    """Queues the same search Wanted's "Search selected" runs for every wanted song on the albums."""
+    track_ids = db.wanted_track_ids_for_albums(album_ids)
+    if not track_ids:
+        return {"success": True, "message": "Nothing on this album is wanted" if len(album_ids) == 1 else "Nothing on these albums is wanted"}
+    result = backlog_worker.queue_wanted_search(
+        db, db.list_wanted_search_targets(track_ids=track_ids), actor_user_id=actor_id(admin)
+    )
+    queued = int(result.get("queued") or 0)
+    message = result.get("message")
+    if not message:
+        message = f"Searching for {queued} song{'' if queued == 1 else 's'}" if queued else "Nothing was queued"
+    return {"success": True, "message": message}
+
+
+@router.post("/albums/search", dependencies=[Depends(require_core_tier), Depends(native_only), Depends(track_admin_actor)], response_model=CommandResponse, response_model_exclude_unset=True)
+def search_albums(
+    body: AlbumSearchBulkRequest,
+    db: Database = Depends(get_db),
+    _admin: dict[str, Any] = Depends(require_admin),
+) -> dict[str, Any]:
+    """Searches for the wanted songs on all the selected albums in one batch (native mode)."""
+    return _search_wanted_for_albums(db, list(body.album_ids), _admin)
+
+
+@router.post("/albums/bulk-exclude", dependencies=[Depends(require_core_tier), Depends(native_only), Depends(track_admin_actor)], response_model=AlbumsExcludedResponse, response_model_exclude_unset=True)
+def bulk_exclude_albums(
+    body: AlbumBulkExcludeRequest,
+    db: Database = Depends(get_db),
+    _admin: dict[str, Any] = Depends(require_admin),
+) -> dict[str, Any]:
+    """Excludes many albums like the single exclusion does (and unmonitors them); already-excluded ones are skipped."""
+    ids = list(dict.fromkeys(body.album_ids))
+    known = [i for i in ids if db.get_library_album(i) is not None]
+    allowed, _already = _filter_excluded_albums(db, known) if known else ([], 0)
+    for album_id in allowed:
+        create_exclusion_row(
+            db, ExclusionCreate(library_album_id=album_id, reason=body.reason), _admin.get("username")
+        )
+    return {"excluded": len(allowed), "skipped": len(ids) - len(allowed)}
+
+
 @router.post("/albums/{album_id}/search", dependencies=[Depends(require_core_tier), Depends(track_admin_actor)], response_model=CommandResponse, response_model_exclude_unset=True)
 def search_album(
     album_id: str,
@@ -522,9 +641,11 @@ def search_album(
     client: Optional[LidarrClient] = Depends(get_lidarr_client),
     _admin: dict[str, Any] = Depends(require_admin),
 ) -> dict[str, Any]:
-    """Asks Lidarr to search for the album (Lidarr mode only)."""
+    """Searches for the album: Lidarr runs its own search, native queues the album's wanted songs."""
     if not _is_lidarr(db):
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Only available while Lidarr manages the library")
+        if db.get_library_album(album_id) is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Album not found")
+        return _search_wanted_for_albums(db, [album_id], _admin)
     numeric = lidarr_numeric_id(album_id, "Album")
     lidarr = require_lidarr(client)
     _lidarr_mutation(db, lambda: lidarr_library.search_album(lidarr, numeric), "Album")
