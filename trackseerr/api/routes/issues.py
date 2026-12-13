@@ -797,6 +797,7 @@ def run_issue_action(
         )
     album_id = _resolve_album_id(db, issue)
 
+    actor = actor_id(admin)
     result: dict[str, Any]
     if action == ACTION_RETRY_REQUEST:
         result = requests_routes.retry_request(
@@ -804,7 +805,7 @@ def run_issue_action(
         )
     elif action == ACTION_RESEARCH:
         assert album_id is not None  # guaranteed by _available_actions
-        result = _queue_album_search(db, issue, album_id, str(admin["id"]))
+        result = _queue_album_search(db, issue, album_id, actor)
         if not result.get("queued"):
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT, detail=result.get("message") or "No search was queued"
@@ -812,7 +813,7 @@ def run_issue_action(
     elif action == ACTION_BLOCKLIST_AND_RESEARCH:
         assert album_id is not None
         blocklisted = _blocklist_current_release(db, issue, album_id)
-        result = {**blocklisted, "search": _queue_album_search(db, issue, album_id, str(admin["id"]))}
+        result = {**blocklisted, "search": _queue_album_search(db, issue, album_id, actor)}
     else:  # ACTION_REMATCH: a read; hands the UI what the manual import modal needs
         assert album_id is not None
         album = db.get_library_album(album_id) or {}
@@ -826,11 +827,11 @@ def run_issue_action(
         return {"action": action, "result": result, "issue": _present_issue(db, issue, admin, True, native)}
 
     db.add_issue_comment(
-        issue_id, str(admin["id"]), f"Admin ran: {ACTION_LABELS[action]}", is_admin=True, is_system=True, staff=True
+        issue_id, actor, f"Admin ran: {ACTION_LABELS[action]}", is_admin=True, is_system=True, staff=True
     )
     if issue["status"] != IssueStatus.IN_PROGRESS.value:
         db.set_issue_status(
-            issue_id, IssueStatus.IN_PROGRESS.value, str(admin["id"]), True, expected_status=issue["status"]
+            issue_id, IssueStatus.IN_PROGRESS.value, actor, True, expected_status=issue["status"]
         )
     updated = db.get_issue(issue_id) or issue
     _notify(
@@ -839,6 +840,6 @@ def run_issue_action(
         updated,
         admin.get("username"),
         f"Ran {ACTION_LABELS[action]}",
-        actor_user_id=str(admin["id"]) if admin.get("id") else None,
+        actor_user_id=actor,
     )
     return {"action": action, "result": result, "issue": _present_issue(db, updated, admin, True, native)}

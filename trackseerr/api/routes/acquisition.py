@@ -35,7 +35,7 @@ from trackseerr.api.schemas.acquisition import (
     PendingGrabResponse,
     SearchResponse,
 )
-from trackseerr.item_history import TRIGGER_MANUAL, GrabTrigger, _iso
+from trackseerr.item_history import TRIGGER_MANUAL, TRIGGER_SYSTEM, TRIGGER_UPGRADE, GrabTrigger, _iso
 from trackseerr.library_manager import MODE_NATIVE, ModeChanged, work_guard
 from trackseerr.redaction import redact_text, safe_exc
 from trackseerr.clients.acquisition import get_acquisition_driver
@@ -730,6 +730,8 @@ def _grab_release(payload: ManualGrabPayload, db: Database, admin: dict[str, Any
     # track id, or by name when the parked row has no ids).
     try:
         db.clear_pending_for_item(payload.request_id, payload.album_id, payload.track_id)
+        if payload.album_id and not payload.track_id:
+            db.clear_track_pending_for_album(payload.album_id)
         parked = db.get_pending_release_by_key(
             delay_gate.item_key(None, None, None, payload.artist, payload.title, payload.album)
         )
@@ -813,12 +815,23 @@ def grab_pending_now(
     if not row:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Pending release not found")
     try:
-        trigger = GrabTrigger(
-            TRIGGER_MANUAL,
-            label=str(admin.get("username") or "") or None,
-            actor_user_id=actor_id(admin),
-        )
-        result = grab_pending(db, row, count_failure=False, trigger_override=trigger)
+        payload_data = row.get("payload") or {}
+        stored_trigger = GrabTrigger.from_dict(payload_data.get("trigger"))
+        if stored_trigger is not None:
+            trigger = GrabTrigger(
+                kind=stored_trigger.kind,
+                ref=stored_trigger.ref,
+                label=stored_trigger.label,
+                actor_user_id=stored_trigger.actor_user_id or actor_id(admin),
+            )
+        else:
+            kind = TRIGGER_UPGRADE if payload_data.get("upgrade_floor") is not None else TRIGGER_SYSTEM
+            trigger = GrabTrigger(
+                kind=kind,
+                label=str(admin.get("username") or "") or None,
+                actor_user_id=actor_id(admin),
+            )
+        result = grab_pending(db, row, count_failure=False, trigger_override=trigger, delay_override=True)
     except ModeChanged as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,

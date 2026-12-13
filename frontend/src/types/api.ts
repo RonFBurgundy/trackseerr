@@ -8051,6 +8051,8 @@ export interface components {
             quality?: string | null;
             /** Request Id */
             request_id?: string | null;
+            /** Request Status */
+            request_status?: string | null;
             /** Status */
             status: string;
         };

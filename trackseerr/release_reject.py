@@ -43,13 +43,21 @@ def blocklist_current_release(
     return {"blocklist_id": item["id"], "release": item["source_title"]}
 
 
-def blocklist_album_releases(db: Database, album_id: str, track_ids: list[str], reason: str) -> list[str]:
+def blocklist_album_releases(
+    db: Database,
+    album_id: str,
+    track_ids: list[str],
+    reason: str,
+    sources: Optional[list[dict[str, Any]]] = None,
+) -> list[str]:
     """Blocklists every release behind an album's current files (skipping ones already blocklisted).
 
     Returns the titles of the releases blocklisted by this call.
     """
     titles: list[str] = []
-    for source in db.list_current_release_sources(album_id, track_ids):
+    if sources is None:
+        sources = db.list_current_release_sources(album_id, track_ids)
+    for source in sources:
         title = str(source["release_title"])
         if db.find_blocklist_entry(
             release_title=title, release_guid=source.get("release_guid"), info_hash=source.get("info_hash")
@@ -65,6 +73,7 @@ def blocklist_album_releases(db: Database, album_id: str, track_ids: list[str], 
             indexer=source.get("indexer"),
             reason=reason,
             download_id=source.get("download_id"),
+            album_id=album_id,
         )
         titles.append(str(item["source_title"]))
     return titles
@@ -73,7 +82,7 @@ def blocklist_album_releases(db: Database, album_id: str, track_ids: list[str], 
 def _album_reject(db: Database, album_id: str, track_ids: list[str], actor_user_id: Optional[str]) -> dict[str, Any]:
     """Album reject: blocklist every source of the current files, then search for the album as one release."""
     sources = db.list_current_release_sources(album_id, track_ids)
-    titles = blocklist_album_releases(db, album_id, track_ids, REJECT_REASON)
+    titles = blocklist_album_releases(db, album_id, track_ids, REJECT_REASON, sources=sources)
     search = backlog_worker.queue_album_replacement(db, album_id, actor_user_id)
     queued = int(search.get("queued") or 0)
     if titles:

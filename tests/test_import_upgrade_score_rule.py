@@ -1057,3 +1057,227 @@ def test_album_replacement_grab_replaces_same_quality_files(tmp_path: Path, db: 
     assert stats["imported"] == 1
     assert existing_path.read_bytes().endswith(b"replacement-16bit")
     assert len(list((music / ".trackseerr-recycle").rglob("01 - Heartbreaker (Huxley Remix).flac"))) == 1
+
+
+def test_bug15_audio_quality_issue_replacement_requires_better_file(tmp_path: Path, db: Database) -> None:
+    from trackseerr.models import IssueType
+
+    music, staging, existing_path = _seed_track(
+        db, tmp_path, imported_release_title="Crazy P - Heartbreaker (Huxley Remix) [FLAC 16bit] [WEB]"
+    )
+    original_bytes = existing_path.read_bytes()
+    db.create_issue(
+        {
+            "id": "iss-aq",
+            "user_id": "u1",
+            "media_title": "Heartbreaker (Huxley Remix)",
+            "artist": "Crazy P",
+            "issue_type": IssueType.AUDIO_QUALITY.value,
+            "problem_details": "Sounds compressed",
+            "album_id": "alb-hb",
+            "track_id": "trk-hb",
+        }
+    )
+    db.create_issue(
+        {
+            "id": "iss-ws",
+            "user_id": "u1",
+            "media_title": "Heartbreaker (Huxley Remix)",
+            "artist": "Crazy P",
+            "issue_type": IssueType.WRONG_RELEASE.value,
+            "problem_details": "Wrong track",
+            "album_id": "alb-hb",
+            "track_id": "trk-hb",
+        }
+    )
+
+    # audio_quality issue replacement must still be strictly better: same-quality non-WEB is discarded.
+    db.create_active_download(
+        ActiveDownload(
+            id="dl-aq",
+            client_id="c1",
+            title="Crazy P - Heartbreaker (Huxley Remix) [FLAC 16bit]",
+            artist="Crazy P",
+            item_type="track",
+            status=DownloadStatus.DOWNLOADING.value,
+            download_hash="hash-aq",
+            album_id="alb-hb",
+            track_id="trk-hb",
+        )
+    )
+    db.record_download_event(
+        "grabbed", download_id="dl-aq", trigger="issue", trigger_ref="iss-aq", message="replacement_issue:iss-aq"
+    )
+    dl_aq = staging / "aq-dup"
+    _flac(dl_aq / "01 - Heartbreaker (Huxley Remix).flac", payload=b"same-quality-aq")
+    metas = {
+        "01 - Heartbreaker (Huxley Remix).flac": {
+            "title": "Heartbreaker (Huxley Remix)", "track_number": 1, "duration": 410.0, "bits_per_sample": 16,
+        }
+    }
+    _run_worker(db, dl_aq, staging, metas)
+    assert existing_path.read_bytes() == original_bytes
+    assert db.get_active_download("dl-aq")["error_message"] == NOT_BETTER_DISCARD_MESSAGE
+
+    # Non-audio-quality issue replacement still allows same-quality swap.
+    db.create_active_download(
+        ActiveDownload(
+            id="dl-ws",
+            client_id="c1",
+            title="Crazy P - Heartbreaker (Huxley Remix) [FLAC 16bit]",
+            artist="Crazy P",
+            item_type="track",
+            status=DownloadStatus.DOWNLOADING.value,
+            download_hash="hash-ws",
+            album_id="alb-hb",
+            track_id="trk-hb",
+        )
+    )
+    db.record_download_event(
+        "grabbed", download_id="dl-ws", trigger="issue", trigger_ref="iss-ws", message="replacement_issue:iss-ws"
+    )
+    dl_ws = staging / "ws-ok"
+    _flac(dl_ws / "01 - Heartbreaker (Huxley Remix).flac", payload=b"replaced-wrong-song")
+    stats, _, _ = _run_worker(db, dl_ws, staging, metas)
+    assert stats["imported"] == 1
+    assert existing_path.read_bytes().endswith(b"replaced-wrong-song")
+
+
+def test_bug15_grab_pending_now_keeps_upgrade_trigger_and_blocks_downgrade(tmp_path: Path, db: Database) -> None:
+    from fastapi.testclient import TestClient
+    from trackseerr.api.app import create_app
+    from trackseerr.api.dependencies import get_config, get_db
+    from trackseerr.auth import create_session_token, get_or_create_secret_key
+    from trackseerr.config import Config
+    from trackseerr.item_history import TRIGGER_UPGRADE, GrabTrigger
+
+    music, staging, existing_path = _seed_track(
+        db, tmp_path, imported_release_title="Crazy P - Heartbreaker (Huxley Remix) [FLAC 16bit] [WEB]"
+    )
+    original_bytes = existing_path.read_bytes()
+    db.conn.execute("UPDATE library_albums SET collecting_since = '2025-01-01 00:00:00' WHERE id = 'alb-hb'")
+    db.conn.commit()
+    db.upsert_pending_release(
+        {
+            "item_key": "track:trk-hb",
+            "item_type": "track",
+            "artist_name": "Crazy P",
+            "title": "Crazy P - Heartbreaker (Huxley Remix) [FLAC 16bit]",
+            "track_id": "trk-hb",
+            "album_id": "alb-hb",
+            "quality": "FLAC 16bit",
+            "payload": {
+                "candidate": {
+                    "download_id": "dl-pend-upg",
+                    "title": "Crazy P - Heartbreaker (Huxley Remix) [FLAC 16bit]",
+                    "artist": "Crazy P",
+                    "protocol": "slskd",
+                    "source": "slskd",
+                    "size_bytes": 1000,
+                },
+                "upgrade_floor": 950,
+                "trigger": GrabTrigger(TRIGGER_UPGRADE).to_dict(),
+            },
+            "added_at": "2026-01-01T00:00:00Z",
+            "release_at": "2026-12-31T00:00:00Z",
+        }
+    )
+    pending_id = db.list_pending_releases()[0]["id"]
+    cfg = Config(plex_url="http://127.0.0.1:32400", plex_token="t", data_dir=str(tmp_path))
+    app = create_app(db=db, config=cfg)
+    app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[get_config] = lambda: cfg
+    client = TestClient(app)
+    token = create_session_token("u1", "user", True, get_or_create_secret_key(data_dir=cfg.data_dir))
+    db.create_session(token, "u1", {"auth": "test"})
+    driver = MagicMock()
+    driver.download.return_value = "hash-pend-upg"
+
+    with patch("trackseerr.acquisition_coordinator.get_acquisition_driver", return_value=driver):
+        resp = client.post(f"/api/acquisition/pending/{pending_id}/grab", headers={"Authorization": f"Bearer {token}"})
+    assert resp.status_code == 200, resp.text
+    dl_id = resp.json()["download_id"]
+    # Original upgrade trigger is preserved (not converted to TRIGGER_MANUAL), while delay_override bypassed collecting.
+    assert db.get_download_grab_trigger(dl_id) == TRIGGER_UPGRADE
+
+    # When the grabbed upgrade turns out not to be better on disk, it is rejected instead of downgrading.
+    dl_dir = staging / "pend-upg"
+    _flac(dl_dir / "01 - Heartbreaker (Huxley Remix).flac", payload=b"not-better-upgrade")
+    metas = {
+        "01 - Heartbreaker (Huxley Remix).flac": {
+            "title": "Heartbreaker (Huxley Remix)", "track_number": 1, "duration": 410.0, "bits_per_sample": 16,
+        }
+    }
+    _run_worker(db, dl_dir, staging, metas)
+    assert existing_path.read_bytes() == original_bytes
+    assert db.get_active_download(dl_id)["error_message"] == NOT_BETTER_DISCARD_MESSAGE
+
+
+def test_bug15_manual_album_grab_clears_track_pending_for_album(tmp_path: Path, db: Database) -> None:
+    from fastapi.testclient import TestClient
+    from trackseerr.api.app import create_app
+    from trackseerr.api.dependencies import get_config, get_db
+    from trackseerr.auth import create_session_token, get_or_create_secret_key
+    from trackseerr.config import Config
+
+    _seed_track(db, tmp_path)
+    db.upsert_pending_release(
+        {
+            "item_key": "track:trk-hb",
+            "item_type": "track",
+            "artist_name": "Crazy P",
+            "title": "Song Pending",
+            "track_id": "trk-hb",
+            "album_id": "alb-hb",
+            "payload": {"candidate": {"download_id": "dl-t", "title": "Song Pending", "artist": "Crazy P"}},
+            "added_at": "2026-01-01T00:00:00Z",
+            "release_at": "2026-12-31T00:00:00Z",
+        }
+    )
+    db.upsert_pending_release(
+        {
+            "item_key": "album:alb-hb",
+            "item_type": "album",
+            "artist_name": "Crazy P",
+            "title": "Album Pending",
+            "track_id": None,
+            "album_id": "alb-hb",
+            "payload": {"candidate": {"download_id": "dl-a", "title": "Album Pending", "artist": "Crazy P"}},
+            "added_at": "2026-01-01T00:00:00Z",
+            "release_at": "2026-12-31T00:00:00Z",
+        }
+    )
+    assert len(db.list_pending_releases()) == 2
+
+    cfg = Config(plex_url="http://127.0.0.1:32400", plex_token="t", data_dir=str(tmp_path))
+    app = create_app(db=db, config=cfg)
+    app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[get_config] = lambda: cfg
+    client = TestClient(app)
+    token = create_session_token("u1", "user", True, get_or_create_secret_key(data_dir=cfg.data_dir))
+    db.create_session(token, "u1", {"auth": "test"})
+    driver = MagicMock()
+    driver.download.return_value = "hash-manual-alb"
+
+    payload = {
+        "release": {
+            "id": "rel-alb",
+            "title": "Crazy P - Heartbreaker [FLAC]",
+            "indexer_name": "slskd",
+            "protocol": "slskd",
+            "size_bytes": 1000,
+            "parsed_quality": "FLAC 16bit",
+            "is_acceptable": True,
+            "score": 1,
+            "meets_cutoff": True,
+        },
+        "artist": "Crazy P",
+        "title": "Heartbreaker",
+        "album": "Heartbreaker",
+        "album_id": "alb-hb",
+        "item_type": "album",
+    }
+    with patch("trackseerr.api.routes.acquisition.get_acquisition_driver", return_value=driver):
+        resp = client.post("/api/acquisition/grab", json=payload, headers={"Authorization": f"Bearer {token}"})
+    assert resp.status_code == 200, resp.text
+    assert db.list_pending_releases() == []

@@ -2242,19 +2242,24 @@ class AcquisitionCoordinator:
         upgrade: bool = False,
         replacement_issue_id: Optional[str] = None,
         trigger: GrabTrigger,
+        delay_override: bool = False,
     ) -> dict[str, Any]:
         """Dispatches a chosen candidate to its protocol's client and records the download (no delay gate)."""
         if is_read_only():
             log_blocked("candidate grab")
             raise ReadOnlyBlocked()
 
-        collecting_hit = blocks_automatic_grab(
-            db,
-            trigger,
-            album_id=album_id,
-            track_id=track_id,
-            artist=artist,
-            album=album,
+        collecting_hit = (
+            None
+            if delay_override
+            else blocks_automatic_grab(
+                db,
+                trigger,
+                album_id=album_id,
+                track_id=track_id,
+                artist=artist,
+                album=album,
+            )
         )
         if collecting_hit is not None:
             logger.info(

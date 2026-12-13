@@ -153,3 +153,40 @@ class TestReplacementEndToEnd:
         dl = test_db.list_active_downloads(statuses=["queued"])[0]
         assert test_db.get_download_replacement_issue("someone-else") is None
         assert test_db.get_download_replacement_issue(dl["id"]) == "iss-1"
+
+
+def test_inconsistency5_issue_action_api_key_without_admin_uses_actor_id(test_db, tmp_path):
+    from fastapi.testclient import TestClient
+    from trackseerr.api.app import create_app
+    from trackseerr.api.dependencies import get_config, get_db
+    from trackseerr.config import Config
+    from trackseerr.models import IssueType
+
+    _library(test_db, cutoff_met=True)
+    reporter = test_db.upsert_user("u-rep", "alice", "a@example.com", is_admin=False)
+    issue = test_db.create_issue(
+        {
+            "id": "iss-api-key",
+            "user_id": reporter["id"],
+            "media_title": "Second",
+            "artist": "Beta",
+            "issue_type": IssueType.CORRUPTED_FILE.value,
+            "problem_details": "Corrupt audio",
+            "album_id": "al-1",
+            "track_id": "t-1",
+        }
+    )
+    cfg = Config(plex_url="http://127.0.0.1:32400", plex_token="t", data_dir=str(tmp_path))
+    app = create_app(db=test_db, config=cfg)
+    app.dependency_overrides[get_db] = lambda: test_db
+    app.dependency_overrides[get_config] = lambda: cfg
+    client = TestClient(app)
+
+    with patch("trackseerr.api.routes.issues._queue_album_search", return_value={"queued": 1}) as q_search:
+        resp = client.post(
+            f"/api/issues/{issue['id']}/actions/research", headers={"X-Api-Key": test_db.get_api_key()}
+        )
+    assert resp.status_code == 200, resp.text
+    assert q_search.call_args.args[3] is None
+    comments = test_db.list_issue_comments(issue["id"], include_system=True)
+    assert len(comments) == 1 and comments[0]["user_id"] is None

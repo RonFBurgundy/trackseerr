@@ -10,6 +10,7 @@ import httpx
 
 from trackseerr.item_history import HistoryPresenter
 from trackseerr.api.dependencies import (
+    actor_id,
     get_config,
     get_db,
     get_media_client,
@@ -317,7 +318,7 @@ def reject_current(
                 track_ids = [entity_id]
             if not any(db.list_library_files_for_track(t) for t in track_ids):
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This item has no files to reject")
-            return reject_current_release(db, entity, entity_id, str(admin["id"]))
+            return reject_current_release(db, entity, entity_id, actor_id(admin))
     except ModeChanged as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail="Library manager is set to Lidarr"
@@ -409,6 +410,7 @@ def annotate_availability(
                 "id": it.get("id"),
                 "status": it.get("status") or "none",
                 "request_id": it.get("request_id"),
+                "request_status": it.get("request_status"),
                 "quality": it.get("quality"),
             }
             for it in annotated

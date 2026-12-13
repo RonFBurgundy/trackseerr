@@ -53,6 +53,7 @@ from trackseerr.library import (
 from trackseerr.track_credits import tag_artist_from_credits
 from trackseerr.models import (
     DownloadStatus,
+    IssueType,
     NotificationEvent,
     RequestStatus,
 )
@@ -1935,28 +1936,45 @@ class ImportPipelineMixin(ImportCatalogMixin):
         )
         return new_res.score > floor
 
+    @staticmethod
+    def _is_audio_quality_issue(db: Database, issue_id: Optional[str]) -> bool:
+        """True when ``issue_id`` refers to an audio_quality issue (which requires a strictly better replacement)."""
+        if not issue_id:
+            return False
+        issue = db.get_issue(issue_id)
+        return bool(issue and issue.get("issue_type") == IssueType.AUDIO_QUALITY.value)
+
     @classmethod
     def _is_strict_upgrade(
         cls, db: Database, job: _ImportJob, existing: dict[str, Any], metadata: dict[str, Any]
     ) -> bool:
         """True when the new file may replace the one on disk for the download's own track.
 
-        An explicit issue replacement always may, and so does a grab picked by hand (an interactive search or a
-        rejected-release replacement, trigger ``manual`` or ``issue``): the admin chose it, so a same-quality file
-        replaces the old one. Automatic grabs keep the rules below. When the new file's quality or the quality profile cannot be
-        evaluated there is nothing to compare, so the grab replaces as it always did. When the download's release
-        title parses to the same quality as the file's codec, score it against ``current_upgrade_floor`` just like
-        the backlog search so same-tier higher-format-score upgrades are accepted; otherwise compare tiers.
+        An explicit non-audio-quality issue replacement always may, and so does a grab picked by hand (an interactive
+        search or a rejected-release replacement, trigger ``manual`` or non-audio-quality ``issue``): the admin chose it,
+        so a same-quality file replaces the old one. Automatic grabs and ``audio_quality`` issue replacements keep the
+        rules below. When the new file's quality or the quality profile cannot be evaluated there is nothing to compare,
+        so the grab replaces as it always did. When the download's release title parses to the same quality as the file's
+        codec, score it against ``current_upgrade_floor`` just like the backlog search so same-tier higher-format-score
+        upgrades are accepted; otherwise compare tiers.
         """
+        issue_id: Optional[str] = None
         try:
-            if db.get_download_replacement_issue(str(job.download_id)):
+            issue_id = db.get_download_replacement_issue(str(job.download_id))
+            if issue_id and not cls._is_audio_quality_issue(db, issue_id):
                 return True
         except sqlite3.Error as exc:
             logger.warning("Could not look up replacement issue for %s: %s", job.download_id, safe_exc(exc))
         try:
-            if db.get_download_grab_trigger(str(job.download_id)) in (TRIGGER_MANUAL, TRIGGER_ISSUE):
+            grab_trigger = db.get_download_grab_trigger(str(job.download_id))
+            if grab_trigger == TRIGGER_MANUAL:
                 logger.info("Replacing %s: chosen by hand", job.download_id)
                 return True
+            if grab_trigger == TRIGGER_ISSUE:
+                ref_issue_id = issue_id or (download_trigger_kwargs(db, job.download_id) or {}).get("trigger_ref")
+                if not cls._is_audio_quality_issue(db, ref_issue_id):
+                    logger.info("Replacing %s: chosen by hand", job.download_id)
+                    return True
         except sqlite3.Error as exc:
             logger.warning("Could not look up grab trigger for %s: %s", job.download_id, safe_exc(exc))
         new_quality = _quality_from_codec(metadata)

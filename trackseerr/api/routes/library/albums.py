@@ -69,7 +69,7 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
-from ._shared import (_is_lidarr, native_only, _lidarr_fetch, _lidarr_mutation, _lidarr_image, _versioned_art_url, _art_media_type, _native_art, _unlink_library_file, _enrich_albums, _attach_album_at_home, _cutoff_unmet_counts, _missing_monitored_counts, _collecting_missing_counts)
+from ._shared import (_is_lidarr, native_only, _lidarr_fetch, _lidarr_mutation, _lidarr_image, _versioned_art_url, _art_media_type, _native_art, _unlink_library_file, _enrich_albums, _attach_album_at_home, _cutoff_unmet_counts, _missing_monitored_counts, _collecting_missing_counts, _chunked)
 from .models import (AlbumBulkExcludeRequest, AlbumSearchBulkRequest, AlbumPhysicalRequest, AlbumCollectingRequest, AlbumMonitoredRequest, AlbumBulkEditRequest)
 
 # Most albums whose tracklists one bulk "monitor" request will fetch on demand.
@@ -333,36 +333,46 @@ def _monitor_parent_artists_for_albums(db: Database, album_ids: list[str]) -> No
     """Monitors any unmonitored parent artists of ``album_ids`` without cascading to sibling albums."""
     if not album_ids:
         return
-    marks = ",".join("?" for _ in album_ids)
-    rows = db.conn.execute(
-        f"""
-        SELECT DISTINCT ar.id
-        FROM library_albums alb
-        JOIN library_artists ar ON ar.id = alb.artist_id
-        WHERE alb.id IN ({marks}) AND ar.monitored = 0
-        """,
-        album_ids,
-    ).fetchall()
-    for row in rows:
-        db.set_artist_monitored(str(row["id"]), True, cascade_children=False)
+    artist_ids: set[str] = set()
+    for chunk in _chunked(album_ids, 500):
+        marks = ",".join("?" for _ in chunk)
+        rows = db.conn.execute(
+            f"""
+            SELECT DISTINCT ar.id
+            FROM library_albums alb
+            JOIN library_artists ar ON ar.id = alb.artist_id
+            WHERE alb.id IN ({marks}) AND ar.monitored = 0
+            """,
+            list(chunk),
+        ).fetchall()
+        artist_ids.update(str(row["id"]) for row in rows)
+    for aid in sorted(artist_ids):
+        db.set_artist_monitored(aid, True, cascade_children=False)
 
 
 def _filter_excluded_albums(db: Database, album_ids: list[str]) -> tuple[list[str], int]:
-    placeholders = ",".join("?" for _ in album_ids)
-    rows = db.conn.execute(
-        f"SELECT id, artist_id, title, mb_release_group_id, foreign_album_id FROM library_albums WHERE id IN ({placeholders})",
-        album_ids,
-    ).fetchall()
-    album_map = {r["id"]: dict(r) for r in rows}
+    if not album_ids:
+        return [], 0
+    album_map: dict[str, dict[str, Any]] = {}
+    for chunk in _chunked(album_ids, 500):
+        placeholders = ",".join("?" for _ in chunk)
+        rows = db.conn.execute(
+            f"SELECT id, artist_id, title, mb_release_group_id, foreign_album_id FROM library_albums WHERE id IN ({placeholders})",
+            list(chunk),
+        ).fetchall()
+        for r in rows:
+            album_map[r["id"]] = dict(r)
     artist_ids = {r["artist_id"] for r in album_map.values() if r.get("artist_id")}
     artist_names: dict[str, str] = {}
     if artist_ids:
-        a_placeholders = ",".join("?" for _ in artist_ids)
-        a_rows = db.conn.execute(
-            f"SELECT id, name FROM library_artists WHERE id IN ({a_placeholders})",
-            list(artist_ids),
-        ).fetchall()
-        artist_names = {r["id"]: r["name"] for r in a_rows}
+        for chunk in _chunked(list(artist_ids), 500):
+            a_placeholders = ",".join("?" for _ in chunk)
+            a_rows = db.conn.execute(
+                f"SELECT id, name FROM library_artists WHERE id IN ({a_placeholders})",
+                list(chunk),
+            ).fetchall()
+            for r in a_rows:
+                artist_names[r["id"]] = r["name"]
 
     allowed_ids: list[str] = []
     skipped = 0
@@ -501,7 +511,7 @@ def bulk_edit_albums(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Choose a plan (rip, download or none) when albums are at home",
         )
-    target_ids = list(body.album_ids)
+    target_ids = list(dict.fromkeys(body.album_ids))
     skipped_excluded = 0
 
     if _is_lidarr(db):
@@ -530,10 +540,14 @@ def bulk_edit_albums(
 
     res = _bulk_edit_native(db, body, target_ids, enricher, discovery)
     if body.collecting is not None:
-        done, excluded = _apply_bulk_collecting(db, enricher, discovery, target_ids, body.collecting)
+        collecting_ids = target_ids
+        pre_excluded = 0
+        if body.collecting and (body.monitored or body.physical_plan in ("rip", "download")):
+            collecting_ids, pre_excluded = _filter_excluded_albums(db, target_ids)
+        done, excluded = _apply_bulk_collecting(db, enricher, discovery, collecting_ids, body.collecting)
         only_collecting = body.monitored is None and body.physical_formats is None and body.physical_plan is None
         res["albums_updated"] = done if only_collecting else max(res["albums_updated"], done)
-        if excluded:
+        if not pre_excluded and excluded:
             res["skipped_excluded"] = res.get("skipped_excluded", 0) + excluded
     return res
 
@@ -692,10 +706,8 @@ def _unmonitor_tracks(db: Database, album_id: str, track_ids: set[str]) -> int:
         if db.set_track_monitored(tid, False, by_hand=True):
             unmonitored_tracks.append(tid)
     if unmonitored_tracks:
-        db.mark_requests_files_deleted_for_tracks(unmonitored_tracks)
         if not any(t.get("monitored") for t in db.list_library_tracks(album_id=album_id, limit=10000)):
             db.set_album_monitored(album_id, False, cascade_tracks=False, by_hand=True)
-            db.mark_requests_files_deleted_for_albums([album_id], cascade_tracks=False)
     return len(unmonitored_tracks)
 
 
@@ -744,6 +756,22 @@ def delete_album_files(
     if deleted:
         request_library_refresh(as_media_server(media_client), reason="album files deleted", paths=sorted(folders), db=db)
     unmonitored = _unmonitor_tracks(db, album_id, deleted_tracks) if body is not None and body.unmonitor else 0
+    if deleted_tracks:
+        album_tracks = db.list_library_tracks(album_id=album_id, limit=10000)
+        tracks_with_files = {
+            str(t["id"])
+            for t in album_tracks
+            if db.list_library_files_for_track(str(t["id"]))
+        }
+        unmonitored_deleted = [
+            str(t["id"])
+            for t in album_tracks
+            if str(t["id"]) in deleted_tracks and not t.get("monitored") and str(t["id"]) not in tracks_with_files
+        ]
+        if unmonitored_deleted:
+            db.mark_requests_files_deleted_for_tracks(unmonitored_deleted)
+        if not tracks_with_files and not any(t.get("monitored") for t in album_tracks):
+            db.mark_requests_files_deleted_for_albums([album_id], cascade_tracks=False)
     return {"deleted": deleted, "kept": kept, "skipped": skipped, "unmonitored": unmonitored}
 
 

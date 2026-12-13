@@ -417,3 +417,35 @@ def test_old_request_kept_in_history(
     assert items[0]["status"] == "available"
     assert items[0]["status_reason"] == "files_deleted"
     assert items[0]["status_message"] == "Files deleted"
+
+
+def test_b9_delete_album_files_marks_already_unmonitored_requests_deleted(
+    app_and_client, test_db, test_config, seeded_users, tmp_path: Path
+):
+    from trackseerr.models import RequestStatus
+
+    _, client = app_and_client
+    headers = _auth_headers(seeded_users["admin"], test_db, test_config)
+    _seed_two_tracks(test_db, tmp_path)
+    test_db.set_album_monitored("alb-1", False, cascade_tracks=True, by_hand=True)
+    uid = seeded_users["alice"]["id"]
+    _create_request(test_db, "req-alb", uid, item_type="album", title="Album 1", status=RequestStatus.AVAILABLE, album_id="alb-1")
+    _create_request(test_db, "req-t1", uid, item_type="track", title="Track 1", status=RequestStatus.AVAILABLE, album_id="alb-1", track_id="trk-1")
+    _create_request(test_db, "req-t2", uid, item_type="track", title="Track 2", status=RequestStatus.AVAILABLE, album_id="alb-1", track_id="trk-2")
+
+    with patch("trackseerr.api.routes.library.albums.request_library_refresh"):
+        resp1 = client.post(
+            "/api/library/albums/alb-1/delete-files", headers=headers, json={"file_ids": ["fl-2"], "unmonitor": False}
+        )
+    assert resp1.status_code == 200
+    assert test_db.get_request("req-t2")["status_reason"] == "files_deleted"
+    assert test_db.get_request("req-t1")["status_reason"] is None
+    assert test_db.get_request("req-alb")["status_reason"] is None
+
+    with patch("trackseerr.api.routes.library.albums.request_library_refresh"):
+        resp2 = client.post(
+            "/api/library/albums/alb-1/delete-files", headers=headers, json={"file_ids": ["fl-1"], "unmonitor": False}
+        )
+    assert resp2.status_code == 200
+    assert test_db.get_request("req-t1")["status_reason"] == "files_deleted"
+    assert test_db.get_request("req-alb")["status_reason"] == "files_deleted"
