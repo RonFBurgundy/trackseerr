@@ -212,6 +212,8 @@ def test_search_merges_library_and_musicbrainz(db: Database, config: Config, hea
     assert hits[0]["release_group_id"] == "rg-x"
     assert hits[1]["recording_id"] == "rec-1"
     assert hits[1]["release_group_id"] == "rg-x"
+    assert hits[1]["album_id"] == "alb-1"
+    assert hits[1]["is_various"] is False
     assert hits[1]["length_seconds"] == pytest.approx(261.0)
     assert hits[2]["release_group_id"] == "rg-y"
     assert hits[2]["year"] == 2013
@@ -544,7 +546,6 @@ def test_ensure_track_creates_album_for_new_release_group(
     res = manual_import_catalog.ensure_track(
         db,
         enricher,
-        FakeDiscoveryClient(),
         release_group={
             "id": "rg-new",
             "title": "untitled unmastered.",
@@ -587,42 +588,13 @@ def test_ensure_track_unknown_recording_is_422(db: Database, config: Config, hea
     assert "release" in resp.json()["detail"].lower()
 
 
-def test_ensure_track_ingests_missing_artist(
+def test_ensure_track_creates_unmonitored_mbid_artist_without_ingest(
     db: Database, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    calls: list[dict[str, Any]] = []
+    def fail_ingest(*_a: Any, **_kw: Any) -> dict[str, Any]:
+        raise AssertionError("ingest_artist_native must not be called")
 
-    def fake_ingest(
-        _db: Any,
-        _dc: Any,
-        _enr: Any,
-        *,
-        foreign_artist_id: str,
-        artist_name: str,
-        monitored: bool = True,
-        monitor_option: Optional[str] = None,
-        **_kw: Any,
-    ) -> dict[str, Any]:
-        calls.append(
-            {
-                "foreign_artist_id": foreign_artist_id,
-                "artist_name": artist_name,
-                "monitored": monitored,
-                "monitor_option": monitor_option,
-            }
-        )
-        return _db.upsert_library_artist(
-            LibraryArtist(
-                id="art-ingested",
-                name=artist_name,
-                mbid=foreign_artist_id or None,
-                foreign_artist_id=foreign_artist_id or None,
-                path=f"/music/{artist_name}",
-                monitored=monitored,
-            )
-        )
-
-    monkeypatch.setattr("trackseerr.artist_ingest.ingest_artist_native", fake_ingest)
+    monkeypatch.setattr("trackseerr.artist_ingest.ingest_artist_native", fail_ingest)
     monkeypatch.setattr("trackseerr.album_track_hydration.hydrate_album_tracks", lambda *_a, **_kw: None)
 
     enricher = FakeEnricher(
@@ -652,19 +624,317 @@ def test_ensure_track_ingests_missing_artist(
     res = manual_import_catalog.ensure_track(
         db,
         enricher,
-        FakeDiscoveryClient(),
         release_group={"id": "rg-new", "title": "New Album", "primary_type": "Album"},
         release_id="rel-new",
         recording_id="rec-intro",
         artist_mbid="mbid-new",
         artist_name="New Artist",
     )
-    assert len(calls) == 1
-    assert calls[0] == {
-        "foreign_artist_id": "mbid-new",
-        "artist_name": "New Artist",
-        "monitored": False,
-        "monitor_option": "none",
-    }
-    assert res["track"]["artist_id"] == "art-ingested"
+    artist = db.get_library_artist_by_mbid("mbid-new")
+    assert artist is not None
+    assert artist["name"] == "New Artist"
+    assert artist["mbid"] == "mbid-new"
+    assert not artist.get("foreign_artist_id")
+    assert bool(artist["monitored"]) is False
+    assert artist["monitor_option"] == "none"
+    assert res["track"]["artist_id"] == artist["id"]
     assert res["track"]["mb_recording_id"] == "rec-intro"
+    track_row = db.get_library_track(res["track"]["id"])
+    assert track_row is not None
+    assert bool(track_row["monitored"]) is False
+
+
+def test_ensure_track_same_name_different_mbid_creates_new_artist(
+    db: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db.upsert_library_artist(
+        LibraryArtist(
+            id="art-uk",
+            name="Genesis",
+            mbid="mbid-uk-prog",
+            path="/music/Genesis",
+            monitored=True,
+        )
+    )
+    monkeypatch.setattr("trackseerr.album_track_hydration.hydrate_album_tracks", lambda *_a, **_kw: None)
+    enricher = FakeEnricher(
+        releases_by_rg={
+            "rg-us": [
+                {
+                    "id": "rel-us",
+                    "title": "In the Beginning",
+                    "media": [
+                        {
+                            "position": 1,
+                            "tracks": [
+                                {
+                                    "position": 1,
+                                    "number": "1",
+                                    "title": "Angeline",
+                                    "recording_id": "rec-ang",
+                                    "length": 180000,
+                                }
+                            ],
+                        }
+                    ],
+                }
+            ]
+        }
+    )
+    res = manual_import_catalog.ensure_track(
+        db,
+        enricher,
+        release_group={"id": "rg-us", "title": "In the Beginning", "primary_type": "Album"},
+        release_id="rel-us",
+        recording_id="rec-ang",
+        artist_mbid="mbid-us-psych",
+        artist_name="Genesis",
+    )
+    assert res["track"]["artist_id"] != "art-uk"
+    us_artist = db.get_library_artist_by_mbid("mbid-us-psych")
+    assert us_artist is not None
+    assert us_artist["id"] == res["track"]["artist_id"]
+    assert bool(us_artist["monitored"]) is False
+
+
+def test_ensure_track_various_artists_files_under_va_with_performer_credit(
+    db: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("trackseerr.album_track_hydration.hydrate_album_tracks", lambda *_a, **_kw: None)
+    enricher = FakeEnricher(
+        releases_by_rg={
+            "rg-va": [
+                {
+                    "id": "rel-va",
+                    "title": "Now That's What I Call Music",
+                    "media": [
+                        {
+                            "position": 1,
+                            "tracks": [
+                                {
+                                    "position": 3,
+                                    "number": "3",
+                                    "title": "Club Banger",
+                                    "recording_id": "rec-va-3",
+                                    "length": 210000,
+                                }
+                            ],
+                        }
+                    ],
+                }
+            ]
+        }
+    )
+    res = manual_import_catalog.ensure_track(
+        db,
+        enricher,
+        release_group={
+            "id": "rg-va",
+            "title": "Now That's What I Call Music",
+            "primary_type": "Album",
+            "secondary_types": ["Compilation"],
+            "is_various": True,
+        },
+        release_id="rel-va",
+        recording_id="rec-va-3",
+        artist_mbid="mbid-perf",
+        artist_name="Solo Performer",
+    )
+    album = db.get_library_album(res["album_id"])
+    assert album is not None
+    va_artist = db.get_library_artist(album["artist_id"])
+    assert va_artist is not None
+    assert va_artist["name"] == "Various Artists"
+    assert res["track"]["artist_id"] == va_artist["id"]
+    credits = db.list_track_artists(res["track"]["id"])
+    assert len(credits) == 1
+    assert credits[0]["artist_name"] == "Solo Performer"
+    assert credits[0]["artist_mbid"] == "mbid-perf"
+    assert credits[0]["role"] == "primary"
+
+
+def test_ensure_track_reuses_existing_album_for_release_group(
+    db: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _seed_artist_and_album(db, artist_id="art-va", artist_name="Various Artists", album_id="alb-va", rg_id="rg-shared")
+    monkeypatch.setattr("trackseerr.album_track_hydration.hydrate_album_tracks", lambda *_a, **_kw: None)
+    enricher = FakeEnricher(
+        releases_by_rg={
+            "rg-shared": [
+                {
+                    "id": "rel-shared",
+                    "title": "Shared Comp",
+                    "media": [
+                        {
+                            "position": 1,
+                            "tracks": [
+                                {
+                                    "position": 1,
+                                    "number": "1",
+                                    "title": "Shared Track",
+                                    "recording_id": "rec-shared",
+                                    "length": 190000,
+                                }
+                            ],
+                        }
+                    ],
+                }
+            ]
+        }
+    )
+    res = manual_import_catalog.ensure_track(
+        db,
+        enricher,
+        release_group={"id": "rg-shared", "title": "Shared Comp", "is_various": True},
+        release_id="rel-shared",
+        recording_id="rec-shared",
+        artist_mbid="mbid-guest",
+        artist_name="Guest Artist",
+    )
+    assert res["album_id"] == "alb-va"
+    assert len(db.list_library_albums(limit=50)) == 1
+
+
+def test_editions_groups_identical_tracklists(db: Database) -> None:
+    _seed_artist_and_album(db, rg_id="rg-grp", release_id="rel-gb")
+    std_tracks = [
+        {"position": 1, "number": "1", "title": "Track One", "recording_id": "rec-1", "length": 180000},
+        {"position": 2, "number": "2", "title": "Track Two", "recording_id": "rec-2", "length": 200000},
+    ]
+    dlx_tracks = std_tracks + [
+        {"position": 3, "number": "3", "title": "Bonus Track", "recording_id": "rec-3", "length": 210000},
+    ]
+    enricher = FakeEnricher(
+        releases_by_rg={
+            "rg-grp": [
+                {
+                    "id": "rel-us",
+                    "title": "Standard US",
+                    "status": "Official",
+                    "date": "2020-01-01",
+                    "country": "US",
+                    "track_count": 2,
+                    "media": [{"position": 1, "format": "CD", "tracks": std_tracks}],
+                },
+                {
+                    "id": "rel-gb",
+                    "title": "Standard UK",
+                    "status": "Official",
+                    "date": "2020-02-01",
+                    "country": "GB",
+                    "track_count": 2,
+                    "media": [{"position": 1, "format": "CD", "tracks": std_tracks}],
+                },
+                {
+                    "id": "rel-dlx",
+                    "title": "Deluxe",
+                    "status": "Official",
+                    "date": "2020-06-01",
+                    "country": "XW",
+                    "track_count": 3,
+                    "media": [{"position": 1, "format": "Digital Media", "tracks": dlx_tracks}],
+                },
+            ]
+        }
+    )
+    res = manual_import_catalog.album_editions(db, enricher, "rg-grp", "alb-1")
+    assert [e["release_id"] for e in res["editions"]] == ["rel-gb", "rel-dlx"]
+
+
+def test_ensure_track_reuses_title_matched_track_without_recording_id(db: Database) -> None:
+    _seed_artist_and_album(db, rg_id="rg-x")
+    db.upsert_library_track(
+        LibraryTrack(
+            id="trk-no-rec",
+            album_id="alb-1",
+            artist_id="art-1",
+            title="Money Trees",
+            track_number=5,
+            disc_number=1,
+            mb_recording_id=None,
+            monitored=True,
+        )
+    )
+    enricher = FakeEnricher(
+        releases_by_rg={
+            "rg-x": [
+                {
+                    "id": "rel-std",
+                    "title": "Standard",
+                    "media": [
+                        {
+                            "position": 1,
+                            "tracks": [
+                                {
+                                    "position": 5,
+                                    "number": "5",
+                                    "title": "Money Trees",
+                                    "recording_id": "rec-mt",
+                                    "length": 386000,
+                                }
+                            ],
+                        }
+                    ],
+                }
+            ]
+        }
+    )
+    res = manual_import_catalog.ensure_track(
+        db,
+        enricher,
+        release_group={"id": "rg-x", "title": "good kid, m.A.A.d city"},
+        release_id="rel-std",
+        recording_id="rec-mt",
+        artist_mbid="mbid-kl",
+        artist_name="Kendrick Lamar",
+    )
+    assert res["track"]["id"] == "trk-no-rec"
+    assert res["track"]["mb_recording_id"] == "rec-mt"
+    assert len(db.list_library_tracks(album_id="alb-1", limit=100)) == 1
+    refetched = db.get_library_track("trk-no-rec")
+    assert refetched is not None
+    assert refetched["mb_recording_id"] == "rec-mt"
+
+
+def test_commit_rejects_mb_track_id(
+    tmp_path: Path, db: Database, config: Config, headers: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    music = tmp_path / "music"
+    staging = tmp_path / "staging"
+    music.mkdir(parents=True, exist_ok=True)
+    staging.mkdir(parents=True, exist_ok=True)
+    db.update_media_management_settings(
+        {"root_folder_path": str(music), "staging_folder_path": str(staging)}
+    )
+    src = staging / "song.flac"
+    src.write_bytes(b"fake-flac")
+
+    monkeypatch.setattr(
+        "trackseerr.api.routes.library.manual_import.inspect_audio_file",
+        lambda _p: {"title": "Song", "codec": "FLAC", "file_path": str(src)},
+    )
+    client = _make_client(db, config, FakeEnricher())
+    resp = client.post(
+        "/api/library/manual-import/commit",
+        json={
+            "items": [
+                {
+                    "source_path": str(src),
+                    "track_id": "mb:rel-1:rec-1",
+                    "artist_name": "Phantom Artist",
+                    "album_title": "Phantom Album",
+                    "track_title": "Phantom Song",
+                }
+            ]
+        },
+        headers=headers,
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["imported_count"] == 0
+    assert body["failed_count"] == 1
+    assert body["results"][0]["status"] == "failed"
+    assert body["results"][0]["error"] == "Add this song to the library first"
+    assert db.list_library_artists(limit=50) == []
+    assert db.list_library_albums(limit=50) == []
+    assert db.list_library_tracks(limit=50) == []

@@ -757,6 +757,7 @@ class ManualImportSearchHit(ApiModel):
     primary_type: Optional[str] = None
     secondary_types: Optional[list[str]] = None
     first_release_date: Optional[str] = None
+    is_various: Optional[bool] = None
 
 
 class ManualImportSearchResponse(ApiModel):
@@ -785,6 +786,7 @@ class ManualImportReleaseGroupRef(ApiModel):
     primary_type: Optional[str] = None
     secondary_types: list[str] = Field(default_factory=list)
     first_release_date: Optional[str] = None
+    is_various: Optional[bool] = None
 
 
 class ManualImportEnsureTrackRequest(ApiModel):

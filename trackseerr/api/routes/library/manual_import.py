@@ -12,7 +12,6 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 
 from trackseerr import delay_gate, manual_import_catalog
-from trackseerr.clients.discovery import DiscoveryClient
 from trackseerr.clients.mbid_enricher import MbidEnricherClient
 from trackseerr.acquisition_coordinator import _to_quality_profile
 from trackseerr.download_roots import allowed_roots_for_all_clients
@@ -42,7 +41,6 @@ from trackseerr.track_matching import (
 from trackseerr.api.dependencies import (
     actor_id,
     get_db,
-    get_discovery_client,
     get_mbid_enricher,
     get_media_client,
     require_admin,
@@ -371,7 +369,6 @@ def manual_import_ensure_track(
     body: ManualImportEnsureTrackRequest,
     db: Database = Depends(get_db),
     enricher: MbidEnricherClient = Depends(get_mbid_enricher),
-    discovery_client: DiscoveryClient = Depends(get_discovery_client),
     _admin: dict[str, Any] = Depends(require_admin),
 ) -> dict[str, Any]:
     """Ensure the artist, release-group album, and edition track exist in the library before import."""
@@ -379,7 +376,6 @@ def manual_import_ensure_track(
         return manual_import_catalog.ensure_track(
             db,
             enricher,
-            discovery_client,
             release_group=body.release_group.model_dump(),
             release_id=body.release_id,
             recording_id=body.recording_id,
@@ -457,6 +453,9 @@ def _resolve_commit_catalog(
     source_path: Path,
 ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], int]:
     """1-3. Resolve or create artist, album, and track catalog entries."""
+    if str(item.track_id or "").startswith("mb:"):
+        raise ValueError("Add this song to the library first")
+
     # 1. Resolve or Create Artist
     artist_id = item.artist_id
     artist = run.db.get_library_artist(artist_id) if artist_id else None
