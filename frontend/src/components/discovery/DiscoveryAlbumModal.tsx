@@ -36,6 +36,7 @@ export interface DiscoveryAlbumModalProps {
   collectingBusy?: boolean;
   /** Turn "Getting it myself" on or off; resolves true when the change went through. */
   onSetCollecting?: (collecting: boolean) => Promise<boolean>;
+  isAdmin?: boolean;
 }
 
 /** Album tracklist modal: header, full-album request in the footer and per-track preview/request rows. */
@@ -57,6 +58,7 @@ export const DiscoveryAlbumModal: React.FC<DiscoveryAlbumModalProps> = ({
   canCollect = false,
   collectingBusy = false,
   onSetCollecting,
+  isAdmin = false,
 }) => {
   const serverStatus = effectiveStatus(album.status, album.id, requestedIds, album.request_id, album.request_status);
   // The toggle answers at once; the server status catches up the next time the album opens.
@@ -137,6 +139,8 @@ export const DiscoveryAlbumModal: React.FC<DiscoveryAlbumModalProps> = ({
             <ProfileRequestButton
               size="md"
               status={albumStatus}
+              requestStatus={album.request_status}
+              isAdmin={isAdmin}
               busy={requestingId === album.id}
               label="Request Full Album"
               onRequest={onRequestAlbum}
@@ -234,6 +238,8 @@ export const DiscoveryAlbumModal: React.FC<DiscoveryAlbumModalProps> = ({
                       return (
                         <ProfileRequestButton
                           status={trackStatus}
+                          requestStatus={t.request_status ?? (trackStatus === albumStatus ? album.request_status : undefined)}
+                          isAdmin={isAdmin}
                           busy={requestingId === t.id}
                           label="Request"
                           onRequest={() => onRequestTrack(trackItem)}

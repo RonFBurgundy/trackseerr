@@ -6,6 +6,8 @@ import { requestStateOf } from './itemStatus';
 
 export interface ProfileRequestButtonProps {
   status: DiscoveryStatus;
+  requestStatus?: string | null;
+  isAdmin?: boolean;
   /** A request for this item is in flight. */
   busy: boolean;
   onRequest: () => void;
@@ -17,7 +19,7 @@ export interface ProfileRequestButtonProps {
 
 /** Request key following the Discover card conventions: disabled "In Library / Requested / Processing", else amber Request. */
 export const ProfileRequestButton: React.FC<ProfileRequestButtonProps> = React.memo(
-  ({ status, busy, onRequest, label = 'Request', size = 'sm', className = '' }) => {
+  ({ status, requestStatus, isAdmin = false, busy, onRequest, label = 'Request', size = 'sm', className = '' }) => {
     const iconClass = size === 'sm' ? 'h-3.5 w-3.5' : 'h-4 w-4';
     const state = requestStateOf(status);
     if (state === 'owned') {
@@ -37,14 +39,14 @@ export const ProfileRequestButton: React.FC<ProfileRequestButtonProps> = React.m
     if (state === 'monitored') {
       return (
         <TapeDeckButton size={size} disabled className={`text-info-400 border-info-500/30 ${className}`} icon={<Check className={iconClass} />}>
-          Monitored
+          {isAdmin ? 'Monitored' : 'Requested'}
         </TapeDeckButton>
       );
     }
     if (state === 'requested') {
       return (
         <TapeDeckButton size={size} disabled className={`text-info-400 border-info-500/30 ${className}`} icon={<Check className={iconClass} />}>
-          Requested
+          {requestStatus === 'pending' ? 'Pending approval' : 'Requested'}
         </TapeDeckButton>
       );
     }

@@ -9,6 +9,7 @@ export interface ProfileTrackRowProps {
   track: ArtistProfileTrack;
   status: DiscoveryStatus;
   busy: boolean;
+  isAdmin?: boolean;
   isPlaying: boolean;
   onPlay: (track: ArtistProfileTrack) => void;
   onRequest: (track: ArtistProfileTrack) => void;
@@ -23,7 +24,7 @@ function formatDuration(seconds: number | null | undefined): string {
 }
 
 /** One top track: index, preview key, title/album, duration, status and request key. */
-export const ProfileTrackRow: React.FC<ProfileTrackRowProps> = React.memo(({ index, track, status, busy, isPlaying, onPlay, onRequest, onOpen }) => (
+export const ProfileTrackRow: React.FC<ProfileTrackRowProps> = React.memo(({ index, track, status, busy, isAdmin = false, isPlaying, onPlay, onRequest, onOpen }) => (
   <li
     className="flex cursor-pointer items-center gap-2 p-2 transition-colors hover:bg-[#181818] sm:gap-3 sm:p-2.5"
     onClick={() => onOpen(track)}
@@ -59,7 +60,13 @@ export const ProfileTrackRow: React.FC<ProfileTrackRowProps> = React.memo(({ ind
     </div>
     <span className="hidden shrink-0 font-mono text-xs text-neutral-500 sm:inline">{formatDuration(track.duration)}</span>
     <div className="flex shrink-0 items-center gap-2" onClick={(e) => e.stopPropagation()}>
-      <ProfileRequestButton status={status} busy={busy} onRequest={() => onRequest(track)} />
+      <ProfileRequestButton
+        status={status}
+        requestStatus={track.request_status}
+        isAdmin={isAdmin}
+        busy={busy}
+        onRequest={() => onRequest(track)}
+      />
     </div>
   </li>
 ));

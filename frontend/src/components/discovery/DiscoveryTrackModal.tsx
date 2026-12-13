@@ -29,6 +29,7 @@ export interface DiscoveryTrackModalProps {
   onRequestAlbum: (item: DiscoveryItem) => void;
   onOpenArtist: (discoveryId: string) => void;
   onOpenAlbum: (albumDiscoveryId: string) => void;
+  isAdmin?: boolean;
 }
 
 function formatTrackDuration(seconds: number | null | undefined): string {
@@ -66,6 +67,7 @@ export const DiscoveryTrackModal: React.FC<DiscoveryTrackModalProps> = ({
   onRequestAlbum,
   onOpenArtist,
   onOpenAlbum,
+  isAdmin = false,
 }) => {
   const title = detail?.title || track.title;
   const artist = detail?.artist || track.artist || '';
@@ -123,6 +125,8 @@ export const DiscoveryTrackModal: React.FC<DiscoveryTrackModalProps> = ({
             <ProfileRequestButton
               size="md"
               status={albumStatus}
+              requestStatus={albumItem.request_status}
+              isAdmin={isAdmin}
               busy={albumBusy}
               label="Request Full Album"
               onRequest={() => onRequestAlbum(albumItem)}
@@ -131,6 +135,8 @@ export const DiscoveryTrackModal: React.FC<DiscoveryTrackModalProps> = ({
           <ProfileRequestButton
             size="md"
             status={status}
+            requestStatus={track.request_status}
+            isAdmin={isAdmin}
             busy={trackBusy}
             label="Request Track"
             onRequest={() => onRequestTrack(trackItem)}

@@ -11,12 +11,13 @@ export interface ProfileAlbumCardProps {
   /** Status after folding in this session's requests. */
   status: DiscoveryStatus;
   busy: boolean;
+  isAdmin?: boolean;
   onOpen: (album: ArtistProfileAlbum) => void;
   onRequest: (album: ArtistProfileAlbum) => void;
 }
 
 /** One release of an artist profile: art, status chip, title, year/type and the request key. Click opens the tracklist. */
-export const ProfileAlbumCard: React.FC<ProfileAlbumCardProps> = React.memo(({ album, status, busy, onOpen, onRequest }) => {
+export const ProfileAlbumCard: React.FC<ProfileAlbumCardProps> = React.memo(({ album, status, busy, isAdmin = false, onOpen, onRequest }) => {
   const meta = [releaseYear(album.release_date), album.record_type].filter(Boolean).join(' / ');
   return (
     <MachinedCard interactive onClick={() => onOpen(album)} className="group flex flex-col overflow-hidden">
@@ -36,7 +37,14 @@ export const ProfileAlbumCard: React.FC<ProfileAlbumCardProps> = React.memo(({ a
             <Disc className="h-10 w-10 text-neutral-600" />
           </div>
         )}
-        <ProfileStatusBadge status={status} have={album.have_tracks} total={album.total_tracks} className="absolute left-2 top-2 z-10 shadow-md" />
+        <ProfileStatusBadge
+          status={status}
+          requestStatus={album.request_status}
+          isAdmin={isAdmin}
+          have={album.have_tracks}
+          total={album.total_tracks}
+          className="absolute left-2 top-2 z-10 shadow-md"
+        />
       </div>
       <div className="flex flex-1 flex-col justify-between gap-2 p-2 sm:p-3">
         <div className="min-w-0">
@@ -45,7 +53,14 @@ export const ProfileAlbumCard: React.FC<ProfileAlbumCardProps> = React.memo(({ a
           </h3>
           {meta && <p className="truncate text-tiny font-mono text-neutral-400 sm:text-xs">{meta}</p>}
         </div>
-        <ProfileRequestButton status={status} busy={busy} onRequest={() => onRequest(album)} className="w-full" />
+        <ProfileRequestButton
+          status={status}
+          requestStatus={album.request_status}
+          isAdmin={isAdmin}
+          busy={busy}
+          onRequest={() => onRequest(album)}
+          className="w-full"
+        />
       </div>
     </MachinedCard>
   );

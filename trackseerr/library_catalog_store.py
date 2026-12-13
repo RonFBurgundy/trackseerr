@@ -404,6 +404,73 @@ class LibraryCatalogStoreMixin:
             list(track_ids),
         )
 
+    def mark_requests_files_deleted_for_albums(
+        self, album_ids: list[str], *, cascade_tracks: bool = True
+    ) -> int:
+        """Marks fulfilled requests as files_deleted when an album is removed or unmonitored after file deletion."""
+        if not album_ids:
+            return 0
+        ids = [str(aid) for aid in album_ids]
+        marks = ", ".join("?" for _ in ids)
+        with self._lock:
+            if cascade_tracks:
+                cur = self.conn.execute(
+                    f"""
+                    UPDATE music_requests
+                    SET status_reason = 'files_deleted',
+                        status_message = 'Files deleted',
+                        retry_attempts = 0,
+                        next_attempt_at = NULL,
+                        updated_at = CURRENT_TIMESTAMP
+                    WHERE status IN ('available', 'completed')
+                      AND (
+                          catalog_album_id IN ({marks})
+                          OR catalog_track_id IN (SELECT id FROM library_tracks WHERE album_id IN ({marks}))
+                      )
+                    """,
+                    [*ids, *ids],
+                )
+            else:
+                cur = self.conn.execute(
+                    f"""
+                    UPDATE music_requests
+                    SET status_reason = 'files_deleted',
+                        status_message = 'Files deleted',
+                        retry_attempts = 0,
+                        next_attempt_at = NULL,
+                        updated_at = CURRENT_TIMESTAMP
+                    WHERE status IN ('available', 'completed')
+                      AND catalog_album_id IN ({marks})
+                      AND catalog_track_id IS NULL
+                    """,
+                    ids,
+                )
+            self.conn.commit()
+            return int(cur.rowcount)
+
+    def mark_requests_files_deleted_for_tracks(self, track_ids: list[str]) -> int:
+        """Marks fulfilled track requests as files_deleted when their files are deleted and the track is unmonitored."""
+        if not track_ids:
+            return 0
+        ids = [str(tid) for tid in track_ids]
+        marks = ", ".join("?" for _ in ids)
+        with self._lock:
+            cur = self.conn.execute(
+                f"""
+                UPDATE music_requests
+                SET status_reason = 'files_deleted',
+                    status_message = 'Files deleted',
+                    retry_attempts = 0,
+                    next_attempt_at = NULL,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE status IN ('available', 'completed')
+                  AND catalog_track_id IN ({marks})
+                """,
+                ids,
+            )
+            self.conn.commit()
+            return int(cur.rowcount)
+
     def set_album_monitored(
         self, album_id: str, monitored: bool, cascade_tracks: bool = True, *, by_hand: bool = False
     ) -> bool:

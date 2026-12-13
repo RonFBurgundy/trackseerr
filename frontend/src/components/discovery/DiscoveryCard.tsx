@@ -13,6 +13,7 @@ export interface DiscoveryCardProps {
   onRequest: (e: React.MouseEvent, item: DiscoveryItem) => void;
   onPlay: (track: AudioPreviewTrack) => void;
   onOpenArtist: (discoveryId: string) => void;
+  isAdmin?: boolean;
   className?: string;
 }
 
@@ -24,10 +25,11 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = React.memo(({
   onRequest,
   onPlay,
   onOpenArtist,
+  isAdmin = false,
   className = '',
 }) => {
   const isArtist = item.type === 'artist';
-  const { spine, chip, request } = describeStatus(item, status);
+  const { spine, chip, request } = describeStatus(item, status, isAdmin);
   const isInLibrary = request === 'owned';
   const isMonitored = request === 'monitored';
   const isRequested = request === 'requested' || isMonitored;
@@ -74,7 +76,7 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = React.memo(({
           )}
 
           {/* Top-left Status Badges (non-spine statuses) */}
-          {chip === 'Requested' || chip === 'Monitored' ? (
+          {chip === 'Requested' || chip === 'Monitored' || chip === 'Pending approval' ? (
             <span className="absolute top-2 left-2 px-2 py-0.5 rounded-[2px] text-micro font-mono font-bold bg-status-info/90 text-black shadow-md z-10">
               {chip}
             </span>
@@ -153,7 +155,7 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = React.memo(({
               className="w-full text-info-400 border-info-500/30"
               icon={<Check className="h-3.5 w-3.5" />}
             >
-              {isMonitored ? 'Monitored' : 'Requested'}
+              {chip ?? (isMonitored && isAdmin ? 'Monitored' : 'Requested')}
             </TapeDeckButton>
           ) : isProcessing ? (
             <TapeDeckButton

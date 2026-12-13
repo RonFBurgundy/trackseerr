@@ -28,7 +28,7 @@ export function isActiveStatus(status: DiscoveryStatus | undefined): boolean {
 }
 
 /** Request statuses (as stored) that no longer block a new request. */
-const DEAD_REQUEST_STATUSES: ReadonlySet<string> = new Set(['rejected', 'declined']);
+const DEAD_REQUEST_STATUSES: ReadonlySet<string> = new Set(['rejected', 'declined', 'deleted']);
 
 /** True while the request is still live, or its state is unknown (a request id with no status counts as live). */
 export function isLiveRequest(requestId?: string | null, requestStatus?: string | null): boolean {

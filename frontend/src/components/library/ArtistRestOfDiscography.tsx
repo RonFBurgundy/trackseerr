@@ -226,9 +226,11 @@ export const ArtistRestOfDiscography: React.FC<ArtistRestOfDiscographyProps> = (
                       {meta && <p className="truncate font-mono text-tiny text-neutral-500">{meta}</p>}
                     </div>
                   </button>
-                  <ProfileStatusBadge status={status} className="hidden sm:inline-flex" />
+                  <ProfileStatusBadge status={status} requestStatus={a.request_status} isAdmin className="hidden sm:inline-flex" />
                   <ProfileRequestButton
                     status={status}
+                    requestStatus={a.request_status}
+                    isAdmin
                     busy={busyIds.has(a.id)}
                     label="Add & monitor"
                     onRequest={() => addRelease(profileAlbumToItem(a, status))}
@@ -262,6 +264,7 @@ export const ArtistRestOfDiscography: React.FC<ArtistRestOfDiscographyProps> = (
           canCollect={canCollect}
           collectingBusy={collecting.busy}
           onSetCollecting={(next) => albumDetail.album ? collecting.setCollecting(albumDetail.album, next) : Promise.resolve(false)}
+          isAdmin
         />
       )}
       {openedTrack && (
@@ -285,6 +288,7 @@ export const ArtistRestOfDiscography: React.FC<ArtistRestOfDiscographyProps> = (
           onRequestAlbum={addRelease}
           onOpenArtist={viewInDiscover}
           onOpenAlbum={openAlbumOfTrack}
+          isAdmin
         />
       )}
     </MachinedCard>
