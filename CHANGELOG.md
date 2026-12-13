@@ -46,6 +46,9 @@ heading becomes the version and date.
 - Blocklisting has its own eject icon everywhere (Reject current release, the Blocklist tab, blocklisted history entries), so it no longer looks like Exclude. **Reject current release** is in every album's and song's **History** and shows its name.
 
 ### Fixed
+- Requests whose titles include a year, remaster, soundtrack ("From …"), or censored spelling now match the song you already own (while still keeping live, remix, and acoustic versions separate), so TrackSeerr stops re-downloading copies you already have.
+- An open request that downloads a file matching a song you already own under a different title three times now pauses automatic searches and tells you which song it matched, instead of looping every hour. Upgrading a song you already have below your quality cutoff also no longer flips the request back to Processing or re-grabs the same quality.
+- Unreleased albums with placeholder "Track 1", "Track 2"… rows now replace or remove those placeholders once the real tracklist arrives, keeping any files you already have and legitimate "Untitled" tracks intact.
 - A held song whose request title ends in "Bonus Track", "Remaster" or "Deluxe Edition" (common on Spotify) now gets added to its album from MusicBrainz and imports, instead of waiting for a manual import.
 - A held download that failed its import retry no longer retries over and over every few seconds. It now gets one retry, then waits for you.
 - Changing a playlist's users (or turning it on or off, or changing how it's monitored) no longer reloads the page and throws you back to the top. The change shows at once.
