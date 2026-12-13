@@ -11,6 +11,7 @@ import {
   profileAlbumToDiscography,
   profileAlbumToItem,
   releaseYear,
+  resolveItemStatus,
 } from '@/components/discovery';
 import { useArtistProfile } from '@/hooks/useArtistProfile';
 import { useAlbumCollecting } from '@/hooks/useAlbumCollecting';
@@ -38,9 +39,6 @@ export interface ArtistRestOfDiscographyProps {
   /** Admin in native mode: the album window offers "Getting it myself". */
   canCollect: boolean;
 }
-
-/** Statuses that still offer the add button (and join the bulk add). */
-const ACTIONABLE: ReadonlySet<string> = new Set(['missing', 'none', 'rejected']);
 
 /**
  * Admin-only artist page section: known releases of the artist that are not matched to any library album row, i.e. the
@@ -110,7 +108,7 @@ export const ArtistRestOfDiscography: React.FC<ArtistRestOfDiscographyProps> = (
   }, [profile]);
 
   const requestable = useMemo(
-    () => releases.filter((a) => ACTIONABLE.has(effectiveStatus(a.status, a.id, requestedIds, a.request_id, a.request_status))),
+    () => releases.filter((a) => resolveItemStatus(a, requestedIds).request === 'requestable'),
     [releases, requestedIds]
   );
   const artistName = profile?.artist.name ?? '';

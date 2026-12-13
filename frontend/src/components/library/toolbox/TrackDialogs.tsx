@@ -35,7 +35,7 @@ const ViewReportDialog: React.FC<ViewReportProps> = ({ track, host, issues, onCl
   return (
     <IssueDetailModal
       issueId={issueId}
-      isAdmin={false}
+      isAdmin={host.isAdmin}
       onClose={onClose}
       onChanged={(changed) => {
         if (changed) issues.patch(changed);

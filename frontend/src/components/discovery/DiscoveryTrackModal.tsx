@@ -78,7 +78,9 @@ export const DiscoveryTrackModal: React.FC<DiscoveryTrackModalProps> = ({
   const previewUrl = detail?.preview_url ?? track.preview_url ?? undefined;
   const releaseDate = detail?.release_date ?? track.release_date ?? undefined;
 
-  const rawTrackStatus = effectiveStatus(detail?.status ?? track.status, track.id, requestedIds, track.request_id, track.request_status);
+  const requestId = detail ? detail.request_id : track.request_id;
+  const requestStatus = detail ? detail.request_status : track.request_status;
+  const rawTrackStatus = effectiveStatus(detail?.status ?? track.status, track.id, requestedIds, requestId, requestStatus);
   const trackBusy = requestingId === track.id;
   const albumStatus = albumId ? effectiveStatus(detail?.album_status, albumId, requestedIds) : 'none';
   const albumBusy = albumId ? requestingId === albumId : false;
@@ -135,7 +137,7 @@ export const DiscoveryTrackModal: React.FC<DiscoveryTrackModalProps> = ({
           <ProfileRequestButton
             size="md"
             status={status}
-            requestStatus={track.request_status}
+            requestStatus={requestStatus}
             isAdmin={isAdmin}
             busy={trackBusy}
             label="Request Track"

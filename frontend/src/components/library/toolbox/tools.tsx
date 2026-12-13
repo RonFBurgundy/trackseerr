@@ -124,6 +124,7 @@ export type TrackToolId =
   | 'report'
   | 'exclude'
   | 'open-album'
+  | 'open-owned-album'
   | 'open-artist'
   | 'musicbrainz';
 
@@ -684,6 +685,28 @@ export const TRACK_TOOLS: readonly TrackToolDef[] = [
     needs: 'onOpenAlbum',
     isVisible: (track) => Boolean(track.album_id),
     act: { kind: 'call', call: (track, host) => (track.album_id ? host.onOpenAlbum?.(track.album_id) : undefined) },
+  },
+  {
+    id: 'open-owned-album',
+    entity: 'track',
+    section: 'goto',
+    label: 'Open other album',
+    icon: <Disc className={ICON} />,
+    adminOnly: false,
+    destructive: false,
+    contexts: ['tracklist'],
+    needs: 'onOpenAlbum',
+    isVisible: (track) => Boolean(track.owned_elsewhere?.album_id),
+    view: (track) => ({
+      label: `Open ${track.owned_elsewhere?.album_title ?? 'album'}`,
+      icon: <Disc className={ICON} />,
+    }),
+    act: {
+      kind: 'call',
+      call: (track, host) => {
+        if (track.owned_elsewhere?.album_id) host.onOpenAlbum?.(track.owned_elsewhere.album_id);
+      },
+    },
   },
   {
     id: 'open-artist',

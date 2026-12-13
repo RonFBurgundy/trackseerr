@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Check, ExternalLink, Pause, Play, ShoppingBag } from 'lucide-react';
+import { ExternalLink, Pause, Play, ShoppingBag } from 'lucide-react';
 import { CassetteLoader, MonitorLed, ObsidianModal, OverflowMenu, TapeDeckButton, type OverflowMenuItem } from '@/components/ui';
 import { useStoreLinks } from '@/hooks/useStoreLinks';
 import { formatCalendarDate } from '@/components/lists';
@@ -167,12 +167,7 @@ export const DiscoveryAlbumModal: React.FC<DiscoveryAlbumModalProps> = ({
             {album.release_date && (
               <p className="font-mono text-xs text-neutral-500">Released: {formatCalendarDate(album.release_date)}</p>
             )}
-            {isInLibrary && (
-              <span className="inline-flex items-center gap-1 rounded-[2px] bg-emerald-500/90 px-2 py-0.5 font-mono text-micro font-bold text-black">
-                <Check className="h-3 w-3" /> In Library
-              </span>
-            )}
-            {isCollecting && <ProfileStatusBadge status="collecting" />}
+            <ProfileStatusBadge status={albumStatus} requestStatus={album.request_status} isAdmin={isAdmin} />
             {canReport && (
               <div>
                 <IssueReportButton
@@ -204,6 +199,9 @@ export const DiscoveryAlbumModal: React.FC<DiscoveryAlbumModalProps> = ({
                 preview_url: t.preview_url,
                 release_date: album.release_date,
                 type: 'track',
+                status: t.status,
+                request_id: t.request_id,
+                request_status: t.request_status,
                 artist_discovery_id: album.artist_discovery_id,
                 album_discovery_id: t.album_discovery_id ?? album.id,
               };
