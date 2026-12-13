@@ -231,7 +231,7 @@ export function useManualImport({ scope, isOpen, onImported }: UseManualImportOp
         return;
       }
 
-      const albumId = hit.kind === 'library_album' ? (hit.album_id ?? null) : null;
+      const albumId = hit.album_id ?? null;
       const target: EditionTarget = {
         releaseGroup: {
           id: releaseGroupId,
@@ -239,6 +239,7 @@ export function useManualImport({ scope, isOpen, onImported }: UseManualImportOp
           primary_type: hit.primary_type ?? null,
           secondary_types: hit.secondary_types ?? [],
           first_release_date: hit.first_release_date ?? null,
+          is_various: Boolean(hit.is_various),
         },
         albumId,
         artistMbid: hit.artist_mbid ?? null,
@@ -271,7 +272,7 @@ export function useManualImport({ scope, isOpen, onImported }: UseManualImportOp
           for (let i = 0; i < toCheck.length; i += 1) {
             if (signal.aborted) return;
             const ed = toCheck[i];
-            const tracks = await getManualImportEditionTracks(releaseGroupId, ed.release_id, null, signal);
+            const tracks = await getManualImportEditionTracks(releaseGroupId, ed.release_id, albumId, signal);
             if (signal.aborted) return;
             if (i === 0) firstTracks = tracks;
             const match = hit.recording_id
@@ -470,16 +471,23 @@ export function useManualImport({ scope, isOpen, onImported }: UseManualImportOp
           });
           const resolvedTrack = ensured.track;
           setRows((prev) =>
-            prev.map((r) =>
-              r.item.file_path === row.item.file_path
-                ? {
-                    ...r,
-                    selectedTrackId: resolvedTrack.id,
-                    candidates: r.candidates.map((c) => (c.id === track.id ? resolvedTrack : c)),
-                    target: r.target ? { ...r.target, albumId: ensured.album_id } : null,
-                  }
-                : r
-            )
+            prev.map((r) => {
+              if (r.item.file_path === row.item.file_path) {
+                return {
+                  ...r,
+                  selectedTrackId: resolvedTrack.id,
+                  candidates: r.candidates.map((c) => (c.id === track.id ? resolvedTrack : c)),
+                  target: r.target ? { ...r.target, albumId: ensured.album_id } : null,
+                };
+              }
+              if (r.target && r.target.releaseGroup.id === target.releaseGroup.id) {
+                return {
+                  ...r,
+                  target: { ...r.target, albumId: ensured.album_id },
+                };
+              }
+              return r;
+            })
           );
           ready.push({ row, track: resolvedTrack });
         } catch (err: unknown) {

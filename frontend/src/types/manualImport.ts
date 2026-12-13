@@ -43,6 +43,7 @@ export interface EditionTarget {
     primary_type: string | null;
     secondary_types: string[];
     first_release_date: string | null;
+    is_various: boolean;
   };
   albumId: string | null;
   artistMbid: string | null;
