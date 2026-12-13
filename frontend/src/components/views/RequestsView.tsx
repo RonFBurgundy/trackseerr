@@ -551,20 +551,20 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
       }
       actions={
         section === 'requests' ? (
-          <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex items-center gap-2 sm:flex-wrap">
             {sub === 'pending' && canManage && list.total > 0 && (
               <ConfirmDangerButton
                 icon={<Check className="h-3.5 w-3.5" />}
                 idleLabel={`Approve all (${list.total})`}
                 ariaLabel="Approve all pending requests"
                 confirmLabel="Approve"
-                collapseLabel={false}
+                collapseLabel
                 disabled={approvingAll}
                 onConfirm={() => void handleApproveAll()}
               />
             )}
             {selectable && selected.size > 0 && (
-              <>
+              <div className="hidden sm:flex items-center gap-2">
                 <TapeDeckButton
                   size="sm"
                   variant="amber"
@@ -583,9 +583,9 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
                   disabled={bulkBusy}
                   onConfirm={() => void handleBulk('reject')}
                 />
-              </>
+              </div>
             )}
-            <TabStrip aria-label="Request source filters">
+            <TabStrip aria-label="Request source filters" className="min-w-0 flex-1 sm:flex-none">
               <TapeDeckButton
                 size="sm"
                 active={source === 'all' || !source}
@@ -681,9 +681,43 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
         isAdmin={isAdmin}
         onSubmit={issuesHook.submit}
       />
+      {selectable && selected.size > 0 && (
+        <section
+          aria-label="Bulk request actions"
+          style={{ bottom: 'var(--player-offset, 0px)' }}
+          className="fixed inset-x-0 z-30 flex items-center justify-between gap-2 border-t border-[#2a2a2a] bg-[#121212] p-2 pb-safe shadow-[0_-6px_16px_rgba(0,0,0,0.7)] sm:hidden"
+        >
+          <span className="min-w-0 truncate text-xs font-mono font-bold uppercase text-[#e5a00d]">
+            {selected.size} selected
+          </span>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <TapeDeckButton
+              size="sm"
+              variant="amber"
+              disabled={bulkBusy}
+              onClick={() => void handleBulk('approve')}
+              icon={<Check className="h-3.5 w-3.5" />}
+            >
+              Approve
+            </TapeDeckButton>
+            <ConfirmDangerButton
+              icon={<X className="h-3.5 w-3.5" />}
+              idleLabel="Reject"
+              ariaLabel="Reject selected requests"
+              confirmLabel="Confirm"
+              collapseLabel={false}
+              disabled={bulkBusy}
+              onConfirm={() => void handleBulk('reject')}
+            />
+            <TapeDeckButton size="sm" disabled={bulkBusy} onClick={clearSelection}>
+              Clear
+            </TapeDeckButton>
+          </div>
+        </section>
+      )}
       <IssueDetailModal
         issueId={viewIssueId}
-        isAdmin={false}
+        isAdmin={isAdmin}
         onClose={() => setViewIssueId(null)}
         onChanged={(changed) => {
           if (changed) issuesHook.patch(changed);

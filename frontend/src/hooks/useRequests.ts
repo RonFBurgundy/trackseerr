@@ -271,7 +271,11 @@ export function useRequests(enabled: boolean = true, options?: UseRequestsOption
     async (ids: string[]) => {
       setActionError(null);
       try {
+        const beforeById = new Map(list.getLoadedItems().map((r) => [r.id, r]));
         const result = await apiBulkRejectRequests(ids);
+        for (const id of ids) {
+          onCleared?.(id, beforeById.get(id)?.foreign_id ?? null);
+        }
         list.reload();
         await Promise.all([loadSources(), loadQuota()]);
         return result;
@@ -281,7 +285,7 @@ export function useRequests(enabled: boolean = true, options?: UseRequestsOption
         throw err;
       }
     },
-    [list, loadSources, loadQuota]
+    [list, loadSources, loadQuota, onCleared]
   );
 
   const reject = useCallback(

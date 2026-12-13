@@ -71,6 +71,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   const { open: openTrack, close: closeTrack } = trackDetail;
   const [requestingId, setRequestingId] = useState<string | null>(null);
   const [profileRefreshNonce, setProfileRefreshNonce] = useState<number>(0);
+  const [forMeRowRefreshNonce, setForMeRowRefreshNonce] = useState<number>(0);
   const { toast, showToast } = useToast();
   const manager = useLibraryManager(isAdmin);
   const afterCollectingRef = useRef<() => Promise<void>>(async () => {});
@@ -88,11 +89,13 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   const { refresh: refreshAlbum } = album;
   const isFeedHome = category === 'feed' && !route.artistId && !route.forMeRow;
   const hasArtistRoute = Boolean(route.artistId);
-  // After "Getting it myself" changes: reload the open album (library id + status) and the feed cards behind it.
+  // After "Getting it myself" changes: reload the open album (library id + status) and the feed/search/row behind it.
   afterCollectingRef.current = async (): Promise<void> => {
     if (hasArtistRoute) setProfileRefreshNonce((n) => n + 1);
+    if (route.forMeRow) setForMeRowRefreshNonce((n) => n + 1);
     await refreshAlbum();
     if (isFeedHome) await reloadForMe();
+    else if (!hasArtistRoute && !route.forMeRow && category === 'search') await refreshDiscovery();
   };
 
   // Re-fetch active search when returning to the Discover tab (useDiscovery lives in App.tsx).
@@ -294,6 +297,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             onPlayTrack={onPlayTrack}
             onOpenArtist={openArtist}
             onDropOptimistic={onDropOptimistic}
+            refreshNonce={forMeRowRefreshNonce}
             isAdmin={isAdmin}
           />
         ) : (

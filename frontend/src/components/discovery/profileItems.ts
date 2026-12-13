@@ -28,7 +28,14 @@ export function isActiveStatus(status: DiscoveryStatus | undefined): boolean {
 }
 
 /** Request statuses (as stored) that no longer block a new request. */
-const DEAD_REQUEST_STATUSES: ReadonlySet<string> = new Set(['rejected', 'declined', 'deleted']);
+const DEAD_REQUEST_STATUSES: ReadonlySet<string> = new Set([
+  'rejected',
+  'declined',
+  'cancelled',
+  'canceled',
+  'denied',
+  'deleted',
+]);
 
 /** True while the request is still live, or its state is unknown (a request id with no status counts as live). */
 export function isLiveRequest(requestId?: string | null, requestStatus?: string | null): boolean {
@@ -50,7 +57,12 @@ export function effectiveStatus(
 ): DiscoveryStatus {
   const base: DiscoveryStatus = isDiscoveryStatus(status) ? status : 'none';
   if (isOwnedStatus(base) || base === 'monitored' || base === 'collecting') return base;
-  if (isLiveRequest(requestId, requestStatus)) return base === 'processing' ? 'processing' : 'requested';
+  const reqLower = requestStatus?.toLowerCase();
+  if (isLiveRequest(requestId, requestStatus)) {
+    return base === 'processing' || reqLower === 'processing' || reqLower === 'approved'
+      ? 'processing'
+      : 'requested';
+  }
   if (isActiveStatus(base)) return base;
   return optimistic.get(id) ?? base;
 }
@@ -103,17 +115,6 @@ export function profileAlbumToDiscography(album: ArtistProfileAlbum): ArtistDisc
     release_date: album.release_date ?? undefined,
     record_type: album.record_type ?? undefined,
   };
-}
-
-/** Albums and singles/EPs we do not own and nobody has asked for yet: what "request everything missing" sends. */
-export function missingReleases(
-  albums: readonly ArtistProfileAlbum[],
-  optimistic: ReadonlyMap<string, DiscoveryStatus>
-): ArtistProfileAlbum[] {
-  return albums.filter((a) => {
-    const status = effectiveStatus(a.status, a.id, optimistic);
-    return status === 'missing' || status === 'none' || status === 'rejected';
-  });
 }
 
 export function releaseYear(date: string | null | undefined): string | undefined {

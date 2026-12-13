@@ -54,11 +54,14 @@ const TrackRow: React.FC<TrackRowProps> = ({
   onOpenAlbum,
 }) => {
   const { isTrackActive } = useLibraryInProgressView();
-  const tools = useToolbox('track', t, 'tracklist', host);
+  const effectiveHost = useMemo(
+    () => (onOpenAlbum && !host.onOpenAlbum ? { ...host, onOpenAlbum } : host),
+    [host, onOpenAlbum]
+  );
+  const tools = useToolbox('track', t, 'tracklist', effectiveHost);
   const badge = getQualityBadge(t, albumMonitored, albumCollecting);
   const isExcluded = t.excluded === true;
   const isMonitored = !isExcluded && t.monitored === true;
-  const ownedAlbumId = t.owned_elsewhere?.album_id;
   const mbRecordingId = t.mb_recording_id;
   const showSwitch = isAdmin && canMonitorTracks && (t.monitored !== null || isExcluded);
 
@@ -78,16 +81,6 @@ const TrackRow: React.FC<TrackRowProps> = ({
         <StatusChip tone="off" title={t.exclusion_reason || 'Excluded'}>
           Excluded
         </StatusChip>
-      ) : ownedAlbumId && onOpenAlbum ? (
-        <button
-          type="button"
-          onClick={() => onOpenAlbum(ownedAlbumId)}
-          title={`Open ${t.owned_elsewhere?.album_title ?? 'another release'}`}
-          aria-label={`Open ${t.owned_elsewhere?.album_title ?? 'another release'}`}
-          className="inline-flex focus:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent-amber)] rounded-[3px]"
-        >
-          {qualityChip}
-        </button>
       ) : (
         qualityChip
       )}
@@ -143,7 +136,7 @@ const TrackRow: React.FC<TrackRowProps> = ({
         trailing={trailing}
         tone={isExcluded ? 'dim' : 'default'}
       />
-      <ToolboxDialogs entity="track" item={t} host={host} toolbox={tools} />
+      <ToolboxDialogs entity="track" item={t} host={effectiveHost} toolbox={tools} />
     </>
   );
 };

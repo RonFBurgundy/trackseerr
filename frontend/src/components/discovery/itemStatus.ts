@@ -1,4 +1,4 @@
-import type { DiscoveryStatus } from '@/types/models';
+import type { ArtistProfileAlbum, DiscoveryStatus } from '@/types/models';
 import type { StatusTone } from '@/components/ui';
 import { effectiveStatus, isOwnedStatus, isPendingStatus } from './profileItems';
 import { formatSpineDate } from './spineDate';
@@ -108,4 +108,12 @@ export function resolveItemStatus(
     ? 'processing'
     : effectiveStatus(item.status, item.id, optimistic, item.request_id, item.request_status);
   return describeStatus(item, status, isAdmin);
+}
+
+/** Albums and singles/EPs we do not own and nobody has asked for yet: what "request everything missing" sends. */
+export function missingReleases(
+  albums: readonly ArtistProfileAlbum[],
+  optimistic: ReadonlyMap<string, DiscoveryStatus>
+): ArtistProfileAlbum[] {
+  return albums.filter((a) => resolveItemStatus(a, optimistic).request === 'requestable');
 }

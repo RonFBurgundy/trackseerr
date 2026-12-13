@@ -25,11 +25,11 @@ import { ProfileStatusBadge } from './ProfileStatusBadge';
 import { ProfileTrackRow } from './ProfileTrackRow';
 import {
   effectiveStatus,
-  missingReleases,
   profileAlbumToDiscography,
   profileAlbumToItem,
   profileTrackToItem,
 } from './profileItems';
+import { missingReleases } from './itemStatus';
 
 export interface ArtistProfileViewProps {
   discoveryId: string;
