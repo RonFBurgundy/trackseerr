@@ -103,6 +103,7 @@ export type AlbumToolId =
   | 'collecting'
   | 'at-home'
   | 'where-to-buy'
+  | 'open-album'
   | 'history'
   | 'add-to-collection'
   | 'exclude';
@@ -369,6 +370,19 @@ export const ALBUM_TOOLS: readonly AlbumToolDef[] = [
     destructive: false,
     // The album window already carries its own pink Where to buy key.
     contexts: ['artist-page', 'library-tile'],
+    needs: 'onOpenAlbum',
+  },
+  {
+    id: 'open-album',
+    entity: 'album',
+    act: { kind: 'call', call: (album, host) => host.onOpenAlbum?.(album) },
+    section: 'goto',
+    label: 'Open album',
+    icon: <Disc className={ICON} />,
+    adminOnly: false,
+    destructive: false,
+    // Library tiles open on tap and the album window is already open.
+    contexts: ['artist-page'],
     needs: 'onOpenAlbum',
   },
   {
