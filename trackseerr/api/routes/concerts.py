@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response,
 from trackseerr import concert_store
 from trackseerr.api.dependencies import (
     HEADER_SIGNATURE,
+    actor_id,
     get_client_ip,
     get_config,
     get_db,
@@ -20,6 +21,7 @@ from trackseerr.api.dependencies import (
     require_user,
     tier_of,
 )
+from trackseerr.concert_store import safe_http_url
 from trackseerr.api.routes.calendar import escape_ical_text, fold_ical_line
 from trackseerr.api.schemas.concerts import ConcertShow, ConcertShowList, SavedShowResponse
 from trackseerr.config import Config
@@ -36,6 +38,14 @@ FEED_WINDOW_DAYS = 7
 FEED_NAME = "TrackSeerr shows"
 
 _SHOW_HOURS = 3
+_NON_ACCOUNT_IDS = frozenset({"api_key_user", "feed_token_user", "gateway_service"})
+
+
+def _require_account_id(user: dict[str, Any]) -> str:
+    uid = actor_id(user)
+    if uid is None or uid in _NON_ACCOUNT_IDS:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="A real user account is required")
+    return uid
 
 
 def _is_admin(user: Optional[dict[str, Any]]) -> bool:
@@ -66,8 +76,8 @@ def _shape(event: dict[str, Any], user: dict[str, Any], saved_ids: set[str]) -> 
         "region": event.get("region"),
         "country_code": event.get("country_code"),
         "distance_km": event.get("distance_km"),
-        "ticket_url": event.get("ticket_url"),
-        "image_url": event.get("image_url"),
+        "ticket_url": safe_http_url(event.get("ticket_url")),
+        "image_url": safe_http_url(event.get("image_url")),
         "provider": event["provider"],
         "artists": artists,
         "saved": event["id"] in saved_ids,
@@ -128,7 +138,7 @@ def _resolve_artist_id(db: Database, name: Optional[str], artist_id: Optional[st
 
 @router.get("/artist", response_model=ConcertShowList)
 def shows_for_artist(
-    name: Optional[str] = Query(None),
+    name: Optional[str] = Query(None, max_length=200),
     artist_id: Optional[str] = Query(None),
     db: Database = Depends(get_db),
     user: dict[str, Any] = Depends(require_user),
@@ -174,7 +184,8 @@ def save_show(
     event_id: str, db: Database = Depends(get_db), user: dict[str, Any] = Depends(require_user)
 ) -> SavedShowResponse:
     """Save a show to the caller's list."""
-    if not db.save_concert_show(str(user["id"]), event_id):
+    uid = _require_account_id(user)
+    if not db.save_concert_show(uid, event_id):
         raise HTTPException(status_code=404, detail="Show not found")
     return SavedShowResponse(event_id=event_id, saved=True)
 
@@ -184,7 +195,8 @@ def unsave_show(
     event_id: str, db: Database = Depends(get_db), user: dict[str, Any] = Depends(require_user)
 ) -> SavedShowResponse:
     """Remove a show from the caller's list (idempotent)."""
-    db.unsave_concert_show(str(user["id"]), event_id)
+    uid = _require_account_id(user)
+    db.unsave_concert_show(uid, event_id)
     return SavedShowResponse(event_id=event_id, saved=False)
 
 
@@ -215,8 +227,9 @@ def _vevent_lines(event: dict[str, Any], stamp: str) -> list[str]:
     lines.append(f"SUMMARY:{escape_ical_text(summary)}")
     if location:
         lines.append(f"LOCATION:{escape_ical_text(location)}")
-    if event.get("ticket_url"):
-        lines.append(f"URL:{event['ticket_url']}")
+    ticket_url = safe_http_url(event.get("ticket_url"))
+    if ticket_url:
+        lines.append(f"URL:{ticket_url}")
     if artists:
         lines.append(f"DESCRIPTION:{escape_ical_text(', '.join(a['artist_name'] for a in artists))}")
     lines.append("END:VEVENT")
@@ -241,7 +254,7 @@ def show_calendar_ics(event_id: str, db: Database = Depends(get_db)) -> Response
     event = db.get_concert_event(event_id)
     if event is None:
         raise HTTPException(status_code=404, detail="Show not found")
-    slug = re.sub(r"[^a-z0-9]+", "-", event["name"].lower()).strip("-") or "show"
+    slug = re.sub(r"[^a-z0-9]+", "-", event["name"].lower()).strip("-")[:80].strip("-") or "show"
     return Response(
         content=_calendar_doc([event]),
         media_type="text/calendar; charset=utf-8",
@@ -286,6 +299,9 @@ def feed_ics(
     _feed_guard(request, db, config)
     user_id = db.get_user_id_for_feed_token_hash(feed_token_hash(token))
     if user_id is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
+    state = db.get_auth_state(user_id)
+    if not state["exists"] or state["disabled"] or state["tombstoned"]:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
     since = (datetime.now(timezone.utc).date() - timedelta(days=FEED_WINDOW_DAYS)).isoformat()
     events = db.list_saved_concert_shows(user_id, from_date=since)

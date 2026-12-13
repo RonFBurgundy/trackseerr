@@ -79,6 +79,14 @@ def _has_permission(user: dict[str, Any], permission: UserPermission) -> bool:
 
 
 MAX_BATCH_ITEMS = 50
+_NON_ACCOUNT_IDS = frozenset({"", "api_key_user", "feed_token_user", "gateway_service"})
+
+
+def _require_account_user_id(user: dict[str, Any]) -> str:
+    uid = str(user.get("id") or "")
+    if uid in _NON_ACCOUNT_IDS:
+        raise RequestRejected("forbidden", 403, "A real user account is required")
+    return uid
 QUOTA_TYPES = ("track", "album", "discography")
 _QUOTA_LABELS = {"track": "tracks", "album": "albums", "discography": "discographies"}
 _APPROVE_BIT = {
@@ -225,6 +233,7 @@ def submit_track_request(
     ``trigger`` names a system source (mix, import list, playlist) that raised the request on the user's behalf; it is
     kept on the request so the eventual grab still carries it. Without one the request is the user's own.
     """
+    _require_account_user_id(user)
     clean_title = title.strip()
     clean_artist = artist.strip()
     clean_album = album.strip() if album else None
@@ -362,6 +371,7 @@ def submit_batch_requests(  # noqa: C901
     ``RequestRejected`` with 422 for a malformed batch and 400 when a quota would be exceeded. Notifications and
     grabs are the caller's job (``run_submission_followups`` or equivalent) after this returns.
     """
+    _require_account_user_id(user)
     if not items:
         raise RequestRejected("invalid", 422, "A batch needs at least one request")
     if len(items) > MAX_BATCH_ITEMS:

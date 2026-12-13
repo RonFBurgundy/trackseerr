@@ -328,3 +328,17 @@ def test_read_time_dedupe(db: Database) -> None:
     assert [r["id"] for r in rows] == ["ticketmaster:b", "showpass:c"]
     near = db.list_concert_events_near(51.05, -114.07, 50, "2027-01-01")
     assert [r["id"] for r in near] == ["ticketmaster:b", "showpass:c"]
+
+
+def test_feed_token_lookup_uses_constant_time_compare(db: Database) -> None:
+    """Regression (#11): feed token hash lookup verifies digest with hmac.compare_digest."""
+    import hmac
+    from unittest.mock import patch
+
+    db.upsert_user("u-1", "alice", "a@example.com")
+    db.set_calendar_feed_token_hash("u-1", "a" * 64)
+    with patch("trackseerr.concert_store.hmac.compare_digest", wraps=hmac.compare_digest) as cmp_mock:
+        assert db.get_user_id_for_feed_token_hash("a" * 64) == "u-1"
+    cmp_mock.assert_called_once()
+    with patch("trackseerr.concert_store.hmac.compare_digest", return_value=False):
+        assert db.get_user_id_for_feed_token_hash("a" * 64) is None

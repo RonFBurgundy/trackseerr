@@ -6,10 +6,12 @@ artist links, saved shows, and calendar feed tokens.
 
 from __future__ import annotations
 
+import hmac
 import json
 import logging
 import math
 from typing import Any
+from urllib.parse import urlsplit
 
 from trackseerr.storage_common import clean_library_name
 
@@ -28,6 +30,22 @@ _EVENT_COLS = (
     "venue_name, city, region, country_code, latitude, longitude, "
     "ticket_url, image_url, performers_json, fetched_at"
 )
+
+
+def safe_http_url(url: Any) -> str | None:
+    """Return an http(s) URL with CR/LF/NUL stripped, or None if invalid or unsafe."""
+    if not isinstance(url, str):
+        return None
+    cleaned = url.replace("\r", "").replace("\n", "").replace("\x00", "").strip()
+    if not cleaned or any(ord(ch) < 32 or ord(ch) == 127 for ch in cleaned):
+        return None
+    try:
+        parsed = urlsplit(cleaned)
+    except ValueError:
+        return None
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname:
+        return None
+    return cleaned
 
 
 def _haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -468,12 +486,15 @@ class ConcertStoreMixin:
 
     def get_user_id_for_feed_token_hash(self, token_hash: str) -> str | None:
         """Look up user_id by hashed calendar feed token, or None if not found."""
+        candidate = str(token_hash)
         with self._lock:
             row = self.conn.execute(
-                "SELECT user_id FROM user_calendar_feeds WHERE token_hash = ?",
-                (str(token_hash),),
+                "SELECT user_id, token_hash FROM user_calendar_feeds WHERE token_hash = ?",
+                (candidate,),
             ).fetchone()
-            return str(row[0]) if row else None
+        if row is None or not hmac.compare_digest(str(row[1]).encode("utf-8"), candidate.encode("utf-8")):
+            return None
+        return str(row[0])
 
     def has_calendar_feed(self, user_id: str) -> bool:
         """True when the user currently has a calendar feed token."""

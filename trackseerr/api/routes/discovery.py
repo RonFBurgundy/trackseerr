@@ -13,6 +13,7 @@ import requests
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 
 from trackseerr.api.dependencies import (
+    actor_id,
     get_config,
     get_db,
     get_discovery_client,
@@ -1067,10 +1068,13 @@ def update_for_me_layout(
     user: dict[str, Any] = Depends(require_user),
 ) -> dict[str, Any]:
     """Replaces the signed-in user's Discover row order and visibility preferences."""
+    uid = actor_id(user)
+    if uid is None or uid in {"feed_token_user", "gateway_service"}:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="A real user account is required")
     try:
         rows = discover_layout.save_layout(
             db,
-            user["id"],
+            uid,
             [{"key": row.key, "hidden": row.hidden} for row in body.rows],
         )
     except ValueError as exc:

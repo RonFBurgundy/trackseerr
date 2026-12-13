@@ -75,6 +75,7 @@ def env(tmp_path):
 def _create(env, who=None):
     r = env.tc.post("/api/account/calendar-feed", headers=who or env.alice)
     assert r.status_code == 200
+    assert r.headers.get("cache-control") == "no-store"
     return r.json()["path"]
 
 
@@ -166,3 +167,36 @@ def test_token_not_in_logs(env, caplog):
     token = path.rsplit("/", 1)[1][: -len(".ics")]
     env.tc.get(path)
     assert token not in caplog.text
+
+
+def test_disabled_or_tombstoned_user_feed_returns_404(env):
+    """Regression (#2): disabled or deleted users get the same 404 as an unknown token."""
+    unknown = env.tc.get("/api/concerts/feed/" + "z" * 43 + ".ics")
+    assert unknown.status_code == 404
+
+    alice_feed = _create(env, env.alice)
+    env.db.set_disabled("u1", True)
+    disabled_resp = env.tc.get(alice_feed)
+    assert disabled_resp.status_code == 404
+    assert disabled_resp.json() == unknown.json()
+
+    bob_feed = _create(env, env.bob)
+    env.db.add_tombstone("u2", "admin")
+    tomb_resp = env.tc.get(bob_feed)
+    assert tomb_resp.status_code == 404
+    assert tomb_resp.json() == unknown.json()
+
+
+def test_feed_ics_sanitizes_unsafe_ticket_url(env):
+    """Regression (#4): feed .ics strips CR/LF/NUL and omits non-http(s) ticket_url."""
+    bad = _event("evil")
+    bad["ticket_url"] = "https://tickets.example/1\r\nSUMMARY:FAKE"
+    js = _event("js")
+    js["ticket_url"] = "javascript:alert(1)"
+    env.db.upsert_concert_events([bad, js])
+    env.db.save_concert_show("u1", "ticketmaster:evil")
+    env.db.save_concert_show("u1", "ticketmaster:js")
+    r = env.tc.get(_create(env))
+    assert r.status_code == 200
+    assert "SUMMARY:FAKE" not in r.text.splitlines()
+    assert "javascript:" not in r.text

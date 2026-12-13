@@ -606,3 +606,21 @@ def test_scan_webhook_409_without_inbox(db: Database, config: Config) -> None:
     res = _client(db, config).post("/api/inbox/scan", headers=_headers(db, config, admin=True))
     assert res.status_code == 409
     assert res.json()["detail"] == "No inbox folder set. Set one in Settings > Media Management."
+
+
+def test_overlap_equal_to_download_client_root_is_skipped(db: Database, tmp_path: Path) -> None:
+    """Regression (#3): inbox equal to a download client root is skipped at runtime and never moves files."""
+    _, inbox_dir = _seed_library(db, tmp_path)
+    _folder, audio_file = _import_one_folder(db, inbox_dir)
+    fake_client = {
+        "id": "dl-1",
+        "name": "qBit",
+        "driver_type": "qbittorrent",
+        "enabled": True,
+        "extra_settings": {"remote_path_mappings": [{"remote_path": "/downloads", "local_path": str(inbox_dir)}]},
+    }
+    with patch.object(db, "list_download_clients", return_value=[fake_client]):
+        res = _run_settled(db)
+    assert res.skip_reason == "Inbox folder overlaps the library or a download folder; fix it in Settings"
+    assert res.imported_folders == 0
+    assert audio_file.exists()

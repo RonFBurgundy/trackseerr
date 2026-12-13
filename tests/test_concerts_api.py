@@ -189,3 +189,55 @@ def test_ics_unknown_event_404(env):
 
 def test_requires_login(env):
     assert env.tc.get("/api/concerts/near-me").status_code in (401, 403)
+
+
+def test_save_and_unsave_refuse_api_key_without_admin_403(env):
+    """Regression (#1): api_key_user must get 403 instead of hitting FK IntegrityError 500."""
+    env.db.set_disabled("u3", True)
+    headers = {"X-Api-Key": env.db.get_api_key()}
+    r_put = env.tc.put("/api/concerts/saved/ticketmaster:near", headers=headers)
+    assert r_put.status_code == 403
+    r_del = env.tc.delete("/api/concerts/saved/ticketmaster:near", headers=headers)
+    assert r_del.status_code == 403
+
+
+def test_unsafe_concert_urls_sanitized_in_api_and_ics(env):
+    """Regression (#4): unsafe schemes and CR/LF/NUL are stripped/rejected at API and .ics output."""
+    bad = _event("bad", venue="Palace Theatre")
+    bad["ticket_url"] = "https://tickets.example.com/e/1\r\nSUMMARY:INJECTED\x00"
+    bad["image_url"] = "javascript:alert(1)"
+    env.db.upsert_concert_events([bad])
+    env.db.set_concert_event_artists("ticketmaster:bad", [("art-1", "Radiohead", "headliner")])
+
+    _set_loc(env)
+    items = env.tc.get("/api/concerts/near-me", headers=env.alice).json()["items"]
+    got = next(i for i in items if i["id"] == "ticketmaster:bad")
+    assert got["image_url"] is None
+    assert "\r" not in got["ticket_url"] and "\n" not in got["ticket_url"] and "\x00" not in got["ticket_url"]
+
+    ics = env.tc.get("/api/concerts/ticketmaster:bad/calendar.ics", headers=env.alice)
+    assert ics.status_code == 200
+    lines = ics.text.splitlines()
+    assert "SUMMARY:INJECTED" not in lines
+
+    js_ev = _event("js")
+    js_ev["ticket_url"] = "javascript:alert(1)"
+    env.db.upsert_concert_events([js_ev])
+    ics_js = env.tc.get("/api/concerts/ticketmaster:js/calendar.ics", headers=env.alice)
+    assert ics_js.status_code == 200
+    assert "javascript:" not in ics_js.text
+
+
+def test_artist_name_max_length_and_ics_slug_capped(env):
+    """Regression (#17): artist name query param >200 chars is 422, and .ics filename slug <=80 chars."""
+    too_long = env.tc.get(f"/api/concerts/artist?name={'a' * 201}", headers=env.alice)
+    assert too_long.status_code == 422
+
+    long_ev = _event("longname", name="Very Long Concert Title " * 12)
+    env.db.upsert_concert_events([long_ev])
+    r = env.tc.get("/api/concerts/ticketmaster:longname/calendar.ics", headers=env.alice)
+    assert r.status_code == 200
+    disp = r.headers["content-disposition"]
+    assert disp.startswith('attachment; filename="') and disp.endswith('.ics"')
+    slug = disp[len('attachment; filename="'):-len('.ics"')]
+    assert 1 <= len(slug) <= 80

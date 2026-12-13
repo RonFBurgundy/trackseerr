@@ -195,3 +195,32 @@ def test_oldest_active_admin_skips_tombstoned(env):
     db.add_tombstone("admin-1", "admin-2")
     assert db.oldest_active_admin()["id"] == "admin-2"
     assert env["client"].get("/api/missing/matches", headers=env["key"]).status_code == 200
+
+
+def test_api_key_without_admin_refused_403_on_requests_and_layout(env):
+    """Regression (#1): non-account api_key_user gets 403 (not 500) on request creation and layout update."""
+    db = env["db"]
+    db.set_disabled("admin-1", True)
+    db.set_disabled("admin-2", True)
+
+    r_req = env["client"].post(
+        "/api/requests",
+        json={"item_type": "track", "title": "Creep", "artist": "Radiohead"},
+        headers=env["key"],
+    )
+    assert r_req.status_code == 403
+
+    r_batch = env["client"].post(
+        "/api/requests/batch",
+        json={"requests": [{"item_type": "album", "title": "Pablo Honey", "artist": "Radiohead"}]},
+        headers=env["key"],
+    )
+    assert r_batch.status_code == 403
+
+    r_layout = env["client"].put(
+        "/api/discovery/for-me/layout",
+        json={"rows": [{"key": "now", "hidden": False}]},
+        headers=env["key"],
+    )
+    assert r_layout.status_code == 403
+    assert db.conn.execute("SELECT COUNT(*) FROM discover_row_prefs WHERE user_id = 'api_key_user'").fetchone()[0] == 0

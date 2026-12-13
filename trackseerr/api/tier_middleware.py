@@ -117,6 +117,23 @@ GATEWAY_FORWARD_DENYLIST: tuple[tuple[frozenset[str], str], ...] = (
 INVITE_TOKEN_PATH_RE = re.compile(r"[A-Za-z0-9_-]{16,128}")
 
 _INVITE_PATH_RE = re.compile(r"(/api/auth/invite/|/api/concerts/feed/)[^/?]+")
+_SAFE_DISPOSITION_RE = re.compile(r'^attachment;\s*filename="[A-Za-z0-9._-]{1,120}"$')
+
+_SERVICE_BUCKETS: tuple[tuple[str, str, int], ...] = (
+    ("/api/concerts/feed/", "concert-feed", 30),
+    ("/api/system/media-server", "media-server", 60),
+)
+
+
+def _service_rate_bucket(path: str) -> tuple[str, int]:
+    for prefix, bucket, limit in _SERVICE_BUCKETS:
+        if path.startswith(prefix):
+            return bucket, limit
+    return "invite", 10
+
+
+def _is_safe_attachment_disposition(value: str) -> bool:
+    return bool(_SAFE_DISPOSITION_RE.fullmatch(value.strip()))
 
 
 def _redact_path(path: str) -> str:
@@ -395,7 +412,7 @@ class GatewayGuardMiddleware:
 
         user: Optional[dict[str, Any]] = None
         if service:
-            limited = await run_in_threadpool(self._invite_rate_limited, request, app, config)
+            limited = await run_in_threadpool(self._service_rate_limited, request, raw_path, app, config)
             if limited:
                 return JSONResponse(
                     {"detail": "Too many attempts. Please try again later."},
@@ -452,6 +469,8 @@ class GatewayGuardMiddleware:
                     headers["Location"] = safe
             elif kl in ("cache-control", "etag"):
                 headers[k] = v
+            elif kl == "content-disposition" and _is_safe_attachment_disposition(v):
+                headers["Content-Disposition"] = v
         content_type = relayed.headers.get("Content-Type")
         body_out = relayed.body
         out = Response(
@@ -491,15 +510,16 @@ class GatewayGuardMiddleware:
         return out
 
     @staticmethod
-    def _invite_rate_limited(request: Request, app: Any, config: Any) -> bool:
-        """Records one invite-endpoint hit for the end user's IP; True once over 10 per 15 minutes."""
+    def _service_rate_limited(request: Request, raw_path: str, app: Any, config: Any) -> bool:
+        """Records one service-allowlisted hit for the end user's IP in its own per-route bucket."""
         from trackseerr.api.dependencies import get_client_ip
         from trackseerr.local_login import check_rate, throttle_key
 
+        bucket, limit = _service_rate_bucket(raw_path)
         db = _resolve_db(app)
-        key = throttle_key("invite", get_client_ip(request, config))
-        db.record_login_attempt(key, max_rows=11)
-        return check_rate(db, key, 11)
+        key = throttle_key(bucket, get_client_ip(request, config))
+        db.record_login_attempt(key, max_rows=limit + 1)
+        return check_rate(db, key, limit + 1)
 
     @staticmethod
     def _session_user(request: Request, app: Any, config: Any) -> dict[str, Any]:

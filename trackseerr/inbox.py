@@ -281,7 +281,7 @@ def _overlap_reason(db: Any, settings: dict[str, Any], inbox: Path) -> Optional[
     library_raw = str(settings.get("root_folder_path") or "").strip()
     if library_raw:
         others.append(Path(library_raw).resolve())
-    others.extend(r for r in allowed_roots_for_all_clients(db, settings).roots if r != inbox_real)
+    others.extend(allowed_roots_for_all_clients(db, settings, include_inbox=False).roots)
     for other in others:
         if inbox_real.is_relative_to(other) or other.is_relative_to(inbox_real):
             return "Inbox folder overlaps the library or a download folder; fix it in Settings"
