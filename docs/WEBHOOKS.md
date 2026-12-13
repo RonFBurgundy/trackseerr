@@ -124,10 +124,12 @@ To aim for a different loudness, such as -14 LUFS, put a preset file in your `/c
 
 ```ini
 [Global]
+TagMode=i
+Album=true
 TargetLoudness=-14
 ```
 
-Keep the `[Global]` line. Without it, RSGain ignores the file and stays at -18. Then add
+Keep all four lines. Without `[Global]`, RSGain ignores the file and stays at -18. Without `TagMode=i`, it only scans your files and doesn't write the tags. `Album=true` keeps album gain on. Then add
 `{ "source": "string", "name": "-p" }, { "source": "string", "name": "/config/loud.ini" }` after `easy` in
 `hooks.json`.
 
