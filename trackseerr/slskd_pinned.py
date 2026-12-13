@@ -13,6 +13,7 @@ import httpx
 
 from trackseerr.acquisition_coordinator import acquisition_coordinator
 from trackseerr.clients.acquisition import get_acquisition_driver
+from trackseerr.collecting import find_collecting_album
 from trackseerr.exclusions import find_exclusion
 from trackseerr.item_history import TRIGGER_SYSTEM, GrabTrigger
 from trackseerr.models import AcquisitionSearchResult, RequestStatus
@@ -99,8 +100,15 @@ def _is_pin_expired(created_at: str | None, now: datetime) -> bool:
     return (now - dt) > _PIN_MAX_AGE
 
 
+def _live_active_downloads(db: Database) -> list[dict[str, Any]]:
+    from trackseerr.backlog_worker import _pending_active_downloads
+
+    rows = [d for d in db.list_active_downloads(statuses=_ACTIVE_DOWNLOAD_STATUSES) if not d.get("hidden_from_queue")]
+    return _pending_active_downloads(rows)
+
+
 def _active_download_keys(db: Database) -> tuple[set[str], set[str], set[str]]:
-    active = db.list_active_downloads(statuses=_ACTIVE_DOWNLOAD_STATUSES)
+    active = _live_active_downloads(db)
     track_ids = {str(d["track_id"]) for d in active if d.get("track_id")}
     request_ids = {str(d["request_id"]) for d in active if d.get("request_id")}
     release_ids = {str(d["download_hash"]).lower() for d in active if d.get("download_hash")}
@@ -109,8 +117,14 @@ def _active_download_keys(db: Database) -> tuple[set[str], set[str], set[str]]:
 
 def _active_album_download_ids(db: Database) -> set[str]:
     """Albums with an active album-level download (an album id and no track id)."""
-    active = db.list_active_downloads(statuses=_ACTIVE_DOWNLOAD_STATUSES)
-    return {str(d["album_id"]) for d in active if d.get("album_id") and not d.get("track_id")}
+    from trackseerr.backlog_worker import _warned_unplaced
+
+    active = _live_active_downloads(db)
+    return {
+        str(d["album_id"])
+        for d in active
+        if d.get("album_id") and not d.get("track_id") and not _warned_unplaced(d)
+    }
 
 
 def _slskd_clients(db: Database) -> list[dict[str, Any]]:
@@ -291,14 +305,52 @@ def _pending_row_matches_pin(
     return False
 
 
+def _resolve_pin_ids(db: Database, pin: dict[str, Any]) -> tuple[str | None, str | None]:
+    track_id = str(pin["track_id"]) if pin.get("track_id") else None
+    album_id = str(pin["album_id"]) if pin.get("album_id") else None
+    request_id = str(pin["request_id"]) if pin.get("request_id") else None
+    if request_id and (not track_id or not album_id):
+        req_track_id, req_album_id = db.get_request_catalog_link(request_id)
+        track_id = track_id or req_track_id
+        album_id = album_id or req_album_id
+    return track_id, album_id
+
+
+def _is_collecting_pin(
+    db: Database,
+    pin: dict[str, Any],
+    track_id: str | None,
+    album_id: str | None,
+    request_id: str | None,
+) -> bool:
+    artist = str(pin.get("artist") or "") or None
+    album_title: str | None = None
+    if request_id and not album_id and not track_id:
+        req = db.get_request(request_id)
+        if req:
+            artist = artist or req.get("artist")
+            album_title = req.get("album") or (req.get("title") if req.get("item_type") == "album" else None)
+    return (
+        find_collecting_album(
+            db,
+            album_id=album_id,
+            track_id=track_id,
+            artist=artist,
+            album=album_title,
+        )
+        is not None
+    )
+
+
 def _should_skip_pin(ctx: _RetryContext, pin: dict[str, Any]) -> bool:
     release_id = str(pin["release_id"])
-    track_id = str(pin["track_id"]) if pin.get("track_id") else None
     request_id = str(pin["request_id"]) if pin.get("request_id") else None
-    album_id = str(pin["album_id"]) if pin.get("album_id") else None
+    track_id, album_id = _resolve_pin_ids(ctx.db, pin)
     username = str(pin.get("username") or "").strip().lower()
 
     if username and username in ctx.gated_peers:
+        return True
+    if _is_collecting_pin(ctx.db, pin, track_id, album_id, request_id):
         return True
     if _has_active_download(ctx, release_id, track_id, request_id):
         return True
@@ -349,11 +401,11 @@ def _record_grab_active(
 def _retry_single_pin(ctx: _RetryContext, pin: dict[str, Any]) -> None:
     db = ctx.db
     release_id = str(pin["release_id"])
-    track_id = pin.get("track_id")
-    request_id = pin.get("request_id")
+    request_id = str(pin["request_id"]) if pin.get("request_id") else None
+    track_id, album_id = _resolve_pin_ids(db, pin)
     username = str(pin.get("username") or "")
 
-    files = db.list_library_files_for_track(str(track_id)) if track_id and not _is_folder_pin(release_id) else []
+    files = db.list_library_files_for_track(track_id) if track_id and not _is_folder_pin(release_id) else []
     if _should_drop_pin(db, pin, files, ctx.now):
         db.delete_slskd_pin(release_id)
         ctx.counts["dropped"] += 1
@@ -380,8 +432,8 @@ def _retry_single_pin(ctx: _RetryContext, pin: dict[str, Any]) -> None:
             album=None,
             item_type="track",
             request_id=request_id,
-            track_id=str(track_id) if track_id else None,
-            album_id=pin.get("album_id"),
+            track_id=track_id,
+            album_id=album_id,
             upgrade=bool(files),
             trigger=GrabTrigger(TRIGGER_SYSTEM),
         )
@@ -392,6 +444,8 @@ def _retry_single_pin(ctx: _RetryContext, pin: dict[str, Any]) -> None:
         _record_grab_active(ctx, release_id, track_id, request_id)
         logger.info("Retrying rare source %s for '%s'", username, cand.title)
         ctx.counts["grabbed"] += 1
+    elif res.get("collecting"):
+        db.stamp_slskd_pin_tried(release_id)
     else:
         db.strike_slskd_pin(release_id, cooldowns_minutes=ctx.cooldowns_minutes)
         ctx.counts["struck"] += 1

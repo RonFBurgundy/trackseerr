@@ -548,3 +548,38 @@ def test_song_served_window_does_not_skip_album_delay(db):
     assert db.delay_window_served_since("torrent", since, "track:alb-1-t1", "alb-1", "alb-1-t1") is not None
     db.mark_delay_window_served("req:r1", "torrent", "2026-01-01T12:00:00Z", request_id="r1")
     assert db.delay_window_served_since("torrent", since, "x", None, None, "r1") is not None
+
+
+def test_inconsistency1_drop_previously_held_batches_into_single_query(db):
+    from trackseerr.acquisition_coordinator import _drop_previously_held
+    from trackseerr.models import AcquisitionSearchResult
+
+    cands = [
+        AcquisitionSearchResult(
+            download_id=f"id-{i}",
+            title=f"Artist - Track {i} [FLAC]",
+            artist="Artist",
+            item_type="track",
+            source="torznab",
+            protocol="torrent",
+            extra={"info_hash": f"{i:040x}"},
+        )
+        for i in range(10)
+    ]
+    db.record_download_event("held", None, request_id="req-batch", release_title=cands[2].title)
+    db.record_download_event("held", None, request_id="req-batch", info_hash=f"{7:040x}".upper())
+
+    with patch.object(db, "release_held_for_request", side_effect=AssertionError("per-candidate query used")), \
+         patch.object(db, "held_releases_for_request", wraps=db.held_releases_for_request) as batch_mock:
+        kept = _drop_previously_held(db, "req-batch", cands)
+
+    batch_mock.assert_called_once_with("req-batch")
+    assert [c.download_id for c in kept] == [f"id-{i}" for i in range(10) if i not in (2, 7)]
+
+
+def test_inconsistency1_album_search_attempts_uses_reader(db):
+    _record_album_searches(db, "alb-1", 2)
+    with patch.object(db, "reader", wraps=db.reader) as reader_spy:
+        attempts = db.album_search_attempts(["alb-1"])
+    reader_spy.assert_called_once()
+    assert attempts["alb-1"][0] == 2

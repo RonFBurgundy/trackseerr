@@ -660,16 +660,21 @@ def _drop_previously_held(
     db: Database, request_id: str, candidates: list[AcquisitionSearchResult]
 ) -> list[AcquisitionSearchResult]:
     """Drops releases that already came back held (unmatched) for this request, so automation doesn't re-grab them."""
+    if not candidates:
+        return candidates
+    try:
+        held_titles, held_hashes = db.held_releases_for_request(request_id)
+    except sqlite3.Error as exc:
+        logger.warning("Held-release lookup failed for request %s: %s", request_id, exc)
+        return candidates
+    if not held_titles and not held_hashes:
+        return candidates
     kept: list[AcquisitionSearchResult] = []
     for candidate in candidates:
-        try:
-            held = db.release_held_for_request(
-                request_id, candidate.title, _extract_info_hash(candidate) or candidate.download_id
-            )
-        except sqlite3.Error as exc:
-            logger.warning("Held-release lookup failed for request %s: %s", request_id, exc)
-            held = False
-        if held:
+        info_hash = _extract_info_hash(candidate) or candidate.download_id
+        if (candidate.title and candidate.title in held_titles) or (
+            info_hash and info_hash.lower() in held_hashes
+        ):
             logger.info("Skipping '%s' for request %s: it was already held as unmatched", candidate.title, request_id)
             continue
         kept.append(candidate)
