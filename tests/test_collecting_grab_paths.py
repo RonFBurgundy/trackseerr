@@ -335,7 +335,8 @@ def test_bug11_admin_upgrade_playlist_and_retry_exempt_from_collecting(db: Datab
     )
 
     assert blocks_automatic_grab(db, GrabTrigger(TRIGGER_UPGRADE, actor_user_id="admin-1"), album_id="alb-1") is None
-    assert blocks_automatic_grab(db, GrabTrigger(TRIGGER_PLAYLIST, actor_user_id="admin-1"), album_id="alb-1") is None
+    # a playlist sync always carries its owner as actor, and must still respect "Getting it myself"
+    assert blocks_automatic_grab(db, GrabTrigger(TRIGGER_PLAYLIST, actor_user_id="admin-1"), album_id="alb-1") is not None
     assert blocks_automatic_grab(db, GrabTrigger(TRIGGER_UPGRADE), album_id="alb-1") is not None
     assert blocks_automatic_grab(db, GrabTrigger(TRIGGER_PLAYLIST), album_id="alb-1") is not None
 
@@ -375,3 +376,64 @@ def test_bug11_admin_upgrade_playlist_and_retry_exempt_from_collecting(db: Datab
     ctx = retry_search.call_args.kwargs["context"]
     assert ctx.trigger_kind == TRIGGER_RETRY
     assert ctx.track_id == "trk-1" and ctx.album_id == "alb-1"
+
+
+def test_missing_grab_trigger_is_explicit_admin_and_bypasses_collecting(db: Database) -> None:
+    from trackseerr.api.routes.missing import _playlist_trigger
+    from trackseerr.collecting import blocks_automatic_grab
+
+    _seed_album(db, album_id="alb-1", artist=ARTIST, title=ALBUM, collecting=True)
+    trigger = _playlist_trigger(db, {"playlist_id": None}, {"id": "admin-1", "username": "admin"})
+    assert trigger.actor_user_id and trigger.ref is None
+    assert blocks_automatic_grab(db, trigger, album_id="alb-1") is None
+
+
+def test_backlog_sweep_closes_fulfilled_album_request_before_clearing_collecting(db: Database) -> None:
+    _seed_album(db, album_id="alb-1", artist=ARTIST, title=ALBUM, collecting=True)
+    db.upsert_library_track(
+        {"id": "trk-1", "album_id": "alb-1", "artist_id": "art-alb-1", "title": "Airbag", "track_number": 1, "monitored": True}
+    )
+    db.upsert_library_file({"track_id": "trk-1", "file_path": "/m/trk-1.flac", "cutoff_met": True})
+    _album_request(db, "req-alb", ARTIST, ALBUM)
+    db.update_request_status("req-alb", RequestStatus.PROCESSING)
+    db.set_request_catalog("req-alb", status="matched", album_id="alb-1")
+    worker = WantedBacklogWorker()
+    worker.pace_delay = 0.0
+    from trackseerr.acquisition_coordinator import acquisition_coordinator
+
+    with patch.object(acquisition_coordinator, "search_and_grab", return_value={"success": False}) as grab:
+        worker._sweep(db)
+    grab.assert_not_called()
+    assert db.get_request("req-alb")["status"] == "available"
+
+
+def test_rss_delay_gate_passes_catalog_ids_and_upgrade_floor(db: Database) -> None:
+    from types import SimpleNamespace
+
+    from trackseerr import delay_gate
+    from trackseerr.models import QualityProfile
+
+    _seed_album(db, album_id="alb-1", artist=ARTIST, title=ALBUM, collecting=False)
+    db.upsert_library_track(
+        {"id": "trk-1", "album_id": "alb-1", "artist_id": "art-alb-1", "title": "Airbag", "track_number": 1}
+    )
+    req = {
+        "id": "req-1", "artist": ARTIST, "title": "Airbag", "album": None, "item_type": "track",
+        "catalog_track_id": "trk-1", "catalog_album_id": "alb-1", "status": "available", "cutoff_met": 0,
+        "current_quality": "MP3 192", "quality_profile_id": None,
+    }
+    cand = SimpleNamespace(artist=ARTIST, title="x", protocol="torrent")
+    worker = RSSSyncWorker()
+    decision = SimpleNamespace(grab=True, claimed=None, reason="")
+    prof = MagicMock(spec=QualityProfile)
+    with (
+        patch.object(delay_gate, "apply_gate", return_value=decision) as gate,
+        patch.object(delay_gate, "resolve_delay_profile", return_value={"preferred_protocol": None}),
+        patch.object(delay_gate, "highest_allowed_tier", return_value=1),
+        patch("trackseerr.backlog_worker.prepare_profile"),
+        patch("trackseerr.backlog_worker.candidate_rank", return_value=1),
+        patch("trackseerr.backlog_worker.current_upgrade_floor", return_value=42),
+    ):
+        worker._delay_gate_rss_candidate(db, cand, req, MagicMock(), prof, [], MagicMock())
+    kw = gate.call_args.kwargs
+    assert (kw["track_id"], kw["album_id"], kw["upgrade_floor"]) == ("trk-1", "alb-1", 42)

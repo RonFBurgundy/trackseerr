@@ -1881,5 +1881,40 @@ def test_bug10_skip_owned_track_request_marks_available_when_upgrades_disabled(t
     assert mock_grab.call_count == 1
     assert mock_grab.call_args.kwargs["request_id"] == "req-b10-upg"
     assert mock_grab.call_args.kwargs["min_score"] is not None
-    assert test_db.get_request("req-b10-upg")["status"] == "processing"
+    # owned below cutoff with upgrades enabled: available (matches get_cutoff_unmet_requests), still searched
+    assert test_db.get_request("req-b10-upg")["status"] == "available"
 
+
+
+def test_owned_below_cutoff_request_is_available_when_upgrades_enabled(test_db, seeded_users):
+    worker = WantedBacklogWorker()
+    worker.pace_delay = 0.0
+    test_db.create_indexer({
+        "id": "idx-i1", "name": "Indexer", "indexer_type": "torznab", "host_url": "http://127.0.0.1:9696", "enabled": True,
+    })
+    test_db.create_download_client({
+        "id": "c-i1", "name": "qBit", "driver_type": "qbittorrent", "host_url": "http://127.0.0.1:8080", "enabled": True,
+    })
+    test_db.upsert_library_artist({"id": "art-i1", "name": "Artist I1", "monitored": False})
+    test_db.upsert_library_album({"id": "alb-i1", "artist_id": "art-i1", "title": "Album I1", "monitored": False})
+    test_db.upsert_library_track({
+        "id": "trk-i1", "album_id": "alb-i1", "artist_id": "art-i1", "title": "Song I1", "track_number": 1,
+        "disc_number": 1, "monitored": False,
+    })
+    test_db.upsert_library_file({
+        "id": "f-i1", "track_id": "trk-i1", "file_path": "/music/i1.mp3", "relative_path": "i1.mp3", "codec": "mp3",
+        "quality_name": "MP3 192", "size_bytes": 1000, "cutoff_met": False,
+    })
+    test_db.update_media_management_settings({"enable_quality_upgrades": True})
+    test_db.create_request(
+        MusicRequest(
+            id="req-i1", user_id=seeded_users["alice"]["id"], item_type="track", title="Song I1", artist="Artist I1",
+            album="Album I1", status=RequestStatus.PROCESSING,
+        )
+    )
+    test_db.set_request_catalog("req-i1", status="matched", track_id="trk-i1", album_id="alb-i1")
+    with patch.object(acquisition_coordinator, "search_and_grab", return_value={"success": False}) as mock_grab:
+        worker._sweep(test_db)
+    assert mock_grab.call_args.kwargs["min_score"] is not None
+    stored = test_db.get_request("req-i1")
+    assert stored["status"] == "available" and stored["cutoff_met"] == 0

@@ -615,3 +615,19 @@ def test_nit2_unmonitored_or_deleted_native_pending_row_is_dropped(db, clock):
     _req(db, "req-open")
     req_row = park(db, request_id="req-open", album_id="alb-missing")
     assert pending_worker.stale_reason(db, req_row, clock.now) is None
+
+
+def test_delayed_upgrade_for_available_cutoff_unmet_request_is_not_stale(db, clients, clock):
+    park(db, request_id="req-up")
+    db.create_request(
+        MusicRequest(
+            id="req-up", user_id=db.upsert_user("u-up", "up", "up@example.com")["id"], item_type="track",
+            title="Nevermind", artist="Nirvana", status=RequestStatus.AVAILABLE,
+        )
+    )
+    db.update_request_quality("req-up", current_quality="MP3 192", cutoff_met=0)
+    row = db.list_pending_releases()[0]
+    row["payload"] = {**(row.get("payload") or {}), "upgrade_floor": 10}
+    assert pending_worker.stale_reason(db, row, clock.now) is None
+    row["payload"]["upgrade_floor"] = None
+    assert pending_worker.stale_reason(db, row, clock.now) == "request is available"

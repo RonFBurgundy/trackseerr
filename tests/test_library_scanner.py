@@ -516,3 +516,26 @@ def test_scan_keeps_existing_musicbrainz_credits(db: Database, scanner: LibraryS
         scanner2.scan(db, root_folder=str(tmp_path / "music"))
     credits = db.list_track_artists(track_id)
     assert [(c["artist_name"], c["source"]) for c in credits] == [("The Bee Gees", "musicbrainz")]
+
+
+def test_scan_closes_fulfilled_requests_before_clearing_collecting(db: Database, scanner: LibraryScanner, tmp_path: Path):
+    """A scan that finishes a 'Getting it myself' album closes its open request before clearing the flag."""
+    music_dir = tmp_path / "music"
+    album_dir = music_dir / "Pink Floyd" / "The Wall"
+    album_dir.mkdir(parents=True)
+    f = album_dir / "01 - In the Flesh.flac"
+    f.write_bytes(b"x")
+    meta = {
+        "title": "In the Flesh?", "artist": "Pink Floyd", "album": "The Wall", "track_number": 1, "disc_number": 1,
+        "year": 1979, "total_tracks": 1, "duration": 1.0, "codec": "FLAC", "bitrate": 1, "sample_rate": 44100,
+        "bits_per_sample": 16, "quality_full": "FLAC 16bit 44.1kHz", "file_path": str(f.resolve()),
+    }
+    calls: list[str] = []
+    real_close, real_clear = db.close_fulfilled_catalog_requests, db.clear_collected_albums
+    with (
+        patch("trackseerr.library_scanner.inspect_audio_file", return_value=meta),
+        patch.object(db, "close_fulfilled_catalog_requests", side_effect=lambda *a, **k: (calls.append("close"), real_close(*a, **k))[1]),
+        patch.object(db, "clear_collected_albums", side_effect=lambda *a, **k: (calls.append("clear"), real_clear(*a, **k))[1]),
+    ):
+        scanner.scan(db, root_folder=str(music_dir))
+    assert calls == ["close", "clear"]
