@@ -1134,7 +1134,9 @@ def _poll_slskd_research(test_db, tmp_path, status_dict, track_id):
         test_db.conn.commit()
     target = {"track_id": track_id or "t1"}
     with patch("trackseerr.backlog_worker.backlog_worker.queue_wanted_search", return_value={"queued": 1}) as q, \
-            patch.object(Database, "list_wanted_search_targets", return_value=[target]):
+            patch.object(Database, "list_wanted_search_targets", return_value=[target]), \
+            patch.object(Database, "get_library_track", return_value={"album_id": "alb-1"}), \
+            patch.object(Database, "wanted_track_ids_for_albums", return_value=[track_id or "t1"]):
         _poll_slskd(test_db, tmp_path, status_dict)
     return q, target
 
@@ -1266,7 +1268,9 @@ def test_dead_torrent_zero_progress_fails_cancels_and_researches(test_db, tmp_pa
     _seed_slskd_row(test_db, DownloadDriverType.QBITTORRENT, 150)
     _set_row(test_db, track_id="trk-1")
     with patch("trackseerr.backlog_worker.backlog_worker.queue_wanted_search", return_value={"queued": 1}) as q, \
-            patch.object(Database, "list_wanted_search_targets", return_value=[{"track_id": "trk-1"}]):
+            patch.object(Database, "list_wanted_search_targets", return_value=[{"track_id": "trk-1"}]), \
+            patch.object(Database, "get_library_track", return_value={"album_id": "alb-1"}), \
+            patch.object(Database, "wanted_track_ids_for_albums", return_value=["trk-1"]):
         driver, row = _poll_slskd(test_db, tmp_path, {"status": "queued", "progress": 0.0})
     assert row["status"] == DownloadStatus.FAILED.value
     assert "never started" in row["error_message"]
@@ -1302,7 +1306,9 @@ def test_usenet_failure_researches_track(test_db, tmp_path):
     _seed_slskd_row(test_db, DownloadDriverType.SABNZBD, 5)
     _set_row(test_db, track_id="trk-1")
     with patch("trackseerr.backlog_worker.backlog_worker.queue_wanted_search", return_value={"queued": 1}) as q, \
-            patch.object(Database, "list_wanted_search_targets", return_value=[{"track_id": "trk-1"}]):
+            patch.object(Database, "list_wanted_search_targets", return_value=[{"track_id": "trk-1"}]), \
+            patch.object(Database, "get_library_track", return_value={"album_id": "alb-1"}), \
+            patch.object(Database, "wanted_track_ids_for_albums", return_value=["trk-1"]):
         driver, row = _poll_slskd(test_db, tmp_path, {"status": "failed", "error_message": "Unpack failed"})
     assert row["status"] == DownloadStatus.FAILED.value
     q.assert_called_once()
@@ -1313,7 +1319,9 @@ def test_usenet_missing_fails_after_limit(test_db, tmp_path):
     _seed_slskd_row(test_db, DownloadDriverType.SABNZBD, 35)
     _set_row(test_db, track_id="trk-1")
     with patch("trackseerr.backlog_worker.backlog_worker.queue_wanted_search", return_value={"queued": 1}) as q, \
-            patch.object(Database, "list_wanted_search_targets", return_value=[{"track_id": "trk-1"}]):
+            patch.object(Database, "list_wanted_search_targets", return_value=[{"track_id": "trk-1"}]), \
+            patch.object(Database, "get_library_track", return_value={"album_id": "alb-1"}), \
+            patch.object(Database, "wanted_track_ids_for_albums", return_value=["trk-1"]):
         driver, row = _poll_slskd(test_db, tmp_path, {"status": "queued", "progress": 0.0, "missing": True})
     assert row["status"] == DownloadStatus.FAILED.value
     assert row["error_message"] == "Download disappeared from the usenet client"
@@ -1331,10 +1339,20 @@ def test_failed_album_download_researches_album_tracks(test_db, tmp_path):
     _seed_slskd_row(test_db, DownloadDriverType.SABNZBD, 5)
     _set_row(test_db, album_id="alb-1")
     with patch("trackseerr.backlog_worker.backlog_worker.queue_wanted_search", return_value={"queued": 2}), \
-            patch.object(Database, "list_library_tracks", return_value=[{"id": "t1"}, {"id": "t2"}]), \
+            patch.object(Database, "wanted_track_ids_for_albums", return_value=["t1", "t2"]), \
             patch.object(Database, "list_wanted_search_targets", return_value=[{"track_id": "t1"}]) as lt:
         _poll_slskd(test_db, tmp_path, {"status": "failed", "error_message": "Unpack failed"})
     lt.assert_called_once_with(track_ids=["t1", "t2"])
+
+
+def test_failed_download_of_unwanted_track_does_not_research(test_db, tmp_path):
+    _seed_slskd_row(test_db, DownloadDriverType.SABNZBD, 5)
+    _set_row(test_db, track_id="trk-1")
+    with patch("trackseerr.backlog_worker.backlog_worker.queue_wanted_search") as q, \
+            patch.object(Database, "get_library_track", return_value={"album_id": "alb-1"}), \
+            patch.object(Database, "wanted_track_ids_for_albums", return_value=[]):
+        _poll_slskd(test_db, tmp_path, {"status": "failed", "error_message": "Unpack failed"})
+    q.assert_not_called()
 
 
 def test_build_tags_to_write_with_album_artist():
