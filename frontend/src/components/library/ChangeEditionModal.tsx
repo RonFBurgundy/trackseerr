@@ -91,6 +91,10 @@ function rowSubtitle(row: AlbumEditionPreviewRow): string | undefined {
     if (pos) parts.push(pos);
   }
 
+  if (row.conflict && row.action !== 'keep' && row.reason) {
+    parts.push(row.reason);
+  }
+
   return parts.length > 0 ? parts.join(' · ') : undefined;
 }
 
@@ -205,6 +209,8 @@ export const ChangeEditionModal: React.FC<ChangeEditionModalProps> = ({
           musicbrainzUnavailable ||
           !selectedReleaseId ||
           Boolean(error) ||
+          Boolean(previewError) ||
+          !preview ||
           isCurrentPinnedNoChanges
         }
         onClick={handleApplyClick}
@@ -339,7 +345,7 @@ export const ChangeEditionModal: React.FC<ChangeEditionModalProps> = ({
                             const subtitle = rowSubtitle(row);
                             return (
                               <ListRow
-                                key={`${row.track_id ?? 'new'}-${row.recording_id ?? idx}-${row.action}`}
+                                key={`${row.track_id ?? 'new'}-${row.recording_id ?? 'none'}-${row.action}-${idx}`}
                                 as="div"
                                 className="mb-1"
                                 tone={row.action === 'same' ? 'dim' : row.action === 'keep' ? 'attention' : 'default'}
