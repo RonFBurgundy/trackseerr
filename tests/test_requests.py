@@ -1202,3 +1202,58 @@ class TestMusicRequestsAPI:
             assert appr.status_code == 200
             assert appr.json()["status"] == "processing"
             assert mock_grab.called
+
+    def test_notification_actor_user_id_omits_synthetic_api_key_user(
+        self, app_and_client, test_db, seeded_users
+    ):
+        from trackseerr.api.routes.requests import _mark_approved, _reject_one
+        from trackseerr.models import NotificationEvent
+
+        _, client = app_and_client
+        alice = seeded_users["alice"]
+        req_approve = test_db.create_request(
+            MusicRequest(id="req-actor-1", user_id=alice["id"], item_type="track", artist="Artist X", title="Track 1")
+        )
+        req_reject = test_db.create_request(
+            MusicRequest(id="req-actor-2", user_id=alice["id"], item_type="track", artist="Artist X", title="Track 2")
+        )
+        synthetic_user = {"id": "api_key_user", "username": "api_key", "is_admin": True, "via_api_key": True}
+
+        with patch("trackseerr.api.routes.requests.notification_dispatcher") as mock_notify:
+            _mark_approved(test_db, req_approve, synthetic_user)
+            _reject_one(test_db, req_reject, synthetic_user)
+
+        assert mock_notify.dispatch.call_count == 2
+        approve_call = mock_notify.dispatch.call_args_list[0]
+        reject_call = mock_notify.dispatch.call_args_list[1]
+        assert approve_call.args[0] == NotificationEvent.REQUEST_APPROVED
+        assert "actor_user_id" not in approve_call.kwargs["data"]
+        assert reject_call.args[0] == NotificationEvent.REQUEST_REJECTED
+        assert "actor_user_id" not in reject_call.kwargs["data"]
+
+        # Also verify POST /api/requests/batch omits actor_user_id when resolved to synthetic api_key_user
+        api_key = test_db.get_api_key()
+        fake_sub = MagicMock(
+            request={
+                "id": "req-actor-3",
+                "user_id": alice["id"],
+                "item_type": "track",
+                "artist": "Artist X",
+                "title": "Track 3",
+                "status": "pending",
+            },
+            collecting=False,
+        )
+        with (
+            patch.object(test_db, "oldest_active_admin", return_value=None),
+            patch("trackseerr.api.routes.requests.submit_batch_requests", return_value=[fake_sub]),
+            patch("trackseerr.api.routes.requests.notification_dispatcher") as mock_notify,
+        ):
+            res = client.post(
+                "/api/requests/batch",
+                json={"requests": [{"item_type": "track", "title": "Track 3", "artist": "Artist X"}]},
+                headers={"X-Api-Key": api_key},
+            )
+        assert res.status_code == 201
+        created_data = mock_notify.dispatch.call_args_list[0].kwargs["data"]
+        assert "actor_user_id" not in created_data

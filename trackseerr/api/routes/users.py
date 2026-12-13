@@ -139,11 +139,6 @@ def update_user_governance_route(
         if existing is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"User {user_id} not found")
         return existing
-    if "permissions" in fields and admin.get("via_api_key"):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Changing permissions requires an administrator session, not an API key",
-        )
     apply_user_changes(db, admin, user_id, fields)
     updated = db.get_user(user_id)
     if updated is None:

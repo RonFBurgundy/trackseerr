@@ -774,7 +774,12 @@ def test_legacy_put_unknown_user_404_and_api_key_cannot_change_permissions(env):
     client, admin, db = env["client"], env["admin"], env["db"]
     assert client.put("/api/users/nope", json={"permissions": 2}, headers=admin).status_code == 404
     key = {"X-Api-Key": db.get_api_key()}
-    assert client.put("/api/users/1001", json={"permissions": 2 | 4}, headers=key).status_code == 403
+    res_perm = client.put("/api/users/1001", json={"permissions": 2 | 4}, headers=key)
+    assert res_perm.status_code == 403
+    assert "administrator session" in res_perm.json()["detail"]
+    res_quota = client.put("/api/users/1001", json={"request_limit_quota": 5}, headers=key)
+    assert res_quota.status_code == 403
+    assert "administrator session" in res_quota.json()["detail"]
     assert db.get_user("1001")["permissions"] == 34
 
 
