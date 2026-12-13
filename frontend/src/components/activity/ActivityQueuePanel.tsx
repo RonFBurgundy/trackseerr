@@ -1,12 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Ban, FolderInput, RotateCcw, Trash2 } from 'lucide-react';
+import { AlertTriangle, FolderInput, RotateCcw, Trash2 } from 'lucide-react';
 import type { ActivityQueueRecord, ListSortDir } from '@/types/activity';
 import { getActivityQueue, bulkQueueAction, retryActivityQueueItem } from '@/services/activityService';
 import { errorMessage } from '@/services/apiClient';
 import { pagedFetcher, useVirtualPagedList, type ListKey } from '@/hooks/useVirtualPagedList';
 import { usePolling } from '@/hooks/usePolling';
 import { useListSelection } from '@/hooks/useListSelection';
-import { ConfirmDangerButton, ConfirmDialog, StatusChip, TactileSwitch, TapeDeckButton, type OverflowMenuItem } from '@/components/ui';
+import { ConfirmDangerButton, ConfirmDialog, EjectIcon, StatusChip, TactileSwitch, TapeDeckButton, type OverflowMenuItem } from '@/components/ui';
 import { SeedingLine } from './SeedingLine';
 import { SoulseekQueueDetail } from './SoulseekQueueDetail';
 import { ManualImportModal } from '@/components/manualImport';
@@ -282,7 +282,7 @@ export const ActivityQueuePanel: React.FC<ActivityPanelProps> = ({ onToast }) =>
         items.push({
           key: 'blocklist',
           label: 'Blocklist and search again',
-          icon: <Ban className="h-3.5 w-3.5" />,
+          icon: <EjectIcon className="h-3.5 w-3.5" />,
           disabled: busy,
           onSelect: () => void doRetry(r.id, true),
         });

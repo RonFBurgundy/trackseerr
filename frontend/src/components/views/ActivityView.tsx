@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { Ban, CircleOff, ClipboardCheck, DownloadCloud, History, Search } from 'lucide-react';
+import { CircleOff, ClipboardCheck, DownloadCloud, History, Search } from 'lucide-react';
 import { PageFrame } from '@/components/layout';
-import { TabStrip, TapeDeckButton, ToastBanner } from '@/components/ui';
+import { EjectIcon, TabStrip, TapeDeckButton, ToastBanner } from '@/components/ui';
 import {
   ActivityQueuePanel,
   ActivityHistoryPanel,
@@ -19,7 +19,7 @@ const noop = (): void => undefined;
 const TABS: Array<{ id: ActivitySub; label: string; icon: React.ReactNode }> = [
   { id: 'queue', label: 'Queue', icon: <DownloadCloud className="h-3.5 w-3.5" /> },
   { id: 'history', label: 'History', icon: <History className="h-3.5 w-3.5" /> },
-  { id: 'blocklist', label: 'Blocklist', icon: <Ban className="h-3.5 w-3.5" /> },
+  { id: 'blocklist', label: 'Blocklist', icon: <EjectIcon className="h-3.5 w-3.5" /> },
   { id: 'exclusions', label: 'Exclusions', icon: <CircleOff className="h-3.5 w-3.5" /> },
   { id: 'searches', label: 'Searches', icon: <Search className="h-3.5 w-3.5" /> },
   { id: 'review', label: 'Needs review', icon: <ClipboardCheck className="h-3.5 w-3.5" /> },
