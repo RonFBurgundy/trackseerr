@@ -2,9 +2,9 @@ import React, { useEffect, useId, useState } from 'react';
 import { Fingerprint, Loader2 } from 'lucide-react';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { errorMessage } from '@/services/apiClient';
-import { searchManualImportAlbums } from '@/services/manualImportService';
+import { searchManualImportTargets } from '@/services/manualImportService';
 import { ListRow, SelectionCheckbox, StatusChip, TapeDeckButton, type ListRowAction, type StatusTone } from '@/components/ui';
-import type { ManualImportAlbumHit, ManualImportRow, MatchStrength } from '@/types/manualImport';
+import type { ManualImportRow, ManualImportSearchHit, MatchStrength } from '@/types/manualImport';
 
 const STRENGTH_TONE: Record<MatchStrength, StatusTone> = {
   strong: 'success',
@@ -18,45 +18,55 @@ const controlClass =
   'w-full min-h-[36px] px-2.5 rounded-[3px] bg-[var(--bg-surface-elevated)] border border-[var(--border-default)] text-compact text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-amber)] disabled:opacity-50';
 
 interface AlbumSearchProps {
-  onPick: (albumId: string) => void;
+  artist: string | null;
+  onPick: (hit: ManualImportSearchHit) => void;
   onCancel: () => void;
 }
 
-/** Inline album search (debounced) used to repoint one row at a different album. */
-const AlbumSearch: React.FC<AlbumSearchProps> = ({ onPick, onCancel }) => {
+function hitKey(h: ManualImportSearchHit, index: number): string {
+  return `${h.kind}:${h.album_id ?? ''}:${h.release_group_id ?? ''}:${h.recording_id ?? ''}:${index}`;
+}
+
+/** Inline album & song search (debounced) used to repoint one row at a different target. */
+const AlbumSearch: React.FC<AlbumSearchProps> = ({ artist, onPick, onCancel }) => {
   const inputId = useId();
   const [query, setQuery] = useState<string>('');
   const debounced = useDebouncedValue(query.trim(), SEARCH_DEBOUNCE_MS);
-  const [hits, setHits] = useState<ManualImportAlbumHit[]>([]);
+  const [hits, setHits] = useState<ManualImportSearchHit[]>([]);
+  const [mbUnavailable, setMbUnavailable] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (debounced.length < 2) {
       setHits([]);
+      setMbUnavailable(false);
       return undefined;
     }
     const controller = new AbortController();
     setLoading(true);
     setError(null);
-    searchManualImportAlbums(debounced, controller.signal)
+    searchManualImportTargets(debounced, artist, controller.signal)
       .then((res) => {
-        if (!controller.signal.aborted) setHits(res);
+        if (!controller.signal.aborted) {
+          setHits(res.hits);
+          setMbUnavailable(res.musicbrainz_unavailable);
+        }
       })
       .catch((err: unknown) => {
         if (controller.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) return;
-        setError(errorMessage(err, 'Album search failed'));
+        setError(errorMessage(err, 'Search failed'));
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [debounced]);
+  }, [debounced, artist]);
 
   return (
     <div className="mt-2 p-2 rounded-[3px] border border-[var(--border-default)] bg-[var(--bg-canvas)]">
       <label htmlFor={inputId} className={labelClass}>
-        Search albums
+        Search albums or songs
       </label>
       <div className="flex items-center gap-1.5">
         <input
@@ -66,7 +76,7 @@ const AlbumSearch: React.FC<AlbumSearchProps> = ({ onPick, onCancel }) => {
           autoFocus
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Album or artist"
+          placeholder="Album, song or artist"
           className={controlClass}
         />
         <TapeDeckButton size="sm" onClick={onCancel}>
@@ -79,19 +89,45 @@ const AlbumSearch: React.FC<AlbumSearchProps> = ({ onPick, onCancel }) => {
         </p>
       )}
       {error && <p className="mt-1.5 text-tiny font-mono text-[var(--status-error)]">{error}</p>}
+      {!loading && !error && mbUnavailable && debounced.length >= 2 && (
+        <p className="mt-1.5 text-tiny font-mono text-[var(--text-muted)]">
+          MusicBrainz isn&apos;t answering; showing your library only
+        </p>
+      )}
       {!loading && !error && debounced.length >= 2 && hits.length === 0 && (
-        <p className="mt-1.5 text-tiny font-mono text-[var(--text-muted)]">No albums found</p>
+        <p className="mt-1.5 text-tiny font-mono text-[var(--text-muted)]">Nothing found</p>
       )}
       {hits.length > 0 && (
         <ul className="mt-1.5 max-h-40 overflow-y-auto divide-y divide-[var(--border-subtle)]">
-          {hits.map((h) => (
-            <li key={h.id}>
+          {hits.map((h, index) => (
+            <li key={hitKey(h, index)}>
               <button
                 type="button"
-                onClick={() => onPick(h.id)}
+                onClick={() => onPick(h)}
                 className="w-full min-h-[36px] px-2 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-card-hover)]"
               >
-                {h.title} <span className="text-[var(--text-muted)]">&mdash; {h.artist_name}{h.year ? ` (${h.year})` : ''}</span>
+                {h.kind === 'library_album' && (
+                  <>
+                    {h.title ?? ''} &mdash; {h.artist_name ?? 'Unknown Artist'}
+                    {h.year ? ` (${h.year})` : ''}
+                    <span className="text-[var(--text-muted)]"> &middot; In your library</span>
+                  </>
+                )}
+                {h.kind === 'mb_album' && (
+                  <>
+                    {h.title ?? ''} &mdash; {h.artist_name ?? 'Unknown Artist'}
+                    {h.year ? ` (${h.year})` : ''}
+                    <span className="text-[var(--text-muted)]"> &middot; MusicBrainz album</span>
+                  </>
+                )}
+                {h.kind === 'mb_song' && (
+                  <>
+                    {h.title ?? ''} &mdash; {h.artist_name ?? 'Unknown Artist'}
+                    <span className="text-[var(--text-muted)]">
+                      {h.album_title ? ` · on ${h.album_title}` : ''} &middot; MusicBrainz song
+                    </span>
+                  </>
+                )}
               </button>
             </li>
           ))}
@@ -107,7 +143,8 @@ export interface ManualImportRowViewProps {
   disabled: boolean;
   onToggle: (key: string) => void;
   onSelectTrack: (key: string, trackId: string | null) => void;
-  onChangeAlbum: (key: string, albumId: string) => Promise<void>;
+  onPickTarget: (key: string, hit: ManualImportSearchHit) => Promise<void>;
+  onChangeEdition: (key: string, releaseId: string) => Promise<void>;
   onIdentify: (key: string) => Promise<void>;
 }
 
@@ -123,7 +160,8 @@ export const ManualImportRowView = React.memo<ManualImportRowViewProps>(function
   disabled,
   onToggle,
   onSelectTrack,
-  onChangeAlbum,
+  onPickTarget,
+  onChangeEdition,
   onIdentify,
 }) {
   const baseId = useId();
@@ -184,9 +222,43 @@ export const ManualImportRowView = React.memo<ManualImportRowViewProps>(function
     <div className="space-y-2">
       <p className="text-tiny text-[var(--text-secondary)] break-words">{tagSummary(row)}</p>
 
+      {row.target && (row.target.editions.length > 0 || row.target.loadingEditions) && (
+        <div>
+          <label htmlFor={`${baseId}-edition`} className={labelClass}>
+            Edition
+          </label>
+          <select
+            id={`${baseId}-edition`}
+            name={`manual-import-edition-${key}`}
+            value={row.target.releaseId ?? ''}
+            disabled={disabled || imported || row.target.loadingEditions || row.loadingTracks}
+            onChange={(e) => {
+              if (e.target.value) void onChangeEdition(key, e.target.value);
+            }}
+            className={controlClass}
+          >
+            {row.target.loadingEditions && row.target.editions.length === 0 && (
+              <option value="">Loading editions…</option>
+            )}
+            {row.target.editions.map((ed) => {
+              const year = ed.date ? ed.date.slice(0, 4) : 'No date';
+              const country = ed.country ?? '—';
+              const count = ed.track_count ?? 0;
+              const altTitle = ed.title && ed.title !== row.target?.releaseGroup.title ? ` · ${ed.title}` : '';
+              const status = ed.status && ed.status !== 'Official' ? ` · ${ed.status}` : '';
+              return (
+                <option key={ed.release_id} value={ed.release_id}>
+                  {`${year} · ${country} · ${count} songs${altTitle}${status}`}
+                </option>
+              );
+            })}
+          </select>
+        </div>
+      )}
+
       <div>
         <label htmlFor={`${baseId}-track`} className={labelClass}>
-          Library track
+          Track
         </label>
         <select
           id={`${baseId}-track`}
@@ -199,9 +271,10 @@ export const ManualImportRowView = React.memo<ManualImportRowViewProps>(function
           <option value="">{row.candidates.length === 0 ? 'No candidate tracks' : 'Choose a track'}</option>
           {row.candidates.map((c) => (
             <option key={c.id} value={c.id}>
-              {c.track_number !== null ? `${c.track_number}. ` : ''}
+              {c.track_number !== null && c.track_number !== undefined ? `${c.track_number}. ` : ''}
               {c.title} &mdash; {c.artist_name} / {c.album_title}
               {c.has_file ? ' (has file)' : ''}
+              {c.in_library === false ? ' (adds to library)' : ''}
             </option>
           ))}
         </select>
@@ -209,10 +282,11 @@ export const ManualImportRowView = React.memo<ManualImportRowViewProps>(function
 
       {searching && (
         <AlbumSearch
+          artist={row.item.tags.artist ?? null}
           onCancel={() => setSearching(false)}
-          onPick={(albumId) => {
+          onPick={(hit) => {
             setSearching(false);
-            void onChangeAlbum(key, albumId);
+            void onPickTarget(key, hit);
           }}
         />
       )}

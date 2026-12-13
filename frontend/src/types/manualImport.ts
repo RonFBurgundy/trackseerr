@@ -24,12 +24,32 @@ export interface ManualImportScanRequest {
   file_paths?: string[];
 }
 
-export interface ManualImportAlbumHit {
-  id: string;
-  title: string;
-  artist_id: string;
-  artist_name: string;
-  year: number | null;
+export type ManualImportSearchHit = Schema<'ManualImportSearchHit'>;
+
+export type ManualImportSearchResponse = Schema<'ManualImportSearchResponse'>;
+
+export type ManualImportEdition = Schema<'ManualImportEdition'>;
+
+export type ManualImportEditionsResponse = Schema<'ManualImportEditionsResponse'>;
+
+export type ManualImportEnsureTrackRequest = Schema<'ManualImportEnsureTrackRequest'>;
+
+export type ManualImportEnsureTrackResponse = Schema<'ManualImportEnsureTrackResponse'>;
+
+export interface EditionTarget {
+  releaseGroup: {
+    id: string;
+    title: string;
+    primary_type: string | null;
+    secondary_types: string[];
+    first_release_date: string | null;
+  };
+  albumId: string | null;
+  artistMbid: string | null;
+  artistName: string;
+  editions: ManualImportEdition[];
+  releaseId: string | null;
+  loadingEditions: boolean;
 }
 
 export type FingerprintMatch = Schema<'FingerprintMatch'>;
@@ -56,6 +76,7 @@ export interface ManualImportRow {
   checked: boolean;
   selectedTrackId: string | null;
   candidates: CandidateTrack[];
+  target: EditionTarget | null;
   identify: IdentifyState;
   loadingTracks: boolean;
   result: ManualImportResult | null;
