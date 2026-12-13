@@ -27,6 +27,7 @@ export const ConcertsCard: React.FC<ConcertsCardProps> = ({ onToast }) => {
   const searchId = `${baseId}-city`;
   const radiusId = `${baseId}-radius`;
   const [confirmRotate, setConfirmRotate] = useState<boolean>(false);
+  const [confirmTurnOff, setConfirmTurnOff] = useState<boolean>(false);
 
   const currentLabel = c.picked?.label ?? c.saved?.label ?? null;
 
@@ -167,7 +168,7 @@ export const ConcertsCard: React.FC<ConcertsCardProps> = ({ onToast }) => {
                     size="sm"
                     variant="danger"
                     disabled={c.feedBusy}
-                    onClick={() => void c.turnOffFeed()}
+                    onClick={() => setConfirmTurnOff(true)}
                   >
                     Turn off
                   </TapeDeckButton>
@@ -193,12 +194,24 @@ export const ConcertsCard: React.FC<ConcertsCardProps> = ({ onToast }) => {
         confirmLabel="New link"
         busy={c.feedBusy}
         onConfirm={() => {
-          setConfirmRotate(false);
-          void c.createFeed();
+          void c.createFeed().finally(() => setConfirmRotate(false));
         }}
         onCancel={() => setConfirmRotate(false)}
       >
         <p>The old link stops working.</p>
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        isOpen={confirmTurnOff}
+        title="Turn off calendar link?"
+        confirmLabel="Turn off"
+        busy={c.feedBusy}
+        onConfirm={() => {
+          void c.turnOffFeed().finally(() => setConfirmTurnOff(false));
+        }}
+        onCancel={() => setConfirmTurnOff(false)}
+      >
+        <p>Your phone calendar subscription will stop updating.</p>
       </ConfirmDialog>
     </MachinedCard>
   );

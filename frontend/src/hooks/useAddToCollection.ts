@@ -10,6 +10,7 @@ export interface UseAddToCollectionReturn {
   bulkIds: ReadonlyArray<string> | null;
   collections: CollectionItem[];
   loading: boolean;
+  adding: boolean;
   open: (album: AlbumItem) => Promise<void>;
   /** Opens the same picker for a whole selection. */
   openBulk: (albumIds: ReadonlyArray<string | number>) => Promise<void>;
@@ -29,6 +30,7 @@ export function useAddToCollection(
   const [bulkIds, setBulkIds] = useState<ReadonlyArray<string> | null>(null);
   const [collections, setCollections] = useState<CollectionItem[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
+  const [adding, setAdding] = useState<boolean>(false);
 
   const loadCollections = useCallback(async (): Promise<void> => {
     setLoading(true);
@@ -67,6 +69,8 @@ export function useAddToCollection(
 
   const add = useCallback(
     async (collectionId: string, collectionName: string): Promise<void> => {
+      if (adding) return;
+      setAdding(true);
       try {
         if (bulkIds) {
           const res = await addAlbumsToCollection(collectionId, bulkIds);
@@ -89,10 +93,12 @@ export function useAddToCollection(
         }
       } catch (err: unknown) {
         onToast(errorMessage(err, 'Error adding album to collection'), 'error');
+      } finally {
+        setAdding(false);
       }
     },
-    [album, bulkIds, onToast, onAdded]
+    [adding, album, bulkIds, onToast, onAdded]
   );
 
-  return { album, bulkIds, collections, loading, open, openBulk, close, add };
+  return { album, bulkIds, collections, loading, adding, open, openBulk, close, add };
 }

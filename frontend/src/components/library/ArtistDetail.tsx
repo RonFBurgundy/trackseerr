@@ -22,7 +22,7 @@ import { useMetadataProfileDryRun, useMetadataProfilePreview, useMetadataProfile
 import { useDiscographyFilter } from '@/hooks/useDiscographyFilter';
 import { useAlbumStatusFilter } from '@/hooks/useAlbumStatusFilter';
 import { useBulkSelection } from '@/hooks/useBulkSelection';
-import { useAlbumBulkEdit, type AlbumPhysicalChange } from '@/hooks/useAlbumBulkEdit';
+import { useAlbumBulkEdit, type AlbumBulkEditChange } from '@/hooks/useAlbumBulkEdit';
 import { useAlbumBulkActions } from '@/hooks/useAlbumBulkActions';
 import { useStoreLinks } from '@/hooks/useStoreLinks';
 import { useArtistShows } from '@/hooks/useConcerts';
@@ -298,23 +298,16 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
     void reloadArtist();
   });
 
-  const handleBulkPhysical = async (change: AlbumPhysicalChange): Promise<boolean> => {
-    const ok = await bulk.applyPhysical(Array.from(selection.selected), change);
-    if (ok) {
-      onChanged();
-      void reloadArtist();
-    }
-    return ok;
-  };
-
-  const handleBulkApply = async (monitored: boolean): Promise<boolean> => {
+  const handleBulkEdit = async (change: AlbumBulkEditChange): Promise<boolean> => {
     const ids = Array.from(selection.selected);
-    const ok = await bulk.apply(ids, monitored);
+    const ok = await bulk.applyEdit(ids, change);
     if (ok) {
-      const picked = new Set(ids);
-      for (const a of artist?.albums ?? []) {
-        if (picked.has(a.id) && !(monitored && a.excluded)) {
-          patchAlbumMonitored(a.id, monitored);
+      if (change.monitored !== undefined) {
+        const picked = new Set(ids);
+        for (const a of artist?.albums ?? []) {
+          if (picked.has(a.id) && !(change.monitored && a.excluded)) {
+            patchAlbumMonitored(a.id, change.monitored);
+          }
         }
       }
       onChanged();
@@ -647,8 +640,7 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
               onSelectAll={() => selection.selectKeys(albums.map((a) => a.id))}
               onClear={selection.clear}
               onDone={exitSelection}
-              onApply={handleBulkApply}
-              onApplyPhysical={handleBulkPhysical}
+              onApplyEdit={handleBulkEdit}
               actions={bulkActions}
             />
           </div>
@@ -656,7 +648,7 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
       </MachinedCard>
 
       {!loading && (
-        <ShowsRow title="On tour" shows={artistShows.items} limit={6} onToggleSaved={(show) => void artistShows.toggleSaved(show)} onToast={onToast} />
+        <ShowsRow title="On tour" shows={artistShows.items} limit={6} onToggleSaved={(show) => artistShows.toggleSaved(show)} onToast={onToast} />
       )}
 
       {loading ? (

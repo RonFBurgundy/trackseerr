@@ -29,8 +29,9 @@ export const AddToCollectionModal: React.FC<AddToCollectionModalProps> = ({ pick
             <button
               type="button"
               key={col.id}
+              disabled={picker.adding}
               onClick={() => void picker.add(col.id, col.name)}
-              className="w-full text-left p-2.5 min-h-[36px] flex items-center justify-between gap-3 hover:bg-[#1c1c1c] transition-colors"
+              className="w-full text-left p-2.5 min-h-[36px] flex items-center justify-between gap-3 hover:bg-[#1c1c1c] transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <div className="flex items-center gap-2.5 min-w-0">
                 <Layers className="h-4 w-4 text-[#e5a00d] flex-shrink-0" />

@@ -384,7 +384,7 @@ export const ArtistProfileView: React.FC<ArtistProfileViewProps> = ({
           </section>
         )}
 
-        <ShowsRow title="On tour" shows={artistShows.items} limit={6} onToggleSaved={(show) => void artistShows.toggleSaved(show)} onToast={onToast} />
+        <ShowsRow title="On tour" shows={artistShows.items} limit={6} onToggleSaved={(show) => artistShows.toggleSaved(show)} onToast={onToast} />
 
         {GROUPS.map(({ key, title }) => {
           const albums = discography[key];
