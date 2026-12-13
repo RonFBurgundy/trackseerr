@@ -34,6 +34,8 @@ class LibraryFileRecord(ApiModel):
     cutoff_met: Optional[bool] = None
     date_added: Optional[str] = None
     updated_at: Optional[str] = None
+    source: Optional[str] = None  # native: download, purchase, rip, manual or inbox (empty = unknown)
+    source_store: Optional[str] = None  # native: the store a purchase came from
     quality: Optional[str] = None  # Lidarr mode only: the quality name of the track file
 
 
@@ -73,6 +75,7 @@ class LibraryTrackRecord(ApiModel):
     excluded: Optional[bool] = None
     exclusion_id: Optional[str] = None
     exclusion_reason: Optional[str] = None
+    album_collecting: Optional[bool] = None  # native: the track's album is marked "Getting it myself"
 
 
 class MbUnlinkedAlbum(ApiModel):
@@ -235,12 +238,18 @@ class LibraryAlbumRecord(ApiModel):
     album_type: Optional[str] = None
     monitored: Optional[bool] = None
     monitored_by_hand: bool = False
+    collecting_since: Optional[str] = None
+    physical_formats: list[str] = Field(default_factory=list)  # native: copies you own (cd, vinyl, cassette, other)
+    physical_plan: Optional[str] = None  # native: rip, download or none
+    file_sources: list[str] = Field(default_factory=list)  # native: where this album's files came from
+    file_source_stores: list[str] = Field(default_factory=list)  # native: stores its purchased files came from
     compilation_artist: Optional[str] = None
     path: Optional[str] = None
     cover_url: Optional[str] = None
     total_tracks: Optional[int] = None
     mb_release_group_id: Optional[str] = None
     mb_release_id: Optional[str] = None
+    edition_pinned: Optional[bool] = None
     genres: Optional[str] = None
     sort_title: Optional[str] = None
     secondary_types: Optional[list[str]] = None
@@ -252,6 +261,7 @@ class LibraryAlbumRecord(ApiModel):
     track_file_count: Optional[int] = None
     cutoff_unmet_track_count: Optional[int] = None  # native only: tracks whose file is below the quality cutoff
     missing_track_count: Optional[int] = None  # native: monitored tracks on monitored albums without a file
+    collecting_missing_track_count: Optional[int] = None  # native: the missing ones on "Getting it myself" albums
     in_profile: Optional[bool] = None  # artist detail: inside the artist's metadata profile (informational)
     order_index: Optional[int] = None  # collection detail only
     tracks: Optional[list[LibraryTrackRecord]] = None  # album detail only
@@ -306,6 +316,7 @@ class LibraryArtistFields(ApiModel):
     track_file_count: Optional[int] = None  # Lidarr mode
     cutoff_unmet_track_count: Optional[int] = None  # native only: tracks whose file is below the quality cutoff
     missing_track_count: Optional[int] = None  # native: monitored tracks on monitored albums without a file
+    collecting_missing_track_count: Optional[int] = None  # native: the missing ones on "Getting it myself" albums
     size_bytes: Optional[int] = None  # Lidarr mode
     status: Optional[str] = None  # Lidarr mode: continuing / ended
     source: Optional[str] = None  # "lidarr" in Lidarr mode
@@ -360,6 +371,8 @@ class LibraryFacetsResponse(ApiModel):
     decades: list[DecadeCount]
     album_types: list[FacetCount]
     artist_types: list[FacetCount]
+    physical_formats: list[FacetCount] = Field(default_factory=list)
+    sources: list[FacetCount] = Field(default_factory=list)
     year_min: Optional[int] = None
     year_max: Optional[int] = None
     formed_min: Optional[int] = None
@@ -490,6 +503,28 @@ class AlbumsUpdatedResponse(ApiModel):
     skipped_excluded: Optional[int] = None
 
 
+class AlbumsExcludedResponse(ApiModel):
+    excluded: int
+    skipped: int
+
+
+class CollectionAlbumsBulkResponse(ApiModel):
+    added: int
+    skipped: int
+
+
+class KeptFile(ApiModel):
+    path: str
+    reason: str
+
+
+class AlbumDeleteFilesResponse(ApiModel):
+    deleted: int
+    kept: list[KeptFile]
+    skipped: int = 0
+    unmonitored: int = 0
+
+
 class TracksUpdatedResponse(ApiModel):
     tracks_updated: int
     skipped_excluded: Optional[int] = None
@@ -604,6 +639,7 @@ class AnnotatedItemStatus(ApiModel):
     id: Optional[str] = None
     status: str
     request_id: Optional[str] = None
+    request_status: Optional[str] = None
     quality: Optional[str] = None
 
 
@@ -702,6 +738,68 @@ class ManualImportCandidateTrack(ApiModel):
     artist_id: Optional[str] = None
     artist_name: Optional[str] = None
     has_file: bool
+    in_library: bool = True
+    mb_recording_id: Optional[str] = None
+    release_id: Optional[str] = None
+
+
+class ManualImportSearchHit(ApiModel):
+    kind: Literal["library_album", "mb_album", "mb_song"]
+    album_id: Optional[str] = None
+    title: Optional[str] = None
+    artist_name: Optional[str] = None
+    artist_mbid: Optional[str] = None
+    year: Optional[int] = None
+    release_group_id: Optional[str] = None
+    recording_id: Optional[str] = None
+    length_seconds: Optional[float] = None
+    album_title: Optional[str] = None
+    primary_type: Optional[str] = None
+    secondary_types: Optional[list[str]] = None
+    first_release_date: Optional[str] = None
+    is_various: Optional[bool] = None
+
+
+class ManualImportSearchResponse(ApiModel):
+    hits: list[ManualImportSearchHit]
+    musicbrainz_unavailable: bool
+
+
+class ManualImportEdition(ApiModel):
+    release_id: str
+    title: Optional[str] = None
+    date: Optional[str] = None
+    country: Optional[str] = None
+    status: Optional[str] = None
+    track_count: Optional[int] = None
+    formats: list[str] = Field(default_factory=list)
+
+
+class ManualImportEditionsResponse(ApiModel):
+    current_release_id: Optional[str] = None
+    editions: list[ManualImportEdition]
+
+
+class ManualImportReleaseGroupRef(ApiModel):
+    id: str
+    title: str
+    primary_type: Optional[str] = None
+    secondary_types: list[str] = Field(default_factory=list)
+    first_release_date: Optional[str] = None
+    is_various: Optional[bool] = None
+
+
+class ManualImportEnsureTrackRequest(ApiModel):
+    release_group: ManualImportReleaseGroupRef
+    release_id: str
+    recording_id: str
+    artist_mbid: Optional[str] = None
+    artist_name: str
+
+
+class ManualImportEnsureTrackResponse(ApiModel):
+    album_id: str
+    track: ManualImportCandidateTrack
 
 
 class ManualImportScanItem(ApiModel):
@@ -934,5 +1032,76 @@ class RejectCurrentResponse(ApiModel):
 
     blocklisted: bool
     release: Optional[str] = None
+    releases: list[str] = Field(default_factory=list)
     queued: int = 0
     message: str
+
+
+class AlbumEdition(ApiModel):
+    """A MusicBrainz release (or grouped tracklist edition) for an album."""
+
+    release_id: str
+    title: Optional[str] = None
+    date: Optional[str] = None
+    country: Optional[str] = None
+    status: Optional[str] = None
+    track_count: Optional[int] = None
+    disc_track_counts: list[int] = Field(default_factory=list)
+    formats: list[str] = Field(default_factory=list)
+    release_ids: list[str] = Field(default_factory=list)
+    countries: list[str] = Field(default_factory=list)
+    earliest_date: Optional[str] = None
+    release_count: int = 1
+    is_current: bool = False
+    files_matched: int = 0
+    files_total: int = 0
+
+
+class AlbumEditionsResponse(ApiModel):
+    """Grouped MusicBrainz editions for a library album."""
+
+    album_id: str
+    release_group_id: Optional[str] = None
+    current_release_id: Optional[str] = None
+    pinned: bool = False
+    musicbrainz_unavailable: bool = False
+    editions: list[AlbumEdition] = Field(default_factory=list)
+
+
+class AlbumEditionPreviewRow(ApiModel):
+    """One track-level change in an edition switch preview."""
+
+    action: Literal["same", "update", "add", "keep", "remove"]
+    track_id: Optional[str] = None
+    has_file: bool = False
+    current_title: Optional[str] = None
+    current_disc: Optional[int] = None
+    current_number: Optional[int] = None
+    new_title: Optional[str] = None
+    new_disc: Optional[int] = None
+    new_number: Optional[int] = None
+    recording_id: Optional[str] = None
+    reason: Optional[str] = None
+    conflict: bool = False
+
+
+class AlbumEditionPreview(ApiModel):
+    """Preview of tracklist changes when switching to a chosen MusicBrainz edition."""
+
+    edition: AlbumEdition
+    rows: list[AlbumEditionPreviewRow] = Field(default_factory=list)
+    summary: dict[str, int] = Field(default_factory=dict)
+
+
+class AlbumEditionApplyRequest(ApiModel):
+    """Request body for applying a MusicBrainz edition to an album."""
+
+    release_id: str
+
+
+class AlbumEditionApplyResponse(ApiModel):
+    """Outcome of applying a MusicBrainz edition to an album."""
+
+    album_id: str
+    release_id: str
+    summary: dict[str, int] = Field(default_factory=dict)

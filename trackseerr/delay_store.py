@@ -98,8 +98,9 @@ class DelayProfileMixin:
     def _migration_v53(self, cur: sqlite3.Cursor) -> None:
         """Pending-release retry state (``attempts``, ``next_attempt_at``) and one canonical ``item_key`` per item.
 
-        Keys become ``album:<id>`` > ``track:<id>`` > ``req:<id>`` (previously ``req:`` won). Rows that collapse onto the
-        same key keep the earliest ``added_at`` (the delay window anchor); the others are deleted. Idempotent.
+        Keys become ``track:<id>`` > ``album:<id>`` > ``req:<id>`` (previously ``req:`` and ``album:`` won). Rows
+        that collapse onto the same key keep the earliest ``added_at`` (the delay window anchor); the others are
+        deleted. Idempotent.
         """
         cols = {r[1] for r in cur.execute("PRAGMA table_info(pending_releases)").fetchall()}
         if "attempts" not in cols:
@@ -113,10 +114,10 @@ class DelayProfileMixin:
         renames: list[tuple[str, int]] = []
         deletes: list[int] = []
         for rid, key, album_id, track_id, request_id in rows:
-            if album_id:
-                target = f"album:{album_id}"
-            elif track_id:
+            if track_id:
                 target = f"track:{track_id}"
+            elif album_id:
+                target = f"album:{album_id}"
             elif request_id:
                 target = f"req:{request_id}"
             else:
@@ -366,13 +367,24 @@ class DelayProfileMixin:
         track_id: Optional[str] = None,
         request_id: Optional[str] = None,
     ) -> Optional[str]:
-        """Newest ``served_at >= since`` for ``protocol`` matching ``item_key`` or any non-empty id."""
-        clauses = ["item_key = ?"]
-        params: list[Any] = [item_key]
-        for column, value in (("album_id", album_id), ("track_id", track_id), ("request_id", request_id)):
-            if value:
-                clauses.append(f"{column} = ?")
-                params.append(str(value))
+        """Newest ``served_at >= since`` for ``protocol`` matching ``item_key`` or the item's own rows.
+
+        Matches by kind like ``_pending_match``: a song matches its own track rows, an album-level item only
+        album-level rows (``track_id IS NULL``), and a request id its own rows, so an album's served window never
+        skips a song's delay (or the reverse).
+        """
+        if track_id:
+            clauses = ["item_key = ?", "track_id = ?"]
+            params: list[Any] = [item_key, str(track_id)]
+        elif album_id:
+            clauses = ["(item_key = ? AND track_id IS NULL)", "(album_id = ? AND track_id IS NULL)"]
+            params = [item_key, str(album_id)]
+        else:
+            clauses = ["item_key = ?"]
+            params = [item_key]
+        if request_id:
+            clauses.append("request_id = ?")
+            params.append(str(request_id))
         norm_proto = (protocol or "").strip().lower()
         with self._lock:
             row = self.conn.execute(
@@ -452,38 +464,64 @@ class DelayProfileMixin:
             self.conn.commit()
             return cur.rowcount > 0
 
+    @staticmethod
+    def _pending_match(
+        request_id: Optional[str], album_id: Optional[str], track_id: Optional[str]
+    ) -> tuple[str, list[Any]]:
+        """WHERE clause matching exactly the item's own parked rows, by kind.
+
+        A song (``track_id``) matches its own track rows; an album-level item (``album_id`` without a track) matches
+        only album-level rows (``track_id IS NULL``), so a song search never touches its album's parked release and
+        an album search never touches its songs'. A request id additionally matches the request's own rows.
+        """
+        clauses: list[str] = []
+        params: list[Any] = []
+        if track_id:
+            clauses.append("track_id = ?")
+            params.append(str(track_id))
+        elif album_id:
+            clauses.append("(album_id = ? AND track_id IS NULL)")
+            params.append(str(album_id))
+        if request_id:
+            clauses.append("request_id = ?")
+            params.append(str(request_id))
+        return " OR ".join(clauses), params
+
     def find_pending_releases(
         self, request_id: Optional[str] = None, album_id: Optional[str] = None, track_id: Optional[str] = None
     ) -> list[dict[str, Any]]:
-        """Pending rows matching ANY of the given identifiers, earliest ``added_at`` first."""
-        clauses: list[str] = []
-        params: list[Any] = []
-        for column, value in (("request_id", request_id), ("album_id", album_id), ("track_id", track_id)):
-            if value:
-                clauses.append(f"{column} = ?")
-                params.append(str(value))
-        if not clauses:
+        """The item's own pending rows (see ``_pending_match``), earliest ``added_at`` first."""
+        where, params = self._pending_match(request_id, album_id, track_id)
+        if not where:
             return []
         with self._lock:
             rows = self.conn.execute(
-                f"SELECT * FROM pending_releases WHERE {' OR '.join(clauses)} ORDER BY added_at, id", params
+                f"SELECT * FROM pending_releases WHERE {where} ORDER BY added_at, id", params
             ).fetchall()
         return [self._pending_row(r) for r in rows]
 
     def clear_pending_for_item(
         self, request_id: Optional[str] = None, album_id: Optional[str] = None, track_id: Optional[str] = None
     ) -> int:
-        """Deletes every pending row that shares a request, album or track id with the item; returns the count."""
-        clauses: list[str] = []
-        params: list[Any] = []
-        for column, value in (("request_id", request_id), ("album_id", album_id), ("track_id", track_id)):
-            if value:
-                clauses.append(f"{column} = ?")
-                params.append(str(value))
-        if not clauses:
+        """Deletes the item's own pending rows (same matching as ``find_pending_releases``); returns the count."""
+        where, params = self._pending_match(request_id, album_id, track_id)
+        if not where:
             return 0
         with self._lock:
-            cur = self.conn.execute(f"DELETE FROM pending_releases WHERE {' OR '.join(clauses)}", params)
+            cur = self.conn.execute(f"DELETE FROM pending_releases WHERE {where}", params)
+            self.conn.commit()
+            return int(cur.rowcount)
+
+    def clear_track_pending_for_album(self, album_id: str) -> int:
+        """Deletes the parked song-level releases of an album that was just grabbed as one release.
+
+        Rows that belong to a request (``request_id`` set) are kept; returns the number deleted.
+        """
+        with self._lock:
+            cur = self.conn.execute(
+                "DELETE FROM pending_releases WHERE album_id = ? AND track_id IS NOT NULL AND request_id IS NULL",
+                (str(album_id),),
+            )
             self.conn.commit()
             return int(cur.rowcount)
 

@@ -215,7 +215,7 @@ CREATE TABLE media_management_settings (
                 rename_artist_folders INTEGER NOT NULL DEFAULT 0,
                 allow_multiple_editions INTEGER NOT NULL DEFAULT 0,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            , staging_folder_path TEXT NOT NULL DEFAULT '', import_mode TEXT NOT NULL DEFAULT 'move', write_audio_tags INTEGER NOT NULL DEFAULT 1, embed_artwork INTEGER NOT NULL DEFAULT 1, save_cover_art_file INTEGER NOT NULL DEFAULT 1, delete_completed_transfers INTEGER NOT NULL DEFAULT 0, enable_quality_upgrades INTEGER NOT NULL DEFAULT 1, library_mode TEXT NOT NULL DEFAULT 'native', seed_ratio_limit REAL, seed_time_limit_minutes INTEGER, enrich_mbids INTEGER NOT NULL DEFAULT 1, acoustid_api_key TEXT, mb_mirror_url TEXT NOT NULL DEFAULT 'https://api.brainzmash.cc', prefer_local_artwork INTEGER NOT NULL DEFAULT 1, scan_monitor_option TEXT NOT NULL DEFAULT 'existing', add_monitor_option TEXT NOT NULL DEFAULT 'all', add_metadata_profile_id INTEGER, import_bitrate_check TEXT NOT NULL DEFAULT 'warn', import_fingerprint TEXT NOT NULL DEFAULT 'all', import_link_musicbrainz INTEGER NOT NULL DEFAULT 1, keep_compilations_together INTEGER NOT NULL DEFAULT 0, compilation_album_artist TEXT NOT NULL DEFAULT 'various', torrent_hardlink_tags TEXT NOT NULL DEFAULT 'copy_and_tag', seed_complete_action TEXT NOT NULL DEFAULT 'remove', recycle_bin_path TEXT NOT NULL DEFAULT '', recycle_bin_cleanup_days INTEGER NOT NULL DEFAULT 30, recycle_bin_permanent_delete INTEGER NOT NULL DEFAULT 0, quarantine_folder_path TEXT NOT NULL DEFAULT '', multi_disc_track_format TEXT NOT NULL DEFAULT '{Album Title}{ - [{Album Type}]}{ (Release Year)}/Disc {medium:00}/{track:00} - {Track Title}', acoustid_user_key TEXT, remix_credit TEXT NOT NULL DEFAULT 'original', featured_artists TEXT NOT NULL DEFAULT 'in_title', compilation_artist_folder TEXT NOT NULL DEFAULT 'Various Artists');
+            , staging_folder_path TEXT NOT NULL DEFAULT '', import_mode TEXT NOT NULL DEFAULT 'move', write_audio_tags INTEGER NOT NULL DEFAULT 1, embed_artwork INTEGER NOT NULL DEFAULT 1, save_cover_art_file INTEGER NOT NULL DEFAULT 1, delete_completed_transfers INTEGER NOT NULL DEFAULT 0, enable_quality_upgrades INTEGER NOT NULL DEFAULT 1, library_mode TEXT NOT NULL DEFAULT 'native', seed_ratio_limit REAL, seed_time_limit_minutes INTEGER, enrich_mbids INTEGER NOT NULL DEFAULT 1, acoustid_api_key TEXT, mb_mirror_url TEXT NOT NULL DEFAULT 'https://api.brainzmash.cc', prefer_local_artwork INTEGER NOT NULL DEFAULT 1, scan_monitor_option TEXT NOT NULL DEFAULT 'existing', add_monitor_option TEXT NOT NULL DEFAULT 'all', add_metadata_profile_id INTEGER, import_bitrate_check TEXT NOT NULL DEFAULT 'warn', import_fingerprint TEXT NOT NULL DEFAULT 'all', import_link_musicbrainz INTEGER NOT NULL DEFAULT 1, keep_compilations_together INTEGER NOT NULL DEFAULT 0, compilation_album_artist TEXT NOT NULL DEFAULT 'various', torrent_hardlink_tags TEXT NOT NULL DEFAULT 'copy_and_tag', seed_complete_action TEXT NOT NULL DEFAULT 'remove', recycle_bin_path TEXT NOT NULL DEFAULT '', recycle_bin_cleanup_days INTEGER NOT NULL DEFAULT 30, recycle_bin_permanent_delete INTEGER NOT NULL DEFAULT 0, quarantine_folder_path TEXT NOT NULL DEFAULT '', multi_disc_track_format TEXT NOT NULL DEFAULT '{Album Title}{ - [{Album Type}]}{ (Release Year)}/Disc {medium:00}/{track:00} - {Track Title}', acoustid_user_key TEXT, remix_credit TEXT NOT NULL DEFAULT 'original', featured_artists TEXT NOT NULL DEFAULT 'in_title', compilation_artist_folder TEXT NOT NULL DEFAULT 'Various Artists', inbox_folder_path TEXT NOT NULL DEFAULT '', inbox_auto_import INTEGER NOT NULL DEFAULT 1, ticketmaster_api_key TEXT, seatgeek_client_id TEXT, edmtrain_api_key TEXT);
 CREATE TABLE media_server_settings (
                 id INTEGER PRIMARY KEY CHECK (id = 1),
                 type TEXT NOT NULL DEFAULT '',
@@ -618,7 +618,7 @@ CREATE TABLE library_albums (
                 total_tracks INTEGER,
                 created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
                 updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
-            , mb_release_group_id TEXT, mb_release_id TEXT, genres TEXT, sort_title TEXT NOT NULL DEFAULT '', search_text TEXT NOT NULL DEFAULT '', search_clean TEXT NOT NULL DEFAULT '', secondary_types TEXT, art_version TEXT, monitored_by_hand INTEGER NOT NULL DEFAULT 0, compilation_artist TEXT);
+            , mb_release_group_id TEXT, mb_release_id TEXT, genres TEXT, sort_title TEXT NOT NULL DEFAULT '', search_text TEXT NOT NULL DEFAULT '', search_clean TEXT NOT NULL DEFAULT '', secondary_types TEXT, art_version TEXT, monitored_by_hand INTEGER NOT NULL DEFAULT 0, compilation_artist TEXT, collecting_since TEXT, physical_plan TEXT, edition_pinned INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE media_issues (
                 id TEXT PRIMARY KEY,
                 request_id TEXT REFERENCES music_requests(id) ON DELETE SET NULL,
@@ -780,7 +780,17 @@ CREATE TABLE library_files (
                 cutoff_met INTEGER NOT NULL DEFAULT 1,
                 date_added TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
                 updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
-            );
+            , source TEXT, source_store TEXT);
+CREATE TABLE album_physical_copies (album_id TEXT NOT NULL REFERENCES library_albums(id) ON DELETE CASCADE, format TEXT NOT NULL CHECK (format IN ('cd','vinyl','cassette','other')), added_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP), PRIMARY KEY (album_id, format));
+CREATE INDEX idx_album_physical_format ON album_physical_copies(format);
+CREATE TABLE user_concert_locations (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, label TEXT NOT NULL, latitude REAL NOT NULL, longitude REAL NOT NULL, country_code TEXT, radius_km INTEGER NOT NULL DEFAULT 80, updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP));
+CREATE TABLE concert_events (id TEXT PRIMARY KEY, provider TEXT NOT NULL, provider_event_id TEXT NOT NULL, name TEXT NOT NULL, starts_at TEXT, local_date TEXT NOT NULL, venue_name TEXT, city TEXT, region TEXT, country_code TEXT, latitude REAL, longitude REAL, ticket_url TEXT, image_url TEXT, performers_json TEXT NOT NULL DEFAULT '[]', fetched_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP), UNIQUE (provider, provider_event_id));
+CREATE INDEX idx_concert_events_date ON concert_events(local_date);
+CREATE INDEX idx_concert_events_geo ON concert_events(latitude, longitude);
+CREATE TABLE concert_event_artists (event_id TEXT NOT NULL REFERENCES concert_events(id) ON DELETE CASCADE, artist_id TEXT NOT NULL REFERENCES library_artists(id) ON DELETE CASCADE, performer_name TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'headliner' CHECK (role IN ('headliner','support')), PRIMARY KEY (event_id, artist_id));
+CREATE INDEX idx_concert_event_artists_artist ON concert_event_artists(artist_id);
+CREATE TABLE user_saved_shows (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, event_id TEXT NOT NULL REFERENCES concert_events(id) ON DELETE CASCADE, saved_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP), PRIMARY KEY (user_id, event_id));
+CREATE TABLE user_calendar_feeds (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, token_hash TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP));
 CREATE INDEX idx_playlist_targets_user ON playlist_targets(user_id);
 CREATE INDEX idx_missing_tracks_playlist ON missing_tracks(playlist_id);
 CREATE INDEX idx_sessions_user ON sessions(user_id);
@@ -810,6 +820,7 @@ CREATE TABLE search_log (
             );
 CREATE INDEX idx_search_log_created ON search_log(created_at);
 CREATE INDEX idx_search_log_source_type ON search_log(source_type);
+CREATE INDEX idx_search_log_album_created ON search_log(album_id, created_at);
 CREATE INDEX idx_active_downloads_status ON active_downloads(status);
 CREATE INDEX idx_active_downloads_client ON active_downloads(client_id);
 CREATE INDEX idx_notification_channels_enabled ON notification_channels(enabled);
@@ -1011,6 +1022,9 @@ CREATE INDEX idx_login_attempts_at ON login_attempts(attempted_at);
 CREATE INDEX idx_download_history_created ON download_history(created_at);
 CREATE INDEX idx_download_history_event ON download_history(event, created_at);
 CREATE INDEX idx_download_history_download ON download_history(download_id);
+CREATE INDEX idx_download_history_event_req ON download_history(event, request_id);
+CREATE INDEX idx_download_history_event_track ON download_history(event, track_id);
+CREATE INDEX idx_download_history_event_album ON download_history(event, album_id);
 CREATE INDEX idx_active_downloads_created ON active_downloads(created_at);
 CREATE INDEX idx_blocklist_created ON download_blocklist(created_at);
 CREATE INDEX idx_lib_tracks_monitored ON library_tracks(monitored);

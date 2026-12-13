@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from trackseerr import activity_service as svc
-from trackseerr.api.dependencies import get_db, get_lidarr_client, require_admin, require_core_tier
+from trackseerr.api.dependencies import actor_id, get_db, get_lidarr_client, require_admin, require_core_tier
 from trackseerr.api.routes.activity import (
     MAX_PAGE,
     SORT_DIR_PATTERN,
@@ -140,7 +140,7 @@ def search_wanted(
             targets = db.list_wanted_search_targets(track_ids=ids)
         else:
             targets = db.list_wanted_search_targets(kind=body.list_name, limit=MAX_NATIVE_SEARCH_ALL)
-        return backlog_worker.queue_wanted_search(db, targets, actor_user_id=_actor_id(_admin))
+        return backlog_worker.queue_wanted_search(db, targets, actor_user_id=actor_id(_admin))
 
     def lidarr() -> dict[str, Any]:
         lidarr_client = require_lidarr(client)
@@ -158,11 +158,6 @@ def search_wanted(
         return {"queued": int(total) if isinstance(total, int) else 0}
 
     return run_mutation(db, native, lidarr)
-
-
-def _actor_id(user: dict[str, Any]) -> Optional[str]:
-    uid = user.get("id")
-    return str(uid) if uid and uid != "api_key_user" else None
 
 
 def search_tracks_for_replacement(

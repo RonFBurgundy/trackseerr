@@ -13,4 +13,6 @@ export interface LibraryFilters {
   popularityMin: number | null;
   popularityMax: number | null;
   tagIds: number[];
+  physicalFormats: string[];
+  sources: string[];
 }

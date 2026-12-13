@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timedelta, timezone
-from typing import Any, Optional, Union
+from typing import Any, Iterable, Optional, Union
 
 from trackseerr.list_index import SortDef, build_index
 from trackseerr.models import (
@@ -21,6 +21,21 @@ from trackseerr.storage_common import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def summarize_files_quality(file_rows: list[dict[str, Any]]) -> tuple[Optional[str], int]:
+    """Return ``(quality_name, cutoff_met)`` across a batch of library file rows."""
+    if not file_rows:
+        return None, 0
+    cutoff_met = 1 if all(bool(r.get("cutoff_met")) for r in file_rows) else 0
+    quality = (
+        next((r.get("quality_name") for r in file_rows if not r.get("cutoff_met") and r.get("quality_name")), None)
+        if not cutoff_met
+        else None
+    )
+    if not quality:
+        quality = next((r.get("quality_name") for r in file_rows if r.get("quality_name")), None)
+    return quality, cutoff_met
 
 
 class RequestStoreMixin:
@@ -241,11 +256,13 @@ class RequestStoreMixin:
             SELECT r.id, r.user_id, r.item_type, r.title, r.artist, r.album,
                    r.cover_url, r.preview_url, r.status, r.release_date, r.foreign_id,
                    r.quality_profile_id, r.current_quality, r.cutoff_met,
+                   r.catalog_track_id, r.catalog_album_id,
                    r.created_at, r.updated_at, u.username
             FROM music_requests r
             LEFT JOIN users u ON r.user_id = u.id
             LEFT JOIN quality_profiles qp ON qp.id = r.quality_profile_id
             WHERE r.status = 'available' AND r.cutoff_met = 0
+              AND COALESCE(r.status_reason, '') != 'files_deleted'
               AND COALESCE(
                     qp.upgrade_allowed,
                     (SELECT upgrade_allowed FROM quality_profiles WHERE is_default = 1 LIMIT 1),
@@ -454,6 +471,128 @@ class RequestStoreMixin:
             )
             self.conn.commit()
             return cur.rowcount > 0
+
+    def _album_monitored_file_summary(
+        self, conn: Any, album_id: str
+    ) -> Optional[tuple[Optional[str], int]]:
+        """Return ``(quality_name, cutoff_met)`` when every monitored track on ``album_id`` has a file, else None."""
+        rows = conn.execute(
+            """
+            SELECT t.id AS track_id, f.id AS file_id, f.quality_name, f.cutoff_met
+            FROM library_tracks t
+            LEFT JOIN library_files f ON f.track_id = t.id
+            WHERE t.album_id = ? AND t.monitored = 1
+            ORDER BY t.id ASC, f.cutoff_met DESC, f.updated_at DESC
+            """,
+            (str(album_id),),
+        ).fetchall()
+        if not rows:
+            return None
+        by_track: dict[str, list[dict[str, Any]]] = {}
+        for row in rows:
+            bucket = by_track.setdefault(str(row["track_id"]), [])
+            if row["file_id"] is not None:
+                bucket.append({"quality_name": row["quality_name"], "cutoff_met": row["cutoff_met"]})
+        if any(not files for files in by_track.values()):
+            return None
+        return summarize_files_quality([files[0] for files in by_track.values()])
+
+    def album_monitored_file_summary(self, album_id: str) -> Optional[tuple[Optional[str], int]]:
+        """Return ``(quality_name, cutoff_met)`` when every monitored track on ``album_id`` has a file, else None."""
+        with self.reader() as conn:
+            return self._album_monitored_file_summary(conn, album_id)
+
+    def _track_file_summary(self, conn: Any, track_id: str) -> Optional[tuple[Optional[str], int]]:
+        """Return ``(quality_name, cutoff_met)`` when ``track_id`` has a file, else None."""
+        row = conn.execute(
+            """
+            SELECT quality_name, cutoff_met
+            FROM library_files
+            WHERE track_id = ?
+            ORDER BY cutoff_met DESC, updated_at DESC
+            LIMIT 1
+            """,
+            (str(track_id),),
+        ).fetchone()
+        if row is None:
+            return None
+        return row["quality_name"], 1 if row["cutoff_met"] else 0
+
+    @staticmethod
+    def _catalog_request_where(
+        album_ids: Optional[Iterable[str]],
+        track_ids: Optional[Iterable[str]],
+    ) -> Optional[tuple[str, list[Any]]]:
+        clauses = [
+            "status IN ('pending', 'approved', 'processing')",
+            "(catalog_album_id IS NOT NULL OR catalog_track_id IS NOT NULL)",
+        ]
+        params: list[Any] = []
+        if album_ids is not None or track_ids is not None:
+            alb_list = sorted({str(a) for a in (album_ids or ()) if a})
+            trk_list = sorted({str(t) for t in (track_ids or ()) if t})
+            if not alb_list and not trk_list:
+                return None
+            if len(alb_list) <= 400 and len(trk_list) <= 400:
+                match_parts: list[str] = []
+                if alb_list:
+                    match_parts.append(f"catalog_album_id IN ({','.join('?' * len(alb_list))})")
+                    params.extend(alb_list)
+                if trk_list:
+                    match_parts.append(f"catalog_track_id IN ({','.join('?' * len(trk_list))})")
+                    params.extend(trk_list)
+                clauses.append(f"({' OR '.join(match_parts)})")
+        return " AND ".join(clauses), params
+
+    def close_fulfilled_catalog_requests(
+        self,
+        *,
+        album_ids: Optional[Iterable[str]] = None,
+        track_ids: Optional[Iterable[str]] = None,
+        exclude_request_ids: Optional[Iterable[str]] = None,
+    ) -> int:
+        """Close open requests whose catalog album has all monitored tracks filed or whose catalog track has a file."""
+        built = self._catalog_request_where(album_ids, track_ids)
+        if built is None:
+            return 0
+        where_sql, params = built
+        excluded = {str(r) for r in (exclude_request_ids or ()) if r}
+        query = (
+            "SELECT id, item_type, catalog_track_id, catalog_album_id "
+            f"FROM music_requests WHERE {where_sql}"
+        )
+        closed = 0
+        with self._lock:
+            candidates = self.conn.execute(query, params).fetchall()
+            for req in candidates:
+                req_id = str(req["id"])
+                if req_id in excluded:
+                    continue
+                is_album = str(req["item_type"] or "") == "album" or req["catalog_track_id"] is None
+                if is_album:
+                    if not req["catalog_album_id"]:
+                        continue
+                    summary = self._album_monitored_file_summary(self.conn, str(req["catalog_album_id"]))
+                else:
+                    summary = self._track_file_summary(self.conn, str(req["catalog_track_id"]))
+                if summary is None:
+                    continue
+                quality, cutoff_met = summary
+                self.conn.execute(
+                    """
+                    UPDATE music_requests
+                    SET status = ?, status_reason = NULL, status_message = NULL,
+                        retry_attempts = 0, next_attempt_at = NULL,
+                        current_quality = ?, cutoff_met = ?,
+                        updated_at = CURRENT_TIMESTAMP
+                    WHERE id = ?
+                    """,
+                    (RequestStatus.AVAILABLE.value, quality, int(cutoff_met), req_id),
+                )
+                closed += 1
+            if closed:
+                self.conn.commit()
+        return closed
 
     def get_request_linked_owned_track(self, artist: str, title: str) -> Optional[str]:
         """Return the owned catalog_track_id for the most recent matching request, or None."""

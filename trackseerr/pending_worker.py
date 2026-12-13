@@ -11,6 +11,7 @@ from typing import Any, Optional
 
 from trackseerr import delay_gate
 from trackseerr.acquisition_coordinator import _extract_info_hash, _slskd_cooldown_entry, acquisition_coordinator
+from trackseerr.backlog_worker import _pending_active_downloads, _warned_unplaced
 from trackseerr.exclusions import find_exclusion
 from trackseerr.item_history import TRIGGER_SYSTEM, TRIGGER_UPGRADE, GrabTrigger
 from trackseerr.library_manager import MODE_NATIVE, ModeChanged, retry_stuck_lidarr_requests, work_guard
@@ -60,6 +61,57 @@ def _drop(db: Database, row: dict[str, Any], reason: str, *, record_event: bool 
     return True
 
 
+def _active_download_reason(db: Database, row: dict[str, Any], request_id: Any) -> Optional[str]:
+    """Why an active download makes the parked row pointless (same request/release, or its album downloading whole)."""
+    release_title = str(row.get("title") or "").strip().casefold()
+    row_album = str(row.get("album_id") or "")
+    for dl in _pending_active_downloads(db.list_active_downloads(_LIVE_DOWNLOAD_STATUSES)):
+        if dl.get("hidden_from_queue"):
+            continue
+        if (
+            row.get("track_id")
+            and row_album
+            and not dl.get("track_id")
+            and str(dl.get("album_id") or "") == row_album
+            and not _warned_unplaced(dl)
+        ):
+            return "its album is downloading as one release"
+        if (request_id and dl.get("request_id") == request_id) or (
+            release_title and str(dl.get("title") or "").strip().casefold() == release_title
+        ):
+            return "item already has an active download"
+    return None
+
+
+def _native_unwanted_reason(db: Database, row: dict[str, Any]) -> Optional[str]:
+    """Why a native pending row (no ``request_id``) should be dropped because its library item is gone or unmonitored."""
+    track_id = row.get("track_id")
+    album_id = row.get("album_id")
+    artist_id: Any = None
+    if track_id:
+        track = db.get_library_track(str(track_id))
+        if track is None:
+            return "track no longer exists"
+        if not track.get("monitored"):
+            return "track is unmonitored"
+        album_id = track.get("album_id") or album_id
+        artist_id = track.get("artist_id")
+    if album_id:
+        album = db.get_library_album(str(album_id))
+        if album is None:
+            return "album no longer exists"
+        if not album.get("monitored"):
+            return "album is unmonitored"
+        artist_id = album.get("artist_id") or artist_id
+    if artist_id:
+        artist = db.get_library_artist(str(artist_id))
+        if artist is None:
+            return "artist no longer exists"
+        if not artist.get("monitored"):
+            return "artist is unmonitored"
+    return None
+
+
 def stale_reason(db: Database, row: dict[str, Any], now: datetime) -> Optional[str]:
     """Why a due row must be dropped instead of grabbed (None when it is still wanted)."""
     try:
@@ -84,14 +136,24 @@ def stale_reason(db: Database, row: dict[str, Any], now: datetime) -> Optional[s
     if hit is not None:
         return f"excluded: {hit.describe()}"
 
-    payload = row.get("payload") or {}
     request_id = row.get("request_id")
     if request_id:
         req = db.get_request(str(request_id))
         if req is None:
             return "request no longer exists"
-        if str(req.get("status") or "").lower() in _DEAD_REQUEST_STATUSES:
+        req_status = str(req.get("status") or "").lower()
+        # A fulfilled request still below cutoff keeps its delayed upgrades (they are not dead).
+        live_upgrade = (
+            payload.get("upgrade_floor") is not None
+            and req_status in ("available", "fulfilled")
+            and req.get("cutoff_met") == 0
+        )
+        if req_status in _DEAD_REQUEST_STATUSES and not live_upgrade:
             return f"request is {req.get('status')}"
+    else:
+        native_reason = _native_unwanted_reason(db, row)
+        if native_reason:
+            return native_reason
 
     upgrade = payload.get("upgrade_floor") is not None
     if not upgrade:
@@ -101,15 +163,10 @@ def stale_reason(db: Database, row: dict[str, Any], now: datetime) -> Optional[s
         ):
             return "item already has a file in the library"
 
-    release_title = str(row.get("title") or "").strip().casefold()
     cand = payload.get("candidate") or {}
-    for dl in db.list_active_downloads(_LIVE_DOWNLOAD_STATUSES):
-        if dl.get("hidden_from_queue"):
-            continue
-        if (request_id and dl.get("request_id") == request_id) or (
-            release_title and str(dl.get("title") or "").strip().casefold() == release_title
-        ):
-            return "item already has an active download"
+    download_reason = _active_download_reason(db, row, request_id)
+    if download_reason:
+        return download_reason
 
     try:
         candidate = delay_gate.candidate_from_dict(cand)
@@ -126,12 +183,20 @@ def stale_reason(db: Database, row: dict[str, Any], now: datetime) -> Optional[s
     return None
 
 
-def grab_pending(db: Database, row: dict[str, Any], *, count_failure: bool = True) -> dict[str, Any]:
+def grab_pending(
+    db: Database,
+    row: dict[str, Any],
+    *,
+    count_failure: bool = True,
+    trigger_override: Optional[GrabTrigger] = None,
+    delay_override: bool = False,
+) -> dict[str, Any]:
     """Claims one pending row (atomic delete) and grabs it now, skipping the delay gate.
 
     A row another path already claimed yields ``{"success": False, "claimed_elsewhere": True}``. When the grab fails
     the row is put back; with ``count_failure`` its attempt counter and backoff advance, and after ``MAX_ATTEMPTS``
-    failures it is dropped for good (with a system event).
+    failures it is dropped for good (with a system event). ``trigger_override`` replaces the stored trigger (a manual
+    "Grab now" must not replay the automatic one).
     """
     claimed = db.claim_pending_release(row["id"])
     if claimed is None:
@@ -163,20 +228,25 @@ def grab_pending(db: Database, row: dict[str, Any], *, count_failure: bool = Tru
     result: dict[str, Any] = {}
     try:
         with work_guard(db, MODE_NATIVE):
+            grab_kwargs: dict[str, Any] = {}
+            if delay_override:
+                grab_kwargs["delay_override"] = True
             result = acquisition_coordinator.grab_candidate(
                 db,
                 candidate,
                 parsed_quality=claimed.get("quality"),
                 score=int(payload.get("score") or 0),
                 artist=claimed.get("artist_name") or candidate.artist,
-                album=claimed.get("album"),
-                item_type=claimed.get("item_type") or "track",
+                album=album or (item_title if item_type == "album" else None),
+                item_type=item_type,
                 request_id=claimed.get("request_id"),
                 track_id=claimed.get("track_id"),
                 album_id=claimed.get("album_id"),
                 upgrade=payload.get("upgrade_floor") is not None,
-                trigger=GrabTrigger.from_dict(payload.get("trigger"))
+                trigger=trigger_override
+                or GrabTrigger.from_dict(payload.get("trigger"))
                 or GrabTrigger(TRIGGER_UPGRADE if payload.get("upgrade_floor") is not None else TRIGGER_SYSTEM),
+                **grab_kwargs,
             )
         if result.get("peer_unavailable"):
             from trackseerr import acquisition_worker
@@ -194,6 +264,14 @@ def grab_pending(db: Database, row: dict[str, Any], *, count_failure: bool = Tru
                 "peer offline",
             )
             return result
+        if result.get("collecting"):
+            logger.info(
+                "Dropped pending release %s ('%s' by '%s'): getting it myself",
+                claimed["id"],
+                claimed.get("title"),
+                artist,
+            )
+            return result
         failed = not result.get("success")
         return result
     except ModeChanged:
@@ -202,7 +280,7 @@ def grab_pending(db: Database, row: dict[str, Any], *, count_failure: bool = Tru
         failed = True
         raise
     finally:
-        if (failed or not result.get("success")) and not result.get("peer_unavailable"):
+        if (failed or not result.get("success")) and not result.get("peer_unavailable") and not result.get("collecting"):
             _requeue_failed(db, claimed, count_failure and failed, result.get("message"))
 
 
@@ -275,6 +353,9 @@ def release_due(db: Database, now: Optional[datetime] = None) -> dict[str, int]:
             failed += 1
             continue
         if result.get("claimed_elsewhere"):
+            continue
+        if result.get("collecting"):
+            dropped += 1
             continue
         if result.get("success"):
             released += 1

@@ -75,6 +75,11 @@ def _auth_headers(user: dict, test_db: Database, config: Config) -> dict[str, st
     return {"Authorization": f"Bearer {token}"}
 
 
+def _feed_rows(resp) -> list[dict]:
+    """Feed rows without the empty 'shows' placeholder (its content comes from the concerts API)."""
+    return [r for r in resp.json()["rows"] if r["kind"] != "shows"]
+
+
 def _make_items(count: int, prefix: str = "item") -> list[dict]:
     return [
         {
@@ -109,10 +114,10 @@ def test_regular_user_gets_feed_rows_capped_at_ten(app_and_client, seeded_user, 
         resp = client.get("/api/discovery/for-me", headers=headers)
 
     assert resp.status_code == 200
-    data = resp.json()
-    assert len(data["rows"]) == 1
-    assert len(data["rows"][0]["items"]) == 10
-    assert data["rows"][0]["total"] == 25
+    rows = _feed_rows(resp)
+    assert len(rows) == 1
+    assert len(rows[0]["items"]) == 10
+    assert rows[0]["total"] == 25
 
 
 def test_owned_items_filtered_at_serve_time(app_and_client, seeded_user, test_db, test_config):
@@ -138,7 +143,7 @@ def test_owned_items_filtered_at_serve_time(app_and_client, seeded_user, test_db
         resp = client.get("/api/discovery/for-me", headers=headers)
 
     assert resp.status_code == 200
-    row = resp.json()["rows"][0]
+    row = _feed_rows(resp)[0]
     ids = [i["id"] for i in row["items"]]
     assert ids == ["item-0", "item-2"]
     assert row["total"] == 2
@@ -170,9 +175,9 @@ def test_library_artist_id_hidden_from_non_admin_kept_for_admin(
         admin_resp = client.get("/api/discovery/for-me", headers=admin_headers)
 
     assert user_resp.status_code == 200
-    assert "library_artist_id" not in user_resp.json()["rows"][0]["items"][0]
+    assert "library_artist_id" not in _feed_rows(user_resp)[0]["items"][0]
     assert admin_resp.status_code == 200
-    assert admin_resp.json()["rows"][0]["items"][0]["library_artist_id"] == "lib-42"
+    assert _feed_rows(admin_resp)[0]["items"][0]["library_artist_id"] == "lib-42"
 
 
 def test_now_row_comes_first(app_and_client, seeded_user, test_db, test_config):
@@ -193,7 +198,7 @@ def test_now_row_comes_first(app_and_client, seeded_user, test_db, test_config):
         resp = client.get("/api/discovery/for-me", headers=headers)
 
     assert resp.status_code == 200
-    keys = [r["key"] for r in resp.json()["rows"]]
+    keys = [r["key"] for r in _feed_rows(resp)]
     assert keys == ["now", "picks"]
 
 
@@ -299,12 +304,48 @@ def test_feed_includes_chart_rows_after_release_rows(app_and_client, seeded_user
         resp = client.get("/api/discovery/for-me", headers=headers)
 
     assert resp.status_code == 200
-    rows = resp.json()["rows"]
+    rows = _feed_rows(resp)
     assert [r["key"] for r in rows] == ["soon", "new", "trending", "new_releases", "because:0"]
     assert len(rows[2]["items"]) == 10
     assert rows[2]["total"] == 15
     assert len(rows[3]["items"]) == 10
     assert rows[3]["total"] == 12
+
+
+def test_feed_includes_shows_placeholder_after_release_rows(app_and_client, seeded_user, test_db, test_config):
+    app, client = app_and_client
+    headers = _auth_headers(seeded_user, test_db, test_config)
+    mock_discovery = MagicMock()
+    mock_discovery.get_trending.return_value = _make_items(3, prefix="trend")
+    mock_discovery.get_new_releases.return_value = []
+    app.dependency_overrides[get_discovery_client] = lambda: mock_discovery
+
+    snap = {
+        "rows": [
+            {"key": "soon", "title": "Coming Soon", "kind": "album", "items": _make_items(2, prefix="soon")},
+            {"key": "new", "title": "New For You", "kind": "album", "items": _make_items(2, prefix="new")},
+        ],
+        "built_at": "2026-12-10T00:00:00Z",
+        "stale": False,
+    }
+    patches = (
+        patch("trackseerr.for_me.get_or_build", return_value=snap),
+        patch("trackseerr.for_me.build_now_row", return_value=None),
+        patch("trackseerr.api.routes.discovery.annotate_item_statuses", side_effect=lambda items, **_kw: [dict(i) for i in items]),
+    )
+    with patches[0], patches[1], patches[2]:
+        resp = client.get("/api/discovery/for-me", headers=headers)
+        row_resp = client.get("/api/discovery/for-me/rows/shows", headers=headers)
+
+    assert resp.status_code == 200
+    rows = resp.json()["rows"]
+    keys = [r["key"] for r in rows]
+    assert keys.index("shows") == keys.index("new") + 1
+    shows = rows[keys.index("shows")]
+    assert shows["kind"] == "shows"
+    assert shows["items"] == []
+    assert shows["total"] == 0
+    assert row_resp.status_code == 404
 
 
 def test_chart_rows_keep_in_library_items(app_and_client, seeded_user, test_db, test_config):
@@ -330,7 +371,7 @@ def test_chart_rows_keep_in_library_items(app_and_client, seeded_user, test_db, 
         resp = client.get("/api/discovery/for-me", headers=headers)
 
     assert resp.status_code == 200
-    rows = resp.json()["rows"]
+    rows = _feed_rows(resp)
     assert len(rows) == 1
     assert rows[0]["key"] == "trending"
     assert len(rows[0]["items"]) == 2
@@ -380,7 +421,7 @@ def test_chart_row_upstream_error_skipped(app_and_client, seeded_user, test_db, 
         resp = client.get("/api/discovery/for-me", headers=headers)
 
     assert resp.status_code == 200
-    rows = resp.json()["rows"]
+    rows = _feed_rows(resp)
     assert [r["key"] for r in rows] == ["new_releases"]
 
 
@@ -413,7 +454,8 @@ def test_feed_places_lb_rows_between_trending_and_new_releases(app_and_client, s
     assert resp.status_code == 200
     data = resp.json()
     assert data["stale"] is False
-    assert [r["key"] for r in data["rows"]] == [
+    feed_rows = _feed_rows(resp)
+    assert [r["key"] for r in feed_rows] == [
         "new",
         "trending",
         "lb_recordings",
@@ -421,8 +463,8 @@ def test_feed_places_lb_rows_between_trending_and_new_releases(app_and_client, s
         "lb_artists",
         "new_releases",
     ]
-    assert len(data["rows"][2]["items"]) == 10
-    assert data["rows"][2]["total"] == 12
+    assert len(feed_rows[2]["items"]) == 10
+    assert feed_rows[2]["total"] == 12
 
 
 def test_feed_marks_stale_while_lb_rows_warm(app_and_client, seeded_user, test_db, test_config):
@@ -573,7 +615,7 @@ def test_feed_respects_hidden_and_order(app_and_client, seeded_user, test_db, te
         resp = client.get("/api/discovery/for-me", headers=headers)
 
     assert resp.status_code == 200
-    keys = [row["key"] for row in resp.json()["rows"]]
+    keys = [row["key"] for row in _feed_rows(resp)]
     assert keys == ["because:0", "because:1", "picks"]
 
 
@@ -603,7 +645,7 @@ def test_feed_places_spotlight_after_trending_by_default(app_and_client, seeded_
         resp = client.get("/api/discovery/for-me", headers=headers)
 
     assert resp.status_code == 200
-    keys = [row["key"] for row in resp.json()["rows"]]
+    keys = [row["key"] for row in _feed_rows(resp)]
     assert keys == ["trending", "spotlight:0", "spotlight:1", "picks"]
 
 
@@ -961,7 +1003,7 @@ def test_total_reflects_post_filter_count_beyond_twenty(app_and_client, seeded_u
         resp = client.get("/api/discovery/for-me", headers=headers)
 
     assert resp.status_code == 200
-    row = resp.json()["rows"][0]
+    row = _feed_rows(resp)[0]
     assert len(row["items"]) == 10
     assert row["total"] == 18
 

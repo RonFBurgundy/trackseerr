@@ -103,7 +103,7 @@ def update_user_governance_route(
     ``PATCH /api/admin/users/{id}``: ``request_limit_quota`` sets the user's track and album overrides,
     ``request_limit_days`` the window override, and ``is_admin`` the ADMIN permission bit.
     """
-    if str(admin.get("id")) == "api_key_user":
+    if admin.get("via_api_key"):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="User management requires an administrator session, not an API key",
@@ -139,11 +139,6 @@ def update_user_governance_route(
         if existing is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"User {user_id} not found")
         return existing
-    if "permissions" in fields and str(admin.get("id")) == "api_key_user":
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Changing permissions requires an administrator session, not an API key",
-        )
     apply_user_changes(db, admin, user_id, fields)
     updated = db.get_user(user_id)
     if updated is None:

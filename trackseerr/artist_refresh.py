@@ -12,13 +12,14 @@ import uuid
 import requests
 
 from trackseerr import art_pipeline
+from trackseerr.album_titles import is_placeholder_track_title
 from trackseerr.album_years import merge_album_year, merge_release_date, normalize_release_date, plausible_year
 from trackseerr.mb_metadata_store import get_shared_discovery_client, get_shared_enricher
 from trackseerr.track_matching import (
     reconcile_audio_file_to_track,
 )
 from trackseerr.clients.discovery import DiscoveryClient
-from trackseerr.album_track_hydration import album_hydration_lock
+from trackseerr.album_track_hydration import album_hydration_lock, pinned_release_tracks
 from trackseerr.clients.mbid_enricher import MbidEnricherClient, VARIOUS_ARTISTS_MBID, artist_name_key
 from trackseerr.library_monitoring import (
     album_monitored_for_option,
@@ -58,16 +59,30 @@ def _rg_release_date(rg: dict[str, Any]) -> Optional[str]:
     """Release date of an enricher release group (``first_release_date``; legacy ``release_date`` accepted)."""
     return rg.get("first_release_date") or rg.get("release_date") or None
 
+def _filed_track_count(db: Database, album_id: str) -> int:
+    """Count of tracks on ``album_id`` that have at least one file."""
+    with db.reader() as conn:
+        row = conn.execute(
+            "SELECT COUNT(*) FROM library_tracks t WHERE t.album_id = ? "
+            "AND EXISTS (SELECT 1 FROM library_files f WHERE f.track_id = t.id)",
+            (str(album_id),),
+        ).fetchone()
+    return int(row[0]) if row else 0
+
+
 def _store_total_tracks(db: Database, album_id: str, count: Any, authoritative: bool = False) -> None:
     """Persists a provider-reported release track count on ``library_albums.total_tracks`` (ignored when unknown).
 
     Rule: the stored value only ever grows (``max(existing, new)``), because a provider may describe a shorter edition
     (Deezer's standard cut, a MusicBrainz first release without bonus discs) than the one already recorded. Pass
-    ``authoritative=True`` only for a full MusicBrainz release with all media, which may replace the value outright.
+    ``authoritative=True`` only for a full MusicBrainz release with all media, which may replace the value outright
+    (never below the album's count of tracks that have files).
     """
     n = _positive_int(count)
     if n is None:
         return
+    if authoritative:
+        n = max(n, _filed_track_count(db, album_id))
     db.set_library_album_total_tracks(album_id, n, authoritative=authoritative)
 
 def _album_track_counts(db: Database, artist_id: str) -> tuple[dict[str, int], dict[str, int]]:
@@ -313,7 +328,8 @@ def _update_album_from_release_group(
     """Update existing library album with MusicBrainz release group attributes."""
     upd_album: list[str] = []
     upd_params: list[Any] = []
-    if rg_id and existing_alb.get("mb_release_group_id") != rg_id:
+    rg_changed = bool(rg_id and existing_alb.get("mb_release_group_id") != rg_id)
+    if rg_changed:
         upd_album.append("mb_release_group_id = ?")
         upd_params.append(rg_id)
     if _art_missing(existing_alb.get("cover_url")) and rg.get("cover_url"):
@@ -331,6 +347,8 @@ def _update_album_from_release_group(
         with db._lock:
             db.conn.execute(alb_sql, upd_params)
             db.conn.commit()
+    if rg_changed:
+        db.set_album_edition(str(existing_alb["id"]), "", pinned=False)
 
 
 def _upsert_album_for_release_group(st: _RefreshState, rg: dict[str, Any]) -> tuple[Optional[str], bool]:
@@ -424,6 +442,176 @@ def _deezer_fallback_tracks(
     return tracks
 
 
+def _fetch_pinned_release_tracks(
+    st: _RefreshState, rg_id: str, album_id: str, release_id: str
+) -> Optional[list[dict[str, Any]]]:
+    """Fetch tracklist for a pinned MusicBrainz release, or None if unavailable."""
+    if st.source_unavailable:
+        logger.info("Skipping hydration for pinned album %s: MusicBrainz unavailable", album_id)
+        return None
+    tracks = pinned_release_tracks(
+        st.enricher,
+        {"edition_pinned": True, "mb_release_group_id": rg_id, "mb_release_id": release_id},
+        force=st.force,
+    )
+    if not st.enricher.source_available():
+        st.source_unavailable = True
+    if tracks:
+        return tracks
+    logger.info("Skipping hydration for pinned album %s: pinned release %s not found", album_id, str(release_id).strip())
+    return None
+
+
+def _list_all_album_tracks(db: Database, album_id: str) -> list[dict[str, Any]]:
+    """Return every library track row for ``album_id`` by paginating in 500-row chunks."""
+    rows: list[dict[str, Any]] = []
+    offset = 0
+    page_size = 500
+    while True:
+        page = db.list_library_tracks(album_id=album_id, limit=page_size, offset=offset)
+        rows.extend(page)
+        if len(page) < page_size:
+            return rows
+        offset += page_size
+
+
+def _slot_rank(row: dict[str, Any], db: Optional[Database] = None) -> tuple[int, int]:
+    """Rank a track row for slot deduplication: real title > fileless placeholder > filed placeholder."""
+    if not is_placeholder_track_title(row.get("title")):
+        return (2, 0)
+    has_file = bool(row.get("has_file"))
+    if not has_file and db is not None and row.get("id"):
+        has_file = db.get_library_file_for_track(str(row["id"])) is not None
+    return (0, 0) if has_file else (1, 0)
+
+
+def _build_slot_map(
+    rows: list[dict[str, Any]], db: Optional[Database] = None
+) -> dict[tuple[int, int], dict[str, Any]]:
+    """Map ``(disc_number, track_number)`` to an existing row, preferring real titles then fileless placeholders."""
+    slot_map: dict[tuple[int, int], dict[str, Any]] = {}
+    for row in rows:
+        slot = (int(row.get("disc_number") or 1), int(row.get("track_number") or 1))
+        existing = slot_map.get(slot)
+        if existing is None or _slot_rank(row, db) > _slot_rank(existing, db):
+            slot_map[slot] = row
+    return slot_map
+
+
+def _skip_placeholder_over_real(
+    slot_map: dict[tuple[int, int], dict[str, Any]],
+    disc_num: int,
+    trk_num: int,
+    trk_title: str,
+) -> bool:
+    """Return True when an incoming placeholder title would collide with an existing real row."""
+    if not is_placeholder_track_title(trk_title):
+        return False
+    slot_row = slot_map.get((disc_num, trk_num))
+    return slot_row is not None and not is_placeholder_track_title(slot_row.get("title"))
+
+
+def _placeholder_slot(
+    db: Database,
+    slot_map: dict[tuple[int, int], dict[str, Any]],
+    disc_num: int,
+    trk_num: int,
+    trk_title: str,
+) -> Optional[dict[str, Any]]:
+    """Return a fileless placeholder row at ``(disc_num, trk_num)`` to rename in place for a real title."""
+    if is_placeholder_track_title(trk_title):
+        return None
+    slot_row = slot_map.get((disc_num, trk_num))
+    if slot_row is None or not is_placeholder_track_title(slot_row.get("title")):
+        return None
+    if db.get_library_file_for_track(str(slot_row["id"])) is not None:
+        return None
+    return slot_row
+
+
+def _drop_placeholder_rows(
+    db: Database, album_id: str, fetched_slots: dict[tuple[int, int], str]
+) -> None:
+    """Remove leftover fileless placeholder rows when fetched tracks include at least one real title."""
+    if not any(not is_placeholder_track_title(title) for title in fetched_slots.values()):
+        return
+    fetched_placeholder_slots = {
+        slot for slot, title in fetched_slots.items() if is_placeholder_track_title(title)
+    }
+    active_track_ids = {
+        str(d["track_id"]) for d in db.list_active_downloads() if d.get("track_id")
+    }
+    removed = 0
+    for row in _list_all_album_tracks(db, album_id):
+        if not is_placeholder_track_title(row.get("title")):
+            continue
+        slot = (int(row.get("disc_number") or 1), int(row.get("track_number") or 1))
+        if slot in fetched_placeholder_slots:
+            continue
+        row_id = str(row["id"])
+        if row_id in active_track_ids or db.get_library_file_for_track(row_id) is not None:
+            continue
+        if db.delete_library_track(row_id):
+            removed += 1
+    if removed > 0:
+        logger.info("Removed %d placeholder song row(s) from album %s", removed, album_id)
+
+
+def _upsert_rg_track(
+    st: _RefreshState,
+    album_id: str,
+    monitor_opt: str,
+    slot_map: dict[tuple[int, int], dict[str, Any]],
+    trk: dict[str, Any],
+    fetched_slots: dict[tuple[int, int], str],
+) -> None:
+    """Resolve and upsert a single MusicBrainz release-group track, reusing fileless placeholders."""
+    trk_title = trk.get("title") or "Unknown Track"
+    trk_num = int(trk.get("track_number") or 1)
+    disc_num = int(trk.get("disc_number") or 1)
+    fetched_slots[(disc_num, trk_num)] = trk_title
+    if _skip_placeholder_over_real(slot_map, disc_num, trk_num, trk_title):
+        return
+    dur = trk.get("duration_seconds")
+    mb_rec_id = trk.get("mb_recording_id")
+
+    existing_trk = None
+    if mb_rec_id:
+        existing_trk = st.db.get_library_track_by_mb_recording_id(mb_rec_id, album_id=album_id)
+    if not existing_trk:
+        existing_trk = st.db.get_library_track_by_title(
+            album_id, trk_title, track_number=trk_num, disc_number=disc_num
+        )
+    if not existing_trk:
+        existing_trk = st.db.find_owned_title_twin(album_id, trk_title, dur, mb_rec_id)
+        if existing_trk:
+            # A filed track is never renumbered by the catalog.
+            trk_num = int(existing_trk["track_number"] or trk_num)
+            disc_num = int(existing_trk["disc_number"] or disc_num)
+    if not existing_trk:
+        existing_trk = _placeholder_slot(st.db, slot_map, disc_num, trk_num, trk_title)
+
+    trk_id = existing_trk["id"] if existing_trk else str(uuid.uuid4())
+    t_monitored = bool(existing_trk["monitored"]) if existing_trk else hydrated_track_monitored(monitor_opt)
+
+    saved = st.db.upsert_library_track(
+        LibraryTrack(
+            id=trk_id,
+            album_id=album_id,
+            artist_id=st.artist_id,
+            title=trk_title,
+            clean_title=clean_library_name(trk_title),
+            track_number=trk_num,
+            disc_number=disc_num,
+            duration_seconds=dur,
+            monitored=t_monitored,
+            mb_recording_id=mb_rec_id,
+        )
+    )
+    slot_map[(disc_num, trk_num)] = saved
+    store_track_credits(st.db, str(saved["id"]), trk)
+
+
 def _hydrate_release_group_tracks(
     st: _RefreshState, rg: dict[str, Any], album_id: str, title: str
 ) -> None:
@@ -431,63 +619,34 @@ def _hydrate_release_group_tracks(
     rg_id = rg.get("id")
     if not rg_id:
         return
-    tracks = None
-    if not st.source_unavailable:
-        tracks = st.enricher.get_release_group_tracks(rg_id, force=st.force)
-        if not st.enricher.source_available():
-            st.source_unavailable = True
-    if not tracks and st.discovery_client:
-        tracks = _deezer_fallback_tracks(st, rg, title, album_id=album_id)
+    album = st.db.get_library_album(album_id)
+    pinned_release_id = (
+        str(album.get("mb_release_id") or "").strip()
+        if album and album.get("edition_pinned")
+        else ""
+    )
+    if pinned_release_id:
+        tracks = _fetch_pinned_release_tracks(st, rg_id, album_id, pinned_release_id)
+        if not tracks:
+            return
+    else:
+        tracks = None
+        if not st.source_unavailable:
+            tracks = st.enricher.get_release_group_tracks(rg_id, force=st.force)
+            if not st.enricher.source_available():
+                st.source_unavailable = True
+        if not tracks and st.discovery_client:
+            tracks = _deezer_fallback_tracks(st, rg, title, album_id=album_id)
 
     if tracks:
-        _store_total_tracks(st.db, album_id, len(tracks))
+        _store_total_tracks(st.db, album_id, len(tracks), authoritative=bool(pinned_release_id))
         monitor_opt = st.artist.get("monitor_option", "all")
         with album_hydration_lock(album_id):
+            slot_map = _build_slot_map(_list_all_album_tracks(st.db, album_id), db=st.db)
+            fetched_slots: dict[tuple[int, int], str] = {}
             for trk in tracks:
-                trk_title = trk.get("title") or "Unknown Track"
-                trk_num = int(trk.get("track_number") or 1)
-                disc_num = int(trk.get("disc_number") or 1)
-                dur = trk.get("duration_seconds")
-                mb_rec_id = trk.get("mb_recording_id")
-
-                existing_trk = None
-                if mb_rec_id:
-                    existing_trk = st.db.get_library_track_by_mb_recording_id(mb_rec_id, album_id=album_id)
-                if not existing_trk:
-                    existing_trk = st.db.get_library_track_by_title(
-                        album_id,
-                        trk_title,
-                        track_number=trk_num,
-                        disc_number=disc_num,
-                    )
-                if not existing_trk:
-                    existing_trk = st.db.find_owned_title_twin(album_id, trk_title, dur, mb_rec_id)
-                    if existing_trk:
-                        # A filed track is never renumbered by the catalog.
-                        trk_num = int(existing_trk["track_number"] or trk_num)
-                        disc_num = int(existing_trk["disc_number"] or disc_num)
-                if existing_trk:
-                    trk_id = existing_trk["id"]
-                    t_monitored = bool(existing_trk["monitored"])
-                else:
-                    trk_id = str(uuid.uuid4())
-                    t_monitored = hydrated_track_monitored(monitor_opt)
-
-                saved = st.db.upsert_library_track(
-                    LibraryTrack(
-                        id=trk_id,
-                        album_id=album_id,
-                        artist_id=st.artist_id,
-                        title=trk_title,
-                        clean_title=clean_library_name(trk_title),
-                        track_number=trk_num,
-                        disc_number=disc_num,
-                        duration_seconds=dur,
-                        monitored=t_monitored,
-                        mb_recording_id=mb_rec_id,
-                    )
-                )
-                store_track_credits(st.db, str(saved["id"]), trk)
+                _upsert_rg_track(st, album_id, monitor_opt, slot_map, trk, fetched_slots)
+            _drop_placeholder_rows(st.db, album_id, fetched_slots)
             st.db.merge_album_track_twins(album_id)
 
 
@@ -814,6 +973,10 @@ def _hydrate_deezer_album_tracks(
     st: _RefreshState, foreign_album_id: Any, album_id: str
 ) -> None:
     """Hydrate canonical tracks for a monitored Deezer album."""
+    album = st.db.get_library_album(album_id)
+    if album and album.get("edition_pinned"):
+        logger.debug("Skipping Deezer track hydration for pinned album %s", album_id)
+        return
     album_details = None
     try:
         album_details = st.discovery_client.get_album_details(foreign_album_id, force=st.force)
@@ -829,7 +992,15 @@ def _hydrate_deezer_album_tracks(
     if album_details and isinstance(album_details.get("tracks"), list):
         monitor_opt = st.artist.get("monitor_option", "all")
         with album_hydration_lock(album_id):
+            slot_map = _build_slot_map(_list_all_album_tracks(st.db, album_id), db=st.db)
+            fetched_slots: dict[tuple[int, int], str] = {}
             for trk in album_details["tracks"]:
+                trk_title = trk.get("title") or "Unknown Track"
+                trk_num = int(trk.get("track_number") or 1)
+                disc_num = int(trk.get("disc_number") or 1)
+                fetched_slots[(disc_num, trk_num)] = trk_title
+                if _skip_placeholder_over_real(slot_map, disc_num, trk_num, trk_title):
+                    continue
                 foreign_track_id = trk.get("id")
                 existing_trk = None
                 if foreign_track_id:
@@ -843,6 +1014,8 @@ def _hydrate_deezer_album_tracks(
                         track_number=trk.get("track_number"),
                         disc_number=trk.get("disc_number") or None,
                     )
+                if not existing_trk:
+                    existing_trk = _placeholder_slot(st.db, slot_map, disc_num, trk_num, trk_title)
 
                 if existing_trk:
                     track_id = existing_trk["id"]
@@ -851,16 +1024,13 @@ def _hydrate_deezer_album_tracks(
                     track_id = str(uuid.uuid4())
                     trk_monitored = hydrated_track_monitored(monitor_opt)
 
-                trk_title = trk.get("title") or "Unknown Track"
-                trk_num = int(trk.get("track_number") or 1)
-                disc_num = int(trk.get("disc_number") or 1)
                 dur = (
                     float(trk["duration_seconds"])
                     if trk.get("duration_seconds") is not None
                     else None
                 )
 
-                st.db.upsert_library_track(
+                saved = st.db.upsert_library_track(
                     LibraryTrack(
                         id=track_id,
                         album_id=album_id,
@@ -874,6 +1044,9 @@ def _hydrate_deezer_album_tracks(
                         foreign_track_id=foreign_track_id,
                     )
                 )
+                slot_map[(disc_num, trk_num)] = saved
+            _drop_placeholder_rows(st.db, album_id, fetched_slots)
+            st.db.merge_album_track_twins(album_id)
 
 
 def _sync_deezer_discography(st: _RefreshState) -> None:

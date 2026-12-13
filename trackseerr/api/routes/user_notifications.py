@@ -38,7 +38,7 @@ ALLOWED_USER_CHANNEL_TYPES = frozenset({"discord", "telegram", "pushover", "webh
 def require_session_user(
     current_user: dict[str, Any] = Depends(get_current_user_or_api_key),
 ) -> dict[str, Any]:
-    """Requires an interactive user session. API-key pseudo users get 403."""
+    """Requires a real user (session, or an API key acting as one). Feed-token and gateway principals get 403."""
     uid = str(current_user.get("id"))
     if uid in _NON_ACCOUNT_IDS:
         raise HTTPException(

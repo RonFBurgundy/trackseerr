@@ -195,6 +195,12 @@ class MediaManagementSettingsModel(ApiModel):
         description="Keep the same song from more than one release; off skips songs already owned on another release",
     )
     staging_folder_path: str = Field("", description="Optional extra allowed import folder; empty means download clients' folders only")
+    inbox_folder_path: str = Field(
+        "", description="Folder for CD rips and store downloads; files there are imported into the library"
+    )
+    inbox_auto_import: bool = Field(
+        True, description="Import inbox files automatically when every file matches one album"
+    )
     import_mode: Literal["move", "hardlink", "copy"] = Field(
         "move", description="Import mode: move, hardlink or copy (hardlink and copy keep the source so torrents keep seeding)"
     )
@@ -218,6 +224,9 @@ class MediaManagementSettingsModel(ApiModel):
     enrich_mbids: bool = Field(True, description="Whether to enrich tracks and albums with MusicBrainz IDs")
     acoustid_api_key: str | None = Field(None, description="AcoustID API key for Chromaprint fingerprinting (masked on read)")
     acoustid_user_key: str | None = Field(None, description="AcoustID user key for submitting fingerprints (masked on read)")
+    ticketmaster_api_key: str | None = Field(None, description="Ticketmaster Discovery API key for concert listings (masked on read)")
+    seatgeek_client_id: str | None = Field(None, description="SeatGeek client ID for concert listings (masked on read)")
+    edmtrain_api_key: str | None = Field(None, description="Edmtrain API key for concert listings (masked on read)")
     import_fingerprint: Literal["off", "unsure", "all"] = Field(
         "all",
         description="When to identify downloaded files by AcoustID fingerprint during import: off, only when tags are unsure, or every import",
@@ -275,6 +284,8 @@ class MediaManagementUpdateModel(BaseModel):
     rename_artist_folders: bool | None = None
     allow_multiple_editions: bool | None = None
     staging_folder_path: str | None = None
+    inbox_folder_path: str | None = None
+    inbox_auto_import: bool | None = None
     import_mode: Literal["move", "hardlink", "copy"] | None = None
     torrent_hardlink_tags: Literal["copy_and_tag", "keep_hardlink"] | None = None
     write_audio_tags: bool | None = None
@@ -289,6 +300,9 @@ class MediaManagementUpdateModel(BaseModel):
     enrich_mbids: bool | None = None
     acoustid_api_key: str | None = None
     acoustid_user_key: str | None = None
+    ticketmaster_api_key: str | None = None
+    seatgeek_client_id: str | None = None
+    edmtrain_api_key: str | None = None
     import_fingerprint: Literal["off", "unsure", "all"] | None = None
     import_link_musicbrainz: bool | None = None
     keep_compilations_together: bool | None = None
@@ -331,6 +345,8 @@ class PreviewRequestModel(BaseModel):
     rename_artist_folders: bool | None = None
     allow_multiple_editions: bool | None = None
     staging_folder_path: str | None = None
+    inbox_folder_path: str | None = None
+    inbox_auto_import: bool | None = None
     import_mode: Literal["move", "hardlink", "copy"] | None = None
     torrent_hardlink_tags: Literal["copy_and_tag", "keep_hardlink"] | None = None
     seed_complete_action: Literal["keep", "remove", "remove_and_delete"] | None = None
@@ -504,6 +520,12 @@ def _mask_media_management_secrets(settings: dict[str, Any]) -> dict[str, Any]:
         res["acoustid_api_key"] = mask_secret(res["acoustid_api_key"])
     if res.get("acoustid_user_key"):
         res["acoustid_user_key"] = mask_secret(res["acoustid_user_key"])
+    if res.get("ticketmaster_api_key"):
+        res["ticketmaster_api_key"] = mask_secret(res["ticketmaster_api_key"])
+    if res.get("seatgeek_client_id"):
+        res["seatgeek_client_id"] = mask_secret(res["seatgeek_client_id"])
+    if res.get("edmtrain_api_key"):
+        res["edmtrain_api_key"] = mask_secret(res["edmtrain_api_key"])
     return res
 
 
@@ -531,7 +553,13 @@ def _handle_secret_key_update(
         updates[field_name] = key.strip() or None
 
 
-_STORAGE_PATH_KEYS = ("recycle_bin_path", "quarantine_folder_path", "root_folder_path", "staging_folder_path")
+_STORAGE_PATH_KEYS = (
+    "recycle_bin_path",
+    "quarantine_folder_path",
+    "root_folder_path",
+    "staging_folder_path",
+    "inbox_folder_path",
+)
 
 
 @router.get(
@@ -590,12 +618,15 @@ def update_media_management_settings(
     stored_settings = db.get_media_management_settings()
     _handle_secret_key_update("acoustid_api_key", updates, stored_settings)
     _handle_secret_key_update("acoustid_user_key", updates, stored_settings)
+    _handle_secret_key_update("ticketmaster_api_key", updates, stored_settings)
+    _handle_secret_key_update("seatgeek_client_id", updates, stored_settings)
+    _handle_secret_key_update("edmtrain_api_key", updates, stored_settings)
 
     warnings: list[str] = []
     if any(k in updates for k in _STORAGE_PATH_KEYS):
         merged = {**stored_settings, **{k: v for k, v in updates.items() if v is not None}}
         try:
-            client_roots = allowed_roots_for_all_clients(db, merged).roots
+            client_roots = allowed_roots_for_all_clients(db, merged, include_inbox=False).roots
         except (sqlite3.Error, OSError, ValueError) as exc:
             logger.warning("Could not read download client folders to validate storage paths: %s", safe_exc(exc))
             client_roots = []

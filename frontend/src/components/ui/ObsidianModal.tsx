@@ -15,6 +15,8 @@ export interface ObsidianModalProps {
   subtitle?: React.ReactNode;
   children: React.ReactNode;
   footer?: React.ReactNode;
+  /** Keys shown in the header, left of the close key (e.g. a Tools menu). */
+  headerActions?: React.ReactNode;
   maxWidth?: string;
   /**
    * Default true: Back (browser, OS gesture, mouse button) closes the modal via a sentinel history entry. Pass false
@@ -30,6 +32,7 @@ export const ObsidianModal: React.FC<ObsidianModalProps> = ({
   subtitle,
   children,
   footer,
+  headerActions,
   maxWidth = 'sm:max-w-2xl',
   historyBacked = true,
 }) => {
@@ -58,6 +61,7 @@ export const ObsidianModal: React.FC<ObsidianModalProps> = ({
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
       if (
         e.key === 'Escape' &&
         isOpen &&
@@ -95,13 +99,16 @@ export const ObsidianModal: React.FC<ObsidianModalProps> = ({
               <p className="text-xs text-neutral-400 mt-0.5">{subtitle}</p>
             )}
           </div>
-          <TapeDeckButton
-            size="sm"
-            onClick={onClose}
-            className="shrink-0"
-            aria-label="Close dialog"
-            icon={<X className="h-4 w-4" />}
-          />
+          <div className="flex shrink-0 items-center gap-1">
+            {headerActions}
+            <TapeDeckButton
+              size="sm"
+              onClick={onClose}
+              className="shrink-0"
+              aria-label="Close dialog"
+              icon={<X className="h-4 w-4" />}
+            />
+          </div>
         </div>
 
         {/* Scrollable Body */}

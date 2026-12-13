@@ -45,7 +45,7 @@ A `POST` with a JSON body:
 
 | Field | Meaning |
 |---|---|
-| `schema_version` | `1`. It goes up only if a field changes meaning or goes away; new fields can appear at any time. |
+| `schema_version` | `1`. It goes up only if a field changes meaning or goes away. New fields can appear at any time. |
 | `source` | `download` or `manual_import`. |
 | `album_folder` | The folder the files went into. For multi-disc albums it's the album folder above the disc folders. |
 | `imported_paths` | Every file placed by this import. |
@@ -59,26 +59,45 @@ in your tool's container at the same path, or translate the prefix in your scrip
 
 [RSGain](https://github.com/complexlogic/rsgain) writes ReplayGain tags. It has no web listener of its own, so pair it
 with [webhook](https://github.com/adnanh/webhook), a small tool that runs a command when a URL is called. Debian ships
-both, so a three-line image is enough. TrackSeerr keeps existing ReplayGain tags when it retags or renames files.
+both, so a stock Debian container can install them when it starts. There's nothing to build, which also suits TrueNAS
+and Unraid. TrackSeerr keeps existing ReplayGain tags when it retags or renames files.
 
 Ready-to-copy files: [examples/rsgain](examples/rsgain/).
 
-`Dockerfile`:
+`docker-compose.yml` excerpt:
 
-```dockerfile
-FROM debian:trixie-slim
-RUN apt-get update && apt-get install -y --no-install-recommends rsgain webhook && rm -rf /var/lib/apt/lists/*
-ENTRYPOINT ["webhook", "-hooks", "/config/hooks.json", "-verbose", "-port", "9000"]
+```yaml
+  rsgain:
+    image: debian:trixie-slim
+    container_name: rsgain
+    restart: unless-stopped
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        apt-get update
+        apt-get install -y --no-install-recommends rsgain webhook gosu
+        rm -rf /var/lib/apt/lists/*
+        exec gosu 1000:1000 webhook -hooks /config/hooks.json -verbose -port 9000
+    volumes:
+      - ./rsgain:/config:ro
+      - /mnt/user/music:/music   # same path TrackSeerr uses for your library
 ```
 
-`hooks.json` (in the folder you mount at `/config`; replace `change-me` with your secret header):
+Change `1000:1000` to the user and group that own your music, so RSGain can write the tags and the files keep their
+owner. TrueNAS apps use `568:568`, and Unraid uses `99:100`. The container starts as root only to install the two
+tools. The listener and RSGain then run as that user.
+
+The container installs RSGain each time it starts, so it needs internet access then, and the first start takes a
+minute.
+
+`hooks.json`, in the folder you mount at `/config`. Replace `change-me` with your secret header:
 
 ```json
 [
   {
     "id": "rsgain",
     "execute-command": "/usr/bin/rsgain",
-    "trigger-rule-mismatch-http-response-code": 403,
     "pass-arguments-to-command": [
       { "source": "string", "name": "easy" },
       { "source": "payload", "name": "data.album_folder" }
@@ -88,19 +107,10 @@ ENTRYPOINT ["webhook", "-hooks", "/config/hooks.json", "-verbose", "-port", "900
         { "match": { "type": "value", "value": "import_completed", "parameter": { "source": "payload", "name": "event" } } },
         { "match": { "type": "value", "value": "change-me", "parameter": { "source": "header", "name": "X-TrackSeerr-Secret" } } }
       ]
-    }
+    },
+    "trigger-rule-mismatch-http-response-code": 403
   }
 ]
-```
-
-`docker-compose.yml` excerpt:
-
-```yaml
-  rsgain:
-    build: ./rsgain
-    volumes:
-      - ./rsgain:/config
-      - /mnt/user/music:/music   # same path TrackSeerr uses for your library
 ```
 
 Then set the TrackSeerr webhook URL to `http://rsgain:9000/hooks/rsgain` (both containers on the same Docker network).
@@ -114,10 +124,17 @@ To aim for a different loudness, such as -14 LUFS, put a preset file in your `/c
 
 ```ini
 [Global]
+TagMode=i
+Album=true
 TargetLoudness=-14
 ```
 
-and add `{ "source": "string", "name": "-p" }, { "source": "string", "name": "/config/loud.ini" }` after `easy` in
+Keep all four lines. Without `[Global]`, RSGain ignores the file and stays at -18. Without `TagMode=i`, it only scans your files and doesn't write the tags. `Album=true` keeps album gain on. Then add
+`{ "source": "string", "name": "-p" }, { "source": "string", "name": "/config/loud.ini" }` after `easy` in
 `hooks.json`.
 
 Check the result with `docker logs rsgain` after the next import.
+
+**Prefer to build your own image?** The examples folder also has a `Dockerfile` that installs RSGain once at build
+time. Use `build: ./rsgain` and `user: "1000:1000"` (your music's owner) in place of the `image` and `entrypoint` lines.
+Then the container needs no internet when it starts.

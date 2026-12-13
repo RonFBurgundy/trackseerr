@@ -12,11 +12,17 @@ export interface ListRowAction {
   variant?: 'default' | 'amber' | 'danger';
   disabled?: boolean;
   title?: string;
+  /** Reflects a toggled state (a checkable menu row). */
+  checked?: boolean;
+  /** A section heading in the ⋮ menu: not a real action, never shown as a key. */
+  heading?: boolean;
   onSelect: () => void;
 }
 
 export interface ListRowMonitor {
   state: MonitorLedState;
+  /** Explicit toggle state when the LED reflects a richer state (e.g. done/missing/active). */
+  checked?: boolean;
   onToggle?: () => void;
   disabled?: boolean;
   disabledReason?: string;
@@ -124,13 +130,17 @@ export const ListRow: React.FC<ListRowProps> = React.memo(({
     ? (primaryAction ? actions.filter((a) => a !== primaryAction) : actions)
     : [];
 
+  const monitorChecked = monitor
+    ? (monitor.checked ?? (monitor.state !== 'unmonitored' && monitor.state !== 'excluded'))
+    : false;
+
   const phoneMenuItems: OverflowMenuItem[] = [
     ...(monitor
       ? [
           {
             key: 'monitor',
             label: monitor.state === 'excluded' ? 'Excluded' : 'Monitored',
-            checked: monitor.state === 'monitored',
+            checked: monitorChecked,
             disabled: monitor.disabled || monitor.state === 'excluded' || !monitor.onToggle,
             title: monitor.disabledReason,
             onSelect: monitor.onToggle ?? (() => {}),
@@ -143,10 +153,14 @@ export const ListRow: React.FC<ListRowProps> = React.memo(({
       icon: a.icon,
       disabled: a.disabled,
       title: a.title,
+      checked: a.checked,
+      heading: a.heading,
       highlight: a.variant === 'amber',
       onSelect: a.onSelect,
     })),
   ];
+
+  const soloPhoneAction = phoneMenuItems.length === 1 && !monitor && actions?.length === 1 ? actions[0] : undefined;
 
   return (
     <Tag
@@ -217,7 +231,7 @@ export const ListRow: React.FC<ListRowProps> = React.memo(({
           <MonitorLed state={monitor.state} />
           <span className="hidden sm:inline-flex">
             <TactileSwitch
-              checked={monitor.state === 'monitored'}
+              checked={monitorChecked}
               disabled={monitor.disabled || monitor.state === 'excluded' || !monitor.onToggle}
               variant={monitor.state === 'excluded' ? 'danger' : 'default'}
               title={monitor.disabledReason}
@@ -240,6 +254,8 @@ export const ListRow: React.FC<ListRowProps> = React.memo(({
               icon: a.icon,
               disabled: a.disabled,
               title: a.title,
+              checked: a.checked,
+              heading: a.heading,
               highlight: a.variant === 'amber',
               onSelect: a.onSelect,
             }))}
@@ -247,7 +263,23 @@ export const ListRow: React.FC<ListRowProps> = React.memo(({
         </div>
       )}
 
-      {phoneMenuItems.length > 0 && (
+      {soloPhoneAction && (
+        <div className="sm:hidden flex items-center shrink-0">
+          <TapeDeckButton
+            type="button"
+            size="xs"
+            variant={soloPhoneAction.variant}
+            icon={soloPhoneAction.icon}
+            disabled={soloPhoneAction.disabled}
+            title={soloPhoneAction.title}
+            onClick={soloPhoneAction.onSelect}
+          >
+            {soloPhoneAction.label}
+          </TapeDeckButton>
+        </div>
+      )}
+
+      {phoneMenuItems.length > 0 && !soloPhoneAction && (
         <div className="sm:hidden shrink-0">
           <OverflowMenu
             label={`Actions for ${titleText ?? 'item'}`}

@@ -67,6 +67,7 @@ class LibraryArtistStoreMixin:
         res.pop("search_clean", None)
         res["monitored"] = bool(res.get("monitored", 1))
         res["monitored_by_hand"] = bool(res.get("monitored_by_hand", 0))
+        res["edition_pinned"] = bool(res.get("edition_pinned", 0))
         if res.get("year") is not None:
             res["year"] = int(res["year"])
         if res.get("total_tracks") is not None:
@@ -518,6 +519,10 @@ class LibraryArtistStoreMixin:
                     "UPDATE library_albums SET monitored = ?, updated_at = CURRENT_TIMESTAMP WHERE artist_id = ?",
                     (val, str(artist_id)),
                 )
+                if not monitored:
+                    self.conn.execute(
+                        "UPDATE library_albums SET collecting_since = NULL WHERE artist_id = ?", (str(artist_id),)
+                    )
                 self.conn.execute(
                     "UPDATE library_tracks SET monitored = ?, updated_at = CURRENT_TIMESTAMP WHERE artist_id = ?",
                     (val, str(artist_id)),
@@ -812,8 +817,20 @@ class LibraryArtistStoreMixin:
                 if preserve_monitored
                 else f"(SELECT {album_expr} FROM library_artists ar WHERE ar.id = a.artist_id)"
             )
+            # Automatic recomputes leave the user's own choices alone: by hand, plan "none", or "Getting it myself"
+            # albums keep their state. An explicit admin edit (``by_hand``) is itself a user choice and wins.
+            if not by_hand:
+                album_set = (
+                    "CASE WHEN a.monitored_by_hand = 1 OR a.physical_plan = 'none' OR a.collecting_since IS NOT NULL "
+                    f"THEN a.monitored ELSE {album_set} END"
+                )
             self.conn.execute(
                 f"UPDATE library_albums AS a SET monitored = {album_set}, updated_at = CURRENT_TIMESTAMP{alb_where_a}",
+                params,
+            )
+            self.conn.execute(
+                "UPDATE library_albums SET collecting_since = NULL WHERE monitored = 0 AND collecting_since IS NOT NULL"
+                + alb_where_and,
                 params,
             )
             # Tracks follow their album, except under ``existing`` / ``existing_and_future`` where past owned albums
@@ -1035,6 +1052,10 @@ class LibraryArtistStoreMixin:
                             [val, *chunk],
                         )
                     updated += max(int(cur.rowcount), 0)
+                    if not monitored:
+                        self.conn.execute(
+                            f"UPDATE library_albums SET collecting_since = NULL WHERE id IN ({marks})", chunk
+                        )
                     self._cancel_pending_profile_recompute_for_albums(chunk)
                     if cascade_tracks:
                         self.conn.execute(

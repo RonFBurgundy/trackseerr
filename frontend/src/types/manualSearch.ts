@@ -12,10 +12,12 @@ export interface ManualSearchTarget {
   trackId?: string | number | null;
   /** Links the grab to this request so it is fulfilled by the download. */
   requestId?: string | null;
+  /** True when the library album/track already has at least one file on disk (gates Reject current release). */
+  hasFiles?: boolean;
 }
 
 export type ManualSearchFilter = 'all' | 'accepted' | 'rejected';
-export type ManualSearchSort = 'default' | 'score' | 'size' | 'seeders' | 'age';
+export type ManualSearchSort = 'default' | 'score' | 'size' | 'seeders' | 'speed' | 'age';
 
 export interface IndexerSearchError {
   source: string;

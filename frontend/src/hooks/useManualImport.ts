@@ -2,17 +2,23 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { errorMessage } from '@/services/apiClient';
 import {
   commitManualImport,
+  ensureManualImportTrack,
   fingerprintManualImportFile,
   getManualImportAlbumTracks,
+  getManualImportEditionTracks,
+  getManualImportEditions,
   scanManualImport,
 } from '@/services/manualImportService';
 import type {
   CandidateTrack,
+  EditionTarget,
   ManualImportItem,
+  ManualImportResult,
   ManualImportRow,
   ManualImportScanItem,
   ManualImportScanRequest,
   ManualImportScope,
+  ManualImportSearchHit,
 } from '@/types/manualImport';
 
 export interface UseManualImportOptions {
@@ -42,7 +48,8 @@ export interface UseManualImportReturn {
   toggleRow: (key: string) => void;
   selectAll: (checked: boolean) => void;
   selectTrack: (key: string, trackId: string | null) => void;
-  changeAlbum: (key: string, albumId: string) => Promise<void>;
+  pickTarget: (key: string, hit: ManualImportSearchHit) => Promise<void>;
+  changeEdition: (key: string, releaseId: string) => Promise<void>;
   identifyRow: (key: string) => Promise<void>;
   identifyAllUnmatched: () => Promise<void>;
   commit: () => Promise<void>;
@@ -77,6 +84,7 @@ function toRow(item: ManualImportScanItem): ManualImportRow {
     checked: item.match_strength !== 'none' && selectedTrackId !== null,
     selectedTrackId,
     candidates: item.candidate_tracks,
+    target: null,
     identify: { phase: 'idle' },
     loadingTracks: false,
     result: null,
@@ -191,19 +199,157 @@ export function useManualImport({ scope, isOpen, onImported }: UseManualImportOp
     );
   }, []);
 
-  const changeAlbum = useCallback(
-    async (key: string, albumId: string): Promise<void> => {
-      const signal = controllerRef.current?.signal;
-      patchRow(key, { loadingTracks: true });
+  const pickTarget = useCallback(
+    async (key: string, hit: ManualImportSearchHit): Promise<void> => {
+      const controller = controllerRef.current ?? new AbortController();
+      controllerRef.current = controller;
+      const { signal } = controller;
+
+      if (hit.kind === 'library_album' && !hit.release_group_id) {
+        if (!hit.album_id) {
+          patchRow(key, { identify: { phase: 'failed', message: 'Missing album ID' } });
+          return;
+        }
+        patchRow(key, { loadingTracks: true, target: null });
+        try {
+          const tracks = await getManualImportAlbumTracks(hit.album_id, signal);
+          if (signal.aborted) return;
+          patchRow(key, { candidates: tracks, selectedTrackId: null, checked: false, loadingTracks: false });
+        } catch (err: unknown) {
+          if (isAbort(err) || signal.aborted) return;
+          patchRow(key, {
+            loadingTracks: false,
+            identify: { phase: 'failed', message: errorMessage(err, 'Failed to load album tracks') },
+          });
+        }
+        return;
+      }
+
+      const releaseGroupId = hit.release_group_id;
+      if (!releaseGroupId) {
+        patchRow(key, { identify: { phase: 'failed', message: 'Missing MusicBrainz release group ID' } });
+        return;
+      }
+
+      const albumId = hit.album_id ?? null;
+      const target: EditionTarget = {
+        releaseGroup: {
+          id: releaseGroupId,
+          title: hit.kind === 'mb_song' ? (hit.album_title ?? hit.title ?? '') : (hit.title ?? ''),
+          primary_type: hit.primary_type ?? null,
+          secondary_types: hit.secondary_types ?? [],
+          first_release_date: hit.first_release_date ?? null,
+          is_various: Boolean(hit.is_various),
+        },
+        albumId,
+        artistMbid: hit.artist_mbid ?? null,
+        artistName: hit.artist_name ?? 'Unknown Artist',
+        editions: [],
+        releaseId: null,
+        loadingEditions: true,
+      };
+      patchRow(key, { target, loadingTracks: true });
+
       try {
-        const tracks = await getManualImportAlbumTracks(albumId, signal);
-        if (signal?.aborted) return;
+        const { current_release_id, editions } = await getManualImportEditions(releaseGroupId, albumId, signal);
+        if (signal.aborted) return;
+        const initialReleaseId = current_release_id ?? editions[0]?.release_id ?? null;
+        const loadedTarget: EditionTarget = {
+          ...target,
+          editions,
+          releaseId: initialReleaseId,
+          loadingEditions: false,
+        };
+        patchRow(key, { target: loadedTarget });
+
+        if (hit.kind === 'mb_song') {
+          const toCheck = editions.slice(0, 6);
+          let firstTracks: CandidateTrack[] = [];
+          let matchedReleaseId: string | null = null;
+          let matchedTracks: CandidateTrack[] = [];
+          let matchedTrackId: string | null = null;
+
+          for (let i = 0; i < toCheck.length; i += 1) {
+            if (signal.aborted) return;
+            const ed = toCheck[i];
+            const tracks = await getManualImportEditionTracks(releaseGroupId, ed.release_id, albumId, signal);
+            if (signal.aborted) return;
+            if (i === 0) firstTracks = tracks;
+            const match = hit.recording_id
+              ? tracks.find((c) => c.mb_recording_id === hit.recording_id)
+              : undefined;
+            if (match) {
+              matchedReleaseId = ed.release_id;
+              matchedTracks = tracks;
+              matchedTrackId = match.id;
+              break;
+            }
+          }
+
+          if (matchedTrackId !== null && matchedReleaseId !== null) {
+            patchRow(key, {
+              target: { ...loadedTarget, releaseId: matchedReleaseId },
+              candidates: matchedTracks,
+              selectedTrackId: matchedTrackId,
+              checked: true,
+              loadingTracks: false,
+            });
+          } else {
+            patchRow(key, {
+              target: { ...loadedTarget, releaseId: editions[0]?.release_id ?? null },
+              candidates: firstTracks,
+              selectedTrackId: null,
+              checked: false,
+              loadingTracks: false,
+            });
+          }
+          return;
+        }
+
+        const tracks = initialReleaseId
+          ? await getManualImportEditionTracks(releaseGroupId, initialReleaseId, albumId, signal)
+          : albumId
+            ? await getManualImportAlbumTracks(albumId, signal)
+            : [];
+        if (signal.aborted) return;
         patchRow(key, { candidates: tracks, selectedTrackId: null, checked: false, loadingTracks: false });
       } catch (err: unknown) {
-        if (isAbort(err)) return;
+        if (isAbort(err) || signal.aborted) return;
+        setRows((prev) =>
+          prev.map((r) =>
+            r.item.file_path === key
+              ? {
+                  ...r,
+                  loadingTracks: false,
+                  target: r.target ? { ...r.target, loadingEditions: false } : null,
+                  identify: { phase: 'failed', message: errorMessage(err, 'Failed to load album tracks') },
+                }
+              : r
+          )
+        );
+      }
+    },
+    [patchRow]
+  );
+
+  const changeEdition = useCallback(
+    async (key: string, releaseId: string): Promise<void> => {
+      const target = rowsRef.current.find((r) => r.item.file_path === key)?.target;
+      if (!target) return;
+      const controller = controllerRef.current ?? new AbortController();
+      controllerRef.current = controller;
+      const { signal } = controller;
+
+      patchRow(key, { loadingTracks: true, target: { ...target, releaseId } });
+      try {
+        const tracks = await getManualImportEditionTracks(target.releaseGroup.id, releaseId, target.albumId, signal);
+        if (signal.aborted) return;
+        patchRow(key, { candidates: tracks, selectedTrackId: null, checked: false, loadingTracks: false });
+      } catch (err: unknown) {
+        if (isAbort(err) || signal.aborted) return;
         patchRow(key, {
           loadingTracks: false,
-          identify: { phase: 'failed', message: errorMessage(err, 'Failed to load album tracks') },
+          identify: { phase: 'failed', message: errorMessage(err, 'Failed to load edition tracks') },
         });
       }
     },
@@ -299,7 +445,64 @@ export function useManualImport({ scope, isOpen, onImported }: UseManualImportOp
     setCommitting(true);
     setCommitError(null);
     try {
-      const items = chosen.map(({ row, track }) => buildItem(row, track));
+      const ready: { row: ManualImportRow; track: CandidateTrack }[] = [];
+      for (const { row, track } of chosen) {
+        if (!track.id.startsWith('mb:')) {
+          ready.push({ row, track });
+          continue;
+        }
+        const target = row.target;
+        if (!target || !target.releaseId || !track.mb_recording_id) {
+          const failResult: ManualImportResult = {
+            status: 'failed',
+            source_path: row.item.file_path,
+            error: 'Missing MusicBrainz edition or recording details',
+          };
+          patchRow(row.item.file_path, { result: failResult, checked: true });
+          continue;
+        }
+        try {
+          const ensured = await ensureManualImportTrack({
+            release_group: target.releaseGroup,
+            release_id: target.releaseId,
+            recording_id: track.mb_recording_id,
+            artist_mbid: target.artistMbid,
+            artist_name: target.artistName,
+          });
+          const resolvedTrack = ensured.track;
+          setRows((prev) =>
+            prev.map((r) => {
+              if (r.item.file_path === row.item.file_path) {
+                return {
+                  ...r,
+                  selectedTrackId: resolvedTrack.id,
+                  candidates: r.candidates.map((c) => (c.id === track.id ? resolvedTrack : c)),
+                  target: r.target ? { ...r.target, albumId: ensured.album_id } : null,
+                };
+              }
+              if (r.target && r.target.releaseGroup.id === target.releaseGroup.id) {
+                return {
+                  ...r,
+                  target: { ...r.target, albumId: ensured.album_id },
+                };
+              }
+              return r;
+            })
+          );
+          ready.push({ row, track: resolvedTrack });
+        } catch (err: unknown) {
+          const failResult: ManualImportResult = {
+            status: 'failed',
+            source_path: row.item.file_path,
+            error: errorMessage(err, 'Failed to add track to library'),
+          };
+          patchRow(row.item.file_path, { result: failResult, checked: true });
+        }
+      }
+
+      if (ready.length === 0) return;
+
+      const items = ready.map(({ row, track }) => buildItem(row, track));
       const res = await commitManualImport(
         items,
         scope.kind === 'download' ? scope.downloadId : undefined,
@@ -321,7 +524,7 @@ export function useManualImport({ scope, isOpen, onImported }: UseManualImportOp
     } finally {
       setCommitting(false);
     }
-  }, [scope, chosen, duplicateKeys]);
+  }, [scope, chosen, duplicateKeys, patchRow]);
 
   return {
     rows,
@@ -342,7 +545,8 @@ export function useManualImport({ scope, isOpen, onImported }: UseManualImportOp
     toggleRow,
     selectAll,
     selectTrack,
-    changeAlbum,
+    pickTarget,
+    changeEdition,
     identifyRow,
     identifyAllUnmatched,
     commit,

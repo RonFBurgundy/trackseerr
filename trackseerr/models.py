@@ -760,6 +760,7 @@ class LibraryAlbum:
     total_tracks: Optional[int] = None
     mb_release_group_id: Optional[str] = None
     mb_release_id: Optional[str] = None
+    edition_pinned: bool = False
     genres: Optional[str] = None
     secondary_types: Optional[list[str]] = None  # MusicBrainz secondary types; None = unknown (treated as studio)
     created_at: Optional[str] = None
@@ -781,6 +782,7 @@ class LibraryAlbum:
             "total_tracks": int(self.total_tracks) if self.total_tracks is not None else None,
             "mb_release_group_id": self.mb_release_group_id,
             "mb_release_id": self.mb_release_id,
+            "edition_pinned": bool(self.edition_pinned),
             "genres": self.genres,
             "secondary_types": list(self.secondary_types) if self.secondary_types is not None else None,
             "created_at": self.created_at,
@@ -839,6 +841,8 @@ class LibraryFile:
     cutoff_met: bool = True
     date_added: Optional[str] = None
     updated_at: Optional[str] = None
+    source: Optional[str] = None
+    source_store: Optional[str] = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -855,6 +859,8 @@ class LibraryFile:
             "cutoff_met": bool(self.cutoff_met),
             "date_added": self.date_added,
             "updated_at": self.updated_at,
+            "source": self.source,
+            "source_store": self.source_store,
         }
 
 
@@ -889,6 +895,8 @@ class MediaManagementSettings:
     id: int = 1
     root_folder_path: str = "/data/music"
     staging_folder_path: str = ""
+    inbox_folder_path: str = ""
+    inbox_auto_import: bool = True
     artist_folder_format: str = "{Artist Name}"
     album_folder_format: str = "{Artist Name} - {Album Title} ({Release Year})"
     track_file_format: str = "{Track:02d} - {Track Title}"
@@ -905,6 +913,9 @@ class MediaManagementSettings:
     seed_time_limit_minutes: Optional[int] = None
     enrich_mbids: bool = True
     acoustid_api_key: Optional[str] = None
+    ticketmaster_api_key: Optional[str] = None
+    seatgeek_client_id: Optional[str] = None
+    edmtrain_api_key: Optional[str] = None
     acoustid_user_key: Optional[str] = None
     import_fingerprint: str = "all"
     import_link_musicbrainz: bool = True
@@ -923,6 +934,8 @@ class MediaManagementSettings:
             "id": self.id,
             "root_folder_path": self.root_folder_path,
             "staging_folder_path": self.staging_folder_path,
+            "inbox_folder_path": self.inbox_folder_path,
+            "inbox_auto_import": bool(self.inbox_auto_import),
             "artist_folder_format": self.artist_folder_format,
             "album_folder_format": self.album_folder_format,
             "track_file_format": self.track_file_format,
@@ -939,6 +952,9 @@ class MediaManagementSettings:
             "seed_time_limit_minutes": int(self.seed_time_limit_minutes) if self.seed_time_limit_minutes is not None else None,
             "enrich_mbids": bool(self.enrich_mbids),
             "acoustid_api_key": self.acoustid_api_key,
+            "ticketmaster_api_key": self.ticketmaster_api_key,
+            "seatgeek_client_id": self.seatgeek_client_id,
+            "edmtrain_api_key": self.edmtrain_api_key,
             "acoustid_user_key": self.acoustid_user_key,
             "import_fingerprint": str(self.import_fingerprint),
             "import_link_musicbrainz": bool(self.import_link_musicbrainz),

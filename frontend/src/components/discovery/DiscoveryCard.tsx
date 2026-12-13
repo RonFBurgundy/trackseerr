@@ -2,9 +2,8 @@ import React from 'react';
 import { Play, Pause, Plus, Check, Disc, Loader2 } from 'lucide-react';
 import type { AudioPreviewTrack, DiscoveryItem, DiscoveryStatus } from '@/types/models';
 import { MachinedCard, StatusChip, TapeDeckButton } from '@/components/ui';
-import type { StatusTone } from '@/components/ui';
 import { ArtistNameLink } from './ArtistNameLink';
-import { isOwnedStatus, isPendingStatus } from './profileItems';
+import { describeStatus } from './itemStatus';
 
 export interface DiscoveryCardProps {
   item: DiscoveryItem;
@@ -14,60 +13,8 @@ export interface DiscoveryCardProps {
   onRequest: (e: React.MouseEvent, item: DiscoveryItem) => void;
   onPlay: (track: AudioPreviewTrack) => void;
   onOpenArtist: (discoveryId: string) => void;
+  isAdmin?: boolean;
   className?: string;
-}
-
-interface ReleaseBadgeMeta {
-  tone: StatusTone;
-  label: string;
-  hint: string;
-}
-
-function formatSpineDate(releaseDate: string | null | undefined): string | null {
-  if (!releaseDate) return null;
-  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(releaseDate);
-  const date = match
-    ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
-    : new Date(releaseDate);
-  if (Number.isNaN(date.getTime())) return releaseDate;
-
-  const includeYear = date.getFullYear() !== new Date().getFullYear();
-  return new Intl.DateTimeFormat(undefined, {
-    month: 'short',
-    day: 'numeric',
-    ...(includeYear ? { year: 'numeric' } : {}),
-  })
-    .format(date)
-    .toUpperCase();
-}
-
-function getReleaseStatusMeta(
-  releaseStatus: string | null | undefined,
-  releaseDate: string | null | undefined
-): ReleaseBadgeMeta | null {
-  const formattedDate = formatSpineDate(releaseDate);
-  switch (releaseStatus) {
-    case 'upcoming':
-      return {
-        tone: 'info',
-        label: formattedDate ?? 'OUT SOON',
-        hint: formattedDate ? `Out soon · ${formattedDate}` : 'Out soon',
-      };
-    case 'missing':
-      return {
-        tone: 'attention',
-        label: formattedDate ?? 'NEW',
-        hint: formattedDate ? `New · ${formattedDate}` : 'New',
-      };
-    case 'partial':
-      return {
-        tone: 'attention',
-        label: 'PARTLY HERE',
-        hint: 'Partly in library',
-      };
-    default:
-      return null;
-  }
 }
 
 export const DiscoveryCard: React.FC<DiscoveryCardProps> = React.memo(({
@@ -78,18 +25,16 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = React.memo(({
   onRequest,
   onPlay,
   onOpenArtist,
+  isAdmin = false,
   className = '',
 }) => {
   const isArtist = item.type === 'artist';
-  const isInLibrary = isOwnedStatus(status);
-  const isMonitored = status === 'monitored';
-  const isProcessing = status === 'processing';
-  const isRequested = isPendingStatus(status) || isMonitored;
+  const { spine, chip, request } = describeStatus(item, status, isAdmin);
+  const isInLibrary = request === 'owned';
+  const isMonitored = request === 'monitored';
+  const isRequested = request === 'requested' || isMonitored;
+  const isProcessing = request === 'processing';
   const displayTitle = isArtist ? (item.title || item.artist || '') : item.title;
-  const releaseBadge = getReleaseStatusMeta(item.release_status, item.release_date);
-  const spine: ReleaseBadgeMeta | null = isInLibrary
-    ? { tone: 'success', label: 'IN LIBRARY', hint: 'In library' }
-    : releaseBadge;
 
   return (
     <MachinedCard
@@ -131,11 +76,11 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = React.memo(({
           )}
 
           {/* Top-left Status Badges (non-spine statuses) */}
-          {!isInLibrary && isRequested ? (
+          {chip === 'Requested' || chip === 'Monitored' || chip === 'Pending approval' ? (
             <span className="absolute top-2 left-2 px-2 py-0.5 rounded-[2px] text-micro font-mono font-bold bg-status-info/90 text-black shadow-md z-10">
-              {isMonitored ? 'Monitored' : 'Requested'}
+              {chip}
             </span>
-          ) : !isInLibrary && isProcessing ? (
+          ) : chip === 'Processing' ? (
             <span className="absolute top-2 left-2 px-2 py-0.5 rounded-[2px] text-micro font-mono font-bold bg-info-500/90 text-white flex items-center gap-1 shadow-md z-10">
               <span className="w-1.5 h-1.5 rounded-full bg-white animate-ping" /> Processing
             </span>
@@ -192,6 +137,16 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = React.memo(({
             >
               In Library
             </TapeDeckButton>
+          ) : request === 'collecting' ? (
+            <TapeDeckButton
+              size="sm"
+              variant="default"
+              disabled
+              className="w-full text-status-collecting border-status-collecting/30"
+              icon={<Check className="h-3.5 w-3.5" />}
+            >
+              Getting it myself
+            </TapeDeckButton>
           ) : isRequested ? (
             <TapeDeckButton
               size="sm"
@@ -200,7 +155,7 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = React.memo(({
               className="w-full text-info-400 border-info-500/30"
               icon={<Check className="h-3.5 w-3.5" />}
             >
-              {isMonitored ? 'Monitored' : 'Requested'}
+              {chip ?? (isMonitored && isAdmin ? 'Monitored' : 'Requested')}
             </TapeDeckButton>
           ) : isProcessing ? (
             <TapeDeckButton

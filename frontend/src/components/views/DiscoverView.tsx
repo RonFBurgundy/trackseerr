@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import type { ArtistDiscographyAlbum, DiscoveryItem, DiscoveryStatus, AudioPreviewTrack } from '@/types/models';
+import type { ArtistDiscographyAlbum, DiscoveryItem, DiscoveryStatus, AudioPreviewTrack, RequestItemOptions } from '@/types/models';
 import {
   ArtistProfileView,
   DiscoveryAlbumModal,
@@ -7,13 +7,17 @@ import {
   DiscoveryTrackModal,
   ForMeFeed,
   ForMeRowView,
-  effectiveStatus,
+  resolveItemStatus,
 } from '@/components/discovery';
 import type { UseDiscoveryReturn } from '@/hooks/useDiscovery';
+import { useAlbumCollecting } from '@/hooks/useAlbumCollecting';
 import { useDiscoveryAlbum } from '@/hooks/useDiscoveryAlbum';
+import { useLibraryManager } from '@/hooks/useLibraryManager';
 import { useDiscoveryTrack } from '@/hooks/useDiscoveryTrack';
 import { useForMe } from '@/hooks/useForMe';
+import { useNearbyShows } from '@/hooks/useConcerts';
 import { useToast } from '@/hooks/useToast';
+import { settingsRouteFor } from '@/hooks/useAppRoute';
 import type { AppRoute, DiscoverRoute } from '@/hooks/useAppRoute';
 import { errorMessage } from '@/services/apiClient';
 import {
@@ -36,7 +40,7 @@ export interface DiscoverViewProps {
   onPlayTrack: (track: AudioPreviewTrack) => void;
   currentPreviewTrackId?: string;
   isPreviewPlaying?: boolean;
-  onRequest: (item: DiscoveryItem) => Promise<void>;
+  onRequest: (item: DiscoveryItem, options?: RequestItemOptions) => Promise<void>;
   /** POST /api/requests/batch with kind=discography. Throws the server's quota/duplicate message. */
   onRequestDiscography: (artist: string, albums: ArtistDiscographyAlbum[]) => Promise<void>;
   requestedIds: ReadonlyMap<string, DiscoveryStatus>;
@@ -67,11 +71,32 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   const { open: openTrack, close: closeTrack } = trackDetail;
   const [requestingId, setRequestingId] = useState<string | null>(null);
   const [profileRefreshNonce, setProfileRefreshNonce] = useState<number>(0);
+  const [forMeRowRefreshNonce, setForMeRowRefreshNonce] = useState<number>(0);
   const { toast, showToast } = useToast();
+  const manager = useLibraryManager(isAdmin);
+  const afterCollectingRef = useRef<() => Promise<void>>(async () => {});
+  const collecting = useAlbumCollecting({
+    onRequest,
+    onToast: showToast,
+    onDone: () => afterCollectingRef.current(),
+  });
   const forMe = useForMe(discovery.category === 'feed' && !route.artistId && !route.forMeRow, onDropOptimistic);
 
   const { category, query, refresh: refreshDiscovery } = discovery;
   const { reload: reloadForMe } = forMe;
+  const nearbyShows = useNearbyShows(discovery.category === 'feed' && !route.artistId && !route.forMeRow, showToast);
+  const { reload: reloadShows } = nearbyShows;
+  const { refresh: refreshAlbum } = album;
+  const isFeedHome = category === 'feed' && !route.artistId && !route.forMeRow;
+  const hasArtistRoute = Boolean(route.artistId);
+  // After "Getting it myself" changes: reload the open album (library id + status) and the feed/search/row behind it.
+  afterCollectingRef.current = async (): Promise<void> => {
+    if (hasArtistRoute) setProfileRefreshNonce((n) => n + 1);
+    if (route.forMeRow) setForMeRowRefreshNonce((n) => n + 1);
+    await refreshAlbum();
+    if (isFeedHome) await reloadForMe();
+    else if (!hasArtistRoute && !route.forMeRow && category === 'search') await refreshDiscovery();
+  };
 
   // Re-fetch active search when returning to the Discover tab (useDiscovery lives in App.tsx).
   const initialSearchRef = useRef(category === 'search' && Boolean(query.trim()));
@@ -180,6 +205,10 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
       onRequestTrack={(item) => void requestWithBusy(item)}
       onOpenTrack={(item) => void openTrack(item)}
       onOpenArtist={openArtist}
+      canCollect={isAdmin && manager.state?.mode === 'native'}
+      collectingBusy={collecting.busy}
+      onSetCollecting={(next) => collecting.setCollecting(current, next)}
+      isAdmin={isAdmin}
     />
   );
 
@@ -201,6 +230,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
       onRequestAlbum={(item) => void requestWithBusy(item)}
       onOpenArtist={openArtist}
       onOpenAlbum={openAlbumOfTrack}
+      isAdmin={isAdmin}
     />
   );
 
@@ -213,8 +243,10 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
           key={route.artistId}
           discoveryId={route.artistId}
           isAdmin={isAdmin}
+          nativeMode={manager.state?.mode === 'native'}
           onBack={() => onNavigateUp(DISCOVER_HOME)}
           onNavigate={onNavigate}
+          onToast={showToast}
           onOpenAlbum={handleOpenItem}
           onOpenTrack={(item) => void openTrack(item)}
           onPlayTrack={onPlayTrack}
@@ -250,7 +282,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
         </div>
       }
     >
-      {discovery.category === 'feed' && !route.forMeRow && <RefreshBinding onRefresh={forMe.reload} />}
+      {discovery.category === 'feed' && !route.forMeRow && <RefreshBinding onRefresh={async () => { await Promise.all([forMe.reload(), reloadShows()]); }} />}
       {toastBanner}
       {discovery.category === 'feed' ? (
         route.forMeRow ? (
@@ -266,6 +298,8 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             onPlayTrack={onPlayTrack}
             onOpenArtist={openArtist}
             onDropOptimistic={onDropOptimistic}
+            refreshNonce={forMeRowRefreshNonce}
+            isAdmin={isAdmin}
           />
         ) : (
           <ForMeFeed
@@ -273,8 +307,25 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             isLoading={forMe.isLoading}
             error={forMe.error}
             builtAt={forMe.builtAt}
-            onRefresh={() => void forMe.refresh()}
-            onReload={() => void forMe.reload()}
+            onRefresh={() => {
+              void forMe.refresh();
+              void reloadShows();
+            }}
+            onReload={() => {
+              void forMe.reload();
+              void reloadShows();
+            }}
+            shows={{
+              items: nearbyShows.items,
+              locationSet: nearbyShows.locationSet,
+              radiusKm: nearbyShows.radiusKm,
+              locationLabel: nearbyShows.locationLabel,
+              lastCheckedAt: nearbyShows.lastCheckedAt,
+            }}
+            onToggleShow={async (show) => { await nearbyShows.toggleSaved(show); }}
+            onToast={showToast}
+            onOpenAccount={() => onNavigate({ tab: 'settings', sub: 'account' })}
+            onOpenTasks={isAdmin ? () => onNavigate(settingsRouteFor('system', 'tasks')) : undefined}
             onViewMore={(key) => onNavigate({ tab: 'discover', forMeRow: key })}
             onLoadMore={(key) => void forMe.loadMore(key)}
             loadingMoreByRow={forMe.loadingMore}
@@ -286,6 +337,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             onRequestClick={handleRequestClick}
             onPlayTrack={onPlayTrack}
             onOpenArtist={openArtist}
+            isAdmin={isAdmin}
           />
         )
       ) : (
@@ -314,8 +366,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
           {!discovery.isLoading && discovery.items.length > 0 && (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4">
               {discovery.items.map((item) => {
-                const resolved = effectiveStatus(item.status, item.id, requestedIds);
-                const status: DiscoveryStatus = requestingId === item.id ? 'processing' : resolved;
+                const { status } = resolveItemStatus(item, requestedIds, requestingId === item.id);
                 const isPlayingThis = currentPreviewTrackId === item.id && isPreviewPlaying;
 
                 return (
@@ -328,6 +379,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                     onRequest={handleRequestClick}
                     onPlay={onPlayTrack}
                     onOpenArtist={openArtist}
+                    isAdmin={isAdmin}
                   />
                 );
               })}

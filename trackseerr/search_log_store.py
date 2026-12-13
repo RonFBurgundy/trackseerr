@@ -5,6 +5,8 @@ Mixed into ``storage.Database`` (uses ``self._lock`` / ``self.conn``). Rows olde
 
 from __future__ import annotations
 
+import logging
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from trackseerr.list_index import SortDef, build_index
@@ -15,7 +17,27 @@ _COLUMNS = (
     "track_id", "album_id",
 )
 _WRITABLE = _COLUMNS[2:]
+logger = logging.getLogger(__name__)
 RETENTION = "-30 days"
+ATTEMPT_GAP = timedelta(minutes=30)
+
+
+def _count_attempts(stamps: list[str]) -> int:
+    """Number of clusters in sorted ``created_at`` strings; a gap over ``ATTEMPT_GAP`` starts a new attempt."""
+    attempts = 0
+    previous: datetime | None = None
+    for stamp in stamps:
+        try:
+            moment = datetime.fromisoformat(stamp.strip().replace("Z", "+00:00"))
+        except ValueError as exc:
+            logger.debug("Ignoring unparseable search_log created_at %r: %s", stamp, exc)
+            continue
+        if moment.tzinfo is None:
+            moment = moment.replace(tzinfo=timezone.utc)
+        if previous is None or moment - previous > ATTEMPT_GAP:
+            attempts += 1
+        previous = moment
+    return attempts
 
 
 class SearchLogStoreMixin:
@@ -28,6 +50,28 @@ class SearchLogStoreMixin:
             self.conn.execute(f"INSERT INTO search_log ({cols}) VALUES ({marks})", tuple(data.values()))
             self.conn.execute("DELETE FROM search_log WHERE created_at < datetime('now', ?)", (RETENTION,))
             self.conn.commit()
+
+    def album_search_attempts(self, album_ids: list[str], days: int = 14) -> dict[str, tuple[int, str]]:
+        """Whole-album search attempts per album: ``album_id -> (attempts, first_searched_at)`` within the window.
+
+        Counts rung-1 rows that belong to the album itself (no track id), errored ones included. Rows are clustered
+        into attempts: a new attempt starts when the gap to the previous row is over 30 minutes, so one album search
+        that logs a row per source (and takes a while) counts once.
+        """
+        ids = sorted({str(i) for i in album_ids if i})
+        times: dict[str, list[str]] = {}
+        for start in range(0, len(ids), 500):
+            chunk = ids[start : start + 500]
+            marks = ", ".join("?" for _ in chunk)
+            with self.reader() as conn:
+                rows = conn.execute(
+                    f"SELECT album_id, created_at FROM search_log WHERE rung = 1 AND track_id IS NULL "
+                    f"AND album_id IN ({marks}) AND created_at >= datetime('now', ?) ORDER BY album_id, created_at",
+                    (*chunk, f"-{int(days)} days"),
+                ).fetchall()
+            for row in rows:
+                times.setdefault(str(row[0]), []).append(str(row[1]))
+        return {album_id: (_count_attempts(stamps), stamps[0]) for album_id, stamps in times.items()}
 
     def _search_log_where(
         self,

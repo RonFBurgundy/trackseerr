@@ -83,6 +83,18 @@ export async function updateAdminUser(id: string, payload: UpdateUserPayload): P
   await apiRequest<unknown>(base(id), { method: 'PATCH', body: payload });
 }
 
+export async function bulkUpdatePermissions(
+  ids: string[],
+  add: number,
+  remove: number
+): Promise<Schema<'BulkPermissionsResult'>> {
+  const body: Schema<'BulkPermissionsBody'> = { ids, add, remove };
+  return apiRequest<Schema<'BulkPermissionsResult'>>('/api/admin/users/bulk-permissions', {
+    method: 'POST',
+    body,
+  });
+}
+
 export async function setUserDisabled(id: string, disabled: boolean): Promise<void> {
   await apiRequest<unknown>(`${base(id)}/${disabled ? 'disable' : 'enable'}`, { method: 'POST' });
 }

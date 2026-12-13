@@ -13,6 +13,7 @@ import requests
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 
 from trackseerr.api.dependencies import (
+    actor_id,
     get_config,
     get_db,
     get_discovery_client,
@@ -80,6 +81,10 @@ def _copy_core_annotations(
             it["request_id"] = entry["request_id"]
         else:
             it.pop("request_id", None)
+        if entry.get("request_status") is not None:
+            it["request_status"] = entry["request_status"]
+        else:
+            it.pop("request_status", None)
         if entry.get("quality") is not None:
             it["quality"] = entry["quality"]
         else:
@@ -116,6 +121,7 @@ def _annotate_via_core(
             it = dict(item)
             it["status"] = "none"
             it.pop("request_id", None)
+            it.pop("request_status", None)
             it.pop("quality", None)
             fallback.append(it)
         return fallback
@@ -233,8 +239,15 @@ def _has_no_files(avail: dict[str, Any], *, item_type: str = "") -> bool:
     return "file_count" in avail and avail["file_count"] == 0
 
 
+def _is_deleted_media_request(req: dict[str, Any]) -> bool:
+    """True when a fulfilled request's library files were deleted and it no longer blocks re-requesting."""
+    return str(req.get("status_reason") or "").strip().lower() == "files_deleted"
+
+
 def _request_status_for_item(matched_req: dict[str, Any]) -> str:
     """Maps a music_requests record status to its discovery annotation status."""
+    if _is_deleted_media_request(matched_req):
+        return "none"
     req_status = matched_req.get("status")
     if req_status in ("available", "completed"):
         return "available"
@@ -251,7 +264,9 @@ def _request_visible_to_user(
     *,
     can_manage: bool = False,
 ) -> bool:
-    """Processing/approved/available requests apply globally; pending is also visible to request managers; rejected stays owner-only."""
+    """Processing/approved/available requests apply globally; pending and deleted-media requests are visible to managers and owners; rejected stays owner-only."""
+    if _is_deleted_media_request(req):
+        return can_manage or (user_id is not None and str(req.get("user_id") or "") == user_id)
     req_status = str(req.get("status") or "").strip().lower()
     if req_status in _GLOBAL_REQUEST_STATUSES:
         return True
@@ -502,6 +517,16 @@ def _native_availability(item: dict[str, Any], db: Database) -> dict[str, Any]:
     )
 
 
+def _set_request_fields(it: dict[str, Any], matched_req: dict[str, Any]) -> None:
+    """Stamps the matched request's id and its own stored status string onto a discovery item."""
+    it["request_id"] = matched_req.get("id")
+    if _is_deleted_media_request(matched_req):
+        it["request_status"] = "deleted"
+        return
+    status = matched_req.get("status")
+    it["request_status"] = str(status) if status is not None else None
+
+
 def _apply_item_status(
     it: dict[str, Any],
     avail: Optional[dict[str, Any]],
@@ -509,24 +534,34 @@ def _apply_item_status(
 ) -> None:
     """Applies canonical library/request/monitored status fields to a single discovery item dict."""
     if avail and avail.get("in_library"):
+        if avail.get("collecting") and avail.get("status") not in ("available", "in_library"):
+            it["status"] = "collecting"
+            it["quality"] = avail.get("quality")
+            if matched_req:
+                _set_request_fields(it, matched_req)
+            return
         if not _has_no_files(avail, item_type=_item_type(it)):
             it["status"] = avail["status"]
             it["quality"] = avail.get("quality")
             if matched_req:
-                it["request_id"] = matched_req.get("id")
+                _set_request_fields(it, matched_req)
             return
-        if matched_req:
+        if matched_req and not _is_deleted_media_request(matched_req):
             it["status"] = _request_status_for_item(matched_req)
-            it["request_id"] = matched_req.get("id")
+            _set_request_fields(it, matched_req)
         elif avail.get("monitored"):
             it["status"] = "monitored"
+            if matched_req:
+                _set_request_fields(it, matched_req)
         else:
             it["status"] = "none"
+            if matched_req:
+                _set_request_fields(it, matched_req)
         return
 
     if matched_req:
         it["status"] = _request_status_for_item(matched_req)
-        it["request_id"] = matched_req.get("id")
+        _set_request_fields(it, matched_req)
     else:
         it["status"] = "none"
 
@@ -635,6 +670,10 @@ def annotate_item_statuses(
         elif lidarr_index is not None:
             avail = _lidarr_availability(it, lidarr_index)
         _apply_item_status(it, avail, matched_req)
+        if it.get("status") == "collecting" and not _is_admin(user):
+            it["status"] = "monitored"  # "getting it myself" is an admin detail; users just see it is wanted
+        if avail and avail.get("album_id") and _is_admin(user):
+            it["library_album_id"] = avail["album_id"]
         annotated.append(it)
 
     # Routing hints: link each item to its library artist (one batched lookup). Admin-only: a library id is a
@@ -690,6 +729,7 @@ def _annotate_chart_items(
     if not _is_admin(user):
         for item in annotated:
             item.pop("library_artist_id", None)
+            item.pop("library_album_id", None)
     return annotated
 
 
@@ -778,6 +818,7 @@ def _visible_items(
     if not _is_admin(user):
         for item in visible:
             item.pop("library_artist_id", None)
+            item.pop("library_album_id", None)
     return visible
 
 
@@ -888,6 +929,10 @@ def _build_for_me_feed(
         shaped = _shape_snapshot_row(raw_row, db, plex_client, config, user, context=ctx)
         if shaped is not None:
             rows.append(shaped)
+
+    # Placeholder so the client's shows row can be hidden/moved like any other row;
+    # the shows themselves come from the concerts API, never from this feed.
+    rows.append({"key": "shows", "title": "Upcoming shows near you", "kind": "shows", "items": [], "total": 0})
 
     chart_rows = _chart_rows(discovery, db, plex_client, config, user, context=ctx, slice_limit=10)
     lb_rows, lb_warming = _lb_chart_rows(discovery, db, plex_client, config, user, context=ctx, slice_limit=10)
@@ -1025,10 +1070,13 @@ def update_for_me_layout(
     user: dict[str, Any] = Depends(require_user),
 ) -> dict[str, Any]:
     """Replaces the signed-in user's Discover row order and visibility preferences."""
+    uid = actor_id(user)
+    if uid is None or uid in {"feed_token_user", "gateway_service"}:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="A real user account is required")
     try:
         rows = discover_layout.save_layout(
             db,
-            user["id"],
+            uid,
             [{"key": row.key, "hidden": row.hidden} for row in body.rows],
         )
     except ValueError as exc:
@@ -1069,6 +1117,8 @@ def _propagate_album_status_to_tracks(
     for track in annotated_tracks:
         if track.get("status") in inheritable:
             track["status"] = album_status
+            if album_status in ("requested", "processing") and annotated_album.get("request_status"):
+                track["request_status"] = annotated_album["request_status"]
     return annotated_tracks
 
 
@@ -1254,6 +1304,7 @@ def get_track(
             [track_dict, parent_album], db=db, plex_client=plex_client, config=config, user=_user
         )
         annotated_track["album_status"] = annotated_album.get("status")
+        annotated_track["album_request_status"] = annotated_album.get("request_status")
         _propagate_album_status_to_tracks(annotated_album, [annotated_track])
         return annotated_track
     return annotate_item_statuses([track_dict], db=db, plex_client=plex_client, config=config, user=_user)[0]

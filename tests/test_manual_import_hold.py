@@ -24,6 +24,8 @@ from trackseerr.models import (
     LibraryArtist,
     LibraryFile,
     LibraryTrack,
+    MusicRequest,
+    RequestStatus,
 )
 from trackseerr.storage import SCHEMA_VERSION, Database
 
@@ -455,6 +457,51 @@ def test_commit_clears_warning_only_when_all_held_files_are_done(tmp_path, db, c
     assert row["unmatched_files"] == []
 
 
+def _link_request(db: Database, status: RequestStatus = RequestStatus.PROCESSING) -> None:
+    db.create_request(MusicRequest(
+        id="req-1", user_id="admin-1", item_type="track", title="One More Time", artist="Daft Punk",
+        status=status, cutoff_met=0,
+    ))
+    db.conn.execute("UPDATE active_downloads SET request_id = 'req-1' WHERE id = 'dl-1'")
+    db.conn.commit()
+
+
+def test_commit_marks_request_available_with_file_quality(tmp_path, db, client, headers):
+    music, files = _held_download(db, tmp_path, ["a.flac"])
+    _link_request(db)
+
+    out = _commit(client, headers, [_item(files[0], "trk-1", 1, "One More Time")])
+
+    assert out["imported_count"] == 1
+    req = db.get_request("req-1")
+    assert req["status"] == "available"
+    file_row = db.get_library_file_for_track("trk-1")
+    assert req["current_quality"] == file_row["quality_name"]
+    assert bool(req["cutoff_met"]) == bool(file_row["cutoff_met"])
+    assert db.get_request_catalog_link("req-1")[0] == "trk-1"
+
+
+def test_commit_failed_item_leaves_request_open(tmp_path, db, client, headers):
+    music, files = _held_download(db, tmp_path, ["a.flac"])
+    _link_request(db)
+
+    out = _commit(client, headers, [{"source_path": str(files[0].parent / "missing.flac")}])
+
+    assert out["failed_count"] == 1
+    req = db.get_request("req-1")
+    assert req["status"] == "processing"
+    assert db.get_request_catalog_link("req-1")[0] is None
+
+
+def test_commit_leaves_rejected_request_untouched(tmp_path, db, client, headers):
+    music, files = _held_download(db, tmp_path, ["a.flac"])
+    _link_request(db, RequestStatus.REJECTED)
+
+    _commit(client, headers, [_item(files[0], "trk-1", 1, "One More Time")])
+
+    assert db.get_request("req-1")["status"] == "rejected"
+
+
 def test_commit_clears_warning_when_remaining_files_no_longer_exist(tmp_path, db, client, headers):
     music, files = _held_download(db, tmp_path, ["a.flac", "b.flac"])
     files[1].unlink()
@@ -763,4 +810,232 @@ def test_worker_compilation_import_uses_tag_artist_in_destination_path(tmp_path,
     assert len(placed) == 1
     assert "Yvonne Elliman" in str(placed[0])
     assert placed[0].name == "01 - Yvonne Elliman - If I Can't Have You.flac"
+
+
+def test_bug2_manual_import_without_download_closes_collecting_album_request(tmp_path, db, client, headers):
+    music, staging, *_ = _seed(db, tmp_path, with_download=False)
+    db.create_request(
+        MusicRequest(
+            id="req-col",
+            user_id="admin-1",
+            item_type="album",
+            title="Discovery",
+            artist="Daft Punk",
+            status=RequestStatus.PROCESSING,
+            cutoff_met=0,
+        )
+    )
+    db.set_request_catalog("req-col", status="seeded", track_id=None, album_id="alb-1")
+    db.set_request_outcome("req-col", "collecting", "Getting it myself", schedule=False)
+    db.set_album_collecting("alb-1", True)
+
+    f1 = staging / "a.flac"
+    f2 = staging / "b.flac"
+    _flac(f1)
+    _flac(f2)
+    with patch(
+        "trackseerr.api.routes.library.manual_import.inspect_audio_file",
+        return_value={"title": "t", "codec": "FLAC", "file_path": "x"},
+    ):
+        # First track only -> request stays processing and album stays collecting
+        r1 = client.post(
+            "/api/library/manual-import/commit",
+            json={"items": [_item(f1, "trk-1", 1, "One More Time")]},
+            headers=headers,
+        )
+        assert r1.status_code == 200
+        assert db.get_request("req-col")["status"] == "processing"
+        assert db.album_collecting_since("alb-1") is not None
+
+        # Second track completes album -> request closes and collecting_since clears
+        r2 = client.post(
+            "/api/library/manual-import/commit",
+            json={"items": [_item(f2, "trk-2", 2, "Aerodynamic")]},
+            headers=headers,
+        )
+        assert r2.status_code == 200
+    req = db.get_request("req-col")
+    assert req["status"] == "available"
+    assert req["status_reason"] is None
+    assert req["current_quality"] == db.get_library_file_for_track("trk-1")["quality_name"]
+    assert req["cutoff_met"] == 1
+    assert db.album_collecting_since("alb-1") is None
+
+
+def test_bug8_partial_album_import_keeps_request_open_and_preserves_album_link(tmp_path, db, client, headers):
+    _music, files = _held_download(db, tmp_path, ["a.flac", "b.flac"])
+    db.create_request(
+        MusicRequest(
+            id="req-alb",
+            user_id="admin-1",
+            item_type="album",
+            title="Discovery",
+            artist="Daft Punk",
+            status=RequestStatus.PROCESSING,
+            cutoff_met=0,
+        )
+    )
+    db.set_request_catalog("req-alb", status="seeded", track_id=None, album_id="alb-1")
+    db.conn.execute("UPDATE active_downloads SET request_id = 'req-alb' WHERE id = 'dl-1'")
+    db.conn.commit()
+
+    out1 = _commit(client, headers, [_item(files[0], "trk-1", 1, "One More Time")])
+    assert out1["download_cleared"] is False
+    assert db.get_request("req-alb")["status"] == "processing"
+    assert db.get_request_catalog_link("req-alb") == (None, "alb-1")
+
+    out2 = _commit(client, headers, [_item(files[1], "trk-2", 2, "Aerodynamic")])
+    assert out2["download_cleared"] is True
+    assert db.get_request("req-alb")["status"] == "available"
+    assert db.get_request_catalog_link("req-alb") == (None, "alb-1")
+
+
+def test_bug8_track_request_relinks_wrong_catalog_track_id(tmp_path, db, client, headers):
+    _music, files = _held_download(db, tmp_path, ["a.flac"])
+    _link_request(db)
+    db.set_request_catalog("req-1", status="seeded", track_id="trk-2", album_id="alb-1")
+
+    _commit(client, headers, [_item(files[0], "trk-1", 1, "One More Time")])
+
+    assert db.get_request("req-1")["status"] == "available"
+    assert db.get_request_catalog_link("req-1") == ("trk-1", "alb-1")
+
+
+def test_bug8_multi_file_batch_cutoff_requires_all_files_to_meet_cutoff(tmp_path, db, client, headers):
+    _music, files = _held_download(db, tmp_path, ["a.flac", "b.mp3"])
+    db.create_request(
+        MusicRequest(
+            id="req-mix",
+            user_id="admin-1",
+            item_type="album",
+            title="Discovery",
+            artist="Daft Punk",
+            status=RequestStatus.PROCESSING,
+            cutoff_met=0,
+        )
+    )
+    db.set_request_catalog("req-mix", status="seeded", track_id=None, album_id="alb-1")
+    db.conn.execute("UPDATE active_downloads SET request_id = 'req-mix' WHERE id = 'dl-1'")
+    db.conn.commit()
+
+    def _inspect_mixed(path: Path) -> dict[str, Any]:
+        if path.suffix == ".mp3":
+            return {"title": "Aerodynamic", "codec": "MP3", "bitrate": 192, "quality_full": "MP3-192", "file_path": str(path)}
+        return {"title": "One More Time", "codec": "FLAC", "quality_full": "FLAC", "file_path": str(path)}
+
+    with patch("trackseerr.api.routes.library.manual_import.inspect_audio_file", side_effect=_inspect_mixed):
+        resp = client.post(
+            "/api/library/manual-import/commit",
+            json={
+                "items": [
+                    _item(files[0], "trk-1", 1, "One More Time"),
+                    _item(files[1], "trk-2", 2, "Aerodynamic"),
+                ],
+                "download_id": "dl-1",
+            },
+            headers=headers,
+        )
+    assert resp.status_code == 200, resp.text
+    req = db.get_request("req-mix")
+    assert req["status"] == "available"
+    assert req["cutoff_met"] == 0
+
+
+@pytest.mark.parametrize("cancelled_status", ["cancelled", "canceled"])
+def test_bug8_cancelled_request_left_untouched(tmp_path, db, client, headers, cancelled_status):
+    _music, files = _held_download(db, tmp_path, ["a.flac"])
+    db.create_request(
+        MusicRequest(
+            id="req-can",
+            user_id="admin-1",
+            item_type="track",
+            title="One More Time",
+            artist="Daft Punk",
+            status=cancelled_status,
+            cutoff_met=0,
+        )
+    )
+    db.conn.execute("UPDATE active_downloads SET request_id = 'req-can' WHERE id = 'dl-1'")
+    db.conn.commit()
+
+    _commit(client, headers, [_item(files[0], "trk-1", 1, "One More Time")])
+
+    assert db.get_request("req-can")["status"] == cancelled_status
+
+
+def test_bug13_rematch_preserves_source_and_source_store(tmp_path, db, client, headers):
+    music, _staging, *_ = _seed(db, tmp_path, with_download=False)
+
+    # 1. File originally imported as purchase from bandcamp, rematched to another track (path changes)
+    p1 = music / "Daft Punk" / "Discovery" / "01 - One More Time.flac"
+    _flac(p1)
+    db.upsert_library_file(
+        LibraryFile(
+            id="f-buy",
+            track_id="trk-1",
+            file_path=str(p1),
+            relative_path="Daft Punk/Discovery/01 - One More Time.flac",
+            codec="FLAC",
+            source="purchase",
+            source_store="bandcamp",
+        )
+    )
+    with patch(
+        "trackseerr.api.routes.library.manual_import.inspect_audio_file",
+        return_value={"title": "Aerodynamic", "codec": "FLAC", "file_path": str(p1)},
+    ):
+        resp1 = client.post(
+            "/api/library/manual-import/commit",
+            json={"items": [_item(p1, "trk-2", 2, "Aerodynamic")]},
+            headers=headers,
+        )
+    assert resp1.status_code == 200, resp1.text
+    assert resp1.json()["results"][0]["rematch"] is True
+    f2 = db.get_library_file_for_track("trk-2")
+    assert f2 is not None
+    assert (f2["source"], f2["source_store"]) == ("purchase", "bandcamp")
+
+    # 2. In-place rematch (path unchanged) keeps source & source_store
+    p2 = Path(f2["file_path"])
+    with patch(
+        "trackseerr.api.routes.library.manual_import.inspect_audio_file",
+        return_value={"title": "Aerodynamic", "codec": "FLAC", "file_path": str(p2)},
+    ):
+        resp2 = client.post(
+            "/api/library/manual-import/commit",
+            json={"items": [_item(p2, "trk-2", 2, "Aerodynamic")]},
+            headers=headers,
+        )
+    assert resp2.status_code == 200, resp2.text
+    f2_again = db.get_library_file_for_track("trk-2")
+    assert f2_again is not None
+    assert (f2_again["source"], f2_again["source_store"]) == ("purchase", "bandcamp")
+
+    # 3. Scanned file (source=None) rematched to trk-1 stays source=None (not overwritten to 'manual')
+    p3 = music / "Daft Punk" / "Discovery" / "scanned.flac"
+    _flac(p3)
+    db.upsert_library_file(
+        LibraryFile(
+            id="f-scan",
+            track_id="trk-2",
+            file_path=str(p3),
+            relative_path="Daft Punk/Discovery/scanned.flac",
+            codec="FLAC",
+            source=None,
+            source_store=None,
+        )
+    )
+    with patch(
+        "trackseerr.api.routes.library.manual_import.inspect_audio_file",
+        return_value={"title": "One More Time", "codec": "FLAC", "file_path": str(p3)},
+    ):
+        resp3 = client.post(
+            "/api/library/manual-import/commit",
+            json={"items": [_item(p3, "trk-1", 1, "One More Time")]},
+            headers=headers,
+        )
+    assert resp3.status_code == 200, resp3.text
+    f1_rematched = db.get_library_file_for_track("trk-1")
+    assert f1_rematched is not None
+    assert (f1_rematched["source"], f1_rematched["source_store"]) == (None, None)
 

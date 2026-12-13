@@ -55,6 +55,8 @@ export interface CreateRequestPayload {
   foreign_id?: string;
   preview_url?: string;
   release_date?: string;
+  /** Admin album requests only: add to the library as "Getting it myself" without searching. */
+  collecting?: boolean;
 }
 
 export async function createRequest(payload: CreateRequestPayload): Promise<RequestItem> {
@@ -74,6 +76,14 @@ export async function bulkApproveRequests(
   body: Schema<'BulkApprovePayload'>
 ): Promise<Schema<'BulkApproveResult'>> {
   return apiRequest<Schema<'BulkApproveResult'>>('/api/requests/bulk-approve', {
+    method: 'POST',
+    body,
+  });
+}
+
+export async function bulkRejectRequests(ids: string[]): Promise<Schema<'BulkRejectResult'>> {
+  const body: Schema<'BulkRejectPayload'> = { ids };
+  return apiRequest<Schema<'BulkRejectResult'>>('/api/requests/bulk-reject', {
     method: 'POST',
     body,
   });

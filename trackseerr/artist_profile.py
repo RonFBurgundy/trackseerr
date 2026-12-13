@@ -128,6 +128,7 @@ class LibrarySource:
                 "track_count": int(alb.get("total_tracks") or stored.get(alb["id"], 0) or 0),
                 "track_file_count": with_files.get(alb["id"], 0),
                 "monitored": bool(alb.get("monitored", True)),
+                "collecting": bool(alb.get("collecting_since")),
                 "foreign_album_id": alb.get("foreign_album_id"),
             }
             for alb in albums
@@ -194,6 +195,14 @@ def ownership_status(have: int, total: int) -> str:
     return "partial"
 
 
+def _album_status(have: int, total: int, collecting: bool) -> str:
+    """Ownership status, or ``collecting`` when the admin is getting a not fully owned album themselves."""
+    status = ownership_status(have, total)
+    if collecting and status != "in_library":
+        return "collecting"
+    return status
+
+
 def match_discography(
     groups: dict[str, list[dict[str, Any]]], library_albums: list[dict[str, Any]]
 ) -> tuple[dict[str, list[dict[str, Any]]], list[dict[str, Any]]]:
@@ -227,7 +236,7 @@ def match_discography(
                     library_album_id=best["id"],
                     have_tracks=have,
                     total_tracks=total,
-                    status=ownership_status(have, total),
+                    status=_album_status(have, total, bool(best.get("collecting"))),
                 )
             items.append(item)
         out[group] = items
@@ -250,7 +259,7 @@ def match_discography(
                 "library_album_id": alb["id"],
                 "have_tracks": have,
                 "total_tracks": total,
-                "status": ownership_status(have, total),
+                "status": _album_status(have, total, bool(alb.get("collecting"))),
             }
         )
     return out, library_only
@@ -287,6 +296,7 @@ def _shape_top_tracks(raw: list[dict[str, Any]], annotate: Any) -> list[dict[str
         }
         if t.get("request_id") is not None:
             entry["request_id"] = t["request_id"]
+            entry["request_status"] = t.get("request_status")
         result.append(entry)
     return result
 
@@ -353,6 +363,7 @@ def _annotate_pending_albums(
             if fresh.get("request_id") is not None and fresh_status in _REQUEST_STATUSES:
                 original["status"] = fresh_status
                 original["request_id"] = fresh["request_id"]
+                original["request_status"] = fresh.get("request_status")
             elif fresh_status in ("requested", "rejected", "monitored"):
                 original["status"] = fresh_status
             elif fresh_status == "processing" and not monitored_by_id.get(lib_alb_id):
@@ -365,6 +376,7 @@ def _annotate_pending_albums(
         original["status"] = fresh_status
         if fresh.get("request_id") is not None:
             original["request_id"] = fresh["request_id"]
+            original["request_status"] = fresh.get("request_status")
         if fresh.get("quality") is not None:
             original["quality"] = fresh["quality"]
 
@@ -480,7 +492,7 @@ def warm_profile_cache(db: Database, discovery: Any, library_artist_id: str) -> 
 # identifies or manages a library object (library ids, paths, files, quality, monitoring) is deliberately absent.
 _REQUESTER_ITEM_KEYS = (
     "id", "item_type", "title", "artist", "album", "cover_url", "release_date", "record_type", "track_count",
-    "status", "request_id", "have_tracks", "total_tracks", "artist_discovery_id",
+    "status", "request_id", "request_status", "have_tracks", "total_tracks", "artist_discovery_id",
 )
 
 
@@ -497,12 +509,19 @@ def shape_for_requester(profile: dict[str, Any]) -> dict[str, Any]:
         group: [{k: it[k] for k in _REQUESTER_ITEM_KEYS if k in it} for it in profile["discography"].get(group, [])]
         for group in DISCOGRAPHY_GROUPS
     }
+    for items in discography.values():
+        for it in items:
+            if it.get("status") == "collecting":
+                it["status"] = "monitored"  # "getting it myself" is an admin detail
     owned = [
         {"title": it["title"], "year": it.get("year"), "status": "in_library"}
         for it in profile["discography"].get("library_only", [])
         if int(it.get("have_tracks") or 0) > 0
     ]
     discography["library_only"] = owned
+    top_tracks = [
+        {**t, "status": "monitored"} if t.get("status") == "collecting" else t for t in profile["top_tracks"]
+    ]
     return {
         "artist": {
             "name": artist["name"],
@@ -510,6 +529,6 @@ def shape_for_requester(profile: dict[str, Any]) -> dict[str, Any]:
             "discovery_id": artist.get("discovery_id"),
         },
         "library": None,
-        "top_tracks": profile["top_tracks"],
+        "top_tracks": top_tracks,
         "discography": discography,
     }

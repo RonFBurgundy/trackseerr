@@ -118,6 +118,8 @@ class SettingsStoreMixin:
             res["save_cover_art_file"] = bool(res.get("save_cover_art_file", 1))
             # An empty value is a deliberate "no extra import folder": download folders come from the clients.
             res["staging_folder_path"] = str(res.get("staging_folder_path") or "")
+            res["inbox_folder_path"] = str(res.get("inbox_folder_path") or "")
+            res["inbox_auto_import"] = bool(res.get("inbox_auto_import", 1))
             res["import_mode"] = str(res.get("import_mode") or "move")
             res["torrent_hardlink_tags"] = str(res.get("torrent_hardlink_tags") or "copy_and_tag")
             action = str(res.get("seed_complete_action") or "remove")
@@ -138,6 +140,9 @@ class SettingsStoreMixin:
             res["acoustid_user_key"] = (
                 str(res["acoustid_user_key"]) if res.get("acoustid_user_key") is not None else None
             )
+            res["ticketmaster_api_key"] = str(res["ticketmaster_api_key"]) if res.get("ticketmaster_api_key") is not None else None
+            res["seatgeek_client_id"] = str(res["seatgeek_client_id"]) if res.get("seatgeek_client_id") is not None else None
+            res["edmtrain_api_key"] = str(res["edmtrain_api_key"]) if res.get("edmtrain_api_key") is not None else None
             mode = str(res.get("import_fingerprint") or "all")
             res["import_fingerprint"] = mode if mode in IMPORT_FINGERPRINT_MODES else "all"
             res["import_link_musicbrainz"] = bool(res.get("import_link_musicbrainz", 1))
@@ -186,6 +191,8 @@ class SettingsStoreMixin:
             "rename_artist_folders",
             "allow_multiple_editions",
             "staging_folder_path",
+            "inbox_folder_path",
+            "inbox_auto_import",
             "import_mode",
             "torrent_hardlink_tags",
             "write_audio_tags",
@@ -200,6 +207,9 @@ class SettingsStoreMixin:
             "enrich_mbids",
             "acoustid_api_key",
             "acoustid_user_key",
+            "ticketmaster_api_key",
+            "seatgeek_client_id",
+            "edmtrain_api_key",
             "import_fingerprint",
             "import_link_musicbrainz",
             "keep_compilations_together",
@@ -270,6 +280,7 @@ class SettingsStoreMixin:
                     "keep_compilations_together",
                     "prefer_local_artwork",
                     "recycle_bin_permanent_delete",
+                    "inbox_auto_import",
                 ):
                     if v is not None:
                         updates[k] = 1 if bool(v) else 0
@@ -291,7 +302,7 @@ class SettingsStoreMixin:
                     updates[k] = float(v) if v is not None else None
                 elif k == "seed_time_limit_minutes":
                     updates[k] = int(v) if v is not None else None
-                elif k in ("acoustid_api_key", "acoustid_user_key"):
+                elif k in ("acoustid_api_key", "acoustid_user_key", "ticketmaster_api_key", "seatgeek_client_id", "edmtrain_api_key"):
                     updates[k] = str(v) if v is not None else None
                 elif k == "import_bitrate_check":
                     if v is not None:

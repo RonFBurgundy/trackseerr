@@ -300,6 +300,48 @@ class TestWantedBacklogWorker:
             assert stats["items_grabbed"] == 0
             assert test_db.get_library_track("trk-remaster")["monitored"] is False
 
+    def _seed_owned_request(self, test_db, seeded_users, *, file_cutoff_met, linked, title="Whole Lot of BS"):
+        test_db.upsert_library_artist({"id": "art-fk", "name": "Funkadelic", "monitored": True})
+        test_db.upsert_library_album({"id": "alb-fk", "artist_id": "art-fk", "title": "Cosmic Slop", "monitored": True})
+        test_db.upsert_library_track({
+            "id": "trk-fk", "album_id": "alb-fk", "artist_id": "art-fk",
+            "title": "Whole Lot of BS - 1972 Version", "monitored": True,
+        })
+        test_db.upsert_library_file({
+            "track_id": "trk-fk", "file_path": "/music/Funkadelic/bs.mp3",
+            "quality_name": "MP3-320", "cutoff_met": file_cutoff_met,
+        })
+        test_db.create_request(MusicRequest(
+            id="req-fk", user_id=seeded_users["alice"]["id"], item_type="track", title=title,
+            artist="Funkadelic", status=RequestStatus.PROCESSING,
+        ))
+        if linked:
+            test_db.set_request_catalog("req-fk", status="seeded", track_id="trk-fk", album_id="alb-fk")
+
+    def _collect_request_items(self, test_db):
+        worker = WantedBacklogWorker()
+        with patch.object(acquisition_coordinator, "search_and_grab", MagicMock()):
+            items = worker._collect_sweep_items(test_db)
+        assert items is not None
+        return [i for i in items if i[4] == "req-fk"]
+
+    def test_request_owned_below_cutoff_searches_as_upgrade(self, test_db, seeded_users):
+        self._seed_owned_request(test_db, seeded_users, file_cutoff_met=False, linked=False,
+                                 title="Whole Lot of BS - 1972 Version")
+        items = self._collect_request_items(test_db)
+        assert len(items) == 1
+        assert items[0][7] is not None
+        req = test_db.get_request("req-fk")
+        assert req["cutoff_met"] == 0
+        assert req["current_quality"]
+
+    def test_request_linked_track_file_counts_as_owned(self, test_db, seeded_users):
+        self._seed_owned_request(test_db, seeded_users, file_cutoff_met=True, linked=True,
+                                 title="Totally Different Title")
+        assert self._collect_request_items(test_db) == []
+        req = test_db.get_request("req-fk")
+        assert req["status"] == "available"
+
     def test_missing_sweep_keeps_monitoring_when_multiple_editions_allowed(self, test_db, seeded_users):
         """Setting allow_multiple_editions True keeps missing tracks monitored and searched."""
         test_db.update_media_management_settings({"allow_multiple_editions": True})
@@ -1691,3 +1733,188 @@ class TestSearchReadinessGate:
             assert res.get("items_checked") == 1
             mock_sweep.assert_called_once()
 
+
+def test_bug6_rss_skips_held_release_blocklist_and_exclusions(test_db, seeded_users):
+    """RSSSyncWorker rejects candidates previously held for the request, blocklisted, or excluded."""
+    worker = RSSSyncWorker()
+    test_db.create_indexer({
+        "id": "idx-rss-b6",
+        "name": "Local Indexer",
+        "indexer_type": "torznab",
+        "host_url": "http://127.0.0.1:9696",
+        "enabled": True,
+    })
+    test_db.create_download_client({
+        "id": "c-qbit-b6",
+        "name": "qBittorrent",
+        "driver_type": "qbittorrent",
+        "host_url": "http://127.0.0.1:8080",
+        "enabled": True,
+        "priority": 1,
+    })
+    uid = seeded_users["bob"]["id"]
+    test_db.create_request(
+        MusicRequest(
+            id="req-held", user_id=uid, item_type="album",
+            title="Discovery", artist="Daft Punk", album="Discovery", status=RequestStatus.PROCESSING,
+        )
+    )
+    test_db.create_request(
+        MusicRequest(
+            id="req-blk", user_id=uid, item_type="album",
+            title="Homework", artist="Daft Punk", album="Homework", status=RequestStatus.PROCESSING,
+        )
+    )
+    test_db.create_request(
+        MusicRequest(
+            id="req-exc", user_id=uid, item_type="album",
+            title="Human After All", artist="Daft Punk", album="Human After All", status=RequestStatus.PROCESSING,
+        )
+    )
+    # 1. Held release for req-held
+    test_db.record_download_event(
+        "held", request_id="req-held", release_title="Daft Punk - Discovery (2001) [FLAC]", info_hash="heldhash1",
+    )
+    # 2. Blocklisted release for req-blk
+    test_db.add_to_blocklist(source_title="Daft Punk - Homework (1997) [FLAC]", info_hash="blkhash2", reason="bad")
+    # 3. Exclusion for req-exc
+    test_db.add_exclusion("album", "Daft Punk", "Human After All")
+
+    candidates = [
+        AcquisitionSearchResult(
+            download_id="dl-held", title="Daft Punk - Discovery (2001) [FLAC]",
+            artist="Daft Punk", album="Discovery", size_bytes=300_000_000, protocol="torrent",
+            download_url="magnet:?xt=urn:btih:heldhash1",
+        ),
+        AcquisitionSearchResult(
+            download_id="dl-blk", title="Daft Punk - Homework (1997) [FLAC]",
+            artist="Daft Punk", album="Homework", size_bytes=300_000_000, protocol="torrent",
+            download_url="magnet:?xt=urn:btih:blkhash2",
+        ),
+        AcquisitionSearchResult(
+            download_id="dl-exc", title="Daft Punk - Human After All (2005) [FLAC]",
+            artist="Daft Punk", album="Human After All", size_bytes=300_000_000, protocol="torrent",
+        ),
+    ]
+    mock_idx = MagicMock()
+    mock_idx.fetch_recent.return_value = candidates
+    mock_dl = MagicMock()
+    with patch("trackseerr.backlog_worker.get_indexer_driver", return_value=mock_idx), patch(
+        "trackseerr.backlog_worker.get_acquisition_driver", return_value=mock_dl
+    ):
+        stats = worker.poll_once(test_db)
+    assert stats["releases_scanned"] == 3
+    assert stats["grabs_triggered"] == 0
+    mock_dl.download.assert_not_called()
+
+
+def test_bug10_skip_owned_track_request_marks_available_when_upgrades_disabled(test_db, seeded_users):
+    """_skip_owned_track_request marks owned below-cutoff track requests AVAILABLE when upgrades are disabled."""
+    worker = WantedBacklogWorker()
+    worker.pace_delay = 0.0
+    test_db.create_indexer({
+        "id": "idx-b10", "name": "Indexer", "indexer_type": "torznab", "host_url": "http://127.0.0.1:9696", "enabled": True,
+    })
+    test_db.create_download_client({
+        "id": "c-b10", "name": "qBit", "driver_type": "qbittorrent", "host_url": "http://127.0.0.1:8080", "enabled": True,
+    })
+    test_db.upsert_library_artist({"id": "art-b10", "name": "Artist B10", "monitored": False})
+    test_db.upsert_library_album({"id": "alb-b10", "artist_id": "art-b10", "title": "Album B10", "monitored": False})
+    test_db.upsert_library_track({
+        "id": "trk-b10", "album_id": "alb-b10", "artist_id": "art-b10",
+        "title": "Song B10", "track_number": 1, "disc_number": 1, "monitored": False,
+    })
+    test_db.upsert_library_file({
+        "id": "f-b10", "track_id": "trk-b10", "file_path": "/music/b10.mp3",
+        "relative_path": "b10.mp3", "codec": "mp3", "quality_name": "MP3 192", "size_bytes": 1000, "cutoff_met": False,
+    })
+    uid = seeded_users["alice"]["id"]
+
+    # Case 1: global enable_quality_upgrades = False
+    test_db.get_media_management_settings()
+    test_db.update_media_management_settings({"enable_quality_upgrades": False})
+    test_db.create_request(
+        MusicRequest(
+            id="req-b10-global", user_id=uid, item_type="track",
+            title="Song B10", artist="Artist B10", album="Album B10", status=RequestStatus.PROCESSING,
+        )
+    )
+    test_db.set_request_catalog("req-b10-global", status="matched", track_id="trk-b10", album_id="alb-b10")
+    with patch.object(acquisition_coordinator, "search_and_grab") as mock_grab:
+        worker._sweep(test_db)
+    mock_grab.assert_not_called()
+    stored = test_db.get_request("req-b10-global")
+    assert stored is not None and stored["status"] == "available" and stored["cutoff_met"] == 0
+
+    # Case 2: global enable_quality_upgrades = True, profile upgrade_allowed = False
+    test_db.delete_request("req-b10-global")
+    test_db.update_media_management_settings({"enable_quality_upgrades": True})
+    no_upg_prof = test_db.upsert_quality_profile({
+        "id": "prof-no-upg", "name": "No Upgrades", "cutoff": "FLAC", "items": [], "upgrade_allowed": False,
+    })
+    test_db.create_request(
+        MusicRequest(
+            id="req-b10-prof", user_id=uid, item_type="track",
+            title="Song B10", artist="Artist B10", album="Album B10",
+            status=RequestStatus.PROCESSING, quality_profile_id=no_upg_prof["id"],
+        )
+    )
+    test_db.set_request_catalog("req-b10-prof", status="matched", track_id="trk-b10", album_id="alb-b10")
+    with patch.object(acquisition_coordinator, "search_and_grab") as mock_grab:
+        worker._sweep(test_db)
+    mock_grab.assert_not_called()
+    stored_prof = test_db.get_request("req-b10-prof")
+    assert stored_prof is not None and stored_prof["status"] == "available" and stored_prof["cutoff_met"] == 0
+
+    # Case 3: when both global and profile upgrades are allowed, it stays processing and searches as an upgrade
+    test_db.delete_request("req-b10-prof")
+    test_db.create_request(
+        MusicRequest(
+            id="req-b10-upg", user_id=uid, item_type="track",
+            title="Song B10", artist="Artist B10", album="Album B10",
+            status=RequestStatus.PROCESSING,
+        )
+    )
+    test_db.set_request_catalog("req-b10-upg", status="matched", track_id="trk-b10", album_id="alb-b10")
+    with patch.object(acquisition_coordinator, "search_and_grab", return_value={"success": False}) as mock_grab:
+        worker._sweep(test_db)
+    assert mock_grab.call_count == 1
+    assert mock_grab.call_args.kwargs["request_id"] == "req-b10-upg"
+    assert mock_grab.call_args.kwargs["min_score"] is not None
+    # owned below cutoff with upgrades enabled: available (matches get_cutoff_unmet_requests), still searched
+    assert test_db.get_request("req-b10-upg")["status"] == "available"
+
+
+
+def test_owned_below_cutoff_request_is_available_when_upgrades_enabled(test_db, seeded_users):
+    worker = WantedBacklogWorker()
+    worker.pace_delay = 0.0
+    test_db.create_indexer({
+        "id": "idx-i1", "name": "Indexer", "indexer_type": "torznab", "host_url": "http://127.0.0.1:9696", "enabled": True,
+    })
+    test_db.create_download_client({
+        "id": "c-i1", "name": "qBit", "driver_type": "qbittorrent", "host_url": "http://127.0.0.1:8080", "enabled": True,
+    })
+    test_db.upsert_library_artist({"id": "art-i1", "name": "Artist I1", "monitored": False})
+    test_db.upsert_library_album({"id": "alb-i1", "artist_id": "art-i1", "title": "Album I1", "monitored": False})
+    test_db.upsert_library_track({
+        "id": "trk-i1", "album_id": "alb-i1", "artist_id": "art-i1", "title": "Song I1", "track_number": 1,
+        "disc_number": 1, "monitored": False,
+    })
+    test_db.upsert_library_file({
+        "id": "f-i1", "track_id": "trk-i1", "file_path": "/music/i1.mp3", "relative_path": "i1.mp3", "codec": "mp3",
+        "quality_name": "MP3 192", "size_bytes": 1000, "cutoff_met": False,
+    })
+    test_db.update_media_management_settings({"enable_quality_upgrades": True})
+    test_db.create_request(
+        MusicRequest(
+            id="req-i1", user_id=seeded_users["alice"]["id"], item_type="track", title="Song I1", artist="Artist I1",
+            album="Album I1", status=RequestStatus.PROCESSING,
+        )
+    )
+    test_db.set_request_catalog("req-i1", status="matched", track_id="trk-i1", album_id="alb-i1")
+    with patch.object(acquisition_coordinator, "search_and_grab", return_value={"success": False}) as mock_grab:
+        worker._sweep(test_db)
+    assert mock_grab.call_args.kwargs["min_score"] is not None
+    stored = test_db.get_request("req-i1")
+    assert stored["status"] == "available" and stored["cutoff_met"] == 0

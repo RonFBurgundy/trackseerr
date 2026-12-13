@@ -78,6 +78,8 @@ export interface FlatListProps<T> {
   layout?: 'table' | 'card';
   rowMenu?: (item: T) => OverflowMenuItem[];
   rowMenuLabel?: (item: T) => string;
+  /** A row-owned ⋮ (with its own dialogs) that replaces the one built from `rowMenu`. */
+  rowMenuNode?: (item: T) => React.ReactNode;
   rowMonitor?: (item: T) => React.ReactNode;
   rowDetails?: (item: T) => React.ReactNode | null;
   rowAttention?: (item: T) => { label: string; onSelect: () => void } | null;
@@ -393,6 +395,7 @@ export function FlatList<T>({
   layout = 'table',
   rowMenu,
   rowMenuLabel,
+  rowMenuNode,
   rowMonitor,
   rowDetails,
   rowAttention,
@@ -690,6 +693,7 @@ export function FlatList<T>({
                             onToggle={() => toggleKey(key)}
                             menu={rowMenu ? rowMenu(item) : undefined}
                             menuLabel={rowMenuLabel ? rowMenuLabel(item) : 'Row actions'}
+                            menuNode={rowMenuNode ? rowMenuNode(item) : undefined}
                             monitor={rowMonitor ? rowMonitor(item) : undefined}
                             details={rowDetails ? rowDetails(item) : null}
                             attention={rowAttention ? rowAttention(item) : null}

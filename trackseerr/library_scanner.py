@@ -950,6 +950,14 @@ class LibraryScanner:
         # Step f: Notify media servers if scan was not cancelled
         if not self._stop_event.is_set():
             request_library_refresh(as_media_server(run.plex_client), reason="library scan")
+            try:
+                run.db.close_fulfilled_catalog_requests()
+                run.db.clear_collected_albums()
+            except sqlite3.Error as exc:
+                logger.warning(
+                    "LibraryScanner: Failed to clear completed 'getting it myself' albums: %s",
+                    safe_exc(exc),
+                )
 
         # Step g: Conclude scan
         if not self._stop_event.is_set():

@@ -40,7 +40,7 @@ from trackseerr.recycle_bin import (
     restore_recycled,
 )
 from trackseerr.import_quality_check import CHECK_OFF, check_files, normalize_check_mode
-from trackseerr.item_history import TRIGGER_MANUAL, download_trigger_kwargs, emit
+from trackseerr.item_history import TRIGGER_ISSUE, TRIGGER_MANUAL, download_trigger_kwargs, emit
 from trackseerr.library_health import clear_weak_match, record_weak_match
 from trackseerr.library_monitoring import NATIVE_MONITOR_OPTIONS
 from trackseerr.library import (
@@ -53,6 +53,7 @@ from trackseerr.library import (
 from trackseerr.track_credits import tag_artist_from_credits
 from trackseerr.models import (
     DownloadStatus,
+    IssueType,
     NotificationEvent,
     RequestStatus,
 )
@@ -808,7 +809,7 @@ def _select_files_for_album(job: _ImportJob) -> list[Path]:
 
 
 
-from trackseerr.acquisition_catalog import ImportCatalogMixin
+from trackseerr.acquisition_catalog import ImportCatalogMixin, _imported_album_ids
 
 
 def _find_importing_twin(db: Database, job: _ImportJob) -> Optional[str]:
@@ -965,6 +966,21 @@ class ImportPipelineMixin(ImportCatalogMixin):
         self._record_imported_files(db, ctx, job)
         self._upsert_native_catalog(db, ctx, job)
         self._complete_request(db, ctx, job)
+        if ctx.media_settings.get("library_mode") != "lidarr":
+            try:
+                scoped_albums = _imported_album_ids(db, job.imported_paths)
+                scoped_tracks = [
+                    str(f["track_id"])
+                    for f in (db.get_library_file_by_path(p) for p in job.imported_paths)
+                    if f and f.get("track_id")
+                ]
+                if scoped_albums or scoped_tracks:
+                    db.close_fulfilled_catalog_requests(album_ids=scoped_albums, track_ids=scoped_tracks)
+                else:
+                    db.close_fulfilled_catalog_requests()
+                db.clear_collected_albums()
+            except sqlite3.Error as exc:
+                logger.warning("Failed to clear completed 'getting it myself' albums: %s", safe_exc(exc))
         self._settle_download(db, ctx, job, stats)
 
     def _ensure_sync_state(self) -> None:
@@ -1659,7 +1675,7 @@ class ImportPipelineMixin(ImportCatalogMixin):
         file_album = str(metadata.get("album") or "")
         if version_words(f"{file_title} {file_album}") != version_words(f"{owned_title} {owned_album_title}"):
             return None, False
-        if self._existing_file_blocks_placement(db, job, af, metadata, trk):
+        if self._existing_file_blocks_placement(db, job, af, metadata, trk, from_owned_upgrade=True):
             return None, True
         self._apply_matched_track(db, ctx, job, metadata, trk)
         return trk, False
@@ -1762,7 +1778,12 @@ class ImportPipelineMixin(ImportCatalogMixin):
             reject_count = 0
 
         if reject_count >= 3:
-            msg = f"Wrong version three times — check this one by hand: {job.held_msg}"
+            held_msg = str(job.held_msg or "").removeprefix("Retried import: ")
+            msg = f"Wrong version three times — check this one by hand: {held_msg}"
+            if str(job.item.get("error_message") or "").startswith("Retried import") and not msg.startswith(
+                "Retried import: "
+            ):
+                msg = f"Retried import: {msg}"
             db.update_download_status(
                 job.download_id, status=DownloadStatus.WARNING.value, error_message=msg
             )
@@ -1780,6 +1801,10 @@ class ImportPipelineMixin(ImportCatalogMixin):
             msg = f"Wrong song ({fp_title} / {fp_artist}); blocklisted and searching again"
         else:
             msg = f"Different version ({file_title} / {file_album}); blocklisted and searching again"
+        if str(job.item.get("error_message") or "").startswith("Retried import") and not msg.startswith(
+            "Retried import: "
+        ):
+            msg = f"Retried import: {msg}"
         db.update_download_status(
             job.download_id, status=DownloadStatus.WARNING.value, error_message=msg
         )
@@ -1930,22 +1955,47 @@ class ImportPipelineMixin(ImportCatalogMixin):
         )
         return new_res.score > floor
 
+    @staticmethod
+    def _is_audio_quality_issue(db: Database, issue_id: Optional[str]) -> bool:
+        """True when ``issue_id`` refers to an audio_quality issue (which requires a strictly better replacement)."""
+        if not issue_id:
+            return False
+        issue = db.get_issue(issue_id)
+        return bool(issue and issue.get("issue_type") == IssueType.AUDIO_QUALITY.value)
+
     @classmethod
     def _is_strict_upgrade(
         cls, db: Database, job: _ImportJob, existing: dict[str, Any], metadata: dict[str, Any]
     ) -> bool:
         """True when the new file may replace the one on disk for the download's own track.
 
-        An explicit issue replacement always may. When the new file's quality or the quality profile cannot be
-        evaluated there is nothing to compare, so the grab replaces as it always did. When the download's release
-        title parses to the same quality as the file's codec, score it against ``current_upgrade_floor`` just like
-        the backlog search so same-tier higher-format-score upgrades are accepted; otherwise compare tiers.
+        An explicit non-audio-quality issue replacement always may, and so does a grab picked by hand (an interactive
+        search or a rejected-release replacement, trigger ``manual`` or non-audio-quality ``issue``): the admin chose it,
+        so a same-quality file replaces the old one. Automatic grabs and ``audio_quality`` issue replacements keep the
+        rules below. When the new file's quality or the quality profile cannot be evaluated there is nothing to compare,
+        so the grab replaces as it always did. When the download's release title parses to the same quality as the file's
+        codec, score it against ``current_upgrade_floor`` just like the backlog search so same-tier higher-format-score
+        upgrades are accepted; otherwise compare tiers.
         """
+        issue_id: Optional[str] = None
         try:
-            if db.get_download_replacement_issue(str(job.download_id)):
+            issue_id = db.get_download_replacement_issue(str(job.download_id))
+            if issue_id and not cls._is_audio_quality_issue(db, issue_id):
                 return True
         except sqlite3.Error as exc:
             logger.warning("Could not look up replacement issue for %s: %s", job.download_id, safe_exc(exc))
+        try:
+            grab_trigger = db.get_download_grab_trigger(str(job.download_id))
+            if grab_trigger == TRIGGER_MANUAL:
+                logger.info("Replacing %s: chosen by hand", job.download_id)
+                return True
+            if grab_trigger == TRIGGER_ISSUE:
+                ref_issue_id = issue_id or (download_trigger_kwargs(db, job.download_id) or {}).get("trigger_ref")
+                if not cls._is_audio_quality_issue(db, ref_issue_id):
+                    logger.info("Replacing %s: chosen by hand", job.download_id)
+                    return True
+        except sqlite3.Error as exc:
+            logger.warning("Could not look up grab trigger for %s: %s", job.download_id, safe_exc(exc))
         new_quality = _quality_from_codec(metadata)
         old_quality = str(existing.get("quality_name") or "")
         if not new_quality:
@@ -1978,8 +2028,44 @@ class ImportPipelineMixin(ImportCatalogMixin):
         if not job.duplicate_owned_track_id and track.get("id"):
             job.duplicate_owned_track_id = str(track["id"])
 
+    @staticmethod
+    def _is_wanted_song_match(
+        db: Database,
+        job: _ImportJob,
+        matched_track: dict[str, Any],
+        *,
+        from_owned_upgrade: bool = False,
+        existing_file: Optional[dict[str, Any]] = None,
+    ) -> bool:
+        """True when ``matched_track`` is the song this download wanted (by ID or title for unlinked/upgrade matches)."""
+        track_id = str(matched_track.get("id") or "")
+        wanted_id = str(job.item.get("track_id") or "")
+        if wanted_id and track_id and track_id == wanted_id:
+            return True
+        if str(job.item.get("item_type") or "track").lower() == "album" and not wanted_id:
+            return False
+        if existing_file is None or existing_file.get("cutoff_met"):
+            return False
+        if not wanted_id or from_owned_upgrade or db.get_library_file_for_track(wanted_id) is None:
+            wanted_title, wanted_dur = wanted_song(db, job.item)
+            if not wanted_title or not same_song_title(matched_track.get("title"), wanted_title):
+                return False
+            matched_dur = matched_track.get("duration_seconds")
+            if wanted_dur and matched_dur and float(wanted_dur) > 0 and float(matched_dur) > 0:
+                if abs(float(wanted_dur) - float(matched_dur)) > 5.0:
+                    return False
+            return True
+        return False
+
     def _existing_file_blocks_placement(
-        self, db: Database, job: _ImportJob, af: Path, metadata: dict[str, Any], matched: dict[str, Any]
+        self,
+        db: Database,
+        job: _ImportJob,
+        af: Path,
+        metadata: dict[str, Any],
+        matched: dict[str, Any],
+        *,
+        from_owned_upgrade: bool = False,
     ) -> bool:
         """True (and the file is booked as a duplicate) when ``matched`` already has a file this one must not replace."""
         track_id = str(matched.get("id") or "")
@@ -1987,7 +2073,7 @@ class ImportPipelineMixin(ImportCatalogMixin):
         if existing is None:
             return False
         wanted_id = str(job.item.get("track_id") or "")
-        own_track = not wanted_id or track_id == wanted_id
+        own_track = not wanted_id or track_id == wanted_id or from_owned_upgrade
         if own_track and self._is_strict_upgrade(db, job, existing, metadata):
             return False
         logger.info(
@@ -1997,7 +2083,9 @@ class ImportPipelineMixin(ImportCatalogMixin):
             matched.get("title"),
         )
         self._book_duplicate(job, matched, af)
-        if wanted_id and track_id == wanted_id:
+        if self._is_wanted_song_match(
+            db, job, matched, from_owned_upgrade=from_owned_upgrade, existing_file=existing
+        ):
             job.duplicate_not_upgrade = True
         return True
 
@@ -2076,8 +2164,7 @@ class ImportPipelineMixin(ImportCatalogMixin):
                     matched_expected_track.get("title") or desired_path.name,
                 )
                 self._book_duplicate(job, matched_expected_track, af)
-                wanted_id = str(job.item.get("track_id") or "")
-                if wanted_id and wanted_id == str(matched_expected_track.get("id") or ""):
+                if self._is_wanted_song_match(db, job, matched_expected_track, existing_file=existing):
                     job.duplicate_not_upgrade = True
                 return "duplicate"
             if _is_recording_twin(owner, matched_expected_track):
@@ -2761,6 +2848,84 @@ class ImportPipelineMixin(ImportCatalogMixin):
             **provenance,
         )
 
+    @staticmethod
+    def _any_owner_file(db: Database, *track_ids: Optional[str]) -> Optional[dict[str, Any]]:
+        """Return the first LibraryFile row among candidate owner track IDs regardless of cutoff status."""
+        seen: set[str] = set()
+        for raw_id in track_ids:
+            if not raw_id:
+                continue
+            tid = str(raw_id)
+            if tid in seen:
+                continue
+            seen.add(tid)
+            try:
+                f = db.get_library_file_for_track(tid)
+            except sqlite3.Error as exc:
+                logger.warning("Failed to lookup file for track %s: %s", tid, exc)
+                continue
+            if f is not None:
+                return f
+        return None
+
+    def _restore_below_cutoff_request(
+        self, db: Database, job: _ImportJob, track_id: Optional[str]
+    ) -> None:
+        """Restore a regressed processing/pending request to AVAILABLE (cutoff_met=0) when an owned file exists."""
+        req_id = job.item.get("request_id")
+        if not req_id:
+            return
+        owner_file = self._any_owner_file(
+            db,
+            job.duplicate_owned_track_id,
+            str(track_id) if track_id else None,
+        )
+        if owner_file is None:
+            return
+        try:
+            req = db.get_request(str(req_id))
+            if req and req.get("status") in (
+                RequestStatus.PROCESSING.value,
+                RequestStatus.PENDING.value,
+            ):
+                db.update_request_status(str(req_id), RequestStatus.AVAILABLE.value)
+                quality = owner_file.get("quality_name") or req.get("current_quality")
+                db.update_request_quality(str(req_id), current_quality=quality, cutoff_met=0)
+        except sqlite3.Error as exc:
+            logger.warning("Failed to restore below-cutoff request %s to available: %s", req_id, exc)
+
+    @staticmethod
+    def _record_unsatisfied_duplicate_strike(
+        db: Database,
+        job: _ImportJob,
+        owned_title: str,
+    ) -> None:
+        """Pause a request after 3 unsatisfied duplicate discards for the same owned track."""
+        req_id = job.item.get("request_id")
+        if not req_id:
+            return
+        owned_key = str(getattr(job, "duplicate_owned_track_id", None) or owned_title or "unknown")
+        kv_key = f"dup_discard:{req_id}:{owned_key}"
+        try:
+            raw_count = db.get_kv(kv_key)
+            try:
+                prev = int(raw_count) if raw_count is not None else 0
+            except (TypeError, ValueError):
+                prev = 0
+            count = prev + 1
+            db.set_kv(kv_key, str(count))
+            if count >= 3:
+                db.set_request_outcome(
+                    str(req_id),
+                    reason="duplicate_mismatch",
+                    message=(
+                        f"Downloaded a file already owned as '{owned_title}' three times — check this request by hand"
+                    ),
+                    schedule=False,
+                )
+        except sqlite3.Error as exc:
+            logger.warning("Failed to record duplicate discard strike for request %s: %s", req_id, exc)
+
     def _settle_not_better_duplicate(self, db: Database, job: _ImportJob) -> None:
         """Settle an own-track not-better discard without poisoning upgrade history or crediting Soulseek."""
         track_id = job.item.get("track_id")
@@ -2780,6 +2945,8 @@ class ImportPipelineMixin(ImportCatalogMixin):
             is not None
         ):
             self._mark_duplicate_request_satisfied(db, job, None, track_id)
+        else:
+            self._restore_below_cutoff_request(db, job, track_id)
         self._blocklist_duplicate(db, job, status_msg)
         self._emit_duplicate_event(db, job, track_id, status_msg)
 
@@ -2857,6 +3024,8 @@ class ImportPipelineMixin(ImportCatalogMixin):
                 else f"Already own this file's song as {owned_title}"
             )
             self._blocklist_duplicate(db, job, reason)
+            if not satisfied:
+                self._record_unsatisfied_duplicate_strike(db, job, owned_title)
 
         self._emit_duplicate_event(db, job, track_id, status_msg)
 

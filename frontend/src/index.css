@@ -20,6 +20,7 @@
   --status-success: #22c55e;
   --status-error: #ef4444;
   --status-info: #60a5fa;
+  --status-collecting: #a78bfa;
   --text-scale: 1;
 }
 
@@ -107,6 +108,18 @@ body,
   cursor: pointer;
   position: relative;
   user-select: none;
+}
+
+/* Out-link key (opens another site): pink tint on the same bevelled key. */
+.tape-deck-btn.tape-deck-btn--external {
+  background: rgba(186, 71, 143, 0.2);
+  border: 1px solid rgba(186, 71, 143, 0.4);
+  color: #e599cf;
+}
+
+.tape-deck-btn.tape-deck-btn--external:hover:not(:disabled) {
+  background: rgba(186, 71, 143, 0.3);
+  color: #e599cf;
 }
 
 .tape-deck-btn:hover:not(:disabled) {

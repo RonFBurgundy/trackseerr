@@ -521,10 +521,10 @@ def test_core_annotate_endpoint_returns_canonical_statuses(db, tmp_path):
     res_alice = client.post("/api/library/availability/annotate", content=body, headers=alice_headers)
     assert res_alice.status_code == 200
     alice_items = res_alice.json()["items"]
-    assert [set(it.keys()) for it in alice_items] == [{"id", "status", "request_id", "quality"}] * 3
-    assert alice_items[0] == {"id": "deezer:album:proc", "status": "processing", "request_id": "req-proc", "quality": None}
-    assert alice_items[1] == {"id": "deezer:album:mon", "status": "monitored", "request_id": None, "quality": None}
-    assert alice_items[2] == {"id": "deezer:track:rej", "status": "rejected", "request_id": "req-rej", "quality": None}
+    assert [set(it.keys()) for it in alice_items] == [{"id", "status", "request_id", "request_status", "quality"}] * 3
+    assert alice_items[0] == {"id": "deezer:album:proc", "status": "processing", "request_id": "req-proc", "request_status": "processing", "quality": None}
+    assert alice_items[1] == {"id": "deezer:album:mon", "status": "monitored", "request_id": None, "request_status": None, "quality": None}
+    assert alice_items[2] == {"id": "deezer:track:rej", "status": "rejected", "request_id": "req-rej", "request_status": "rejected", "quality": None}
 
     # Bob does not own Alice's rejected request -> rejected is hidden from Bob ("none"), processing/monitored visible
     bob_headers = {
@@ -536,7 +536,7 @@ def test_core_annotate_endpoint_returns_canonical_statuses(db, tmp_path):
     bob_items = res_bob.json()["items"]
     assert bob_items[0]["status"] == "processing"
     assert bob_items[1]["status"] == "monitored"
-    assert bob_items[2] == {"id": "deezer:track:rej", "status": "none", "request_id": None, "quality": None}
+    assert bob_items[2] == {"id": "deezer:track:rej", "status": "none", "request_id": None, "request_status": None, "quality": None}
 
 
 def test_core_annotate_caps_items(db, tmp_path):

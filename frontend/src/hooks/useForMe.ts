@@ -230,7 +230,8 @@ export interface UseForMeRowReturn {
 /** Paginates a single "For Me" row in pages of 20 items. */
 export function useForMeRow(
   key: string | undefined,
-  onItemsFetched?: (ids: readonly string[]) => void
+  onItemsFetched?: (ids: readonly string[]) => void,
+  refreshNonce = 0
 ): UseForMeRowReturn {
   const [row, setRow] = useState<ForMeRow | null>(null);
   const [items, setItems] = useState<DiscoveryItem[]>([]);
@@ -294,7 +295,7 @@ export function useForMeRow(
     return () => {
       cancelled = true;
     };
-  }, [key]);
+  }, [key, refreshNonce]);
 
   const total = row?.total ?? 0;
   const hasMore = row !== null && items.length < total;

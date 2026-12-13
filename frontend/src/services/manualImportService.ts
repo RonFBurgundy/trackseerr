@@ -1,13 +1,15 @@
 import { apiRequest } from './apiClient';
-import type { AlbumItem } from '@/types/models';
 import type {
   CandidateTrack,
   FingerprintResponse,
-  ManualImportAlbumHit,
   ManualImportCommitResponse,
+  ManualImportEditionsResponse,
+  ManualImportEnsureTrackRequest,
+  ManualImportEnsureTrackResponse,
   ManualImportItem,
   ManualImportScanItem,
   ManualImportScanRequest,
+  ManualImportSearchResponse,
 } from '@/types/manualImport';
 
 const BASE = '/api/library/manual-import';
@@ -28,19 +30,48 @@ export async function getManualImportAlbumTracks(albumId: string, signal?: Abort
   return res ?? [];
 }
 
-/** Album search for the row picker; uses the catalog list endpoint (plain array, `query` filter). */
-export async function searchManualImportAlbums(q: string, signal?: AbortSignal): Promise<ManualImportAlbumHit[]> {
-  const res = await apiRequest<AlbumItem[] | null>(
-    `/api/library/albums?query=${encodeURIComponent(q)}&limit=20`,
-    { signal }
-  );
-  return (res ?? []).map((a) => ({
-    id: String(a.id),
-    title: a.title ?? '',
-    artist_id: String(a.artist_id ?? ''),
-    artist_name: a.artist_name ?? 'Unknown Artist',
-    year: a.year ?? (a.release_date ? Number.parseInt(a.release_date.slice(0, 4), 10) || null : null),
-  }));
+/** Search library albums, MusicBrainz albums, and MusicBrainz songs for the row target picker. */
+export async function searchManualImportTargets(
+  q: string,
+  artist: string | null,
+  signal?: AbortSignal
+): Promise<ManualImportSearchResponse> {
+  const params = new URLSearchParams({ q });
+  if (artist && artist.trim()) params.set('artist', artist.trim());
+  const res = await apiRequest<ManualImportSearchResponse | null>(`${BASE}/search?${params.toString()}`, { signal });
+  return res ?? { hits: [], musicbrainz_unavailable: false };
+}
+
+export async function getManualImportEditions(
+  releaseGroupId: string,
+  albumId: string | null,
+  signal?: AbortSignal
+): Promise<ManualImportEditionsResponse> {
+  const params = new URLSearchParams({ release_group_id: releaseGroupId });
+  if (albumId) params.set('album_id', albumId);
+  const res = await apiRequest<ManualImportEditionsResponse | null>(`${BASE}/editions?${params.toString()}`, { signal });
+  return res ?? { current_release_id: null, editions: [] };
+}
+
+export async function getManualImportEditionTracks(
+  releaseGroupId: string,
+  releaseId: string,
+  albumId: string | null,
+  signal?: AbortSignal
+): Promise<CandidateTrack[]> {
+  const params = new URLSearchParams({ release_group_id: releaseGroupId, release_id: releaseId });
+  if (albumId) params.set('album_id', albumId);
+  const res = await apiRequest<CandidateTrack[] | null>(`${BASE}/edition-tracks?${params.toString()}`, { signal });
+  return res ?? [];
+}
+
+export async function ensureManualImportTrack(
+  body: ManualImportEnsureTrackRequest
+): Promise<ManualImportEnsureTrackResponse> {
+  return apiRequest<ManualImportEnsureTrackResponse>(`${BASE}/ensure-track`, {
+    method: 'POST',
+    body,
+  });
 }
 
 export async function fingerprintManualImportFile(filePath: string, signal?: AbortSignal): Promise<FingerprintResponse> {

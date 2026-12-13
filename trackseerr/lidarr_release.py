@@ -4,7 +4,7 @@ Lidarr's own album list already reflects the user's metadata profile, so every r
 albums Lidarr knows about; nothing here adds or edits a profile.
 
 Titles are compared by exact equality of their normalised form. Normalisation folds case, accents, ``&`` and
-punctuation and drops qualifiers that do not change which recording it is (remaster years, radio edit, explicit,
+punctuation and drops qualifiers that do not change which recording it is (remaster years, bare years, "From <work>" tails, radio edit, explicit,
 featuring credits, ...). Qualifiers that do change it (live, instrumental, remix, acoustic, demo, ...) are kept, so
 "Song (Live)" never matches the studio "Song".
 """
@@ -17,6 +17,7 @@ from trackseerr.text_limits import cap
 
 _FAR_FUTURE = "9999-99-99"
 _BRACKETED = re.compile(r"[\(\[]([^\)\]]*)[\)\]]")
+_INNER_BRACKETED = re.compile(r"[\(\[]([^\(\)\[\]]*)[\)\]]")
 _DASH_SPLIT = re.compile(r"\s+[-–—]\s+")
 _APOSTROPHES = re.compile("['‘’ʼ`´]")
 _NON_WORD = re.compile(r"[\W_]+", re.UNICODE)
@@ -27,23 +28,26 @@ _RMX_ABBREV = re.compile(r"\brmx\b")
 _DOLLAR_S = re.compile(r"(?<=[a-z])\$+|\$+(?=[a-z])")
 _FEATURING = re.compile(r"^(?:feat|ft|featuring|with)\b\.?\s*\S")
 _TRAILING_FEAT = re.compile(r"\s+(?:feat|ft|featuring)\b\.?\s+.*$")
+_VERSION_WORD_RE = re.compile(
+    r"\b(?:live|remix|acoustic|instrumental|demo|dub|extended|karaoke|cover|rework|bootleg|vip|a\s*cappella|acapella)\b",
+    re.IGNORECASE,
+)
 # One non-identity qualifier (already casefolded and squashed to single-spaced words).
 _NOISE = re.compile(
     r"^(?:"
-    r"(?:\d{4}\s+)?(?:digital\s+)?remaster(?:ed)?(?:\s+\d{4})?(?:\s+version)?"
-    r"|(?:\d+\s+bit\s+)?(?:\d{4}\s+)?(?:digital\s+)?remaster(?:ed)?(?:\s+\d{4})?(?:\s+version)?"
+    r"(?:\d+\s+bit\s+)?(?:\d{4}\s+)?(?:digital\s+)?remaster(?:ed)?(?:\s+\d{4})?(?:\s+version)?"
     r"|hi\s+res(?:\s+(?:version|audio))?"
     r"|radio\s+edit"
     r"|edit"
     r"|original\s+mix"
     r"|(?:[a-z0-9]+\s+)?single\s+version"
-    r"|album\s+version"
-    r"|from\s+(?:the\s+)?.+?\s+(?:soundtrack|motion\s+picture(?:\s+soundtrack)?|original\s+soundtrack)"
+    r"|(?:original\s+)?album\s+version"
     r"|from\s+.+"
     r"|(?:mono|stereo|explicit|clean|bonus\s+track)(?:\s+version)?"
     r"|deluxe(?:\s+(?:edition|version))?"
     r"|(?:platinum|expanded|special|limited|collector'?s|anniversary|super\s+deluxe|remastered|(?:\d+(?:st|nd|rd|th)\s+)?anniversary)\s+edition"
     r"|\d{4}\s+edition"
+    r"|(?:19|20)\d{2}"
     r")$"
 )
 
@@ -66,12 +70,26 @@ def _is_noise(qualifier: str) -> bool:
     words = _squash(qualifier)
     if not words:
         return True
+    if words.startswith("from ") and _VERSION_WORD_RE.search(words):
+        return False
     if _FEATURING.match(words):
         return True
     if _NOISE.match(words):
         return True
     parts = [_squash(p) for p in re.split(r"[,/;]", qualifier)]
-    return all(p and _NOISE.match(p) for p in parts)
+    return all(p and not (p.startswith("from ") and _VERSION_WORD_RE.search(p)) and _NOISE.match(p) for p in parts)
+
+
+def strip_dash_noise_parts(parts: list[str]) -> list[str]:
+    """Drop ``From <work>`` tails (preserving any later version-word segments) and trailing noise segments."""
+    for i in range(1, len(parts)):
+        if _squash(parts[i]).startswith("from ") and _is_noise(parts[i]):
+            kept_versions = [p for p in parts[i + 1 :] if _VERSION_WORD_RE.search(_squash(p))]
+            parts = parts[:i] + kept_versions
+            break
+    while len(parts) > 1 and _is_noise(parts[-1]):
+        parts.pop()
+    return parts
 
 
 def norm_title(text: Any) -> str:
@@ -85,10 +103,12 @@ def norm_title(text: Any) -> str:
         kept = [p for p in re.split(r"[,/;]", inner) if not _is_noise(p)]
         return f" {' '.join(kept)} " if kept else " "
 
-    folded = _BRACKETED.sub(_bracket, folded)
-    parts = _DASH_SPLIT.split(folded)
-    while len(parts) > 1 and _is_noise(parts[-1]):
-        parts.pop()
+    for _ in range(5):
+        updated = _INNER_BRACKETED.sub(_bracket, folded)
+        if updated == folded:
+            break
+        folded = updated
+    parts = strip_dash_noise_parts(_DASH_SPLIT.split(folded))
     folded = " - ".join(parts)
     folded = _TRAILING_FEAT.sub("", folded)
     return _squash(folded)

@@ -6,9 +6,10 @@ import { useLibraryCatalog, type LibrarySortOption } from '@/hooks/useLibraryCat
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useSelectAllMatching } from '@/hooks/useSelectAllMatching';
 import { useBulkSelection } from '@/hooks/useBulkSelection';
-import { useAlbumBulkEdit } from '@/hooks/useAlbumBulkEdit';
+import { useAlbumBulkEdit, type AlbumBulkEditChange } from '@/hooks/useAlbumBulkEdit';
+import { useAlbumBulkActions } from '@/hooks/useAlbumBulkActions';
 import { useLibraryInProgressView } from '@/hooks/useLibraryInProgress';
-import { deriveStatusLed } from '@/components/ui/statusLed';
+import { deriveAlbumLed } from './albumLed';
 import { ScrubberRail, VirtualGrid } from '@/components/lists';
 import { LibrarySortControl } from './LibrarySortControl';
 import { LibraryStatusControl, type LibraryStatus } from './LibraryStatusControl';
@@ -101,6 +102,8 @@ export const AlbumsPanel: React.FC<AlbumsPanelProps> = ({
   const selection = useBulkSelection();
   const { toggle: toggleSelected, isSelected, active: selecting, exit: exitSelection, selectKeys } = selection;
   const bulk = useAlbumBulkEdit(onToast);
+  const afterBulkChange = useCallback((): void => reload(), [reload]);
+  const bulkActions = useAlbumBulkActions(Array.from(selection.selected), onToast, afterBulkChange);
   const filters = useMemo<Record<string, string | readonly string[]>>(
     () => ({
       ...catalogFilters,
@@ -130,10 +133,10 @@ export const AlbumsPanel: React.FC<AlbumsPanelProps> = ({
     };
   }, [canBulkEdit, selecting, exitSelection, selection.enter, onSelectActionChange]);
 
-  const handleBulkApply = useCallback(
-    async (monitored: boolean): Promise<boolean> => {
-      const ok = await bulk.apply(Array.from(selection.selected), monitored);
-      if (ok) reload();
+  const handleBulkEdit = useCallback(
+    async (change: AlbumBulkEditChange): Promise<boolean> => {
+      const { ok, partial } = await bulk.applyEdit(Array.from(selection.selected), change);
+      if (ok || partial) reload();
       return ok;
     },
     [bulk, selection.selected, reload]
@@ -153,15 +156,7 @@ export const AlbumsPanel: React.FC<AlbumsPanelProps> = ({
     (album: AlbumItem): React.ReactNode => (
       <AlbumTile
         album={album}
-        ledState={deriveStatusLed({
-          monitored: album.monitored ?? null,
-          excluded: album.excluded === true,
-          total: album.track_count,
-          files: album.track_file_count,
-          missing: album.missing_track_count,
-          cutoffUnmet: album.cutoff_unmet_track_count,
-          inProgress: isAlbumActive(album.id),
-        })}
+        ledState={deriveAlbumLed(album, isAlbumActive(album.id))}
         onOpen={onOpenAlbum}
         selection={
           selecting ? { checked: isSelected(album.id), locked: false, onToggle: () => toggleSelected(album.id) } : undefined
@@ -190,7 +185,8 @@ export const AlbumsPanel: React.FC<AlbumsPanelProps> = ({
           onSelectAll={() => void handleSelectAll()}
           onClear={selection.clear}
           onDone={exitSelection}
-          onApply={handleBulkApply}
+          onApplyEdit={handleBulkEdit}
+          actions={bulkActions}
         />
       )}
       <VirtualGrid<AlbumItem>

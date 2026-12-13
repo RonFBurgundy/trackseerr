@@ -43,24 +43,26 @@ All pictures are in [docs/screenshots](docs/screenshots/).
 
 ## Status
 
-1.0.0 is cued up. TrackSeerr now has official access to the BrainzMash MusicBrainz mirror, which was the last thing 1.0.0 was waiting on. The newest tagged release is 0.10.17, and the `:dev` image has what is coming next.
+1.0.0 is cued up. TrackSeerr now has official access to the BrainzMash MusicBrainz mirror, which was the last thing 1.0.0 was waiting on. The newest tagged release is 0.11.7, and the `:dev` image has what is coming next.
 
 Settings and the API have held steady since 0.7.7. Until 1.0.0 that is not a promise. Updates also only play forward: you can't roll back to an older version, so take a backup before you update.
 
 ## What it does
 
-- **Discover.** Search artists, albums, and tracks. Browse charts and new releases. Play 30-second previews. No API keys needed.
-- **Request.** Users request a track, an album, or a whole discography. You set quotas and approve requests, or let trusted users skip approval.
-- **Playlists.** Import playlists from Spotify, Deezer, YouTube Music, Last.fm, ListenBrainz, or plain text. TrackSeerr matches them to your library, keeps them in sync, and pushes them to your media server for each user.
-- **Get the music.** Search Usenet and torrent indexers, or Soulseek, and download through SABnzbd, NZBGet, qBittorrent, Deluge, Transmission, rTorrent, or slskd. Or send requests to Lidarr.
-- **Manage the library.** Scan and import files. Track quality and upgrade it over time. Find files your media server missed.
+- **Discover.** One scrolling page of music you don't have yet: albums just out or coming soon from your artists, charts and new releases, ListenBrainz and Last.fm picks, and "Because you listen to…" rows. Search artists, albums, and tracks, and play 30-second previews. Each user can hide and reorder rows. No API keys needed.
+- **Upcoming shows.** Pick your city and how far you'll travel, and Discover lists concerts by artists in your library, with ticket links. Artist pages show when an artist is on tour. Save a show to the calendar or subscribe to it from your phone. Listings come from Ticketmaster, SeatGeek, Edmtrain (free keys), Showpass and MusicBrainz. See [Upcoming shows near you](docs/CONCERTS.md).
+- **Request.** Users request a track, an album, or a whole discography. You set quotas and approve requests, or let trusted users skip approval. See [Users and requests](docs/USERS_AND_REQUESTS.md).
+- **Playlists.** Import playlists from Spotify, Deezer, YouTube Music, Last.fm, ListenBrainz, or plain text. TrackSeerr matches them to your library, keeps them in sync, and pushes them to your media server for each user. See [Playlists](docs/PLAYLISTS.md).
+- **Get the music.** Search Usenet and torrent indexers, or Soulseek, and download through SABnzbd, NZBGet, qBittorrent, Deluge, Transmission, rTorrent, or slskd. Or send requests to Lidarr. See [Downloading music](docs/ACQUISITION.md).
+- **Buy it or rip it, too.** Every album has **Where to buy** links, artist-direct stores like Bandcamp first. Mark an album **Getting it myself** and TrackSeerr won't download it. Note the CDs, vinyl and tapes you own **At home**, and filter the library by format or by where each album came from. Drop store downloads and CD rips from any ripper into the inbox folder, and they're imported like everything else. See [Buy it, rip it, or download it](docs/COLLECT_YOUR_WAY.md).
+- **Manage the library.** Scan and import files. Track quality and upgrade it over time. Find files your media server missed. See [Library management](docs/LIBRARY.md).
 - **Tags and file names.** Write MusicBrainz tags and album art to your files, and rename files and folders to your own naming format. You see every change side by side before anything happens. AcoustID listens to the audio, so a file linked to the wrong song is flagged before it gets renamed. Files that are still seeding as torrents are protected.
 - **Keeps itself tidy.** A weekly Library Self-Heal links albums to MusicBrainz, joins artists listed twice under different spellings, fills in missing IDs from AcoustID, and applies only the renames it is sure about. It never rewrites tags on its own.
 - **Give back.** TrackSeerr lists the albums MusicBrainz doesn't know yet, with a form already filled in so you can add them. If you turn it on, it also sends your files' audio fingerprints to AcoustID, so other people's copies get identified too.
-- **Your own metadata server.** Album and artist data comes from a community MusicBrainz mirror, with musicbrainz.org as a backup. Run your own mirror? Point TrackSeerr at it with one setting.
+- **Your own metadata server.** Album and artist data comes from a community MusicBrainz mirror, with musicbrainz.org as a backup. Run your own mirror? Point TrackSeerr at it with one setting. See [External services](docs/EXTERNAL_SERVICES.md).
 - **Safety nets.** Scheduled database backups, a recycle bin instead of instant deletes, a quarantine for suspicious downloads, and health checks that tell you when a service stops answering.
 - **Users.** Sign in with Plex or with a local account. Each user has their own requests, playlists, quotas, and scrobbling.
-- **Notify.** Send alerts to Discord, Telegram, Pushover, email, or a webhook.
+- **Notify.** Send alerts to Discord, Telegram, Pushover, email, or a webhook ([webhooks for scripts](docs/WEBHOOKS.md)).
 
 ## How it works
 
@@ -163,7 +165,7 @@ services:
       # - ADMIN_PASSWORD=change-me-to-12-or-more-characters
 ```
 
-`:latest` is the stable release. `:dev` is the testing channel: it updates whenever a change passes the tests and can break; most people should stay on `:latest`. Each `:dev` build is also tagged `:dev-<commit>` so you can go back to an exact build.
+`:latest` is the stable release. `:dev` is the testing channel. It updates whenever a change passes the tests, and it can break. Most people should stay on `:latest`. Each `:dev` build is also tagged `:dev-<commit>` so you can go back to an exact build.
 
 Start it with `docker compose up -d` and open `http://<server-ip>:5250`. Media servers (Plex, Jellyfin, Navidrome and other Subsonic servers, several at once), download clients, indexers, and Lidarr are set up in the web UI.
 
@@ -181,7 +183,10 @@ Using TrackSeerr:
 - [Users and requests](docs/USERS_AND_REQUESTS.md): sign-in, local accounts, permissions, quotas, approval
 - [Playlists](docs/PLAYLISTS.md): importing, syncing, and per-user playlists
 - [Downloading music](docs/ACQUISITION.md): download clients, indexers, profiles, seeding, Lidarr
+- [Buy it, rip it, or download it](docs/COLLECT_YOUR_WAY.md): where to buy, Getting it myself, At home, the inbox folder, CD rippers
+- [Upcoming shows near you](docs/CONCERTS.md): picking your city, show listings, calendar links, concert keys
 - [Library management](docs/LIBRARY.md): scanning, importing, tagging, renaming, MusicBrainz linking, quality, cleanup
+- [Webhooks for scripts and tools](docs/WEBHOOKS.md): the Import completed event and what it sends
 
 Reference:
 

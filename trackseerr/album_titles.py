@@ -30,6 +30,17 @@ def is_placeholder_album_title(title: object) -> bool:
     cleaned = _TRAILING_YEAR.sub("", str(title or "").strip()).strip()
     return cleaned.casefold() in _PLACEHOLDER_ALBUM_TITLES
 
+
+_PLACEHOLDER_TRACK_RE = re.compile(
+    r"^(?:track\s*\d+|\[?untitled\]?(?:\s*\d+)?|unknown track|\[unknown\])$"
+)
+
+
+def is_placeholder_track_title(title: object) -> bool:
+    """Return True when title is empty or a generic placeholder like 'Track 2' or 'Untitled'."""
+    folded = str(title or "").strip().casefold()
+    return not folded or bool(_PLACEHOLDER_TRACK_RE.fullmatch(folded))
+
 _EDITION_WORDS = frozenset(
     {
         "deluxe",

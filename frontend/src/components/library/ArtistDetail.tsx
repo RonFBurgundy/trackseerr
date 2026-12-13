@@ -1,22 +1,17 @@
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
-  Ban,
-  CheckSquare,
   Disc,
   ExternalLink,
-  FileText,
   Globe,
   HardDrive,
   Loader2,
   Music,
   Radio,
-  RefreshCw,
   Search,
   Shuffle,
-  Tag,
   User,
 } from 'lucide-react';
-import type { AlbumItem, ArtistDiscographyAlbum, AudioPreviewTrack, DiscoveryItem, DiscoveryStatus } from '@/types/models';
+import type { AlbumItem, ArtistDiscographyAlbum, AudioPreviewTrack, DiscoveryItem, DiscoveryStatus, RequestItemOptions } from '@/types/models';
 import type { UseIssuesReturn } from '@/hooks/useIssues';
 import { MONITOR_OPTIONS } from '@/types/monitoring';
 import type { MetadataProfilePreview } from '@/types/metadataProfiles';
@@ -25,18 +20,23 @@ import { useLibraryInProgressView } from '@/hooks/useLibraryInProgress';
 import { useLidarrSearch } from '@/hooks/useLidarrSearch';
 import { useMetadataProfileDryRun, useMetadataProfilePreview, useMetadataProfiles } from '@/hooks/useMetadataProfiles';
 import { useDiscographyFilter } from '@/hooks/useDiscographyFilter';
+import { useAlbumStatusFilter } from '@/hooks/useAlbumStatusFilter';
 import { useBulkSelection } from '@/hooks/useBulkSelection';
-import { useAlbumBulkEdit } from '@/hooks/useAlbumBulkEdit';
+import { useAlbumBulkEdit, type AlbumBulkEditChange } from '@/hooks/useAlbumBulkEdit';
+import { useAlbumBulkActions } from '@/hooks/useAlbumBulkActions';
+import { useStoreLinks } from '@/hooks/useStoreLinks';
+import { useArtistShows } from '@/hooks/useConcerts';
+import { ShowsRow } from '@/components/concerts';
 import { errorMessage } from '@/services/apiClient';
-import { deleteExclusion } from '@/services/exclusionsService';
-import { ConfirmDialog, MachinedCard, MonitorLed, TactileSwitch, TapeDeckButton, TabStrip, CassetteLoader, OverflowMenu, deriveStatusLed, type OverflowMenuItem } from '@/components/ui';
+import { ConfirmDialog, MachinedCard, MonitorLed, TactileSwitch, TapeDeckButton, TabStrip, CassetteLoader, deriveStatusLed } from '@/components/ui';
 import { DetailHeaderBar, PageFrame } from '@/components/layout';
 
 import { ArtistAlbumCard } from './ArtistAlbumCard';
 import { ItemOriginCaption } from './ItemOriginCaption';
-import { ExcludeConfirm } from './ExcludeConfirm';
+import { Toolbox, type ArtistToolboxHost } from './toolbox';
 import { AlbumBulkBar } from './AlbumBulkBar';
 import { DiscographyFilter } from './DiscographyFilter';
+import { LibraryStatusControl } from './LibraryStatusControl';
 import { ArtistRestOfDiscography } from './ArtistRestOfDiscography';
 import { ArtistTagsRow } from './ArtistTagsRow';
 import { genreNames } from './genres';
@@ -64,12 +64,19 @@ export interface ArtistDetailProps {
   canCollect: boolean;
   /** Lidarr manages the library: per-track monitoring is unavailable and Search buttons appear. */
   lidarrMode: boolean;
+  /** Bumps when catalog mutations (e.g. album modal edits, imports, renames) happen while this view is mounted. */
+  reloadToken?: number;
   onBack: () => void;
-  onCollect: (album: AlbumItem) => void;
   /** Opens the album detail modal (route-driven). */
   onOpenAlbum: (album: AlbumItem) => void;
+  /** Opens an album detail modal by id (e.g. from an "On <album>" tracklist chip). */
+  onOpenAlbumById?: (albumId: string) => void;
   /** Opens Manual Import scoped to an album (native mode, admin). */
   onImportAlbum: (album: AlbumItem) => void;
+  /** Opens Batch Rename scoped to one album (native mode, admin). */
+  onRenameAlbum?: (album: AlbumItem) => void;
+  /** Opens Bulk Retag scoped to one album (native mode, admin). */
+  onRetagAlbum?: (album: AlbumItem) => void;
   /** Opens Batch Rename scoped to this artist (native mode, admin). */
   onRenameFiles?: () => void;
   /** Opens Bulk Retag scoped to this artist (native mode, admin). */
@@ -83,7 +90,7 @@ export interface ArtistDetailProps {
   onToggleTrackMonitored: (trackId: number | string, monitored: boolean) => Promise<void>;
   onToast: (msg: string, tone?: 'ok' | 'error') => void;
   /** Request flow shared with Discover, for the admin-only rest-of-discography section. */
-  onRequestItem: (item: DiscoveryItem) => Promise<void>;
+  onRequestItem: (item: DiscoveryItem, options?: RequestItemOptions) => Promise<void>;
   onRequestDiscography: (artist: string, albums: ArtistDiscographyAlbum[]) => Promise<void>;
   onViewInDiscover: (discoveryId: string) => void;
   /** Release detail modal wiring for the rest-of-discography section. */
@@ -142,10 +149,13 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
   isAdmin,
   canCollect,
   lidarrMode,
+  reloadToken = 0,
   onBack,
-  onCollect,
   onOpenAlbum,
+  onOpenAlbumById,
   onImportAlbum,
+  onRenameAlbum,
+  onRetagAlbum,
   onRenameFiles,
   onRetagFiles,
   onOpenMbUnlinked,
@@ -165,7 +175,16 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
   issuesHook,
 }) => {
   const detail = useArtistDetail(artistId, onToast, onChanged);
-  const { artist, loading, refreshing, patchAlbumMonitored, patchArtistMonitored, patchArtistTags, reloadArtist } = detail;
+  const { artist, loading, patchAlbumMonitored, patchArtistMonitored, patchArtistTags, reloadArtist } = detail;
+  const showsTarget = useMemo(
+    () => (isAdmin ? { artistId } : artist?.name ? { name: artist.name } : null),
+    [isAdmin, artistId, artist?.name]
+  );
+  const artistShows = useArtistShows(showsTarget, onToast);
+  const { links: artistStoreLinks } = useStoreLinks(
+    { artistMbid: artist?.mbid, artist: artist?.name },
+    !!artist
+  );
   const { isArtistActive, settledVersion } = useLibraryInProgressView();
   const lastSettledRef = useRef<number>(settledVersion);
   useEffect(() => {
@@ -174,28 +193,22 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
       void reloadArtist();
     }
   }, [settledVersion, reloadArtist]);
-  const [excludeOpen, setExcludeOpen] = useState<boolean>(false);
-  const [removeArtistConfirmOpen, setRemoveArtistConfirmOpen] = useState<boolean>(false);
-  const [removeArtistBusy, setRemoveArtistBusy] = useState<boolean>(false);
-
-  const handleRemoveArtistExclusion = async (): Promise<void> => {
-    if (!artist?.exclusion_id) return;
-    setRemoveArtistBusy(true);
-    try {
-      await deleteExclusion(artist.exclusion_id);
-      onToast('Exclusion removed', 'ok');
-      setRemoveArtistConfirmOpen(false);
-      await reloadArtist();
-    } catch (err: unknown) {
-      onToast(errorMessage(err, 'Failed to remove exclusion'), 'error');
-    } finally {
-      setRemoveArtistBusy(false);
+  const lastReloadTokenRef = useRef<number>(reloadToken);
+  useEffect(() => {
+    if (reloadToken > lastReloadTokenRef.current) {
+      lastReloadTokenRef.current = reloadToken;
+      void reloadArtist();
     }
-  };
+  }, [reloadToken, reloadArtist]);
   const [tab, setTab] = useState<DiscographyTab>('studio');
   const filter = useDiscographyFilter(artistId);
   const { filterAlbums } = filter;
-  const categorized = useMemo(() => categorize(filterAlbums(artist?.albums ?? [])), [artist, filterAlbums]);
+  const albumStatus = useAlbumStatusFilter(artistId);
+  const { filterAlbums: filterAlbumsByStatus } = albumStatus;
+  const categorized = useMemo(
+    () => categorize(filterAlbumsByStatus(filterAlbums(artist?.albums ?? []))),
+    [artist, filterAlbums, filterAlbumsByStatus]
+  );
   const [hideOutside, setHideOutside] = useState<boolean>(false);
   const metadataProfiles = useMetadataProfiles(isAdmin && !lidarrMode, onToast);
   const metadataProfileId = artist?.metadata_profile_id ?? null;
@@ -280,17 +293,29 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
   const selection = useBulkSelection();
   const { exit: exitSelection } = selection;
   const bulk = useAlbumBulkEdit(onToast);
+  const bulkActions = useAlbumBulkActions(Array.from(selection.selected), onToast, () => {
+    onChanged();
+    void reloadArtist();
+  });
 
-  const handleBulkApply = async (monitored: boolean): Promise<boolean> => {
+  const handleBulkEdit = async (change: AlbumBulkEditChange): Promise<boolean> => {
     const ids = Array.from(selection.selected);
-    const ok = await bulk.apply(ids, monitored);
+    const { ok, partial } = await bulk.applyEdit(ids, change);
+    if (partial) {
+      // Only some batches landed, so which albums changed is unknown: take the server's word.
+      onChanged();
+      void reloadArtist();
+    }
     if (ok) {
-      const picked = new Set(ids);
-      for (const a of artist?.albums ?? []) {
-        if (picked.has(a.id) && !(monitored && a.excluded)) {
-          patchAlbumMonitored(a.id, monitored);
+      if (change.monitored !== undefined) {
+        const picked = new Set(ids);
+        for (const a of artist?.albums ?? []) {
+          if (picked.has(a.id) && !(change.monitored && a.excluded)) {
+            patchAlbumMonitored(a.id, change.monitored);
+          }
         }
       }
+      onChanged();
       void reloadArtist();
     }
     return ok;
@@ -346,71 +371,24 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
     return withCounts;
   }, [filteredCategorized, tab]);
 
-  const artistToolItems: OverflowMenuItem[] = [];
-  if (canBulkEdit && !loading && !selection.active) {
-    artistToolItems.push({
-      key: 'select',
-      label: 'Select albums',
-      icon: <CheckSquare className="h-3.5 w-3.5" />,
-      onSelect: selection.enter,
-    });
-  }
-  if (hasOutside) {
-    artistToolItems.push({
-      key: 'hide-outside',
-      label: 'Hide outside profile',
-      checked: hideOutside,
-      onSelect: () => setHideOutside((v) => !v),
-    });
-  }
-  artistToolItems.push({
-    key: 'refresh',
-    label: 'Refresh discography',
-    icon: refreshing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />,
-    disabled: refreshing,
-    onSelect: () => void detail.refreshDiscography(),
-  });
-  if (!lidarrMode && onRenameFiles) {
-    artistToolItems.push({
-      key: 'rename',
-      label: 'Rename files…',
-      icon: <FileText className="h-3.5 w-3.5" />,
-      onSelect: onRenameFiles,
-    });
-  }
-  if (!lidarrMode && onRetagFiles) {
-    artistToolItems.push({
-      key: 'retag',
-      label: 'Retag files…',
-      icon: <Tag className="h-3.5 w-3.5" />,
-      onSelect: onRetagFiles,
-    });
-  }
-  if (isAdmin && !lidarrMode && onOpenMbUnlinked) {
-    artistToolItems.push({
-      key: 'musicbrainz-unlinked',
-      label: 'Not on MusicBrainz…',
-      icon: <Disc className="h-3.5 w-3.5" />,
-      onSelect: onOpenMbUnlinked,
-    });
-  }
-  if (isAdmin && !lidarrMode) {
-    if (artist?.excluded) {
-      artistToolItems.push({
-        key: 'exclude',
-        label: 'Remove exclusion',
-        icon: <Ban className="h-3.5 w-3.5 text-red-400" />,
-        onSelect: () => setRemoveArtistConfirmOpen(true),
-      });
-    } else {
-      artistToolItems.push({
-        key: 'exclude',
-        label: 'Exclude artist…',
-        icon: <Ban className="h-3.5 w-3.5" />,
-        onSelect: () => setExcludeOpen(true),
-      });
-    }
-  }
+  const artistHost: ArtistToolboxHost = {
+    isAdmin,
+    lidarrMode,
+    canCollect,
+    onToast,
+    onChanged: () => {
+      onChanged();
+      void reloadArtist();
+    },
+    onSelectAlbums: canBulkEdit && !loading && !selection.active ? selection.enter : undefined,
+    hideOutside: hasOutside ? { active: hideOutside, onToggle: () => setHideOutside((v) => !v) } : undefined,
+    onRefreshDiscography: detail.refreshDiscography,
+    onRename: onRenameFiles,
+    onRetag: onRetagFiles,
+    onOpenMbUnlinked,
+    onExcluded: () => patchArtistMonitored(false),
+    storeLinks: artistStoreLinks,
+  };
 
   return (
     <PageFrame nav={<DetailHeaderBar parentLabel="Artists" title={artist?.name} onBack={onBack} />}>
@@ -446,32 +424,35 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
                 <h2 className="text-[length:calc(17px*var(--text-scale,1))] sm:text-3xl font-black text-white font-mono tracking-tight leading-tight line-clamp-2 sm:line-clamp-1 break-words text-left">
                   {artist?.name}
                 </h2>
-                {artist && <ItemOriginCaption entity="artist" entityId={artist.id} title={artist.name} />}
+                {!lidarrMode && artist && <ItemOriginCaption entity="artist" entityId={artist.id} title={artist.name} />}
               </div>
-              {isAdmin && (
-                <div className="flex shrink-0 items-center gap-1.5">
-                  {lidarrMode && (
-                    <TapeDeckButton
-                      size="sm"
-                      className={ICON_KEY}
-                      disabled={lidarrSearch.busyKey === `artist:${artistId}`}
-                      onClick={() => void lidarrSearch.searchArtist(artistId)}
-                      icon={
-                        lidarrSearch.busyKey === `artist:${artistId}` ? (
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                        ) : (
-                          <Search className="h-4 w-4" />
-                        )
-                      }
-                      aria-label="Search for this artist"
-                      title="Ask Lidarr to search for this artist's monitored missing albums"
-                    />
-                  )}
-                  {artistToolItems.length > 0 && (
-                    <OverflowMenu label="Artist tools" className="shrink-0" items={artistToolItems} />
-                  )}
-                </div>
-              )}
+              <div className="flex shrink-0 items-center gap-1.5 empty:hidden">
+                {isAdmin && lidarrMode && (
+                  <TapeDeckButton
+                    size="sm"
+                    className={ICON_KEY}
+                    disabled={lidarrSearch.busyKey === `artist:${artistId}`}
+                    onClick={() => void lidarrSearch.searchArtist(artistId)}
+                    icon={
+                      lidarrSearch.busyKey === `artist:${artistId}` ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Search className="h-4 w-4" />
+                      )
+                    }
+                    aria-label="Search for this artist"
+                    title="Ask Lidarr to search for this artist's monitored missing albums"
+                  />
+                )}
+                <Toolbox
+                  entity="artist"
+                  item={artist}
+                  context="artist-page"
+                  host={artistHost}
+                  label="Artist tools"
+                  className="shrink-0"
+                />
+              </div>
             </div>
 
             <div
@@ -582,6 +563,7 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
                         missing: artist.missing_track_count,
                         cutoffUnmet: artist.cutoff_unmet_track_count,
                         inProgress: isArtistActive(artist.id),
+                        collectingMissing: artist.collecting_missing_track_count,
                       })}
                     />
                     <TactileSwitch
@@ -645,6 +627,13 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
               </TapeDeckButton>
             ))}
           </TabStrip>
+          <LibraryStatusControl
+            tab="albums"
+            value={albumStatus.status}
+            onChange={albumStatus.setStatus}
+            lidarrMode={lidarrMode}
+            count={albumStatus.status ? Object.values(filteredCategorized).reduce((n, list) => n + list.length, 0) : null}
+          />
           <DiscographyFilter value={filter.text} onChange={filter.setText} onClear={filter.clear} searching={filter.searching} />
         </div>
         {canBulkEdit && !loading && selection.active && (
@@ -656,11 +645,16 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
               onSelectAll={() => selection.selectKeys(albums.map((a) => a.id))}
               onClear={selection.clear}
               onDone={exitSelection}
-              onApply={handleBulkApply}
+              onApplyEdit={handleBulkEdit}
+              actions={bulkActions}
             />
           </div>
         )}
       </MachinedCard>
+
+      {!loading && (
+        <ShowsRow title="On tour" shows={artistShows.items} limit={6} onToggleSaved={async (show) => { await artistShows.toggleSaved(show); }} onToast={onToast} />
+      )}
 
       {loading ? (
         <div className="py-20">
@@ -676,13 +670,16 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
               canCollect={canCollect}
               lidarrMode={lidarrMode}
               artistExcluded={artist?.excluded === true}
-              onCollect={onCollect}
               onOpenAlbum={onOpenAlbum}
+              onOpenAlbumById={onOpenAlbumById}
               onImportAlbum={onImportAlbum}
+              onRenameAlbum={onRenameAlbum}
+              onRetagAlbum={onRetagAlbum}
               onToggleAlbumMonitored={(id, cur) => void toggleAlbum(id, cur)}
               onToggleTrackMonitored={onToggleTrackMonitored}
               onToast={onToast}
               onRefresh={() => void reloadArtist()}
+              issues={issuesHook}
               trackFilter={filter.trackFilterFor(album.id)}
               selected={
                 canBulkEdit && selection.active
@@ -693,7 +690,7 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
           ))}
           {albums.length === 0 && (
             <div className="text-center py-12 text-neutral-500 font-mono text-sm">
-              {filter.active ? 'No releases match' : 'No releases categorized under this tab.'}
+              {filter.active || albumStatus.status ? 'No releases match' : 'No releases categorized under this tab.'}
             </div>
           )}
         </div>
@@ -711,6 +708,8 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
           onDropOptimistic={onDropOptimistic}
           onAlbumAdded={handleAlbumAdded}
           issuesHook={issuesHook}
+          onToast={onToast}
+          canCollect={canCollect}
         />
       )}
       <ConfirmDialog
@@ -728,35 +727,6 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
           this artist will be replaced.
         </p>
       </ConfirmDialog>
-      {artist && (
-        <>
-          <ExcludeConfirm
-            isOpen={excludeOpen}
-            scope="artist"
-            name={artist.name}
-            payload={{ library_artist_id: String(artist.id) }}
-            onClose={() => setExcludeOpen(false)}
-            onSuccess={() => {
-              patchArtistMonitored(false);
-              onChanged();
-              void reloadArtist();
-            }}
-            onToast={onToast}
-          />
-          <ConfirmDialog
-            isOpen={removeArtistConfirmOpen}
-            title="Remove exclusion?"
-            confirmLabel="Remove exclusion"
-            onConfirm={() => void handleRemoveArtistExclusion()}
-            onCancel={() => setRemoveArtistConfirmOpen(false)}
-            busy={removeArtistBusy}
-          >
-            <p className="text-xs sm:text-sm font-mono text-neutral-300">
-              Allow &ldquo;{artist.name}&rdquo; again? It stays unmonitored until you monitor it.
-            </p>
-          </ConfirmDialog>
-        </>
-      )}
     </div>
     </PageFrame>
   );

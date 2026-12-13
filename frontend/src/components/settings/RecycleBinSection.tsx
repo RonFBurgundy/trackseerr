@@ -103,7 +103,7 @@ export const RecycleBinSection: React.FC<RecycleBinSectionProps> = React.memo(({
               if (val) setConfirmDelete(true);
               else onChange((prev) => (prev ? { ...prev, recycle_bin_permanent_delete: false } : null));
             }}
-            label="Delete replaced files permanently instead"
+            ariaLabel="Delete replaced files permanently instead"
             name="recycle_bin_permanent_delete"
           />
         </div>

@@ -10,6 +10,7 @@ import httpx
 
 from trackseerr.item_history import HistoryPresenter
 from trackseerr.api.dependencies import (
+    actor_id,
     get_config,
     get_db,
     get_media_client,
@@ -243,6 +244,11 @@ def delete_file(
         _unlink_library_file(db, row)
 
     success = db.delete_library_file(file_id)
+    if success and row.get("track_id"):
+        track_id = str(row["track_id"])
+        track = db.get_library_track(track_id)
+        if track is not None and not track.get("monitored"):
+            db.mark_requests_files_deleted_for_tracks([track_id])
     return {"success": success}
 
 _HISTORY_LOOKUPS: dict[str, str] = {
@@ -312,7 +318,7 @@ def reject_current(
                 track_ids = [entity_id]
             if not any(db.list_library_files_for_track(t) for t in track_ids):
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This item has no files to reject")
-            return reject_current_release(db, entity, entity_id, str(admin["id"]))
+            return reject_current_release(db, entity, entity_id, actor_id(admin))
     except ModeChanged as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail="Library manager is set to Lidarr"
@@ -364,13 +370,16 @@ def get_availability(
                 detail="Unable to communicate with TrackSeerr Core engine",
             ) from exc
 
-    return get_item_availability(
+    avail = get_item_availability(
         db,
         artist_name=artist_name,
         album_title=album_title,
         track_title=track_title,
         foreign_id=foreign_id,
     )
+    # The lookup carries internal keys (album_id, collecting) for in-process callers; expose only the schema.
+    public = AvailabilityResponse.model_fields
+    return {k: v for k, v in avail.items() if k in public}
 
 
 @router.post(
@@ -401,6 +410,7 @@ def annotate_availability(
                 "id": it.get("id"),
                 "status": it.get("status") or "none",
                 "request_id": it.get("request_id"),
+                "request_status": it.get("request_status"),
                 "quality": it.get("quality"),
             }
             for it in annotated

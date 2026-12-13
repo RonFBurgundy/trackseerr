@@ -43,8 +43,10 @@ def db(tmp_path: Path):
 @pytest.fixture(autouse=True)
 def _clear_mb_add_tried():
     trackseerr.acquisition_worker._MB_ADD_TRIED.clear()
+    trackseerr.acquisition_worker._IMPORT_RETRY_TRIED.clear()
     yield
     trackseerr.acquisition_worker._MB_ADD_TRIED.clear()
+    trackseerr.acquisition_worker._IMPORT_RETRY_TRIED.clear()
 
 
 class _FakeEnricher:
@@ -256,6 +258,40 @@ def test_bonus_track_added_and_imported(tmp_path: Path, db: Database, monkeypatc
     assert new_trk["track_number"] == 9
     assert db.get_library_file_for_track(str(new_trk["id"])) is not None
     assert len(fake.search_calls) == 1
+
+
+def test_bonus_track_suffix_wanted_title_resolves(
+    tmp_path: Path, db: Database, monkeypatch: pytest.MonkeyPatch
+):
+    _, staging, _, _, _ = _seed_funkadelic(
+        db, tmp_path, title="Whole Lot of BS (1972 Version) - Bonus Track"
+    )
+    dl = staging / "Funkadelic - Whole Lot of BS"
+    f = dl / "09_Whole Lot of BS (1972 Version).flac"
+    _flac(f)
+    metas = {
+        f.name: {
+            "title": "Whole Lot of BS (1972 Version)",
+            "duration": 240.0,
+            "duration_seconds": 240.0,
+            "track_number": 9,
+        }
+    }
+    fake = _FakeEnricher(
+        search_results_by_title={"Whole Lot of BS (1972 Version)": [_r1_candidate(241000)]},
+        release_groups={"R1": [{"id": "RG1", "title": "Maggot Brain", "primary_type": "Album"}]},
+    )
+    monkeypatch.setattr(trackseerr.mb_metadata_store, "get_shared_enricher", lambda d: fake)
+
+    _run_worker(db, dl, staging, metas)
+
+    dl_row = db.get_active_download("dl-1")
+    assert dl_row["status"] == DownloadStatus.IMPORTED.value
+    new_trk = db.get_library_track_by_mb_recording_id("R1", album_id="alb-mb")
+    assert new_trk is not None
+    assert new_trk["track_number"] == 9
+    assert db.get_library_file_for_track(str(new_trk["id"])) is not None
+    assert fake.search_calls == [("Funkadelic", "Whole Lot of BS (1972 Version)")]
 
 
 def test_file_title_not_the_wanted_song_still_holds(
@@ -891,3 +927,104 @@ def test_base_title_fallback_skips_live(
     assert dl_row["status"] == DownloadStatus.WARNING.value
     assert len(db.list_library_tracks(album_id="alb-mb", limit=100)) == 8
     assert fake.search_calls == [("Funkadelic", wanted)]
+
+
+def test_parked_download_requeued_only_once(
+    tmp_path: Path, db: Database, monkeypatch: pytest.MonkeyPatch
+):
+    dl = tmp_path / "staging" / "Funkadelic - Whole Lot of BS"
+    f = dl / "09_Whole Lot of BS (1972 Version).flac"
+    _flac(f)
+    _, staging, _, _, _ = _seed_funkadelic(
+        db,
+        tmp_path,
+        download_status=DownloadStatus.WARNING.value,
+        held_file_path=str(f),
+    )
+    metas = {
+        f.name: {
+            "title": "Whole Lot of BS (1972 Version)",
+            "duration": 240.0,
+            "duration_seconds": 240.0,
+            "track_number": 9,
+        }
+    }
+    fake = _FakeEnricher(
+        search_result=[_r1_candidate(241000)],
+        release_groups={"R1": [{"id": "RG1", "title": "Maggot Brain", "primary_type": "Album"}]},
+    )
+    monkeypatch.setattr(trackseerr.mb_metadata_store, "get_shared_enricher", lambda d: fake)
+
+    # First sweep requeues the parked download once.
+    _run_worker(db, dl, staging, metas, poll_method="_poll_once")
+    dl_row = db.get_active_download("dl-1")
+    assert dl_row is not None
+    assert dl_row["status"] == DownloadStatus.COMPLETED.value
+    assert str(dl_row.get("error_message") or "").startswith("Retried import")
+
+    # Simulate _handle_wrong_version_hold (or similar) resetting to WARNING without the prefix.
+    db.update_download_status(
+        "dl-1",
+        status=DownloadStatus.WARNING.value,
+        error_message="Wrong song (Other / Artist); blocklisted and searching again",
+    )
+    db.set_download_unmatched_files("dl-1", [str(f)])
+
+    # Second sweep must not requeue the same (download_id, path) pair again.
+    _run_worker(db, dl, staging, metas, poll_method="_poll_once")
+    dl_row = db.get_active_download("dl-1")
+    assert dl_row is not None
+    assert dl_row["status"] == DownloadStatus.WARNING.value
+
+
+def test_wrong_version_hold_keeps_retry_prefix(tmp_path: Path, db: Database):
+    from trackseerr.acquisition_import import _ImportJob
+
+    _, staging, _, _, _ = _seed_funkadelic(db, tmp_path)
+    held_path = str(staging / "Funkadelic - Whole Lot of BS" / "09_Whole Lot of BS.flac")
+    dl_row = db.get_active_download("dl-1")
+    assert dl_row is not None
+
+    def _make_job(err_msg: str) -> _ImportJob:
+        item = {**dl_row, "error_message": err_msg}
+        return _ImportJob(
+            item=item,
+            download_id="dl-1",
+            client_id="c1",
+            client_config={},
+            driver=MagicMock(),
+            driver_type="slskd",
+            import_mode="move",
+            status_dict={},
+            target_lookup={},
+            db=db,
+            req=db.get_request("req-1"),
+            held_files=[held_path],
+            held_meta={held_path: {"title": "Whole Lot of BS", "album": "Maggot Brain", "duration": 240.0}},
+            wrong_song_files={held_path: {"title": "Other Song", "artist": "Other Artist", "score": 0.99}},
+            held_msg="manual import required",
+        )
+
+    worker = AcquisitionWorker()
+    with patch("trackseerr.acquisition_import.threading.Thread", return_value=MagicMock()):
+        assert worker._handle_wrong_version_hold(db, _make_job("Retried import onto a matching track")) is True
+        row_retried = db.get_active_download("dl-1")
+        assert row_retried is not None
+        assert str(row_retried.get("error_message") or "").startswith("Retried import: Wrong song (")
+
+        assert worker._handle_wrong_version_hold(db, _make_job("1 file(s) couldn't be matched")) is True
+        row_plain = db.get_active_download("dl-1")
+        assert row_plain is not None
+        assert str(row_plain.get("error_message") or "").startswith("Wrong song (")
+
+    # Also verify the >= 3 rejections branch preserves / omits the prefix as expected.
+    db.set_kv("auto_reject:req-1", "3")
+    assert worker._handle_wrong_version_hold(db, _make_job("Retried import onto a matching track")) is True
+    row_three_retried = db.get_active_download("dl-1")
+    assert row_three_retried is not None
+    assert str(row_three_retried.get("error_message") or "").startswith("Retried import: Wrong version three times")
+
+    assert worker._handle_wrong_version_hold(db, _make_job("1 file(s) couldn't be matched")) is True
+    row_three_plain = db.get_active_download("dl-1")
+    assert row_three_plain is not None
+    assert str(row_three_plain.get("error_message") or "").startswith("Wrong version three times")

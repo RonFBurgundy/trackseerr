@@ -497,6 +497,17 @@ def test_gateway_forward_passes_body_and_all_methods(gateway):
         assert proxy.call_args.args[1] == "/api/scrobbles/config"
 
 
+def test_gateway_forwards_concert_feed_as_service(gateway):
+    client, _, _ = gateway
+    fake = ProxyResponse(200, b"BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n", {"Content-Type": "text/calendar"})
+    with patch.object(CoreClient, "proxy", return_value=fake) as proxy:
+        res = client.get("/api/concerts/feed/" + "t" * 43 + ".ics")
+    assert res.status_code == 200
+    args = proxy.call_args.args
+    assert args[0] == "GET" and args[1] == "/api/concerts/feed/" + "t" * 43 + ".ics"
+    assert args[4] is None  # relayed as the service principal, no end-user identity
+
+
 def test_gateway_forward_requires_session(gateway):
     client, _, _ = gateway
     with patch.object(CoreClient, "proxy") as proxy:
@@ -521,6 +532,30 @@ def test_gateway_forwards_for_me_routes_for_signed_in_user(gateway):
         assert proxy.call_args.args[0] == method
         assert proxy.call_args.args[1] == path.split("?", 1)[0]
         assert proxy.call_args.args[4]["id"] == "1001"
+
+
+def test_gateway_forwards_store_links_for_signed_in_user(gateway):
+    client, _, headers = gateway
+    fake = ProxyResponse(200, b'{"links": []}', {"Content-Type": "application/json"})
+    with patch.object(CoreClient, "proxy", return_value=fake) as proxy:
+        res = client.get("/api/store-links?artist=A&album=B", headers=headers)
+    assert res.status_code == 200
+    assert proxy.call_args.args[1] == "/api/store-links"
+    with patch.object(CoreClient, "proxy") as proxy:
+        assert client.get("/api/store-links?artist=A").status_code in (401, 403)
+    proxy.assert_not_called()
+
+
+def test_gateway_forwards_concerts_for_signed_in_user(gateway):
+    client, _, headers = gateway
+    fake = ProxyResponse(200, b'{"items": []}', {"Content-Type": "application/json"})
+    with patch.object(CoreClient, "proxy", return_value=fake) as proxy:
+        res = client.get("/api/concerts/near-me", headers=headers)
+    assert res.status_code == 200
+    assert proxy.call_args.args[1] == "/api/concerts/near-me"
+    with patch.object(CoreClient, "proxy") as proxy:
+        assert client.get("/api/concerts/near-me").status_code in (401, 403)
+    proxy.assert_not_called()
 
 
 def test_gateway_for_me_routes_require_session(gateway):
@@ -858,3 +893,40 @@ def test_api_docs_disabled_by_default_and_enabled_by_env(db, tmp_path, monkeypat
 def test_ensure_user_rejects_non_ascii_digits(db):
     with pytest.raises(PermissionError):
         db.ensure_user("\u0663\u0663", "mallory")
+
+
+def test_gateway_service_rate_limit_buckets_are_separate(gateway):
+    """Regression (#10): calendar feeds, invites, and media-server use separate rate-limit buckets."""
+    client, _, _ = gateway
+    fake = ProxyResponse(200, b"{}", {"Content-Type": "application/json"})
+    with patch.object(CoreClient, "proxy", return_value=fake):
+        for _ in range(30):
+            assert client.get("/api/concerts/feed/" + "k" * 43 + ".ics").status_code == 200
+        assert client.get("/api/concerts/feed/" + "k" * 43 + ".ics").status_code == 429
+        # Invite and media-server buckets must remain untouched.
+        assert client.get("/api/auth/invite/" + "i" * 24).status_code == 200
+        assert client.get("/api/system/media-server").status_code == 200
+
+
+def test_gateway_preserves_safe_content_disposition_and_drops_unsafe(gateway):
+    """Regression (#14): gateway keeps safe attachment Content-Disposition for .ics and drops unsafe values."""
+    client, _, headers = gateway
+    safe_fake = ProxyResponse(
+        200,
+        b"BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n",
+        {"Content-Type": "text/calendar; charset=utf-8", "Content-Disposition": 'attachment; filename="radiohead-live.ics"'},
+    )
+    with patch.object(CoreClient, "proxy", return_value=safe_fake):
+        r_safe = client.get("/api/concerts/tm:1/calendar.ics", headers=headers)
+    assert r_safe.status_code == 200
+    assert r_safe.headers.get("content-disposition") == 'attachment; filename="radiohead-live.ics"'
+
+    unsafe_fake = ProxyResponse(
+        200,
+        b"BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n",
+        {"Content-Type": "text/calendar", "Content-Disposition": 'inline; filename="../evil.html"'},
+    )
+    with patch.object(CoreClient, "proxy", return_value=unsafe_fake):
+        r_unsafe = client.get("/api/concerts/tm:1/calendar.ics", headers=headers)
+    assert r_unsafe.status_code == 200
+    assert "content-disposition" not in r_unsafe.headers

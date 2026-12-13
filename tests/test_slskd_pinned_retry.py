@@ -15,6 +15,8 @@ from trackseerr.models import (
     ActiveDownload,
     DownloadClientConfig,
     DownloadDriverType,
+    MusicRequest,
+    RequestStatus,
 )
 from trackseerr.storage import Database
 
@@ -278,3 +280,155 @@ def test_backlog_sweep_runs_pinned_retry_and_survives_sqlite_error(test_db):
     with patch("trackseerr.backlog_worker.check_pinned_users_online", side_effect=sqlite3.OperationalError("locked")):
         stats_after_err = worker._sweep(test_db)
     assert stats_after_err["pinned_woken"] == 0
+
+
+def test_bug7_pin_not_skipped_by_seeding_completed_album_download(test_db):
+    client = _seed_slskd_client(test_db)
+    _seed_track(test_db)
+    _pin(test_db)
+    test_db.create_active_download(
+        ActiveDownload(
+            id="dl-seed-alb",
+            title="Rare Album",
+            artist="Rare Artist",
+            client_id=str(client["id"]),
+            download_hash="alb-seed-hash",
+            item_type="album",
+            status="completed",
+            album_id="alb-1",
+        )
+    )
+    test_db.add_download_placed_files("dl-seed-alb", ["/music/Rare Artist/Rare Album/01.mp3"], "copy")
+
+    driver = MagicMock()
+    driver.get_user_status.return_value = True
+    grab_mock = MagicMock(return_value={"success": True, "download_id": "dl-pin"})
+
+    with (
+        patch.object(slskd_pinned, "get_acquisition_driver", return_value=driver),
+        patch.object(slskd_pinned.acquisition_coordinator, "grab_candidate", grab_mock),
+    ):
+        counts = slskd_pinned.retry_due_pins(test_db)
+
+    assert counts == {"due": 1, "tried": 1, "grabbed": 1, "struck": 0, "dropped": 0}
+    grab_mock.assert_called_once()
+
+
+def test_bug7_pin_not_skipped_by_warned_unplaced_or_hidden_album_download(test_db):
+    client = _seed_slskd_client(test_db)
+    _seed_track(test_db)
+    _pin(test_db)
+    test_db.create_active_download(
+        ActiveDownload(
+            id="dl-warn-alb",
+            title="Rare Album",
+            artist="Rare Artist",
+            client_id=str(client["id"]),
+            download_hash="alb-warn-hash",
+            item_type="album",
+            status="warning",
+            album_id="alb-1",
+        )
+    )
+    test_db.create_active_download(
+        ActiveDownload(
+            id="dl-hidden-alb",
+            title="Rare Album Hidden",
+            artist="Rare Artist",
+            client_id=str(client["id"]),
+            download_hash="alb-hidden-hash",
+            item_type="album",
+            status="downloading",
+            album_id="alb-1",
+        )
+    )
+    test_db.hide_active_download_from_queue("dl-hidden-alb")
+
+    driver = MagicMock()
+    driver.get_user_status.return_value = True
+    grab_mock = MagicMock(return_value={"success": True, "download_id": "dl-pin"})
+
+    with (
+        patch.object(slskd_pinned, "get_acquisition_driver", return_value=driver),
+        patch.object(slskd_pinned.acquisition_coordinator, "grab_candidate", grab_mock),
+    ):
+        counts = slskd_pinned.retry_due_pins(test_db)
+
+    assert counts == {"due": 1, "tried": 1, "grabbed": 1, "struck": 0, "dropped": 0}
+    grab_mock.assert_called_once()
+
+
+def test_bug12_pin_skips_collecting_album_without_striking(test_db):
+    _seed_slskd_client(test_db)
+    _seed_track(test_db)
+    test_db.set_album_collecting("alb-1", True)
+    _pin(test_db)
+
+    driver = MagicMock()
+    grab_mock = MagicMock()
+
+    with (
+        patch.object(slskd_pinned, "get_acquisition_driver", return_value=driver),
+        patch.object(slskd_pinned.acquisition_coordinator, "grab_candidate", grab_mock),
+    ):
+        counts = slskd_pinned.retry_due_pins(test_db)
+
+    assert counts == {"due": 1, "tried": 0, "grabbed": 0, "struck": 0, "dropped": 0}
+    driver.get_user_status.assert_not_called()
+    grab_mock.assert_not_called()
+    pin = test_db.get_slskd_pin("alice::Music%2FRare%20Song.flac")
+    assert pin is not None and pin["strikes"] == 0
+
+
+def test_bug12_request_only_pin_resolves_collecting_album_via_catalog_link(test_db):
+    _seed_slskd_client(test_db)
+    _seed_track(test_db)
+    test_db.set_album_collecting("alb-1", True)
+    test_db.upsert_user("u1", "bob", "b@x.tv", is_admin=False)
+    test_db.create_request(
+        MusicRequest(
+            id="req-col",
+            user_id="u1",
+            item_type="track",
+            title="Rare Song",
+            artist="Rare Artist",
+            status=RequestStatus.PROCESSING,
+        )
+    )
+    test_db.set_request_catalog("req-col", status="seeded", track_id="trk-1", album_id="alb-1")
+    _pin(test_db, track_id=None, album_id=None, request_id="req-col")
+
+    driver = MagicMock()
+    grab_mock = MagicMock()
+
+    with (
+        patch.object(slskd_pinned, "get_acquisition_driver", return_value=driver),
+        patch.object(slskd_pinned.acquisition_coordinator, "grab_candidate", grab_mock),
+    ):
+        counts = slskd_pinned.retry_due_pins(test_db)
+
+    assert counts == {"due": 1, "tried": 0, "grabbed": 0, "struck": 0, "dropped": 0}
+    driver.get_user_status.assert_not_called()
+    grab_mock.assert_not_called()
+    pin = test_db.get_slskd_pin("alice::Music%2FRare%20Song.flac")
+    assert pin is not None and pin["strikes"] == 0
+
+
+def test_bug12_pin_never_strikes_on_collecting_grab_result(test_db):
+    _seed_slskd_client(test_db)
+    _seed_track(test_db)
+    _pin(test_db)
+
+    driver = MagicMock()
+    driver.get_user_status.return_value = True
+    grab_mock = MagicMock(return_value={"success": False, "collecting": True, "message": "collecting"})
+
+    with (
+        patch.object(slskd_pinned, "get_acquisition_driver", return_value=driver),
+        patch.object(slskd_pinned.acquisition_coordinator, "grab_candidate", grab_mock),
+    ):
+        counts = slskd_pinned.retry_due_pins(test_db)
+
+    assert counts == {"due": 1, "tried": 1, "grabbed": 0, "struck": 0, "dropped": 0}
+    pin = test_db.get_slskd_pin("alice::Music%2FRare%20Song.flac")
+    assert pin is not None and pin["strikes"] == 0 and pin["retry_after"] is None

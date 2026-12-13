@@ -27,6 +27,7 @@ export type ItemEventName =
   | 'quality_unavailable'
   | 'renamed'
   | 'moved'
+  | 'edition_changed'
   | 'removed_from_library';
 
 export type ItemTriggerKind =

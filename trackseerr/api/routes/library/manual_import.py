@@ -11,11 +11,13 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 
-from trackseerr import delay_gate
+from trackseerr import delay_gate, manual_import_catalog
+from trackseerr.clients.mbid_enricher import MbidEnricherClient
 from trackseerr.acquisition_coordinator import _to_quality_profile
 from trackseerr.download_roots import allowed_roots_for_all_clients
-from trackseerr.item_history import TRIGGER_MANUAL_IMPORT, GrabTrigger, emit, set_provenance
+from trackseerr.item_history import TRIGGER_MANUAL_IMPORT, TRIGGER_USER, GrabTrigger, emit, provenance
 from trackseerr.redaction import redact_text
+from trackseerr.request_store import summarize_files_quality
 from trackseerr.clients.acquisition import get_acquisition_driver, is_torrent_driver_type
 from trackseerr.acquisition_import import (
     record_import_events,
@@ -37,7 +39,9 @@ from trackseerr.track_matching import (
     resolve_download_expected_tracks,
 )
 from trackseerr.api.dependencies import (
+    actor_id,
     get_db,
+    get_mbid_enricher,
     get_media_client,
     require_admin,
     require_core_tier,
@@ -47,7 +51,11 @@ from trackseerr.api.schemas.library import (
     FingerprintResponse,
     ManualImportCandidateTrack,
     ManualImportCommitResponse,
+    ManualImportEditionsResponse,
+    ManualImportEnsureTrackRequest,
+    ManualImportEnsureTrackResponse,
     ManualImportScanItem,
+    ManualImportSearchResponse,
 )
 from trackseerr.media_servers import as_media_server
 from trackseerr.media_servers.refresh_scheduler import request_library_refresh
@@ -57,6 +65,7 @@ from trackseerr.library_monitoring import (
 from trackseerr.models import (
     DownloadStatus,
     NotificationEvent,
+    RequestStatus,
 )
 from trackseerr.notifications import (
     build_import_completed_payload,
@@ -114,33 +123,6 @@ def _scan_fallback_tags(p: Path) -> dict[str, Any]:
         "codec": p.suffix.lstrip(".").upper(),
         "file_path": str(p),
     }
-
-def _candidate_tracks(db: Database, tracks: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Tracks in the manual-import picker shape, with artist/album names and whether a library file exists."""
-    artist_names: dict[str, str] = {}
-    album_titles: dict[str, str] = {}
-    out: list[dict[str, Any]] = []
-    for t in tracks:
-        art_id = t.get("artist_id")
-        if art_id and art_id not in artist_names:
-            art = db.get_library_artist(art_id)
-            artist_names[art_id] = art["name"] if art else "Unknown Artist"
-        alb_id = t.get("album_id")
-        if alb_id and alb_id not in album_titles:
-            alb = db.get_library_album(alb_id)
-            album_titles[alb_id] = alb["title"] if alb else "Unknown Album"
-        out.append({
-            "id": t["id"],
-            "title": t.get("title"),
-            "track_number": t.get("track_number"),
-            "disc_number": t.get("disc_number"),
-            "album_id": alb_id,
-            "album_title": album_titles.get(alb_id) if alb_id else None,
-            "artist_id": art_id,
-            "artist_name": artist_names.get(art_id) if art_id else None,
-            "has_file": db.get_library_file_for_track(t["id"]) is not None,
-        })
-    return out
 
 def _tracks_without_file(db: Database, tracks: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [t for t in tracks if db.get_library_file_for_track(t["id"]) is None]
@@ -205,7 +187,7 @@ def _unscoped_match_fields(db: Database, item: dict[str, Any]) -> dict[str, Any]
         strength = "none"
     candidates: list[dict[str, Any]] = []
     if item["matched_album_id"]:
-        candidates = _candidate_tracks(db, db.list_library_tracks(album_id=item["matched_album_id"], limit=1000))
+        candidates = manual_import_catalog.candidate_tracks(db, db.list_library_tracks(album_id=item["matched_album_id"], limit=1000))
     return {
         "match_strength": strength,
         "suggested_track_id": item["matched_track_id"],
@@ -320,7 +302,7 @@ def manual_import_scan(  # noqa: C901
         if req.album_id:
             scoped_tracks = _tracks_without_file(db, db.list_library_tracks(album_id=req.album_id, limit=1000))
 
-    all_candidates = _candidate_tracks(db, scoped_tracks) if scoped_tracks is not None else []
+    all_candidates = manual_import_catalog.candidate_tracks(db, scoped_tracks) if scoped_tracks is not None else []
     remaining = list(scoped_tracks) if scoped_tracks is not None else []
 
     results: list[dict[str, Any]] = []
@@ -342,7 +324,66 @@ def manual_import_album_tracks(
     """An album's tracks in the manual-import picker shape (``has_file`` marks tracks that already have a file)."""
     if db.get_library_album(album_id) is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Album not found")
-    return _candidate_tracks(db, db.list_library_tracks(album_id=album_id, limit=1000))
+    return manual_import_catalog.candidate_tracks(db, db.list_library_tracks(album_id=album_id, limit=1000))
+
+
+@router.get("/manual-import/search", dependencies=[Depends(require_core_tier), Depends(native_only)], response_model=ManualImportSearchResponse, response_model_exclude_unset=True)
+def manual_import_search(
+    q: str = Query(..., min_length=2),
+    artist: Optional[str] = Query(None),
+    db: Database = Depends(get_db),
+    enricher: MbidEnricherClient = Depends(get_mbid_enricher),
+    _admin: dict[str, Any] = Depends(require_admin),
+) -> dict[str, Any]:
+    """Search library albums and MusicBrainz songs/albums for manual import."""
+    return manual_import_catalog.search_targets(db, enricher, q, artist)
+
+
+@router.get("/manual-import/editions", dependencies=[Depends(require_core_tier), Depends(native_only)], response_model=ManualImportEditionsResponse, response_model_exclude_unset=True)
+def manual_import_editions(
+    release_group_id: str = Query(..., min_length=1),
+    album_id: Optional[str] = Query(None),
+    db: Database = Depends(get_db),
+    enricher: MbidEnricherClient = Depends(get_mbid_enricher),
+    _admin: dict[str, Any] = Depends(require_admin),
+) -> dict[str, Any]:
+    """List MusicBrainz editions for a release group."""
+    return manual_import_catalog.album_editions(db, enricher, release_group_id, album_id)
+
+
+@router.get("/manual-import/edition-tracks", dependencies=[Depends(require_core_tier), Depends(native_only)], response_model=list[ManualImportCandidateTrack], response_model_exclude_unset=True)
+def manual_import_edition_tracks(
+    release_group_id: str = Query(..., min_length=1),
+    release_id: str = Query(..., min_length=1),
+    album_id: Optional[str] = Query(None),
+    db: Database = Depends(get_db),
+    enricher: MbidEnricherClient = Depends(get_mbid_enricher),
+    _admin: dict[str, Any] = Depends(require_admin),
+) -> list[dict[str, Any]]:
+    """Return an edition's tracklist merged with any existing library album tracks."""
+    return manual_import_catalog.edition_tracks(db, enricher, release_group_id, release_id, album_id)
+
+
+@router.post("/manual-import/ensure-track", dependencies=[Depends(require_core_tier), Depends(native_only), Depends(track_admin_actor)], response_model=ManualImportEnsureTrackResponse, response_model_exclude_unset=True)
+def manual_import_ensure_track(
+    body: ManualImportEnsureTrackRequest,
+    db: Database = Depends(get_db),
+    enricher: MbidEnricherClient = Depends(get_mbid_enricher),
+    _admin: dict[str, Any] = Depends(require_admin),
+) -> dict[str, Any]:
+    """Ensure the artist, release-group album, and edition track exist in the library before import."""
+    try:
+        return manual_import_catalog.ensure_track(
+            db,
+            enricher,
+            release_group=body.release_group.model_dump(),
+            release_id=body.release_id,
+            recording_id=body.recording_id,
+            artist_mbid=body.artist_mbid,
+            artist_name=body.artist_name,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 @dataclass
 class _CommitRun:
@@ -370,13 +411,6 @@ def _prepare_commit(
     _admin: dict[str, Any],
 ) -> _CommitRun:
     """Validates download target and initializes the commit run state."""
-    set_provenance(
-        GrabTrigger(
-            TRIGGER_MANUAL_IMPORT, label=_admin.get("username"),
-            actor_user_id=str(_admin["id"]) if _admin.get("id") and _admin["id"] != "api_key_user" else None,
-        )
-    )
-
     download_row: Optional[dict[str, Any]] = None
     if body.download_id:
         download_row = db.get_active_download(body.download_id)
@@ -419,6 +453,9 @@ def _resolve_commit_catalog(
     source_path: Path,
 ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], int]:
     """1-3. Resolve or create artist, album, and track catalog entries."""
+    if str(item.track_id or "").startswith("mb:"):
+        raise ValueError("Add this song to the library first")
+
     # 1. Resolve or Create Artist
     artist_id = item.artist_id
     artist = run.db.get_library_artist(artist_id) if artist_id else None
@@ -601,6 +638,49 @@ def _place_commit_file(
     return placed_file, effective_mode, newly_placed, pre_recycled
 
 
+def _upsert_commit_file_row(
+    run: _CommitRun,
+    placed_file: Path,
+    meta: dict[str, Any],
+    quality_name: str,
+    cutoff_met: bool,
+    track_id: str,
+    source_row: Optional[dict[str, Any]],
+    is_rematch: bool,
+) -> str:
+    """Upsert the library_files record for a committed file while preserving rematch source."""
+    try:
+        rel_path = str(placed_file.relative_to(run.root_dir))
+    except ValueError:
+        rel_path = placed_file.name
+
+    existing_f = run.db.get_library_file_by_path(str(placed_file))
+    file_id = str(existing_f["id"]) if existing_f else str(uuid.uuid4())
+    file_payload: dict[str, Any] = {
+        "id": file_id,
+        "track_id": track_id,
+        "file_path": str(placed_file),
+        "relative_path": rel_path,
+        "codec": meta.get("codec") or placed_file.suffix.lstrip(".").upper(),
+        "bitrate": meta.get("bitrate"),
+        "sample_rate": meta.get("sample_rate"),
+        "bits_per_sample": meta.get("bits_per_sample"),
+        "quality_name": quality_name,
+        "size_bytes": placed_file.stat().st_size if placed_file.exists() else 0,
+        "cutoff_met": cutoff_met,
+    }
+    if is_rematch and source_row is not None:
+        if source_row.get("source"):
+            file_payload["source"] = source_row.get("source")
+            file_payload["source_store"] = source_row.get("source_store")
+        # Preserve original provenance (including None for scanned files) instead of stamping "manual".
+        with provenance(GrabTrigger(TRIGGER_USER)):
+            run.db.upsert_library_file(file_payload)
+    else:
+        run.db.upsert_library_file(file_payload)
+    return file_id
+
+
 def _record_commit_file(
     run: _CommitRun,
     item: ManualImportItem,
@@ -635,26 +715,9 @@ def _record_commit_file(
         except Exception as exc:
             logger.warning("Error writing tags to %s: %s", placed_file, exc)
 
-    try:
-        rel_path = str(placed_file.relative_to(run.root_dir))
-    except ValueError:
-        rel_path = placed_file.name
-
-    existing_f = run.db.get_library_file_by_path(str(placed_file))
-    file_id = str(existing_f["id"]) if existing_f else str(uuid.uuid4())
-    run.db.upsert_library_file({
-        "id": file_id,
-        "track_id": track_id,
-        "file_path": str(placed_file),
-        "relative_path": rel_path,
-        "codec": meta.get("codec") or placed_file.suffix.lstrip(".").upper(),
-        "bitrate": meta.get("bitrate"),
-        "sample_rate": meta.get("sample_rate"),
-        "bits_per_sample": meta.get("bits_per_sample"),
-        "quality_name": quality_name,
-        "size_bytes": placed_file.stat().st_size if placed_file.exists() else 0,
-        "cutoff_met": cutoff_met,
-    })
+    file_id = _upsert_commit_file_row(
+        run, placed_file, meta, quality_name, cutoff_met, track_id, source_row, is_rematch
+    )
 
     superseded: list[dict[str, Any]] = []
     if newly_placed:
@@ -790,15 +853,34 @@ def _commit_one_item(run: _CommitRun, item: ManualImportItem) -> None:
     })
 
 
-@router.post("/manual-import/commit", dependencies=[Depends(require_core_tier), Depends(native_only), Depends(track_admin_actor)], response_model=ManualImportCommitResponse, response_model_exclude_unset=True)
-def manual_import_commit(
+def commit_manual_import(
     body: ManualImportCommitRequest,
-    db: Database = Depends(get_db),
-    plex_client: Optional[Any] = Depends(get_media_client),
-    _admin: dict[str, Any] = Depends(require_admin),
+    db: Database,
+    media_client: Optional[Any],
+    actor: dict[str, Any],
+    trigger: Optional[GrabTrigger] = None,
+    *,
+    clear_collecting: bool = True,
 ) -> dict[str, Any]:
     """Commits selected manual import items: resolves/creates catalog entities, moves/copies files to destination, tags them, and registers them in the library."""
-    run = _prepare_commit(body, db, _admin)
+    commit_trigger = trigger or GrabTrigger(
+        TRIGGER_MANUAL_IMPORT, label=actor.get("username"), actor_user_id=actor_id(actor)
+    )
+    with provenance(commit_trigger):
+        return _commit_manual_import_with_provenance(
+            body, db, media_client, actor, clear_collecting=clear_collecting
+        )
+
+
+def _commit_manual_import_with_provenance(
+    body: ManualImportCommitRequest,
+    db: Database,
+    media_client: Optional[Any],
+    actor: dict[str, Any],
+    *,
+    clear_collecting: bool = True,
+) -> dict[str, Any]:
+    run = _prepare_commit(body, db, actor)
 
     for item in body.items:
         source_str = item.source_path or item.file_path
@@ -830,9 +912,23 @@ def manual_import_commit(
         except sqlite3.Error as issue_err:
             logger.warning("Could not comment on issue %s after manual import: %s", body.issue_id, redact_text(str(issue_err)))
 
+    was_warning = run.download_row is not None and str(run.download_row.get("status")) == DownloadStatus.WARNING.value
     download_cleared = False
-    if run.download_row is not None and str(run.download_row.get("status")) == DownloadStatus.WARNING.value:
+    if was_warning and run.download_row is not None:
         download_cleared = _settle_download_after_manual_import(db, run.download_row, run.results, run.media_settings)
+    if run.download_row is not None and run.download_row.get("request_id"):
+        if any(r.get("status") == "imported" for r in run.results):
+            _complete_request_after_manual_import(
+                db,
+                str(run.download_row["request_id"]),
+                run.results,
+                download_cleared=download_cleared or not was_warning,
+                was_warning=was_warning,
+            )
+    if run.imported_count > 0:
+        _close_fulfilled_requests_and_collecting(
+            db, run, was_warning=was_warning, download_cleared=download_cleared, clear_collecting=clear_collecting
+        )
 
     imported_paths = [
         r["destination_path"]
@@ -843,7 +939,7 @@ def manual_import_commit(
         _dispatch_manual_import_completed(db, run, imported_paths)
 
     request_library_refresh(
-        as_media_server(plex_client),
+        as_media_server(media_client),
         reason="manual import",
         paths=imported_paths,
         db=db,
@@ -855,6 +951,17 @@ def manual_import_commit(
         "results": run.results,
         "download_cleared": download_cleared,
     }
+
+
+@router.post("/manual-import/commit", dependencies=[Depends(require_core_tier), Depends(native_only), Depends(track_admin_actor)], response_model=ManualImportCommitResponse, response_model_exclude_unset=True)
+def manual_import_commit(
+    body: ManualImportCommitRequest,
+    db: Database = Depends(get_db),
+    plex_client: Optional[Any] = Depends(get_media_client),
+    _admin: dict[str, Any] = Depends(require_admin),
+) -> dict[str, Any]:
+    """Commits selected manual import items: resolves/creates catalog entities, moves/copies files to destination, tags them, and registers them in the library."""
+    return commit_manual_import(body, db, plex_client, _admin)
 
 
 def _dispatch_manual_import_completed(
@@ -903,6 +1010,90 @@ def _dispatch_manual_import_completed(
         )
     except Exception as ex:
         logger.warning("Failed to dispatch IMPORT_COMPLETED notification for manual import: %s", ex)
+
+def _close_fulfilled_requests_and_collecting(
+    db: Database,
+    run: _CommitRun,
+    *,
+    was_warning: bool,
+    download_cleared: bool,
+    clear_collecting: bool,
+) -> None:
+    """Close open catalog requests fulfilled by this import and clear completed 'getting it myself' albums."""
+    album_ids = [str(r["album_id"]) for r in run.results if r.get("status") == "imported" and r.get("album_id")]
+    track_ids = [str(r["track_id"]) for r in run.results if r.get("status") == "imported" and r.get("track_id")]
+    exclude_ids: list[str] = []
+    if was_warning and not download_cleared and run.download_row and run.download_row.get("request_id"):
+        exclude_ids.append(str(run.download_row["request_id"]))
+    try:
+        db.close_fulfilled_catalog_requests(
+            album_ids=album_ids, track_ids=track_ids, exclude_request_ids=exclude_ids
+        )
+    except sqlite3.Error as exc:
+        logger.warning("Could not close fulfilled requests after manual import: %s", redact_text(str(exc)))
+    if clear_collecting:
+        try:
+            db.clear_collected_albums()
+        except sqlite3.Error as exc:
+            logger.warning("Failed to clear completed 'getting it myself' albums: %s", redact_text(str(exc)))
+
+
+def _complete_request_after_manual_import(
+    db: Database,
+    request_id: str,
+    results: list[dict[str, Any]],
+    *,
+    download_cleared: bool = True,
+    was_warning: bool = False,
+) -> None:
+    """Closes the request a manually imported download belongs to: available, file quality, catalog link."""
+    imported = [r for r in results if r.get("status") == "imported" and r.get("track_id")]
+    if not imported:
+        return
+    try:
+        request = db.get_request(request_id)
+        if request is None or str(request.get("status") or "").lower() in (
+            "rejected",
+            "declined",
+            "cancelled",
+            "canceled",
+        ):
+            return
+        file_rows = [db.get_library_file_for_track(str(r["track_id"])) or {} for r in imported]
+        batch_quality, batch_cutoff = summarize_files_quality(file_rows)
+        linked_track, linked_album = db.get_request_catalog_link(request_id)
+        if str(request.get("item_type") or "") == "album":
+            album_id = imported[0].get("album_id") or linked_album
+            if album_id and (linked_track is not None or linked_album != str(album_id)):
+                db.set_request_catalog(request_id, status="seeded", track_id=None, album_id=str(album_id))
+            album_summary = (
+                db.album_monitored_file_summary(str(album_id))
+                if album_id and (linked_album is not None or not was_warning)
+                else None
+            )
+            if not download_cleared and album_summary is None:
+                return
+            db.update_request_status(request_id, RequestStatus.AVAILABLE)
+            if album_summary is not None:
+                alb_quality, alb_cutoff = album_summary
+                combined_cutoff = 1 if (alb_cutoff and batch_cutoff) else 0
+                combined_quality = batch_quality if not batch_cutoff else (alb_quality or batch_quality)
+                db.update_request_quality(request_id, current_quality=combined_quality, cutoff_met=combined_cutoff)
+            else:
+                db.update_request_quality(request_id, current_quality=batch_quality, cutoff_met=batch_cutoff)
+            return
+
+        db.update_request_status(request_id, RequestStatus.AVAILABLE)
+        db.update_request_quality(request_id, current_quality=batch_quality, cutoff_met=batch_cutoff)
+        db.set_request_catalog(
+            request_id,
+            status="seeded",
+            track_id=str(imported[0]["track_id"]),
+            album_id=imported[0].get("album_id"),
+        )
+    except sqlite3.Error as exc:
+        logger.warning("Could not complete request %s after manual import: %s", request_id, redact_text(str(exc)))
+
 
 def _settle_download_after_manual_import(
     db: Database,

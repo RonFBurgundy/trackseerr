@@ -11,9 +11,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from trackseerr.item_history import TRIGGER_PLAYLIST, GrabTrigger
+from trackseerr.item_history import TRIGGER_WANTED, GrabTrigger
 from trackseerr.acquisition_coordinator import acquisition_coordinator
 from trackseerr.api.dependencies import (
+    actor_id,
     get_config,
     get_db,
     get_media_client,
@@ -468,7 +469,7 @@ def _close_linked_issue(db: Database, alias: dict[str, Any], issue_status: Issue
 def _decide_track_alias(
     alias_id: int, new_status: str, issue_status: IssueStatus, admin: dict[str, Any], db: Database
 ) -> dict[str, Any]:
-    alias = db.set_track_alias_status(alias_id, new_status, str(admin["id"]))
+    alias = db.set_track_alias_status(alias_id, new_status, actor_id(admin))
     if alias is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Track alias not found")
     _close_linked_issue(db, alias, issue_status, admin)
@@ -508,15 +509,14 @@ def delete_track_alias(
 
 
 def _playlist_trigger(db: Database, track: dict[str, Any], admin: dict[str, Any]) -> GrabTrigger:
-    """A missing track's grab comes from its playlist (ref = playlist id, label = playlist name)."""
+    """An admin's explicit grab of a missing track (ref = its playlist id, label = playlist name); an actor-backed wanted grab, so it bypasses collecting but not the import holds."""
     playlist_id = str(track.get("playlist_id") or "") or None
     playlist = db.get_playlist(playlist_id) if playlist_id else None
-    uid = admin.get("id")
     return GrabTrigger(
-        TRIGGER_PLAYLIST,
+        TRIGGER_WANTED,
         ref=playlist_id,
         label=(playlist or {}).get("name"),
-        actor_user_id=str(uid) if uid and uid != "api_key_user" else None,
+        actor_user_id=actor_id(admin),
     )
 
 

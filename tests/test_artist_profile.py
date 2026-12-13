@@ -434,7 +434,22 @@ def test_request_status_shows_for_unmatched_album(api, db, monkeypatch):
     assert body["artist"]["library_artist_id"] is None and body["library"] is None
     assert body["discography"]["albums"][0]["status"] == "requested"
     assert body["discography"]["albums"][0]["request_id"] == "r1"
+    assert body["discography"]["albums"][0]["request_status"] == "pending"
     assert body["discography"]["library_only"] == []
+
+
+def test_rejected_request_status_exposed(api, db, user_headers, monkeypatch):
+    from trackseerr.models import MusicRequest, RequestStatus
+
+    app, client, _admin = api
+    headers = user_headers  # a rejected request is visible to its owner only
+    monkeypatch.setattr(artist_links, "get_enricher", lambda db: _enricher(None))
+    db.create_request(MusicRequest(id="r9", user_id="alice", artist="Radiohead", title="Kid A", item_type="album",
+                                   status=RequestStatus.REJECTED, foreign_id="deezer:album:2"))
+    app.dependency_overrides[get_discovery_client] = lambda: _discovery(_details(albums=[_dalb("2", "Kid A")]))
+    alb = client.get("/api/discovery/artist-profile?discovery_id=deezer:artist:399", headers=headers).json()[
+        "discography"]["albums"][0]
+    assert alb["request_id"] == "r9" and alb["request_status"] == "rejected"
 
 
 def test_library_only_artist_without_discovery_match(api, db):
@@ -801,3 +816,22 @@ def test_inconsistency4_library_only_empty_albums_annotated_with_request_and_mon
     assert by_title["Unmonitored Tape"]["status"] == "missing"
     assert by_title["Unmonitored Tape"].get("request_id") is None
 
+
+
+def test_requester_whitelist_request_status_only_with_request_id():
+    from trackseerr.artist_profile import _REQUESTER_ITEM_KEYS
+
+    assert "request_status" in _REQUESTER_ITEM_KEYS and "request_id" in _REQUESTER_ITEM_KEYS
+
+
+def test_non_admin_request_status_only_where_request_id(api, db, user_headers, monkeypatch):
+    from trackseerr.models import MusicRequest, RequestStatus
+
+    client = _requester_setup(api, db, monkeypatch)
+    db.upsert_user("u1", "u1", "u1@x.tv", is_admin=False)
+    db.create_request(MusicRequest(id="r5", user_id="u1", artist="Radiohead", title="Kid A", item_type="album",
+                                   status=RequestStatus.PENDING, foreign_id="deezer:album:2"))
+    body = client.get("/api/discovery/artist-profile?discovery_id=deezer:artist:399", headers=user_headers).json()
+    for it in body["discography"]["albums"]:
+        assert ("request_status" in it) == ("request_id" in it)
+    assert set(body["discography"]["library_only"][0]) == {"title", "year", "status"}

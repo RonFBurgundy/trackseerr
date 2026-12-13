@@ -32,7 +32,16 @@ export type AuthPinResponse = Schema<'PlexPinResponse'>;
 
 export type AuthVerifyResponse = Schema<'PlexVerifyResponse'>;
 
-export type DiscoveryItem = Schema<'DiscoveryItem'> & { type: 'album' | 'track' | 'artist' };
+/** `library_album_id` is set client-side when the item is known to be a library album (artist profile rows). */
+export type DiscoveryItem = Schema<'DiscoveryItem'> & {
+  type: 'album' | 'track' | 'artist';
+  library_album_id?: string | null;
+};
+
+/** Extra request options for admin album requests; `collecting` adds the album as "Getting it myself" without searching. */
+export interface RequestItemOptions {
+  collecting?: boolean;
+}
 
 export type ForMeRow = Omit<Schema<'ForMeRow'>, 'items'> & { items: DiscoveryItem[] };
 
@@ -49,6 +58,7 @@ export const DISCOVERY_STATUSES = [
   'available',
   'partial',
   'cutoff_unmet',
+  'collecting',
   'monitored',
   'missing',
   'requested',
@@ -79,6 +89,12 @@ export type CollectionItem = Schema<'LibraryCollectionRecord'>;
 export type ArtistItem = Schema<'LibraryArtistRecord'>;
 
 export type AlbumItem = Schema<'LibraryAlbumRecord'>;
+
+export type PhysicalFormat = NonNullable<Schema<'AlbumPhysicalRequest'>['formats']>[number];
+
+export type PhysicalPlan = NonNullable<Schema<'AlbumPhysicalRequest'>['plan']>;
+
+export type StoreLinkItem = Schema<'StoreLinkRecord'>;
 
 export type TrackItem = Schema<'LibraryTrackRecord'>;
 
@@ -475,3 +491,8 @@ export type DuplicateResolveResponse = Schema<'DuplicateResolveResponse'>;
 export type DuplicateResolveChoice = Schema<'DuplicateResolveRequest'>['choice'];
 export type WrongFileItem = Schema<'WrongFileItem'>;
 export type WrongFilesResponse = Schema<'WrongFilesResponse'>;
+export type AlbumEdition = Schema<'AlbumEdition'>;
+export type AlbumEditionsResponse = Schema<'AlbumEditionsResponse'>;
+export type AlbumEditionPreview = Schema<'AlbumEditionPreview'>;
+export type AlbumEditionPreviewRow = Schema<'AlbumEditionPreviewRow'>;
+export type AlbumEditionApplyResponse = Schema<'AlbumEditionApplyResponse'>;

@@ -57,6 +57,9 @@ class AlbumMonitoredRequest(BaseModel):
     monitored: bool
     cascade_tracks: bool = True
 
+class AlbumCollectingRequest(BaseModel):
+    collecting: bool
+
 class ArtistBulkEditRequest(BaseModel):
     artist_ids: Optional[list[str]] = None
     all: bool = False
@@ -92,9 +95,27 @@ class ArtistTagsResponse(ApiModel):
     artist_id: str
     tags: list[int]
 
+class AlbumPhysicalRequest(BaseModel):
+    formats: list[Literal["cd", "vinyl", "cassette", "other"]] = Field(default_factory=list)
+    plan: Optional[Literal["rip", "download", "none"]] = None
+
 class AlbumBulkEditRequest(BaseModel):
-    album_ids: list[str]
-    monitored: bool
+    album_ids: list[str] = Field(min_length=1, max_length=500)
+    monitored: Optional[bool] = None
+    physical_formats: Optional[list[Literal["cd", "vinyl", "cassette", "other"]]] = None
+    physical_plan: Optional[Literal["rip", "download", "none"]] = None
+    physical_mode: Literal["replace", "add"] = "replace"
+    collecting: Optional[bool] = None
+
+class AlbumSearchBulkRequest(BaseModel):
+    album_ids: list[str] = Field(min_length=1, max_length=5000)
+
+class AlbumBulkExcludeRequest(BaseModel):
+    album_ids: list[str] = Field(min_length=1, max_length=500)
+    reason: Optional[str] = Field(default=None, max_length=500)
+
+class AlbumsBulkCollectionRequest(BaseModel):
+    album_ids: list[str] = Field(min_length=1, max_length=500)
 
 class TrackMonitoredRequest(BaseModel):
     monitored: bool

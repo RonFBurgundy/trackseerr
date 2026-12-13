@@ -13,6 +13,8 @@ export interface UseLibraryDrilldownReturn {
   openArtist: (artistId: number | string) => void;
   openCollection: (collectionId: string) => void;
   openAlbum: (album: AlbumItem) => void;
+  /** Patch the currently known album record (e.g. after toggling collecting). */
+  updateAlbum: (album: AlbumItem) => void;
   /** Close the album modal (one history step when it was opened in-app). */
   closeAlbum: () => void;
   /** Leave an artist or collection page for the list it came from. */
@@ -45,6 +47,7 @@ export function useLibraryDrilldown(
   // Albums opened in-app arrive complete; deep links fetch the one they name.
   const known = useRef<Map<string, AlbumItem>>(new Map());
   const [fetched, setFetched] = useState<AlbumItem | null>(null);
+  const [, setAlbumVersion] = useState<number>(0);
   const routeRef = useRef(route);
   routeRef.current = route;
 
@@ -110,7 +113,13 @@ export function useLibraryDrilldown(
     [navigate]
   );
 
+  const updateAlbum = useCallback((updated: AlbumItem): void => {
+    known.current.set(String(updated.id), updated);
+    setFetched((prev) => (prev && String(prev.id) === String(updated.id) ? updated : prev));
+    setAlbumVersion((v) => v + 1);
+  }, []);
+
   const closeDetail = useCallback((): void => navigateUp(withoutDetail(routeRef.current)), [navigateUp]);
 
-  return { artistId, collectionId, albumId, album, openArtist, openCollection, openAlbum, closeAlbum, closeDetail };
+  return { artistId, collectionId, albumId, album, openArtist, openCollection, openAlbum, updateAlbum, closeAlbum, closeDetail };
 }

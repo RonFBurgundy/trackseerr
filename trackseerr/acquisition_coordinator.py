@@ -31,9 +31,18 @@ from trackseerr.clients.acquisition.base import (
     PeerUnavailableError,
 )
 from trackseerr.clients.acquisition.slskd import SlskdNotLoggedInError
+from trackseerr.collecting import blocks_automatic_grab
 from trackseerr.exclusions import find_exclusion
 from trackseerr.indexer_status import indexer_status
-from trackseerr.item_history import GrabTrigger, emit, emit_named, trigger_kwargs
+from trackseerr.item_history import (
+    TRIGGER_ISSUE,
+    TRIGGER_MANUAL,
+    TRIGGER_USER,
+    GrabTrigger,
+    emit,
+    emit_named,
+    trigger_kwargs,
+)
 from trackseerr.library_manager import MODE_NATIVE, ModeChanged, work_guard
 from trackseerr.read_only import ReadOnlyBlocked, is_read_only, log_blocked
 from trackseerr.redaction import redact_text
@@ -640,6 +649,34 @@ def _apply_blocklist(
                     "indexer": None,
                 },
             }
+        kept.append(candidate)
+    return kept
+
+
+_HELD_RETRY_TRIGGERS = frozenset({TRIGGER_MANUAL, TRIGGER_ISSUE, TRIGGER_USER})
+
+
+def _drop_previously_held(
+    db: Database, request_id: str, candidates: list[AcquisitionSearchResult]
+) -> list[AcquisitionSearchResult]:
+    """Drops releases that already came back held (unmatched) for this request, so automation doesn't re-grab them."""
+    if not candidates:
+        return candidates
+    try:
+        held_titles, held_hashes = db.held_releases_for_request(request_id)
+    except sqlite3.Error as exc:
+        logger.warning("Held-release lookup failed for request %s: %s", request_id, exc)
+        return candidates
+    if not held_titles and not held_hashes:
+        return candidates
+    kept: list[AcquisitionSearchResult] = []
+    for candidate in candidates:
+        info_hash = _extract_info_hash(candidate) or candidate.download_id
+        if (candidate.title and candidate.title in held_titles) or (
+            info_hash and info_hash.lower() in held_hashes
+        ):
+            logger.info("Skipping '%s' for request %s: it was already held as unmatched", candidate.title, request_id)
+            continue
         kept.append(candidate)
     return kept
 
@@ -1719,6 +1756,26 @@ class AcquisitionCoordinator:
         if hit is not None:
             logger.info("Search and grab skipped for '%s - %s': %s", artist, title, hit.describe())
             return {"success": False, "excluded": True, "message": hit.describe()}
+        collecting_hit = blocks_automatic_grab(
+            db,
+            trigger,
+            album_id=album_id,
+            track_id=track_id,
+            artist=artist,
+            album=album if item_type == "track" else title,
+        )
+        if collecting_hit is not None:
+            logger.info(
+                "Search and grab skipped for '%s - %s': getting it myself (%s)",
+                artist,
+                title,
+                collecting_hit["collecting_since"],
+            )
+            return {
+                "success": False,
+                "collecting": True,
+                "message": "Getting it myself: automatic grabs are off for this album",
+            }
         try:
             with work_guard(db, MODE_NATIVE):
                 return self._search_and_grab(
@@ -1783,6 +1840,8 @@ class AcquisitionCoordinator:
         candidates = self.search_with_fallback(
             artist, title, album, db, context=search_context, dropped_candidates=dropped_candidates
         )
+        if request_id and trigger.kind not in _HELD_RETRY_TRIGGERS:
+            candidates = _drop_previously_held(db, request_id, candidates)
 
         # 3. Evaluate and rank (protocol preference comes from the delay profile that applies to this artist)
         tags = delay_gate.artist_tags(db, artist)
@@ -2188,11 +2247,37 @@ class AcquisitionCoordinator:
         upgrade: bool = False,
         replacement_issue_id: Optional[str] = None,
         trigger: GrabTrigger,
+        delay_override: bool = False,
     ) -> dict[str, Any]:
         """Dispatches a chosen candidate to its protocol's client and records the download (no delay gate)."""
         if is_read_only():
             log_blocked("candidate grab")
             raise ReadOnlyBlocked()
+
+        collecting_hit = (
+            None
+            if delay_override
+            else blocks_automatic_grab(
+                db,
+                trigger,
+                album_id=album_id,
+                track_id=track_id,
+                artist=artist,
+                album=album,
+            )
+        )
+        if collecting_hit is not None:
+            logger.info(
+                "Candidate grab skipped for '%s - %s': getting it myself (%s)",
+                artist,
+                album or top_candidate.title,
+                collecting_hit["collecting_since"],
+            )
+            return {
+                "success": False,
+                "collecting": True,
+                "message": "Getting it myself: automatic grabs are off for this album",
+            }
 
         whole_release = self._choose_track_file(
             db, top_candidate, item_type, artist, request_id, track_id
@@ -2265,6 +2350,8 @@ class AcquisitionCoordinator:
         )
         try:  # any grab of the item supersedes whatever is parked for it, under any of its identifiers
             db.clear_pending_for_item(request_id, album_id, track_id)
+            if album_id and not track_id:  # an album grab also makes the album's parked song releases pointless
+                db.clear_track_pending_for_album(album_id)
         except sqlite3.Error as clear_err:
             logger.warning("Failed to clear pending releases for '%s': %s", top_candidate.title, type(clear_err).__name__)
         try:

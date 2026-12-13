@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { UserPlus } from 'lucide-react';
+import React, { useEffect, useId, useMemo, useState } from 'react';
+import { ShieldCheck, UserPlus } from 'lucide-react';
 import {
   ListRow,
   SearchBar,
@@ -8,10 +8,13 @@ import {
   TapeDeckButton,
   TabStrip,
   CassetteLoader,
+  SelectionCheckbox,
 } from '@/components/ui';
 import type { AdminUser, AuthType } from '@/types/account';
 import type { UseAdminUsersReturn } from '@/hooks/useAdminUsers';
+import { useListSelection } from '@/hooks/useListSelection';
 import { useServerUserLinks } from '@/hooks/useServerUserLinks';
+import { BulkPermissionsModal } from './BulkPermissionsModal';
 import { CreateUserModal } from './CreateUserModal';
 import { UserEditModal } from './UserEditModal';
 import { AccountDefaultsPanel } from './AccountDefaultsPanel';
@@ -39,6 +42,13 @@ export const UsersPanel: React.FC<UsersPanelProps> = ({ adminHook, currentUserId
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [createOpen, setCreateOpen] = useState<boolean>(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const { selected, setSelected, clear: clearSelection } = useListSelection();
+  const [bulkUsers, setBulkUsers] = useState<AdminUser[] | null>(null);
+  const selectAllId = useId();
+
+  useEffect(() => {
+    clearSelection();
+  }, [search, typeFilter, statusFilter, clearSelection]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -50,6 +60,24 @@ export const UsersPanel: React.FC<UsersPanelProps> = ({ adminHook, currentUserId
       return u.username.toLowerCase().includes(q) || (u.email ?? '').toLowerCase().includes(q);
     });
   }, [users, search, typeFilter, statusFilter]);
+
+  const selectedUsers = users.filter((u) => selected.has(u.id));
+  const allVisibleSelected = filtered.length > 0 && filtered.every((u) => selected.has(u.id));
+
+  const toggleOne = (id: string): void => {
+    const next = new Set(selected);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    setSelected(next);
+  };
+  const toggleAllVisible = (): void => {
+    const next = new Set(selected);
+    for (const u of filtered) {
+      if (allVisibleSelected) next.delete(u.id);
+      else next.add(u.id);
+    }
+    setSelected(next);
+  };
 
   const editing: AdminUser | null = users.find((u) => u.id === editingId) ?? null;
 
@@ -68,6 +96,16 @@ export const UsersPanel: React.FC<UsersPanelProps> = ({ adminHook, currentUserId
             Defaults
           </TapeDeckButton>
         </TabStrip>
+        {section === 'users' && selectedUsers.length > 0 && (
+          <TapeDeckButton
+            size="sm"
+            onClick={() => setBulkUsers(selectedUsers)}
+            icon={<ShieldCheck className="h-3.5 w-3.5" />}
+            collapseLabel
+          >
+            Edit permissions ({selectedUsers.length})
+          </TapeDeckButton>
+        )}
         {section === 'users' && (
           <TapeDeckButton
             size="sm"
@@ -131,10 +169,32 @@ export const UsersPanel: React.FC<UsersPanelProps> = ({ adminHook, currentUserId
             </p>
           ) : (
             <div className="flex flex-col gap-1">
+              <div className="flex items-center gap-2 text-xs font-mono text-neutral-400">
+                <SelectionCheckbox
+                  id={selectAllId}
+                  inline
+                  name="select-all-users"
+                  checked={allVisibleSelected}
+                  label="Select all visible users"
+                  onChange={toggleAllVisible}
+                />
+                <label htmlFor={selectAllId} className="cursor-pointer">
+                  Select all ({filtered.length})
+                </label>
+              </div>
               {filtered.map((u) => (
                 <ListRow
                   key={u.id}
                   as="div"
+                  leading={
+                    <SelectionCheckbox
+                      inline
+                      name={`select-user-${u.id}`}
+                      checked={selected.has(u.id)}
+                      label={`Select ${u.username}`}
+                      onChange={() => toggleOne(u.id)}
+                    />
+                  }
                   title={
                     <>
                       {u.username}
@@ -176,6 +236,14 @@ export const UsersPanel: React.FC<UsersPanelProps> = ({ adminHook, currentUserId
         onClose={() => setCreateOpen(false)}
         onCreate={adminHook.create}
       />
+      {bulkUsers && (
+        <BulkPermissionsModal
+          users={bulkUsers}
+          onClose={() => setBulkUsers(null)}
+          onApply={adminHook.bulkPermissions}
+          onSaved={clearSelection}
+        />
+      )}
       <UserEditModal
         user={editing}
         currentUserId={currentUserId}

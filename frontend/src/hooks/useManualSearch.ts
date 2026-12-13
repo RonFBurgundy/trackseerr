@@ -53,10 +53,44 @@ function publishedMs(r: SearchRelease): number {
   return Number.isNaN(t) ? 0 : t;
 }
 
+export interface PeerMeta {
+  has_free_slot: boolean;
+  queue_length: number;
+  upload_speed: number;
+}
+
+/** Soulseek user info carried in `extra.peer`; null for torrent/usenet results. */
+export function parsePeerMeta(extra: unknown): PeerMeta | null {
+  if (!isRecord(extra) || !isRecord(extra.peer)) return null;
+  const peer = extra.peer;
+  const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
+  return {
+    has_free_slot: peer.has_free_slot === true,
+    queue_length: Math.floor(num(peer.queue_length)),
+    upload_speed: num(peer.upload_speed),
+  };
+}
+
+function peerOf(r: SearchRelease): { free: boolean; speed: number; queue: number } | null {
+  const p = parsePeerMeta(r.extra);
+  return p ? { free: p.has_free_slot, speed: p.upload_speed, queue: p.queue_length } : null;
+}
+
+/** Free slot first, then fastest, then shortest queue; results without peer info keep their order at the end. */
+function bySpeed(a: SearchRelease, b: SearchRelease): number {
+  const pa = peerOf(a);
+  const pb = peerOf(b);
+  if (!pa || !pb) return pa ? -1 : pb ? 1 : 0;
+  if (pa.free !== pb.free) return pa.free ? -1 : 1;
+  if (pa.speed !== pb.speed) return pb.speed - pa.speed;
+  return pa.queue - pb.queue;
+}
+
 const SORTERS: Record<Exclude<ManualSearchSort, 'default'>, (a: SearchRelease, b: SearchRelease) => number> = {
   score: (a, b) => b.score - a.score,
   size: (a, b) => b.size_bytes - a.size_bytes,
   seeders: (a, b) => (b.seeders ?? -1) - (a.seeders ?? -1),
+  speed: bySpeed,
   age: (a, b) => publishedMs(b) - publishedMs(a),
 };
 

@@ -4,7 +4,7 @@ import type { AudioPreviewTrack, DiscoveryItem, DiscoveryStatus } from '@/types/
 import { useForMeRow } from '@/hooks/useForMe';
 import { CassetteLoader, TapeDeckButton } from '@/components/ui';
 import { DiscoveryCard } from './DiscoveryCard';
-import { effectiveStatus } from './profileItems';
+import { resolveItemStatus } from './itemStatus';
 
 export interface ForMeRowViewProps {
   rowKey: string;
@@ -18,6 +18,8 @@ export interface ForMeRowViewProps {
   onPlayTrack: (track: AudioPreviewTrack) => void;
   onOpenArtist: (discoveryId: string) => void;
   onDropOptimistic?: (ids: readonly string[]) => void;
+  refreshNonce?: number;
+  isAdmin?: boolean;
 }
 
 export const ForMeRowView: React.FC<ForMeRowViewProps> = ({
@@ -32,8 +34,10 @@ export const ForMeRowView: React.FC<ForMeRowViewProps> = ({
   onPlayTrack,
   onOpenArtist,
   onDropOptimistic,
+  refreshNonce = 0,
+  isAdmin = false,
 }) => {
-  const { row, items, isLoading, error, hasMore, loadMore } = useForMeRow(rowKey, onDropOptimistic);
+  const { row, items, isLoading, error, hasMore, loadMore } = useForMeRow(rowKey, onDropOptimistic, refreshNonce);
 
   return (
     <div className="space-y-6">
@@ -66,8 +70,7 @@ export const ForMeRowView: React.FC<ForMeRowViewProps> = ({
       {items.length > 0 && (
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4">
           {items.map((item) => {
-            const resolved = effectiveStatus(item.status, item.id, requestedIds);
-            const status: DiscoveryStatus = requestingId === item.id ? 'processing' : resolved;
+            const { status } = resolveItemStatus(item, requestedIds, requestingId === item.id);
             const isPlayingThis = currentPreviewTrackId === item.id && isPreviewPlaying;
 
             return (
@@ -80,6 +83,7 @@ export const ForMeRowView: React.FC<ForMeRowViewProps> = ({
                 onRequest={onRequestClick}
                 onPlay={onPlayTrack}
                 onOpenArtist={onOpenArtist}
+                isAdmin={isAdmin}
               />
             );
           })}

@@ -8,8 +8,9 @@ import React from 'react';
  * - `info`: in motion / waiting — monitored, searching, downloading, queued, pending, awaiting approval
  * - `neutral`: plain fact — source, format, type, unmonitored
  * - `off`: ignored, excluded, disabled
+ * - `collecting`: you're buying or ripping it (Getting it myself)
  */
-export type StatusTone = 'attention' | 'success' | 'error' | 'info' | 'neutral' | 'off';
+export type StatusTone = 'attention' | 'success' | 'error' | 'info' | 'neutral' | 'off' | 'collecting';
 
 export interface StatusChipProps {
   tone?: StatusTone;
@@ -27,6 +28,7 @@ const TONE_CLASSES: Record<StatusTone, string> = {
   info: 'border-status-info/40 bg-status-info/10 text-status-info',
   neutral: 'border-[#2a2a2a] bg-neutral-800 text-neutral-300',
   off: 'border-[#2a2a2a] bg-transparent text-neutral-500',
+  collecting: 'border-status-collecting/40 bg-status-collecting/10 text-status-collecting',
 };
 
 const SOLID_TONE_CLASSES: Record<StatusTone, string> = {
@@ -36,6 +38,7 @@ const SOLID_TONE_CLASSES: Record<StatusTone, string> = {
   error: 'bg-status-error text-white border-status-error',
   neutral: 'bg-neutral-800 text-neutral-100 border-neutral-700',
   off: 'bg-neutral-900 text-neutral-400 border-neutral-800',
+  collecting: 'bg-status-collecting text-black border-status-collecting',
 };
 
 export const StatusChip: React.FC<StatusChipProps> = React.memo(({

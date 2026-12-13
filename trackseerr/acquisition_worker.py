@@ -64,10 +64,13 @@ from trackseerr.storage import Database
 from trackseerr.storage_common import SLSKD_LADDER_MINUTES
 from trackseerr.download_store import is_slskd_peer_failure
 from trackseerr.held_song_catalog import add_wanted_song_from_musicbrainz
+from trackseerr.item_history import download_trigger_kwargs, emit
+from trackseerr.track_alias_store import track_alias_key
 from trackseerr.track_matching import (
     candidate_artist_ids,
     find_fileless_equivalent,
     find_owned_for_item,
+    same_song_title,
     wanted_song,
 )
 
@@ -83,6 +86,8 @@ from trackseerr.seed_safety import (
 
 logger = logging.getLogger(__name__)
 _MB_ADD_TRIED: set[str] = set()
+# (download id, held path) pairs already requeued once in this process.
+_IMPORT_RETRY_TRIED: set[tuple[str, str]] = set()
 
 from trackseerr.acquisition_import import (
     ImportPipelineMixin,
@@ -435,19 +440,28 @@ def _poll_status(
 
 
 def _research_after_failure(db: Database, item: dict[str, Any], reason: str) -> None:
-    """Queue an immediate wanted-search for the track (or album's tracks) of a failed download."""
+    """Queue an immediate wanted-search for the wanted track (or album's wanted tracks) of a failed download."""
     from trackseerr.backlog_worker import backlog_worker  # lazy: backlog_worker imports this module's neighbours
 
     try:
         if item.get("track_id"):
-            track_ids = [str(item["track_id"])]
+            tid = str(item["track_id"])
+            alb_id = item.get("album_id")
+            if not alb_id:
+                trk = db.get_library_track(tid)
+                alb_id = trk.get("album_id") if trk else None
+            if alb_id:
+                wanted = set(db.wanted_track_ids_for_albums([str(alb_id)]))
+                track_ids = [tid] if tid in wanted else []
+            else:
+                track_ids = []
         elif item.get("album_id"):
-            track_ids = [str(t["id"]) for t in db.list_library_tracks(album_id=item["album_id"], limit=1000)]
+            track_ids = db.wanted_track_ids_for_albums([str(item["album_id"])])
         else:
             return
         targets = db.list_wanted_search_targets(track_ids=track_ids) if track_ids else []
         if targets:
-            res = backlog_worker.queue_wanted_search(db, targets)
+            res = backlog_worker.queue_wanted_search(db, targets, song_fallback=False, ignore_recent=True)
             logger.info("Re-searching %d track(s) after failed download %s (%s): %s", len(track_ids), item.get("id"), reason, res)
     except sqlite3.Error as exc:
         logger.warning("Could not queue re-search after failed download %s: %s", item.get("id"), exc)
@@ -1028,6 +1042,58 @@ class AcquisitionWorker(ImportPipelineMixin):
             logger.warning("Failed to unmonitor duplicate track %s: %s", track_id, exc)
 
 
+    @staticmethod
+    def _emit_parked_duplicate_event(
+        db: Database,
+        item: dict[str, Any],
+        duplicate_paths: list[str],
+        status_msg: str,
+    ) -> None:
+        """Record the per-item imported audit event when clearing a parked duplicate download."""
+        download_id = str(item.get("id") or "") or None
+        provenance = download_trigger_kwargs(db, download_id)
+        track_id = item.get("track_id")
+        emit(
+            db,
+            "imported",
+            message=status_msg,
+            details={
+                "duplicate_files": list(duplicate_paths),
+                "release": item.get("title"),
+            },
+            track_id=str(track_id) if track_id else None,
+            request_id=item.get("request_id"),
+            download_id=download_id,
+            **provenance,
+        )
+
+    def _mark_parked_request_satisfied(
+        self,
+        db: Database,
+        item: dict[str, Any],
+        owned: Optional[dict[str, Any]],
+    ) -> None:
+        """Mark request AVAILABLE and update quality/cutoff_met when an owned file meets cutoff."""
+        request_id = item.get("request_id")
+        if not request_id:
+            return
+        db.update_request_status(request_id, RequestStatus.AVAILABLE.value)
+        track_id = item.get("track_id")
+        owner_file = self._cutoff_met_owner_file(
+            db,
+            str(owned["id"]) if owned and owned.get("id") else None,
+            str(track_id) if track_id else None,
+        )
+        if owner_file is not None:
+            try:
+                db.update_request_quality(
+                    request_id,
+                    current_quality=owner_file.get("quality_name"),
+                    cutoff_met=1,
+                )
+            except sqlite3.Error as exc:
+                logger.warning("Failed to update request %s quality at cutoff: %s", request_id, exc)
+
     def _clear_parked_download(
         self,
         db: Database,
@@ -1039,8 +1105,11 @@ class AcquisitionWorker(ImportPipelineMixin):
     ) -> None:
         """Clears a parked download whose held files have all been resolved."""
         owned_title = "another track"
+        satisfied_owned: Optional[dict[str, Any]] = None
         if not satisfied:
             owned_title = self._find_duplicate_owned_title(db, item, duplicate_paths)
+        elif item.get("request_id"):
+            satisfied_owned = self._find_satisfied_owned_track(db, item, duplicate_paths=duplicate_paths)
 
         if driver_type == "slskd" or import_mode == "move":
             for p in duplicate_paths:
@@ -1074,7 +1143,7 @@ class AcquisitionWorker(ImportPipelineMixin):
             credit_slskd=satisfied,
         )
         if satisfied and item.get("request_id"):
-            db.update_request_status(item["request_id"], RequestStatus.AVAILABLE.value)
+            self._mark_parked_request_satisfied(db, item, satisfied_owned)
 
         if not satisfied:
             try:
@@ -1090,18 +1159,112 @@ class AcquisitionWorker(ImportPipelineMixin):
             except sqlite3.Error as exc:
                 logger.warning("Failed to blocklist duplicate download %s: %s", item["id"], exc)
 
+        self._emit_parked_duplicate_event(db, item, duplicate_paths, msg)
+
         track_id = item.get("track_id")
         if satisfied and track_id and db.get_library_file_for_track(str(track_id)) is None:
             self._unmonitor_satisfied_track(db, item, str(track_id))
 
-    def _is_download_satisfied(self, db: Database, item: dict[str, Any]) -> bool:
-        """Checks whether the wanted song of a download is already satisfied in the library."""
-        track_id = item.get("track_id")
-        if track_id and db.get_library_file_for_track(str(track_id)) is not None:
-            return True
+    @staticmethod
+    def _find_owned_by_track_alias(
+        db: Database,
+        item: dict[str, Any],
+        title: str,
+        dur: Optional[float],
+        exclude_track_id: Optional[str],
+    ) -> Optional[dict[str, Any]]:
+        """Look up a cutoff-met owned track via an approved ``track_aliases`` mapping."""
+        try:
+            aliases = db.approved_aliases_by_key()
+        except sqlite3.Error as exc:
+            logger.warning("Failed to load approved track aliases: %s", exc)
+            return None
+        if not aliases:
+            return None
+        req = db.get_request(str(item["request_id"])) if item.get("request_id") else None
+        artists: list[str] = []
+        if req and req.get("artist"):
+            artists.append(str(req["artist"]))
+        if item.get("artist") and str(item["artist"]) not in artists:
+            artists.append(str(item["artist"]))
+        alias = None
+        for artist in artists:
+            alias = aliases.get(track_alias_key(artist, title))
+            if alias is not None:
+                break
+        if not alias or alias.get("kind") != "alias" or not alias.get("target_title"):
+            return None
+        target_artist = alias.get("target_artist") or (artists[0] if artists else "")
+        target_item = {**item, "artist": target_artist}
+        owned = find_owned_for_item(
+            db,
+            target_item,
+            str(alias["target_title"]),
+            dur,
+            exclude_track_id=exclude_track_id,
+            tag_artist=target_artist,
+        )
+        return owned if owned and owned.get("cutoff_met") else None
+
+    @staticmethod
+    def _find_duplicate_owned_alias(
+        db: Database,
+        item: dict[str, Any],
+        duplicate_paths: list[str],
+        wanted_title: str,
+        wanted_dur: Optional[float],
+    ) -> Optional[dict[str, Any]]:
+        """Find a cutoff-met owned track matching a held duplicate file whose title matches ``wanted_title``."""
+        try:
+            dur_val = float(wanted_dur) if wanted_dur is not None else None
+        except (ValueError, TypeError):
+            dur_val = None
+        for p in duplicate_paths:
+            try:
+                path_obj = Path(p)
+                if not path_obj.exists():
+                    continue
+                metadata = inspect_audio_file(path_obj)
+            except (OSError, ValueError, TypeError) as exc:
+                logger.debug("Failed inspecting held duplicate %s for alias match: %s", p, exc)
+                continue
+            artist_id = _download_artist_id(db, item, None)
+            if not artist_id and metadata.get("artist"):
+                art = db.get_library_artist_by_name(str(metadata["artist"]))
+                if art and art.get("id"):
+                    artist_id = str(art["id"])
+            file_title = metadata.get("title") or ""
+            file_dur = metadata.get("duration") or metadata.get("duration_seconds")
+            owned = find_owned_for_item(
+                db,
+                item,
+                file_title,
+                file_dur,
+                tag_artist=metadata.get("artist"),
+                artist_id=artist_id,
+            )
+            if not (owned and owned.get("cutoff_met") and same_song_title(owned.get("title"), wanted_title)):
+                continue
+            try:
+                trk_dur = float(owned["duration_seconds"]) if owned.get("duration_seconds") is not None else None
+            except (ValueError, TypeError):
+                trk_dur = None
+            if dur_val is not None and dur_val > 0 and trk_dur is not None and trk_dur > 0 and abs(dur_val - trk_dur) > 5.0:
+                continue
+            return owned
+        return None
+
+    def _find_satisfied_owned_track(
+        self,
+        db: Database,
+        item: dict[str, Any],
+        duplicate_paths: Optional[list[str]] = None,
+    ) -> Optional[dict[str, Any]]:
+        """Return a cutoff-met owned track satisfying ``item`` via direct match, track_aliases, or held duplicate."""
         title, dur = wanted_song(db, item)
         if not title:
-            return False
+            return None
+        track_id = item.get("track_id")
         artist_id = _download_artist_id(db, item, None)
         owned = find_owned_for_item(
             db,
@@ -1111,7 +1274,26 @@ class AcquisitionWorker(ImportPipelineMixin):
             exclude_track_id=track_id,
             artist_id=artist_id,
         )
-        return bool(owned and owned.get("cutoff_met"))
+        if owned and owned.get("cutoff_met"):
+            return owned
+        alias_owned = self._find_owned_by_track_alias(db, item, title, dur, track_id)
+        if alias_owned:
+            return alias_owned
+        if duplicate_paths:
+            return self._find_duplicate_owned_alias(db, item, duplicate_paths, title, dur)
+        return None
+
+    def _is_download_satisfied(
+        self,
+        db: Database,
+        item: dict[str, Any],
+        duplicate_paths: Optional[list[str]] = None,
+    ) -> bool:
+        """Checks whether the wanted song of a download is already satisfied in the library."""
+        track_id = item.get("track_id")
+        if track_id and db.get_library_file_for_track(str(track_id)) is not None:
+            return True
+        return self._find_satisfied_owned_track(db, item, duplicate_paths=duplicate_paths) is not None
 
     @staticmethod
     def _prune_client_dirs(
@@ -1192,11 +1374,17 @@ class AcquisitionWorker(ImportPipelineMixin):
             and not duplicate_paths
             and gone_missing_count == 0
             and (requeued_paths is None or not any(p in requeued_paths for p in retry_import_paths))
+            and not any((item["id"], p) in _IMPORT_RETRY_TRIED for p in retry_import_paths)
             and not str(item.get("error_message") or "").startswith("Retried import")
         )
         if can_requeue:
             if requeued_paths is not None:
                 requeued_paths.update(retry_import_paths)
+            if len(_IMPORT_RETRY_TRIED) > 5000:
+                # Bound module-level set so long-running workers do not accumulate unbounded entries.
+                _IMPORT_RETRY_TRIED.clear()
+            for p in retry_import_paths:
+                _IMPORT_RETRY_TRIED.add((item["id"], p))
             logger.info("Requeuing download %s for import retry onto matching track", item["id"])
             db.update_download_status(
                 item["id"],
@@ -1208,7 +1396,7 @@ class AcquisitionWorker(ImportPipelineMixin):
         remaining_paths.extend(retry_import_paths)
 
         if not remaining_paths:
-            satisfied = self._is_download_satisfied(db, item)
+            satisfied = self._is_download_satisfied(db, item, duplicate_paths=duplicate_paths)
             if gone_missing_count == len(held_paths) and not satisfied:
                 db.set_download_unmatched_files(item["id"], [])
                 db.update_download_status(
@@ -1224,6 +1412,8 @@ class AcquisitionWorker(ImportPipelineMixin):
             )
             db.set_download_unmatched_files(item["id"], remaining_paths)
             msg = f"{len(remaining_paths)} file(s) couldn't be matched — manual import required"
+            if str(item.get("error_message") or "").startswith("Retried import"):
+                msg = f"Retried import: {msg}"
             db.update_download_status(item["id"], status=DownloadStatus.WARNING.value, error_message=msg)
 
     def _resolve_parked_duplicates(self, db: Database, ctx: _PollContext) -> None:

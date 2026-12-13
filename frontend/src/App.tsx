@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense } from 'react';
 import { Loader2, LogIn } from 'lucide-react';
-import type { ArtistDiscographyAlbum, DiscoveryItem, DiscoveryStatus, Playlist, User } from '@/types/models';
+import type { ArtistDiscographyAlbum, DiscoveryItem, DiscoveryStatus, Playlist, RequestItemOptions, User } from '@/types/models';
 import type { ListMonitorMode } from '@/types/importLists';
 import {
   useAuth,
@@ -109,6 +109,7 @@ export function parseInviteToken(pathname: string): string | null {
 function requestStatusToDiscovery(status: string | null | undefined): DiscoveryStatus {
   if (status === 'processing' || status === 'approved') return 'processing';
   if (status === 'available') return 'available';
+  if (status === 'pending') return 'pending';
   return 'requested';
 }
 
@@ -293,7 +294,7 @@ const MainApp: React.FC = () => {
   }, [auth.isAuthenticated, activeRoute, route, navigate]);
 
   // Request an item from discovery
-  const handleRequestItem = async (item: DiscoveryItem): Promise<DiscoveryStatus> => {
+  const handleRequestItem = async (item: DiscoveryItem, options?: RequestItemOptions): Promise<DiscoveryStatus> => {
     const created = await requestsHook.submitRequest({
       id: item.id,
       preview_url: item.preview_url ?? undefined,
@@ -303,11 +304,12 @@ const MainApp: React.FC = () => {
       album: item.album ?? undefined,
       cover_url: item.cover_url ?? undefined,
       type: item.type,
+      collecting: options?.collecting,
     });
     if (created?.id) {
       requestItemIdsRef.current.set(created.id, item.id);
     }
-    const nextStatus = requestStatusToDiscovery(created?.status);
+    const nextStatus: DiscoveryStatus = options?.collecting ? 'collecting' : requestStatusToDiscovery(created?.status);
     setRequestStatuses((prev) => {
       const next = new Map(prev);
       next.set(item.id, nextStatus);
@@ -597,8 +599,8 @@ const MainApp: React.FC = () => {
                   onPlayTrack={audioPlayer.play}
                   currentPreviewTrackId={audioPlayer.currentTrack?.id}
                   isPreviewPlaying={audioPlayer.isPlaying}
-                  onRequest={async (item) => {
-                    await handleRequestItem(item);
+                  onRequest={async (item, options) => {
+                    await handleRequestItem(item, options);
                   }}
                   onRequestDiscography={handleRequestDiscography}
                   requestedIds={requestStatuses}
@@ -630,8 +632,8 @@ const MainApp: React.FC = () => {
                   route={activeRoute}
                   onNavigate={handleNavigate}
                   onNavigateUp={navigateUp}
-                  onRequestItem={async (item) => {
-                    await handleRequestItem(item);
+                  onRequestItem={async (item, options) => {
+                    await handleRequestItem(item, options);
                   }}
                   onRequestDiscography={handleRequestDiscography}
                   libraryHook={libraryHook}

@@ -613,6 +613,50 @@ class IssueStoreMixin:
                     return dict(row)
         return None
 
+    def list_current_release_sources(self, album_id: str, track_ids: list[str]) -> list[dict[str, Any]]:
+        """Every release behind an album's current files: each track's newest ``imported`` row plus the newest
+        album-level import, skipping discarded-duplicate imports and superseded rows, newest first."""
+        sql = (
+            "SELECT rowid AS _rowid, * FROM download_history WHERE event = 'imported' "
+            "AND release_title IS NOT NULL AND release_title <> '' "
+            "AND COALESCE(message, '') NOT LIKE 'Not better than the file you already have%' "
+            "AND COALESCE(message, '') NOT LIKE 'Already in library — duplicate discarded%' "
+            "AND COALESCE(message, '') NOT LIKE 'Discarded a file that is a different song%' AND "
+        )
+        unique_tids = list(dict.fromkeys(str(tid) for tid in track_ids))
+        track_rows: dict[str, dict[str, Any]] = {}
+        with self._lock:
+            album_row_raw = self.conn.execute(
+                sql + "album_id = ? AND track_id IS NULL ORDER BY rowid DESC LIMIT 1", (str(album_id),)
+            ).fetchone()
+            album_row = dict(album_row_raw) if album_row_raw else None
+            for tid in unique_tids:
+                row = self.conn.execute(sql + "track_id = ? ORDER BY rowid DESC LIMIT 1", (tid,)).fetchone()
+                if row:
+                    track_rows[tid] = dict(row)
+        rows: list[dict[str, Any]] = []
+        if album_row is None:
+            rows = list(track_rows.values())
+        else:
+            album_rowid = int(album_row.get("_rowid") or 0)
+            newer_tracks = {
+                tid: tr for tid, tr in track_rows.items() if int(tr.get("_rowid") or 0) > album_rowid
+            }
+            rows.extend(newer_tracks.values())
+            if not (unique_tids and all(tid in newer_tracks for tid in unique_tids)):
+                rows.append(album_row)
+        rows.sort(key=lambda r: int(r.pop("_rowid", 0) or 0), reverse=True)
+        seen: set[str] = set()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            keys = {
+                str(v).strip().lower() for v in (r.get("release_guid"), r.get("info_hash")) if v
+            } or {str(r.get("release_title")).strip().lower()}
+            if not keys & seen:
+                seen |= keys
+                out.append(r)
+        return out
+
     def delete_issue(self, issue_id: str) -> bool:
         """Deletes a media issue by ID (its comments cascade)."""
         with self._lock:

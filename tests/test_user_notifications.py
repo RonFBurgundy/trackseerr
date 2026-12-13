@@ -401,12 +401,14 @@ class TestWebPushFailureHandling:
 
 
 class TestUserNotificationsApi:
-    def test_api_key_user_gets_403(self, app_and_client, test_db):
-        """API-key pseudo user receives 403 on account notification routes."""
+    def test_api_key_acts_as_a_real_user_on_notification_routes(self, app_and_client, test_db):
+        """An API key acts as a real account, so it may read that account's notification inbox."""
         _, client = app_and_client
+        test_db.upsert_user("key-admin", "keyadmin", "k@x.tv", is_admin=True)
         api_key = test_db.get_api_key()
         res = client.get("/api/account/notifications/inbox", headers={"X-Api-Key": api_key})
-        assert res.status_code == status.HTTP_403_FORBIDDEN
+        assert res.status_code == status.HTTP_200_OK
+        assert res.json()["total"] == 0
 
     def test_inbox_ownership_isolation(self, app_and_client, test_db, test_config, seeded_users):
         """User Bob cannot read, mark, or delete Alice's inbox items."""
@@ -897,4 +899,40 @@ def test_non_admin_cannot_set_admin_event(app_and_client, seeded_users, test_db,
         headers=alice_headers,
     )
     assert res_get.status_code == status.HTTP_400_BAD_REQUEST
+
+
+def test_api_key_without_admin_refused_403_on_user_notifications(app_and_client, test_db):
+    """Regression (#1): api_key_user fallback must never write into user-linked notification tables."""
+    _, client = app_and_client
+    api_key = test_db.get_api_key()
+    headers = {"X-Api-Key": api_key}
+
+    r_pref = client.put(
+        "/api/account/notifications/prefs/request_approved",
+        json={"in_app": True, "push": False},
+        headers=headers,
+    )
+    assert r_pref.status_code == status.HTTP_403_FORBIDDEN
+
+    r_push = client.post(
+        "/api/account/notifications/push/subscribe",
+        json={"endpoint": "https://push.example/sub", "keys": {"p256dh": "a", "auth": "b"}},
+        headers=headers,
+    )
+    assert r_push.status_code == status.HTTP_403_FORBIDDEN
+
+    r_chan = client.post(
+        "/api/account/notifications/channels",
+        json={
+            "name": "Key Chan",
+            "channel_type": "discord",
+            "config": {"webhook_url": "https://discord.com/api/webhooks/123/token"},
+            "events": ["item_available"],
+        },
+        headers=headers,
+    )
+    assert r_chan.status_code == status.HTTP_403_FORBIDDEN
+    assert test_db.conn.execute("SELECT COUNT(*) FROM user_notification_prefs WHERE user_id = 'api_key_user'").fetchone()[0] == 0
+    assert test_db.conn.execute("SELECT COUNT(*) FROM web_push_subscriptions WHERE user_id = 'api_key_user'").fetchone()[0] == 0
+    assert test_db.conn.execute("SELECT COUNT(*) FROM notification_channels WHERE owner_user_id = 'api_key_user'").fetchone()[0] == 0
 

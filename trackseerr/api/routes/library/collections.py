@@ -15,6 +15,7 @@ from trackseerr.api.dependencies import (
 )
 from trackseerr.api.schemas.library import (
     CollectionAlbumResponse,
+    CollectionAlbumsBulkResponse,
     CollectionDeleteResponse,
     LibraryCollectionRecord,
 )
@@ -28,7 +29,8 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
-from .models import (CreateCollectionRequest, AddAlbumToCollectionRequest)
+from ._shared import native_only
+from .models import (CreateCollectionRequest, AddAlbumToCollectionRequest, AlbumsBulkCollectionRequest)
 
 @router.get("/collections", response_model=list[LibraryCollectionRecord], response_model_exclude_unset=True)
 def list_collections(
@@ -116,6 +118,26 @@ def add_album_to_collection(
         order_index=body.order_index,
     )
     return {"success": success, "collection_id": collection_id, "album_id": body.album_id}
+
+@router.post("/collections/{collection_id}/albums/bulk", dependencies=[Depends(require_core_tier), Depends(native_only), Depends(track_admin_actor)], response_model=CollectionAlbumsBulkResponse, response_model_exclude_unset=True)
+def add_albums_to_collection(
+    collection_id: str,
+    body: AlbumsBulkCollectionRequest,
+    db: Database = Depends(get_db),
+    _admin: dict[str, Any] = Depends(require_admin),
+) -> dict[str, Any]:
+    """Adds many albums to a collection; unknown albums and ones already in it are skipped."""
+    if db.get_library_collection(collection_id) is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Collection not found")
+    present = {str(a["id"]) for a in db.get_collection_albums(collection_id)}
+    added = 0
+    ids = list(dict.fromkeys(body.album_ids))
+    for album_id in ids:
+        if album_id in present or db.get_library_album(album_id) is None:
+            continue
+        if db.add_album_to_collection(collection_id=collection_id, album_id=album_id, order_index=0):
+            added += 1
+    return {"added": added, "skipped": len(ids) - added}
 
 @router.delete("/collections/{collection_id}/albums/{album_id}", dependencies=[Depends(require_core_tier), Depends(track_admin_actor)], response_model=CollectionAlbumResponse, response_model_exclude_unset=True)
 def remove_album_from_collection(

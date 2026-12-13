@@ -55,10 +55,7 @@ export interface BulkArtistEditPreview {
 }
 
 /** Body of `POST /api/library/albums/bulk-edit`. */
-export interface BulkAlbumEditRequest {
-  album_ids: string[];
-  monitored: boolean;
-}
+export type BulkAlbumEditRequest = Schema<'AlbumBulkEditRequest'>;
 
 export type BulkAlbumEditResult = Schema<'AlbumsUpdatedResponse'>;
 

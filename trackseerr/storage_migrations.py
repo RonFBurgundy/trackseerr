@@ -111,6 +111,13 @@ class MigrationsMixin:
                 (120, self._migration_v120),
                 (121, self._migration_v121),
                 (122, self._migration_v122),
+                (123, self._migration_v123),
+                (124, self._migration_v124),
+                (125, self._migration_v125),
+                (126, self._migration_v126),
+                (127, self._migration_v127),
+                (128, self._migration_v128),
+                (129, self._migration_v129),
             ]
 
             applied = 0
@@ -755,6 +762,208 @@ class MigrationsMixin:
             "UPDATE music_requests SET release_date = substr(release_date, 1, 10) "
             "WHERE release_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T*'"
         )
+
+    def _migration_v123(self, cur: sqlite3.Cursor) -> None:
+        """v123: library_albums.collecting_since marks an album the admin is getting themselves (no automatic grabs)."""
+        cur.execute("PRAGMA table_info(library_albums)")
+        cols = {row[1] for row in cur.fetchall()}
+        if "collecting_since" not in cols:
+            cur.execute("ALTER TABLE library_albums ADD COLUMN collecting_since TEXT")
+
+    def _migration_v124(self, cur: sqlite3.Cursor) -> None:
+        """v124: inbox folder for rips and purchases, with an auto-import switch."""
+        cur.execute("PRAGMA table_info(media_management_settings)")
+        cols = {row[1] for row in cur.fetchall()}
+        if "inbox_folder_path" not in cols:
+            cur.execute(
+                "ALTER TABLE media_management_settings ADD COLUMN inbox_folder_path TEXT NOT NULL DEFAULT ''"
+            )
+        if "inbox_auto_import" not in cols:
+            cur.execute(
+                "ALTER TABLE media_management_settings ADD COLUMN inbox_auto_import INTEGER NOT NULL DEFAULT 1"
+            )
+
+    def _migration_v127(self, cur: sqlite3.Cursor) -> None:
+        """v127: concert locations, events, artist links, saved shows, calendar feeds, and provider keys."""
+        cur.execute(
+            "CREATE TABLE IF NOT EXISTS user_concert_locations ("
+            "user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, "
+            "label TEXT NOT NULL, "
+            "latitude REAL NOT NULL, "
+            "longitude REAL NOT NULL, "
+            "country_code TEXT, "
+            "radius_km INTEGER NOT NULL DEFAULT 80, "
+            "updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP))"
+        )
+        cur.execute(
+            "CREATE TABLE IF NOT EXISTS concert_events ("
+            "id TEXT PRIMARY KEY, "
+            "provider TEXT NOT NULL, "
+            "provider_event_id TEXT NOT NULL, "
+            "name TEXT NOT NULL, "
+            "starts_at TEXT, "
+            "local_date TEXT NOT NULL, "
+            "venue_name TEXT, "
+            "city TEXT, "
+            "region TEXT, "
+            "country_code TEXT, "
+            "latitude REAL, "
+            "longitude REAL, "
+            "ticket_url TEXT, "
+            "image_url TEXT, "
+            "performers_json TEXT NOT NULL DEFAULT '[]', "
+            "fetched_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP), "
+            "UNIQUE (provider, provider_event_id))"
+        )
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_concert_events_date ON concert_events(local_date)")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_concert_events_geo ON concert_events(latitude, longitude)")
+        cur.execute(
+            "CREATE TABLE IF NOT EXISTS concert_event_artists ("
+            "event_id TEXT NOT NULL REFERENCES concert_events(id) ON DELETE CASCADE, "
+            "artist_id TEXT NOT NULL REFERENCES library_artists(id) ON DELETE CASCADE, "
+            "performer_name TEXT NOT NULL, "
+            "role TEXT NOT NULL DEFAULT 'headliner' CHECK (role IN ('headliner','support')), "
+            "PRIMARY KEY (event_id, artist_id))"
+        )
+        cur.execute(
+            "CREATE INDEX IF NOT EXISTS idx_concert_event_artists_artist ON concert_event_artists(artist_id)"
+        )
+        cur.execute(
+            "CREATE TABLE IF NOT EXISTS user_saved_shows ("
+            "user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
+            "event_id TEXT NOT NULL REFERENCES concert_events(id) ON DELETE CASCADE, "
+            "saved_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP), "
+            "PRIMARY KEY (user_id, event_id))"
+        )
+        cur.execute(
+            "CREATE TABLE IF NOT EXISTS user_calendar_feeds ("
+            "user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, "
+            "token_hash TEXT NOT NULL UNIQUE, "
+            "created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP))"
+        )
+        cur.execute("PRAGMA table_info(media_management_settings)")
+        mm_cols = {row[1] for row in cur.fetchall()}
+        for col in ("ticketmaster_api_key", "seatgeek_client_id", "edmtrain_api_key"):
+            if col not in mm_cols:
+                cur.execute(f"ALTER TABLE media_management_settings ADD COLUMN {col} TEXT")
+
+    @staticmethod
+    def _rekey_pending_releases_to_track(cur: sqlite3.Cursor) -> None:
+        rows = cur.execute(
+            "SELECT id, item_key, track_id FROM pending_releases ORDER BY added_at, id"
+        ).fetchall()
+        seen: set[str] = set()
+        deletes: list[int] = []
+        renames: list[tuple[str, int]] = []
+        for rid, key, track_id in rows:
+            target = f"track:{track_id}" if track_id else key
+            if target in seen:
+                deletes.append(int(rid))
+                continue
+            seen.add(target)
+            if target != key:
+                renames.append((target, int(rid)))
+        for rid in deletes:
+            cur.execute("DELETE FROM pending_releases WHERE id = ?", (rid,))
+        for target, rid in renames:
+            cur.execute("UPDATE pending_releases SET item_key = ? WHERE id = ?", (target, rid))
+
+    @staticmethod
+    def _rekey_delay_windows_served_to_track(cur: sqlite3.Cursor) -> None:
+        rows = cur.execute(
+            "SELECT item_key, protocol, track_id FROM delay_windows_served ORDER BY served_at DESC, item_key ASC"
+        ).fetchall()
+        seen: set[tuple[str, str]] = set()
+        deletes: list[tuple[str, str]] = []
+        renames: list[tuple[str, str, str]] = []
+        for key, protocol, track_id in rows:
+            target = f"track:{track_id}" if track_id else key
+            pair = (target, protocol)
+            if pair in seen:
+                deletes.append((key, protocol))
+                continue
+            seen.add(pair)
+            if target != key:
+                renames.append((target, key, protocol))
+        for key, protocol in deletes:
+            cur.execute("DELETE FROM delay_windows_served WHERE item_key = ? AND protocol = ?", (key, protocol))
+        for target, key, protocol in renames:
+            cur.execute(
+                "UPDATE delay_windows_served SET item_key = ? WHERE item_key = ? AND protocol = ?",
+                (target, key, protocol),
+            )
+
+    def _migration_v128(self, cur: sqlite3.Cursor) -> None:
+        """v128: re-key track pending/served rows to track:<id> and add download_history/search_log indexes."""
+        self._rekey_pending_releases_to_track(cur)
+        self._rekey_delay_windows_served_to_track(cur)
+        cur.execute(
+            "CREATE INDEX IF NOT EXISTS idx_download_history_event_req ON download_history(event, request_id)"
+        )
+        cur.execute(
+            "CREATE INDEX IF NOT EXISTS idx_download_history_event_track ON download_history(event, track_id)"
+        )
+        cur.execute(
+            "CREATE INDEX IF NOT EXISTS idx_download_history_event_album ON download_history(event, album_id)"
+        )
+        cur.execute(
+            "CREATE INDEX IF NOT EXISTS idx_search_log_album_created ON search_log(album_id, created_at)"
+        )
+
+    def _migration_v129(self, cur: sqlite3.Cursor) -> None:
+        """v129: add edition_pinned to library_albums so hand-picked MusicBrainz editions survive refreshes."""
+        cur.execute("PRAGMA table_info(library_albums)")
+        cols = {row[1] for row in cur.fetchall()}
+        if "edition_pinned" not in cols:
+            cur.execute("ALTER TABLE library_albums ADD COLUMN edition_pinned INTEGER NOT NULL DEFAULT 0")
+
+    def _migration_v126(self, cur: sqlite3.Cursor) -> None:
+        """v126: mark files that came from a recorded import with where they came from (safe to run twice).
+
+        Manual imports (rip, purchase, inbox, by hand) are read back from the item history; files whose track has an
+        ``imported`` download row become 'download'. Everything else stays unknown.
+        """
+        from trackseerr.file_source import source_from_provenance
+        from trackseerr.item_history import TRIGGER_MANUAL_IMPORT, GrabTrigger
+
+        cur.execute(
+            "SELECT track_id, trigger_ref FROM item_events WHERE event = 'imported' AND \"trigger\" = ? "
+            "AND track_id IS NOT NULL ORDER BY id DESC",
+            (TRIGGER_MANUAL_IMPORT,),
+        )
+        done_tracks: set[str] = set()
+        for track_id, ref in cur.fetchall():
+            if str(track_id) in done_tracks:
+                continue  # the newest manual import per track wins
+            done_tracks.add(str(track_id))
+            source, store = source_from_provenance(GrabTrigger(kind=TRIGGER_MANUAL_IMPORT, ref=ref))
+            cur.execute(
+                "UPDATE library_files SET source = ?, source_store = ? WHERE track_id = ? AND source IS NULL",
+                (source, store, str(track_id)),
+            )
+        cur.execute(
+            "UPDATE library_files SET source = 'download' WHERE source IS NULL AND track_id IN "
+            "(SELECT track_id FROM download_history WHERE event = 'imported' AND track_id IS NOT NULL)"
+        )
+
+    def _migration_v125(self, cur: sqlite3.Cursor) -> None:
+        """v125: physical copies per album with a digital plan, plus where each library file came from."""
+        cur.execute(
+            "CREATE TABLE IF NOT EXISTS album_physical_copies ("
+            "album_id TEXT NOT NULL REFERENCES library_albums(id) ON DELETE CASCADE, "
+            "format TEXT NOT NULL CHECK (format IN ('cd','vinyl','cassette','other')), "
+            "added_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP), "
+            "PRIMARY KEY (album_id, format))"
+        )
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_album_physical_format ON album_physical_copies(format)")
+        for table, column in (
+            ("library_albums", "physical_plan"),
+            ("library_files", "source"),
+            ("library_files", "source_store"),
+        ):
+            cur.execute(f"PRAGMA table_info({table})")
+            if column not in {row[1] for row in cur.fetchall()}:
+                cur.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT")
 
     def _migration_v117(self, cur: sqlite3.Cursor) -> None:
         """v117: replace fingerprint_on_weak_match with three-way import_fingerprint and add import_link_musicbrainz."""

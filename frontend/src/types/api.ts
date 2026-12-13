@@ -21,6 +21,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/account/calendar-feed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Calendar Feed
+         * @description Whether the caller has a private calendar feed link (the link itself is never shown again).
+         */
+        get: operations["get_calendar_feed_api_account_calendar_feed_get"];
+        put?: never;
+        /**
+         * Create Calendar Feed
+         * @description Create or rotate the caller's calendar feed link. The raw token appears only in this response.
+         */
+        post: operations["create_calendar_feed_api_account_calendar_feed_post"];
+        /**
+         * Delete Calendar Feed
+         * @description Turn the caller's calendar feed link off.
+         */
+        delete: operations["delete_calendar_feed_api_account_calendar_feed_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/account/location": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Location */
+        get: operations["get_location_api_account_location_get"];
+        /** Put Location */
+        put: operations["put_location_api_account_location_put"];
+        post?: never;
+        /** Delete Location */
+        delete: operations["delete_location_api_account_location_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/account/location/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search Location */
+        get: operations["search_location_api_account_location_search_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/account/media-servers": {
         parameters: {
             query?: never;
@@ -927,6 +991,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/users/bulk-permissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bulk Update Permissions
+         * @description Adds and/or removes permission bits on many users, applying the single-user guards per id.
+         */
+        post: operations["bulk_update_permissions_api_admin_users_bulk_permissions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/users/{user_id}": {
         parameters: {
             query?: never;
@@ -1224,6 +1308,130 @@ export interface paths {
          * @description Generates an RFC 5545 VCALENDAR iCal feed with upcoming and recent releases.
          */
         get: operations["calendar_feed_ics_api_calendar_feed_ics_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/concerts/artist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Shows For Artist
+         * @description Upcoming shows for one library artist, with distance from the caller when they have a location.
+         */
+        get: operations["shows_for_artist_api_concerts_artist_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/concerts/feed/{token}.ics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Feed Ics
+         * @description A user's saved shows as a subscribable calendar. The token is the credential; every failure is the same 404.
+         */
+        get: operations["feed_ics_api_concerts_feed__token__ics_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/concerts/near-me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Shows Near Me
+         * @description Upcoming shows by library artists within the caller's saved radius.
+         */
+        get: operations["shows_near_me_api_concerts_near_me_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/concerts/saved": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Saved Shows
+         * @description The caller's saved upcoming shows.
+         */
+        get: operations["saved_shows_api_concerts_saved_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/concerts/saved/{event_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save Show
+         * @description Save a show to the caller's list.
+         */
+        put: operations["save_show_api_concerts_saved__event_id__put"];
+        post?: never;
+        /**
+         * Unsave Show
+         * @description Remove a show from the caller's list (idempotent).
+         */
+        delete: operations["unsave_show_api_concerts_saved__event_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/concerts/{event_id}/calendar.ics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show Calendar Ics
+         * @description Download one show as an .ics file.
+         */
+        get: operations["show_calendar_ics_api_concerts__event_id__calendar_ics_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1723,6 +1931,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/inbox/scan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Scan Inbox
+         * @description Scans the Inbox folder now. Point a ripper's after-rip hook or webhook here.
+         */
+        post: operations["scan_inbox_api_inbox_scan_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/internal/auth/local/verify": {
         parameters: {
             query?: never;
@@ -2177,6 +2405,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/library/albums/bulk-exclude": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bulk Exclude Albums
+         * @description Excludes many albums like the single exclusion does (and unmonitors them); already-excluded ones are skipped.
+         */
+        post: operations["bulk_exclude_albums_api_library_albums_bulk_exclude_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/library/albums/index": {
         parameters: {
             query?: never;
@@ -2217,6 +2465,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/library/albums/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Search Albums
+         * @description Searches for the wanted songs on all the selected albums in one batch (native mode).
+         */
+        post: operations["search_albums_api_library_albums_search_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/library/albums/{album_id}": {
         parameters: {
             query?: never;
@@ -2241,6 +2509,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/library/albums/{album_id}/collecting": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Album Collecting
+         * @description Marks an album as one you are getting yourself (buying or ripping): automatic searches and grabs skip it until its files arrive.
+         */
+        put: operations["set_album_collecting_api_library_albums__album_id__collecting_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/library/albums/{album_id}/cover": {
         parameters: {
             query?: never;
@@ -2253,6 +2541,90 @@ export interface paths {
          * @description Serves local album cover artwork or redirects to remote artwork / placeholder.
          */
         get: operations["get_album_cover_api_library_albums__album_id__cover_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/albums/{album_id}/delete-files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Delete Album Files
+         * @description Moves the album's files (all, or only the ``file_ids`` given) to the recycle bin and keeps the album and tracks.
+         *
+         *     A file that was kept on disk (outside the library, in a download client's folder, ...) keeps its record and is
+         *     listed in ``kept`` with the reason. Ids that are not files of this album are ignored and counted in ``skipped``.
+         *     With ``unmonitor`` the tracks whose file was deleted are unmonitored (and the album too once none is left).
+         */
+        post: operations["delete_album_files_api_library_albums__album_id__delete_files_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/albums/{album_id}/edition": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apply Album Edition
+         * @description Applies a MusicBrainz edition to an album and pins it.
+         */
+        post: operations["apply_album_edition_api_library_albums__album_id__edition_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/albums/{album_id}/editions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Album Editions
+         * @description Lists MusicBrainz editions for an album, grouped by identical tracklist.
+         */
+        get: operations["get_album_editions_api_library_albums__album_id__editions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/albums/{album_id}/editions/{release_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preview Album Edition
+         * @description Previews tracklist changes for switching an album to a MusicBrainz edition.
+         */
+        get: operations["preview_album_edition_api_library_albums__album_id__editions__release_id__preview_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2321,6 +2693,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/library/albums/{album_id}/physical": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Album Physical
+         * @description Records the physical copies you own (CD, vinyl, cassette) and what you want to do about a digital copy.
+         */
+        put: operations["set_album_physical_api_library_albums__album_id__physical_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/library/albums/{album_id}/search": {
         parameters: {
             query?: never;
@@ -2332,7 +2724,7 @@ export interface paths {
         put?: never;
         /**
          * Search Album
-         * @description Asks Lidarr to search for the album (Lidarr mode only).
+         * @description Searches for the album: Lidarr runs its own search, native queues the album's wanted songs.
          */
         post: operations["search_album_api_library_albums__album_id__search_post"];
         delete?: never;
@@ -2771,6 +3163,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/library/collections/{collection_id}/albums/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Albums To Collection
+         * @description Adds many albums to a collection; unknown albums and ones already in it are skipped.
+         */
+        post: operations["add_albums_to_collection_api_library_collections__collection_id__albums_bulk_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/library/collections/{collection_id}/albums/{album_id}": {
         parameters: {
             query?: never;
@@ -2931,6 +3343,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/library/manual-import/edition-tracks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Manual Import Edition Tracks
+         * @description Return an edition's tracklist merged with any existing library album tracks.
+         */
+        get: operations["manual_import_edition_tracks_api_library_manual_import_edition_tracks_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/manual-import/editions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Manual Import Editions
+         * @description List MusicBrainz editions for a release group.
+         */
+        get: operations["manual_import_editions_api_library_manual_import_editions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/manual-import/ensure-track": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Manual Import Ensure Track
+         * @description Ensure the artist, release-group album, and edition track exist in the library before import.
+         */
+        post: operations["manual_import_ensure_track_api_library_manual_import_ensure_track_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/library/manual-import/fingerprint": {
         parameters: {
             query?: never;
@@ -2969,6 +3441,26 @@ export interface paths {
          *     tracks that have no file), otherwise a plain folder scan with the tag-based match.
          */
         post: operations["manual_import_scan_api_library_manual_import_scan_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/manual-import/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Manual Import Search
+         * @description Search library albums and MusicBrainz songs/albums for manual import.
+         */
+        get: operations["manual_import_search_api_library_manual_import_search_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4898,6 +5390,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/requests/bulk-reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bulk Reject Requests
+         * @description Rejects the given pending requests; missing or non-pending ids are skipped.
+         */
+        post: operations["bulk_reject_requests_api_requests_bulk_reject_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/requests/index": {
         parameters: {
             query?: never;
@@ -6351,6 +6863,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/store-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Store Links
+         * @description Where to buy this album or artist: store links from MusicBrainz, plus a Bandcamp search.
+         */
+        get: operations["get_store_links_api_store_links_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/sync": {
         parameters: {
             query?: never;
@@ -7536,8 +8068,205 @@ export interface components {
         AlbumBulkEditRequest: {
             /** Album Ids */
             album_ids: string[];
+            /** Collecting */
+            collecting?: boolean | null;
             /** Monitored */
-            monitored: boolean;
+            monitored?: boolean | null;
+            /** Physical Formats */
+            physical_formats?: ("cd" | "vinyl" | "cassette" | "other")[] | null;
+            /**
+             * Physical Mode
+             * @default replace
+             * @enum {string}
+             */
+            physical_mode: "replace" | "add";
+            /** Physical Plan */
+            physical_plan?: ("rip" | "download" | "none") | null;
+        };
+        /** AlbumBulkExcludeRequest */
+        AlbumBulkExcludeRequest: {
+            /** Album Ids */
+            album_ids: string[];
+            /** Reason */
+            reason?: string | null;
+        };
+        /** AlbumCollectingRequest */
+        AlbumCollectingRequest: {
+            /** Collecting */
+            collecting: boolean;
+        };
+        /** AlbumDeleteFilesRequest */
+        AlbumDeleteFilesRequest: {
+            /** File Ids */
+            file_ids?: string[] | null;
+            /**
+             * Unmonitor
+             * @default false
+             */
+            unmonitor: boolean;
+        };
+        /** AlbumDeleteFilesResponse */
+        AlbumDeleteFilesResponse: {
+            /** Deleted */
+            deleted: number;
+            /** Kept */
+            kept: components["schemas"]["KeptFile"][];
+            /**
+             * Skipped
+             * @default 0
+             */
+            skipped: number;
+            /**
+             * Unmonitored
+             * @default 0
+             */
+            unmonitored: number;
+        };
+        /**
+         * AlbumEdition
+         * @description A MusicBrainz release (or grouped tracklist edition) for an album.
+         */
+        AlbumEdition: {
+            /** Countries */
+            countries?: string[];
+            /** Country */
+            country?: string | null;
+            /** Date */
+            date?: string | null;
+            /** Disc Track Counts */
+            disc_track_counts?: number[];
+            /** Earliest Date */
+            earliest_date?: string | null;
+            /**
+             * Files Matched
+             * @default 0
+             */
+            files_matched: number;
+            /**
+             * Files Total
+             * @default 0
+             */
+            files_total: number;
+            /** Formats */
+            formats?: string[];
+            /**
+             * Is Current
+             * @default false
+             */
+            is_current: boolean;
+            /**
+             * Release Count
+             * @default 1
+             */
+            release_count: number;
+            /** Release Id */
+            release_id: string;
+            /** Release Ids */
+            release_ids?: string[];
+            /** Status */
+            status?: string | null;
+            /** Title */
+            title?: string | null;
+            /** Track Count */
+            track_count?: number | null;
+        };
+        /**
+         * AlbumEditionApplyRequest
+         * @description Request body for applying a MusicBrainz edition to an album.
+         */
+        AlbumEditionApplyRequest: {
+            /** Release Id */
+            release_id: string;
+        };
+        /**
+         * AlbumEditionApplyResponse
+         * @description Outcome of applying a MusicBrainz edition to an album.
+         */
+        AlbumEditionApplyResponse: {
+            /** Album Id */
+            album_id: string;
+            /** Release Id */
+            release_id: string;
+            /** Summary */
+            summary?: {
+                [key: string]: number;
+            };
+        };
+        /**
+         * AlbumEditionPreview
+         * @description Preview of tracklist changes when switching to a chosen MusicBrainz edition.
+         */
+        AlbumEditionPreview: {
+            edition: components["schemas"]["AlbumEdition"];
+            /** Rows */
+            rows?: components["schemas"]["AlbumEditionPreviewRow"][];
+            /** Summary */
+            summary?: {
+                [key: string]: number;
+            };
+        };
+        /**
+         * AlbumEditionPreviewRow
+         * @description One track-level change in an edition switch preview.
+         */
+        AlbumEditionPreviewRow: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "same" | "update" | "add" | "keep" | "remove";
+            /**
+             * Conflict
+             * @default false
+             */
+            conflict: boolean;
+            /** Current Disc */
+            current_disc?: number | null;
+            /** Current Number */
+            current_number?: number | null;
+            /** Current Title */
+            current_title?: string | null;
+            /**
+             * Has File
+             * @default false
+             */
+            has_file: boolean;
+            /** New Disc */
+            new_disc?: number | null;
+            /** New Number */
+            new_number?: number | null;
+            /** New Title */
+            new_title?: string | null;
+            /** Reason */
+            reason?: string | null;
+            /** Recording Id */
+            recording_id?: string | null;
+            /** Track Id */
+            track_id?: string | null;
+        };
+        /**
+         * AlbumEditionsResponse
+         * @description Grouped MusicBrainz editions for a library album.
+         */
+        AlbumEditionsResponse: {
+            /** Album Id */
+            album_id: string;
+            /** Current Release Id */
+            current_release_id?: string | null;
+            /** Editions */
+            editions?: components["schemas"]["AlbumEdition"][];
+            /**
+             * Musicbrainz Unavailable
+             * @default false
+             */
+            musicbrainz_unavailable: boolean;
+            /**
+             * Pinned
+             * @default false
+             */
+            pinned: boolean;
+            /** Release Group Id */
+            release_group_id?: string | null;
         };
         /** AlbumMonitoredRequest */
         AlbumMonitoredRequest: {
@@ -7548,6 +8277,30 @@ export interface components {
             cascade_tracks: boolean;
             /** Monitored */
             monitored: boolean;
+        };
+        /** AlbumPhysicalRequest */
+        AlbumPhysicalRequest: {
+            /** Formats */
+            formats?: ("cd" | "vinyl" | "cassette" | "other")[];
+            /** Plan */
+            plan?: ("rip" | "download" | "none") | null;
+        };
+        /** AlbumSearchBulkRequest */
+        AlbumSearchBulkRequest: {
+            /** Album Ids */
+            album_ids: string[];
+        };
+        /** AlbumsBulkCollectionRequest */
+        AlbumsBulkCollectionRequest: {
+            /** Album Ids */
+            album_ids: string[];
+        };
+        /** AlbumsExcludedResponse */
+        AlbumsExcludedResponse: {
+            /** Excluded */
+            excluded: number;
+            /** Skipped */
+            skipped: number;
         };
         /** AlbumsPage */
         AlbumsPage: {
@@ -7584,6 +8337,8 @@ export interface components {
             quality?: string | null;
             /** Request Id */
             request_id?: string | null;
+            /** Request Status */
+            request_status?: string | null;
             /** Status */
             status: string;
         };
@@ -7979,6 +8734,64 @@ export interface components {
             /** Success */
             success: boolean;
         };
+        /** BulkPermissionFailure */
+        BulkPermissionFailure: {
+            /** Detail */
+            detail: string;
+            /** Id */
+            id: string;
+        };
+        /** BulkPermissionsBody */
+        BulkPermissionsBody: {
+            /**
+             * Add
+             * @default 0
+             */
+            add: number;
+            /** Ids */
+            ids: string[];
+            /**
+             * Remove
+             * @default 0
+             */
+            remove: number;
+        };
+        /** BulkPermissionsResult */
+        BulkPermissionsResult: {
+            /** Failed */
+            failed: components["schemas"]["BulkPermissionFailure"][];
+            /** Unchanged */
+            unchanged: string[];
+            /** Updated */
+            updated: string[];
+        };
+        /**
+         * BulkRejectPayload
+         * @description Ids are required: there is no "reject everything" form.
+         */
+        BulkRejectPayload: {
+            /** Ids */
+            ids: string[];
+        };
+        /** BulkRejectResult */
+        BulkRejectResult: {
+            /** Rejected */
+            rejected: number;
+            /** Skipped */
+            skipped: number;
+        };
+        /** CalendarFeedCreated */
+        CalendarFeedCreated: {
+            /** Enabled */
+            enabled: boolean;
+            /** Path */
+            path: string;
+        };
+        /** CalendarFeedStatus */
+        CalendarFeedStatus: {
+            /** Enabled */
+            enabled: boolean;
+        };
         /**
          * CalendarItem
          * @description A release calendar item representing an album.
@@ -8081,6 +8894,13 @@ export interface components {
             /** Success */
             success: boolean;
         };
+        /** CollectionAlbumsBulkResponse */
+        CollectionAlbumsBulkResponse: {
+            /** Added */
+            added: number;
+            /** Skipped */
+            skipped: number;
+        };
         /** CollectionDeleteResponse */
         CollectionDeleteResponse: {
             /** Id */
@@ -8150,6 +8970,109 @@ export interface components {
              * @default all
              */
             playlists: "all" | string[];
+        };
+        /**
+         * ConcertArtist
+         * @description A library artist linked to a concert show (artist_id is admin only).
+         */
+        ConcertArtist: {
+            /** Artist Id */
+            artist_id?: string | null;
+            /** Artist Name */
+            artist_name: string;
+            /** Role */
+            role: string;
+        };
+        /** ConcertLocation */
+        ConcertLocation: {
+            /** Country Code */
+            country_code: string | null;
+            /** Label */
+            label: string;
+            /** Latitude */
+            latitude: number;
+            /** Longitude */
+            longitude: number;
+            /** Radius Km */
+            radius_km: number;
+            /** Updated At */
+            updated_at?: string | null;
+        };
+        /** ConcertLocationResponse */
+        ConcertLocationResponse: {
+            location: components["schemas"]["ConcertLocation"] | null;
+        };
+        /** ConcertLocationUpdate */
+        ConcertLocationUpdate: {
+            /** Country Code */
+            country_code?: string | null;
+            /** Label */
+            label: string;
+            /** Latitude */
+            latitude: number;
+            /** Longitude */
+            longitude: number;
+            /**
+             * Radius Km
+             * @default 80
+             */
+            radius_km: number;
+        };
+        /**
+         * ConcertShow
+         * @description One upcoming show.
+         */
+        ConcertShow: {
+            /** Artists */
+            artists: components["schemas"]["ConcertArtist"][];
+            /** City */
+            city?: string | null;
+            /** Country Code */
+            country_code?: string | null;
+            /** Distance Km */
+            distance_km?: number | null;
+            /** Id */
+            id: string;
+            /** Image Url */
+            image_url?: string | null;
+            /** Local Date */
+            local_date: string;
+            /** Name */
+            name: string;
+            /** Provider */
+            provider: string;
+            /** Region */
+            region?: string | null;
+            /**
+             * Saved
+             * @default false
+             */
+            saved: boolean;
+            /** Starts At */
+            starts_at?: string | null;
+            /** Ticket Url */
+            ticket_url?: string | null;
+            /** Venue Name */
+            venue_name?: string | null;
+        };
+        /**
+         * ConcertShowList
+         * @description A list of shows plus whether the caller has a saved location.
+         */
+        ConcertShowList: {
+            /** Items */
+            items: components["schemas"]["ConcertShow"][];
+            /** Last Checked At */
+            last_checked_at?: string | null;
+            /** Location Label */
+            location_label?: string | null;
+            /**
+             * Location Set
+             * @default true
+             */
+            location_set: boolean;
+            /** Radius Km */
+            radius_km?: number | null;
         };
         /** CopyPayload */
         CopyPayload: {
@@ -8224,6 +9147,11 @@ export interface components {
             album?: string | null;
             /** Artist */
             artist: string;
+            /**
+             * Collecting
+             * @default false
+             */
+            collecting: boolean;
             /** Cover Url */
             cover_url?: string | null;
             /** Foreign Id */
@@ -8487,6 +9415,8 @@ export interface components {
             item_type?: string | null;
             /** Label */
             label?: string | null;
+            /** Library Album Id */
+            library_album_id?: string | null;
             /** Library Artist Id */
             library_artist_id?: string | null;
             /** Preview Url */
@@ -8501,6 +9431,8 @@ export interface components {
             release_status?: string | null;
             /** Request Id */
             request_id?: string | null;
+            /** Request Status */
+            request_status?: string | null;
             /** Status */
             status?: string | null;
             /** Title */
@@ -8530,6 +9462,8 @@ export interface components {
             id: string;
             /** Item Type */
             item_type?: string | null;
+            /** Library Album Id */
+            library_album_id?: string | null;
             /** Library Artist Id */
             library_artist_id?: string | null;
             /** Preview Url */
@@ -8544,6 +9478,8 @@ export interface components {
             release_status?: string | null;
             /** Request Id */
             request_id?: string | null;
+            /** Request Status */
+            request_status?: string | null;
             /** Status */
             status?: string | null;
             /** Title */
@@ -8591,6 +9527,8 @@ export interface components {
             id: string;
             /** Item Type */
             item_type?: string | null;
+            /** Library Album Id */
+            library_album_id?: string | null;
             /** Library Artist Id */
             library_artist_id?: string | null;
             /** Preview Url */
@@ -8605,6 +9543,8 @@ export interface components {
             release_status?: string | null;
             /** Request Id */
             request_id?: string | null;
+            /** Request Status */
+            request_status?: string | null;
             /** Status */
             status?: string | null;
             /** Title */
@@ -8636,6 +9576,8 @@ export interface components {
             album?: string | null;
             /** Album Discovery Id */
             album_discovery_id?: string | null;
+            /** Album Request Status */
+            album_request_status?: string | null;
             /** Album Status */
             album_status?: string | null;
             /** Artist */
@@ -8666,6 +9608,8 @@ export interface components {
             item_type?: string | null;
             /** Label */
             label?: string | null;
+            /** Library Album Id */
+            library_album_id?: string | null;
             /** Library Artist Id */
             library_artist_id?: string | null;
             /** Preview Url */
@@ -8680,6 +9624,8 @@ export interface components {
             release_status?: string | null;
             /** Request Id */
             request_id?: string | null;
+            /** Request Status */
+            request_status?: string | null;
             /** Status */
             status?: string | null;
             /** Title */
@@ -9686,6 +10632,16 @@ export interface components {
             /** Updated At */
             updated_at?: string | null;
         };
+        /**
+         * InboxScanResponse
+         * @description Response from triggering an inbox scan.
+         */
+        InboxScanResponse: {
+            /** Message */
+            message: string;
+            /** Started */
+            started: boolean;
+        };
         /** IndexGroup */
         IndexGroup: {
             /** Count */
@@ -9842,6 +10798,8 @@ export interface components {
             bio?: string | null;
             /** Clean Name */
             clean_name?: string | null;
+            /** Collecting Missing Track Count */
+            collecting_missing_track_count?: number | null;
             /** Country */
             country?: string | null;
             /** Created At */
@@ -10329,6 +11287,13 @@ export interface components {
             /** Task Id */
             task_id: string;
         };
+        /** KeptFile */
+        KeptFile: {
+            /** Path */
+            path: string;
+            /** Reason */
+            reason: string;
+        };
         /**
          * LastSearch
          * @description The newest automatic/manual search recorded for the queried item.
@@ -10370,6 +11335,10 @@ export interface components {
             artist_name?: string | null;
             /** Clean Title */
             clean_title?: string | null;
+            /** Collecting Missing Track Count */
+            collecting_missing_track_count?: number | null;
+            /** Collecting Since */
+            collecting_since?: string | null;
             /** Compilation Artist */
             compilation_artist?: string | null;
             /** Cover Url */
@@ -10378,12 +11347,18 @@ export interface components {
             created_at?: string | null;
             /** Cutoff Unmet Track Count */
             cutoff_unmet_track_count?: number | null;
+            /** Edition Pinned */
+            edition_pinned?: boolean | null;
             /** Excluded */
             excluded?: boolean | null;
             /** Exclusion Id */
             exclusion_id?: string | null;
             /** Exclusion Reason */
             exclusion_reason?: string | null;
+            /** File Source Stores */
+            file_source_stores?: string[];
+            /** File Sources */
+            file_sources?: string[];
             /** Foreign Album Id */
             foreign_album_id?: string | null;
             /** Genres */
@@ -10411,6 +11386,10 @@ export interface components {
             order_index?: number | null;
             /** Path */
             path?: string | null;
+            /** Physical Formats */
+            physical_formats?: string[];
+            /** Physical Plan */
+            physical_plan?: string | null;
             /** Release Date */
             release_date?: string | null;
             /** Secondary Types */
@@ -10456,6 +11435,8 @@ export interface components {
             bio?: string | null;
             /** Clean Name */
             clean_name?: string | null;
+            /** Collecting Missing Track Count */
+            collecting_missing_track_count?: number | null;
             /** Country */
             country?: string | null;
             /** Created At */
@@ -10574,8 +11555,12 @@ export interface components {
             genres: components["schemas"]["FacetCount"][];
             /** Members Max */
             members_max?: number | null;
+            /** Physical Formats */
+            physical_formats?: components["schemas"]["FacetCount"][];
             /** Popularity Max */
             popularity_max?: number | null;
+            /** Sources */
+            sources?: components["schemas"]["FacetCount"][];
             /** Year Max */
             year_max?: number | null;
             /** Year Min */
@@ -10610,6 +11595,10 @@ export interface components {
             sample_rate?: number | null;
             /** Size Bytes */
             size_bytes?: number | null;
+            /** Source */
+            source?: string | null;
+            /** Source Store */
+            source_store?: string | null;
             /** Track Id */
             track_id?: string | null;
             /** Updated At */
@@ -10917,6 +11906,8 @@ export interface components {
          * @description A library track (native row plus the list/detail enrichments, or Lidarr's mapped track).
          */
         LibraryTrackRecord: {
+            /** Album Collecting */
+            album_collecting?: boolean | null;
             /** Album Id */
             album_id?: string | null;
             /** Album Title */
@@ -11407,6 +12398,15 @@ export interface components {
             has_file: boolean;
             /** Id */
             id: string;
+            /**
+             * In Library
+             * @default true
+             */
+            in_library: boolean;
+            /** Mb Recording Id */
+            mb_recording_id?: string | null;
+            /** Release Id */
+            release_id?: string | null;
             /** Title */
             title?: string | null;
             /** Track Number */
@@ -11431,6 +12431,48 @@ export interface components {
             imported_count: number;
             /** Results */
             results: components["schemas"]["ManualImportResult"][];
+        };
+        /** ManualImportEdition */
+        ManualImportEdition: {
+            /** Country */
+            country?: string | null;
+            /** Date */
+            date?: string | null;
+            /** Formats */
+            formats?: string[];
+            /** Release Id */
+            release_id: string;
+            /** Status */
+            status?: string | null;
+            /** Title */
+            title?: string | null;
+            /** Track Count */
+            track_count?: number | null;
+        };
+        /** ManualImportEditionsResponse */
+        ManualImportEditionsResponse: {
+            /** Current Release Id */
+            current_release_id?: string | null;
+            /** Editions */
+            editions: components["schemas"]["ManualImportEdition"][];
+        };
+        /** ManualImportEnsureTrackRequest */
+        ManualImportEnsureTrackRequest: {
+            /** Artist Mbid */
+            artist_mbid?: string | null;
+            /** Artist Name */
+            artist_name: string;
+            /** Recording Id */
+            recording_id: string;
+            release_group: components["schemas"]["ManualImportReleaseGroupRef"];
+            /** Release Id */
+            release_id: string;
+        };
+        /** ManualImportEnsureTrackResponse */
+        ManualImportEnsureTrackResponse: {
+            /** Album Id */
+            album_id: string;
+            track: components["schemas"]["ManualImportCandidateTrack"];
         };
         /** ManualImportItem */
         ManualImportItem: {
@@ -11463,6 +12505,21 @@ export interface components {
             write_tags?: boolean | null;
             /** Year */
             year?: number | null;
+        };
+        /** ManualImportReleaseGroupRef */
+        ManualImportReleaseGroupRef: {
+            /** First Release Date */
+            first_release_date?: string | null;
+            /** Id */
+            id: string;
+            /** Is Various */
+            is_various?: boolean | null;
+            /** Primary Type */
+            primary_type?: string | null;
+            /** Secondary Types */
+            secondary_types?: string[];
+            /** Title */
+            title: string;
         };
         /** ManualImportResult */
         ManualImportResult: {
@@ -11527,6 +12584,47 @@ export interface components {
             file_paths?: string[] | null;
             /** Folder Path */
             folder_path?: string | null;
+        };
+        /** ManualImportSearchHit */
+        ManualImportSearchHit: {
+            /** Album Id */
+            album_id?: string | null;
+            /** Album Title */
+            album_title?: string | null;
+            /** Artist Mbid */
+            artist_mbid?: string | null;
+            /** Artist Name */
+            artist_name?: string | null;
+            /** First Release Date */
+            first_release_date?: string | null;
+            /** Is Various */
+            is_various?: boolean | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "library_album" | "mb_album" | "mb_song";
+            /** Length Seconds */
+            length_seconds?: number | null;
+            /** Primary Type */
+            primary_type?: string | null;
+            /** Recording Id */
+            recording_id?: string | null;
+            /** Release Group Id */
+            release_group_id?: string | null;
+            /** Secondary Types */
+            secondary_types?: string[] | null;
+            /** Title */
+            title?: string | null;
+            /** Year */
+            year?: number | null;
+        };
+        /** ManualImportSearchResponse */
+        ManualImportSearchResponse: {
+            /** Hits */
+            hits: components["schemas"]["ManualImportSearchHit"][];
+            /** Musicbrainz Unavailable */
+            musicbrainz_unavailable: boolean;
         };
         /**
          * ManualImportTags
@@ -11991,6 +13089,11 @@ export interface components {
              */
             compilation_track_format: string;
             /**
+             * Edmtrain Api Key
+             * @description Edmtrain API key for concert listings (masked on read)
+             */
+            edmtrain_api_key?: string | null;
+            /**
              * Effective Quarantine Folder Path
              * @description Resolved quarantine folder (read-only)
              */
@@ -12050,6 +13153,18 @@ export interface components {
              * @enum {string}
              */
             import_mode: "move" | "hardlink" | "copy";
+            /**
+             * Inbox Auto Import
+             * @description Import inbox files automatically when every file matches one album
+             * @default true
+             */
+            inbox_auto_import: boolean;
+            /**
+             * Inbox Folder Path
+             * @description Folder for CD rips and store downloads; files there are imported into the library
+             * @default
+             */
+            inbox_folder_path: string;
             /**
              * Keep Compilations Together
              * @description Keep songs from compilations together under Various Artists instead of filing each under its own artist
@@ -12152,6 +13267,11 @@ export interface components {
              */
             scan_monitor_option: string;
             /**
+             * Seatgeek Client Id
+             * @description SeatGeek client ID for concert listings (masked on read)
+             */
+            seatgeek_client_id?: string | null;
+            /**
              * Seed Complete Action
              * @description When seeding is done: keep the torrent seeding, remove it from the client (files kept), or remove it and delete its files (only when the safety gate passes; never in move mode)
              * @default remove
@@ -12179,6 +13299,11 @@ export interface components {
              * @description Standard track format: '/'-separated path below the artist folder (album folder(s)/file name)
              */
             standard_track_format: string;
+            /**
+             * Ticketmaster Api Key
+             * @description Ticketmaster Discovery API key for concert listings (masked on read)
+             */
+            ticketmaster_api_key?: string | null;
             /**
              * Torrent Hardlink Tags
              * @description Tagging a hardlinked torrent file: write tags to a private copy, or keep the hardlink
@@ -12226,6 +13351,8 @@ export interface components {
             compilation_track_format?: string | null;
             /** Delete Completed Transfers */
             delete_completed_transfers?: boolean | null;
+            /** Edmtrain Api Key */
+            edmtrain_api_key?: string | null;
             /** Embed Artwork */
             embed_artwork?: boolean | null;
             /** Enable Quality Upgrades */
@@ -12242,6 +13369,10 @@ export interface components {
             import_link_musicbrainz?: boolean | null;
             /** Import Mode */
             import_mode?: ("move" | "hardlink" | "copy") | null;
+            /** Inbox Auto Import */
+            inbox_auto_import?: boolean | null;
+            /** Inbox Folder Path */
+            inbox_folder_path?: string | null;
             /** Keep Compilations Together */
             keep_compilations_together?: boolean | null;
             /** Library Mode */
@@ -12274,6 +13405,8 @@ export interface components {
             save_cover_art_file?: boolean | null;
             /** Scan Monitor Option */
             scan_monitor_option?: string | null;
+            /** Seatgeek Client Id */
+            seatgeek_client_id?: string | null;
             /** Seed Complete Action */
             seed_complete_action?: ("keep" | "remove" | "remove_and_delete") | null;
             /** Seed Ratio Limit */
@@ -12284,6 +13417,8 @@ export interface components {
             staging_folder_path?: string | null;
             /** Standard Track Format */
             standard_track_format?: string | null;
+            /** Ticketmaster Api Key */
+            ticketmaster_api_key?: string | null;
             /** Torrent Hardlink Tags */
             torrent_hardlink_tags?: ("copy_and_tag" | "keep_hardlink") | null;
             /** Write Audio Tags */
@@ -13106,6 +14241,28 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** PlaceResult */
+        PlaceResult: {
+            /** Admin1 */
+            admin1?: string | null;
+            /** Country */
+            country?: string | null;
+            /** Country Code */
+            country_code?: string | null;
+            /** Label */
+            label: string;
+            /** Latitude */
+            latitude: number;
+            /** Longitude */
+            longitude: number;
+            /** Name */
+            name: string;
+        };
+        /** PlaceSearchResponse */
+        PlaceSearchResponse: {
+            /** Results */
+            results: components["schemas"]["PlaceResult"][];
+        };
         /** PlaylistAutoRequestRequest */
         PlaylistAutoRequestRequest: {
             /** Auto Request */
@@ -13571,6 +14728,10 @@ export interface components {
             featured_artists?: string | null;
             /** Import Mode */
             import_mode?: ("move" | "hardlink" | "copy") | null;
+            /** Inbox Auto Import */
+            inbox_auto_import?: boolean | null;
+            /** Inbox Folder Path */
+            inbox_folder_path?: string | null;
             /** Library Mode */
             library_mode?: string | null;
             /** Multi Disc Folder Format */
@@ -13632,6 +14793,8 @@ export interface components {
             release_date?: string | null;
             /** Request Id */
             request_id?: string | null;
+            /** Request Status */
+            request_status?: string | null;
             /** Status */
             status?: string | null;
             /** Title */
@@ -13697,6 +14860,8 @@ export interface components {
             preview_url?: string | null;
             /** Request Id */
             request_id?: string | null;
+            /** Request Status */
+            request_status?: string | null;
             /** Status */
             status: string;
             /** Title */
@@ -14244,6 +15409,8 @@ export interface components {
             queued: number;
             /** Release */
             release?: string | null;
+            /** Releases */
+            releases?: string[];
         };
         /** ReleaseProfilePayload */
         ReleaseProfilePayload: {
@@ -14760,6 +15927,16 @@ export interface components {
             from_role?: string | null;
             /** To Role */
             to_role?: string | null;
+        };
+        /**
+         * SavedShowResponse
+         * @description Result of saving or unsaving a show.
+         */
+        SavedShowResponse: {
+            /** Event Id */
+            event_id: string;
+            /** Saved */
+            saved: boolean;
         };
         /** ScanRequest */
         ScanRequest: {
@@ -15431,6 +16608,8 @@ export interface components {
             members_max?: number | null;
             /** Members Min */
             members_min?: number | null;
+            /** Physical Formats */
+            physical_formats?: string[];
             /** Popularity Max */
             popularity_max?: number | null;
             /** Popularity Min */
@@ -15441,6 +16620,8 @@ export interface components {
              * @enum {string}
              */
             sort: "random" | "year_desc" | "year_asc" | "popularity_desc" | "added_desc" | "artist";
+            /** Sources */
+            sources?: string[];
             /** Tag Ids */
             tag_ids?: number[];
             /** Year From */
@@ -15473,6 +16654,8 @@ export interface components {
             members_max?: number | null;
             /** Members Min */
             members_min?: number | null;
+            /** Physical Formats */
+            physical_formats?: string[];
             /** Popularity Max */
             popularity_max?: number | null;
             /** Popularity Min */
@@ -15483,6 +16666,8 @@ export interface components {
              * @enum {string}
              */
             sort: "random" | "year_desc" | "year_asc" | "popularity_desc" | "added_desc" | "artist";
+            /** Sources */
+            sources?: string[];
             /** Tag Ids */
             tag_ids?: number[];
             /** Year From */
@@ -15520,6 +16705,31 @@ export interface components {
         StatusResponse: {
             /** Status */
             status: string;
+        };
+        /**
+         * StoreLinkRecord
+         * @description A single store purchase or search link.
+         */
+        StoreLinkRecord: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "direct" | "search";
+            /** Label */
+            label: string;
+            /** Store */
+            store: string;
+            /** Url */
+            url: string;
+        };
+        /**
+         * StoreLinksResponse
+         * @description Response payload for store links lookup.
+         */
+        StoreLinksResponse: {
+            /** Links */
+            links: components["schemas"]["StoreLinkRecord"][];
         };
         /**
          * StoredMatchApplyRequest
@@ -16350,6 +17560,11 @@ export interface components {
             album_id?: string | null;
             /** Artist */
             artist?: string | null;
+            /**
+             * Collecting
+             * @default false
+             */
+            collecting: boolean;
             /** Current Quality */
             current_quality?: string | null;
             /** Cutoff Quality */
@@ -16562,6 +17777,170 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AccountResponse"];
+                };
+            };
+        };
+    };
+    get_calendar_feed_api_account_calendar_feed_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarFeedStatus"];
+                };
+            };
+        };
+    };
+    create_calendar_feed_api_account_calendar_feed_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarFeedCreated"];
+                };
+            };
+        };
+    };
+    delete_calendar_feed_api_account_calendar_feed_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarFeedStatus"];
+                };
+            };
+        };
+    };
+    get_location_api_account_location_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConcertLocationResponse"];
+                };
+            };
+        };
+    };
+    put_location_api_account_location_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConcertLocationUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConcertLocationResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_location_api_account_location_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConcertLocationResponse"];
+                };
+            };
+        };
+    };
+    search_location_api_account_location_search_get: {
+        parameters: {
+            query: {
+                q: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaceSearchResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -18188,6 +19567,39 @@ export interface operations {
             };
         };
     };
+    bulk_update_permissions_api_admin_users_bulk_permissions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkPermissionsBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkPermissionsResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     delete_admin_user_api_admin_users__user_id__delete: {
         parameters: {
             query?: never;
@@ -18696,6 +20108,214 @@ export interface operations {
             };
             header?: never;
             path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    shows_for_artist_api_concerts_artist_get: {
+        parameters: {
+            query?: {
+                name?: string | null;
+                artist_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConcertShowList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    feed_ics_api_concerts_feed__token__ics_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    shows_near_me_api_concerts_near_me_get: {
+        parameters: {
+            query?: {
+                days?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConcertShowList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    saved_shows_api_concerts_saved_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConcertShowList"];
+                };
+            };
+        };
+    };
+    save_show_api_concerts_saved__event_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedShowResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unsave_show_api_concerts_saved__event_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedShowResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    show_calendar_ics_api_concerts__event_id__calendar_ics_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -19599,6 +21219,26 @@ export interface operations {
             };
         };
     };
+    scan_inbox_api_inbox_scan_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxScanResponse"];
+                };
+            };
+        };
+    };
     verify_local_api_internal_auth_local_verify_post: {
         parameters: {
             query?: never;
@@ -20414,6 +22054,39 @@ export interface operations {
             };
         };
     };
+    bulk_exclude_albums_api_library_albums_bulk_exclude_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlbumBulkExcludeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlbumsExcludedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     albums_index_api_library_albums_index_get: {
         parameters: {
             query?: {
@@ -20424,7 +22097,7 @@ export interface operations {
                 artist_id?: string | null;
                 /** @description true: only albums with at least one library file; false: only albums without */
                 has_file?: boolean | null;
-                /** @description Status-light filter: monitored, unmonitored, missing, upgrade, done, active, upcoming; artists also ended */
+                /** @description Status-light filter: monitored, unmonitored, collecting, missing, upgrade, done, active, upcoming; artists also ended */
                 status?: string | null;
                 genre?: string[];
                 exclude_genre?: string[];
@@ -20440,6 +22113,8 @@ export interface operations {
                 popularity_min?: number | null;
                 popularity_max?: number | null;
                 tag?: number[];
+                physical_format?: string[];
+                source?: string[];
             };
             header?: never;
             path?: never;
@@ -20479,7 +22154,7 @@ export interface operations {
                 artist_id?: string | null;
                 /** @description true: only albums with at least one library file; false: only albums without */
                 has_file?: boolean | null;
-                /** @description Status-light filter: monitored, unmonitored, missing, upgrade, done, active, upcoming; artists also ended */
+                /** @description Status-light filter: monitored, unmonitored, collecting, missing, upgrade, done, active, upcoming; artists also ended */
                 status?: string | null;
                 genre?: string[];
                 exclude_genre?: string[];
@@ -20495,6 +22170,8 @@ export interface operations {
                 popularity_min?: number | null;
                 popularity_max?: number | null;
                 tag?: number[];
+                physical_format?: string[];
+                source?: string[];
             };
             header?: never;
             path?: never;
@@ -20509,6 +22186,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AlbumsPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    search_albums_api_library_albums_search_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlbumSearchBulkRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommandResponse"];
                 };
             };
             /** @description Validation Error */
@@ -20586,6 +22296,41 @@ export interface operations {
             };
         };
     };
+    set_album_collecting_api_library_albums__album_id__collecting_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                album_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlbumCollectingRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryAlbumRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_album_cover_api_library_albums__album_id__cover_get: {
         parameters: {
             query?: {
@@ -20611,6 +22356,139 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_album_files_api_library_albums__album_id__delete_files_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                album_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["AlbumDeleteFilesRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlbumDeleteFilesResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    apply_album_edition_api_library_albums__album_id__edition_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                album_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlbumEditionApplyRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlbumEditionApplyResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_album_editions_api_library_albums__album_id__editions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                album_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlbumEditionsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_album_edition_api_library_albums__album_id__editions__release_id__preview_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                album_id: string;
+                release_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlbumEditionPreview"];
                 };
             };
             /** @description Validation Error */
@@ -20714,6 +22592,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MbReleaseSeed"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_album_physical_api_library_albums__album_id__physical_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                album_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlbumPhysicalRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryAlbumRecord"];
                 };
             };
             /** @description Validation Error */
@@ -20865,7 +22778,7 @@ export interface operations {
                 sort_dir?: string;
                 q?: string | null;
                 monitored_only?: boolean;
-                /** @description Status-light filter: monitored, unmonitored, missing, upgrade, done, active, upcoming; artists also ended */
+                /** @description Status-light filter: monitored, unmonitored, collecting, missing, upgrade, done, active, upcoming; artists also ended */
                 status?: string | null;
                 genre?: string[];
                 exclude_genre?: string[];
@@ -20881,6 +22794,8 @@ export interface operations {
                 popularity_min?: number | null;
                 popularity_max?: number | null;
                 tag?: number[];
+                physical_format?: string[];
+                source?: string[];
             };
             header?: never;
             path?: never;
@@ -20950,7 +22865,7 @@ export interface operations {
                 sort_dir?: string;
                 q?: string | null;
                 monitored_only?: boolean;
-                /** @description Status-light filter: monitored, unmonitored, missing, upgrade, done, active, upcoming; artists also ended */
+                /** @description Status-light filter: monitored, unmonitored, collecting, missing, upgrade, done, active, upcoming; artists also ended */
                 status?: string | null;
                 genre?: string[];
                 exclude_genre?: string[];
@@ -20966,6 +22881,8 @@ export interface operations {
                 popularity_min?: number | null;
                 popularity_max?: number | null;
                 tag?: number[];
+                physical_format?: string[];
+                source?: string[];
             };
             header?: never;
             path?: never;
@@ -21556,6 +23473,41 @@ export interface operations {
             };
         };
     };
+    add_albums_to_collection_api_library_collections__collection_id__albums_bulk_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                collection_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlbumsBulkCollectionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CollectionAlbumsBulkResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     remove_album_from_collection_api_library_collections__collection_id__albums__album_id__delete: {
         parameters: {
             query?: never;
@@ -21780,6 +23732,104 @@ export interface operations {
             };
         };
     };
+    manual_import_edition_tracks_api_library_manual_import_edition_tracks_get: {
+        parameters: {
+            query: {
+                release_group_id: string;
+                release_id: string;
+                album_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManualImportCandidateTrack"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    manual_import_editions_api_library_manual_import_editions_get: {
+        parameters: {
+            query: {
+                release_group_id: string;
+                album_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManualImportEditionsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    manual_import_ensure_track_api_library_manual_import_ensure_track_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ManualImportEnsureTrackRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManualImportEnsureTrackResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     fingerprint_file_api_library_manual_import_fingerprint_post: {
         parameters: {
             query?: never;
@@ -21833,6 +23883,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ManualImportScanItem"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    manual_import_search_api_library_manual_import_search_get: {
+        parameters: {
+            query: {
+                q: string;
+                artist?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManualImportSearchResponse"];
                 };
             };
             /** @description Validation Error */
@@ -22846,7 +24928,7 @@ export interface operations {
                 album_id?: string | null;
                 /** @description true: only tracks with a library file; false: only tracks without */
                 has_file?: boolean | null;
-                /** @description Status-light filter: monitored, unmonitored, missing, upgrade, done, active, upcoming; artists also ended */
+                /** @description Status-light filter: monitored, unmonitored, collecting, missing, upgrade, done, active, upcoming; artists also ended */
                 status?: string | null;
                 genre?: string[];
                 exclude_genre?: string[];
@@ -22862,6 +24944,8 @@ export interface operations {
                 popularity_min?: number | null;
                 popularity_max?: number | null;
                 tag?: number[];
+                physical_format?: string[];
+                source?: string[];
             };
             header?: never;
             path?: never;
@@ -22902,7 +24986,7 @@ export interface operations {
                 album_id?: string | null;
                 /** @description true: only tracks with a library file; false: only tracks without */
                 has_file?: boolean | null;
-                /** @description Status-light filter: monitored, unmonitored, missing, upgrade, done, active, upcoming; artists also ended */
+                /** @description Status-light filter: monitored, unmonitored, collecting, missing, upgrade, done, active, upcoming; artists also ended */
                 status?: string | null;
                 genre?: string[];
                 exclude_genre?: string[];
@@ -22918,6 +25002,8 @@ export interface operations {
                 popularity_min?: number | null;
                 popularity_max?: number | null;
                 tag?: number[];
+                physical_format?: string[];
+                source?: string[];
             };
             header?: never;
             path?: never;
@@ -25225,6 +27311,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BulkApproveResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bulk_reject_requests_api_requests_bulk_reject_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkRejectPayload"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkRejectResult"];
                 };
             };
             /** @description Validation Error */
@@ -28058,6 +30177,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PlaylistImportResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_store_links_api_store_links_get: {
+        parameters: {
+            query?: {
+                release_group_mbid?: string | null;
+                artist_mbid?: string | null;
+                artist?: string | null;
+                album?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoreLinksResponse"];
                 };
             };
             /** @description Validation Error */

@@ -49,6 +49,7 @@ ITEM_EVENTS: frozenset[str] = frozenset(
         "tags_changed",
         "retagged",
         "relinked",
+        "edition_changed",
         "quality_unavailable",
     }
 )
@@ -217,7 +218,7 @@ def request_trigger(
     stored = str(request.get("trigger") or "")
     if stored and stored not in (TRIGGER_REQUEST, TRIGGER_REQUEST_APPROVED):
         return GrabTrigger(
-            kind=stored,
+            kind=TRIGGER_RETRY if kind == TRIGGER_RETRY else stored,
             ref=request.get("trigger_ref") or None,
             label=request.get("trigger_label") or None,
             actor_user_id=actor_user_id or requester_id,

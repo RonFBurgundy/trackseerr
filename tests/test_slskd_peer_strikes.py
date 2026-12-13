@@ -112,6 +112,8 @@ def test_queue_timeout_strikes_without_blocklist(test_db, tmp_path):
 
     with patch("trackseerr.backlog_worker.backlog_worker.queue_wanted_search", return_value={"queued": 1}) as q, \
             patch.object(Database, "list_wanted_search_targets", return_value=[target]), \
+            patch.object(Database, "get_library_track", return_value={"album_id": "alb-1"}), \
+            patch.object(Database, "wanted_track_ids_for_albums", return_value=["trk-1"]), \
             patch("trackseerr.acquisition_worker.notification_dispatcher.dispatch") as notify:
         driver, row = _poll(
             test_db, tmp_path, {"status": "queued", "progress": 0.0, "remote_state": "Queued, Remotely"}

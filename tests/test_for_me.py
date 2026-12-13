@@ -985,3 +985,57 @@ def test_derive_release_status_rules() -> None:
     assert for_me.derive_release_status("2026-12-09", "partial", today=today) == "partial"
     assert for_me.derive_release_status("2026-12-09", "available", today=today) == "downloaded"
     assert for_me.derive_release_status("bad-date", "none", today=today) is None
+
+
+def test_deleted_media_request_not_globally_visible_to_other_non_admins(db: Database) -> None:
+    from trackseerr.api.routes import discovery as discovery_routes
+    from trackseerr.models import MusicRequest, RequestStatus
+
+    owner = db.upsert_user("user-a", "alice", "alice@example.com", is_admin=False)
+    other = db.upsert_user("user-b", "bob", "bob@example.com", is_admin=False)
+    manager = db.upsert_user("user-mgr", "mgr", "mgr@example.com", is_admin=False)
+
+    req = db.create_request(
+        MusicRequest(
+            id="req-del-1",
+            user_id=owner["id"],
+            item_type="album",
+            artist="Artist A",
+            title="Deleted Album",
+            foreign_id="rg-deleted-1",
+            status=RequestStatus.AVAILABLE,
+        )
+    )
+    db._conn.execute(
+        "UPDATE music_requests SET status_reason = 'files_deleted' WHERE id = ?",
+        (req["id"],),
+    )
+    db._conn.commit()
+    deleted_req = db.get_request(req["id"])
+    assert deleted_req is not None
+
+    assert discovery_routes._request_visible_to_user(deleted_req, owner["id"], can_manage=False) is True
+    assert discovery_routes._request_visible_to_user(deleted_req, other["id"], can_manage=False) is False
+    assert discovery_routes._request_visible_to_user(deleted_req, None, can_manage=False) is False
+    assert discovery_routes._request_visible_to_user(deleted_req, manager["id"], can_manage=True) is True
+
+    # Verify annotation lookup does not leak request_id or request_status="deleted" to other non-admin
+    by_fid_other, by_key_other = discovery_routes._build_request_lookups(db, other)
+    assert discovery_routes._match_request(
+        {"type": "album", "id": "rg-deleted-1", "artist": "Artist A", "title": "Deleted Album"},
+        by_fid_other,
+        by_key_other,
+    ) is None
+
+    by_fid_owner, by_key_owner = discovery_routes._build_request_lookups(db, owner)
+    matched_owner = discovery_routes._match_request(
+        {"type": "album", "id": "rg-deleted-1", "artist": "Artist A", "title": "Deleted Album"},
+        by_fid_owner,
+        by_key_owner,
+    )
+    assert matched_owner is not None
+    item: dict = {"type": "album", "id": "rg-deleted-1", "artist": "Artist A", "title": "Deleted Album"}
+    discovery_routes._apply_item_status(item, None, matched_owner)
+    assert item["status"] == "none"
+    assert item["request_id"] == req["id"]
+    assert item["request_status"] == "deleted"

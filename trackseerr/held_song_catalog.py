@@ -168,14 +168,23 @@ def _create_album_track(
     duration: Optional[float],
     item_id: Any,
     title: Optional[str] = None,
+    *,
+    disc_number: Optional[int] = None,
+    track_number: Optional[int] = None,
+    monitored: bool = True,
 ) -> dict[str, Any]:
     album_id = str(album["id"])
-    disc1_nums = [
-        int(t.get("track_number") or 0)
-        for t in db.list_library_tracks(album_id=album_id, limit=1000)
-        if int(t.get("disc_number") or 1) == 1
-    ]
-    next_track_num = (max(disc1_nums) if disc1_nums else 0) + 1
+    if disc_number is not None and track_number is not None:
+        resolved_disc = int(disc_number)
+        resolved_track = int(track_number)
+    else:
+        disc1_nums = [
+            int(t.get("track_number") or 0)
+            for t in db.list_library_tracks(album_id=album_id, limit=1000)
+            if int(t.get("disc_number") or 1) == 1
+        ]
+        resolved_track = (max(disc1_nums) if disc1_nums else 0) + 1
+        resolved_disc = 1
     length_ms = chosen.get("length_ms")
     track_duration = float(length_ms) / 1000.0 if length_ms else duration
     created = db.upsert_library_track(
@@ -184,10 +193,10 @@ def _create_album_track(
             album_id=album_id,
             artist_id=str(album["artist_id"]),
             title=str(title or chosen["title"]),
-            track_number=next_track_num,
-            disc_number=1,
+            track_number=resolved_track,
+            disc_number=resolved_disc,
             duration_seconds=track_duration,
-            monitored=True,
+            monitored=monitored,
             mb_recording_id=rec_id,
         )
     )

@@ -1,5 +1,7 @@
 import React from 'react';
-import { Calendar as CalendarIcon, Disc3 } from 'lucide-react';
+import { Calendar as CalendarIcon, Disc3, Ticket } from 'lucide-react';
+import type { ConcertShow } from '@/types/concerts';
+import { formatShowDate, showHeadliner, showPlace } from '@/components/concerts/showFormat';
 import type { CalendarItem, CalendarStatus } from '@/types/calendar';
 import { CalendarStatusChip } from './CalendarStatusChip';
 import { StatusChip } from '@/components/ui';
@@ -9,6 +11,8 @@ import { toDateKey } from '@/hooks/useCalendar';
 export interface CalendarAgendaProps {
   items: CalendarItem[];
   onNavigateToAlbum?: (item: CalendarItem) => void;
+  shows?: ConcertShow[];
+  onOpenShow?: (show: ConcertShow) => void;
 }
 
 function formatDayHeader(dateStr: string): string {
@@ -28,7 +32,7 @@ function formatDayHeader(dateStr: string): string {
   return dateStr;
 }
 
-export const CalendarAgenda: React.FC<CalendarAgendaProps> = ({ items, onNavigateToAlbum }) => {
+export const CalendarAgenda: React.FC<CalendarAgendaProps> = ({ items, onNavigateToAlbum, shows = [], onOpenShow }) => {
   const todayKey = toDateKey(new Date());
 
   // Group items by release_date
@@ -43,12 +47,20 @@ export const CalendarAgenda: React.FC<CalendarAgendaProps> = ({ items, onNavigat
         map.set(dateKey, [item]);
       }
     }
+    const showMap = new Map<string, ConcertShow[]>();
+    for (const show of shows) {
+      const list = showMap.get(show.local_date);
+      if (list) list.push(show);
+      else showMap.set(show.local_date, [show]);
+      if (!map.has(show.local_date)) map.set(show.local_date, []);
+    }
     // Sort ascending by date
-    const sortedEntries = Array.from(map.entries()).sort(([a], [b]) => a.localeCompare(b));
-    return sortedEntries;
-  }, [items]);
+    return Array.from(map.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([dateKey, dayItems]): [string, CalendarItem[], ConcertShow[]] => [dateKey, dayItems, showMap.get(dateKey) ?? []]);
+  }, [items, shows]);
 
-  if (items.length === 0) {
+  if (items.length === 0 && shows.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center p-8 text-center rounded-[4px] border border-[#222222] bg-[#121212]">
         <CalendarIcon className="h-10 w-10 text-[var(--text-muted)] mb-3 opacity-60" />
@@ -62,7 +74,7 @@ export const CalendarAgenda: React.FC<CalendarAgendaProps> = ({ items, onNavigat
 
   return (
     <div className="w-full space-y-4">
-      {grouped.map(([dateKey, dayItems]) => {
+      {grouped.map(([dateKey, dayItems, dayShows]) => {
         const isToday = dateKey === todayKey;
         const dayLabel = formatDayHeader(dateKey);
 
@@ -79,7 +91,12 @@ export const CalendarAgenda: React.FC<CalendarAgendaProps> = ({ items, onNavigat
                 )}
               </span>
               <span className="text-tiny font-mono text-[var(--text-muted)]">
-                {dayItems.length} {dayItems.length === 1 ? 'release' : 'releases'}
+                {[
+                  dayItems.length > 0 ? `${dayItems.length} ${dayItems.length === 1 ? 'release' : 'releases'}` : null,
+                  dayShows.length > 0 ? `${dayShows.length} ${dayShows.length === 1 ? 'show' : 'shows'}` : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
               </span>
             </div>
 
@@ -142,6 +159,25 @@ export const CalendarAgenda: React.FC<CalendarAgendaProps> = ({ items, onNavigat
                   </a>
                 );
               })}
+              {onOpenShow &&
+                dayShows.map((show) => (
+                  <button
+                    key={show.id}
+                    type="button"
+                    onClick={() => onOpenShow(show)}
+                    className="flex w-full items-center gap-3 rounded-[4px] border border-[#222222] border-l-2 border-l-[#ba478f] bg-[#141414] p-2.5 text-left transition-colors duration-100 hover:border-[var(--border-hover)] hover:border-l-[#ba478f] hover:bg-[#1a1a1a]"
+                  >
+                    <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[3px] border border-[#ba478f]/40 bg-[#ba478f]/20 text-[#e599cf]">
+                      <Ticket className="h-6 w-6" />
+                    </span>
+                    <span className="flex min-w-0 flex-1 flex-col justify-center">
+                      <span className="truncate text-sm font-semibold text-white">{showHeadliner(show)}</span>
+                      <span className="truncate text-xs text-[var(--text-secondary)]">
+                        {[showPlace(show), formatShowDate(show.local_date)].filter(Boolean).join(' · ')}
+                      </span>
+                    </span>
+                  </button>
+                ))}
             </div>
           </div>
         );

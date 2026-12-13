@@ -103,6 +103,7 @@ const LEGEND: ReadonlyArray<{ key: string; kind: ArtistLedKind; ended: boolean; 
   { key: 'c', kind: 'complete', ended: false, text: 'done' },
   { key: 'g', kind: 'upgrade', ended: false, text: 'upgrade wanted' },
   { key: 'm', kind: 'missing', ended: false, text: 'missing, monitored' },
+  { key: 'v', kind: 'collecting', ended: false, text: 'getting it myself' },
   { key: 'a', kind: 'active', ended: false, text: 'downloading' },
   { key: 'u', kind: 'unmonitored', ended: false, text: 'unmonitored' },
   { key: 'e', kind: 'complete', ended: true, text: 'square = ended' },

@@ -16,6 +16,8 @@ from typing import Any, Optional, Union
 from trackseerr.album_years import is_placeholder_date, normalize_release_date, plausible_year
 from trackseerr.clients.mbid_enricher import VARIOUS_ARTISTS_MBID
 from trackseerr.exclusions import find_exclusion
+from trackseerr.file_source import source_from_provenance
+from trackseerr.item_history import current_provenance
 from trackseerr.library_monitoring import (
     normalize_secondary_types,
 )
@@ -402,6 +404,73 @@ class LibraryCatalogStoreMixin:
             list(track_ids),
         )
 
+    def mark_requests_files_deleted_for_albums(
+        self, album_ids: list[str], *, cascade_tracks: bool = True
+    ) -> int:
+        """Marks fulfilled requests as files_deleted when an album is removed or unmonitored after file deletion."""
+        if not album_ids:
+            return 0
+        ids = [str(aid) for aid in album_ids]
+        marks = ", ".join("?" for _ in ids)
+        with self._lock:
+            if cascade_tracks:
+                cur = self.conn.execute(
+                    f"""
+                    UPDATE music_requests
+                    SET status_reason = 'files_deleted',
+                        status_message = 'Files deleted',
+                        retry_attempts = 0,
+                        next_attempt_at = NULL,
+                        updated_at = CURRENT_TIMESTAMP
+                    WHERE status IN ('available', 'completed')
+                      AND (
+                          catalog_album_id IN ({marks})
+                          OR catalog_track_id IN (SELECT id FROM library_tracks WHERE album_id IN ({marks}))
+                      )
+                    """,
+                    [*ids, *ids],
+                )
+            else:
+                cur = self.conn.execute(
+                    f"""
+                    UPDATE music_requests
+                    SET status_reason = 'files_deleted',
+                        status_message = 'Files deleted',
+                        retry_attempts = 0,
+                        next_attempt_at = NULL,
+                        updated_at = CURRENT_TIMESTAMP
+                    WHERE status IN ('available', 'completed')
+                      AND catalog_album_id IN ({marks})
+                      AND catalog_track_id IS NULL
+                    """,
+                    ids,
+                )
+            self.conn.commit()
+            return int(cur.rowcount)
+
+    def mark_requests_files_deleted_for_tracks(self, track_ids: list[str]) -> int:
+        """Marks fulfilled track requests as files_deleted when their files are deleted and the track is unmonitored."""
+        if not track_ids:
+            return 0
+        ids = [str(tid) for tid in track_ids]
+        marks = ", ".join("?" for _ in ids)
+        with self._lock:
+            cur = self.conn.execute(
+                f"""
+                UPDATE music_requests
+                SET status_reason = 'files_deleted',
+                    status_message = 'Files deleted',
+                    retry_attempts = 0,
+                    next_attempt_at = NULL,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE status IN ('available', 'completed')
+                  AND catalog_track_id IN ({marks})
+                """,
+                ids,
+            )
+            self.conn.commit()
+            return int(cur.rowcount)
+
     def set_album_monitored(
         self, album_id: str, monitored: bool, cascade_tracks: bool = True, *, by_hand: bool = False
     ) -> bool:
@@ -427,6 +496,9 @@ class LibraryCatalogStoreMixin:
                     "UPDATE library_tracks SET monitored = ?, updated_at = CURRENT_TIMESTAMP WHERE album_id = ?",
                     (val, str(album_id)),
                 )
+            if not monitored:
+                # Unmonitoring ends "Getting it myself".
+                self.conn.execute("UPDATE library_albums SET collecting_since = NULL WHERE id = ?", (str(album_id),))
             if not monitored and by_hand:
                 self._close_requests_for_unmonitored_albums([str(album_id)], cascade_tracks=cascade_tracks)
             self.conn.commit()
@@ -436,6 +508,179 @@ class LibraryCatalogStoreMixin:
                     details={"cascade_tracks": bool(cascade_tracks)},
                 )
             return True
+
+    def set_album_physical_plan(self, album_id: str, plan: Optional[str]) -> bool:
+        """Stores an album's digital plan only; no monitoring or collecting side effects."""
+        with self._lock:
+            cur = self.conn.execute(
+                "UPDATE library_albums SET physical_plan = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (plan, str(album_id)),
+            )
+            self.conn.commit()
+            return cur.rowcount > 0
+
+    def set_album_physical(
+        self, album_id: str, formats: list[str], plan: Optional[str], *, apply_plan: bool = True
+    ) -> bool:
+        """Replaces the physical copies an album has at home and applies the digital plan.
+
+        ``rip`` marks it "Getting it myself", ``download`` monitors it for normal grabs, ``none`` stops
+        collecting and unmonitors it by hand. With no formats the plan is cleared and monitoring is left alone.
+        With ``apply_plan=False`` the plan is stored but its monitoring side effects are not re-applied.
+        Returns False when the album does not exist.
+        """
+        aid = str(album_id)
+        wanted = sorted({str(f).strip().lower() for f in formats if str(f).strip()})
+        if wanted and plan not in ("rip", "download", "none"):
+            raise ValueError("A plan (rip, download or none) is required when an album has physical copies")
+        stored_plan = plan if wanted else None
+        with self._lock:
+            if self.conn.execute("SELECT 1 FROM library_albums WHERE id = ?", (aid,)).fetchone() is None:
+                return False
+            self.conn.execute("DELETE FROM album_physical_copies WHERE album_id = ?", (aid,))
+            self.conn.executemany(
+                "INSERT INTO album_physical_copies (album_id, format) VALUES (?, ?)", [(aid, f) for f in wanted]
+            )
+            self.conn.execute(
+                "UPDATE library_albums SET physical_plan = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (stored_plan, aid),
+            )
+            self.conn.commit()
+            if not apply_plan:
+                return True
+            if stored_plan == "rip":
+                self.set_album_collecting(aid, True)
+            elif stored_plan == "download":
+                self.set_album_collecting(aid, False)
+                self.set_album_monitored(aid, True, cascade_tracks=True, by_hand=True)
+            elif stored_plan == "none":
+                self.set_album_collecting(aid, False)
+                self.set_album_monitored(aid, False, cascade_tracks=True, by_hand=True)
+            return True
+
+    def get_album_physical(self, album_ids: list[str]) -> dict[str, list[str]]:
+        """Returns each album's physical formats (sorted), batched; albums with none are left out."""
+        ids = [str(a) for a in album_ids]
+        out: dict[str, list[str]] = {}
+        with self._lock:
+            for start in range(0, len(ids), 500):
+                chunk = ids[start : start + 500]
+                marks = ",".join("?" for _ in chunk)
+                rows = self.conn.execute(
+                    f"SELECT album_id, format FROM album_physical_copies WHERE album_id IN ({marks}) "
+                    "ORDER BY album_id, format",
+                    chunk,
+                ).fetchall()
+                for row in rows:
+                    out.setdefault(str(row[0]), []).append(str(row[1]))
+        return out
+
+    def get_album_file_sources(self, album_ids: list[str]) -> dict[str, tuple[list[str], list[str]]]:
+        """Returns each album's ``(sources, stores)`` of its files (distinct, sorted), batched; unknown ones left out."""
+        ids = [str(a) for a in album_ids]
+        sources: dict[str, set[str]] = {}
+        stores: dict[str, set[str]] = {}
+        with self._lock:
+            for start in range(0, len(ids), 500):
+                chunk = ids[start : start + 500]
+                marks = ",".join("?" for _ in chunk)
+                rows = self.conn.execute(
+                    "SELECT t.album_id, f.source, f.source_store FROM library_files f "
+                    f"JOIN library_tracks t ON t.id = f.track_id WHERE t.album_id IN ({marks}) "
+                    "AND f.source IS NOT NULL",
+                    chunk,
+                ).fetchall()
+                for album_id, source, store in rows:
+                    sources.setdefault(str(album_id), set()).add(str(source))
+                    if store:
+                        stores.setdefault(str(album_id), set()).add(str(store))
+        return {aid: (sorted(found), sorted(stores.get(aid, set()))) for aid, found in sources.items()}
+
+    def set_album_collecting(self, album_id: str, collecting: bool) -> bool:
+        """Marks or clears an album's 'getting it myself' flag and drops parked delayed grabs when setting."""
+        aid = str(album_id)
+        if collecting and not self.set_album_monitored(aid, True, cascade_tracks=True, by_hand=True):
+            return False
+        with self._lock:
+            if collecting:
+                cur = self.conn.execute(
+                    "UPDATE library_albums SET collecting_since = COALESCE(collecting_since, CURRENT_TIMESTAMP), "
+                    "updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                    (aid,),
+                )
+            else:
+                cur = self.conn.execute(
+                    "UPDATE library_albums SET collecting_since = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                    (aid,),
+                )
+            if cur.rowcount == 0:
+                return False
+            if collecting:
+                self.conn.execute(
+                    "DELETE FROM pending_releases WHERE album_id = ? "
+                    "OR track_id IN (SELECT id FROM library_tracks WHERE album_id = ?)",
+                    (aid, aid),
+                )
+                self._delete_idless_pending_for_album(aid)
+            self.conn.commit()
+            return True
+
+    def _delete_idless_pending_for_album(self, album_id: str) -> None:
+        """Deletes parked releases without ids that match the album by artist and title (caller holds ``_lock``)."""
+        from trackseerr.exclusions import exclusion_norm
+
+        row = self.conn.execute(
+            "SELECT a.title AS title, ar.name AS artist_name FROM library_albums a "
+            "JOIN library_artists ar ON ar.id = a.artist_id WHERE a.id = ?",
+            (album_id,),
+        ).fetchone()
+        if row is None:
+            return
+        artist_key = exclusion_norm(row["artist_name"])
+        title_key = exclusion_norm(row["title"])
+        if not artist_key or not title_key:
+            return
+        candidates = self.conn.execute(
+            "SELECT id, artist_name, album, title FROM pending_releases "
+            "WHERE (album_id IS NULL OR album_id = '') AND (track_id IS NULL OR track_id = '')"
+        ).fetchall()
+        doomed = [
+            int(c["id"])
+            for c in candidates
+            if exclusion_norm(c["artist_name"]) == artist_key
+            and title_key in (exclusion_norm(c["album"]), exclusion_norm(c["title"]))
+        ]
+        for pending_id in doomed:
+            self.conn.execute("DELETE FROM pending_releases WHERE id = ?", (pending_id,))
+
+    def clear_collected_albums(self) -> int:
+        """Clears collecting_since on albums whose monitored tracks all have files."""
+        with self._lock:
+            cur = self.conn.execute(
+                """
+                UPDATE library_albums
+                SET collecting_since = NULL
+                WHERE collecting_since IS NOT NULL
+                  AND EXISTS (SELECT 1 FROM library_tracks t2 WHERE t2.album_id = library_albums.id AND t2.monitored = 1)
+                  AND NOT EXISTS (
+                      SELECT 1 FROM library_tracks t
+                      WHERE t.album_id = library_albums.id
+                        AND t.monitored = 1
+                        AND NOT EXISTS (SELECT 1 FROM library_files f WHERE f.track_id = t.id)
+                  )
+                """
+            )
+            self.conn.commit()
+            return cur.rowcount
+
+    def album_collecting_since(self, album_id: str) -> Optional[str]:
+        """Returns the collecting_since timestamp for an album, or None if not set or missing."""
+        with self._lock:
+            row = self.conn.execute(
+                "SELECT collecting_since FROM library_albums WHERE id = ?",
+                (str(album_id),),
+            ).fetchone()
+            return row["collecting_since"] if row is not None else None
 
     def upsert_library_track(
         self, track_data: Union[LibraryTrack, dict[str, Any]], preserve_monitoring: bool = False
@@ -1101,6 +1346,7 @@ class LibraryCatalogStoreMixin:
     _ALBUMS_MISSING_RELEASE_WHERE = (
         "a.mb_release_group_id IS NOT NULL AND a.mb_release_group_id != '' "
         "AND (a.mb_release_id IS NULL OR a.mb_release_id = '') "
+        "AND COALESCE(a.edition_pinned, 0) = 0 "
         "AND EXISTS (SELECT 1 FROM library_tracks t WHERE t.album_id = a.id "
         "AND (t.has_file = 1 OR EXISTS (SELECT 1 FROM library_files f WHERE f.track_id = t.id)))"
     )
@@ -1112,7 +1358,8 @@ class LibraryCatalogStoreMixin:
         after_id: Optional[str] = None
         while True:
             sql = (
-                "SELECT a.id, a.title, a.mb_release_group_id, a.total_tracks "
+                "SELECT a.id, a.title, a.mb_release_group_id, a.total_tracks, "
+                "COALESCE(a.edition_pinned, 0) AS edition_pinned "
                 "FROM library_albums a "
                 f"WHERE {self._ALBUMS_MISSING_RELEASE_WHERE} "
             )
@@ -1135,6 +1382,7 @@ class LibraryCatalogStoreMixin:
                     "title": str(row["title"] or ""),
                     "mb_release_group_id": str(row["mb_release_group_id"]),
                     "total_tracks": int(row["total_tracks"]) if row["total_tracks"] is not None else None,
+                    "edition_pinned": bool(row["edition_pinned"]),
                 }
 
             after_id = str(rows[-1]["id"])
@@ -1158,12 +1406,24 @@ class LibraryCatalogStoreMixin:
             )
             self.conn.commit()
 
-    def set_album_mb_release_group_id(self, album_id: str, release_group_id: str) -> None:
-        """Sets library_albums.mb_release_group_id for an album."""
+    def set_album_edition(self, album_id: str, release_id: str, *, pinned: bool) -> None:
+        """Sets library_albums.mb_release_id and edition_pinned for an album."""
         with self._lock:
             self.conn.execute(
-                "UPDATE library_albums SET mb_release_group_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-                (str(release_group_id).strip(), str(album_id)),
+                "UPDATE library_albums SET mb_release_id = ?, edition_pinned = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (str(release_id).strip(), 1 if pinned else 0, str(album_id)),
+            )
+            self.conn.commit()
+
+    def set_album_mb_release_group_id(self, album_id: str, release_group_id: str) -> None:
+        """Sets library_albums.mb_release_group_id for an album."""
+        rg = str(release_group_id).strip()
+        with self._lock:
+            self.conn.execute(
+                "UPDATE library_albums SET mb_release_group_id = ?, "
+                "edition_pinned = CASE WHEN COALESCE(mb_release_group_id, '') != ? THEN 0 ELSE edition_pinned END, "
+                "updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (rg, rg, str(album_id)),
             )
             self.conn.commit()
 
@@ -1523,6 +1783,51 @@ class LibraryCatalogStoreMixin:
             )
             self.conn.commit()
 
+    def set_track_position(
+        self,
+        track_id: str,
+        *,
+        title: str,
+        disc_number: int,
+        track_number: int,
+        mb_recording_id: Optional[str] = None,
+    ) -> None:
+        """Updates a track's title, disc/track position, and optional MusicBrainz recording id."""
+        title_str = str(title or "")
+        clean_title = clean_library_name(title_str)
+        sort_title = library_sort_key(title_str)
+        search_text = fold_search_text(title_str)
+        search_clean = fold_search_text(clean_title)
+        rec_id = str(mb_recording_id).strip() if mb_recording_id else None
+        with self._lock:
+            self.conn.execute(
+                """
+                UPDATE library_tracks
+                SET title = ?,
+                    clean_title = ?,
+                    sort_title = ?,
+                    search_text = ?,
+                    search_clean = ?,
+                    disc_number = ?,
+                    track_number = ?,
+                    mb_recording_id = COALESCE(?, mb_recording_id),
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+                """,
+                (
+                    title_str,
+                    clean_title,
+                    sort_title,
+                    search_text,
+                    search_clean,
+                    int(disc_number),
+                    int(track_number),
+                    rec_id,
+                    str(track_id),
+                ),
+            )
+            self.conn.commit()
+
     def iter_library_files_for_rename(
         self, batch_size: int = 1000
     ) -> Iterator[tuple[dict[str, Any], dict[str, Any]]]:
@@ -1630,6 +1935,14 @@ class LibraryCatalogStoreMixin:
             self.conn.execute(
                 "UPDATE music_requests SET catalog_track_id = NULL, catalog_album_id = NULL, "
                 "catalog_seeded_at = NULL, catalog_seed_status = NULL WHERE catalog_track_id = ?",
+                (tid,),
+            )
+            self.conn.execute(
+                "DELETE FROM pending_releases WHERE track_id = ?",
+                (tid,),
+            )
+            self.conn.execute(
+                "UPDATE media_issues SET track_id = NULL WHERE track_id = ?",
                 (tid,),
             )
             cur = self.conn.execute(
@@ -1770,14 +2083,15 @@ class LibraryCatalogStoreMixin:
             size_bytes = int(d.get("size_bytes", 0))
             cutoff_met = 1 if d.get("cutoff_met", True) else 0
             date_added = d.get("date_added")
+            source, source_store = self._file_source_values(d)
 
             self.conn.execute(
                 """
                 INSERT INTO library_files (
                     id, track_id, file_path, relative_path, codec, bitrate,
                     sample_rate, bits_per_sample, quality_name, size_bytes,
-                    cutoff_met, date_added, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), CURRENT_TIMESTAMP)
+                    cutoff_met, date_added, updated_at, source, source_store
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), CURRENT_TIMESTAMP, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET
                     track_id = excluded.track_id,
                     file_path = excluded.file_path,
@@ -1789,6 +2103,8 @@ class LibraryCatalogStoreMixin:
                     quality_name = excluded.quality_name,
                     size_bytes = excluded.size_bytes,
                     cutoff_met = excluded.cutoff_met,
+                    source_store = CASE WHEN excluded.source IS NOT NULL THEN excluded.source_store ELSE library_files.source_store END,
+                    source = COALESCE(excluded.source, library_files.source),
                     updated_at = CURRENT_TIMESTAMP
                 """,
                 (
@@ -1804,6 +2120,8 @@ class LibraryCatalogStoreMixin:
                     size_bytes,
                     cutoff_met,
                     date_added,
+                    source,
+                    source_store,
                 ),
             )
             if newly_linked:
@@ -1814,6 +2132,13 @@ class LibraryCatalogStoreMixin:
         if fl is None:
             raise RuntimeError(f"Failed to upsert library file {file_id}")
         return fl
+
+    @staticmethod
+    def _file_source_values(d: dict[str, Any]) -> tuple[Optional[str], Optional[str]]:
+        """Explicit source on the record wins; otherwise it comes from the ambient grab provenance."""
+        if d.get("source"):
+            return str(d["source"]), (str(d["source_store"]) if d.get("source_store") else None)
+        return source_from_provenance(current_provenance())
 
     def upsert_library_files_batch(
         self, files: list[Union[LibraryFile, dict[str, Any]]]
@@ -1846,14 +2171,15 @@ class LibraryCatalogStoreMixin:
                 size_bytes = int(d.get("size_bytes", 0))
                 cutoff_met = 1 if d.get("cutoff_met", True) else 0
                 date_added = d.get("date_added")
+                source, source_store = self._file_source_values(d)
 
                 self.conn.execute(
                     """
                     INSERT INTO library_files (
                         id, track_id, file_path, relative_path, codec, bitrate,
                         sample_rate, bits_per_sample, quality_name, size_bytes,
-                        cutoff_met, date_added, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), CURRENT_TIMESTAMP)
+                        cutoff_met, date_added, updated_at, source, source_store
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), CURRENT_TIMESTAMP, ?, ?)
                     ON CONFLICT(id) DO UPDATE SET
                         track_id = excluded.track_id,
                         file_path = excluded.file_path,
@@ -1865,6 +2191,8 @@ class LibraryCatalogStoreMixin:
                         quality_name = excluded.quality_name,
                         size_bytes = excluded.size_bytes,
                         cutoff_met = excluded.cutoff_met,
+                        source_store = CASE WHEN excluded.source IS NOT NULL THEN excluded.source_store ELSE library_files.source_store END,
+                        source = COALESCE(excluded.source, library_files.source),
                         updated_at = CURRENT_TIMESTAMP
                     """,
                     (
@@ -1880,6 +2208,8 @@ class LibraryCatalogStoreMixin:
                         size_bytes,
                         cutoff_met,
                         date_added,
+                        source,
+                        source_store,
                     ),
                 )
                 if newly_linked:

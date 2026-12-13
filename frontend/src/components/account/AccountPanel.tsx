@@ -7,6 +7,7 @@ import { MfaPanel } from './MfaPanel';
 import { UserNotificationsSection } from './UserNotificationsSection';
 import { ServerLoginsCard } from './ServerLoginsCard';
 import { DisplayCard } from './DisplayCard';
+import { ConcertsCard } from './ConcertsCard';
 
 export interface AccountPanelProps {
   accountHook: UseAccountReturn;
@@ -49,6 +50,8 @@ export const AccountPanel: React.FC<AccountPanelProps> = ({
       </MachinedCard>
 
       <DisplayCard />
+
+      {!enrollmentBlocking && <ConcertsCard onToast={onToast} />}
 
       <MachinedCard className="p-3 sm:p-6 space-y-4">
         <h3 className="text-sm font-bold uppercase tracking-wider">Request quota</h3>

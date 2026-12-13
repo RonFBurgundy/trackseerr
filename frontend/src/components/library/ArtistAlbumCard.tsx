@@ -1,40 +1,40 @@
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Ban, BookmarkPlus, ChevronDown, Disc, FolderInput, History, Info, ListFilter, Loader2, Search, Sliders } from 'lucide-react';
+import { ChevronDown, Disc, Loader2 } from 'lucide-react';
 import type { AlbumItem } from '@/types/models';
-import type { ManualSearchTarget } from '@/types/manualSearch';
+import type { UseIssuesReturn } from '@/hooks/useIssues';
 import { useAlbumTracks } from '@/hooks/useAlbumTracks';
 import { useLibraryInProgressView } from '@/hooks/useLibraryInProgress';
+import { deriveAlbumLed } from './albumLed';
 import { textMatches } from '@/hooks/useDiscographyFilter';
-import { useLidarrSearch } from '@/hooks/useLidarrSearch';
 import { errorMessage } from '@/services/apiClient';
-import { deleteExclusion } from '@/services/exclusionsService';
 import { CoverImage } from './CoverImage';
 import {
-  ConfirmDialog,
   MachinedCard,
   MonitorLed,
-  OverflowMenu,
   SelectionCheckbox,
   StatusChip,
   TactileSwitch,
-  deriveStatusLed,
-  type OverflowMenuItem,
 } from '@/components/ui';
-import { ManualSearchModal } from '@/components/manualSearch';
 import { AlbumTrackList } from './AlbumTrackList';
-import { ItemHistoryModal } from './ItemHistoryModal';
-import { ExcludeConfirm } from './ExcludeConfirm';
+import { IssueStatusChip } from '@/components/issues';
+import { Toolbox, type AlbumToolboxHost, type TrackToolboxHost } from './toolbox';
+import { physicalChipLabel } from './physical';
 
 export interface ArtistAlbumCardProps {
   album: AlbumItem;
   isAdmin: boolean;
   canCollect: boolean;
   lidarrMode: boolean;
-  onCollect: (album: AlbumItem) => void;
   /** Opens the album detail modal. */
   onOpenAlbum: (album: AlbumItem) => void;
+  /** Opens another album detail modal by id (for "On <album>" tracklist chips). */
+  onOpenAlbumById?: (albumId: string) => void;
   /** Opens Manual Import scoped to this album (native mode, admin). */
   onImportAlbum: (album: AlbumItem) => void;
+  /** Opens Batch Rename scoped to this album (native mode, admin). */
+  onRenameAlbum?: (album: AlbumItem) => void;
+  /** Opens Bulk Retag scoped to this album (native mode, admin). */
+  onRetagAlbum?: (album: AlbumItem) => void;
   onToggleAlbumMonitored: (albumId: number | string, currentMonitored: boolean) => void;
   onToggleTrackMonitored: (trackId: number | string, monitored: boolean) => Promise<void>;
   onToast: (msg: string, tone?: 'ok' | 'error') => void;
@@ -46,6 +46,8 @@ export interface ArtistAlbumCardProps {
   artistExcluded?: boolean;
   /** Refreshes parent record when exclusions change. */
   onRefresh?: () => void;
+  /** The reader's issue list; lets a song's ⋮ report a problem. */
+  issues?: UseIssuesReturn;
 }
 
 /** One release in an artist's discography; expanding it loads the tracks through the paged endpoint. */
@@ -54,9 +56,11 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
   isAdmin,
   canCollect,
   lidarrMode,
-  onCollect,
   onOpenAlbum,
+  onOpenAlbumById,
   onImportAlbum,
+  onRenameAlbum,
+  onRetagAlbum,
   onToggleAlbumMonitored,
   onToggleTrackMonitored,
   onToast,
@@ -64,6 +68,7 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
   trackFilter,
   artistExcluded = false,
   onRefresh,
+  issues,
 }) => {
   const { isAlbumActive } = useLibraryInProgressView();
   const [expanded, setExpanded] = useState<boolean>(false);
@@ -99,8 +104,6 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
     const hits = tracks.filter((t) => textMatches(trackFilter, t.title));
     return hits.length > 0 ? hits : tracks;
   }, [tracks, trackFilter]);
-  const lidarrSearch = useLidarrSearch(onToast);
-  const searching = lidarrSearch.busyKey === `album:${album.id}`;
 
   const handleTrackToggle = useCallback(
     async (trackId: number | string, current: boolean): Promise<void> => {
@@ -120,133 +123,43 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
     [onToggleTrackMonitored, patchMonitored, album.monitored, onRefresh, onToast]
   );
 
-  const [historyOpen, setHistoryOpen] = useState<boolean>(false);
-  const [excludeOpen, setExcludeOpen] = useState<boolean>(false);
-  const [removeConfirmOpen, setRemoveConfirmOpen] = useState<boolean>(false);
-  const [removeBusy, setRemoveBusy] = useState<boolean>(false);
-  const [searchTarget, setSearchTarget] = useState<ManualSearchTarget | null>(null);
   const toggleExpanded = (): void => setExpanded((v) => !v);
 
-  const isExcludedWithArtist = Boolean(
-    album.excluded &&
-      (artistExcluded ||
-        (album.exclusion_reason && album.exclusion_reason.toLowerCase().startsWith('excluded artist')))
-  );
+  const trackArtistExcluded =
+    artistExcluded || Boolean(album.exclusion_reason?.toLowerCase().startsWith('excluded artist'));
+  const trackAlbumExcluded = album.excluded === true && !trackArtistExcluded;
 
-  const handleRemoveExclusion = async (): Promise<void> => {
-    if (!album.exclusion_id) return;
-    setRemoveBusy(true);
-    try {
-      await deleteExclusion(album.exclusion_id);
-      onToast('Exclusion removed', 'ok');
-      setRemoveConfirmOpen(false);
+  const trackHost: TrackToolboxHost = {
+    isAdmin,
+    lidarrMode,
+    canCollect,
+    artistExcluded: trackArtistExcluded,
+    albumExcluded: trackAlbumExcluded,
+    onToast,
+    onChanged: () => {
+      void reload();
       onRefresh?.();
-    } catch (err: unknown) {
-      onToast(errorMessage(err, 'Failed to remove exclusion'), 'error');
-    } finally {
-      setRemoveBusy(false);
-    }
+    },
+    parent: { albumId: album.id, albumTitle: album.title, artistName: album.artist_name || 'Unknown Artist' },
+    issues,
   };
 
-  const menuItems: OverflowMenuItem[] = [];
-  if (isAdmin) {
-    if (album.excluded) {
-      menuItems.push({
-        key: 'monitor',
-        label: 'Excluded',
-        icon: <Ban className="h-3.5 w-3.5 text-red-400" />,
-        disabled: true,
-        checked: false,
-        title: `${album.exclusion_reason || 'Excluded'}. Remove the exclusion to monitor it.`,
-        onSelect: () => {},
-      });
-    } else {
-      menuItems.push({
-        key: 'monitor',
-        label: 'Monitored',
-        icon: <Sliders className="h-3.5 w-3.5 text-[#e5a00d]" />,
-        checked: album.monitored === true,
-        onSelect: () => onToggleAlbumMonitored(album.id, album.monitored === true),
-      });
-    }
-  }
-  if (isAdmin && lidarrMode) {
-    menuItems.push({
-      key: 'search',
-      label: 'Search',
-      icon: <Search className="h-3.5 w-3.5" />,
-      disabled: searching,
-      onSelect: () => void lidarrSearch.searchAlbum(album.id),
-    });
-  }
-  menuItems.push({
-    key: 'details',
-    label: 'Album details',
-    icon: <Info className="h-3.5 w-3.5" />,
-    onSelect: () => onOpenAlbum(album),
-  });
-  if (isAdmin && !lidarrMode) {
-    menuItems.push({
-      key: 'manual-search',
-      label: 'Manual search…',
-      icon: <ListFilter className="h-3.5 w-3.5" />,
-      onSelect: () =>
-        setSearchTarget({
-          artist: album.artist_name || 'Unknown Artist',
-          album: album.title,
-          itemType: 'album',
-          albumId: album.id,
-        }),
-    });
-  }
-  menuItems.push({
-    key: 'history',
-    label: 'History',
-    icon: <History className="h-3.5 w-3.5" />,
-    onSelect: () => setHistoryOpen(true),
-  });
-  if (isAdmin && !lidarrMode) {
-    menuItems.push({
-      key: 'import',
-      label: 'Import files',
-      icon: <FolderInput className="h-3.5 w-3.5" />,
-      onSelect: () => onImportAlbum(album),
-    });
-    if (album.excluded) {
-      if (isExcludedWithArtist) {
-        menuItems.push({
-          key: 'exclude',
-          label: 'Excluded with the artist',
-          icon: <Ban className="h-3.5 w-3.5 text-neutral-500" />,
-          disabled: true,
-          title: 'Excluded with the artist (undo on artist page)',
-          onSelect: () => {},
-        });
-      } else {
-        menuItems.push({
-          key: 'exclude',
-          label: 'Remove exclusion',
-          icon: <Ban className="h-3.5 w-3.5 text-red-400" />,
-          onSelect: () => setRemoveConfirmOpen(true),
-        });
-      }
-    } else {
-      menuItems.push({
-        key: 'exclude',
-        label: 'Exclude album…',
-        icon: <Ban className="h-3.5 w-3.5" />,
-        onSelect: () => setExcludeOpen(true),
-      });
-    }
-  }
-  if (canCollect) {
-    menuItems.push({
-      key: 'collect',
-      label: 'Add to Collection',
-      icon: <BookmarkPlus className="h-3.5 w-3.5 text-[#e5a00d]" />,
-      onSelect: () => onCollect(album),
-    });
-  }
+  const toolboxHost: AlbumToolboxHost = {
+    isAdmin,
+    lidarrMode,
+    canCollect,
+    artistExcluded,
+    onToast,
+    onChanged: () => {
+      void reload();
+      onRefresh?.();
+    },
+    onOpenAlbum,
+    onImport: onImportAlbum,
+    onRename: onRenameAlbum,
+    onRetag: onRetagAlbum,
+    onToggleMonitored: (a) => onToggleAlbumMonitored(a.id, a.monitored === true),
+  };
 
   return (
     <MachinedCard className={`relative p-2 sm:p-4 space-y-2 sm:space-y-4 ${selected?.checked ? 'ring-1 ring-[#e5a00d]' : ''}`}>
@@ -260,9 +173,12 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
               onChange={selected.onToggle}
             />
           )}
-          <div className="flex items-center gap-2 sm:gap-3 cursor-pointer min-w-0 flex-1" onClick={toggleExpanded}>
-          <div
-            className={`h-10 w-10 sm:h-12 sm:w-12 rounded-[3px] bg-[#1a1a1a] border border-[#262626] overflow-hidden flex-shrink-0 flex items-center justify-center ${
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
+          <button
+            type="button"
+            aria-label={`Open ${album.title ?? 'album'}`}
+            onClick={() => onOpenAlbum(album)}
+            className={`h-10 w-10 sm:h-12 sm:w-12 rounded-[3px] bg-[#1a1a1a] border border-[#262626] overflow-hidden flex-shrink-0 flex items-center justify-center cursor-pointer p-0 focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d] ${
               album.in_profile === false ? 'opacity-60' : ''
             }`}
           >
@@ -273,10 +189,17 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
               loading="lazy"
               fallback={<Disc className="h-6 w-6 text-neutral-600" />}
             />
-          </div>
+          </button>
           <div className="min-w-0 flex-1">
             <h4 className="font-bold text-compact sm:text-sm leading-tight text-white truncate" title={album.title ?? undefined}>
-              {album.title}
+              <button
+                type="button"
+                aria-label={`Open ${album.title ?? 'album'}`}
+                onClick={() => onOpenAlbum(album)}
+                className="max-w-full truncate text-left font-bold cursor-pointer hover:underline focus:outline-none focus-visible:underline focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
+              >
+                {album.title}
+              </button>
             </h4>
             <p className="text-tiny sm:text-xs text-neutral-400 font-mono mt-0.5">
               {album.release_date ? album.release_date.substring(0, 4) : (album.year ?? 'Unknown Year')} &bull;{' '}
@@ -292,6 +215,20 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
                   </StatusChip>
                 </span>
               )}
+              {physicalChipLabel(album) && (
+                <span title="Physical copies you have at home">
+                  <StatusChip tone="neutral" className="ml-2 align-middle">
+                    {physicalChipLabel(album)}
+                  </StatusChip>
+                </span>
+              )}
+              {album.collecting_since && (
+                <span title="Automatic downloads are off until the files arrive">
+                  <StatusChip tone="collecting" className="ml-2 align-middle">
+                    Getting it myself
+                  </StatusChip>
+                </span>
+              )}
             </p>
           </div>
           </div>
@@ -301,15 +238,7 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
           {isAdmin && (
             <span className="inline-flex items-center gap-2">
               <MonitorLed
-                state={deriveStatusLed({
-                  monitored: album.monitored ?? null,
-                  excluded: album.excluded === true,
-                  total: album.track_count,
-                  files: album.track_file_count,
-                  missing: album.missing_track_count,
-                  cutoffUnmet: album.cutoff_unmet_track_count,
-                  inProgress: isAlbumActive(album.id),
-                })}
+                state={deriveAlbumLed(album, isAlbumActive(album.id))}
               />
               <span className="hidden sm:inline-flex">
                 <TactileSwitch
@@ -341,7 +270,7 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
               <ChevronDown className={`h-4 w-4 transition-transform duration-150 ${expanded ? 'rotate-180' : ''}`} />
             )}
           </button>
-          <OverflowMenu items={menuItems} label={`Actions for ${album.title}`} />
+          <Toolbox entity="album" item={album} context="artist-page" host={toolboxHost} label={`Tools for ${album.title}`} />
         </div>
       </div>
 
@@ -353,73 +282,22 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
             error={error}
             isAdmin={isAdmin}
             canMonitorTracks={!lidarrMode}
-            canReject={isAdmin && !lidarrMode}
-            onToast={onToast}
+            toolbox={trackHost}
             albumMonitored={album.monitored === true}
-            artistExcluded={artistExcluded || album.excluded === true}
-            rowActions={
-              isAdmin && !lidarrMode
-                ? (t) => [
-                    {
-                      key: 'search',
-                      label: 'Manual search',
-                      icon: <ListFilter className="h-3.5 w-3.5" />,
-                      onSelect: () =>
-                        setSearchTarget({
-                          artist: album.artist_name || 'Unknown Artist',
-                          album: album.title,
-                          title: t.title,
-                          itemType: 'track',
-                          albumId: album.id,
-                          trackId: t.id,
-                        }),
-                    },
-                  ]
+            albumCollecting={!!album.collecting_since}
+            onOpenAlbum={onOpenAlbumById}
+            rowChips={
+              issues
+                ? (t) => {
+                    const ex = issues.findActive(t.title ?? '', album.artist_name || 'Unknown Artist');
+                    return ex ? <IssueStatusChip status={ex.status} /> : null;
+                  }
                 : undefined
             }
             onToggleMonitored={(id, cur) => void handleTrackToggle(id, cur)}
-            onRefresh={() => {
-              void reload();
-              onRefresh?.();
-            }}
           />
         </div>
       )}
-      {historyOpen && (
-        <ItemHistoryModal isOpen onClose={() => setHistoryOpen(false)} entity="album" entityId={String(album.id)} title={album.title ?? ''} canReject={isAdmin && !lidarrMode} onToast={onToast} />
-      )}
-      <ExcludeConfirm
-        isOpen={excludeOpen}
-        scope="album"
-        name={album.title ?? 'Album'}
-        payload={{ library_album_id: String(album.id) }}
-        onClose={() => setExcludeOpen(false)}
-        onSuccess={() => {
-          if (album.monitored) {
-            onToggleAlbumMonitored(album.id, true);
-          }
-          onRefresh?.();
-        }}
-        onToast={onToast}
-      />
-      <ConfirmDialog
-        isOpen={removeConfirmOpen}
-        title="Remove exclusion?"
-        confirmLabel="Remove exclusion"
-        onConfirm={() => void handleRemoveExclusion()}
-        onCancel={() => setRemoveConfirmOpen(false)}
-        busy={removeBusy}
-      >
-        <p className="text-xs sm:text-sm font-mono text-neutral-300">
-          Allow &ldquo;{album.title}&rdquo; again? It stays unmonitored until you monitor it.
-        </p>
-      </ConfirmDialog>
-      <ManualSearchModal
-        target={searchTarget}
-        onClose={() => setSearchTarget(null)}
-        onToast={onToast}
-        onGrabbed={() => void reload()}
-      />
     </MachinedCard>
   );
 };

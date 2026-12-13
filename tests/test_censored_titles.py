@@ -38,3 +38,12 @@ def test_search_text_longest_uncensored_segment():
 def test_search_text_drops_masked_tokens():
     assert search_text("F**k You") == "You"
     assert search_text("****") == ""
+
+
+def test_single_asterisk_in_word_censoring_and_leading_star_exempt():
+    assert is_censored("Sh*t, Damn, Motherf*cker")
+    pattern = censored_pattern("Sh*t, Damn, Motherf*cker")
+    assert pattern is not None
+    assert pattern.fullmatch(clean_library_name("Shit, Damn, Motherfucker"))
+    assert not is_censored("*NSYNC")
+    assert censored_pattern("*NSYNC") is None

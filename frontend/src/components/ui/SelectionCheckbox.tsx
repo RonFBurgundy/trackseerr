@@ -1,6 +1,7 @@
 import React, { useId } from 'react';
 
 export interface SelectionCheckboxProps {
+  id?: string;
   checked: boolean;
   /** Locked while a server-side "select all" is active (the server takes no per-row exclusions). */
   disabled?: boolean;
@@ -15,6 +16,7 @@ export interface SelectionCheckboxProps {
 
 /** 44px touch target checkbox. Overlays a tile's top-left corner (parent must be `relative`) unless `inline`. */
 export const SelectionCheckbox: React.FC<SelectionCheckboxProps> = ({
+  id,
   checked,
   disabled = false,
   label,
@@ -23,7 +25,8 @@ export const SelectionCheckbox: React.FC<SelectionCheckboxProps> = ({
   inline = false,
   className = '',
 }) => {
-  const id = useId();
+  const autoId = useId();
+  const inputId = id ?? autoId;
   return (
   <label
     onClick={(e) => e.stopPropagation()}
@@ -32,7 +35,7 @@ export const SelectionCheckbox: React.FC<SelectionCheckboxProps> = ({
     } ${className}`}
   >
     <input
-      id={id}
+      id={inputId}
       name={name}
       type="checkbox"
       checked={checked}

@@ -223,8 +223,10 @@ def test_enrich_albums_batches_artist_names(test_db):
     assert enriched[2]["artist_name"] == "Artist Three"
     assert enriched[3]["artist_name"] == "Unknown Artist"
     assert enriched[4]["artist_name"] == "Unknown Artist"
-    # Batch statement count: 1 for track counts, 1 for artist names
-    assert len(statements) <= 5
+    # Batch statement count, at most 7: 1 track counts, 1 artist names,
+    # 3 album count helpers (cutoff unmet, missing monitored, collecting missing),
+    # 2 at-home lookups (physical formats, file sources) via _attach_album_at_home
+    assert len(statements) <= 7
 
 
 def test_enrich_albums_sets_track_file_count(test_db):

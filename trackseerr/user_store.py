@@ -211,6 +211,17 @@ class UserStoreMixin:
                 results.append(d)
             return results
 
+    def oldest_active_admin(self) -> Optional[dict[str, Any]]:
+        """The oldest enabled administrator (ties broken by id), as a full user row; None when there is none."""
+        admins = [
+            u for u in self.list_users()
+            if u.get("is_admin") and not u.get("disabled") and not self.is_tombstoned(u["id"])
+        ]
+        if not admins:
+            return None
+        oldest = min(admins, key=lambda u: (str(u.get("created_at") or ""), str(u["id"])))
+        return self.get_user(str(oldest["id"])) or oldest
+
     def delete_user(self, user_id: str) -> bool:
         with self._lock:
             cur = self.conn.execute(

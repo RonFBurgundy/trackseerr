@@ -81,6 +81,10 @@ System → Status shows, for the mirror and for musicbrainz.org: requests in the
 | `api.acoustid.org` | Identifying files by their sound, and sending fingerprints if you turn that on | Imports that match poorly, AcoustID tasks | Your AcoustID keys |
 | `itunes.apple.com` | Backup catalog search, iTunes library import | Browsing, imports | No |
 | `ws.audioscrobbler.com`, `api.listenbrainz.org` | Import lists and scrobbling | Scheduled import lists, sending your plays | Your keys |
+| `app.ticketmaster.com`, `api.seatgeek.com`, `edmtrain.com` | Upcoming shows near you. They get the location you picked in Account and a search distance (Edmtrain also gets your state). They never get your artists. | Once a day (Concert Refresh), only when someone has picked a city and the key is set | Your free keys |
+| `www.showpass.com` | Upcoming shows near you. TrackSeerr asks for music events and keeps only the ones within your distance | Once a day (Concert Refresh), only when someone has picked a city | No |
+| `musicbrainz.org/ws/2/event` | Concerts MusicBrainz knows for artists in your library, looked up by artist ID | Once a day (Concert Refresh), only when someone has picked a city | No |
+| `geocoding-api.open-meteo.com` | Finding your city when you pick a concert location in Account | Only while you type in the city search | No |
 | `api.github.com` | Checking for a new TrackSeerr version | Every 12 hours by default | No |
 | `api.telegram.org`, `api.pushover.net`, browser push servers | Notifications | Only for the events you turn on | Your tokens |
 

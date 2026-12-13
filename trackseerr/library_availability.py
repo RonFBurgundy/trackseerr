@@ -30,8 +30,28 @@ def _artist_row(
     return artist_row
 
 
+def _attach_album_collecting(conn: Any, track_rows: list[dict[str, Any]]) -> None:
+    """Sets ``album_collecting`` on each track row with one query for all their albums (no per-track lookup)."""
+    album_ids = sorted({str(r["album_id"]) for r in track_rows if r.get("album_id")})
+    collecting: set[str] = set()
+    if album_ids:
+        marks = ",".join("?" * len(album_ids))
+        collecting = {
+            str(r[0])
+            for r in conn.execute(
+                f"SELECT id FROM library_albums WHERE collecting_since IS NOT NULL AND id IN ({marks})", album_ids
+            ).fetchall()
+        }
+    for r in track_rows:
+        r["album_collecting"] = bool(r.get("album_id")) and str(r["album_id"]) in collecting
+
+
 def _build_track_availability(db: Database, track_row: dict[str, Any]) -> dict[str, Any]:
     file_row = db.get_library_file_for_track(track_row["id"])
+    if "album_collecting" not in track_row:  # callers with many rows batch this themselves
+        with db.reader() as conn:
+            _attach_album_collecting(conn, [track_row])
+    collecting = bool(track_row["album_collecting"])
     if file_row:
         cutoff_met = bool(file_row.get("cutoff_met", True))
         return {
@@ -41,6 +61,7 @@ def _build_track_availability(db: Database, track_row: dict[str, Any]) -> dict[s
             "quality": file_row.get("quality_name"),
             "file_count": 1,
             "track_count": 1,
+            "collecting": collecting,
         }
     return {
         "in_library": True,
@@ -49,6 +70,7 @@ def _build_track_availability(db: Database, track_row: dict[str, Any]) -> dict[s
         "quality": None,
         "file_count": 0,
         "track_count": 1,
+        "collecting": collecting,
     }
 
 
@@ -93,11 +115,13 @@ def _build_album_availability(db: Database, album_row: dict[str, Any]) -> dict[s
 
     return {
         "in_library": True,
+        "album_id": str(album_row["id"]),
         "monitored": bool(album_row.get("monitored", True)),
         "status": status_str,
         "quality": first_quality,
         "file_count": file_count,
         "track_count": track_count,
+        "collecting": bool(album_row.get("collecting_since")),
     }
 
 
@@ -256,6 +280,7 @@ def _foreign_id_availability(
             ).fetchall()
         ]
         if track_rows:
+            _attach_album_collecting(conn, track_rows)
             return _pick_best_foreign_availability(
                 db, track_rows, _build_track_availability, target_artist_id, wanted_artist_clean
             )

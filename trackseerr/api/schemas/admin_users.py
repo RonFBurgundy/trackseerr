@@ -63,6 +63,17 @@ class AdminUserAck(ApiModel):
     id: str
 
 
+class BulkPermissionFailure(ApiModel):
+    id: str
+    detail: str
+
+
+class BulkPermissionsResult(ApiModel):
+    updated: list[str]
+    unchanged: list[str]
+    failed: list[BulkPermissionFailure]
+
+
 class AccountSettings(ApiModel):
     require_mfa_local: bool
     default_quota_tracks: int

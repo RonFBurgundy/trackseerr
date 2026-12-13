@@ -280,6 +280,7 @@ def test_pausable_tasks_are_interval_tasks():
         "seed_cleanup",
         "pack_index",
         "recycle_bin_cleanup",
+        "inbox_import",
         "backup",
         "update_check",
         "health_check",

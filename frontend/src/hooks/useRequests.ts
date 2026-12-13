@@ -10,6 +10,7 @@ import {
   approveRequest as apiApproveRequest,
   bulkApproveRequests as apiBulkApproveRequests,
   rejectRequest as apiRejectRequest,
+  bulkRejectRequests as apiBulkRejectRequests,
   deleteRequest as apiDeleteRequest,
   retryRequest as apiRetryRequest,
 } from '@/services/requestService';
@@ -30,6 +31,8 @@ export interface RequestableItem {
   type?: string;
   preview_url?: string;
   release_date?: string;
+  /** Admin album requests only: add as "Getting it myself" without searching. */
+  collecting?: boolean;
 }
 
 const LOCAL_ID_PREFIXES = ['library:', 'lastfm:', 'listenbrainz:'] as const;
@@ -62,6 +65,8 @@ export interface UseRequestsReturn {
   submitRequest: (item: RequestableItem) => Promise<RequestItem | null>;
   approve: (id: string) => Promise<void>;
   approveAll: () => Promise<Schema<'BulkApproveResult'>>;
+  approveSelected: (ids: string[]) => Promise<Schema<'BulkApproveResult'>>;
+  rejectSelected: (ids: string[]) => Promise<Schema<'BulkRejectResult'>>;
   reject: (id: string, reason?: string) => Promise<string | null>;
   remove: (id: string) => Promise<string | null>;
   retry: (id: string) => Promise<Schema<'RetryResult'>>;
@@ -188,6 +193,7 @@ export function useRequests(enabled: boolean = true, options?: UseRequestsOption
           foreign_id: toRequestForeignId(item.id),
           preview_url: item.preview_url,
           release_date: item.release_date,
+          ...(item.collecting ? { collecting: true } : {}),
         });
         await refresh();
         return created;
@@ -243,6 +249,44 @@ export function useRequests(enabled: boolean = true, options?: UseRequestsOption
       throw err;
     }
   }, [source, list, loadSources, loadQuota]);
+
+  const approveSelected = useCallback(
+    async (ids: string[]) => {
+      setActionError(null);
+      try {
+        const result = await apiBulkApproveRequests({ ids });
+        list.reload();
+        await Promise.all([loadSources(), loadQuota()]);
+        return result;
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : 'Failed to approve requests';
+        setActionError(msg);
+        throw err;
+      }
+    },
+    [list, loadSources, loadQuota]
+  );
+
+  const rejectSelected = useCallback(
+    async (ids: string[]) => {
+      setActionError(null);
+      try {
+        const beforeById = new Map(list.getLoadedItems().map((r) => [r.id, r]));
+        const result = await apiBulkRejectRequests(ids);
+        for (const id of ids) {
+          onCleared?.(id, beforeById.get(id)?.foreign_id ?? null);
+        }
+        list.reload();
+        await Promise.all([loadSources(), loadQuota()]);
+        return result;
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : 'Failed to reject requests';
+        setActionError(msg);
+        throw err;
+      }
+    },
+    [list, loadSources, loadQuota, onCleared]
+  );
 
   const reject = useCallback(
     async (id: string, reason?: string): Promise<string | null> => {
@@ -316,6 +360,8 @@ export function useRequests(enabled: boolean = true, options?: UseRequestsOption
     submitRequest,
     approve,
     approveAll,
+    approveSelected,
+    rejectSelected,
     reject,
     remove,
     retry,

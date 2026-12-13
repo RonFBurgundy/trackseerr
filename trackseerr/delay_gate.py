@@ -139,11 +139,14 @@ def bypass_reason(
 def item_key(
     request_id: Optional[str], album_id: Optional[str], track_id: Optional[str], artist: str, title: str, album: Optional[str]
 ) -> str:
-    """Canonical key: ``album:`` > ``track:`` > ``req:`` > name. (Rows also store every id; see ``find_pending_releases``.)"""
-    if album_id:
-        return f"album:{album_id}"
+    """Canonical key: ``track:`` > ``album:`` > ``req:`` > name. (Rows also store every id; see ``find_pending_releases``.)
+
+    A song outranks its album so a song search never shares (and overwrites) its album's parked row.
+    """
     if track_id:
         return f"track:{track_id}"
+    if album_id:
+        return f"album:{album_id}"
     if request_id:
         return f"req:{request_id}"
     return "name:" + "|".join(str(x or "").strip().lower() for x in (artist, title, album))
@@ -246,7 +249,7 @@ def apply_gate(
     now = now or utcnow()
     key = item_key(request_id, album_id, track_id, artist, item_title, album)
     matches = db.find_pending_releases(request_id, album_id, track_id)
-    if not matches:
+    if not matches and not (request_id or album_id or track_id):
         by_key = db.get_pending_release_by_key(key)
         matches = [by_key] if by_key else []
     existing = matches[0] if matches else None  # earliest added_at wins: the window anchor
@@ -308,7 +311,7 @@ def apply_gate(
             "album": album,
             "item_type": item_type,
             "album_id": album_id or (existing or {}).get("album_id"),
-            "track_id": track_id or (existing or {}).get("track_id"),
+            "track_id": None if (item_type == "album" or (album_id and not track_id)) else (track_id or (existing or {}).get("track_id")),
             "request_id": request_id or (existing or {}).get("request_id"),
             "protocol": normalize_protocol(candidate.protocol),
             "quality": result.parsed_quality,

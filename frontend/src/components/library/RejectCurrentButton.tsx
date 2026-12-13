@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { Ban, Loader2 } from 'lucide-react';
-import { ConfirmDangerButton } from '@/components/ui';
+import { Loader2 } from 'lucide-react';
+import { ConfirmDangerButton, EjectIcon } from '@/components/ui';
 import { errorMessage } from '@/services/apiClient';
 import { rejectCurrentRelease } from '@/services/libraryService';
 
@@ -31,11 +31,10 @@ export const RejectCurrentButton: React.FC<RejectCurrentButtonProps> = ({ entity
   return (
     <span className="contents" title={HELP}>
       <ConfirmDangerButton
-        icon={busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Ban className="h-3.5 w-3.5" />}
+        icon={busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <EjectIcon className="h-3.5 w-3.5" />}
         idleLabel="Reject current release"
         ariaLabel={`Reject current release. ${HELP}`}
         confirmLabel="Blocklist & search"
-        collapseLabel
         disabled={busy}
         onConfirm={run}
       />

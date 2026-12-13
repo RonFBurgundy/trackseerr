@@ -31,6 +31,8 @@ export interface BulkEditSheetProps {
   headerActions: React.ReactNode;
   /** Optional line under the header (hints, warnings). */
   notice?: React.ReactNode;
+  /** Optional row of keys that act at once (Search selected, Exclude…), under the fields. */
+  actions?: React.ReactNode;
   /** The field controls; laid out as 2 columns on phones, inline from `sm`. */
   children: React.ReactNode;
   applyDisabled: boolean;
@@ -47,6 +49,7 @@ export const BulkEditSheet: React.FC<BulkEditSheetProps> = ({
   countLabel,
   headerActions,
   notice,
+  actions,
   children,
   applyDisabled,
   busy,
@@ -96,6 +99,7 @@ export const BulkEditSheet: React.FC<BulkEditSheetProps> = ({
         </TapeDeckButton>
       </div>
     </div>
+    {actions && <div className="flex flex-wrap items-center gap-1.5">{actions}</div>}
     {notice}
   </section>
   );

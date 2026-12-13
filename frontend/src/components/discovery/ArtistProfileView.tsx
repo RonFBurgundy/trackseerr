@@ -3,6 +3,8 @@ import { Disc, Library, Loader2, Plus, User } from 'lucide-react';
 import { MachinedCard, StatusMessage, TapeDeckButton, CassetteLoader } from '@/components/ui';
 import { DetailHeaderBar, PageFrame } from '@/components/layout';
 import { useArtistProfile } from '@/hooks/useArtistProfile';
+import { useArtistShows } from '@/hooks/useConcerts';
+import { ShowsRow } from '@/components/concerts';
 import { useProfileRequests } from '@/hooks/useProfileRequests';
 import { toForeignArtistId } from '@/hooks/useAddArtist';
 import { AddArtistDialog } from '@/components/library';
@@ -23,18 +25,21 @@ import { ProfileStatusBadge } from './ProfileStatusBadge';
 import { ProfileTrackRow } from './ProfileTrackRow';
 import {
   effectiveStatus,
-  missingReleases,
   profileAlbumToDiscography,
   profileAlbumToItem,
   profileTrackToItem,
 } from './profileItems';
+import { missingReleases } from './itemStatus';
 
 export interface ArtistProfileViewProps {
   discoveryId: string;
   /** Library UI (chips, links) renders only for admins; requesters never get these fields from the server either. */
   isAdmin: boolean;
+  /** True in native mode; the origin caption is library-native only (Lidarr mode has no such history). */
+  nativeMode?: boolean;
   onBack: () => void;
   onNavigate: (route: AppRoute) => void;
+  onToast?: (message: string, tone?: 'ok' | 'error') => void;
   /** Opens the discovery tracklist modal for a release. */
   onOpenAlbum: (item: DiscoveryItem) => void;
   /** Opens the track detail modal for a top track. */
@@ -115,6 +120,7 @@ const LibraryOnlySection: React.FC<LibraryOnlySectionProps> = ({ items, onOpen }
 interface HeroProps {
   profile: ArtistProfile;
   isAdmin: boolean;
+  nativeMode: boolean;
   missingCount: number;
   bulkBusy: boolean;
   onOpenLibrary: () => void;
@@ -122,7 +128,7 @@ interface HeroProps {
   onAddArtist?: () => void;
 }
 
-const ProfileHero: React.FC<HeroProps> = React.memo(({ profile, isAdmin, missingCount, bulkBusy, onOpenLibrary, onRequestMissing, onAddArtist }) => {
+const ProfileHero: React.FC<HeroProps> = React.memo(({ profile, isAdmin, nativeMode, missingCount, bulkBusy, onOpenLibrary, onRequestMissing, onAddArtist }) => {
   const { artist, library } = profile;
   const inLibrary = Boolean(artist.library_artist_id);
   const showLibrary = isAdmin && library !== null && inLibrary;
@@ -141,7 +147,7 @@ const ProfileHero: React.FC<HeroProps> = React.memo(({ profile, isAdmin, missing
           <div className="min-w-0">
             <span className="hidden font-mono text-micro uppercase tracking-widest text-[#e5a00d] sm:block">Artist</span>
             <h2 className="line-clamp-2 break-words font-mono text-[length:calc(17px*var(--text-scale,1))] font-black leading-tight tracking-tight text-white sm:text-3xl">{artist.name}</h2>
-            {showLibrary && <ItemOriginCaption entity="artist" entityId={artist.library_artist_id} title={artist.name} />}
+            {showLibrary && nativeMode && <ItemOriginCaption entity="artist" entityId={artist.library_artist_id} title={artist.name} />}
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
             {showLibrary && library && (
@@ -185,8 +191,10 @@ ProfileHero.displayName = 'ProfileHero';
 export const ArtistProfileView: React.FC<ArtistProfileViewProps> = ({
   discoveryId,
   isAdmin,
+  nativeMode = false,
   onBack,
   onNavigate,
+  onToast,
   onOpenAlbum,
   onOpenTrack,
   onPlayTrack,
@@ -225,6 +233,8 @@ export const ArtistProfileView: React.FC<ArtistProfileViewProps> = ({
   }, [profile, onDropOptimistic]);
 
   const artistName = profile?.artist.name ?? '';
+  const showsTarget = useMemo(() => (artistName ? { name: artistName } : null), [artistName]);
+  const artistShows = useArtistShows(showsTarget, onToast);
   const artistImage = profile?.artist.image_url ?? undefined;
   const libraryArtistId = isAdmin ? profile?.artist.library_artist_id ?? null : null;
 
@@ -262,7 +272,7 @@ export const ArtistProfileView: React.FC<ArtistProfileViewProps> = ({
 
   const handleOpenAlbum = useCallback(
     (album: ArtistProfileAlbum): void => {
-      onOpenAlbum(profileAlbumToItem(album, effectiveStatus(album.status, album.id, requestedIds)));
+      onOpenAlbum(profileAlbumToItem(album, effectiveStatus(album.status, album.id, requestedIds, album.request_id, album.request_status)));
     },
     [onOpenAlbum, requestedIds]
   );
@@ -349,6 +359,7 @@ export const ArtistProfileView: React.FC<ArtistProfileViewProps> = ({
         <ProfileHero
           profile={profile}
           isAdmin={isAdmin}
+          nativeMode={nativeMode}
           missingCount={missing.length}
           bulkBusy={requests.bulkBusy}
           onOpenLibrary={openLibrary}
@@ -365,8 +376,9 @@ export const ArtistProfileView: React.FC<ArtistProfileViewProps> = ({
                   key={track.id}
                   index={idx}
                   track={track}
-                  status={effectiveStatus(track.status, track.id, requestedIds)}
+                  status={effectiveStatus(track.status, track.id, requestedIds, track.request_id, track.request_status)}
                   busy={busyIds.has(track.id)}
+                  isAdmin={isAdmin}
                   isPlaying={isPreviewPlaying && currentPreviewTrackId === track.id}
                   onPlay={handlePlay}
                   onRequest={handleRequestTrack}
@@ -376,6 +388,8 @@ export const ArtistProfileView: React.FC<ArtistProfileViewProps> = ({
             </ul>
           </section>
         )}
+
+        <ShowsRow title="On tour" shows={artistShows.items} limit={6} onToggleSaved={async (show) => { await artistShows.toggleSaved(show); }} onToast={onToast} />
 
         {GROUPS.map(({ key, title }) => {
           const albums = discography[key];
@@ -388,8 +402,9 @@ export const ArtistProfileView: React.FC<ArtistProfileViewProps> = ({
                   <ProfileAlbumCard
                     key={album.id}
                     album={album}
-                    status={effectiveStatus(album.status, album.id, requestedIds)}
+                    status={effectiveStatus(album.status, album.id, requestedIds, album.request_id, album.request_status)}
                     busy={busyIds.has(album.id)}
+                    isAdmin={isAdmin}
                     onOpen={handleOpenAlbum}
                     onRequest={handleRequestAlbum}
                   />

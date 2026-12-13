@@ -139,3 +139,30 @@ def test_spotlight_group_after_trending_and_hideable(db: Database) -> None:
     ]
     applied = discover_layout.apply_layout(rows, discover_layout.get_layout(db, "u1"))
     assert [row["key"] for row in applied] == ["trending"]
+
+
+def test_shows_group_in_default_layout(db: Database) -> None:
+    keys = [entry["key"] for entry in discover_layout.get_layout(db, "u1")]
+    assert keys[keys.index("new") + 1] == "shows"
+    entry = next(e for e in discover_layout.get_layout(db, "u1") if e["key"] == "shows")
+    assert entry == {"key": "shows", "title": "Upcoming shows near you", "hidden": False}
+
+
+def test_hidden_shows_group_drops_placeholder(db: Database) -> None:
+    discover_layout.save_layout(
+        db,
+        "u1",
+        [{"key": "shows", "hidden": True}, {"key": "trending", "hidden": False}],
+    )
+    rows = [
+        {"key": "trending"},
+        {"key": "shows", "kind": "shows", "items": [], "total": 0},
+    ]
+    applied = discover_layout.apply_layout(rows, discover_layout.get_layout(db, "u1"))
+    assert [row["key"] for row in applied] == ["trending"]
+
+
+def test_save_layout_accepts_shows_key(db: Database) -> None:
+    discover_layout.save_layout(db, "u1", [{"key": "shows", "hidden": False}, {"key": "now", "hidden": False}])
+    layout = discover_layout.get_layout(db, "u1")
+    assert [entry["key"] for entry in layout[:2]] == ["shows", "now"]

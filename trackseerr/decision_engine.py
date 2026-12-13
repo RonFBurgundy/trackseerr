@@ -36,6 +36,7 @@ from trackseerr.quality_defaults import (
 )
 from trackseerr.safe_regex import (
     MAX_INPUT_LEN,
+    DEFAULT_BUDGET_SECONDS,
     Budget,
     BudgetExceeded,
     UnsafeRegexError,
@@ -606,7 +607,49 @@ def _check_kbps(
 DEFAULT_MINIMUM_SEEDERS = 1  # a torrent with no seeders can never complete
 
 
-def evaluate_prepared(  # noqa: C901, PLR0915
+def evaluate_prepared(
+    release: ParsedRelease,
+    prepared: PreparedProfile,
+    size_bytes: Optional[int] = None,
+    *,
+    protocol: Optional[str] = None,
+    indexer_id: Optional[Any] = None,
+    indexer_name: Optional[str] = None,
+    indexer_flags: int = 0,
+    duration: Optional[DurationInfo] = None,
+    budget: Optional[Budget] = None,
+    seeders: Optional[int] = None,
+    minimum_seeders: Optional[int] = None,
+    artist_tags: Optional[Iterable[str]] = None,
+) -> EvaluationResult:
+    """``artist_tags`` are the labels of the artist the release is for. A release profile with tags applies only when
+    the artist carries at least one of them; an untagged profile applies to everyone (unknown artist: no tags)."""
+    result = _evaluate_once(
+        release, prepared, size_bytes, protocol=protocol, indexer_id=indexer_id, indexer_name=indexer_name,
+        indexer_flags=indexer_flags, duration=duration, budget=budget, seeders=seeders,
+        minimum_seeders=minimum_seeders, artist_tags=artist_tags,
+    )
+    if budget is not None or not _budget_exceeded(result):
+        return result
+    # A stall (GC, CPU contention) can spend the short default budget on a harmless release; retry once with more
+    # time. A pathological pattern runs out of the larger budget too and is still rejected.
+    retry = _evaluate_once(
+        release, prepared, size_bytes, protocol=protocol, indexer_id=indexer_id, indexer_name=indexer_name,
+        indexer_flags=indexer_flags, duration=duration, budget=Budget(4 * DEFAULT_BUDGET_SECONDS), seeders=seeders,
+        minimum_seeders=minimum_seeders, artist_tags=artist_tags,
+    )
+    logger.info(
+        "Regex budget ran out for %r; retried with a larger budget: %s",
+        release.raw_title, "still over budget, rejected" if _budget_exceeded(retry) else "evaluated normally",
+    )
+    return retry
+
+
+def _budget_exceeded(result: EvaluationResult) -> bool:
+    return any(r.get("code") == "evaluation_budget_exceeded" for r in result.breakdown.rejections)
+
+
+def _evaluate_once(  # noqa: C901, PLR0915
     release: ParsedRelease,
     prepared: PreparedProfile,
     size_bytes: Optional[int] = None,

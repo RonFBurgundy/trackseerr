@@ -259,13 +259,8 @@ def check_exclusion(
     return {"excluded": False, "reason": None}
 
 
-@router.post("", response_model=ExclusionCreated, status_code=status.HTTP_201_CREATED, summary="Create an exclusion")
-def create_exclusion(
-    body: ExclusionCreate,
-    current_user: dict[str, Any] = Depends(require_admin),
-    db: Database = Depends(get_db),
-) -> dict[str, Any]:
-    """Create a new exclusion and unmonitor matching native library items."""
+def create_exclusion_row(db: Database, body: ExclusionCreate, created_by: str | None) -> dict[str, Any]:
+    """Creates the exclusion for ``body`` and unmonitors matching native rows. Shared with the bulk album exclude."""
     scope, artist_name, title, mbid = _resolve_source_ref(body, db)
 
     try:
@@ -276,7 +271,6 @@ def create_exclusion(
             detail=str(exc),
         ) from exc
 
-    created_by = current_user.get("username")
     item = db.add_exclusion(
         scope=scope,
         artist_name=artist_name,
@@ -295,6 +289,16 @@ def create_exclusion(
         "item": _clean_exclusion_item(item),
         "unmonitored": unmonitored,
     }
+
+
+@router.post("", response_model=ExclusionCreated, status_code=status.HTTP_201_CREATED, summary="Create an exclusion")
+def create_exclusion(
+    body: ExclusionCreate,
+    current_user: dict[str, Any] = Depends(require_admin),
+    db: Database = Depends(get_db),
+) -> dict[str, Any]:
+    """Create a new exclusion and unmonitor matching native library items."""
+    return create_exclusion_row(db, body, current_user.get("username"))
 
 
 @router.delete("/{exclusion_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Delete an exclusion")

@@ -6,6 +6,8 @@ import { isOwnedStatus, isPendingStatus } from './profileItems';
 
 export interface ProfileStatusBadgeProps {
   status: DiscoveryStatus;
+  requestStatus?: string | null;
+  isAdmin?: boolean;
   /** Tracks owned / total, shown for `partial`. */
   have?: number | null;
   total?: number | null;
@@ -13,7 +15,7 @@ export interface ProfileStatusBadgeProps {
 }
 
 /** Small status chip; renders nothing for statuses with nothing to say (`none`, `missing`). */
-export const ProfileStatusBadge: React.FC<ProfileStatusBadgeProps> = React.memo(({ status, have, total, className = '' }) => {
+export const ProfileStatusBadge: React.FC<ProfileStatusBadgeProps> = React.memo(({ status, requestStatus, isAdmin = false, have, total, className = '' }) => {
   if (isOwnedStatus(status)) {
     return (
       <StatusChip solid tone="success" className={className}>
@@ -26,11 +28,18 @@ export const ProfileStatusBadge: React.FC<ProfileStatusBadgeProps> = React.memo(
     const counts = have != null && total != null ? ` ${have}/${total}` : '';
     return <StatusChip solid tone="attention" className={className}>Partial{counts}</StatusChip>;
   }
+  if (status === 'collecting') {
+    return <StatusChip solid tone="collecting" className={className}>Getting it myself</StatusChip>;
+  }
   if (status === 'monitored') {
-    return <StatusChip solid tone="info" className={className}>Monitored</StatusChip>;
+    return <StatusChip solid tone="info" className={className}>{isAdmin ? 'Monitored' : 'Requested'}</StatusChip>;
   }
   if (isPendingStatus(status)) {
-    return <StatusChip solid tone="info" className={className}>Requested</StatusChip>;
+    return (
+      <StatusChip solid tone="info" className={className}>
+        {status === 'pending' || requestStatus?.toLowerCase() === 'pending' ? 'Pending approval' : 'Requested'}
+      </StatusChip>
+    );
   }
   if (status === 'processing') {
     return <StatusChip solid tone="info" className={className}>Processing</StatusChip>;

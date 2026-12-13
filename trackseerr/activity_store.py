@@ -156,6 +156,39 @@ class ActivityStoreMixin:
             self.conn.commit()
         return event_id
 
+    def release_held_for_request(
+        self, request_id: str, release_title: Optional[str], info_hash: Optional[str]
+    ) -> bool:
+        """True when this release (by title or info hash) already came back ``held`` for the request."""
+        clauses = []
+        params: list[Any] = [str(request_id)]
+        if release_title:
+            clauses.append("release_title = ?")
+            params.append(str(release_title))
+        if info_hash:
+            clauses.append("LOWER(info_hash) = LOWER(?)")
+            params.append(str(info_hash))
+        if not clauses:
+            return False
+        with self.reader() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM download_history WHERE event = 'held' AND request_id = ? "
+                f"AND ({' OR '.join(clauses)}) LIMIT 1",
+                params,
+            ).fetchone()
+        return row is not None
+
+    def held_releases_for_request(self, request_id: str) -> tuple[set[str], set[str]]:
+        """Return ``(titles, lowercased_info_hashes)`` already recorded as ``held`` for ``request_id``."""
+        with self.reader() as conn:
+            rows = conn.execute(
+                "SELECT release_title, info_hash FROM download_history WHERE event = 'held' AND request_id = ?",
+                (str(request_id),),
+            ).fetchall()
+        titles = {str(r[0]) for r in rows if r[0]}
+        hashes = {str(r[1]).lower() for r in rows if r[1]}
+        return titles, hashes
+
     def set_download_release_meta(
         self,
         download_id: str,
@@ -285,6 +318,16 @@ class ActivityStoreMixin:
             ).fetchone()
         return str(row[0])[len(REPLACEMENT_MESSAGE_PREFIX):] if row else None
 
+    def get_download_grab_trigger(self, download_id: str) -> Optional[str]:
+        """The ``trigger`` kind stamped on a download's newest ``grabbed`` history row, or None."""
+        with self.reader() as conn:
+            row = conn.execute(
+                'SELECT "trigger" FROM download_history WHERE event = \'grabbed\' AND download_id = ? '
+                "ORDER BY rowid DESC LIMIT 1",
+                (str(download_id),),
+            ).fetchone()
+        return str(row[0]) if row and row[0] else None
+
     def list_native_queue(
         self, page: int, page_size: int, sort_key: str, sort_dir: str
     ) -> tuple[list[dict[str, Any]], int]:
@@ -396,7 +439,8 @@ class ActivityStoreMixin:
                t.title AS title, COALESCE(NULLIF(al.release_date, ''), CAST(al.year AS TEXT)) AS release_date,
                t.monitored AS monitored, t.last_searched_at AS last_searched_at,
                t.created_at AS added_at,
-               ar.quality_profile_id AS quality_profile_id
+               ar.quality_profile_id AS quality_profile_id,
+               al.collecting_since AS collecting_since
     """
 
     def list_wanted(
@@ -444,9 +488,9 @@ class ActivityStoreMixin:
             return build_index(conn, "FROM download_blocklist b", [], self.BLOCKLIST_INDEX_SORTS[sort_key], sort_dir)
 
     def list_wanted_search_targets(
-        self, kind: Optional[str] = None, track_ids: Optional[list[str]] = None, limit: int = 1000
+        self, kind: Optional[str] = None, track_ids: Optional[list[str]] = None, limit: Optional[int] = None
     ) -> list[dict[str, Any]]:
-        """Rows to search for: every Wanted row of ``kind`` (capped at ``limit``), or the given track ids.
+        """Rows to search for: every Wanted row of ``kind`` (capped at ``limit``, default 1000), or the given track ids (uncapped unless ``limit`` is passed).
 
         Rows carry ``current_quality`` when the track already has a file (so an upgrade search can be scored).
         """
@@ -457,17 +501,23 @@ class ActivityStoreMixin:
         )
         with self.reader() as conn:
             if track_ids is not None:
-                ids = [str(i) for i in track_ids][:limit]
+                ids = [str(i) for i in track_ids][:limit] if limit is not None else [str(i) for i in track_ids]
                 if not ids:
                     return []
-                marks = ", ".join("?" for _ in ids)
-                cur = conn.execute(
-                    select
-                    + " FROM library_tracks t JOIN library_albums al ON al.id = t.album_id"
-                    " JOIN library_artists ar ON ar.id = t.artist_id"
-                    f" WHERE t.id IN ({marks})",
-                    ids,
-                )
+                rows: list[Any] = []
+                for start in range(0, len(ids), 500):
+                    chunk = ids[start : start + 500]
+                    marks = ", ".join("?" for _ in chunk)
+                    rows.extend(
+                        conn.execute(
+                            select
+                            + " FROM library_tracks t JOIN library_albums al ON al.id = t.album_id"
+                            " JOIN library_artists ar ON ar.id = t.artist_id"
+                            f" WHERE t.id IN ({marks})",
+                            chunk,
+                        ).fetchall()
+                    )
+                return [dict(r) for r in rows]
             else:
                 if kind not in ("missing", "cutoff"):
                     raise ValueError(f"Unknown wanted list: {kind!r}")
@@ -476,9 +526,29 @@ class ActivityStoreMixin:
                 else:
                     frm = self._WANTED_CUTOFF_FROM
                 cur = conn.execute(
-                    select + frm + " ORDER BY ar.name COLLATE NOCASE ASC, t.id ASC LIMIT ?", (int(limit),)
+                    select + frm + " ORDER BY ar.name COLLATE NOCASE ASC, t.id ASC LIMIT ?", (int(limit if limit is not None else 1000),)
                 )
             return [dict(r) for r in cur.fetchall()]
+
+    def wanted_track_ids_for_albums(self, album_ids: list[str], released_only: bool = True) -> list[str]:
+        """Track ids on the given albums that sit in Wanted Missing or Cutoff Unmet (same conditions as those lists).
+
+        Albums that are not out yet are never searched, so they are skipped unless ``released_only`` is False.
+        """
+        released = f" AND {album_released_sql('al')}" if released_only else ""
+        ids = sorted({str(i) for i in album_ids if i})
+        found: dict[str, None] = {}
+        for start in range(0, len(ids), 500):
+            chunk = ids[start : start + 500]
+            marks = ", ".join("?" for _ in chunk)
+            with self.reader() as conn:
+                for frm in (self._WANTED_MISSING_FROM, self._WANTED_CUTOFF_FROM):
+                    rows = conn.execute(
+                        f"SELECT t.id AS id {frm}{released} AND t.album_id IN ({marks}) ORDER BY t.id", chunk
+                    ).fetchall()
+                    for r in rows:
+                        found[str(r["id"])] = None
+        return list(found)
 
     def mark_tracks_searched(self, track_ids: list[str]) -> int:
         """Stamps ``last_searched_at`` on the given library tracks."""
@@ -492,6 +562,31 @@ class ActivityStoreMixin:
             )
             self.conn.commit()
             return cur.rowcount
+
+    def mark_album_tracks_searched(self, album_id: str) -> int:
+        """Stamps ``last_searched_at`` on every monitored track of the album (after a whole-album search grabbed it)."""
+        with self._lock:
+            cur = self.conn.execute(
+                "UPDATE library_tracks SET last_searched_at = CURRENT_TIMESTAMP WHERE album_id = ? AND monitored = 1",
+                (str(album_id),),
+            )
+            self.conn.commit()
+            return cur.rowcount
+
+    def monitored_track_ids_by_album(self, album_ids: list[str]) -> dict[str, set[str]]:
+        """Monitored track ids of each given album."""
+        ids = sorted({str(i) for i in album_ids if i})
+        out: dict[str, set[str]] = {}
+        for start in range(0, len(ids), 500):
+            chunk = ids[start : start + 500]
+            sql = (
+                "SELECT album_id, id FROM library_tracks WHERE monitored = 1 "
+                f"AND album_id IN ({', '.join('?' for _ in chunk)})"
+            )
+            with self.reader() as conn:
+                for r in conn.execute(sql, chunk).fetchall():
+                    out.setdefault(str(r["album_id"]), set()).add(str(r["id"]))
+        return out
 
     # -------------------------------------------------------------------------
     # Catalog Wanted Queries
@@ -526,6 +621,7 @@ class ActivityStoreMixin:
               AND al.monitored = 1
               AND ar.monitored = 1
               AND f.id IS NULL
+              AND al.collecting_since IS NULL
               AND {album_released_sql("al")}
             ORDER BY (t.last_searched_at IS NOT NULL) ASC, t.last_searched_at ASC,
                      ar.name ASC, al.year ASC, t.disc_number ASC, t.track_number ASC
@@ -542,6 +638,41 @@ class ActivityStoreMixin:
                     d["year"] = int(d["year"])
                 rows.append(d)
             return rows
+
+    def fully_missing_album_ids(self, album_ids: list[str]) -> dict[str, dict[str, Any]]:
+        """The given albums that are monitored, released, not being collected, have 2+ monitored tracks and no file.
+
+        Same conditions as ``get_monitored_missing_catalog_tracks``, plus "none of the monitored tracks has a file",
+        so an album that is partly owned is never treated as one whole missing album. Returns album id to the
+        album's own ``artist`` (the album artist, not a song's), ``album_title`` and ``quality_profile_id``.
+        """
+        ids = sorted({str(i) for i in album_ids if i})
+        found: dict[str, dict[str, Any]] = {}
+        for start in range(0, len(ids), 500):
+            chunk = ids[start : start + 500]
+            sql = f"""
+                SELECT al.id AS album_id, al.title AS album_title, ar.name AS artist,
+                       ar.quality_profile_id AS quality_profile_id
+                FROM library_albums al
+                JOIN library_artists ar ON al.artist_id = ar.id
+                JOIN library_tracks t ON t.album_id = al.id AND t.monitored = 1
+                LEFT JOIN library_files f ON f.track_id = t.id
+                WHERE al.id IN ({', '.join('?' for _ in chunk)})
+                  AND al.monitored = 1
+                  AND ar.monitored = 1
+                  AND al.collecting_since IS NULL
+                  AND {album_released_sql("al")}
+                GROUP BY al.id
+                HAVING COUNT(DISTINCT t.id) >= 2 AND COUNT(f.id) = 0
+            """
+            with self.reader() as conn:
+                for r in conn.execute(sql, chunk).fetchall():
+                    found[str(r["album_id"])] = {
+                        "artist": str(r["artist"] or "").strip(),
+                        "album_title": str(r["album_title"] or "").strip(),
+                        "quality_profile_id": r["quality_profile_id"],
+                    }
+        return found
 
     def get_cutoff_unmet_catalog_tracks(
         self, limit: int = 100
@@ -571,6 +702,7 @@ class ActivityStoreMixin:
               AND al.monitored = 1
               AND ar.monitored = 1
               AND f.cutoff_met = 0
+              AND al.collecting_since IS NULL
               AND {_SAME_FOLDER_TWIN_MET}
             ORDER BY (t.last_searched_at IS NOT NULL) ASC, t.last_searched_at ASC,
                      ar.name ASC, al.year ASC, t.disc_number ASC, t.track_number ASC

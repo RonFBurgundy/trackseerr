@@ -10,6 +10,8 @@ export interface DiscoveryAlbumTrack {
   disc_number?: number;
   preview_url?: string;
   status?: DiscoveryStatus;
+  request_id?: string | null;
+  request_status?: string | null;
   album_discovery_id?: string;
 }
 
@@ -20,6 +22,8 @@ export interface UseDiscoveryAlbumReturn {
   /** Open an album, or the album a track belongs to (via `album_discovery_id`; a track id is never sent as an album id). */
   open: (item: DiscoveryItem) => Promise<void>;
   close: () => void;
+  /** Re-fetch the open album's detail (status, library id, tracks) without closing it. */
+  refresh: () => Promise<void>;
 }
 
 function isTrackArray(value: unknown): value is DiscoveryAlbumTrack[] {
@@ -64,6 +68,9 @@ function mergeAlbumHeader(prev: DiscoveryItem, data: Record<string, unknown>): D
     release_date: textField(data, 'release_date') ?? prev.release_date,
     artist_discovery_id: textField(data, 'artist_discovery_id') ?? prev.artist_discovery_id,
     status: (status as DiscoveryStatus | undefined) ?? prev.status,
+    library_album_id: textField(data, 'library_album_id') ?? prev.library_album_id,
+    request_id: textField(data, 'request_id') ?? prev.request_id,
+    request_status: textField(data, 'request_status') ?? prev.request_status,
   };
 }
 
@@ -73,6 +80,7 @@ export function useDiscoveryAlbum(onLoaded?: (ids: readonly string[]) => void): 
   const [tracks, setTracks] = useState<DiscoveryAlbumTrack[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const generation = useRef<number>(0);
+  const detailIdRef = useRef<string | undefined>(undefined);
   const onLoadedRef = useRef(onLoaded);
   onLoadedRef.current = onLoaded;
 
@@ -85,6 +93,7 @@ export function useDiscoveryAlbum(onLoaded?: (ids: readonly string[]) => void): 
     const isNonCatalog = target.id.startsWith('lastfm:') || target.id.startsWith('listenbrainz:');
     const detailId = isNonCatalog ? undefined : (item.album_discovery_id ?? target.id);
     const ticket = ++generation.current;
+    detailIdRef.current = detailId;
     setAlbum(target);
     setTracks([]);
     if (!detailId) {
@@ -112,10 +121,26 @@ export function useDiscoveryAlbum(onLoaded?: (ids: readonly string[]) => void): 
 
   const close = useCallback((): void => {
     generation.current += 1;
+    detailIdRef.current = undefined;
     setAlbum(null);
     setTracks([]);
     setIsLoading(false);
   }, []);
 
-  return { album, tracks, isLoading, open, close };
+  const refresh = useCallback(async (): Promise<void> => {
+    const detailId = detailIdRef.current;
+    if (!detailId) return;
+    const ticket = generation.current;
+    try {
+      const data = await getDiscoveryAlbumDetail(detailId);
+      if (ticket === generation.current) {
+        if (isTrackArray(data.tracks)) setTracks(data.tracks);
+        setAlbum((prev) => (prev ? mergeAlbumHeader(prev, data) : prev));
+      }
+    } catch (err: unknown) {
+      console.warn('Failed to refresh album', err);
+    }
+  }, []);
+
+  return { album, tracks, isLoading, open, close, refresh };
 }

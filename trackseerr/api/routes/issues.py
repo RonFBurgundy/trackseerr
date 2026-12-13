@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_vali
 from trackseerr.api.response_models import ApiModel
 
 from trackseerr.api.dependencies import (
+    actor_id,
     get_config,
     get_db,
     get_lidarr_client,
@@ -29,7 +30,8 @@ from trackseerr.api.schemas.issues import IssueCount, IssueDeleted, IssueSeen
 from trackseerr.api.routes.library.manual_import import manual_import_album_tracks
 from trackseerr.api.routes import requests as requests_routes
 from trackseerr.api.routes import wanted as wanted_routes
-from trackseerr.release_reject import blocklist_current_release
+from trackseerr.backlog_worker import backlog_worker
+from trackseerr.release_reject import blocklist_album_releases, blocklist_current_release
 from trackseerr.clients.lidarr import LidarrClient
 from trackseerr.config import Config
 from trackseerr.item_history import TRIGGER_USER, emit, emit_named
@@ -329,13 +331,12 @@ def _record_issue_event(
     db: Database, event: str, issue: dict[str, Any], user: dict[str, Any], message: str, **details: Any
 ) -> None:
     """``issue_opened`` / ``issue_resolved`` on the item an issue is about (library ids, else a name match)."""
-    uid = user.get("id")
     common: dict[str, Any] = {
         "message": message,
         "trigger": TRIGGER_USER,
         "trigger_ref": str(issue["id"]),
         "trigger_label": user.get("username"),
-        "actor_user_id": str(uid) if uid and uid != "api_key_user" else None,
+        "actor_user_id": actor_id(user),
         "request_id": issue.get("request_id"),
         "details": {"issue_id": issue["id"], "issue_type": issue.get("issue_type"), **details},
     }
@@ -765,6 +766,25 @@ def _blocklist_current_release(db: Database, issue: dict[str, Any], album_id: st
     return result
 
 
+def _blocklist_and_research_album(
+    db: Database, issue: dict[str, Any], album_id: str, actor_user_id: Optional[str]
+) -> dict[str, Any]:
+    """Album-level issue: blocklist every release behind the album's files, then search it as one release."""
+    track_ids = [str(t["id"]) for t in db.list_library_tracks(album_id=album_id, limit=1000)]
+    sources = db.list_current_release_sources(album_id, track_ids)
+    if not sources:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="The release that produced this album's files is not on record, so it cannot be blocklisted. "
+            "Use manual import to replace the files instead.",
+        )
+    titles = blocklist_album_releases(
+        db, album_id, track_ids, f"Wrong release reported in issue {issue['id']}", sources=sources
+    )
+    search = backlog_worker.queue_album_replacement(db, album_id, actor_user_id)
+    return {"blocklisted": bool(titles), "release": titles[0] if titles else None, "releases": titles, "search": search}
+
+
 @router.post(
     "/{issue_id}/actions/{action}",
     response_model=ActionResponse,
@@ -797,6 +817,7 @@ def run_issue_action(
         )
     album_id = _resolve_album_id(db, issue)
 
+    actor = actor_id(admin)
     result: dict[str, Any]
     if action == ACTION_RETRY_REQUEST:
         result = requests_routes.retry_request(
@@ -804,15 +825,18 @@ def run_issue_action(
         )
     elif action == ACTION_RESEARCH:
         assert album_id is not None  # guaranteed by _available_actions
-        result = _queue_album_search(db, issue, album_id, str(admin["id"]))
+        result = _queue_album_search(db, issue, album_id, actor)
         if not result.get("queued"):
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT, detail=result.get("message") or "No search was queued"
             )
     elif action == ACTION_BLOCKLIST_AND_RESEARCH:
         assert album_id is not None
-        blocklisted = _blocklist_current_release(db, issue, album_id)
-        result = {**blocklisted, "search": _queue_album_search(db, issue, album_id, str(admin["id"]))}
+        if issue.get("track_id"):
+            blocklisted = _blocklist_current_release(db, issue, album_id)
+            result = {**blocklisted, "search": _queue_album_search(db, issue, album_id, actor)}
+        else:
+            result = _blocklist_and_research_album(db, issue, album_id, actor)
     else:  # ACTION_REMATCH: a read; hands the UI what the manual import modal needs
         assert album_id is not None
         album = db.get_library_album(album_id) or {}
@@ -826,11 +850,11 @@ def run_issue_action(
         return {"action": action, "result": result, "issue": _present_issue(db, issue, admin, True, native)}
 
     db.add_issue_comment(
-        issue_id, str(admin["id"]), f"Admin ran: {ACTION_LABELS[action]}", is_admin=True, is_system=True, staff=True
+        issue_id, actor, f"Admin ran: {ACTION_LABELS[action]}", is_admin=True, is_system=True, staff=True
     )
     if issue["status"] != IssueStatus.IN_PROGRESS.value:
         db.set_issue_status(
-            issue_id, IssueStatus.IN_PROGRESS.value, str(admin["id"]), True, expected_status=issue["status"]
+            issue_id, IssueStatus.IN_PROGRESS.value, actor, True, expected_status=issue["status"]
         )
     updated = db.get_issue(issue_id) or issue
     _notify(
@@ -839,6 +863,6 @@ def run_issue_action(
         updated,
         admin.get("username"),
         f"Ran {ACTION_LABELS[action]}",
-        actor_user_id=str(admin["id"]) if admin.get("id") else None,
+        actor_user_id=actor,
     )
     return {"action": action, "result": result, "issue": _present_issue(db, updated, admin, True, native)}

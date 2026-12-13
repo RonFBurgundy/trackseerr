@@ -1,10 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, X, Trash2, Clock, CheckCircle2, AlertTriangle, Info, RotateCw, Search, Flag, Loader2 } from 'lucide-react';
 import type { UseRequestsReturn, RequestFilter } from '@/hooks/useRequests';
 import type { RequestItem } from '@/types/models';
 import { MEDIA_ISSUE_TYPES, REQUEST_ISSUE_TYPES } from '@/types/models';
 import {
   ConfirmDangerButton,
+  ConfirmDialog,
   StatusChip,
   TabStrip,
   TapeDeckButton,
@@ -19,6 +20,7 @@ import { AdminIssuesPanel, IssueDetailModal, IssueStatusChip, MyIssuesList, Repo
 import { ManualSearchModal } from '@/components/manualSearch';
 import { formatRequestSourceBadge, formatSourceLabel } from '@/components/requests';
 import { useToast } from '@/hooks/useToast';
+import { useListSelection } from '@/hooks/useListSelection';
 import type { UseIssuesReturn } from '@/hooks/useIssues';
 import type { AccountInfo } from '@/types/account';
 import type { ManualSearchTarget } from '@/types/manualSearch';
@@ -27,7 +29,7 @@ import type { RequestsSub, NavigateOptions } from '@/hooks/useAppRoute';
 
 const noop = (): void => undefined;
 const isInfoNote = (r: RequestItem): boolean =>
-  r.status_reason === 'whole_release' || r.status_reason === 'unreleased';
+  r.status_reason === 'whole_release' || r.status_reason === 'unreleased' || r.status_reason === 'files_deleted';
 
 export interface RequestsViewProps {
   /** Route sub-page: a request filter, or 'issues'. */
@@ -75,6 +77,8 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
     setFilter,
     approve,
     approveAll,
+    approveSelected,
+    rejectSelected,
     reject,
     remove,
     retry,
@@ -84,6 +88,12 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
 
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [approvingAll, setApprovingAll] = useState<boolean>(false);
+  const [bulkBusy, setBulkBusy] = useState<boolean>(false);
+  const [confirmBulkReject, setConfirmBulkReject] = useState<boolean>(false);
+  const bulkBarRef = useRef<HTMLElement>(null);
+  const { selected, setSelected, clear: clearSelection } = useListSelection();
+  const selectable = sub === 'pending' && canManage;
+  const bulkBarOpen = selectable && selected.size > 0;
   const [searchTarget, setSearchTarget] = useState<ManualSearchTarget | null>(null);
   const [reportRequest, setReportRequest] = useState<RequestItem | null>(null);
   const [viewIssueId, setViewIssueId] = useState<string | null>(null);
@@ -93,6 +103,11 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
   useEffect(() => {
     if (sub !== 'issues') setFilter(sub);
   }, [sub, setFilter]);
+
+  // Selection never outlives the view it was made in.
+  useEffect(() => {
+    clearSelection();
+  }, [sub, source, clearSelection]);
 
   const filters: Array<{ id: RequestFilter; label: string }> = [
     { id: 'all', label: 'All' },
@@ -139,6 +154,26 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
       showToast(err instanceof Error ? err.message : 'Failed to approve requests', 'error');
     } finally {
       setApprovingAll(false);
+    }
+  };
+
+  const handleBulk = async (kind: 'approve' | 'reject') => {
+    const ids = Array.from(selected).map(String);
+    if (ids.length === 0) return;
+    setBulkBusy(true);
+    try {
+      if (kind === 'approve') {
+        const r = await approveSelected(ids);
+        showToast(`Approved ${r.approved} · ${r.skipped} skipped`);
+      } else {
+        const r = await rejectSelected(ids);
+        showToast(`Rejected ${r.rejected} · ${r.skipped} skipped`);
+      }
+      clearSelection();
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : `Failed to ${kind} requests`, 'error');
+    } finally {
+      setBulkBusy(false);
     }
   };
 
@@ -476,6 +511,20 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
   const getKey = useCallback((r: RequestItem) => r.id, []);
   const rowMenuLabel = useCallback((r: RequestItem) => `Actions for ${r.title || r.artist || 'request'}`, []);
 
+  useEffect(() => {
+    const el = bulkBarRef.current;
+    if (!bulkBarOpen || !el) return undefined;
+    const root = document.documentElement;
+    const publish = (): void => root.style.setProperty('--bulk-sheet-offset', `${el.offsetHeight}px`);
+    publish();
+    const observer = new ResizeObserver(publish);
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty('--bulk-sheet-offset');
+    };
+  }, [bulkBarOpen]);
+
   return (
     <PageFrame
       bodyClassName="space-y-4"
@@ -520,19 +569,41 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
       }
       actions={
         section === 'requests' ? (
-          <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex items-center gap-2 sm:flex-wrap">
             {sub === 'pending' && canManage && list.total > 0 && (
               <ConfirmDangerButton
                 icon={<Check className="h-3.5 w-3.5" />}
                 idleLabel={`Approve all (${list.total})`}
                 ariaLabel="Approve all pending requests"
                 confirmLabel="Approve"
-                collapseLabel={false}
+                collapseLabel
                 disabled={approvingAll}
                 onConfirm={() => void handleApproveAll()}
               />
             )}
-            <TabStrip aria-label="Request source filters">
+            {selectable && selected.size > 0 && (
+              <div className="hidden sm:flex items-center gap-2">
+                <TapeDeckButton
+                  size="sm"
+                  variant="amber"
+                  disabled={bulkBusy}
+                  onClick={() => void handleBulk('approve')}
+                  icon={<Check className="h-3.5 w-3.5" />}
+                >
+                  Approve selected ({selected.size})
+                </TapeDeckButton>
+                <ConfirmDangerButton
+                  icon={<X className="h-3.5 w-3.5" />}
+                  idleLabel={`Reject selected (${selected.size})`}
+                  ariaLabel="Reject selected requests"
+                  confirmLabel="Reject"
+                  collapseLabel={false}
+                  disabled={bulkBusy}
+                  onConfirm={() => void handleBulk('reject')}
+                />
+              </div>
+            )}
+            <TabStrip aria-label="Request source filters" className="min-w-0 flex-1 sm:flex-none">
               <TapeDeckButton
                 size="sm"
                 active={source === 'all' || !source}
@@ -591,6 +662,8 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
             columns={columns}
             list={list}
             getKey={getKey}
+            selectedKeys={selectable ? selected : undefined}
+            onSelectedKeysChange={selectable ? setSelected : undefined}
             sortKey="created_at"
             sortDir="desc"
             onSortChange={() => undefined}
@@ -626,9 +699,60 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
         isAdmin={isAdmin}
         onSubmit={issuesHook.submit}
       />
+      {bulkBarOpen && <div aria-hidden="true" className="sm:hidden" style={{ height: 'var(--bulk-sheet-offset, 0px)' }} />}
+      {bulkBarOpen && (
+        <section
+          ref={bulkBarRef}
+          aria-label="Bulk request actions"
+          style={{ bottom: 'var(--player-offset, 0px)' }}
+          className="fixed inset-x-0 z-30 flex items-center justify-between gap-2 border-t border-[#2a2a2a] bg-[#121212] p-2 pb-safe shadow-[0_-6px_16px_rgba(0,0,0,0.7)] sm:hidden"
+        >
+          <span className="min-w-0 truncate text-xs font-mono font-bold uppercase text-[#e5a00d]">
+            {selected.size} selected
+          </span>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <TapeDeckButton
+              size="sm"
+              variant="amber"
+              disabled={bulkBusy}
+              onClick={() => void handleBulk('approve')}
+              icon={<Check className="h-3.5 w-3.5" />}
+            >
+              Approve
+            </TapeDeckButton>
+            <TapeDeckButton
+              size="sm"
+              disabled={bulkBusy}
+              onClick={() => setConfirmBulkReject(true)}
+              icon={<X className="h-3.5 w-3.5" />}
+              aria-label="Reject selected requests"
+            >
+              Reject
+            </TapeDeckButton>
+            <TapeDeckButton size="sm" disabled={bulkBusy} onClick={clearSelection}>
+              Clear
+            </TapeDeckButton>
+          </div>
+        </section>
+      )}
+      <ConfirmDialog
+        isOpen={confirmBulkReject}
+        title="Reject requests"
+        confirmLabel="Reject"
+        busy={bulkBusy}
+        onConfirm={() => {
+          setConfirmBulkReject(false);
+          void handleBulk('reject');
+        }}
+        onCancel={() => setConfirmBulkReject(false)}
+      >
+        <p className="font-mono text-xs text-white">
+          {`Reject ${selected.size} selected ${selected.size === 1 ? 'request' : 'requests'}?`}
+        </p>
+      </ConfirmDialog>
       <IssueDetailModal
         issueId={viewIssueId}
-        isAdmin={false}
+        isAdmin={isAdmin}
         onClose={() => setViewIssueId(null)}
         onChanged={(changed) => {
           if (changed) issuesHook.patch(changed);

@@ -1,11 +1,16 @@
 import type { Schema } from '@/types/apiSchema';
 import type {
+  AlbumEditionApplyResponse,
+  AlbumEditionPreview,
+  AlbumEditionsResponse,
   DuplicateChoicesResponse,
   DuplicateResolveChoice,
   DuplicateResolveResponse,
   MatchApplyRequest,
   MatchApplyResponse,
   MatchSuggestionsResponse,
+  PhysicalFormat,
+  PhysicalPlan,
   StoredMatchApplyResponse,
   StoredMatchSuggestionsPage,
   WrongFilesResponse,
@@ -98,6 +103,24 @@ export async function toggleAlbumMonitored(albumId: number | string, monitored: 
   });
 }
 
+export async function setAlbumCollecting(albumId: number | string, collecting: boolean): Promise<AlbumItem> {
+  return apiRequest<AlbumItem>(`/api/library/albums/${albumId}/collecting`, {
+    method: 'PUT',
+    body: { collecting },
+  });
+}
+
+export async function setAlbumPhysical(
+  albumId: number | string,
+  formats: ReadonlyArray<PhysicalFormat>,
+  plan: PhysicalPlan | null
+): Promise<AlbumItem> {
+  return apiRequest<AlbumItem>(`/api/library/albums/${albumId}/physical`, {
+    method: 'PUT',
+    body: { formats: [...formats], plan },
+  });
+}
+
 export async function toggleTrackMonitored(trackId: number | string, monitored: boolean): Promise<void> {
   await apiRequest<void>(`/api/library/tracks/${trackId}/monitored`, {
     method: 'PUT',
@@ -126,6 +149,36 @@ export async function searchArtist(artistId: number | string): Promise<LidarrSea
 /** Lidarr mode only: queue a search for the album. */
 export async function searchAlbum(albumId: number | string): Promise<LidarrSearchResult> {
   return apiRequest<LidarrSearchResult>(`/api/library/albums/${albumId}/search`, { method: 'POST' });
+}
+
+/** Native mode, admin: search for the wanted songs of every selected album. */
+export async function searchAlbums(albumIds: ReadonlyArray<string | number>): Promise<Schema<'CommandResponse'>> {
+  return apiRequest<Schema<'CommandResponse'>>('/api/library/albums/search', {
+    method: 'POST',
+    body: { album_ids: albumIds.map(String) },
+  });
+}
+
+/** Native mode, admin: exclude every selected album. */
+export async function bulkExcludeAlbums(
+  albumIds: ReadonlyArray<string | number>,
+  reason?: string
+): Promise<Schema<'AlbumsExcludedResponse'>> {
+  return apiRequest<Schema<'AlbumsExcludedResponse'>>('/api/library/albums/bulk-exclude', {
+    method: 'POST',
+    body: { album_ids: albumIds.map(String), ...(reason ? { reason } : {}) },
+  });
+}
+
+/** Adds every selected album to a collection; albums already in it are skipped. */
+export async function addAlbumsToCollection(
+  collectionId: string,
+  albumIds: ReadonlyArray<string | number>
+): Promise<Schema<'CollectionAlbumsBulkResponse'>> {
+  return apiRequest<Schema<'CollectionAlbumsBulkResponse'>>(`/api/library/collections/${collectionId}/albums/bulk`, {
+    method: 'POST',
+    body: { album_ids: albumIds.map(String) },
+  });
 }
 
 /** Native mode, admin: blocklist the release behind an album's/track's files and queue a replacement search. */
@@ -445,6 +498,40 @@ export async function linkMbRelease(albumId: string | number, releaseMbid: strin
   });
 }
 
+export async function getAlbumEditions(
+  albumId: string | number,
+  signal?: AbortSignal
+): Promise<AlbumEditionsResponse> {
+  return apiRequest<AlbumEditionsResponse>(
+    `/api/library/albums/${encodeURIComponent(String(albumId))}/editions`,
+    { signal }
+  );
+}
+
+export async function previewAlbumEdition(
+  albumId: string | number,
+  releaseId: string,
+  signal?: AbortSignal
+): Promise<AlbumEditionPreview> {
+  return apiRequest<AlbumEditionPreview>(
+    `/api/library/albums/${encodeURIComponent(String(albumId))}/editions/${encodeURIComponent(releaseId)}/preview`,
+    { signal }
+  );
+}
+
+export async function applyAlbumEdition(
+  albumId: string | number,
+  releaseId: string
+): Promise<AlbumEditionApplyResponse> {
+  return apiRequest<AlbumEditionApplyResponse>(
+    `/api/library/albums/${encodeURIComponent(String(albumId))}/edition`,
+    {
+      method: 'POST',
+      body: { release_id: releaseId },
+    }
+  );
+}
+
 export async function getAcoustidContributions(signal?: AbortSignal): Promise<Schema<'AcoustidContributionsResponse'>> {
   return apiRequest<Schema<'AcoustidContributionsResponse'>>('/api/library/acoustid/contributions', { signal });
 }
@@ -465,4 +552,21 @@ export async function deleteLibraryFile(fileId: string): Promise<void> {
   await apiRequest<void>(`/api/library/files/${encodeURIComponent(fileId)}?delete_file_from_disk=true`, {
     method: 'DELETE',
   });
+}
+
+/**
+ * Moves an album's files to the recycle bin (admin, native mode); only `fileIds` when given. Seeding files are kept.
+ * With `unmonitor`, the tracks whose file was deleted stop being monitored.
+ */
+export async function deleteAlbumFiles(
+  albumId: number | string,
+  options: { fileIds?: string[]; unmonitor?: boolean } = {}
+): Promise<Schema<'AlbumDeleteFilesResponse'>> {
+  const body: { file_ids?: string[]; unmonitor?: boolean } = {};
+  if (options.fileIds) body.file_ids = options.fileIds;
+  if (options.unmonitor) body.unmonitor = true;
+  return apiRequest<Schema<'AlbumDeleteFilesResponse'>>(
+    `/api/library/albums/${encodeURIComponent(String(albumId))}/delete-files`,
+    { method: 'POST', body }
+  );
 }

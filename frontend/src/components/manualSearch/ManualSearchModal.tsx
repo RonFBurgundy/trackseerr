@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useState } from 'react';
 import { AlertTriangle, Check, Download, Loader2, RefreshCw, X } from 'lucide-react';
-import { useManualSearch } from '@/hooks/useManualSearch';
+import { parsePeerMeta, useManualSearch } from '@/hooks/useManualSearch';
 import type { ManualSearchFilter, ManualSearchSort, ManualSearchTarget, SearchRelease } from '@/types/manualSearch';
 import { CassetteLoader, ConfirmDialog, ListRow, ObsidianModal, StatusChip, TabStrip, TapeDeckButton, type ListRowAction } from '@/components/ui';
 import { ItemHistoryTimeline } from '@/components/library/ItemHistoryTimeline';
@@ -16,6 +16,8 @@ export interface ManualSearchModalProps {
   onToast: (msg: string, tone?: 'ok' | 'error') => void;
   /** Fires after a release was sent to a download client. */
   onGrabbed?: () => void;
+  /** Fires after the current release was rejected (blocklist + replacement search). */
+  onRejected?: () => void;
 }
 
 const FILTERS: ReadonlyArray<{ value: ManualSearchFilter; label: string }> = [
@@ -29,6 +31,7 @@ const SORTS: ReadonlyArray<{ value: ManualSearchSort; label: string }> = [
   { value: 'score', label: 'Score' },
   { value: 'size', label: 'Size' },
   { value: 'seeders', label: 'Seeders' },
+  { value: 'speed', label: 'Speed' },
   { value: 'age', label: 'Newest' },
 ];
 
@@ -82,6 +85,13 @@ function parsePackMeta(extra: unknown): ReleasePackMeta | null {
   };
 }
 
+/** Upload speed in bytes per second as `850 KB/s` or `1.2 MB/s`. */
+function formatSpeed(bytesPerSec: number): string {
+  if (bytesPerSec >= 1_000_000) return `${(bytesPerSec / 1_000_000).toFixed(1)} MB/s`;
+  if (bytesPerSec >= 1_000) return `${Math.round(bytesPerSec / 1_000)} KB/s`;
+  return `${Math.round(bytesPerSec)} B/s`;
+}
+
 function pathBasename(path: string): string {
   const normalized = path.replace(/\\/g, '/');
   const parts = normalized.split('/').filter(Boolean);
@@ -117,6 +127,7 @@ const StatusIcon: React.FC<{ release: SearchRelease }> = ({ release }) => {
 
 const ReleaseRow = React.memo<ReleaseRowProps>(({ release: r, expanded, busy, grabbed, onToggle, onGrab, onConfirmGrab }) => {
   const packMeta = parsePackMeta(r.extra);
+  const peer = parsePeerMeta(r.extra);
   const note = blocklistNote(r);
   const breakdown = r.breakdown ? Object.entries(r.breakdown) : [];
   const packTooltip = packMeta
@@ -152,6 +163,21 @@ const ReleaseRow = React.memo<ReleaseRowProps>(({ release: r, expanded, busy, gr
       {r.protocol === 'torrent' && r.seeders != null && (
         <StatusChip tone="neutral">{r.seeders} seeds</StatusChip>
       )}
+      {peer && peer.upload_speed > 0 && (
+        <StatusChip tone="neutral" className="!hidden sm:!inline-flex" title="This user's upload speed">
+          {formatSpeed(peer.upload_speed)}
+        </StatusChip>
+      )}
+      {peer &&
+        (peer.has_free_slot ? (
+          <StatusChip tone="success" title="This user can start sending right away">
+            Free slot
+          </StatusChip>
+        ) : (
+          <StatusChip tone="attention" title="Files waiting ahead of you in this user's queue">
+            Queue {peer.queue_length}
+          </StatusChip>
+        ))}
       {statusChip}
     </>
   );
@@ -186,6 +212,12 @@ const ReleaseRow = React.memo<ReleaseRowProps>(({ release: r, expanded, busy, gr
         {r.format_score !== 0 ? ` (format ${r.format_score})` : ''}
         {r.indexer_priority != null ? ` · Indexer priority ${r.indexer_priority}` : ''}
       </p>
+      {peer && (
+        <p className="text-neutral-400">
+          Soulseek user: {peer.upload_speed > 0 ? `${formatSpeed(peer.upload_speed)}, ` : ''}
+          {peer.has_free_slot ? 'free slot' : `${peer.queue_length} files in queue`}
+        </p>
+      )}
       {hasDetailChips && (
         <div className="flex flex-wrap gap-1">
           {packMeta && (
@@ -264,7 +296,7 @@ const ReleaseRow = React.memo<ReleaseRowProps>(({ release: r, expanded, busy, gr
 ReleaseRow.displayName = 'ReleaseRow';
 
 /** Interactive release search: every indexer is queried, results are ranked, and the admin picks one to grab. */
-export const ManualSearchModal: React.FC<ManualSearchModalProps> = ({ target, onClose, onToast, onGrabbed }) => {
+export const ManualSearchModal: React.FC<ManualSearchModalProps> = ({ target, onClose, onToast, onGrabbed, onRejected }) => {
   const search = useManualSearch(target, onToast, onGrabbed);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [confirmGrab, setConfirmGrab] = useState<SearchRelease | null>(null);
@@ -286,6 +318,8 @@ export const ManualSearchModal: React.FC<ManualSearchModalProps> = ({ target, on
 
   useEffect(() => {
     setTab('releases');
+    setExpandedId(null);
+    setConfirmGrab(null);
   }, [target]);
 
   useEffect(() => {
@@ -343,7 +377,7 @@ export const ManualSearchModal: React.FC<ManualSearchModalProps> = ({ target, on
               </TapeDeckButton>
             </TabStrip>
           )}
-          {historyEntity !== null && historyId !== null && (
+          {historyEntity !== null && historyId !== null && Boolean(target?.hasFiles) && (
             <RejectCurrentButton
               entity={historyEntity}
               entityId={historyId}
@@ -351,6 +385,7 @@ export const ManualSearchModal: React.FC<ManualSearchModalProps> = ({ target, on
               onDone={() => {
                 search.rerun();
                 setHistoryKey((k) => k + 1);
+                (onRejected ?? onGrabbed)?.();
               }}
             />
           )}

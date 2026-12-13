@@ -1,4 +1,5 @@
 import { apiRequest } from './apiClient';
+import type { Schema } from '@/types/apiSchema';
 import type {
   AccountInfo,
   AccountMediaServer,
@@ -72,4 +73,42 @@ export async function removeServerLogin(serverId: string): Promise<AccountMediaS
     `/api/account/media-servers/${encodeURIComponent(serverId)}`,
     { method: 'DELETE' }
   );
+}
+
+export type ConcertLocationResponse = Schema<'ConcertLocationResponse'>;
+export type ConcertLocationUpdate = Schema<'ConcertLocationUpdate'>;
+export type PlaceSearchResponse = Schema<'PlaceSearchResponse'>;
+export type CalendarFeedStatus = Schema<'CalendarFeedStatus'>;
+export type CalendarFeedCreated = Schema<'CalendarFeedCreated'>;
+
+export function getConcertLocation(): Promise<ConcertLocationResponse> {
+  return apiRequest<ConcertLocationResponse>('/api/account/location');
+}
+
+export function saveConcertLocation(payload: ConcertLocationUpdate): Promise<ConcertLocationResponse> {
+  return apiRequest<ConcertLocationResponse>('/api/account/location', { method: 'PUT', body: payload });
+}
+
+export function deleteConcertLocation(): Promise<ConcertLocationResponse> {
+  return apiRequest<ConcertLocationResponse>('/api/account/location', { method: 'DELETE' });
+}
+
+export function searchConcertPlaces(query: string, signal?: AbortSignal): Promise<PlaceSearchResponse> {
+  return apiRequest<PlaceSearchResponse>(
+    `/api/account/location/search?q=${encodeURIComponent(query)}`,
+    { signal }
+  );
+}
+
+export function getCalendarFeedStatus(): Promise<CalendarFeedStatus> {
+  return apiRequest<CalendarFeedStatus>('/api/account/calendar-feed');
+}
+
+/** Creates the private feed link, or rotates it (the old link stops working). The path is returned only once. */
+export function createCalendarFeed(): Promise<CalendarFeedCreated> {
+  return apiRequest<CalendarFeedCreated>('/api/account/calendar-feed', { method: 'POST' });
+}
+
+export function disableCalendarFeed(): Promise<CalendarFeedStatus> {
+  return apiRequest<CalendarFeedStatus>('/api/account/calendar-feed', { method: 'DELETE' });
 }

@@ -13,8 +13,10 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, s
 from pydantic import BaseModel, Field
 
 from trackseerr.acquisition_coordinator import acquisition_coordinator
+from trackseerr.collecting import resolve_request_catalog_ids
 from trackseerr.redaction import redact_text
 from trackseerr.api.dependencies import (
+    actor_id,
     get_config,
     get_current_user,
     get_db,
@@ -28,6 +30,7 @@ from trackseerr.api.routes.activity import SORT_DIR_PATTERN
 from trackseerr.api.schemas.requests import (
     BatchCreatedResponse,
     BulkApproveResult,
+    BulkRejectResult,
     RequestDeleted,
     RequestIndexResponse,
     RequestListResponse,
@@ -49,9 +52,12 @@ from trackseerr.models import (
 )
 from trackseerr.notifications import notification_dispatcher
 from trackseerr.request_submission import (
+    COLLECTING_MESSAGE,
+    record_collecting_outcome,
     MAX_BATCH_ITEMS,
     RequestRejected,
     record_request_event,
+    start_collecting_request,
     submit_batch_requests,
     submit_track_request,
 )
@@ -72,6 +78,7 @@ class CreateMusicRequestBody(BaseModel):
     release_date: Optional[str] = None
     foreign_id: Optional[str] = None
     preview_url: Optional[str] = None
+    collecting: bool = False  # admin only, albums only, native mode only: "Getting it myself", no search
 
 
 class BatchCreateMusicRequestBody(BaseModel):
@@ -204,6 +211,7 @@ def create_request(
             foreign_id=body.foreign_id,
             preview_url=body.preview_url,
             lidarr_client=lidarr_client,
+            collecting=body.collecting,
         )
     except RequestRejected as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
@@ -269,6 +277,7 @@ def create_batch_requests(  # noqa: C901
     except RequestRejected as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
     created_items: list[dict[str, Any]] = [sub.request for sub in submissions]
+    collecting_ids = {str(sub.request["id"]) for sub in submissions if sub.collecting}
 
     for created in created_items:
         # Dispatch notification events
@@ -277,8 +286,9 @@ def create_batch_requests(  # noqa: C901
             notification_data["username"] = current_user.get("username")
         if not notification_data.get("requested_by") and notification_data.get("user_id"):
             notification_data["requested_by"] = notification_data["user_id"]
-        if current_user.get("id"):
-            notification_data["actor_user_id"] = str(current_user["id"])
+        uid = actor_id(current_user)
+        if uid is not None:
+            notification_data["actor_user_id"] = uid
         notification_dispatcher.dispatch(NotificationEvent.REQUEST_CREATED, data=notification_data, db=db)
         if created.get("status") in (RequestStatus.PROCESSING.value, "processing"):
             notification_dispatcher.dispatch(NotificationEvent.REQUEST_APPROVED, data=notification_data, db=db)
@@ -309,13 +319,19 @@ def create_batch_requests(  # noqa: C901
         def _native_batch() -> None:
             if not native_is_configured(db):
                 return
-            actor_user_id = _actor_id(current_user)
+            actor_user_id = actor_id(current_user)
             fallback_username = current_user.get("username")
             for created in processing_items:
                 req_with_user = (
                     created if created.get("username") else {**created, "username": fallback_username}
                 )
-                _native_dispatch_one(db, req_with_user, actor_user_id, trigger_kind=None)
+                _native_dispatch_one(
+                    db,
+                    req_with_user,
+                    actor_user_id,
+                    trigger_kind=None,
+                    collecting=str(created["id"]) in collecting_ids,
+                )
 
         try:
             run_for_mode(db, native=_native_batch, lidarr=_lidarr_batch)
@@ -323,11 +339,6 @@ def create_batch_requests(  # noqa: C901
             logger.warning("Library manager kept changing; %d approved request(s) stay in processing", len(processing_items))
 
     return {"created": created_items, "count": len(created_items)}
-
-
-def _actor_id(user: dict[str, Any]) -> Optional[str]:
-    uid = user.get("id")
-    return str(uid) if uid and uid != "api_key_user" else None
 
 
 # Approval searches run one at a time so approving many requests doesn't fire many indexer searches at once.
@@ -342,6 +353,12 @@ class BulkApprovePayload(BaseModel):
 
     ids: Optional[list[str]] = Field(None, max_length=1000)
     source: Optional[str] = Field(None, max_length=32)
+
+
+class BulkRejectPayload(BaseModel):
+    """Ids are required: there is no "reject everything" form."""
+
+    ids: list[str] = Field(..., min_length=1, max_length=1000)
 
 
 def _lidarr_item(req: dict[str, Any]) -> dict[str, Any]:
@@ -361,6 +378,7 @@ def _native_dispatch_one(
     actor_user_id: Optional[str],
     *,
     trigger_kind: Optional[str] = TRIGGER_REQUEST_APPROVED,
+    collecting: bool = False,
 ) -> None:
     request_id = req["id"]
     try:
@@ -372,6 +390,9 @@ def _native_dispatch_one(
         )
     except Exception as e:
         logger.error("Error seeding catalog for approved request %s (%s)", request_id, type(e).__name__)
+    if collecting:
+        start_collecting_request(db, request_id)
+        return
     if until := request_unreleased_until(db, req):
         msg = f"Waiting for release on {until}"
         if req.get("status_reason") != "unreleased" or req.get("status_message") != msg:
@@ -381,6 +402,7 @@ def _native_dispatch_one(
                 logger.warning("Failed to record unreleased outcome for request %s: %s", request_id, exc)
         logger.info("Not released until %s; will search after release", until)
         return
+    req_track_id, req_album_id = resolve_request_catalog_ids(db, req)
     try:
         grab_res = acquisition_coordinator.search_and_grab(
             artist=req["artist"],
@@ -389,10 +411,14 @@ def _native_dispatch_one(
             item_type=req.get("item_type", "track"),
             request_id=request_id,
             db=db,
+            track_id=req_track_id,
+            album_id=req_album_id,
             trigger=request_trigger(db, req, kind=trigger_kind, actor_user_id=actor_user_id),
         )
         if grab_res.get("success"):
             logger.info("Native acquisition grabbed approved request %s (%s - %s)", request_id, req["artist"], req["title"])
+        elif grab_res.get("collecting"):
+            record_collecting_outcome(db, request_id)
         else:
             logger.info("Native acquisition found no match for approved request %s: %s", request_id, grab_res.get("message"))
     except Exception as e:  # coordinator drivers raise heterogeneous errors; the request stays approved
@@ -446,14 +472,15 @@ def _mark_approved(db: Database, req: dict[str, Any], current_user: dict[str, An
     updated = db.get_request(request_id)
     record_request_event(
         db, "request_approved", req, message="Approved",
-        actor_user_id=_actor_id(current_user),
+        actor_user_id=actor_id(current_user),
     )
     res_req = updated or req
     dispatch_data = dict(res_req)
     if not dispatch_data.get("requested_by") and dispatch_data.get("user_id"):
         dispatch_data["requested_by"] = dispatch_data["user_id"]
-    if current_user.get("id"):
-        dispatch_data["actor_user_id"] = str(current_user["id"])
+    uid = actor_id(current_user)
+    if uid is not None:
+        dispatch_data["actor_user_id"] = uid
     notification_dispatcher.dispatch(NotificationEvent.REQUEST_APPROVED, data=dispatch_data, db=db)
     return res_req
 
@@ -473,7 +500,7 @@ def approve_request(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Request not found")
 
     res_req = _mark_approved(db, req, current_user)
-    background_tasks.add_task(_dispatch_approved, db, config, [req], _actor_id(current_user), lidarr_client)
+    background_tasks.add_task(_dispatch_approved, db, config, [req], actor_id(current_user), lidarr_client)
     return res_req
 
 
@@ -500,8 +527,47 @@ def bulk_approve_requests(
         _mark_approved(db, req, current_user)
         approved.append(req)
     if approved:
-        background_tasks.add_task(_dispatch_approved, db, config, approved, _actor_id(current_user), lidarr_client)
+        background_tasks.add_task(_dispatch_approved, db, config, approved, actor_id(current_user), lidarr_client)
     return {"approved": len(approved), "skipped": skipped}
+
+
+def _reject_one(db: Database, req: dict[str, Any], current_user: dict[str, Any]) -> dict[str, Any]:
+    """Marks ``req`` rejected, records the decline event and notifies; returns the updated row."""
+    request_id = req["id"]
+    db.update_request_status(request_id, RequestStatus.REJECTED)
+    updated = db.get_request(request_id)
+    record_request_event(
+        db, "request_declined", req, message="Declined",
+        actor_user_id=actor_id(current_user),
+    )
+    res_req = updated or req
+    dispatch_data = dict(res_req)
+    if not dispatch_data.get("requested_by") and dispatch_data.get("user_id"):
+        dispatch_data["requested_by"] = dispatch_data["user_id"]
+    uid = actor_id(current_user)
+    if uid is not None:
+        dispatch_data["actor_user_id"] = uid
+    notification_dispatcher.dispatch(NotificationEvent.REQUEST_REJECTED, data=dispatch_data, db=db)
+    return res_req
+
+
+@router.post("/bulk-reject", response_model=BulkRejectResult, response_model_exclude_unset=True)
+def bulk_reject_requests(
+    body: BulkRejectPayload,
+    db: Database = Depends(get_db),
+    current_user: dict[str, Any] = Depends(require_admin_or_permission(UserPermission.MANAGE_REQUESTS)),
+) -> dict[str, int]:
+    """Rejects the given pending requests; missing or non-pending ids are skipped."""
+    rejected = 0
+    skipped = 0
+    for request_id in body.ids:
+        req = db.get_request(request_id)
+        if not req or req.get("status") != RequestStatus.PENDING:
+            skipped += 1
+            continue
+        _reject_one(db, req, current_user)
+        rejected += 1
+    return {"rejected": rejected, "skipped": skipped}
 
 
 @router.post("/{request_id}/reject", response_model=RequestRecord, response_model_exclude_unset=True)
@@ -515,20 +581,7 @@ def reject_request(
     if not req:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Request not found")
 
-    db.update_request_status(request_id, RequestStatus.REJECTED)
-    updated = db.get_request(request_id)
-    record_request_event(
-        db, "request_declined", req, message="Declined",
-        actor_user_id=_actor_id(current_user),
-    )
-    res_req = updated or req
-    dispatch_data = dict(res_req)
-    if not dispatch_data.get("requested_by") and dispatch_data.get("user_id"):
-        dispatch_data["requested_by"] = dispatch_data["user_id"]
-    if current_user.get("id"):
-        dispatch_data["actor_user_id"] = str(current_user["id"])
-    notification_dispatcher.dispatch(NotificationEvent.REQUEST_REJECTED, data=dispatch_data, db=db)
-    return res_req
+    return _reject_one(db, req, current_user)
 
 
 @router.delete("/{request_id}", response_model=RequestDeleted, response_model_exclude_unset=True)
@@ -644,6 +697,7 @@ def retry_request(
         download_id: Optional[str] = None
         msg = "Acquisition initiated"
         if native_is_configured(db):
+            req_track_id, req_album_id = resolve_request_catalog_ids(db, req)
             try:
                 grab_res = acquisition_coordinator.search_and_grab(
                     artist=clean_artist,
@@ -652,7 +706,9 @@ def retry_request(
                     item_type=item_type,
                     request_id=request_id,
                     db=db,
-                    trigger=request_trigger(db, req, kind=TRIGGER_RETRY, actor_user_id=_actor_id(_admin)),
+                    track_id=req_track_id,
+                    album_id=req_album_id,
+                    trigger=request_trigger(db, req, kind=TRIGGER_RETRY, actor_user_id=actor_id(_admin)),
                 )
                 if grab_res.get("success"):
                     grabbed = True
@@ -664,6 +720,9 @@ def retry_request(
                         clean_artist,
                         clean_title,
                     )
+                elif grab_res.get("collecting"):
+                    msg = COLLECTING_MESSAGE
+                    record_collecting_outcome(db, request_id)
                 else:
                     msg = grab_res.get("message") or "No matching release found on indexers"
                     logger.info(

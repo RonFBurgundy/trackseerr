@@ -30,6 +30,7 @@ export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const rootId = useId();
   const stagingId = useId();
+  const inboxId = useId();
   const importModeId = useId();
   const hardlinkTagsId = useId();
   const seedActionId = useId();
@@ -175,6 +176,41 @@ export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({
           </div>
         </AdvancedSetting>
 
+        <div className="col-span-full space-y-4">
+          <div>
+            <label htmlFor={inboxId} className={labelClass}>Inbox folder</label>
+            <input
+              id={inboxId}
+              name="inbox_folder_path"
+              type="text"
+              value={settings?.inbox_folder_path || ''}
+              onChange={(e) => onChange((prev) => (prev ? { ...prev, inbox_folder_path: e.target.value } : null))}
+              placeholder="Optional, for example /inbox"
+              className={`${inputClass} font-mono`}
+            />
+            <SettingHelp more="Files there go through the same matching, tagging and naming as downloads. Folders that don't clearly match one album wait for Manual import. It can never be inside your library.">
+              For CD rips and music you bought. Checked every 15 minutes.
+            </SettingHelp>
+          </div>
+
+          <div className="flex flex-col justify-end">
+            <div className="flex items-center justify-between pb-2">
+              <span className="text-xs font-mono text-neutral-300">Import the inbox automatically</span>
+              <TactileSwitch
+                checked={settings?.inbox_auto_import ?? true}
+                onChange={(val) =>
+                  onChange((prev) => (prev ? { ...prev, inbox_auto_import: val } : null))
+                }
+                disabled={!settings?.inbox_folder_path?.trim()}
+                ariaLabel="Import the inbox automatically"
+              />
+            </div>
+            <SettingHelp>
+              Off: every inbox folder waits for Manual import.
+            </SettingHelp>
+          </div>
+        </div>
+
         <div className="col-span-full">
           <NamingFormatsEditor
             value={{
@@ -205,7 +241,7 @@ export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({
                         onChange={(val) =>
                           onChange((prev) => (prev ? { ...prev, keep_compilations_together: val } : null))
                         }
-                        label="Keep compilations together"
+                        ariaLabel="Keep compilations together"
                       />
                     </div>
                     <SettingHelp>
@@ -225,7 +261,7 @@ export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({
                             prev ? { ...prev, compilation_album_artist: val ? 'series_label' : 'various' } : null
                           )
                         }
-                        label="Name compilations by series or label"
+                        ariaLabel="Name compilations by series or label"
                       />
                     </div>
                     <SettingHelp more="Each song keeps its own artist. Run Retag to apply.">
@@ -336,7 +372,7 @@ export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({
                 <TactileSwitch
                   checked={settings?.write_audio_tags ?? true}
                   onChange={(val) => onChange((prev) => (prev ? { ...prev, write_audio_tags: val } : null))}
-                  label="Write Tags"
+                  ariaLabel="Write Tags"
                 />
               </div>
               <div className="flex items-center justify-between gap-3 py-1">
@@ -344,7 +380,7 @@ export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({
                 <TactileSwitch
                   checked={settings?.embed_artwork ?? true}
                   onChange={(val) => onChange((prev) => (prev ? { ...prev, embed_artwork: val } : null))}
-                  label="Embed Artwork"
+                  ariaLabel="Embed Artwork"
                 />
               </div>
             </div>
@@ -392,7 +428,7 @@ export const MediaFoldersPanel: React.FC<MediaFoldersPanelProps> = ({
                     name="allow_multiple_editions"
                     checked={settings?.allow_multiple_editions ?? false}
                     onChange={(val) => onChange((prev) => (prev ? { ...prev, allow_multiple_editions: val } : null))}
-                    label="Keep the same song from more than one release"
+                    ariaLabel="Keep the same song from more than one release"
                   />
                 </div>
                 <SettingHelp>

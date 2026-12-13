@@ -138,6 +138,10 @@ def _match_one_album(
     album: dict[str, Any],
     counts: dict[str, int],
 ) -> None:
+    if album.get("edition_pinned"):
+        counts["pinned"] = counts.get("pinned", 0) + 1
+        return
+
     raw_tracks = db.list_library_tracks(album_id=album["id"], limit=1000)
     owned = [t for t in raw_tracks if t.get("has_file")]
     if not owned and not any("has_file" in t for t in raw_tracks):
@@ -540,7 +544,7 @@ def _repair_one_placeholder_album(db: Any, enricher: Any, album: dict[str, Any],
     counts["albums"] += 1
     if str(album.get("mb_release_group_id") or "").strip() or str(album.get("mb_release_id") or "").strip():
         db.set_album_mb_release_group_id(album_id, "")
-        db.set_album_mb_release_id(album_id, "")
+        db.set_album_edition(album_id, "", pinned=False)
         counts["unlinked"] += 1
 
     artist = db.get_library_artist(str(album["artist_id"])) or {}

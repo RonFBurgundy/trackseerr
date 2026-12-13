@@ -44,7 +44,7 @@ export const AlbumTile: React.FC<AlbumTileProps> = React.memo(({ album, ledState
     <span className="absolute right-1 top-1 z-10 flex h-[14px] w-[14px] items-center justify-center rounded-[3px] border border-[#1f1f1f] bg-[#0d0d0d]/90 shadow-[inset_0_1px_2px_rgba(0,0,0,0.8)]">
       <MonitorLed state={ledState} className="!h-[7px] !w-[7px]" />
     </span>
-    <div className="aspect-square w-full bg-[var(--bg-surface-elevated)] flex items-center justify-center overflow-hidden">
+    <div className="relative aspect-square w-full bg-[var(--bg-surface-elevated)] flex items-center justify-center overflow-hidden">
       <CoverImage
         src={album.cover_url ? tileArtSources(album.cover_url).src : null}
         srcSet={album.cover_url ? tileArtSources(album.cover_url).srcSet : undefined}

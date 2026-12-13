@@ -29,6 +29,7 @@ export interface DiscoveryTrackModalProps {
   onRequestAlbum: (item: DiscoveryItem) => void;
   onOpenArtist: (discoveryId: string) => void;
   onOpenAlbum: (albumDiscoveryId: string) => void;
+  isAdmin?: boolean;
 }
 
 function formatTrackDuration(seconds: number | null | undefined): string {
@@ -66,6 +67,7 @@ export const DiscoveryTrackModal: React.FC<DiscoveryTrackModalProps> = ({
   onRequestAlbum,
   onOpenArtist,
   onOpenAlbum,
+  isAdmin = false,
 }) => {
   const title = detail?.title || track.title;
   const artist = detail?.artist || track.artist || '';
@@ -76,7 +78,9 @@ export const DiscoveryTrackModal: React.FC<DiscoveryTrackModalProps> = ({
   const previewUrl = detail?.preview_url ?? track.preview_url ?? undefined;
   const releaseDate = detail?.release_date ?? track.release_date ?? undefined;
 
-  const rawTrackStatus = effectiveStatus(detail?.status ?? track.status, track.id, requestedIds);
+  const requestId = detail ? detail.request_id : track.request_id;
+  const requestStatus = detail ? detail.request_status : track.request_status;
+  const rawTrackStatus = effectiveStatus(detail?.status ?? track.status, track.id, requestedIds, requestId, requestStatus);
   const trackBusy = requestingId === track.id;
   const albumStatus = albumId ? effectiveStatus(detail?.album_status, albumId, requestedIds) : 'none';
   const albumBusy = albumId ? requestingId === albumId : false;
@@ -84,6 +88,7 @@ export const DiscoveryTrackModal: React.FC<DiscoveryTrackModalProps> = ({
     !isOwnedStatus(rawTrackStatus) && !isActiveStatus(rawTrackStatus) && isActiveStatus(albumStatus)
       ? albumStatus
       : rawTrackStatus;
+  const effectiveTrackRequestStatus = status === rawTrackStatus ? requestStatus : detail?.album_request_status;
   // Reports are about media we have, so only for tracks that are in the library.
   const canReport = isOwnedStatus(status) || status === 'partial';
   const isPlaying = currentPreviewTrackId === track.id && isPreviewPlaying;
@@ -102,7 +107,17 @@ export const DiscoveryTrackModal: React.FC<DiscoveryTrackModalProps> = ({
   };
   const albumItem: DiscoveryItem | null =
     albumId && albumTitle
-      ? { id: albumId, title: albumTitle, artist, album: albumTitle, cover_url: cover, release_date: releaseDate, type: 'album', artist_discovery_id: artistId }
+      ? {
+          id: albumId,
+          title: albumTitle,
+          artist,
+          album: albumTitle,
+          cover_url: cover,
+          release_date: releaseDate,
+          type: 'album',
+          artist_discovery_id: artistId,
+          request_status: detail?.album_request_status ?? undefined,
+        }
       : null;
 
   const position =
@@ -123,6 +138,8 @@ export const DiscoveryTrackModal: React.FC<DiscoveryTrackModalProps> = ({
             <ProfileRequestButton
               size="md"
               status={albumStatus}
+              requestStatus={albumItem.request_status}
+              isAdmin={isAdmin}
               busy={albumBusy}
               label="Request Full Album"
               onRequest={() => onRequestAlbum(albumItem)}
@@ -131,6 +148,8 @@ export const DiscoveryTrackModal: React.FC<DiscoveryTrackModalProps> = ({
           <ProfileRequestButton
             size="md"
             status={status}
+            requestStatus={effectiveTrackRequestStatus}
+            isAdmin={isAdmin}
             busy={trackBusy}
             label="Request Track"
             onRequest={() => onRequestTrack(trackItem)}
@@ -170,7 +189,7 @@ export const DiscoveryTrackModal: React.FC<DiscoveryTrackModalProps> = ({
               </p>
             )}
             <div className="flex flex-wrap items-center gap-2 pt-1">
-              <ProfileStatusBadge status={status} />
+              <ProfileStatusBadge status={status} requestStatus={effectiveTrackRequestStatus} isAdmin={isAdmin} />
               {detail?.explicit && (
                 <span className="rounded-[2px] border border-neutral-600 px-1.5 py-0.5 font-mono text-micro font-bold text-neutral-300" title="Explicit">
                   E

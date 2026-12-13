@@ -453,18 +453,33 @@ class TestActions:
             protocol="torrent", artist="The Beatles", album="Abbey Road",
         )
         issue = _create(client, hdr["admin"], issue_type="wrong_release", album_id="alb-1")
-        with patch.object(issues_mod.wanted_routes, "search_tracks_for_replacement", return_value={"queued": 2}) as search:
+        with patch.object(issues_mod.backlog_worker, "queue_album_replacement", return_value={"queued": 1}) as search:
             res = self._action(client, hdr["admin"], issue["id"], "blocklist_and_research")
         assert res.status_code == 200, res.text
         assert res.json()["result"]["release"] == "Bad.Release.FLAC"
-        assert search.called and search.call_args.kwargs["require_better"] is False
+        assert search.call_count == 1 and search.call_args.args[1] == "alb-1"
         assert test_db.is_blocklisted(release_title="Bad.Release.FLAC")
         assert test_db.list_issue_comments(issue["id"])[-1]["body"] == "Admin ran: Blocklist release and search again"
         assert res.json()["issue"]["status"] == "in_progress"
 
+    def test_track_issue_blocklist_and_research_stays_per_track(self, client, hdr, library, test_db):
+        test_db.record_download_event(
+            "imported", album_id="alb-1", release_title="Bad.Release.FLAC", info_hash="ABCDEF", indexer="ix",
+            protocol="torrent", artist="The Beatles", album="Abbey Road",
+        )
+        track_id = test_db.list_library_tracks(album_id="alb-1", limit=1)[0]["id"]
+        issue = _create(client, hdr["admin"], issue_type="wrong_release", album_id="alb-1", track_id=track_id)
+        with (
+            patch.object(issues_mod.backlog_worker, "queue_album_replacement") as album_search,
+            patch.object(issues_mod.wanted_routes, "search_tracks_for_replacement", return_value={"queued": 2}) as search,
+        ):
+            res = self._action(client, hdr["admin"], issue["id"], "blocklist_and_research")
+        assert res.status_code == 200, res.text
+        assert search.called and not album_search.called
+
     def test_blocklist_and_research_409_when_source_unknown(self, client, hdr, library, test_db):
         issue = _create(client, hdr["admin"], issue_type="wrong_release", album_id="alb-1")
-        with patch.object(issues_mod.wanted_routes, "search_tracks_for_replacement") as search:
+        with patch.object(issues_mod.backlog_worker, "queue_album_replacement") as search:
             res = self._action(client, hdr["admin"], issue["id"], "blocklist_and_research")
         assert res.status_code == 409 and "not on record" in res.json()["detail"]
         search.assert_not_called()

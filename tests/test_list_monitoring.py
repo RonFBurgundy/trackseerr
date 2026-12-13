@@ -607,9 +607,31 @@ def test_backlog_skips_applied_tracks_of_album_mode_but_searches_unapplied(db):
 def test_backlog_end_to_end_album_mode_searches_the_monitored_catalog_track_not_a_lone_track(db):
     _playlist(db, "album")
     apply_playlist_missing(db, None, "pl-1", enricher=make_enricher())
+    album_id = db.get_library_album_by_release_group_id(RG)["id"]
+
+    # First sweep: every monitored song is missing, so the catalog album is searched once as a whole.
     calls = _backlog_calls(db)
-    assert calls and all(c.get("track_id") for c in calls)  # catalog tracks only, never the playlist's lone track
-    assert sorted(c["title"] for c in calls) == ["Airbag", "Paranoid Android"]
+    assert len(calls) == 1
+    assert calls[0]["item_type"] == "album"
+    assert calls[0]["album_id"] == album_id
+    assert calls[0]["title"] == "OK Computer"
+    assert not calls[0].get("track_id")
+
+    # After two album attempts (spaced apart) the songs are searched too, still the catalog tracks only.
+    for i in range(2):
+        db.record_search(
+            source_name="slskd", source_type="slskd", query_artist="Radiohead", query_title="OK Computer", rung=1,
+            album_id=album_id,
+        )
+        db.conn.execute(
+            "UPDATE search_log SET created_at = datetime('now', ?) WHERE id = last_insert_rowid()", (f"-{(i + 1) * 60} minutes",)
+        )
+    db.conn.commit()
+    calls = _backlog_calls(db)
+    track_calls = [c for c in calls if c["item_type"] == "track"]
+    assert sorted(c["title"] for c in track_calls) == ["Airbag", "Paranoid Android"]
+    assert all(c.get("track_id") and c["album_id"] == album_id for c in track_calls)
+    assert all(c["item_type"] == "album" or c.get("track_id") for c in calls)  # never the playlist's lone track
 
 
 # ------------------------------------------------------------------ import list sync

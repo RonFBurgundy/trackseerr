@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { Compass, Disc, Loader2, Plus } from 'lucide-react';
 import { MachinedCard, StatusMessage, TapeDeckButton } from '@/components/ui';
 import { CoverImage } from './CoverImage';
@@ -11,18 +11,20 @@ import {
   profileAlbumToDiscography,
   profileAlbumToItem,
   releaseYear,
+  resolveItemStatus,
 } from '@/components/discovery';
 import { useArtistProfile } from '@/hooks/useArtistProfile';
+import { useAlbumCollecting } from '@/hooks/useAlbumCollecting';
 import { useDiscoveryAlbum } from '@/hooks/useDiscoveryAlbum';
 import { useDiscoveryTrack } from '@/hooks/useDiscoveryTrack';
 import { useProfileRequests } from '@/hooks/useProfileRequests';
 import type { UseIssuesReturn } from '@/hooks/useIssues';
-import type { ArtistDiscographyAlbum, ArtistProfileAlbum, AudioPreviewTrack, DiscoveryItem, DiscoveryStatus } from '@/types/models';
+import type { ArtistDiscographyAlbum, ArtistProfileAlbum, AudioPreviewTrack, DiscoveryItem, DiscoveryStatus, RequestItemOptions } from '@/types/models';
 
 export interface ArtistRestOfDiscographyProps {
   /** Library artist id of the page this renders on (admin-only endpoint). */
   libraryArtistId: string;
-  onRequestItem: (item: DiscoveryItem) => Promise<void>;
+  onRequestItem: (item: DiscoveryItem, options?: RequestItemOptions) => Promise<void>;
   onRequestDiscography: (artist: string, albums: ArtistDiscographyAlbum[]) => Promise<void>;
   onViewInDiscover: (discoveryId: string) => void;
   /** Release detail modal wiring, shared with Discover. */
@@ -33,10 +35,10 @@ export interface ArtistRestOfDiscographyProps {
   onDropOptimistic?: (ids: readonly string[]) => void;
   onAlbumAdded?: () => void;
   issuesHook: UseIssuesReturn;
+  onToast: (message: string, tone?: 'ok' | 'error') => void;
+  /** Admin in native mode: the album window offers "Getting it myself". */
+  canCollect: boolean;
 }
-
-/** Statuses that still offer the add button (and join the bulk add). */
-const ACTIONABLE: ReadonlySet<string> = new Set(['missing', 'none', 'rejected']);
 
 /**
  * Admin-only artist page section: known releases of the artist that are not matched to any library album row, i.e. the
@@ -56,17 +58,26 @@ export const ArtistRestOfDiscography: React.FC<ArtistRestOfDiscographyProps> = (
   onDropOptimistic,
   onAlbumAdded,
   issuesHook,
+  onToast,
+  canCollect,
 }) => {
   const target = useMemo(() => ({ libraryArtistId }), [libraryArtistId]);
   const { profile, isLoading, error, refetch } = useArtistProfile(target);
+  const refreshAlbumRef = useRef<() => Promise<void>>(async () => {});
   const handleDone = useCallback(async (): Promise<void> => {
     await refetch();
     onAlbumAdded?.();
   }, [refetch, onAlbumAdded]);
+  const handleCollectingDone = useCallback(async (): Promise<void> => {
+    await handleDone();
+    await refreshAlbumRef.current();
+  }, [handleDone]);
+  const collecting = useAlbumCollecting({ onRequest: onRequestItem, onToast, onDone: handleCollectingDone });
   const requests = useProfileRequests({ onRequest: onRequestItem, onRequestDiscography, onDone: handleDone });
   const { requestItem, requestMany, busyIds } = requests;
   const albumDetail = useDiscoveryAlbum(onDropOptimistic);
   const { open: openAlbum, close: closeAlbum } = albumDetail;
+  refreshAlbumRef.current = albumDetail.refresh;
   const trackDetail = useDiscoveryTrack();
   const { open: openTrack, close: closeTrack } = trackDetail;
 
@@ -97,7 +108,7 @@ export const ArtistRestOfDiscography: React.FC<ArtistRestOfDiscographyProps> = (
   }, [profile]);
 
   const requestable = useMemo(
-    () => releases.filter((a) => ACTIONABLE.has(effectiveStatus(a.status, a.id, requestedIds))),
+    () => releases.filter((a) => resolveItemStatus(a, requestedIds).request === 'requestable'),
     [releases, requestedIds]
   );
   const artistName = profile?.artist.name ?? '';
@@ -182,7 +193,7 @@ export const ArtistRestOfDiscography: React.FC<ArtistRestOfDiscographyProps> = (
         ) : (
           <ul className="divide-y divide-[#1f1f1f] overflow-hidden rounded-[4px] border border-[#1f1f1f]">
             {releases.map((a) => {
-              const status = effectiveStatus(a.status, a.id, requestedIds);
+              const status = effectiveStatus(a.status, a.id, requestedIds, a.request_id, a.request_status);
               const meta = [releaseYear(a.release_date), a.record_type].filter(Boolean).join(' / ');
               return (
                 <li key={a.id} className="flex items-center gap-2 p-2 sm:gap-3 sm:p-2.5">
@@ -213,9 +224,11 @@ export const ArtistRestOfDiscography: React.FC<ArtistRestOfDiscographyProps> = (
                       {meta && <p className="truncate font-mono text-tiny text-neutral-500">{meta}</p>}
                     </div>
                   </button>
-                  <ProfileStatusBadge status={status} className="hidden sm:inline-flex" />
+                  <ProfileStatusBadge status={status} requestStatus={a.request_status} isAdmin className="hidden sm:inline-flex" />
                   <ProfileRequestButton
                     status={status}
+                    requestStatus={a.request_status}
+                    isAdmin
                     busy={busyIds.has(a.id)}
                     label="Add & monitor"
                     onRequest={() => addRelease(profileAlbumToItem(a, status))}
@@ -246,6 +259,10 @@ export const ArtistRestOfDiscography: React.FC<ArtistRestOfDiscographyProps> = (
           onRequestTrack={addRelease}
           onOpenTrack={(item) => void openTrack(item)}
           onOpenArtist={viewInDiscover}
+          canCollect={canCollect}
+          collectingBusy={collecting.busy}
+          onSetCollecting={(next) => albumDetail.album ? collecting.setCollecting(albumDetail.album, next) : Promise.resolve(false)}
+          isAdmin
         />
       )}
       {openedTrack && (
@@ -269,6 +286,7 @@ export const ArtistRestOfDiscography: React.FC<ArtistRestOfDiscographyProps> = (
           onRequestAlbum={addRelease}
           onOpenArtist={viewInDiscover}
           onOpenAlbum={openAlbumOfTrack}
+          isAdmin
         />
       )}
     </MachinedCard>

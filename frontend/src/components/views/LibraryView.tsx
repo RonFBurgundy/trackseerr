@@ -1,10 +1,9 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { CheckSquare, Disc, FileText, FileWarning, Copy, FolderInput, HardDrive, Layers, Loader2, Music, RefreshCw, SlidersHorizontal, Tag, User, UserPlus, X } from 'lucide-react';
+import { Disc, Layers, Music, User, X } from 'lucide-react';
 import type { UseLibraryReturn, LibraryTab } from '@/hooks/useLibrary';
 import type { AppRoute, LibraryRoute, NavigateOptions } from '@/hooks/useAppRoute';
 import { useLibraryDrilldown } from '@/hooks/useLibraryDrilldown';
-import type { AlbumItem, ArtistDiscographyAlbum, AudioPreviewTrack, DiscoveryItem, DiscoveryStatus, User as UserModel } from '@/types/models';
-import { useAddToCollection } from '@/hooks/useAddToCollection';
+import type { AlbumItem, ArtistDiscographyAlbum, AudioPreviewTrack, DiscoveryItem, DiscoveryStatus, RequestItemOptions, User as UserModel } from '@/types/models';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { useLibraryManager } from '@/hooks/useLibraryManager';
 import { useLibrarySearch, type LibrarySearchItem } from '@/hooks/useLibrarySearch';
@@ -19,10 +18,9 @@ import type { ManualImportScope } from '@/types/manualImport';
 import { deleteCollection, getDuplicateChoices } from '@/services/libraryService';
 import { errorMessage } from '@/services/apiClient';
 import { PageFrame } from '@/components/layout';
-import { SearchBar, TapeDeckButton, TabStrip, ToastBanner, CassetteLoader, OverflowMenu, type OverflowMenuItem } from '@/components/ui';
+import { SearchBar, TapeDeckButton, TabStrip, ToastBanner, CassetteLoader } from '@/components/ui';
 import {
   AddArtistDialog,
-  AddToCollectionModal,
   AlbumDetailModal,
   AlbumsPanel,
   ArtistDetail,
@@ -35,6 +33,8 @@ import {
   LibraryStatsBar,
   type LibrarySelectAction,
   type LibraryStatus,
+  type LibraryToolboxHost,
+  Toolbox,
   LidarrMigrationBanner,
   DuplicatesModal,
   MbUnlinkedModal,
@@ -60,7 +60,7 @@ export interface LibraryViewProps {
   /** Step up to `parent`: history back when the previous entry is that parent, otherwise replace with it. */
   onNavigateUp: (parent: AppRoute) => void;
   /** Request flow shared with Discover (rest-of-discography requests on the artist page). */
-  onRequestItem: (item: DiscoveryItem) => Promise<void>;
+  onRequestItem: (item: DiscoveryItem, options?: RequestItemOptions) => Promise<void>;
   onRequestDiscography: (artist: string, albums: ArtistDiscographyAlbum[]) => Promise<void>;
   /** Admin report keys on the album modal. */
   issuesHook: UseIssuesReturn;
@@ -241,8 +241,6 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
     if (lidarrMode && activeTab === 'collections') onSubChange('artists', { replace: true });
   }, [lidarrMode, activeTab, onSubChange]);
 
-  const picker = useAddToCollection(showToast, refresh);
-
   const handleDeleteCollection = useCallback(
     async (id: string, name: string): Promise<void> => {
       try {
@@ -267,13 +265,6 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       showToast(`Collection "${name}" created`);
     },
     [refresh, showToast]
-  );
-
-  const openCollectPicker = useCallback(
-    (album: AlbumItem): void => {
-      void picker.open(album);
-    },
-    [picker]
   );
 
   const openAlbumImport = useCallback(
@@ -366,16 +357,18 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
         canCollect={canCollect}
         lidarrMode={lidarrMode}
         onClose={drill.closeAlbum}
-        onCollect={openCollectPicker}
         onGoToArtist={drill.openArtist}
         onImportFiles={openAlbumImport}
         onRenameFiles={(album) => setRenameScope({ albumId: String(album.id), albumTitle: album.title || undefined })}
         onRetagFiles={(album) => setRetagScope({ albumId: String(album.id), albumTitle: album.title || undefined })}
         onToggleTrackMonitored={toggleTrackMonitored}
+        onAlbumUpdated={(updated) => {
+          drill.updateAlbum(updated);
+          void reloadCatalog();
+        }}
         onToast={showToast}
         onOpenAlbum={(albumId) => onNavigate({ tab: 'library', sub: 'albums', detail: { albumId } })}
       />
-      <AddToCollectionModal picker={picker} />
       <ManualImportModal
         scope={importScope}
         onClose={() => setImportScope(null)}
@@ -453,10 +446,13 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             isAdmin={isAdmin}
             canCollect={canCollect}
             lidarrMode={lidarrMode}
+            reloadToken={catalogVersion}
             onBack={closeDetail}
-            onCollect={openCollectPicker}
             onOpenAlbum={drill.openAlbum}
+            onOpenAlbumById={openAlbumById}
             onImportAlbum={openAlbumImport}
+            onRenameAlbum={(album) => setRenameScope({ albumId: String(album.id), albumTitle: album.title || undefined })}
+            onRetagAlbum={(album) => setRetagScope({ albumId: String(album.id), albumTitle: album.title || undefined })}
             onRenameFiles={() => setRenameScope({ artistId: String(selectedArtistId) })}
             onRetagFiles={() => setRetagScope({ artistId: String(selectedArtistId) })}
             onOpenMbUnlinked={() => setIsMbUnlinkedOpen(true)}
@@ -524,96 +520,35 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   }
 
   const showScanBanner = !lidarrMode && (isScanning || Boolean(scanStatus?.is_scanning));
-  const pagedTab = activeTab !== 'collections';
 
-  const toolItems: OverflowMenuItem[] = [];
-  if (isAdmin) {
-    toolItems.push({
-      key: 'add-artist',
-      label: 'Add artist…',
-      icon: <UserPlus className="h-3.5 w-3.5" />,
-      onSelect: () => handleOpenAddArtist(),
-    });
-    toolItems.push({
-      key: 'musicbrainz-unlinked',
-      label: 'Not on MusicBrainz…',
-      icon: <Disc className="h-3.5 w-3.5" />,
-      disabled: lidarrMode,
-      onSelect: () => setIsMbUnlinkedOpen(true),
-    });
-    toolItems.push({
-      key: 'duplicates',
-      label: duplicateCount > 0 ? `Duplicates (${duplicateCount})…` : 'Duplicates…',
-      icon: <Copy className="h-3.5 w-3.5" />,
-      disabled: lidarrMode,
-      onSelect: () => setIsDuplicatesOpen(true),
-    });
-    toolItems.push({
-      key: 'wrong-files',
-      label: 'Wrong files…',
-      icon: <FileWarning className="h-3.5 w-3.5" />,
-      disabled: lidarrMode,
-      onSelect: () => setIsWrongFilesOpen(true),
-    });
-  }
-  if (pagedTab && isAdmin && !lidarrMode) {
-    toolItems.push({
-      key: 'filter',
-      label: activeCount ? `Filter (${activeCount})…` : 'Filter…',
-      icon: <SlidersHorizontal className="h-3.5 w-3.5" />,
-      onSelect: () => setIsFilterSheetOpen(true),
-    });
-  }
-  if ((activeTab === 'albums' || activeTab === 'tracks') && !lidarrMode) {
-    toolItems.push({
-      key: 'owned',
-      label: 'Owned only',
-      icon: <HardDrive className="h-3.5 w-3.5" />,
-      checked: ownedOnly,
-      onSelect: () => setOwnedOnly(!ownedOnly),
-    });
-  }
-  if (selectAction) {
-    toolItems.push({
-      key: 'select',
-      label: 'Select items',
-      icon: <CheckSquare className="h-3.5 w-3.5" />,
-      checked: selectAction.active,
-      onSelect: selectAction.toggle,
-    });
-  }
-  if (isAdmin && !lidarrMode) {
-    toolItems.push({
-      key: 'import',
-      label: 'Manual import…',
-      icon: <FolderInput className="h-3.5 w-3.5" />,
-      onSelect: () => setImportScope({ kind: 'folder' }),
-    });
-    toolItems.push({
-      key: 'rename',
-      label: 'Rename files…',
-      icon: <FileText className="h-3.5 w-3.5" />,
-      onSelect: () => setRenameScope({}),
-    });
-    toolItems.push({
-      key: 'retag',
-      label: 'Retag files…',
-      icon: <Tag className="h-3.5 w-3.5" />,
-      onSelect: () => setRetagScope({}),
-    });
-    toolItems.push({
-      key: 'scan',
-      label: isScanning ? 'Cancel scan' : 'Scan library',
-      icon: isScanning ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />,
-      onSelect: () => {
-        if (isScanning) {
-          void cancelScan();
-        } else {
-          void triggerScan(false);
-        }
-      },
-    });
-  }
+  const toolboxHost: LibraryToolboxHost = {
+    isAdmin,
+    lidarrMode,
+    canCollect: !lidarrMode,
+    onToast: showToast,
+    onChanged: () => {},
+    onAddArtist: () => handleOpenAddArtist(),
+    onOpenMbUnlinked: () => setIsMbUnlinkedOpen(true),
+    onOpenDuplicates: () => setIsDuplicatesOpen(true),
+    duplicateCount,
+    onOpenWrongFiles: () => setIsWrongFilesOpen(true),
+    onOpenFilters: () => setIsFilterSheetOpen(true),
+    activeFilterCount: activeCount,
+    ownedOnly,
+    onToggleOwnedOnly: () => setOwnedOnly(!ownedOnly),
+    selectAction: selectAction ?? undefined,
+    onImport: () => setImportScope({ kind: 'folder' }),
+    onRename: () => setRenameScope({}),
+    onRetag: () => setRetagScope({}),
+    isScanning,
+    onToggleScan: () => {
+      if (isScanning) {
+        void cancelScan();
+      } else {
+        void triggerScan(false);
+      }
+    },
+  };
 
   const statsFooter = <LibraryStatsBar stats={stats} tab={activeTab} />;
 
@@ -675,9 +610,14 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
           )}
           {/* Select and sort controls from the active panel are portaled here. */}
           <div ref={setToolbarSlot} className="contents" />
-          {toolItems.length > 0 && (
-            <OverflowMenu label="Library tools" className="shrink-0" items={toolItems} />
-          )}
+          <Toolbox
+            entity="library"
+            item={{ tab: activeTab }}
+            context="library-toolbar"
+            host={toolboxHost}
+            label="Library tools"
+            className="shrink-0"
+          />
         </div>
       }
     >
@@ -803,6 +743,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             onSelectActionChange={setSelectAction}
             onOpenArtist={drill.openArtist}
             onOpenAlbum={openAlbumById}
+            issues={issuesHook}
           />
         ))}
 
