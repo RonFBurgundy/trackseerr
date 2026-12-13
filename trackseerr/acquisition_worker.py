@@ -83,6 +83,8 @@ from trackseerr.seed_safety import (
 
 logger = logging.getLogger(__name__)
 _MB_ADD_TRIED: set[str] = set()
+# (download id, held path) pairs already requeued once in this process.
+_IMPORT_RETRY_TRIED: set[tuple[str, str]] = set()
 
 from trackseerr.acquisition_import import (
     ImportPipelineMixin,
@@ -1201,11 +1203,14 @@ class AcquisitionWorker(ImportPipelineMixin):
             and not duplicate_paths
             and gone_missing_count == 0
             and (requeued_paths is None or not any(p in requeued_paths for p in retry_import_paths))
+            and not any((item["id"], p) in _IMPORT_RETRY_TRIED for p in retry_import_paths)
             and not str(item.get("error_message") or "").startswith("Retried import")
         )
         if can_requeue:
             if requeued_paths is not None:
                 requeued_paths.update(retry_import_paths)
+            for p in retry_import_paths:
+                _IMPORT_RETRY_TRIED.add((item["id"], p))
             logger.info("Requeuing download %s for import retry onto matching track", item["id"])
             db.update_download_status(
                 item["id"],
