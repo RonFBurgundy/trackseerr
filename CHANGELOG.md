@@ -54,6 +54,15 @@ heading becomes the version and date.
 - Admin changes made with the API key, such as linking a playlist song to a library song, no longer fail with a server error.
 - A release you pick yourself, in Manual search or with **Reject current release**, now replaces your files even at the same quality (for example FLAC for FLAC). Before, it was thrown away as a duplicate. Automatic searches still need a better file.
 - With a delay profile on, a release waiting out its delay for an album and one waiting for a song from that album no longer cancel each other out.
+- The monitor switch on song rows showed Off for monitored songs, and tapping it unmonitored them. It now shows the real state.
+- Deleting an item's files and leaving it unmonitored, or deleting the album, now lets it be requested again, like Seerr. The old request stays in history.
+- Requests waiting for approval now say **Pending approval**, and requesters see **Requested** on things the admin monitors.
+- Importing your own rip or purchase (inbox or Manual import) closes its request and turns off Getting it myself, so the album isn't downloaded again. The inbox scan webhook imports a finished rip after two minutes.
+- Your own searches, upgrades and retries are no longer blocked by Getting it myself, while automatic ones (including playlist syncs and RSS) still are.
+- RSS no longer grabs a release you blocklisted, excluded, or that already came back unmatched.
+- A failed download is re-searched straight away, but only for songs you still want.
+- **Reject current release** on an album only blocklists the releases behind your current files, and an audio-quality issue's replacement must be better than the file it replaces.
+- Calendar links stop working when a user is disabled, concert ticket links are checked before they go into calendar files, and the inbox folder can't be a download client's folder.
 
 ## [0.10.17] - 2026-12-11
 
