@@ -6,7 +6,7 @@ Mixed into ``storage.Database`` (uses ``self._lock`` / ``self.conn``). Rows olde
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from trackseerr.list_index import SortDef, build_index
@@ -32,6 +32,8 @@ def _count_attempts(stamps: list[str]) -> int:
         except ValueError as exc:
             logger.debug("Ignoring unparseable search_log created_at %r: %s", stamp, exc)
             continue
+        if moment.tzinfo is None:
+            moment = moment.replace(tzinfo=timezone.utc)
         if previous is None or moment - previous > ATTEMPT_GAP:
             attempts += 1
         previous = moment

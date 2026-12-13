@@ -164,9 +164,14 @@ def test_excluded_or_backed_off_album_item_is_skipped(db, worker):
     _seed_album(db, album_id="alb-ex", artist_id="art-ex", title="Excluded Album")
     _seed_album(db, album_id="alb-bo", artist_id="art-bo", title="Backed Off Album")
     db.add_exclusion("album", "Some Artist", "Excluded Album")
-    for _ in range(30):
+    for _ in range(15):
         db.record_search(source_name="slskd", source_type="slskd", query_artist="Some Artist", query_title="x", rung=1, album_id="alb-bo")
-    db.conn.execute("UPDATE search_log SET created_at = datetime('now', '-1 hour') WHERE album_id = 'alb-bo'")
+    db.conn.execute("UPDATE search_log SET created_at = datetime('now', '-2 hours') WHERE album_id = 'alb-bo'")
+    for _ in range(15):
+        db.record_search(source_name="slskd", source_type="slskd", query_artist="Some Artist", query_title="x", rung=1, album_id="alb-bo")
+    db.conn.execute(
+        "UPDATE search_log SET created_at = datetime('now', '-1 hour') WHERE album_id = 'alb-bo' AND created_at > datetime('now', '-10 minutes')"
+    )
     db.conn.commit()
     grab = _grab(False)
     with patch.object(acquisition_coordinator, "search_and_grab", grab):
@@ -548,3 +553,79 @@ def test_song_served_window_does_not_skip_album_delay(db):
     assert db.delay_window_served_since("torrent", since, "track:alb-1-t1", "alb-1", "alb-1-t1") is not None
     db.mark_delay_window_served("req:r1", "torrent", "2026-01-01T12:00:00Z", request_id="r1")
     assert db.delay_window_served_since("torrent", since, "x", None, None, "r1") is not None
+
+
+def test_bug4_failed_album_research_ignores_recent_stamp_and_skips_unmonitored(db, worker):
+    from trackseerr.acquisition_worker import _research_after_failure
+    from trackseerr.backlog_worker import _stamp_album_searched, backlog_worker
+
+    _seed_album(db, tracks=3)
+    db.set_track_monitored("alb-1-t3", False)
+    _stamp_album_searched(db, "alb-1")
+    backlog_worker.pace_delay = 0.0
+    grab = _grab(False)
+    with patch.object(acquisition_coordinator, "search_and_grab", grab):
+        _research_after_failure(db, {"id": "dl-x", "album_id": "alb-1"}, "failed")
+        if backlog_worker.last_search_thread:
+            backlog_worker.last_search_thread.join(timeout=5.0)
+    assert _calls(grab) == [("album", "Big Album")]
+
+    # A failed download on an unmonitored track does not queue a re-search.
+    grab.reset_mock()
+    with patch.object(acquisition_coordinator, "search_and_grab", grab):
+        _research_after_failure(db, {"id": "dl-unmon", "track_id": "alb-1-t3", "album_id": "alb-1"}, "failed")
+        if backlog_worker.last_search_thread:
+            backlog_worker.last_search_thread.join(timeout=5.0)
+    assert grab.call_count == 0
+
+
+def test_inconsistency2_album_only_not_throttled_by_raw_row_backoff(db, worker):
+    _seed_album(db)
+    # 10 rows in one attempt (< 30 min gap) -> still in album_only (1 attempt < ALBUM_FIRST_TRIES)
+    for i in range(10):
+        db.record_search(
+            source_name=f"idx-{i}", source_type="torznab", query_artist="Some Artist",
+            query_title="Big Album", rung=1, album_id="alb-1",
+        )
+    db.conn.execute("UPDATE search_log SET created_at = datetime('now', '-1 hour') WHERE album_id = 'alb-1'")
+    db.conn.commit()
+    grab = _grab(False)
+    with patch.object(acquisition_coordinator, "search_and_grab", grab):
+        stats = worker._sweep(db)
+    assert stats["items_backed_off"] == 0
+    assert _calls(grab) == [("album", "Big Album")]
+
+
+def test_inconsistency2_count_attempts_normalizes_naive_and_aware_timestamps():
+    from trackseerr.search_log_store import _count_attempts
+
+    assert _count_attempts([
+        "2026-01-01 12:00:00",
+        "2026-01-01T12:10:00Z",
+        "2026-01-01 13:00:00",
+    ]) == 2
+
+
+def test_inconsistency4_missed_album_first_stamps_tracks_when_soulseek_online(db, worker):
+    _seed_album(db)
+    db.conn.execute("UPDATE library_tracks SET last_searched_at = NULL WHERE album_id = 'alb-1'")
+    db.conn.commit()
+    grab = _grab(False)
+    with patch.object(acquisition_coordinator, "search_and_grab", grab):
+        worker._sweep(db)
+    rows = db.conn.execute("SELECT last_searched_at FROM library_tracks WHERE album_id = 'alb-1'").fetchall()
+    assert all(r[0] is not None for r in rows)
+
+    # When Soulseek goes offline during the sweep, tracks are not stamped searched.
+    db.conn.execute("UPDATE library_tracks SET last_searched_at = NULL WHERE album_id = 'alb-1'")
+    db.conn.commit()
+
+    def _offline_grab(**_kwargs):
+        _set_soulseek_offline(True)
+        return {"success": False}
+
+    with patch.object(acquisition_coordinator, "search_and_grab", side_effect=_offline_grab):
+        worker._sweep(db)
+    rows_offline = db.conn.execute("SELECT last_searched_at FROM library_tracks WHERE album_id = 'alb-1'").fetchall()
+    assert all(r[0] is None for r in rows_offline)
+    _set_soulseek_offline(False)

@@ -9,7 +9,9 @@ from typing import TYPE_CHECKING, Any, Optional
 from trackseerr.item_history import (
     TRIGGER_ISSUE,
     TRIGGER_MANUAL,
+    TRIGGER_PLAYLIST,
     TRIGGER_RETRY,
+    TRIGGER_UPGRADE,
     TRIGGER_WANTED,
     GrabTrigger,
 )
@@ -100,6 +102,22 @@ def find_collecting_album(
     }
 
 
+def resolve_request_catalog_ids(db: Any, req: dict[str, Any]) -> tuple[Optional[str], Optional[str]]:
+    """Return ``(track_id, album_id)`` from ``req`` or via ``db.get_request_catalog_link``."""
+    track_id = req.get("catalog_track_id") or req.get("track_id")
+    album_id = req.get("catalog_album_id") or req.get("album_id")
+    if (track_id is not None or album_id is not None) or not req.get("id"):
+        return (str(track_id) if track_id else None, str(album_id) if album_id else None)
+    try:
+        link = db.get_request_catalog_link(str(req["id"]))
+        if isinstance(link, tuple) and len(link) == 2:
+            t_id, a_id = link
+            return (str(t_id) if t_id else None, str(a_id) if a_id else None)
+    except sqlite3.Error as exc:
+        logger.warning("Failed to resolve catalog link for request %s: %s", req.get("id"), exc)
+    return (None, None)
+
+
 def blocks_automatic_grab(
     db: Optional[Database],
     trigger: GrabTrigger,
@@ -111,13 +129,13 @@ def blocks_automatic_grab(
 ) -> Optional[dict[str, Any]]:
     """Return collecting metadata when an automatic grab should be skipped.
 
-    Explicit admin actions bypass: manual, retry and issue triggers, and ``wanted`` when ``actor_user_id`` is
-    set (an admin pressed Search). Everything else (request, request_approved, rss, playlist, mix,
-    import_list, upgrade, system, scheduled wanted sweep without an actor) stays blocked.
+    Explicit admin actions bypass: manual, retry and issue triggers, and ``wanted``, ``upgrade`` or ``playlist``
+    when ``actor_user_id`` is set (an admin pressed Search or Grab). Everything else (request, request_approved,
+    rss, mix, import_list, system, and scheduled wanted/upgrade/playlist sweeps without an actor) stays blocked.
     """
     if trigger.kind in (TRIGGER_MANUAL, TRIGGER_RETRY, TRIGGER_ISSUE):
         return None
-    if trigger.kind == TRIGGER_WANTED and trigger.actor_user_id:
+    if trigger.kind in (TRIGGER_WANTED, TRIGGER_UPGRADE, TRIGGER_PLAYLIST) and trigger.actor_user_id:
         return None
     return find_collecting_album(
         db,

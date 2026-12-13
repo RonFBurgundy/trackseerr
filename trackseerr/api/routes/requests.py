@@ -13,6 +13,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, s
 from pydantic import BaseModel, Field
 
 from trackseerr.acquisition_coordinator import acquisition_coordinator
+from trackseerr.collecting import resolve_request_catalog_ids
 from trackseerr.redaction import redact_text
 from trackseerr.api.dependencies import (
     actor_id,
@@ -400,6 +401,7 @@ def _native_dispatch_one(
                 logger.warning("Failed to record unreleased outcome for request %s: %s", request_id, exc)
         logger.info("Not released until %s; will search after release", until)
         return
+    req_track_id, req_album_id = resolve_request_catalog_ids(db, req)
     try:
         grab_res = acquisition_coordinator.search_and_grab(
             artist=req["artist"],
@@ -408,6 +410,8 @@ def _native_dispatch_one(
             item_type=req.get("item_type", "track"),
             request_id=request_id,
             db=db,
+            track_id=req_track_id,
+            album_id=req_album_id,
             trigger=request_trigger(db, req, kind=trigger_kind, actor_user_id=actor_user_id),
         )
         if grab_res.get("success"):
@@ -690,6 +694,7 @@ def retry_request(
         download_id: Optional[str] = None
         msg = "Acquisition initiated"
         if native_is_configured(db):
+            req_track_id, req_album_id = resolve_request_catalog_ids(db, req)
             try:
                 grab_res = acquisition_coordinator.search_and_grab(
                     artist=clean_artist,
@@ -698,6 +703,8 @@ def retry_request(
                     item_type=item_type,
                     request_id=request_id,
                     db=db,
+                    track_id=req_track_id,
+                    album_id=req_album_id,
                     trigger=request_trigger(db, req, kind=TRIGGER_RETRY, actor_user_id=actor_id(_admin)),
                 )
                 if grab_res.get("success"):

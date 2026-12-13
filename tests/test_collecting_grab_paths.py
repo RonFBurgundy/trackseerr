@@ -241,3 +241,137 @@ def test_collecting_outcome_cleared_on_later_grab(db: Database) -> None:
     assert stats["items_grabbed"] == 1
     assert stored["status_reason"] is None
     assert stored["status_message"] is None
+
+
+def test_bug5_catalog_linked_track_request_respects_collecting_across_paths(db: Database) -> None:
+    from trackseerr.acquisition_coordinator import acquisition_coordinator
+    from trackseerr.config import Config
+    from trackseerr.item_history import TRIGGER_REQUEST_APPROVED, GrabTrigger
+    from trackseerr.request_submission import RequestSubmission, run_submission_followups
+
+    _seed_album(db, album_id="alb-1", artist=ARTIST, title=ALBUM, collecting=True)
+    db.upsert_library_track(
+        {"id": "trk-1", "album_id": "alb-1", "artist_id": "art-alb-1", "title": "Airbag", "track_number": 1, "disc_number": 1}
+    )
+    user = db.upsert_user("u-1", "alice", "alice@example.com", is_admin=False)
+    req = db.create_request(
+        MusicRequest(
+            id="req-cat",
+            user_id=user["id"],
+            item_type="track",
+            title="Airbag",
+            artist=ARTIST,
+            album=None,
+            status=RequestStatus.PROCESSING,
+        )
+    )
+    db.set_request_catalog("req-cat", status="matched", track_id="trk-1", album_id="alb-1")
+
+    # 1. RSS poll blocks catalog-linked track request even when request.album is None
+    dispatch = _poll_rss(
+        db,
+        [
+            AcquisitionSearchResult(
+                download_id="dl-airbag",
+                title=f"{ARTIST} - Airbag [FLAC]",
+                artist=ARTIST,
+                album=None,
+                size_bytes=40_000_000,
+                protocol="torrent",
+            )
+        ],
+    )
+    dispatch.assert_not_called()
+
+    # 2. Sweep blocks via catalog track_id/album_id
+    worker = WantedBacklogWorker()
+    worker.pace_delay = 0.0
+    db.create_indexer(
+        {"id": "idx-sw", "name": "Idx", "indexer_type": "torznab", "host_url": "http://127.0.0.1:9696", "enabled": True}
+    )
+    db.create_download_client(
+        {"id": "cl-sw", "name": "qBit", "driver_type": "qbittorrent", "host_url": "http://127.0.0.1:8080", "enabled": True}
+    )
+    with patch.object(acquisition_coordinator, "search_with_fallback", return_value=[]) as search_mock:
+        stats = worker._sweep(db)
+    assert stats["items_collecting"] >= 1
+    search_mock.assert_not_called()
+
+    # 3. Request submission followup passes catalog ids and gets blocked
+    sub = RequestSubmission(request=req, status=RequestStatus.PROCESSING)
+    with (
+        patch("trackseerr.request_submission.native_is_configured", return_value=True),
+        patch("trackseerr.request_submission._seed_catalog_quietly"),
+        patch.object(acquisition_coordinator, "search_with_fallback", return_value=[]) as sub_search,
+    ):
+        run_submission_followups(db, user, sub, config=Config(plex_url="x", plex_token="t"))
+    sub_search.assert_not_called()
+    assert db.get_request("req-cat")["status_reason"] == "collecting"
+
+    # 4. Approve dispatch passes catalog ids and gets blocked
+    db.set_request_outcome("req-cat", None, None)
+    with (
+        patch("trackseerr.api.routes.requests.seed_request_catalog"),
+        patch.object(acquisition_coordinator, "search_with_fallback", return_value=[]) as appr_search,
+    ):
+        _native_dispatch_one(db, req, None)
+    appr_search.assert_not_called()
+    assert db.get_request("req-cat")["status_reason"] == "collecting"
+
+
+def test_bug11_admin_upgrade_playlist_and_retry_exempt_from_collecting(db: Database, tmp_path: Path) -> None:
+    from fastapi.testclient import TestClient
+    from trackseerr.acquisition_coordinator import acquisition_coordinator
+    from trackseerr.api.app import create_app
+    from trackseerr.api.dependencies import get_config, get_db
+    from trackseerr.auth import create_session_token, get_or_create_secret_key
+    from trackseerr.collecting import blocks_automatic_grab
+    from trackseerr.config import Config
+    from trackseerr.item_history import TRIGGER_PLAYLIST, TRIGGER_RETRY, TRIGGER_UPGRADE, GrabTrigger
+
+    _seed_album(db, album_id="alb-1", artist=ARTIST, title=ALBUM, collecting=True)
+    db.upsert_library_track(
+        {"id": "trk-1", "album_id": "alb-1", "artist_id": "art-alb-1", "title": "Airbag", "track_number": 1, "disc_number": 1}
+    )
+
+    assert blocks_automatic_grab(db, GrabTrigger(TRIGGER_UPGRADE, actor_user_id="admin-1"), album_id="alb-1") is None
+    assert blocks_automatic_grab(db, GrabTrigger(TRIGGER_PLAYLIST, actor_user_id="admin-1"), album_id="alb-1") is None
+    assert blocks_automatic_grab(db, GrabTrigger(TRIGGER_UPGRADE), album_id="alb-1") is not None
+    assert blocks_automatic_grab(db, GrabTrigger(TRIGGER_PLAYLIST), album_id="alb-1") is not None
+
+    # Explicit admin retry of a playlist-sourced request preserves TRIGGER_RETRY and bypasses collecting
+    admin = db.upsert_user("admin-1", "admin", "admin@example.com", is_admin=True)
+    db.create_request(
+        MusicRequest(
+            id="req-pl-retry",
+            user_id=admin["id"],
+            item_type="track",
+            title="Airbag",
+            artist=ARTIST,
+            album=None,
+            status=RequestStatus.PROCESSING,
+            trigger=TRIGGER_PLAYLIST,
+            trigger_ref="pl-1",
+            trigger_label="Road Trip",
+        )
+    )
+    db.set_request_catalog("req-pl-retry", status="matched", track_id="trk-1", album_id="alb-1")
+    cfg = Config(plex_url="http://127.0.0.1:32400", plex_token="t", data_dir=str(tmp_path))
+    app = create_app(db=db, config=cfg)
+    app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[get_config] = lambda: cfg
+    client = TestClient(app)
+    token = create_session_token(admin["id"], admin["username"], True, get_or_create_secret_key(data_dir=cfg.data_dir))
+    db.create_session(token, admin["id"], {"auth": "test"})
+    headers = {"Authorization": f"Bearer {token}"}
+
+    with (
+        patch("trackseerr.api.routes.requests.native_is_configured", return_value=True),
+        patch.object(acquisition_coordinator, "search_with_fallback", return_value=[]) as retry_search,
+    ):
+        resp = client.post("/api/requests/req-pl-retry/retry", headers=headers)
+    assert resp.status_code == 200
+    assert retry_search.called
+    ctx = retry_search.call_args.kwargs["context"]
+    assert ctx.trigger_kind == TRIGGER_RETRY
+    assert ctx.track_id == "trk-1" and ctx.album_id == "alb-1"

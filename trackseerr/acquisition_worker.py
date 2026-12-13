@@ -435,19 +435,28 @@ def _poll_status(
 
 
 def _research_after_failure(db: Database, item: dict[str, Any], reason: str) -> None:
-    """Queue an immediate wanted-search for the track (or album's tracks) of a failed download."""
+    """Queue an immediate wanted-search for the wanted track (or album's wanted tracks) of a failed download."""
     from trackseerr.backlog_worker import backlog_worker  # lazy: backlog_worker imports this module's neighbours
 
     try:
         if item.get("track_id"):
-            track_ids = [str(item["track_id"])]
+            tid = str(item["track_id"])
+            alb_id = item.get("album_id")
+            if not alb_id:
+                trk = db.get_library_track(tid)
+                alb_id = trk.get("album_id") if trk else None
+            if alb_id:
+                wanted = set(db.wanted_track_ids_for_albums([str(alb_id)]))
+                track_ids = [tid] if tid in wanted else []
+            else:
+                track_ids = []
         elif item.get("album_id"):
-            track_ids = [str(t["id"]) for t in db.list_library_tracks(album_id=item["album_id"], limit=1000)]
+            track_ids = db.wanted_track_ids_for_albums([str(item["album_id"])])
         else:
             return
         targets = db.list_wanted_search_targets(track_ids=track_ids) if track_ids else []
         if targets:
-            res = backlog_worker.queue_wanted_search(db, targets, song_fallback=False)
+            res = backlog_worker.queue_wanted_search(db, targets, song_fallback=False, ignore_recent=True)
             logger.info("Re-searching %d track(s) after failed download %s (%s): %s", len(track_ids), item.get("id"), reason, res)
     except sqlite3.Error as exc:
         logger.warning("Could not queue re-search after failed download %s: %s", item.get("id"), exc)
