@@ -37,8 +37,12 @@ heading becomes the version and date.
 - Concert cards are shorter and match the other Discover cards: the date runs down a spine on the left, the card shows the act and venue, and there's one pink **Tickets** button. Tap a card for the full details (time, venue, city, distance, lineup) with **Add to calendar**, **Download .ics** and **Tickets**. The Calendar page opens the same window.
 - When every monitored song on an album is missing, the automatic search and **Search selected** on Wanted now look for the whole album as one release first, so the songs come from one source instead of many. After two tries or three days without a whole album, it goes back to song by song. Albums you partly have are searched song by song as before.
 - **Reject current release** on an album now blocklists every release its files came from and looks for the whole album as one release, then song by song if none turns up. On a single song it works as before.
-- The album window and an album's **⋯** menu on the artist page now offer the same tools: Manual search, History, Import, Rename, Retag, Delete files, Getting it myself, At home, Where to buy, Exclude and Add to Collection. In the album window, the less-used ones sit under a new **⋯** button.
-- **Reject current release** has its own eject icon, so it no longer looks like Exclude. It's in every album's and song's **History**, including the one in the album window.
+- One toolbox everywhere: artists, albums, songs and the Library page each have one **⋯** menu with the same headings (Search, Files, Collect, Library, Go to, and View, Add and Clean up on the Library page). An album's tools are the same on the artist page and in the album window.
+- The album window is now for viewing. Its tools are under **⋯ Tools** at the top, and the bottom bar keeps only links and Close.
+- On an artist page, tap an album's cover or title to open it, or the arrow to see its songs.
+- **Search now** searches one album's wanted songs, as a whole album when all of them are missing. Albums that aren't out yet are never searched.
+- Selecting albums now also offers **Search selected**, **Getting it myself**, **Add to Collection…** and **Exclude…**.
+- Blocklisting has its own eject icon everywhere (Reject current release, the Blocklist tab, blocklisted history entries), so it no longer looks like Exclude. **Reject current release** is in every album's and song's **History** and shows its name.
 
 ### Fixed
 
