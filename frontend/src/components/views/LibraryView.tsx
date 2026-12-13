@@ -685,10 +685,6 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
           reloadToken={catalogVersion}
           refreshToken={liveRefreshToken}
           onOpenArtist={drill.openArtist}
-          canCollect={canCollect}
-          onRenameArtist={(artist) => setRenameScope({ artistId: String(artist.id) })}
-          onRetagArtist={(artist) => setRetagScope({ artistId: String(artist.id) })}
-          onOpenMbUnlinked={() => setIsMbUnlinkedOpen(true)}
           toolbarSlot={toolbarSlot}
           footer={statsFooter}
           onModeChange={setListMode}
@@ -712,10 +708,6 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
           reloadToken={catalogVersion}
           refreshToken={liveRefreshToken}
           onOpenAlbum={drill.openAlbum}
-          canCollect={canCollect}
-          onImportAlbum={openAlbumImport}
-          onRenameAlbum={(album) => setRenameScope({ albumId: String(album.id), albumTitle: album.title || undefined })}
-          onRetagAlbum={(album) => setRetagScope({ albumId: String(album.id), albumTitle: album.title || undefined })}
           toolbarSlot={toolbarSlot}
           footer={statsFooter}
           onModeChange={setListMode}

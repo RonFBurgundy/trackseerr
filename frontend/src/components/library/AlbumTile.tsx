@@ -5,7 +5,6 @@ import type { AlbumItem } from '@/types/models';
 import { MachinedCard, MonitorLed, SelectionCheckbox, type MonitorLedState } from '@/components/ui';
 import type { TileSelection } from './ArtistTile';
 import { CoverImage } from './CoverImage';
-import { Toolbox, type AlbumToolboxHost } from './toolbox';
 
 export interface AlbumTileProps {
   album: AlbumItem;
@@ -13,12 +12,10 @@ export interface AlbumTileProps {
   onOpen: (album: AlbumItem) => void;
   /** Present while the bulk editor is active. */
   selection?: TileSelection;
-  /** Wiring for the ⋯ toolbox in the art's corner. Left out, the tile has no menu. */
-  toolbox?: AlbumToolboxHost;
 }
 
 /** Compact cover tile for the albums grid. Monitoring and collections live in the album detail. */
-export const AlbumTile: React.FC<AlbumTileProps> = React.memo(({ album, ledState, onOpen, selection, toolbox }) => (
+export const AlbumTile: React.FC<AlbumTileProps> = React.memo(({ album, ledState, onOpen, selection }) => (
   <MachinedCard
     interactive
     role="button"
@@ -59,23 +56,6 @@ export const AlbumTile: React.FC<AlbumTileProps> = React.memo(({ album, ledState
         decoding="async"
         fallback={<Disc className="h-1/3 w-1/3 text-neutral-700" />}
       />
-      {toolbox && !selection && (
-        // Taps here must not open the album (menus and dialogs portal out but their events still bubble through here).
-        <span
-          className="absolute bottom-1 right-1 z-10"
-          onClick={(e) => e.stopPropagation()}
-          onKeyDown={(e) => e.stopPropagation()}
-        >
-          <Toolbox
-            entity="album"
-            item={album}
-            context="library-tile"
-            host={toolbox}
-            label={`Tools for ${album.title ?? 'album'}`}
-            compact
-          />
-        </span>
-      )}
     </div>
     <div className="p-1.5 space-y-0.5">
       <h4

@@ -369,7 +369,7 @@ export const ALBUM_TOOLS: readonly AlbumToolDef[] = [
     adminOnly: false,
     destructive: false,
     // The album window already carries its own pink Where to buy key.
-    contexts: ['artist-page', 'library-tile'],
+    contexts: ['artist-page'],
     needs: 'onOpenAlbum',
   },
   {
@@ -381,7 +381,7 @@ export const ALBUM_TOOLS: readonly AlbumToolDef[] = [
     icon: <Disc className={ICON} />,
     adminOnly: false,
     destructive: false,
-    // Library tiles open on tap and the album window is already open.
+    // The album window is already open.
     contexts: ['artist-page'],
     needs: 'onOpenAlbum',
   },

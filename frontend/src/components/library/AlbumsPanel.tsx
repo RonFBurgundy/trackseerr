@@ -16,7 +16,6 @@ import { LibraryStatusControl, type LibraryStatus } from './LibraryStatusControl
 import { LibraryToolbarPortal, type LibrarySelectAction } from './LibraryToolbarPortal';
 import { AlbumTile } from './AlbumTile';
 import { AlbumBulkBar } from './AlbumBulkBar';
-import type { AlbumToolboxHost } from './toolbox';
 
 const SORT_OPTIONS: ReadonlyArray<LibrarySortOption> = [
   { key: 'title', label: 'Title', defaultDir: 'asc' },
@@ -46,14 +45,6 @@ export interface AlbumsPanelProps {
   /** Bumps when background work settles; refreshes visible rows in place. */
   refreshToken?: number;
   onOpenAlbum: (album: AlbumItem) => void;
-  /** Collections exist (native mode). */
-  canCollect: boolean;
-  /** Opens Manual Import scoped to this album. */
-  onImportAlbum: (album: AlbumItem) => void;
-  /** Opens Batch Rename scoped to this album. */
-  onRenameAlbum: (album: AlbumItem) => void;
-  /** Opens Bulk Retag scoped to this album. */
-  onRetagAlbum: (album: AlbumItem) => void;
   /** Toolbar slot in the page header row; select and sort render there. */
   toolbarSlot: HTMLElement | null;
   /** Stats footer, rendered after the last row inside the scroll area. */
@@ -77,10 +68,6 @@ export const AlbumsPanel: React.FC<AlbumsPanelProps> = ({
   reloadToken,
   refreshToken = 0,
   onOpenAlbum,
-  canCollect,
-  onImportAlbum,
-  onRenameAlbum,
-  onRetagAlbum,
   toolbarSlot,
   footer,
   onModeChange,
@@ -174,34 +161,18 @@ export const AlbumsPanel: React.FC<AlbumsPanelProps> = ({
 
   const { isAlbumActive } = useLibraryInProgressView();
 
-  const toolboxHost = useMemo<AlbumToolboxHost>(
-    () => ({
-      isAdmin,
-      lidarrMode,
-      canCollect,
-      onToast,
-      onChanged: () => void refresh(),
-      onOpenAlbum,
-      onImport: onImportAlbum,
-      onRename: onRenameAlbum,
-      onRetag: onRetagAlbum,
-    }),
-    [isAdmin, lidarrMode, canCollect, onToast, refresh, onOpenAlbum, onImportAlbum, onRenameAlbum, onRetagAlbum]
-  );
-
   const renderItem = useCallback(
     (album: AlbumItem): React.ReactNode => (
       <AlbumTile
         album={album}
         ledState={deriveAlbumLed(album, isAlbumActive(album.id))}
         onOpen={onOpenAlbum}
-        toolbox={toolboxHost}
         selection={
           selecting ? { checked: isSelected(album.id), locked: false, onToggle: () => toggleSelected(album.id) } : undefined
         }
       />
     ),
-    [onOpenAlbum, toolboxHost, selecting, isSelected, toggleSelected, isAlbumActive]
+    [onOpenAlbum, selecting, isSelected, toggleSelected, isAlbumActive]
   );
 
   return (
