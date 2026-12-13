@@ -8215,6 +8215,11 @@ export interface components {
              * @enum {string}
              */
             action: "same" | "update" | "add" | "keep" | "remove";
+            /**
+             * Conflict
+             * @default false
+             */
+            conflict: boolean;
             /** Current Disc */
             current_disc?: number | null;
             /** Current Number */
@@ -12507,6 +12512,8 @@ export interface components {
             first_release_date?: string | null;
             /** Id */
             id: string;
+            /** Is Various */
+            is_various?: boolean | null;
             /** Primary Type */
             primary_type?: string | null;
             /** Secondary Types */
@@ -12590,6 +12597,8 @@ export interface components {
             artist_name?: string | null;
             /** First Release Date */
             first_release_date?: string | null;
+            /** Is Various */
+            is_various?: boolean | null;
             /**
              * Kind
              * @enum {string}
