@@ -100,7 +100,7 @@ class AlbumPhysicalRequest(BaseModel):
     plan: Optional[Literal["rip", "download", "none"]] = None
 
 class AlbumBulkEditRequest(BaseModel):
-    album_ids: list[str]
+    album_ids: list[str] = Field(min_length=1, max_length=500)
     monitored: Optional[bool] = None
     physical_formats: Optional[list[Literal["cd", "vinyl", "cassette", "other"]]] = None
     physical_plan: Optional[Literal["rip", "download", "none"]] = None

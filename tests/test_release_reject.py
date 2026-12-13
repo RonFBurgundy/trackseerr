@@ -321,3 +321,76 @@ def test_bug9_queue_album_replacement_respects_lock_runs_inline_and_skips_unmoni
         ("track", "trk-2", "Song 2"),
         ("track", "trk-3", "Song 3"),
     ]
+
+
+def test_bug14_album_reject_skips_discarded_and_superseded_imports(client, hdr, three_song_album, test_db):
+    # Older song-by-song imports
+    test_db.record_download_event(
+        "imported", track_id="trk-1", release_title="Release.Old1", info_hash="1111", artist="The Beatles"
+    )
+    test_db.record_download_event(
+        "imported", track_id="trk-2", release_title="Release.Old2", info_hash="2222", artist="The Beatles"
+    )
+    # Newer whole-album import supersedes the older song imports
+    test_db.record_download_event(
+        "imported", album_id="alb-1", release_title="Release.Current", info_hash="3333", artist="The Beatles"
+    )
+    # Discarded duplicate import must never be treated as a source of current files
+    test_db.record_download_event(
+        "imported",
+        track_id="trk-1",
+        release_title="Release.Discarded",
+        info_hash="4444",
+        artist="The Beatles",
+        message="Not better than the file you already have — discarded",
+    )
+
+    orig = test_db.list_current_release_sources
+    calls = 0
+
+    def counting_sources(album_id, track_ids):
+        nonlocal calls
+        calls += 1
+        return orig(album_id, track_ids)
+
+    with patch.object(test_db, "list_current_release_sources", side_effect=counting_sources), patch.object(
+        backlog_worker, "queue_album_replacement", return_value={"queued": 1}
+    ):
+        res = _reject(client, hdr["admin"], "album", "alb-1")
+    assert res.status_code == 200, res.text
+    assert calls == 1
+    assert res.json()["releases"] == ["Release.Current"]
+    assert test_db.find_blocklist_entry(release_title="Release.Old1") is None
+    assert test_db.find_blocklist_entry(release_title="Release.Old2") is None
+    assert test_db.find_blocklist_entry(release_title="Release.Discarded") is None
+
+    # If every track on the album is later replaced after the album import, the old album import is dropped too.
+    for n, h in ((1, "a1"), (2, "a2"), (3, "a3")):
+        test_db.record_download_event(
+            "imported", track_id=f"trk-{n}", release_title=f"Release.New{n}", info_hash=h, artist="The Beatles"
+        )
+    sources = orig("alb-1", ["trk-1", "trk-2", "trk-3"])
+    assert sorted(s["release_title"] for s in sources) == ["Release.New1", "Release.New2", "Release.New3"]
+
+
+def test_inconsistency3_blocklist_album_releases_attaches_album_event(library, test_db):
+    from trackseerr.release_reject import blocklist_album_releases
+
+    # Album title in history doesn't match library title and there is no download_id, so album_id must attach the event.
+    test_db.record_download_event(
+        "imported", album_id="alb-1", release_title="Mismatched.Album.FLAC", info_hash="mism", artist="Unknown", album="Other"
+    )
+    titles = blocklist_album_releases(test_db, "alb-1", ["trk-1", "trk-2"], "Rejected")
+    assert titles == ["Mismatched.Album.FLAC"]
+    events = [e for e in test_db.list_item_events("album", "alb-1", limit=10) if e["event"] == "blocklisted"]
+    assert events and "Mismatched.Album.FLAC" in events[0]["message"]
+
+
+def test_inconsistency5_reject_current_api_key_without_admin_uses_actor_id(client, library, test_db):
+    test_db.conn.execute("UPDATE users SET disabled = 1 WHERE is_admin = 1")
+    test_db.conn.commit()
+    headers = {"X-Api-Key": test_db.get_api_key()}
+    with patch("trackseerr.api.routes.library.tracks.reject_current_release", return_value={"blocklisted": False, "queued": 1, "message": "ok"}) as rej:
+        res = _reject(client, headers, "track", "trk-1")
+    assert res.status_code == 200, res.text
+    assert rej.call_args.args[3] is None

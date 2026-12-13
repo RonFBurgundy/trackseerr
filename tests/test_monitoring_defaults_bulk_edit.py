@@ -533,7 +533,7 @@ def test_bulk_edit_albums(app_and_client, test_db, test_config, seeded_users):
     assert test_db.get_library_track("a1-miss-t1")["monitored"] is False
     wanted, _ = test_db.list_wanted("missing", 1, 50, "title", "asc")
     assert {w["album_id"] for w in wanted} == {"a2-miss"}
-    assert client.post("/api/library/albums/bulk-edit", json={"album_ids": [], "monitored": True}, headers=h).status_code == 400
+    assert client.post("/api/library/albums/bulk-edit", json={"album_ids": [], "monitored": True}, headers=h).status_code == 422
 
 
 def test_bulk_edit_albums_lidarr_mode_uses_single_call(app_and_client, test_db, test_config, seeded_users):

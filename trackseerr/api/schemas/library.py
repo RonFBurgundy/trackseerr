@@ -638,6 +638,7 @@ class AnnotatedItemStatus(ApiModel):
     id: Optional[str] = None
     status: str
     request_id: Optional[str] = None
+    request_status: Optional[str] = None
     quality: Optional[str] = None
 
 

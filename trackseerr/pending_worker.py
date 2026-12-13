@@ -182,6 +182,7 @@ def grab_pending(
     *,
     count_failure: bool = True,
     trigger_override: Optional[GrabTrigger] = None,
+    delay_override: bool = False,
 ) -> dict[str, Any]:
     """Claims one pending row (atomic delete) and grabs it now, skipping the delay gate.
 
@@ -220,6 +221,9 @@ def grab_pending(
     result: dict[str, Any] = {}
     try:
         with work_guard(db, MODE_NATIVE):
+            grab_kwargs: dict[str, Any] = {}
+            if delay_override:
+                grab_kwargs["delay_override"] = True
             result = acquisition_coordinator.grab_candidate(
                 db,
                 candidate,
@@ -235,6 +239,7 @@ def grab_pending(
                 trigger=trigger_override
                 or GrabTrigger.from_dict(payload.get("trigger"))
                 or GrabTrigger(TRIGGER_UPGRADE if payload.get("upgrade_floor") is not None else TRIGGER_SYSTEM),
+                **grab_kwargs,
             )
         if result.get("peer_unavailable"):
             from trackseerr import acquisition_worker

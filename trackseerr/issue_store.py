@@ -615,22 +615,36 @@ class IssueStoreMixin:
 
     def list_current_release_sources(self, album_id: str, track_ids: list[str]) -> list[dict[str, Any]]:
         """Every release behind an album's current files: each track's newest ``imported`` row plus the newest
-        album-level import, deduplicated by release guid / info hash / title, newest first."""
+        album-level import, skipping discarded-duplicate imports and superseded rows, newest first."""
         sql = (
             "SELECT rowid AS _rowid, * FROM download_history WHERE event = 'imported' "
-            "AND release_title IS NOT NULL AND release_title <> '' AND "
+            "AND release_title IS NOT NULL AND release_title <> '' "
+            "AND COALESCE(message, '') NOT LIKE 'Not better than the file you already have%' "
+            "AND COALESCE(message, '') NOT LIKE 'Already in library — duplicate discarded%' "
+            "AND COALESCE(message, '') NOT LIKE 'Discarded a file that is a different song%' AND "
         )
-        rows: list[dict[str, Any]] = []
+        unique_tids = list(dict.fromkeys(str(tid) for tid in track_ids))
+        track_rows: dict[str, dict[str, Any]] = {}
         with self._lock:
-            row = self.conn.execute(
+            album_row_raw = self.conn.execute(
                 sql + "album_id = ? AND track_id IS NULL ORDER BY rowid DESC LIMIT 1", (str(album_id),)
             ).fetchone()
-            if row:
-                rows.append(dict(row))
-            for track_id in track_ids:
-                row = self.conn.execute(sql + "track_id = ? ORDER BY rowid DESC LIMIT 1", (str(track_id),)).fetchone()
+            album_row = dict(album_row_raw) if album_row_raw else None
+            for tid in unique_tids:
+                row = self.conn.execute(sql + "track_id = ? ORDER BY rowid DESC LIMIT 1", (tid,)).fetchone()
                 if row:
-                    rows.append(dict(row))
+                    track_rows[tid] = dict(row)
+        rows: list[dict[str, Any]] = []
+        if album_row is None:
+            rows = list(track_rows.values())
+        else:
+            album_rowid = int(album_row.get("_rowid") or 0)
+            newer_tracks = {
+                tid: tr for tid, tr in track_rows.items() if int(tr.get("_rowid") or 0) > album_rowid
+            }
+            rows.extend(newer_tracks.values())
+            if not (unique_tids and all(tid in newer_tracks for tid in unique_tids)):
+                rows.append(album_row)
         rows.sort(key=lambda r: int(r.pop("_rowid", 0) or 0), reverse=True)
         seen: set[str] = set()
         out: list[dict[str, Any]] = []

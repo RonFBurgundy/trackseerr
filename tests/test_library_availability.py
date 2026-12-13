@@ -1771,4 +1771,67 @@ class TestCanonicalStatusRegressions:
             assert (ctx.user_id, ctx.can_manage) == ("admin-1", True)
             assert spy_reqs.call_count == 3
 
+    def test_b7_availability_annotate_returns_request_status(self, db: Database, tmp_path):
+        from fastapi.testclient import TestClient
+        from trackseerr.api.app import create_app
+        from trackseerr.api.dependencies import get_config, get_db, get_media_client
+        from trackseerr.auth import create_session_token, get_or_create_secret_key
+        from trackseerr.config import Config
+
+        db.upsert_user("user-1", "alice", "alice@example.com", is_admin=False)
+        db.create_request(
+            MusicRequest(
+                id="req-b7-pend",
+                user_id="user-1",
+                item_type="album",
+                title="Pending B7",
+                artist="Artist One",
+                foreign_id="deezer:album:b7p",
+                status="pending",
+            )
+        )
+        db.create_request(
+            MusicRequest(
+                id="req-b7-del",
+                user_id="user-1",
+                item_type="album",
+                title="Deleted B7",
+                artist="Artist One",
+                foreign_id="deezer:album:b7d",
+                status="available",
+            )
+        )
+        db.set_request_outcome("req-b7-del", "files_deleted", "Files deleted", schedule=False)
+
+        cfg = Config(
+            plex_url="http://127.0.0.1:32400",
+            plex_token="t",
+            data_dir=str(tmp_path),
+            role="core",
+            internal_core_secret="s" * 40,
+        )
+        app = create_app(db=db, config=cfg)
+        app.dependency_overrides[get_db] = lambda: db
+        app.dependency_overrides[get_config] = lambda: cfg
+        app.dependency_overrides[get_media_client] = lambda: None
+        key = get_or_create_secret_key(data_dir=cfg.data_dir)
+        token = create_session_token(user_id="user-1", username="alice", is_admin=False, secret_key=key)
+        db.create_session(token, "user-1", {"auth": "test"})
+        client = TestClient(app)
+
+        resp = client.post(
+            "/api/library/availability/annotate",
+            json={
+                "items": [
+                    {"id": "deezer:album:b7p", "item_type": "album", "title": "Pending B7", "artist": "Artist One"},
+                    {"id": "deezer:album:b7d", "item_type": "album", "title": "Deleted B7", "artist": "Artist One"},
+                ]
+            },
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert resp.status_code == 200, resp.text
+        items = resp.json()["items"]
+        assert items[0]["request_id"] == "req-b7-pend" and items[0]["request_status"] == "pending"
+        assert items[1]["request_id"] == "req-b7-del" and items[1]["request_status"] == "deleted"
+
 

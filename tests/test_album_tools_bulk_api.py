@@ -215,3 +215,46 @@ def test_unreleased_album_search_queues_nothing(api, test_db, admin_h):
     assert bulk.status_code == 200
     search.assert_not_called()
     assert test_db.wanted_track_ids_for_albums(["al-3"]) == []
+
+
+def test_b6_bulk_edit_albums_caps_dedupes_and_chunks(api, test_db, admin_h):
+    from trackseerr.api.routes.library.albums import _filter_excluded_albums, _monitor_parent_artists_for_albums
+
+    _library(test_db)
+    assert api.post("/api/library/albums/bulk-edit", json={"album_ids": [], "monitored": True}, headers=admin_h).status_code == 422
+    too_many = {"album_ids": [f"a{i}" for i in range(501)], "monitored": True}
+    assert api.post("/api/library/albums/bulk-edit", json=too_many, headers=admin_h).status_code == 422
+
+    # Duplicate album_ids are deduplicated before updating
+    res = api.post(
+        "/api/library/albums/bulk-edit",
+        json={"album_ids": ["al-1", "al-1", "al-2"], "collecting": True},
+        headers=admin_h,
+    )
+    assert res.status_code == 200
+    assert res.json()["albums_updated"] == 2
+
+    # Chunking works cleanly past SQLite's 500-item batch boundaries
+    test_db.upsert_library_artist({"id": "ar-bulk", "name": "Bulk Artist", "monitored": False})
+    bulk_ids = []
+    for i in range(505):
+        aid = f"bulk-alb-{i}"
+        test_db.upsert_library_album({"id": aid, "artist_id": "ar-bulk", "title": f"Album {i}", "monitored": True})
+        bulk_ids.append(aid)
+    allowed, skipped = _filter_excluded_albums(test_db, bulk_ids)
+    assert len(allowed) == 505 and skipped == 0
+    _monitor_parent_artists_for_albums(test_db, bulk_ids)
+    assert test_db.get_library_artist("ar-bulk")["monitored"] in (True, 1)
+
+
+def test_nit1_b13_bulk_edit_does_not_double_count_skipped_excluded(api, test_db, admin_h):
+    _library(test_db)
+    api.post("/api/exclusions", json={"library_album_id": "al-1"}, headers=admin_h)
+    with patch("trackseerr.api.routes.library.albums.hydrate_album_tracks"):
+        res = api.post(
+            "/api/library/albums/bulk-edit",
+            json={"album_ids": ["al-1", "al-2"], "monitored": True, "collecting": True},
+            headers=admin_h,
+        )
+    assert res.status_code == 200
+    assert res.json() == {"albums_updated": 1, "skipped_excluded": 1}
