@@ -65,6 +65,10 @@ export interface ArtistToolboxHost extends ToolboxHostBase {
 
 /** What a place that shows songs (a tracklist or the Tracks tab) supplies. */
 export interface TrackToolboxHost extends ToolboxHostBase {
+  /** True when the parent album itself is excluded (not the artist). */
+  albumExcluded?: boolean;
+  /** True on phone viewports (< 640px) where desktop trailing links are hidden. */
+  phone?: boolean;
   /** The album the tracklist belongs to; fills in anything the track record lacks. */
   parent?: { albumId: string | number; albumTitle: string | null | undefined; artistName: string };
   /** Opens an album by id (Tracks tab). */

@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { ExternalLink } from 'lucide-react';
 import type { TrackItem } from '@/types/models';
 import { useLibraryInProgressView } from '@/hooks/useLibraryInProgress';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { CassetteLoader, ListRow, StatusChip, deriveStatusLed, type ListRowMonitor } from '@/components/ui';
 import { formatTrackDuration, getQualityBadge, trackSeconds } from './trackFormat';
 import { ToolboxDialogs, toRowActions, useToolbox, type TrackToolboxHost } from './toolbox';
@@ -118,6 +119,7 @@ const TrackRow: React.FC<TrackRowProps> = ({
           inProgress: isTrackActive(t),
           collecting: albumCollecting === true,
         }),
+        checked: isMonitored,
         onToggle: () => onToggleMonitored(t.id, isMonitored),
         disabledReason: isExcluded ? `${t.exclusion_reason || 'Excluded'}. Remove the exclusion to monitor it.` : undefined,
         label: isExcluded ? `Excluded: ${t.title}` : `Monitor ${t.title}`,
@@ -161,6 +163,8 @@ export const AlbumTrackList: React.FC<AlbumTrackListProps> = ({
   albumCollecting,
   onOpenAlbum,
 }) => {
+  const phone = useMediaQuery('(max-width: 639px)');
+  const trackToolbox = useMemo<TrackToolboxHost>(() => ({ ...toolbox, phone }), [toolbox, phone]);
   if (loading) {
     return (
       <div className="flex justify-center py-6">
@@ -187,7 +191,7 @@ export const AlbumTrackList: React.FC<AlbumTrackListProps> = ({
           isAdmin={isAdmin}
           canMonitorTracks={canMonitorTracks}
           onToggleMonitored={onToggleMonitored}
-          toolbox={toolbox}
+          toolbox={trackToolbox}
           rowChips={rowChips}
           albumMonitored={albumMonitored}
           albumCollecting={albumCollecting}

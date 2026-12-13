@@ -15,13 +15,18 @@ export interface ItemHistoryModalProps {
   entityId: string;
   /** Shown as the modal subtitle. */
   title: string;
-  /** Shows "Reject current release" in the footer (admin, native mode; album/track only). Needs `onToast`. */
+  /** Shows "Reject current release" in the footer (admin, native mode; album/track with files). Needs `onToast`. */
   canReject?: boolean;
+  /** Shows track exclude/remove-exclusion controls in the footer (admin, native mode; track only). Defaults to `canReject`. */
+  canExclude?: boolean;
   onToast?: (msg: string, tone?: 'ok' | 'error') => void;
+  /** Fires after Reject current release succeeds so the caller can refresh its card or list. */
+  onRejected?: () => void;
   excluded?: boolean;
   exclusionId?: string | null;
   exclusionReason?: string | null;
   artistExcluded?: boolean;
+  albumExcluded?: boolean;
   onExclusionChanged?: () => void;
 }
 
@@ -33,10 +38,13 @@ export const ItemHistoryModal: React.FC<ItemHistoryModalProps> = ({
   entityId,
   title,
   canReject = false,
+  canExclude = canReject,
   onToast,
+  onRejected,
   excluded = false,
   exclusionId,
   artistExcluded = false,
+  albumExcluded = false,
   onExclusionChanged,
 }) => {
   const [reloadKey, setReloadKey] = useState<number>(0);
@@ -75,10 +83,13 @@ export const ItemHistoryModal: React.FC<ItemHistoryModalProps> = ({
               entity={rejectEntity}
               entityId={entityId}
               onToast={onToast}
-              onDone={() => setReloadKey((k) => k + 1)}
+              onDone={() => {
+                setReloadKey((k) => k + 1);
+                onRejected?.();
+              }}
             />
           )}
-          {canReject && entity === 'track' && onToast && (
+          {canExclude && entity === 'track' && onToast && (
             excluded ? (
               artistExcluded ? (
                 <TapeDeckButton
@@ -88,6 +99,15 @@ export const ItemHistoryModal: React.FC<ItemHistoryModalProps> = ({
                   title="Excluded with the artist (undo on artist page)"
                 >
                   Excluded with the artist
+                </TapeDeckButton>
+              ) : albumExcluded ? (
+                <TapeDeckButton
+                  size="sm"
+                  disabled
+                  icon={<Ban className="h-3.5 w-3.5 text-neutral-500" />}
+                  title="Excluded with the album (undo on album)"
+                >
+                  Excluded with the album
                 </TapeDeckButton>
               ) : (
                 <TapeDeckButton
@@ -117,7 +137,7 @@ export const ItemHistoryModal: React.FC<ItemHistoryModalProps> = ({
     >
       {isOpen && <ItemHistoryTimeline key={reloadKey} entity={entity} entityId={entityId} />}
     </ObsidianModal>
-    {canReject && entity === 'track' && onToast && (
+    {canExclude && entity === 'track' && onToast && (
       <>
         <ExcludeConfirm
           isOpen={excludeOpen}

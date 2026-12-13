@@ -102,7 +102,6 @@ export type AlbumToolId =
   | 'delete'
   | 'collecting'
   | 'at-home'
-  | 'where-to-buy'
   | 'open-album'
   | 'history'
   | 'add-to-collection'
@@ -341,6 +340,10 @@ export const ALBUM_TOOLS: readonly AlbumToolDef[] = [
     nativeOnly: true,
     destructive: false,
     bulk: true,
+    isEnabled: (album) =>
+      album.excluded === true
+        ? { disabled: true, reason: `${album.exclusion_reason || 'Excluded'}. Remove the exclusion first.` }
+        : { disabled: false },
     view: (album) => ({
       checked: !!album.collecting_since,
       title: 'Stop automatic downloads for this album while you buy or rip it',
@@ -358,19 +361,6 @@ export const ALBUM_TOOLS: readonly AlbumToolDef[] = [
     destructive: false,
     bulk: true,
     view: () => ({ title: 'Record the CD, vinyl or cassette you own' }),
-  },
-  {
-    id: 'where-to-buy',
-    entity: 'album',
-    act: { kind: 'call', call: (album, host) => host.onOpenAlbum?.(album) },
-    section: 'collect',
-    label: 'Where to buy…',
-    icon: <ShoppingBag className={ICON} />,
-    adminOnly: false,
-    destructive: false,
-    // The album window already carries its own pink Where to buy key.
-    contexts: ['artist-page'],
-    needs: 'onOpenAlbum',
   },
   {
     id: 'open-album',
@@ -393,6 +383,7 @@ export const ALBUM_TOOLS: readonly AlbumToolDef[] = [
     label: 'History',
     icon: <History className={ICON} />,
     adminOnly: false,
+    nativeOnly: true,
     destructive: false,
     view: () => ({ title: 'See what happened to this album' }),
   },
@@ -403,7 +394,7 @@ export const ALBUM_TOOLS: readonly AlbumToolDef[] = [
     section: 'library',
     label: 'Add to Collection',
     icon: <BookmarkPlus className={`${ICON} text-[#e5a00d]`} />,
-    adminOnly: false,
+    adminOnly: true,
     destructive: false,
     bulk: true,
     requiresCollect: true,
@@ -517,7 +508,7 @@ export const ARTIST_TOOLS: readonly ArtistToolDef[] = [
     section: 'library',
     label: 'Refresh discography',
     icon: <RefreshCw className={ICON} />,
-    adminOnly: false,
+    adminOnly: true,
     destructive: false,
     view: () => ({ title: 'Look for new releases from this artist' }),
     act: {
@@ -563,9 +554,17 @@ export const ARTIST_TOOLS: readonly ArtistToolDef[] = [
 ];
 
 const EXCLUDED_WITH_ARTIST = 'excluded artist';
+const EXCLUDED_WITH_ALBUM = 'excluded album';
 
-function trackExcludedWithArtist(track: TrackItem, host: TrackToolboxHost): boolean {
+export function trackExcludedWithArtist(track: TrackItem, host: TrackToolboxHost): boolean {
   return Boolean(host.artistExcluded || track.exclusion_reason?.toLowerCase().startsWith(EXCLUDED_WITH_ARTIST));
+}
+
+export function trackExcludedWithAlbum(track: TrackItem, host: TrackToolboxHost): boolean {
+  return (
+    !trackExcludedWithArtist(track, host) &&
+    Boolean(host.albumExcluded || track.exclusion_reason?.toLowerCase().startsWith(EXCLUDED_WITH_ALBUM))
+  );
 }
 
 /** The artist a song belongs to: the tracklist's own album first, then the song record. */
@@ -619,6 +618,7 @@ export const TRACK_TOOLS: readonly TrackToolDef[] = [
     label: 'History',
     icon: <History className={ICON} />,
     adminOnly: false,
+    nativeOnly: true,
     destructive: false,
     view: () => ({ title: 'See what happened to this song' }),
     act: { kind: 'dialog', dialog: 'history' },
@@ -649,15 +649,25 @@ export const TRACK_TOOLS: readonly TrackToolDef[] = [
     adminOnly: true,
     nativeOnly: true,
     destructive: false,
-    isEnabled: (track, host) =>
-      track.excluded && trackExcludedWithArtist(track, host)
-        ? { disabled: true, reason: 'Excluded with the artist (undo on artist page)' }
-        : { disabled: false },
+    isEnabled: (track, host) => {
+      if (!track.excluded) return { disabled: false };
+      if (trackExcludedWithArtist(track, host)) {
+        return { disabled: true, reason: 'Excluded with the artist (undo on artist page)' };
+      }
+      if (trackExcludedWithAlbum(track, host)) {
+        return { disabled: true, reason: 'Excluded with the album (undo on album)' };
+      }
+      return { disabled: false };
+    },
     view: (track, host) => {
       if (!track.excluded) return {};
-      return trackExcludedWithArtist(track, host)
-        ? { label: 'Excluded with the artist', icon: <Ban className={`${ICON} text-neutral-500`} /> }
-        : { label: 'Remove exclusion', icon: <Ban className={`${ICON} text-red-400`} /> };
+      if (trackExcludedWithArtist(track, host)) {
+        return { label: 'Excluded with the artist', icon: <Ban className={`${ICON} text-neutral-500`} /> };
+      }
+      if (trackExcludedWithAlbum(track, host)) {
+        return { label: 'Excluded with the album', icon: <Ban className={`${ICON} text-neutral-500`} /> };
+      }
+      return { label: 'Remove exclusion', icon: <Ban className={`${ICON} text-red-400`} /> };
     },
     act: { kind: 'dialog', dialog: (track) => (track.excluded ? 'remove-exclusion' : 'exclude') },
   },
@@ -697,7 +707,7 @@ export const TRACK_TOOLS: readonly TrackToolDef[] = [
     adminOnly: false,
     destructive: false,
     contexts: ['tracklist'],
-    isVisible: (track) => Boolean(track.mb_recording_id),
+    isVisible: (track, host) => Boolean(track.mb_recording_id) && host.phone !== false,
     act: {
       kind: 'call',
       call: (track) => {
@@ -824,9 +834,9 @@ export const LIBRARY_TOOLS: readonly LibraryToolDef[] = [
     label: 'Not on MusicBrainz…',
     icon: <Disc className={ICON} />,
     adminOnly: true,
+    nativeOnly: true,
     destructive: false,
     contexts: ['library-toolbar'],
-    isEnabled: (_page, host) => ({ disabled: host.lidarrMode }),
     act: { kind: 'call', call: (_page, host) => host.onOpenMbUnlinked() },
   },
   {
@@ -836,9 +846,9 @@ export const LIBRARY_TOOLS: readonly LibraryToolDef[] = [
     label: 'Duplicates…',
     icon: <Copy className={ICON} />,
     adminOnly: true,
+    nativeOnly: true,
     destructive: false,
     contexts: ['library-toolbar'],
-    isEnabled: (_page, host) => ({ disabled: host.lidarrMode }),
     view: (_page, host) => ({
       label: host.duplicateCount > 0 ? `Duplicates (${host.duplicateCount})…` : 'Duplicates…',
     }),
@@ -851,9 +861,9 @@ export const LIBRARY_TOOLS: readonly LibraryToolDef[] = [
     label: 'Wrong files…',
     icon: <FileWarning className={ICON} />,
     adminOnly: true,
+    nativeOnly: true,
     destructive: false,
     contexts: ['library-toolbar'],
-    isEnabled: (_page, host) => ({ disabled: host.lidarrMode }),
     act: { kind: 'call', call: (_page, host) => host.onOpenWrongFiles() },
   },
 ];

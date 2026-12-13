@@ -156,6 +156,7 @@ export const WantedPanel: React.FC<WantedPanelProps> = ({ list: listName, onToas
               albumId: r.album_id,
               // Native wanted rows are tracks; r.id is the library track id.
               trackId: r.item_type === 'track' ? r.id : undefined,
+              hasFiles: isCutoff,
             }),
         },
       ];
@@ -272,6 +273,7 @@ export const WantedPanel: React.FC<WantedPanelProps> = ({ list: listName, onToas
         onClose={() => setSearchTarget(null)}
         onToast={onToast}
         onGrabbed={() => void list.refresh()}
+        onRejected={() => void list.refresh()}
       />
       <ManualImportModal
         scope={importScope}

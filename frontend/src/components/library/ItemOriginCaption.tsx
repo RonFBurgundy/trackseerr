@@ -11,13 +11,14 @@ export interface ItemOriginCaptionProps {
   /** Item name for the history modal subtitle. */
   title: string;
   className?: string;
-  /** Shows "Reject current release" in the history window (admin, native mode). Needs `onToast`. */
+  /** Shows "Reject current release" in the history window (admin, native mode, when files exist). Needs `onToast`. */
   canReject?: boolean;
   onToast?: (msg: string, tone?: 'ok' | 'error') => void;
+  onRejected?: () => void;
 }
 
 /** One muted line ("Requested by ron · Oct 3") that opens the item's history. Text link, no button chrome. */
-export const ItemOriginCaption: React.FC<ItemOriginCaptionProps> = ({ entity, entityId, title, className = '', canReject = false, onToast }) => {
+export const ItemOriginCaption: React.FC<ItemOriginCaptionProps> = ({ entity, entityId, title, className = '', canReject = false, onToast, onRejected }) => {
   const id = entityId === null || entityId === undefined || entityId === '' ? null : String(entityId);
   const { origin } = useItemOrigin(entity, id);
   const [open, setOpen] = useState<boolean>(false);
@@ -34,7 +35,7 @@ export const ItemOriginCaption: React.FC<ItemOriginCaptionProps> = ({ entity, en
       >
         {text ?? 'View history'}
       </button>
-      {open && <ItemHistoryModal isOpen onClose={close} entity={entity} entityId={id} title={title} canReject={canReject} onToast={onToast} />}
+      {open && <ItemHistoryModal isOpen onClose={close} entity={entity} entityId={id} title={title} canReject={canReject} onToast={onToast} onRejected={onRejected} />}
     </>
   );
 };

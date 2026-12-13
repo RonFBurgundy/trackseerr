@@ -446,8 +446,10 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             isAdmin={isAdmin}
             canCollect={canCollect}
             lidarrMode={lidarrMode}
+            reloadToken={catalogVersion}
             onBack={closeDetail}
-                onOpenAlbum={drill.openAlbum}
+            onOpenAlbum={drill.openAlbum}
+            onOpenAlbumById={openAlbumById}
             onImportAlbum={openAlbumImport}
             onRenameAlbum={(album) => setRenameScope({ albumId: String(album.id), albumTitle: album.title || undefined })}
             onRetagAlbum={(album) => setRetagScope({ albumId: String(album.id), albumTitle: album.title || undefined })}

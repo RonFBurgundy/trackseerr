@@ -64,9 +64,13 @@ export interface ArtistDetailProps {
   canCollect: boolean;
   /** Lidarr manages the library: per-track monitoring is unavailable and Search buttons appear. */
   lidarrMode: boolean;
+  /** Bumps when catalog mutations (e.g. album modal edits, imports, renames) happen while this view is mounted. */
+  reloadToken?: number;
   onBack: () => void;
   /** Opens the album detail modal (route-driven). */
   onOpenAlbum: (album: AlbumItem) => void;
+  /** Opens an album detail modal by id (e.g. from an "On <album>" tracklist chip). */
+  onOpenAlbumById?: (albumId: string) => void;
   /** Opens Manual Import scoped to an album (native mode, admin). */
   onImportAlbum: (album: AlbumItem) => void;
   /** Opens Batch Rename scoped to one album (native mode, admin). */
@@ -145,8 +149,10 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
   isAdmin,
   canCollect,
   lidarrMode,
+  reloadToken = 0,
   onBack,
   onOpenAlbum,
+  onOpenAlbumById,
   onImportAlbum,
   onRenameAlbum,
   onRetagAlbum,
@@ -169,9 +175,12 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
   issuesHook,
 }) => {
   const detail = useArtistDetail(artistId, onToast, onChanged);
-  const showsTarget = useMemo(() => (isAdmin ? { artistId } : null), [isAdmin, artistId]);
-  const artistShows = useArtistShows(showsTarget, onToast);
   const { artist, loading, patchAlbumMonitored, patchArtistMonitored, patchArtistTags, reloadArtist } = detail;
+  const showsTarget = useMemo(
+    () => (isAdmin ? { artistId } : artist?.name ? { name: artist.name } : null),
+    [isAdmin, artistId, artist?.name]
+  );
+  const artistShows = useArtistShows(showsTarget, onToast);
   const { links: artistStoreLinks } = useStoreLinks(
     { artistMbid: artist?.mbid, artist: artist?.name },
     !!artist
@@ -184,6 +193,13 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
       void reloadArtist();
     }
   }, [settledVersion, reloadArtist]);
+  const lastReloadTokenRef = useRef<number>(reloadToken);
+  useEffect(() => {
+    if (reloadToken > lastReloadTokenRef.current) {
+      lastReloadTokenRef.current = reloadToken;
+      void reloadArtist();
+    }
+  }, [reloadToken, reloadArtist]);
   const [tab, setTab] = useState<DiscographyTab>('studio');
   const filter = useDiscographyFilter(artistId);
   const { filterAlbums } = filter;
@@ -277,11 +293,17 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
   const selection = useBulkSelection();
   const { exit: exitSelection } = selection;
   const bulk = useAlbumBulkEdit(onToast);
-  const bulkActions = useAlbumBulkActions(Array.from(selection.selected), onToast, () => void reloadArtist());
+  const bulkActions = useAlbumBulkActions(Array.from(selection.selected), onToast, () => {
+    onChanged();
+    void reloadArtist();
+  });
 
   const handleBulkPhysical = async (change: AlbumPhysicalChange): Promise<boolean> => {
     const ok = await bulk.applyPhysical(Array.from(selection.selected), change);
-    if (ok) void reloadArtist();
+    if (ok) {
+      onChanged();
+      void reloadArtist();
+    }
     return ok;
   };
 
@@ -295,6 +317,7 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
           patchAlbumMonitored(a.id, monitored);
         }
       }
+      onChanged();
       void reloadArtist();
     }
     return ok;
@@ -405,35 +428,33 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
                 </h2>
                 {artist && <ItemOriginCaption entity="artist" entityId={artist.id} title={artist.name} />}
               </div>
-              {isAdmin && (
-                <div className="flex shrink-0 items-center gap-1.5">
-                  {lidarrMode && (
-                    <TapeDeckButton
-                      size="sm"
-                      className={ICON_KEY}
-                      disabled={lidarrSearch.busyKey === `artist:${artistId}`}
-                      onClick={() => void lidarrSearch.searchArtist(artistId)}
-                      icon={
-                        lidarrSearch.busyKey === `artist:${artistId}` ? (
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                        ) : (
-                          <Search className="h-4 w-4" />
-                        )
-                      }
-                      aria-label="Search for this artist"
-                      title="Ask Lidarr to search for this artist's monitored missing albums"
-                    />
-                  )}
-                  <Toolbox
-                    entity="artist"
-                    item={artist}
-                    context="artist-page"
-                    host={artistHost}
-                    label="Artist tools"
-                    className="shrink-0"
+              <div className="flex shrink-0 items-center gap-1.5 empty:hidden">
+                {isAdmin && lidarrMode && (
+                  <TapeDeckButton
+                    size="sm"
+                    className={ICON_KEY}
+                    disabled={lidarrSearch.busyKey === `artist:${artistId}`}
+                    onClick={() => void lidarrSearch.searchArtist(artistId)}
+                    icon={
+                      lidarrSearch.busyKey === `artist:${artistId}` ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Search className="h-4 w-4" />
+                      )
+                    }
+                    aria-label="Search for this artist"
+                    title="Ask Lidarr to search for this artist's monitored missing albums"
                   />
-                </div>
-              )}
+                )}
+                <Toolbox
+                  entity="artist"
+                  item={artist}
+                  context="artist-page"
+                  host={artistHost}
+                  label="Artist tools"
+                  className="shrink-0"
+                />
+              </div>
             </div>
 
             <div
@@ -653,6 +674,7 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
               lidarrMode={lidarrMode}
               artistExcluded={artist?.excluded === true}
               onOpenAlbum={onOpenAlbum}
+              onOpenAlbumById={onOpenAlbumById}
               onImportAlbum={onImportAlbum}
               onRenameAlbum={onRenameAlbum}
               onRetagAlbum={onRetagAlbum}

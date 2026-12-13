@@ -11,7 +11,7 @@ import { deleteExclusion } from '@/services/exclusionsService';
 import { ExcludeConfirm } from '../ExcludeConfirm';
 import { ItemHistoryModal } from '../ItemHistoryModal';
 import type { TrackToolboxHost } from './hosts';
-import { trackArtistName } from './tools';
+import { trackArtistName, trackExcludedWithAlbum, trackExcludedWithArtist } from './tools';
 import type { UseToolboxReturn } from './useToolbox';
 
 export interface TrackDialogsProps {
@@ -53,11 +53,12 @@ export const TrackDialogs: React.FC<TrackDialogsProps> = ({ track, host, toolbox
   const artist = trackArtistName(track, host);
   const albumId = host.parent?.albumId ?? track.album_id ?? null;
   const albumTitle = host.parent?.albumTitle ?? track.album_title ?? null;
+  const hasFiles = Boolean(track.has_file || track.file);
 
   // The search restarts whenever the target object changes, so keep it stable across renders.
   const searchTarget = useMemo<ManualSearchTarget>(
-    () => ({ artist, album: albumTitle, title: track.title, itemType: 'track', albumId, trackId: track.id }),
-    [artist, albumTitle, track.title, albumId, track.id]
+    () => ({ artist, album: albumTitle, title: track.title, itemType: 'track', albumId, trackId: track.id, hasFiles }),
+    [artist, albumTitle, track.title, albumId, track.id, hasFiles]
   );
 
   const removeExclusion = async (): Promise<void> => {
@@ -84,19 +85,20 @@ export const TrackDialogs: React.FC<TrackDialogsProps> = ({ track, host, toolbox
           entity="track"
           entityId={String(track.id)}
           title={track.title ?? ''}
-          canReject={host.isAdmin && !host.lidarrMode}
+          canReject={host.isAdmin && !host.lidarrMode && hasFiles}
+          canExclude={host.isAdmin && !host.lidarrMode}
           onToast={onToast}
+          onRejected={onChanged}
           excluded={track.excluded === true}
           exclusionId={track.exclusion_id}
           exclusionReason={track.exclusion_reason}
-          artistExcluded={
-            host.artistExcluded === true || (track.exclusion_reason?.toLowerCase().startsWith('excluded artist') ?? false)
-          }
+          artistExcluded={trackExcludedWithArtist(track, host)}
+          albumExcluded={trackExcludedWithAlbum(track, host)}
           onExclusionChanged={onChanged}
         />
       )}
       {dialog === 'manual-search' && (
-        <ManualSearchModal target={searchTarget} onClose={closeDialog} onToast={onToast} onGrabbed={onChanged} />
+        <ManualSearchModal target={searchTarget} onClose={closeDialog} onToast={onToast} onGrabbed={onChanged} onRejected={onChanged} />
       )}
       {dialog === 'exclude' && (
         <ExcludeConfirm
