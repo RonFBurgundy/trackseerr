@@ -11,6 +11,7 @@ from typing import Any, Optional
 
 from trackseerr import delay_gate
 from trackseerr.acquisition_coordinator import _extract_info_hash, _slskd_cooldown_entry, acquisition_coordinator
+from trackseerr.backlog_worker import _pending_active_downloads, _warned_unplaced
 from trackseerr.exclusions import find_exclusion
 from trackseerr.item_history import TRIGGER_SYSTEM, TRIGGER_UPGRADE, GrabTrigger
 from trackseerr.library_manager import MODE_NATIVE, ModeChanged, retry_stuck_lidarr_requests, work_guard
@@ -64,15 +65,50 @@ def _active_download_reason(db: Database, row: dict[str, Any], request_id: Any) 
     """Why an active download makes the parked row pointless (same request/release, or its album downloading whole)."""
     release_title = str(row.get("title") or "").strip().casefold()
     row_album = str(row.get("album_id") or "")
-    for dl in db.list_active_downloads(_LIVE_DOWNLOAD_STATUSES):
+    for dl in _pending_active_downloads(db.list_active_downloads(_LIVE_DOWNLOAD_STATUSES)):
         if dl.get("hidden_from_queue"):
             continue
-        if row.get("track_id") and row_album and not dl.get("track_id") and str(dl.get("album_id") or "") == row_album:
+        if (
+            row.get("track_id")
+            and row_album
+            and not dl.get("track_id")
+            and str(dl.get("album_id") or "") == row_album
+            and not _warned_unplaced(dl)
+        ):
             return "its album is downloading as one release"
         if (request_id and dl.get("request_id") == request_id) or (
             release_title and str(dl.get("title") or "").strip().casefold() == release_title
         ):
             return "item already has an active download"
+    return None
+
+
+def _native_unwanted_reason(db: Database, row: dict[str, Any]) -> Optional[str]:
+    """Why a native pending row (no ``request_id``) should be dropped because its library item is gone or unmonitored."""
+    track_id = row.get("track_id")
+    album_id = row.get("album_id")
+    artist_id: Any = None
+    if track_id:
+        track = db.get_library_track(str(track_id))
+        if track is None:
+            return "track no longer exists"
+        if not track.get("monitored"):
+            return "track is unmonitored"
+        album_id = track.get("album_id") or album_id
+        artist_id = track.get("artist_id")
+    if album_id:
+        album = db.get_library_album(str(album_id))
+        if album is None:
+            return "album no longer exists"
+        if not album.get("monitored"):
+            return "album is unmonitored"
+        artist_id = album.get("artist_id") or artist_id
+    if artist_id:
+        artist = db.get_library_artist(str(artist_id))
+        if artist is None:
+            return "artist no longer exists"
+        if not artist.get("monitored"):
+            return "artist is unmonitored"
     return None
 
 
@@ -100,7 +136,6 @@ def stale_reason(db: Database, row: dict[str, Any], now: datetime) -> Optional[s
     if hit is not None:
         return f"excluded: {hit.describe()}"
 
-    payload = row.get("payload") or {}
     request_id = row.get("request_id")
     if request_id:
         req = db.get_request(str(request_id))
@@ -108,6 +143,10 @@ def stale_reason(db: Database, row: dict[str, Any], now: datetime) -> Optional[s
             return "request no longer exists"
         if str(req.get("status") or "").lower() in _DEAD_REQUEST_STATUSES:
             return f"request is {req.get('status')}"
+    else:
+        native_reason = _native_unwanted_reason(db, row)
+        if native_reason:
+            return native_reason
 
     upgrade = payload.get("upgrade_floor") is not None
     if not upgrade:

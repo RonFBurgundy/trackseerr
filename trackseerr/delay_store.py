@@ -98,8 +98,9 @@ class DelayProfileMixin:
     def _migration_v53(self, cur: sqlite3.Cursor) -> None:
         """Pending-release retry state (``attempts``, ``next_attempt_at``) and one canonical ``item_key`` per item.
 
-        Keys become ``album:<id>`` > ``track:<id>`` > ``req:<id>`` (previously ``req:`` won). Rows that collapse onto the
-        same key keep the earliest ``added_at`` (the delay window anchor); the others are deleted. Idempotent.
+        Keys become ``track:<id>`` > ``album:<id>`` > ``req:<id>`` (previously ``req:`` and ``album:`` won). Rows
+        that collapse onto the same key keep the earliest ``added_at`` (the delay window anchor); the others are
+        deleted. Idempotent.
         """
         cols = {r[1] for r in cur.execute("PRAGMA table_info(pending_releases)").fetchall()}
         if "attempts" not in cols:
@@ -113,10 +114,10 @@ class DelayProfileMixin:
         renames: list[tuple[str, int]] = []
         deletes: list[int] = []
         for rid, key, album_id, track_id, request_id in rows:
-            if album_id:
-                target = f"album:{album_id}"
-            elif track_id:
+            if track_id:
                 target = f"track:{track_id}"
+            elif album_id:
+                target = f"album:{album_id}"
             elif request_id:
                 target = f"req:{request_id}"
             else:
@@ -372,14 +373,15 @@ class DelayProfileMixin:
         album-level rows (``track_id IS NULL``), and a request id its own rows, so an album's served window never
         skips a song's delay (or the reverse).
         """
-        clauses = ["item_key = ?"]
-        params: list[Any] = [item_key]
         if track_id:
-            clauses.append("track_id = ?")
-            params.append(str(track_id))
+            clauses = ["item_key = ?", "track_id = ?"]
+            params: list[Any] = [item_key, str(track_id)]
         elif album_id:
-            clauses.append("(album_id = ? AND track_id IS NULL)")
-            params.append(str(album_id))
+            clauses = ["(item_key = ? AND track_id IS NULL)", "(album_id = ? AND track_id IS NULL)"]
+            params = [item_key, str(album_id)]
+        else:
+            clauses = ["item_key = ?"]
+            params = [item_key]
         if request_id:
             clauses.append("request_id = ?")
             params.append(str(request_id))

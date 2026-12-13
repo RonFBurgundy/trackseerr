@@ -63,8 +63,8 @@ class SearchLogStoreMixin:
         for start in range(0, len(ids), 500):
             chunk = ids[start : start + 500]
             marks = ", ".join("?" for _ in chunk)
-            with self._lock:
-                rows = self.conn.execute(
+            with self.reader() as conn:
+                rows = conn.execute(
                     f"SELECT album_id, created_at FROM search_log WHERE rung = 1 AND track_id IS NULL "
                     f"AND album_id IN ({marks}) AND created_at >= datetime('now', ?) ORDER BY album_id, created_at",
                     (*chunk, f"-{int(days)} days"),

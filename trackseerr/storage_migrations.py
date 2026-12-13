@@ -116,6 +116,7 @@ class MigrationsMixin:
                 (125, self._migration_v125),
                 (126, self._migration_v126),
                 (127, self._migration_v127),
+                (128, self._migration_v128),
             ]
 
             applied = 0
@@ -844,6 +845,69 @@ class MigrationsMixin:
         for col in ("ticketmaster_api_key", "seatgeek_client_id", "edmtrain_api_key"):
             if col not in mm_cols:
                 cur.execute(f"ALTER TABLE media_management_settings ADD COLUMN {col} TEXT")
+
+    @staticmethod
+    def _rekey_pending_releases_to_track(cur: sqlite3.Cursor) -> None:
+        rows = cur.execute(
+            "SELECT id, item_key, track_id FROM pending_releases ORDER BY added_at, id"
+        ).fetchall()
+        seen: set[str] = set()
+        deletes: list[int] = []
+        renames: list[tuple[str, int]] = []
+        for rid, key, track_id in rows:
+            target = f"track:{track_id}" if track_id else key
+            if target in seen:
+                deletes.append(int(rid))
+                continue
+            seen.add(target)
+            if target != key:
+                renames.append((target, int(rid)))
+        for rid in deletes:
+            cur.execute("DELETE FROM pending_releases WHERE id = ?", (rid,))
+        for target, rid in renames:
+            cur.execute("UPDATE pending_releases SET item_key = ? WHERE id = ?", (target, rid))
+
+    @staticmethod
+    def _rekey_delay_windows_served_to_track(cur: sqlite3.Cursor) -> None:
+        rows = cur.execute(
+            "SELECT item_key, protocol, track_id FROM delay_windows_served ORDER BY served_at DESC, item_key ASC"
+        ).fetchall()
+        seen: set[tuple[str, str]] = set()
+        deletes: list[tuple[str, str]] = []
+        renames: list[tuple[str, str, str]] = []
+        for key, protocol, track_id in rows:
+            target = f"track:{track_id}" if track_id else key
+            pair = (target, protocol)
+            if pair in seen:
+                deletes.append((key, protocol))
+                continue
+            seen.add(pair)
+            if target != key:
+                renames.append((target, key, protocol))
+        for key, protocol in deletes:
+            cur.execute("DELETE FROM delay_windows_served WHERE item_key = ? AND protocol = ?", (key, protocol))
+        for target, key, protocol in renames:
+            cur.execute(
+                "UPDATE delay_windows_served SET item_key = ? WHERE item_key = ? AND protocol = ?",
+                (target, key, protocol),
+            )
+
+    def _migration_v128(self, cur: sqlite3.Cursor) -> None:
+        """v128: re-key track pending/served rows to track:<id> and add download_history/search_log indexes."""
+        self._rekey_pending_releases_to_track(cur)
+        self._rekey_delay_windows_served_to_track(cur)
+        cur.execute(
+            "CREATE INDEX IF NOT EXISTS idx_download_history_event_req ON download_history(event, request_id)"
+        )
+        cur.execute(
+            "CREATE INDEX IF NOT EXISTS idx_download_history_event_track ON download_history(event, track_id)"
+        )
+        cur.execute(
+            "CREATE INDEX IF NOT EXISTS idx_download_history_event_album ON download_history(event, album_id)"
+        )
+        cur.execute(
+            "CREATE INDEX IF NOT EXISTS idx_search_log_album_created ON search_log(album_id, created_at)"
+        )
 
     def _migration_v126(self, cur: sqlite3.Cursor) -> None:
         """v126: mark files that came from a recorded import with where they came from (safe to run twice).

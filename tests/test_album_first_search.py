@@ -629,3 +629,36 @@ def test_inconsistency4_missed_album_first_stamps_tracks_when_soulseek_online(db
     rows_offline = db.conn.execute("SELECT last_searched_at FROM library_tracks WHERE album_id = 'alb-1'").fetchall()
     assert all(r[0] is None for r in rows_offline)
     _set_soulseek_offline(False)
+def test_inconsistency1_drop_previously_held_batches_into_single_query(db):
+    from trackseerr.acquisition_coordinator import _drop_previously_held
+    from trackseerr.models import AcquisitionSearchResult
+
+    cands = [
+        AcquisitionSearchResult(
+            download_id=f"id-{i}",
+            title=f"Artist - Track {i} [FLAC]",
+            artist="Artist",
+            item_type="track",
+            source="torznab",
+            protocol="torrent",
+            extra={"info_hash": f"{i:040x}"},
+        )
+        for i in range(10)
+    ]
+    db.record_download_event("held", None, request_id="req-batch", release_title=cands[2].title)
+    db.record_download_event("held", None, request_id="req-batch", info_hash=f"{7:040x}".upper())
+
+    with patch.object(db, "release_held_for_request", side_effect=AssertionError("per-candidate query used")), \
+         patch.object(db, "held_releases_for_request", wraps=db.held_releases_for_request) as batch_mock:
+        kept = _drop_previously_held(db, "req-batch", cands)
+
+    batch_mock.assert_called_once_with("req-batch")
+    assert [c.download_id for c in kept] == [f"id-{i}" for i in range(10) if i not in (2, 7)]
+
+
+def test_inconsistency1_album_search_attempts_uses_reader(db):
+    _record_album_searches(db, "alb-1", 2)
+    with patch.object(db, "reader", wraps=db.reader) as reader_spy:
+        attempts = db.album_search_attempts(["alb-1"])
+    reader_spy.assert_called_once()
+    assert attempts["alb-1"][0] == 2

@@ -820,6 +820,7 @@ CREATE TABLE search_log (
             );
 CREATE INDEX idx_search_log_created ON search_log(created_at);
 CREATE INDEX idx_search_log_source_type ON search_log(source_type);
+CREATE INDEX idx_search_log_album_created ON search_log(album_id, created_at);
 CREATE INDEX idx_active_downloads_status ON active_downloads(status);
 CREATE INDEX idx_active_downloads_client ON active_downloads(client_id);
 CREATE INDEX idx_notification_channels_enabled ON notification_channels(enabled);
@@ -1021,6 +1022,9 @@ CREATE INDEX idx_login_attempts_at ON login_attempts(attempted_at);
 CREATE INDEX idx_download_history_created ON download_history(created_at);
 CREATE INDEX idx_download_history_event ON download_history(event, created_at);
 CREATE INDEX idx_download_history_download ON download_history(download_id);
+CREATE INDEX idx_download_history_event_req ON download_history(event, request_id);
+CREATE INDEX idx_download_history_event_track ON download_history(event, track_id);
+CREATE INDEX idx_download_history_event_album ON download_history(event, album_id);
 CREATE INDEX idx_active_downloads_created ON active_downloads(created_at);
 CREATE INDEX idx_blocklist_created ON download_blocklist(created_at);
 CREATE INDEX idx_lib_tracks_monitored ON library_tracks(monitored);

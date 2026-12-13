@@ -285,13 +285,20 @@ def test_deleted_request_is_dropped(db, clients, clock, caplog):
     _assert_dropped(db, clock, caplog, "request no longer exists")
 
 
+def _seed_album(db, album_id="alb-1", artist_id="art-1", *, monitored=True):
+    db.upsert_library_artist({"id": artist_id, "name": "Nirvana", "monitored": monitored})
+    db.upsert_library_album({"id": album_id, "artist_id": artist_id, "title": "Nevermind", "monitored": monitored})
+
+
 def test_item_with_file_is_dropped(db, clients, clock, caplog):
+    _seed_album(db, "alb-1")
     park(db, album_id="alb-1")
     with patch.object(db, "library_item_has_file", return_value=True):
         _assert_dropped(db, clock, caplog, "already has a file")
 
 
 def test_active_download_is_dropped(db, clients, clock, caplog):
+    _seed_album(db, "alb-1")
     park(db, album_id="alb-1")
     db.create_active_download({"id": "dl-x", "client_id": "c-qbit", "title": "Nirvana - Nevermind [FLAC]",
                                "artist": "Nirvana", "status": "downloading"})
@@ -299,6 +306,7 @@ def test_active_download_is_dropped(db, clients, clock, caplog):
 
 
 def test_blocklisted_release_is_dropped(db, clients, clock, caplog):
+    _seed_album(db, "alb-1")
     park(db, album_id="alb-1")
     db.add_to_blocklist("Nirvana - Nevermind [FLAC]", release_guid="id-1")
     _assert_dropped(db, clock, caplog, "blocklisted")
@@ -330,6 +338,7 @@ def test_ttl_scales_with_long_delays(db, clients, clock):
 
 def test_failures_back_off_then_drop_with_event(db, clock, caplog):  # no client -> every grab fails
     caplog.set_level(logging.INFO)
+    _seed_album(db, "alb-1")
     park(db, album_id="alb-1")
     clock.advance(61)
     waits = []
@@ -490,3 +499,119 @@ def test_served_window_is_per_protocol(db, clients, clock):
     assert res2.get("delayed") is True
     grab_driver.download.assert_not_called()
     assert len(db.list_pending_releases()) == 1
+
+
+# ---------------------------------------------------------------------------------------------- 7. audit A regressions
+
+
+def test_bug3_legacy_album_keyed_song_pending_does_not_corrupt_album_hold(db, clock):
+    set_default(db)
+    db.upsert_pending_release(
+        {
+            "item_key": "album:alb-1",
+            "title": "Nirvana - Smells Like Teen Spirit [MP3 320]",
+            "artist_name": "Nirvana",
+            "album": "Nevermind",
+            "item_type": "track",
+            "album_id": "alb-1",
+            "track_id": "trk-1",
+            "protocol": "torrent",
+            "quality": "MP3 320",
+            "format_score": 10,
+            "rank": [1, 10],
+            "added_at": "2026-01-01T11:00:00Z",
+            "release_at": "2026-01-01T12:00:00Z",
+        }
+    )
+    res, _ = grab(db, [cand()], album_id="alb-1", item_type="album")
+    assert res.get("delayed") is True
+    album_row = db.find_pending_releases(None, "alb-1", None)[0]
+    assert album_row["item_key"] == "album:alb-1"
+    assert album_row["track_id"] is None
+    assert album_row["item_type"] == "album"
+
+
+def test_bug3_legacy_album_keyed_song_served_window_does_not_skip_album_delay(db, clock):
+    set_default(db)
+    db.mark_delay_window_served(
+        "album:alb-1",
+        "torrent",
+        "2026-01-01T11:30:00Z",
+        album_id="alb-1",
+        track_id="trk-1",
+    )
+    assert db.delay_window_served_since("torrent", "2026-01-01T00:00:00Z", "album:alb-1", "alb-1", None) is None
+    res, driver = grab(db, [cand()], album_id="alb-1", item_type="album")
+    assert res.get("delayed") is True
+    driver.download.assert_not_called()
+
+
+def test_bug7_seeding_completed_album_download_does_not_drop_pending_track(db, clients, clock):
+    _seed_album(db, "alb-1")
+    db.upsert_library_track(
+        {"id": "trk-1", "album_id": "alb-1", "artist_id": "art-1", "title": "Track One", "monitored": True}
+    )
+    row = park(db, album_id="alb-1", track_id="trk-1")
+    db.create_active_download(
+        {
+            "id": "dl-seed",
+            "client_id": "c-qbit",
+            "title": "Whole Album Seeding",
+            "artist": "Nirvana",
+            "album_id": "alb-1",
+            "status": "completed",
+        }
+    )
+    db.add_download_placed_files("dl-seed", ["/music/Nirvana/Nevermind/01.mp3"], "hardlink")
+    assert pending_worker.stale_reason(db, row, clock.now) is None
+
+
+def test_bug7_warned_unplaced_album_download_does_not_drop_pending_track(db, clients, clock):
+    _seed_album(db, "alb-1")
+    db.upsert_library_track(
+        {"id": "trk-1", "album_id": "alb-1", "artist_id": "art-1", "title": "Track One", "monitored": True}
+    )
+    row = park(db, album_id="alb-1", track_id="trk-1")
+    db.create_active_download(
+        {
+            "id": "dl-warn",
+            "client_id": "c-qbit",
+            "title": "Whole Album Held",
+            "artist": "Nirvana",
+            "album_id": "alb-1",
+            "status": "warning",
+        }
+    )
+    assert pending_worker.stale_reason(db, row, clock.now) is None
+
+
+def test_nit2_unmonitored_or_deleted_native_pending_row_is_dropped(db, clock):
+    _seed_album(db, "alb-1")
+    db.upsert_library_track(
+        {"id": "trk-1", "album_id": "alb-1", "artist_id": "art-1", "title": "Track One", "monitored": True}
+    )
+    track_row = park(db, album_id="alb-1", track_id="trk-1")
+    assert pending_worker.stale_reason(db, track_row, clock.now) is None
+
+    db.set_track_monitored("trk-1", False)
+    assert pending_worker.stale_reason(db, track_row, clock.now) == "track is unmonitored"
+
+    db.set_track_monitored("trk-1", True)
+    db.set_album_monitored("alb-1", False, cascade_tracks=False)
+    assert pending_worker.stale_reason(db, track_row, clock.now) == "album is unmonitored"
+
+    db.set_album_monitored("alb-1", True, cascade_tracks=False)
+    db.conn.execute("UPDATE library_artists SET monitored = 0 WHERE id = 'art-1'")
+    db.conn.commit()
+    assert pending_worker.stale_reason(db, track_row, clock.now) == "artist is unmonitored"
+
+    db.conn.execute("UPDATE library_artists SET monitored = 1 WHERE id = 'art-1'")
+    db.conn.commit()
+    db.delete_library_album("alb-1")
+    assert pending_worker.stale_reason(db, track_row, clock.now) == "track no longer exists"
+
+    # Open request pending rows must not be dropped when native library rows are absent.
+    db.delete_pending_release(track_row["id"])
+    _req(db, "req-open")
+    req_row = park(db, request_id="req-open", album_id="alb-missing")
+    assert pending_worker.stale_reason(db, req_row, clock.now) is None

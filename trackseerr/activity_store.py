@@ -178,6 +178,17 @@ class ActivityStoreMixin:
             ).fetchone()
         return row is not None
 
+    def held_releases_for_request(self, request_id: str) -> tuple[set[str], set[str]]:
+        """Return ``(titles, lowercased_info_hashes)`` already recorded as ``held`` for ``request_id``."""
+        with self.reader() as conn:
+            rows = conn.execute(
+                "SELECT release_title, info_hash FROM download_history WHERE event = 'held' AND request_id = ?",
+                (str(request_id),),
+            ).fetchall()
+        titles = {str(r[0]) for r in rows if r[0]}
+        hashes = {str(r[1]).lower() for r in rows if r[1]}
+        return titles, hashes
+
     def set_download_release_meta(
         self,
         download_id: str,
