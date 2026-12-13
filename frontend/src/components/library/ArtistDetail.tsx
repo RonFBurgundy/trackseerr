@@ -300,7 +300,12 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
 
   const handleBulkEdit = async (change: AlbumBulkEditChange): Promise<boolean> => {
     const ids = Array.from(selection.selected);
-    const ok = await bulk.applyEdit(ids, change);
+    const { ok, partial } = await bulk.applyEdit(ids, change);
+    if (partial) {
+      // Only some batches landed, so which albums changed is unknown: take the server's word.
+      onChanged();
+      void reloadArtist();
+    }
     if (ok) {
       if (change.monitored !== undefined) {
         const picked = new Set(ids);

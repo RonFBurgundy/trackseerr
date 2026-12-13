@@ -1275,3 +1275,20 @@ class TestGuardAndAccess:
         with pytest.raises(HTTPException) as exc:
             require_core_tier(cfg)
         assert exc.value.status_code == 403
+
+
+def test_list_wanted_search_targets_by_track_ids_is_not_capped(test_db):
+    """More than 1000 explicit track ids all come back, across the 500-id chunks."""
+    test_db.upsert_library_artist({"id": "ar-big", "name": "Big", "clean_name": "big", "monitored": True})
+    test_db.upsert_library_album(
+        {"id": "al-big", "artist_id": "ar-big", "title": "Big", "clean_title": "big", "year": 2001, "monitored": True}
+    )
+    ids = [f"big-{i:04d}" for i in range(1100)]
+    for i, tid in enumerate(ids):
+        test_db.upsert_library_track(
+            {"id": tid, "album_id": "al-big", "artist_id": "ar-big", "title": f"Song {i}",
+             "clean_title": f"song {i}", "track_number": i + 1, "disc_number": 1, "monitored": True}
+        )
+    rows = test_db.list_wanted_search_targets(track_ids=ids)
+    assert {r["track_id"] for r in rows} == set(ids)
+    assert len(test_db.list_wanted_search_targets(track_ids=ids, limit=50)) == 50

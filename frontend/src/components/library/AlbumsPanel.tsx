@@ -135,8 +135,8 @@ export const AlbumsPanel: React.FC<AlbumsPanelProps> = ({
 
   const handleBulkEdit = useCallback(
     async (change: AlbumBulkEditChange): Promise<boolean> => {
-      const ok = await bulk.applyEdit(Array.from(selection.selected), change);
-      if (ok) reload();
+      const { ok, partial } = await bulk.applyEdit(Array.from(selection.selected), change);
+      if (ok || partial) reload();
       return ok;
     },
     [bulk, selection.selected, reload]

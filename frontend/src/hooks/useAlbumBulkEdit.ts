@@ -16,6 +16,12 @@ export interface AlbumBulkEditChange extends AlbumPhysicalChange {
   collecting?: boolean;
 }
 
+/** `ok`: the whole change applied. `partial`: some batches applied before one failed, so the list should reload. */
+export interface AlbumBulkEditResult {
+  ok: boolean;
+  partial: boolean;
+}
+
 export interface UseAlbumBulkEditReturn {
   busy: boolean;
   /** Resolves true when the server applied the change. */
@@ -23,7 +29,7 @@ export interface UseAlbumBulkEditReturn {
   /** Adds a format to (or, with an empty list, clears the formats of) every selected album, and/or sets the digital plan. */
   applyPhysical: (albumIds: ReadonlyArray<string | number>, change: AlbumPhysicalChange) => Promise<boolean>;
   /** Applies monitored, collecting, and/or physical changes in one request. */
-  applyEdit: (albumIds: ReadonlyArray<string | number>, change: AlbumBulkEditChange) => Promise<boolean>;
+  applyEdit: (albumIds: ReadonlyArray<string | number>, change: AlbumBulkEditChange) => Promise<AlbumBulkEditResult>;
 }
 
 function formatSkippedSuffix(skippedExcluded: number | null | undefined): string {
@@ -47,8 +53,8 @@ export function useAlbumBulkEdit(onToast: (msg: string, tone?: 'ok' | 'error') =
   const [busy, setBusy] = useState<boolean>(false);
 
   const applyEdit = useCallback(
-    async (albumIds: ReadonlyArray<string | number>, change: AlbumBulkEditChange): Promise<boolean> => {
-      if (albumIds.length === 0) return false;
+    async (albumIds: ReadonlyArray<string | number>, change: AlbumBulkEditChange): Promise<AlbumBulkEditResult> => {
+      if (albumIds.length === 0) return { ok: false, partial: false };
       setBusy(true);
       let albumsUpdated = 0;
       let skippedExcluded = 0;
@@ -69,11 +75,10 @@ export function useAlbumBulkEdit(onToast: (msg: string, tone?: 'ok' | 'error') =
           skippedExcluded += res.skipped_excluded ?? 0;
         }
         onToast(formatEditToast(albumsUpdated, skippedExcluded, change));
-        return true;
+        return { ok: true, partial: false };
       } catch (err: unknown) {
         onToast(partialFailure(errorMessage(err, 'Bulk edit failed'), albumsUpdated), 'error');
-        // Some batches landed: report true so the caller still refreshes what changed.
-        return albumsUpdated > 0;
+        return { ok: false, partial: albumsUpdated > 0 };
       } finally {
         setBusy(false);
       }
@@ -83,13 +88,13 @@ export function useAlbumBulkEdit(onToast: (msg: string, tone?: 'ok' | 'error') =
 
   const apply = useCallback(
     (albumIds: ReadonlyArray<string | number>, monitored: boolean): Promise<boolean> =>
-      applyEdit(albumIds, { monitored }),
+      applyEdit(albumIds, { monitored }).then((r) => r.ok),
     [applyEdit]
   );
 
   const applyPhysical = useCallback(
     (albumIds: ReadonlyArray<string | number>, change: AlbumPhysicalChange): Promise<boolean> =>
-      applyEdit(albumIds, change),
+      applyEdit(albumIds, change).then((r) => r.ok),
     [applyEdit]
   );
 
