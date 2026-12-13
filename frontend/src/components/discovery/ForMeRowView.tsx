@@ -4,7 +4,7 @@ import type { AudioPreviewTrack, DiscoveryItem, DiscoveryStatus } from '@/types/
 import { useForMeRow } from '@/hooks/useForMe';
 import { CassetteLoader, TapeDeckButton } from '@/components/ui';
 import { DiscoveryCard } from './DiscoveryCard';
-import { effectiveStatus } from './profileItems';
+import { resolveItemStatus } from './itemStatus';
 
 export interface ForMeRowViewProps {
   rowKey: string;
@@ -66,8 +66,7 @@ export const ForMeRowView: React.FC<ForMeRowViewProps> = ({
       {items.length > 0 && (
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4">
           {items.map((item) => {
-            const resolved = effectiveStatus(item.status, item.id, requestedIds, item.request_id);
-            const status: DiscoveryStatus = requestingId === item.id ? 'processing' : resolved;
+            const { status } = resolveItemStatus(item, requestedIds, requestingId === item.id);
             const isPlayingThis = currentPreviewTrackId === item.id && isPreviewPlaying;
 
             return (
