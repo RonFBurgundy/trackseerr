@@ -930,7 +930,7 @@ def link_album_musicbrainz(
 
 def _edition_http_error(exc: ValueError) -> HTTPException:
     msg = str(exc)
-    code = status.HTTP_404_NOT_FOUND if msg == "Album not found" else status.HTTP_422_UNPROCESSABLE_ENTITY
+    code = status.HTTP_404_NOT_FOUND if msg == "Album not found" else status.HTTP_422_UNPROCESSABLE_CONTENT
     return HTTPException(status_code=code, detail=msg)
 
 

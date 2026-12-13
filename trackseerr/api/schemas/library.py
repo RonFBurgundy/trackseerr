@@ -1080,6 +1080,7 @@ class AlbumEditionPreviewRow(ApiModel):
     new_number: Optional[int] = None
     recording_id: Optional[str] = None
     reason: Optional[str] = None
+    conflict: bool = False
 
 
 class AlbumEditionPreview(ApiModel):

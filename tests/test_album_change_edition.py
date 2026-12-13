@@ -468,3 +468,147 @@ def test_routes_list_preview_apply_and_404(db: Database, config: Config, headers
     assert applied.status_code == 200
     assert applied.json()["release_id"] == "rel-dlx"
     assert db.get_library_album("alb-1")["edition_pinned"] is True
+
+
+def test_apply_edition_respects_artist_monitor_option_existing(db: Database) -> None:
+    db.upsert_library_artist(
+        LibraryArtist(id="art-1", name="Kendrick Lamar", mbid="mbid-kl", monitored=True, monitor_option="existing")
+    )
+    db.upsert_library_album(
+        LibraryAlbum(
+            id="alb-1",
+            artist_id="art-1",
+            title="good kid, m.A.A.d city",
+            mb_release_group_id="rg-1",
+            mb_release_id="rel-std",
+            monitored=True,
+        )
+    )
+    for i in range(1, 13):
+        db.upsert_library_track(
+            LibraryTrack(
+                id=f"trk-{i}",
+                album_id="alb-1",
+                artist_id="art-1",
+                title=f"Song {i}",
+                track_number=i,
+                disc_number=1,
+                duration_seconds=180.0,
+                mb_recording_id=f"rec-std-{i}",
+                monitored=True,
+            )
+        )
+    dlx = _make_release("rel-dlx", discs=[_std_tracks(12), _deluxe_bonus_tracks(4)])
+    enricher = FakeEnricher({"rg-1": [dlx]})
+
+    res = album_editions.apply_edition(db, enricher, "alb-1", "rel-dlx")
+    assert res["summary"]["add"] == 4
+
+    tracks = db.list_library_tracks(album_id="alb-1", limit=100)
+    bonus = [t for t in tracks if t["disc_number"] == 2]
+    assert len(bonus) == 4
+    assert all(t["monitored"] is False for t in bonus)
+
+
+def test_preview_and_apply_keep_active_download_and_pending_release(db: Database) -> None:
+    _seed_album(db, release_id="rel-std")
+    for tid, title, num in [
+        ("trk-dl", "Downloading Extra", 97),
+        ("trk-pr", "Pending Extra", 98),
+        ("trk-done", "Imported Extra", 99),
+    ]:
+        db.upsert_library_track(
+            LibraryTrack(
+                id=tid,
+                album_id="alb-1",
+                artist_id="art-1",
+                title=title,
+                track_number=num,
+                disc_number=1,
+                duration_seconds=180.0,
+            )
+        )
+    with db._lock:
+        db.conn.execute(
+            "INSERT INTO download_clients (id, name, driver_type, host_url) VALUES (?, ?, ?, ?)",
+            ("cli-1", "qBit", "qbittorrent", "http://localhost:8080"),
+        )
+        db.conn.execute(
+            "INSERT INTO active_downloads (id, client_id, title, artist, status, track_id, album_id) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            ("dl-1", "cli-1", "Downloading Extra", "Kendrick Lamar", "downloading", "trk-dl", "alb-1"),
+        )
+        db.conn.execute(
+            "INSERT INTO active_downloads (id, client_id, title, artist, status, track_id, album_id) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            ("dl-2", "cli-1", "Imported Extra", "Kendrick Lamar", "imported", "trk-done", "alb-1"),
+        )
+        db.conn.execute(
+            "INSERT INTO pending_releases (item_key, title, artist_name, album_id, track_id, added_at, release_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            ("key-pr-1", "Pending Extra", "Kendrick Lamar", "alb-1", "trk-pr", "2026-01-01T00:00:00Z", "2026-01-01T01:00:00Z"),
+        )
+        db.conn.commit()
+
+    std = _make_release("rel-std", discs=[_std_tracks(2)])
+    enricher = FakeEnricher({"rg-1": [std]})
+
+    preview = album_editions.preview_edition(db, enricher, "alb-1", "rel-std")
+    keeps = {r["track_id"]: r["reason"] for r in preview["rows"] if r["action"] == "keep"}
+    assert keeps == {"trk-dl": "downloading", "trk-pr": "waiting to download"}
+    removes = [r["track_id"] for r in preview["rows"] if r["action"] == "remove"]
+    assert removes == ["trk-done"]
+
+    album_editions.apply_edition(db, enricher, "alb-1", "rel-std")
+    remaining_ids = {t["id"] for t in db.list_library_tracks(album_id="alb-1", limit=100)}
+    assert "trk-dl" in remaining_ids
+    assert "trk-pr" in remaining_ids
+    assert "trk-done" not in remaining_ids
+
+
+def test_keep_slot_collision_flagged_and_moved_to_end(db: Database) -> None:
+    _seed_album(db, release_id="rel-std")
+    db.upsert_library_track(
+        LibraryTrack(
+            id="trk-keep-collide",
+            album_id="alb-1",
+            artist_id="art-1",
+            title="Live Intro (Unlisted)",
+            track_number=1,
+            disc_number=1,
+            duration_seconds=180.0,
+        )
+    )
+    _attach_file(db, "trk-keep-collide", "alb-1", "art-1")
+
+    std = _make_release("rel-std", discs=[_std_tracks(3)])
+    enricher = FakeEnricher({"rg-1": [std]})
+
+    preview = album_editions.preview_edition(db, enricher, "alb-1", "rel-std")
+    keep_rows = [r for r in preview["rows"] if r["action"] == "keep"]
+    assert len(keep_rows) == 1
+    assert keep_rows[0]["conflict"] is True
+    assert keep_rows[0]["reason"] == "has a file; moved to the end of disc 1"
+
+    album_editions.apply_edition(db, enricher, "alb-1", "rel-std")
+    tracks = db.list_library_tracks(album_id="alb-1", limit=100)
+    by_id = {t["id"]: t for t in tracks}
+    assert by_id["trk-keep-collide"]["disc_number"] == 1
+    assert by_id["trk-keep-collide"]["track_number"] == 4
+    slot_1_tracks = [t for t in tracks if t["disc_number"] == 1 and t["track_number"] == 1]
+    assert len(slot_1_tracks) == 1
+    assert slot_1_tracks[0]["id"] != "trk-keep-collide"
+    assert slot_1_tracks[0]["title"] == "Song 1"
+
+
+def test_parse_release_media_preserves_format_for_edition_row() -> None:
+    from trackseerr.clients.mbid_enricher import _parse_release_media
+
+    media = _parse_release_media(
+        [
+            {"position": 1, "format": "CD", "tracks": [{"position": 1, "title": "A"}]},
+            {"position": 2, "format": "DVD-Video", "tracks": [{"position": 1, "title": "B"}]},
+        ]
+    )
+    row = album_editions.edition_row({"id": "rel-1", "media": media})
+    assert row["formats"] == ["CD", "DVD-Video"]

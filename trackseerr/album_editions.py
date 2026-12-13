@@ -7,13 +7,20 @@ import uuid
 from collections import defaultdict
 from typing import Any, Optional
 
-from trackseerr import artist_refresh, match_suggestions
-from trackseerr.models import LibraryTrack
+from trackseerr import artist_refresh, library_monitoring, match_suggestions
+from trackseerr.album_track_hydration import album_hydration_lock
+from trackseerr.models import DownloadStatus, LibraryTrack
+from trackseerr.recording_search import search_title
 from trackseerr.text_fold import fold_text
 
 logger = logging.getLogger(__name__)
 
 _OPEN_REQUEST_STATUSES = ("pending", "approved", "processing")
+_TERMINAL_DOWNLOAD_STATUSES = (
+    DownloadStatus.IMPORTED.value,
+    DownloadStatus.FAILED.value,
+    "cancelled",
+)
 _SUMMARY_ACTIONS = ("same", "update", "add", "keep", "remove")
 
 
@@ -82,6 +89,35 @@ def _open_request_track_ids(db: Any, album_id: str) -> set[str]:
         return {str(row[0]) for row in rows if row[0]}
 
 
+def _active_download_track_ids(db: Any, album_id: str) -> set[str]:
+    placeholders = ", ".join("?" for _ in _TERMINAL_DOWNLOAD_STATUSES)
+    with db.reader() as conn:
+        rows = conn.execute(
+            f"""
+            SELECT DISTINCT ad.track_id
+            FROM active_downloads ad
+            JOIN library_tracks t ON t.id = ad.track_id
+            WHERE t.album_id = ? AND ad.track_id IS NOT NULL AND ad.status NOT IN ({placeholders})
+            """,
+            (str(album_id), *_TERMINAL_DOWNLOAD_STATUSES),
+        ).fetchall()
+        return {str(row[0]) for row in rows if row[0]}
+
+
+def _pending_release_track_ids(db: Any, album_id: str) -> set[str]:
+    with db.reader() as conn:
+        rows = conn.execute(
+            """
+            SELECT DISTINCT pr.track_id
+            FROM pending_releases pr
+            JOIN library_tracks t ON t.id = pr.track_id
+            WHERE t.album_id = ? AND pr.track_id IS NOT NULL
+            """,
+            (str(album_id),),
+        ).fetchall()
+        return {str(row[0]) for row in rows if row[0]}
+
+
 def _tracklist_signature(release: dict[str, Any]) -> tuple[tuple[int, int, str], ...]:
     sig: list[tuple[int, int, str]] = []
     for rt in match_suggestions._release_tracks(release):
@@ -107,13 +143,41 @@ def _pick_representative(group: list[dict[str, Any]], current_release_id: Option
     return group[0]
 
 
-def _count_files_matched(filed_tracks: list[dict[str, Any]], rel_tracks: list[dict[str, Any]]) -> int:
+def _match_filed_track(
+    track: dict[str, Any],
+    wanted: str,
+    rel_tracks: list[dict[str, Any]],
+    rel_titles: list[str],
+    used: set[int],
+) -> Optional[int]:
+    rec = str(track.get("mb_recording_id") or "").strip()
+    if rec:
+        for idx, rt in enumerate(rel_tracks):
+            if idx not in used and rt.get("mb_recording_id") == rec:
+                return idx
+    for idx, rt in enumerate(rel_tracks):
+        if idx in used or not match_suggestions._titles_close(rel_titles[idx], wanted):
+            continue
+        if match_suggestions._durations_agree(track, rt) is False:
+            continue
+        return idx
+    return None
+
+
+def _count_files_matched(
+    filed_tracks: list[dict[str, Any]],
+    rel_tracks: list[dict[str, Any]],
+    filed_titles: Optional[dict[str, str]] = None,
+) -> int:
+    if filed_titles is None:
+        filed_titles = {str(t["id"]): search_title(str(t.get("title") or "")) for t in filed_tracks}
+    rel_titles = [search_title(str(rt.get("title") or "")) for rt in rel_tracks]
     used: set[int] = set()
     matched = 0
     for track in filed_tracks:
-        found = match_suggestions._map_track(track, rel_tracks, used)
-        if found is not None:
-            used.add(found[0])
+        idx = _match_filed_track(track, filed_titles[str(track["id"])], rel_tracks, rel_titles, used)
+        if idx is not None:
+            used.add(idx)
             matched += 1
     return matched
 
@@ -122,6 +186,7 @@ def _edition_group_entry(
     group: list[dict[str, Any]],
     current_release_id: Optional[str],
     filed_tracks: list[dict[str, Any]],
+    filed_titles: Optional[dict[str, str]] = None,
 ) -> dict[str, Any]:
     rep = _pick_representative(group, current_release_id)
     entry = edition_row(rep)
@@ -137,7 +202,7 @@ def _edition_group_entry(
             "earliest_date": dates[0] if dates else None,
             "release_count": len(group),
             "is_current": is_current,
-            "files_matched": _count_files_matched(filed_tracks, rel_tracks),
+            "files_matched": _count_files_matched(filed_tracks, rel_tracks, filed_titles=filed_titles),
             "files_total": len(filed_tracks),
         }
     )
@@ -167,8 +232,12 @@ def list_editions(db: Any, enricher: Any, album_id: str) -> dict[str, Any]:
             groups[_tracklist_signature(rel)].append(rel)
 
     filed_tracks = [t for t in _album_tracks_with_files(db, album_id) if t.get("has_file")]
+    filed_titles = {str(t["id"]): search_title(str(t.get("title") or "")) for t in filed_tracks}
     files_total = len(filed_tracks)
-    editions = [_edition_group_entry(grp, current_release_id, filed_tracks) for grp in groups.values()]
+    editions = [
+        _edition_group_entry(grp, current_release_id, filed_tracks, filed_titles=filed_titles)
+        for grp in groups.values()
+    ]
     editions.sort(
         key=lambda ed: (
             0 if ed["is_current"] else 1,
@@ -225,14 +294,21 @@ def _matched_row(track: dict[str, Any], rt: dict[str, Any], idx: int) -> dict[st
     }
 
 
-def _unmatched_lib_row(track: dict[str, Any], open_request_ids: set[str]) -> dict[str, Any]:
+def _unmatched_lib_row(
+    track: dict[str, Any],
+    open_request_ids: set[str],
+    downloading_ids: set[str],
+    pending_ids: set[str],
+) -> dict[str, Any]:
     track_id = str(track["id"])
     has_file = bool(track.get("has_file"))
     reason: Optional[str] = None
     if has_file:
         reason = "has a file"
-    elif track.get("monitored_by_hand"):
-        reason = "monitored by hand"
+    elif track_id in downloading_ids:
+        reason = "downloading"
+    elif track_id in pending_ids:
+        reason = "waiting to download"
     elif track_id in open_request_ids:
         reason = "requested"
     return {
@@ -250,6 +326,22 @@ def _unmatched_lib_row(track: dict[str, Any], open_request_ids: set[str]) -> dic
     }
 
 
+def _mark_keep_conflicts(rows: list[dict[str, Any]]) -> None:
+    new_slots = {
+        (int(r["new_disc"]), int(r["new_number"]))
+        for r in rows
+        if r["action"] in ("same", "update", "add")
+    }
+    for row in rows:
+        if row["action"] != "keep":
+            continue
+        disc = int(row["current_disc"])
+        num = int(row["current_number"])
+        if (disc, num) in new_slots:
+            row["conflict"] = True
+            row["reason"] = f"{row['reason']}; moved to the end of disc {disc}"
+
+
 def _build_preview(
     db: Any, enricher: Any, album_id: str, release_id: str
 ) -> tuple[dict[str, Any], list[dict[str, Any]], dict[str, Any]]:
@@ -258,6 +350,8 @@ def _build_preview(
     rel_tracks = match_suggestions._release_tracks(release)
     lib_tracks = _album_tracks_with_files(db, album_id)
     open_req_ids = _open_request_track_ids(db, album_id)
+    downloading_ids = _active_download_track_ids(db, album_id)
+    pending_ids = _pending_release_track_ids(db, album_id)
 
     # Map filed tracks first so a file claims its slot before an empty duplicate.
     ordered_lib = sorted(
@@ -296,8 +390,9 @@ def _build_preview(
             )
     for track in lib_tracks:
         if str(track["id"]) not in matched_lib_ids:
-            rows.append(_unmatched_lib_row(track, open_req_ids))
+            rows.append(_unmatched_lib_row(track, open_req_ids, downloading_ids, pending_ids))
 
+    _mark_keep_conflicts(rows)
     summary = {action: 0 for action in _SUMMARY_ACTIONS}
     for row in rows:
         summary[row["action"]] += 1
@@ -322,26 +417,41 @@ def _edition_event_message(edition: dict[str, Any], track_count: int) -> str:
     return f"Changed edition to {track_count} {noun}"
 
 
-def apply_edition(
+def _apply_edition_rows(
     db: Any,
-    enricher: Any,
     album_id: str,
-    release_id: str,
-    *,
-    actor_user_id: Optional[str] = None,
-) -> dict[str, Any]:
-    """Applies a MusicBrainz edition to an album and pins it."""
-    album, rel_tracks, preview = _build_preview(db, enricher, album_id, release_id)
-    duration_by_pos = {
-        (int(rt.get("disc_number") or 1), int(rt.get("track_number") or (i + 1))): rt.get("duration_seconds")
-        for i, rt in enumerate(rel_tracks)
-    }
-    album_monitored = bool(album.get("monitored"))
-    artist_id = str(album.get("artist_id") or "")
+    artist_id: str,
+    rows: list[dict[str, Any]],
+    duration_by_pos: dict[tuple[int, int], Any],
+    add_monitored: bool,
+) -> None:
+    for row in rows:
+        if row["action"] == "remove":
+            db.delete_library_track(row["track_id"])
 
-    for row in preview["rows"]:
-        action = row["action"]
-        if action == "update":
+    max_by_disc: dict[int, int] = defaultdict(int)
+    for row in rows:
+        if row["action"] in ("same", "update", "add"):
+            disc = int(row["new_disc"])
+            max_by_disc[disc] = max(max_by_disc[disc], int(row["new_number"]))
+        elif row["action"] == "keep" and not row.get("conflict"):
+            disc = int(row["current_disc"])
+            max_by_disc[disc] = max(max_by_disc[disc], int(row["current_number"]))
+
+    for row in rows:
+        if row["action"] == "keep" and row.get("conflict"):
+            disc = int(row["current_disc"])
+            new_num = max_by_disc[disc] + 1
+            max_by_disc[disc] = new_num
+            db.set_track_position(
+                row["track_id"],
+                title=row["current_title"],
+                disc_number=disc,
+                track_number=new_num,
+            )
+
+    for row in rows:
+        if row["action"] == "update":
             db.set_track_position(
                 row["track_id"],
                 title=row["new_title"],
@@ -349,7 +459,9 @@ def apply_edition(
                 track_number=row["new_number"],
                 mb_recording_id=row["recording_id"],
             )
-        elif action == "add":
+
+    for row in rows:
+        if row["action"] == "add":
             dur = duration_by_pos.get((int(row["new_disc"]), int(row["new_number"])))
             db.upsert_library_track(
                 LibraryTrack(
@@ -360,25 +472,48 @@ def apply_edition(
                     track_number=row["new_number"],
                     disc_number=row["new_disc"],
                     duration_seconds=dur,
-                    monitored=album_monitored,
+                    monitored=add_monitored,
                     mb_recording_id=row["recording_id"],
                 )
             )
-        elif action == "remove":
-            db.delete_library_track(row["track_id"])
 
-    db.set_album_edition(album_id, release_id, pinned=True)
-    artist_refresh._store_total_tracks(db, album_id, len(rel_tracks), authoritative=True)
 
-    summary = preview["summary"]
-    db.record_item_event(
-        "edition_changed",
-        album_id=album_id,
-        artist_id=artist_id or None,
-        album_title=album.get("title"),
-        trigger="manual",
-        actor_user_id=actor_user_id,
-        message=_edition_event_message(preview["edition"], len(rel_tracks)),
-        details=summary,
-    )
-    return {"album_id": album_id, "release_id": release_id, "summary": summary}
+def apply_edition(
+    db: Any,
+    enricher: Any,
+    album_id: str,
+    release_id: str,
+    *,
+    actor_user_id: Optional[str] = None,
+) -> dict[str, Any]:
+    """Applies a MusicBrainz edition to an album and pins it."""
+    with album_hydration_lock(album_id):
+        album, rel_tracks, preview = _build_preview(db, enricher, album_id, release_id)
+        duration_by_pos = {
+            (int(rt.get("disc_number") or 1), int(rt.get("track_number") or (i + 1))): rt.get("duration_seconds")
+            for i, rt in enumerate(rel_tracks)
+        }
+        artist_id = str(album.get("artist_id") or "")
+        artist = db.get_library_artist(artist_id) if artist_id else None
+        add_monitored = (
+            bool(album.get("monitored"))
+            and bool((artist or {}).get("monitored", True))
+            and library_monitoring.hydrated_track_monitored((artist or {}).get("monitor_option"), has_file=False)
+        )
+
+        _apply_edition_rows(db, album_id, artist_id, preview["rows"], duration_by_pos, add_monitored)
+        db.set_album_edition(album_id, release_id, pinned=True)
+        artist_refresh._store_total_tracks(db, album_id, len(rel_tracks), authoritative=True)
+
+        summary = preview["summary"]
+        db.record_item_event(
+            "edition_changed",
+            album_id=album_id,
+            artist_id=artist_id or None,
+            album_title=album.get("title"),
+            trigger="manual",
+            actor_user_id=actor_user_id,
+            message=_edition_event_message(preview["edition"], len(rel_tracks)),
+            details=summary,
+        )
+        return {"album_id": album_id, "release_id": release_id, "summary": summary}
