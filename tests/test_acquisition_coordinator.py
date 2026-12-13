@@ -2129,7 +2129,7 @@ def test_missing_track_grab_endpoint(app_and_client, test_db, test_config, seede
         album="Pablo Honey",
         item_type="track",
         db=test_db,
-        trigger=GrabTrigger("playlist", ref="pl-1", label="My Playlist", actor_user_id="admin-1"),
+        trigger=GrabTrigger("wanted", ref="pl-1", label="My Playlist", actor_user_id="admin-1"),
     )
 
 
