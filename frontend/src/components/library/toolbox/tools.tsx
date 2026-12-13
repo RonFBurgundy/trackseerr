@@ -3,21 +3,27 @@ import {
   Ban,
   BookmarkPlus,
   CheckSquare,
+  Copy,
   Disc,
   ExternalLink,
   FileText,
+  FileWarning,
   Flag,
   FolderInput,
+  HardDrive,
   History,
   House,
   ListFilter,
+  Loader2,
   RefreshCw,
   Search,
   ShoppingBag,
   Sliders,
+  SlidersHorizontal,
   Tag,
   Trash2,
   User,
+  UserPlus,
 } from 'lucide-react';
 import type { AlbumItem, ArtistItem, TrackItem } from '@/types/models';
 import { MonitorLed, type OverflowMenuItem } from '@/components/ui';
@@ -26,6 +32,7 @@ import {
   type ToolboxDialogKind,
   type ToolContext,
   type ToolEntity,
+  type LibraryToolbarItem,
   type ToolEnv,
   type ToolHostMap,
   type TrackToolboxHost,
@@ -35,10 +42,11 @@ export interface ToolItemMap {
   album: AlbumItem;
   artist: ArtistItem;
   track: TrackItem;
+  library: LibraryToolbarItem;
 }
 
 /** Menu sections in their fixed display order. `top` has no heading. */
-export type ToolSection = 'top' | 'search' | 'files' | 'collect' | 'library' | 'goto';
+export type ToolSection = 'top' | 'view' | 'add' | 'search' | 'files' | 'cleanup' | 'collect' | 'library' | 'goto';
 
 /** Host callbacks and data a tool may need. A tool whose `needs` entry is missing from the host is left out. */
 export type ToolHandlerKey =
@@ -51,6 +59,7 @@ export type ToolHandlerKey =
   | 'onSelectAlbums'
   | 'hideOutside'
   | 'onOpenMbUnlinked'
+  | 'selectAction'
   | 'issues';
 
 export interface ToolEnabled {
@@ -118,7 +127,20 @@ export type TrackToolId =
   | 'open-artist'
   | 'musicbrainz';
 
-export type ToolId = AlbumToolId | ArtistToolId | TrackToolId;
+export type LibraryToolId =
+  | 'filter'
+  | 'owned'
+  | 'select'
+  | 'add-artist'
+  | 'import'
+  | 'scan'
+  | 'rename'
+  | 'retag'
+  | 'mb-unlinked'
+  | 'duplicates'
+  | 'wrong-files';
+
+export type ToolId = AlbumToolId | ArtistToolId | TrackToolId | LibraryToolId;
 
 /** One entry of the registry. */
 export interface ToolDef<E extends ToolEntity = ToolEntity, Id extends string = string> {
@@ -151,14 +173,18 @@ export interface ToolDef<E extends ToolEntity = ToolEntity, Id extends string = 
 export type AlbumToolDef = ToolDef<'album', AlbumToolId>;
 export type ArtistToolDef = ToolDef<'artist', ArtistToolId>;
 export type TrackToolDef = ToolDef<'track', TrackToolId>;
+export type LibraryToolDef = ToolDef<'library', LibraryToolId>;
 
 const ICON = 'h-3.5 w-3.5';
 
 /** Section order and headings, defined once for every place a toolbox appears. */
 export const TOOL_SECTIONS: ReadonlyArray<{ section: ToolSection; heading: string | null }> = [
   { section: 'top', heading: null },
+  { section: 'view', heading: 'View' },
+  { section: 'add', heading: 'Add' },
   { section: 'search', heading: 'Search' },
   { section: 'files', heading: 'Files' },
+  { section: 'cleanup', heading: 'Clean up' },
   { section: 'collect', heading: 'Collect' },
   { section: 'library', heading: 'Library' },
   { section: 'goto', heading: 'Go to' },
@@ -667,6 +693,157 @@ export const TRACK_TOOLS: readonly TrackToolDef[] = [
   },
 ];
 
+/** The Library page's top toolbar. Every tool acts on the page, so the page host owns the windows they open. */
+const LIBRARY_PAGED_TABS: readonly LibraryToolbarItem['tab'][] = ['artists', 'albums', 'tracks'];
+
+export const LIBRARY_TOOLS: readonly LibraryToolDef[] = [
+  {
+    id: 'filter',
+    entity: 'library',
+    section: 'view',
+    label: 'Filter…',
+    icon: <SlidersHorizontal className={ICON} />,
+    adminOnly: true,
+    nativeOnly: true,
+    destructive: false,
+    contexts: ['library-toolbar'],
+    isVisible: (page) => LIBRARY_PAGED_TABS.includes(page.tab),
+    view: (_page, host) => ({
+      label: host.activeFilterCount > 0 ? `Filter (${host.activeFilterCount})…` : 'Filter…',
+    }),
+    act: { kind: 'call', call: (_page, host) => host.onOpenFilters() },
+  },
+  {
+    id: 'owned',
+    entity: 'library',
+    section: 'view',
+    label: 'Owned only',
+    icon: <HardDrive className={ICON} />,
+    adminOnly: false,
+    nativeOnly: true,
+    destructive: false,
+    contexts: ['library-toolbar'],
+    isVisible: (page) => page.tab === 'albums' || page.tab === 'tracks',
+    view: (_page, host) => ({ checked: host.ownedOnly }),
+    act: { kind: 'call', call: (_page, host) => host.onToggleOwnedOnly() },
+  },
+  {
+    id: 'select',
+    entity: 'library',
+    section: 'view',
+    label: 'Select items',
+    icon: <CheckSquare className={ICON} />,
+    adminOnly: false,
+    destructive: false,
+    contexts: ['library-toolbar'],
+    needs: 'selectAction',
+    view: (_page, host) => ({ checked: host.selectAction?.active === true }),
+    act: { kind: 'call', call: (_page, host) => host.selectAction?.toggle() },
+  },
+  {
+    id: 'add-artist',
+    entity: 'library',
+    section: 'add',
+    label: 'Add artist…',
+    icon: <UserPlus className={ICON} />,
+    adminOnly: true,
+    destructive: false,
+    contexts: ['library-toolbar'],
+    act: { kind: 'call', call: (_page, host) => host.onAddArtist() },
+  },
+  {
+    id: 'import',
+    entity: 'library',
+    section: 'add',
+    label: 'Manual import…',
+    icon: <FolderInput className={ICON} />,
+    adminOnly: true,
+    nativeOnly: true,
+    destructive: false,
+    contexts: ['library-toolbar'],
+    act: { kind: 'call', call: (_page, host) => host.onImport() },
+  },
+  {
+    id: 'scan',
+    entity: 'library',
+    section: 'add',
+    label: 'Scan library',
+    icon: <RefreshCw className={ICON} />,
+    adminOnly: true,
+    nativeOnly: true,
+    destructive: false,
+    contexts: ['library-toolbar'],
+    view: (_page, host) =>
+      host.isScanning
+        ? { label: 'Cancel scan', icon: <Loader2 className="h-3.5 w-3.5 animate-spin" /> }
+        : { label: 'Scan library', icon: <RefreshCw className={ICON} /> },
+    act: { kind: 'call', call: (_page, host) => host.onToggleScan() },
+  },
+  {
+    id: 'rename',
+    entity: 'library',
+    section: 'files',
+    label: 'Rename files…',
+    icon: <FileText className={ICON} />,
+    adminOnly: true,
+    nativeOnly: true,
+    destructive: false,
+    contexts: ['library-toolbar'],
+    act: { kind: 'call', call: (_page, host) => host.onRename() },
+  },
+  {
+    id: 'retag',
+    entity: 'library',
+    section: 'files',
+    label: 'Retag files…',
+    icon: <Tag className={ICON} />,
+    adminOnly: true,
+    nativeOnly: true,
+    destructive: false,
+    contexts: ['library-toolbar'],
+    act: { kind: 'call', call: (_page, host) => host.onRetag() },
+  },
+  {
+    id: 'mb-unlinked',
+    entity: 'library',
+    section: 'cleanup',
+    label: 'Not on MusicBrainz…',
+    icon: <Disc className={ICON} />,
+    adminOnly: true,
+    destructive: false,
+    contexts: ['library-toolbar'],
+    isEnabled: (_page, host) => ({ disabled: host.lidarrMode }),
+    act: { kind: 'call', call: (_page, host) => host.onOpenMbUnlinked() },
+  },
+  {
+    id: 'duplicates',
+    entity: 'library',
+    section: 'cleanup',
+    label: 'Duplicates…',
+    icon: <Copy className={ICON} />,
+    adminOnly: true,
+    destructive: false,
+    contexts: ['library-toolbar'],
+    isEnabled: (_page, host) => ({ disabled: host.lidarrMode }),
+    view: (_page, host) => ({
+      label: host.duplicateCount > 0 ? `Duplicates (${host.duplicateCount})…` : 'Duplicates…',
+    }),
+    act: { kind: 'call', call: (_page, host) => host.onOpenDuplicates() },
+  },
+  {
+    id: 'wrong-files',
+    entity: 'library',
+    section: 'cleanup',
+    label: 'Wrong files…',
+    icon: <FileWarning className={ICON} />,
+    adminOnly: true,
+    destructive: false,
+    contexts: ['library-toolbar'],
+    isEnabled: (_page, host) => ({ disabled: host.lidarrMode }),
+    act: { kind: 'call', call: (_page, host) => host.onOpenWrongFiles() },
+  },
+];
+
 /** The registry, one list per entity. */
 export type ToolsByEntity = { [E in ToolEntity]: readonly ToolDef<E>[] };
 
@@ -674,6 +851,7 @@ export const TOOLS_BY_ENTITY: ToolsByEntity = {
   album: ALBUM_TOOLS,
   artist: ARTIST_TOOLS,
   track: TRACK_TOOLS,
+  library: LIBRARY_TOOLS,
 };
 
 /** The tools of one entity. */

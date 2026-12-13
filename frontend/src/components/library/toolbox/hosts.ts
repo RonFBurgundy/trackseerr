@@ -2,10 +2,10 @@ import type { AlbumItem, ArtistItem, StoreLinkItem, TrackItem } from '@/types/mo
 import type { UseIssuesReturn } from '@/hooks/useIssues';
 
 /** What a tool acts on. */
-export type ToolEntity = 'album' | 'artist' | 'track';
+export type ToolEntity = 'album' | 'artist' | 'track' | 'library';
 
 /** Where a toolbox is shown. A context only filters which tools appear. */
-export type ToolContext = 'artist-page' | 'library-tile' | 'album-window' | 'tracklist' | 'tracks-tab';
+export type ToolContext = 'artist-page' | 'library-tile' | 'album-window' | 'tracklist' | 'tracks-tab' | 'library-toolbar';
 
 /** The viewer and library mode a tool list is built for. */
 export interface ToolEnv {
@@ -79,10 +79,51 @@ export interface TrackToolboxHost extends ToolboxHostBase {
   issues?: UseIssuesReturn;
 }
 
+/** The Library tab the toolbar belongs to. */
+export type LibraryToolbarTab = 'artists' | 'albums' | 'tracks' | 'collections';
+
+/** The "item" of the Library toolbox: the page itself, described by its current tab. */
+export interface LibraryToolbarItem {
+  tab: LibraryToolbarTab;
+}
+
+/** What the Library page supplies for its top toolbar. Every tool acts on the page, so the page owns the windows. */
+export interface LibraryToolboxHost extends ToolboxHostBase {
+  /** Opens the add-artist window. */
+  onAddArtist: () => void;
+  /** Opens the "Not on MusicBrainz" list. */
+  onOpenMbUnlinked: () => void;
+  /** Opens the duplicates window. */
+  onOpenDuplicates: () => void;
+  /** How many duplicate groups were found; shown in the label. */
+  duplicateCount: number;
+  /** Opens the wrong-files window. */
+  onOpenWrongFiles: () => void;
+  /** Opens the filter sheet. */
+  onOpenFilters: () => void;
+  /** How many filters are on; shown in the label. */
+  activeFilterCount: number;
+  ownedOnly: boolean;
+  onToggleOwnedOnly: () => void;
+  /** Present when the open tab can select items. */
+  selectAction?: { active: boolean; toggle: () => void };
+  /** Opens Manual Import for a folder. */
+  onImport: () => void;
+  /** Opens Batch Rename for the whole library. */
+  onRename: () => void;
+  /** Opens Bulk Retag for the whole library. */
+  onRetag: () => void;
+  /** True while a library scan runs. */
+  isScanning: boolean;
+  /** Starts a scan, or cancels the running one. */
+  onToggleScan: () => void;
+}
+
 export interface ToolHostMap {
   album: AlbumToolboxHost;
   artist: ArtistToolboxHost;
   track: TrackToolboxHost;
+  library: LibraryToolboxHost;
 }
 
 /** The dialog a tool opened. The collection picker has its own state. */
