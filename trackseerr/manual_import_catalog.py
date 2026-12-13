@@ -1,18 +1,21 @@
 """MusicBrainz and library catalog helpers for manual import target selection."""
 
+from collections import defaultdict
 import logging
 from typing import Any, Optional
+import uuid
 
 import requests
 
 from trackseerr import (
     album_editions as _album_editions,
-    artist_ingest,
+    album_track_hydration,
     compilation_filing,
     held_song_catalog,
     lidarr_release,
     match_suggestions,
 )
+from trackseerr.models import LibraryArtist
 
 logger = logging.getLogger(__name__)
 
@@ -89,6 +92,7 @@ def _mb_song_hit(hit: dict[str, Any], rg: dict[str, Any]) -> dict[str, Any]:
         "album_title": rg.get("title"),
         "primary_type": rg.get("primary_type"),
         "secondary_types": list(rg.get("secondary_types") or []),
+        "is_various": bool(rg.get("is_various")),
     }
 
 
@@ -106,6 +110,7 @@ def _mb_album_hit(rg: dict[str, Any]) -> dict[str, Any]:
         "primary_type": rg.get("primary_type"),
         "secondary_types": list(rg.get("secondary_types") or []),
         "first_release_date": first_date,
+        "is_various": bool(rg.get("is_various")),
     }
 
 
@@ -155,16 +160,26 @@ def search_targets(db: Any, enricher: Any, query: str, artist: Optional[str]) ->
 
     artist_clean = (artist or "").strip()
     mb_unavailable = False
+    rg_cache: dict[str, Optional[dict[str, Any]]] = {}
+
+    def _lib_album_for_rg(rg_id: str) -> Optional[dict[str, Any]]:
+        if rg_id not in rg_cache:
+            rg_cache[rg_id] = db.get_library_album_by_release_group_id(rg_id)
+        return rg_cache[rg_id]
 
     if artist_clean:
         song_hits, songs_down = _search_mb_songs(enricher, artist_clean, query)
         mb_unavailable = mb_unavailable or songs_down
+        for sh in song_hits:
+            existing = _lib_album_for_rg(str(sh["release_group_id"]))
+            if existing is not None:
+                sh["album_id"] = str(existing["id"])
         hits.extend(song_hits)
 
     rg_hits, albums_down = _search_mb_albums(enricher, artist_clean or None, query)
     mb_unavailable = mb_unavailable or albums_down
     for rg in rg_hits:
-        existing = db.get_library_album_by_release_group_id(rg["id"])
+        existing = _lib_album_for_rg(str(rg["id"]))
         if existing is not None:
             alb_id = str(existing["id"])
             if alb_id not in seen_album_ids:
@@ -194,10 +209,17 @@ def album_editions(db: Any, enricher: Any, release_group_id: str, album_id: Opti
             current_release_id = album.get("mb_release_id") or None
 
     releases = enricher.get_release_group_releases(release_group_id) or []
+    groups: dict[Any, list[dict[str, Any]]] = defaultdict(list)
+    for rel in releases:
+        if not rel.get("id"):
+            continue
+        sig = _album_editions._tracklist_signature(rel)
+        key: Any = sig if sig else ("empty", str(rel["id"]))
+        groups[key].append({k: v for k, v in _album_editions.edition_row(rel).items() if k != "disc_track_counts"})
+
     editions = [
-        {k: v for k, v in _album_editions.edition_row(rel).items() if k != "disc_track_counts"}
-        for rel in releases
-        if rel.get("id")
+        min(group, key=lambda ed: _edition_sort_key(ed, current_release_id))
+        for group in groups.values()
     ]
     editions.sort(key=lambda ed: _edition_sort_key(ed, current_release_id))
     return {"current_release_id": current_release_id, "editions": editions}
@@ -295,31 +317,95 @@ def edition_tracks(
 
 def _resolve_or_ingest_artist(
     db: Any,
-    enricher: Any,
-    discovery_client: Any,
     artist_mbid: Optional[str],
     artist_name: str,
 ) -> dict[str, Any]:
-    artist = db.get_library_artist_by_mbid(artist_mbid) if artist_mbid else None
-    if artist is None:
-        artist = db.get_library_artist_by_name(artist_name)
-    if artist is not None:
-        return artist
-    return artist_ingest.ingest_artist_native(
-        db,
-        discovery_client,
-        enricher,
-        foreign_artist_id=artist_mbid or "",
-        artist_name=artist_name,
-        monitored=False,
-        monitor_option="none",
+    clean_mbid = str(artist_mbid or "").strip()
+    clean_name = str(artist_name or "").strip() or "Unknown Artist"
+    if clean_mbid:
+        resolved = compilation_filing._artist_for_mbid(db, clean_mbid, clean_name)
+        if resolved is not None:
+            return resolved
+    existing = db.get_library_artist_by_name(clean_name)
+    if existing is not None:
+        return dict(existing)
+    created = db.upsert_library_artist(
+        LibraryArtist(
+            id=str(uuid.uuid4()),
+            name=clean_name,
+            mbid=None,
+            monitored=False,
+            monitor_option="none",
+        )
     )
+    return dict(created)
+
+
+def _ensure_target_album(
+    db: Any,
+    enricher: Any,
+    release_group: dict[str, Any],
+    artist_mbid: Optional[str],
+    artist_name: str,
+) -> tuple[str, dict[str, Any]]:
+    rg_id = str(release_group["id"])
+    existing_album = db.get_library_album_by_release_group_id(rg_id)
+    is_various = bool(release_group.get("is_various"))
+    if existing_album is not None:
+        album_id = str(existing_album["id"])
+        if is_various:
+            return album_id, {"id": str(existing_album["artist_id"]), "name": artist_name, "mbid": artist_mbid}
+        album_artist = db.get_library_artist(str(existing_album["artist_id"]))
+        if album_artist is not None:
+            return album_id, dict(album_artist)
+        return album_id, _resolve_or_ingest_artist(db, artist_mbid, artist_name)
+    if is_various:
+        va_id = compilation_filing.various_artists_id(db)
+        album_id = compilation_filing.ensure_release_group_album(db, enricher, va_id, release_group)
+        return album_id, {"id": va_id, "name": artist_name, "mbid": artist_mbid}
+    artist = _resolve_or_ingest_artist(db, artist_mbid, artist_name)
+    album_id = compilation_filing.ensure_release_group_album(db, enricher, str(artist["id"]), release_group)
+    return album_id, artist
+
+
+def _find_matching_album_track(
+    db: Any,
+    album_id: str,
+    disc_number: int,
+    title: str,
+    recording_id: str,
+) -> Optional[dict[str, Any]]:
+    for track in db.list_library_tracks(album_id=album_id, limit=1000):
+        if int(track.get("disc_number") or 1) != disc_number:
+            continue
+        if not lidarr_release.titles_match(title, str(track.get("title") or "")):
+            continue
+        existing_rec = str(track.get("mb_recording_id") or "").strip()
+        if not existing_rec:
+            db.set_track_mb_recording_id(str(track["id"]), recording_id)
+            return db.get_library_track(str(track["id"])) or track
+        if existing_rec == recording_id:
+            return track
+    return None
+
+
+def _ensure_track_response(
+    db: Any,
+    album_id: str,
+    track: dict[str, Any],
+    *,
+    is_various: bool,
+    artist_name: str,
+    artist_mbid: Optional[str],
+) -> dict[str, Any]:
+    if is_various:
+        compilation_filing.ensure_primary_credit(db, str(track["id"]), artist_name, artist_mbid)
+    return {"album_id": album_id, "track": candidate_tracks(db, [track], include_mb_fields=True)[0]}
 
 
 def ensure_track(
     db: Any,
     enricher: Any,
-    discovery_client: Any,
     *,
     release_group: dict[str, Any],
     release_id: str,
@@ -328,41 +414,54 @@ def ensure_track(
     artist_name: str,
 ) -> dict[str, Any]:
     """Ensure the artist, release-group album, and edition track exist in the library."""
-    artist = _resolve_or_ingest_artist(db, enricher, discovery_client, artist_mbid, artist_name)
-    album_id = compilation_filing.ensure_release_group_album(db, enricher, str(artist["id"]), release_group)
-    album = db.get_library_album(album_id)
+    album_id, artist = _ensure_target_album(db, enricher, release_group, artist_mbid, artist_name)
+    is_various = bool(release_group.get("is_various"))
 
-    existing = db.get_library_track_by_mb_recording_id(recording_id, album_id=album_id)
-    if existing is not None:
-        return {"album_id": album_id, "track": candidate_tracks(db, [existing], include_mb_fields=True)[0]}
+    with album_track_hydration.album_hydration_lock(album_id):
+        album = db.get_library_album(album_id)
+        existing = db.get_library_track_by_mb_recording_id(recording_id, album_id=album_id)
+        if existing is not None:
+            return _ensure_track_response(
+                db, album_id, existing, is_various=is_various, artist_name=artist_name, artist_mbid=artist_mbid
+            )
 
-    release = _find_release(enricher, str(release_group["id"]), release_id)
-    if release is None:
-        raise ValueError("That song isn't on this release")
-    rel_tracks = match_suggestions._release_tracks(release)
-    chosen_track = next((t for t in rel_tracks if t.get("mb_recording_id") == recording_id), None)
-    if chosen_track is None:
-        raise ValueError("That song isn't on this release")
+        release = _find_release(enricher, str(release_group["id"]), release_id)
+        if release is None:
+            raise ValueError("That song isn't on this release")
+        rel_tracks = match_suggestions._release_tracks(release)
+        chosen_track = next((t for t in rel_tracks if t.get("mb_recording_id") == recording_id), None)
+        if chosen_track is None:
+            raise ValueError("That song isn't on this release")
 
-    dur = chosen_track.get("duration_seconds")
-    length_ms = int(round(float(dur) * 1000)) if dur is not None else None
-    chosen = {"title": chosen_track["title"], "length_ms": length_ms}
-    created = held_song_catalog._create_album_track(
-        db,
-        album,
-        artist,
-        chosen,
-        recording_id,
-        dur,
-        "manual-import",
-        title=chosen_track["title"],
-        disc_number=int(chosen_track.get("disc_number") or 1),
-        track_number=int(chosen_track.get("track_number") or 1),
-    )
-    logger.info(
-        "Ensured manual-import track %r on album %r (recording %s)",
-        created.get("title"),
-        album.get("title") if album else album_id,
-        recording_id,
-    )
-    return {"album_id": album_id, "track": candidate_tracks(db, [created], include_mb_fields=True)[0]}
+        chosen_disc = int(chosen_track.get("disc_number") or 1)
+        matched = _find_matching_album_track(db, album_id, chosen_disc, str(chosen_track["title"]), recording_id)
+        if matched is not None:
+            return _ensure_track_response(
+                db, album_id, matched, is_various=is_various, artist_name=artist_name, artist_mbid=artist_mbid
+            )
+
+        dur = chosen_track.get("duration_seconds")
+        length_ms = int(round(float(dur) * 1000)) if dur is not None else None
+        chosen = {"title": chosen_track["title"], "length_ms": length_ms}
+        created = held_song_catalog._create_album_track(
+            db,
+            album,
+            artist,
+            chosen,
+            recording_id,
+            dur,
+            "manual-import",
+            title=chosen_track["title"],
+            disc_number=chosen_disc,
+            track_number=int(chosen_track.get("track_number") or 1),
+            monitored=False,
+        )
+        logger.info(
+            "Ensured manual-import track %r on album %r (recording %s)",
+            created.get("title"),
+            album.get("title") if album else album_id,
+            recording_id,
+        )
+        return _ensure_track_response(
+            db, album_id, created, is_various=is_various, artist_name=artist_name, artist_mbid=artist_mbid
+        )

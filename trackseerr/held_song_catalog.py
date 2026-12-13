@@ -171,6 +171,7 @@ def _create_album_track(
     *,
     disc_number: Optional[int] = None,
     track_number: Optional[int] = None,
+    monitored: bool = True,
 ) -> dict[str, Any]:
     album_id = str(album["id"])
     if disc_number is not None and track_number is not None:
@@ -195,7 +196,7 @@ def _create_album_track(
             track_number=resolved_track,
             disc_number=resolved_disc,
             duration_seconds=track_duration,
-            monitored=True,
+            monitored=monitored,
             mb_recording_id=rec_id,
         )
     )
