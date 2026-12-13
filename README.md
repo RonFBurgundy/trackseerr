@@ -43,7 +43,7 @@ All pictures are in [docs/screenshots](docs/screenshots/).
 
 ## Status
 
-1.0.0 is cued up. TrackSeerr now has official access to the BrainzMash MusicBrainz mirror, which was the last thing 1.0.0 was waiting on. The newest tagged release is 0.10.17, and the `:dev` image has what is coming next.
+1.0.0 is cued up. TrackSeerr now has official access to the BrainzMash MusicBrainz mirror, which was the last thing 1.0.0 was waiting on. The newest tagged release is 0.11.7, and the `:dev` image has what is coming next.
 
 Settings and the API have held steady since 0.7.7. Until 1.0.0 that is not a promise. Updates also only play forward: you can't roll back to an older version, so take a backup before you update.
 

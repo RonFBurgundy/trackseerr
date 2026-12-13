@@ -11,6 +11,8 @@ heading becomes the version and date.
 
 ## [Unreleased]
 
+## [0.11.7] - 2026-12-13
+
 ### Added
 - **Change edition** album tool: pick which MusicBrainz edition of an album you have (editions with the same songs are grouped, best fit for your files first), preview the renumbering, then apply. Songs move to the right disc and number, missing ones are added, empty extras are removed, and the album keeps that edition through refreshes.
 - Manual import's **Change album** now searches MusicBrainz too: albums you don't have yet, songs, and every edition of an album. A song that isn't in your library yet is added when you import it.
