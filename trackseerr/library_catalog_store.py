@@ -1777,6 +1777,51 @@ class LibraryCatalogStoreMixin:
             )
             self.conn.commit()
 
+    def set_track_position(
+        self,
+        track_id: str,
+        *,
+        title: str,
+        disc_number: int,
+        track_number: int,
+        mb_recording_id: Optional[str] = None,
+    ) -> None:
+        """Updates a track's title, disc/track position, and optional MusicBrainz recording id."""
+        title_str = str(title or "")
+        clean_title = clean_library_name(title_str)
+        sort_title = library_sort_key(title_str)
+        search_text = fold_search_text(title_str)
+        search_clean = fold_search_text(clean_title)
+        rec_id = str(mb_recording_id).strip() if mb_recording_id else None
+        with self._lock:
+            self.conn.execute(
+                """
+                UPDATE library_tracks
+                SET title = ?,
+                    clean_title = ?,
+                    sort_title = ?,
+                    search_text = ?,
+                    search_clean = ?,
+                    disc_number = ?,
+                    track_number = ?,
+                    mb_recording_id = COALESCE(?, mb_recording_id),
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+                """,
+                (
+                    title_str,
+                    clean_title,
+                    sort_title,
+                    search_text,
+                    search_clean,
+                    int(disc_number),
+                    int(track_number),
+                    rec_id,
+                    str(track_id),
+                ),
+            )
+            self.conn.commit()
+
     def iter_library_files_for_rename(
         self, batch_size: int = 1000
     ) -> Iterator[tuple[dict[str, Any], dict[str, Any]]]:

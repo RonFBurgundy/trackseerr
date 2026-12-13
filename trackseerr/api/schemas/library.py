@@ -249,6 +249,7 @@ class LibraryAlbumRecord(ApiModel):
     total_tracks: Optional[int] = None
     mb_release_group_id: Optional[str] = None
     mb_release_id: Optional[str] = None
+    edition_pinned: Optional[bool] = None
     genres: Optional[str] = None
     sort_title: Optional[str] = None
     secondary_types: Optional[list[str]] = None
@@ -1032,3 +1033,72 @@ class RejectCurrentResponse(ApiModel):
     releases: list[str] = Field(default_factory=list)
     queued: int = 0
     message: str
+
+
+class AlbumEdition(ApiModel):
+    """A MusicBrainz release (or grouped tracklist edition) for an album."""
+
+    release_id: str
+    title: Optional[str] = None
+    date: Optional[str] = None
+    country: Optional[str] = None
+    status: Optional[str] = None
+    track_count: Optional[int] = None
+    disc_track_counts: list[int] = Field(default_factory=list)
+    formats: list[str] = Field(default_factory=list)
+    release_ids: list[str] = Field(default_factory=list)
+    countries: list[str] = Field(default_factory=list)
+    earliest_date: Optional[str] = None
+    release_count: int = 1
+    is_current: bool = False
+    files_matched: int = 0
+    files_total: int = 0
+
+
+class AlbumEditionsResponse(ApiModel):
+    """Grouped MusicBrainz editions for a library album."""
+
+    album_id: str
+    release_group_id: Optional[str] = None
+    current_release_id: Optional[str] = None
+    pinned: bool = False
+    musicbrainz_unavailable: bool = False
+    editions: list[AlbumEdition] = Field(default_factory=list)
+
+
+class AlbumEditionPreviewRow(ApiModel):
+    """One track-level change in an edition switch preview."""
+
+    action: Literal["same", "update", "add", "keep", "remove"]
+    track_id: Optional[str] = None
+    has_file: bool = False
+    current_title: Optional[str] = None
+    current_disc: Optional[int] = None
+    current_number: Optional[int] = None
+    new_title: Optional[str] = None
+    new_disc: Optional[int] = None
+    new_number: Optional[int] = None
+    recording_id: Optional[str] = None
+    reason: Optional[str] = None
+
+
+class AlbumEditionPreview(ApiModel):
+    """Preview of tracklist changes when switching to a chosen MusicBrainz edition."""
+
+    edition: AlbumEdition
+    rows: list[AlbumEditionPreviewRow] = Field(default_factory=list)
+    summary: dict[str, int] = Field(default_factory=dict)
+
+
+class AlbumEditionApplyRequest(ApiModel):
+    """Request body for applying a MusicBrainz edition to an album."""
+
+    release_id: str
+
+
+class AlbumEditionApplyResponse(ApiModel):
+    """Outcome of applying a MusicBrainz edition to an album."""
+
+    album_id: str
+    release_id: str
+    summary: dict[str, int] = Field(default_factory=dict)

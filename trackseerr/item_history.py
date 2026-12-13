@@ -49,6 +49,7 @@ ITEM_EVENTS: frozenset[str] = frozenset(
         "tags_changed",
         "retagged",
         "relinked",
+        "edition_changed",
         "quality_unavailable",
     }
 )

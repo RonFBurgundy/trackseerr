@@ -10,6 +10,7 @@ from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 
 
+from trackseerr import album_editions as album_editions_service
 from trackseerr import art_pipeline
 from trackseerr import lidarr_library
 from trackseerr.match_suggestions import MIN_SUGGEST_CONFIDENCE
@@ -26,6 +27,10 @@ from trackseerr.api.dependencies import (
 )
 from trackseerr.api.schemas.library import (
     AlbumDeleteFilesResponse,
+    AlbumEditionApplyRequest,
+    AlbumEditionApplyResponse,
+    AlbumEditionPreview,
+    AlbumEditionsResponse,
     AlbumsExcludedResponse,
     AlbumsUpdatedResponse,
     CommandResponse,
@@ -921,5 +926,72 @@ def link_album_musicbrainz(
         return link_album_release(db, enricher, album_id, body.release_mbid)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc))
+
+
+def _edition_http_error(exc: ValueError) -> HTTPException:
+    msg = str(exc)
+    code = status.HTTP_404_NOT_FOUND if msg == "Album not found" else status.HTTP_422_UNPROCESSABLE_ENTITY
+    return HTTPException(status_code=code, detail=msg)
+
+
+@router.get(
+    "/albums/{album_id}/editions",
+    dependencies=[Depends(require_core_tier), Depends(native_only)],
+    response_model=AlbumEditionsResponse,
+    response_model_exclude_unset=True,
+)
+def get_album_editions(
+    album_id: str,
+    db: Database = Depends(get_db),
+    enricher: MbidEnricherClient = Depends(get_mbid_enricher),
+    _admin: dict[str, Any] = Depends(require_admin),
+) -> dict[str, Any]:
+    """Lists MusicBrainz editions for an album, grouped by identical tracklist."""
+    try:
+        return album_editions_service.list_editions(db, enricher, album_id)
+    except ValueError as exc:
+        raise _edition_http_error(exc)
+
+
+@router.get(
+    "/albums/{album_id}/editions/{release_id}/preview",
+    dependencies=[Depends(require_core_tier), Depends(native_only)],
+    response_model=AlbumEditionPreview,
+    response_model_exclude_unset=True,
+)
+def preview_album_edition(
+    album_id: str,
+    release_id: str,
+    db: Database = Depends(get_db),
+    enricher: MbidEnricherClient = Depends(get_mbid_enricher),
+    _admin: dict[str, Any] = Depends(require_admin),
+) -> dict[str, Any]:
+    """Previews tracklist changes for switching an album to a MusicBrainz edition."""
+    try:
+        return album_editions_service.preview_edition(db, enricher, album_id, release_id)
+    except ValueError as exc:
+        raise _edition_http_error(exc)
+
+
+@router.post(
+    "/albums/{album_id}/edition",
+    dependencies=[Depends(require_core_tier), Depends(native_only), Depends(track_admin_actor)],
+    response_model=AlbumEditionApplyResponse,
+    response_model_exclude_unset=True,
+)
+def apply_album_edition(
+    album_id: str,
+    body: AlbumEditionApplyRequest,
+    db: Database = Depends(get_db),
+    enricher: MbidEnricherClient = Depends(get_mbid_enricher),
+    admin: dict[str, Any] = Depends(require_admin),
+) -> dict[str, Any]:
+    """Applies a MusicBrainz edition to an album and pins it."""
+    try:
+        return album_editions_service.apply_edition(
+            db, enricher, album_id, body.release_id, actor_user_id=actor_id(admin)
+        )
+    except ValueError as exc:
+        raise _edition_http_error(exc)
 
 
