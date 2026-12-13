@@ -14,8 +14,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from trackseerr import delay_gate
 from trackseerr.acquisition_coordinator import _to_quality_profile
 from trackseerr.download_roots import allowed_roots_for_all_clients
-from trackseerr.item_history import TRIGGER_MANUAL_IMPORT, GrabTrigger, emit, set_provenance
+from trackseerr.item_history import TRIGGER_MANUAL_IMPORT, TRIGGER_USER, GrabTrigger, emit, provenance
 from trackseerr.redaction import redact_text
+from trackseerr.request_store import summarize_files_quality
 from trackseerr.clients.acquisition import get_acquisition_driver, is_torrent_driver_type
 from trackseerr.acquisition_import import (
     record_import_events,
@@ -372,13 +373,6 @@ def _prepare_commit(
     _admin: dict[str, Any],
 ) -> _CommitRun:
     """Validates download target and initializes the commit run state."""
-    set_provenance(
-        GrabTrigger(
-            TRIGGER_MANUAL_IMPORT, label=_admin.get("username"),
-            actor_user_id=actor_id(_admin),
-        )
-    )
-
     download_row: Optional[dict[str, Any]] = None
     if body.download_id:
         download_row = db.get_active_download(body.download_id)
@@ -603,6 +597,49 @@ def _place_commit_file(
     return placed_file, effective_mode, newly_placed, pre_recycled
 
 
+def _upsert_commit_file_row(
+    run: _CommitRun,
+    placed_file: Path,
+    meta: dict[str, Any],
+    quality_name: str,
+    cutoff_met: bool,
+    track_id: str,
+    source_row: Optional[dict[str, Any]],
+    is_rematch: bool,
+) -> str:
+    """Upsert the library_files record for a committed file while preserving rematch source."""
+    try:
+        rel_path = str(placed_file.relative_to(run.root_dir))
+    except ValueError:
+        rel_path = placed_file.name
+
+    existing_f = run.db.get_library_file_by_path(str(placed_file))
+    file_id = str(existing_f["id"]) if existing_f else str(uuid.uuid4())
+    file_payload: dict[str, Any] = {
+        "id": file_id,
+        "track_id": track_id,
+        "file_path": str(placed_file),
+        "relative_path": rel_path,
+        "codec": meta.get("codec") or placed_file.suffix.lstrip(".").upper(),
+        "bitrate": meta.get("bitrate"),
+        "sample_rate": meta.get("sample_rate"),
+        "bits_per_sample": meta.get("bits_per_sample"),
+        "quality_name": quality_name,
+        "size_bytes": placed_file.stat().st_size if placed_file.exists() else 0,
+        "cutoff_met": cutoff_met,
+    }
+    if is_rematch and source_row is not None:
+        if source_row.get("source"):
+            file_payload["source"] = source_row.get("source")
+            file_payload["source_store"] = source_row.get("source_store")
+        # Preserve original provenance (including None for scanned files) instead of stamping "manual".
+        with provenance(GrabTrigger(TRIGGER_USER)):
+            run.db.upsert_library_file(file_payload)
+    else:
+        run.db.upsert_library_file(file_payload)
+    return file_id
+
+
 def _record_commit_file(
     run: _CommitRun,
     item: ManualImportItem,
@@ -637,26 +674,9 @@ def _record_commit_file(
         except Exception as exc:
             logger.warning("Error writing tags to %s: %s", placed_file, exc)
 
-    try:
-        rel_path = str(placed_file.relative_to(run.root_dir))
-    except ValueError:
-        rel_path = placed_file.name
-
-    existing_f = run.db.get_library_file_by_path(str(placed_file))
-    file_id = str(existing_f["id"]) if existing_f else str(uuid.uuid4())
-    run.db.upsert_library_file({
-        "id": file_id,
-        "track_id": track_id,
-        "file_path": str(placed_file),
-        "relative_path": rel_path,
-        "codec": meta.get("codec") or placed_file.suffix.lstrip(".").upper(),
-        "bitrate": meta.get("bitrate"),
-        "sample_rate": meta.get("sample_rate"),
-        "bits_per_sample": meta.get("bits_per_sample"),
-        "quality_name": quality_name,
-        "size_bytes": placed_file.stat().st_size if placed_file.exists() else 0,
-        "cutoff_met": cutoff_met,
-    })
+    file_id = _upsert_commit_file_row(
+        run, placed_file, meta, quality_name, cutoff_met, track_id, source_row, is_rematch
+    )
 
     superseded: list[dict[str, Any]] = []
     if newly_placed:
@@ -798,11 +818,28 @@ def commit_manual_import(
     media_client: Optional[Any],
     actor: dict[str, Any],
     trigger: Optional[GrabTrigger] = None,
+    *,
+    clear_collecting: bool = True,
 ) -> dict[str, Any]:
     """Commits selected manual import items: resolves/creates catalog entities, moves/copies files to destination, tags them, and registers them in the library."""
+    commit_trigger = trigger or GrabTrigger(
+        TRIGGER_MANUAL_IMPORT, label=actor.get("username"), actor_user_id=actor_id(actor)
+    )
+    with provenance(commit_trigger):
+        return _commit_manual_import_with_provenance(
+            body, db, media_client, actor, clear_collecting=clear_collecting
+        )
+
+
+def _commit_manual_import_with_provenance(
+    body: ManualImportCommitRequest,
+    db: Database,
+    media_client: Optional[Any],
+    actor: dict[str, Any],
+    *,
+    clear_collecting: bool = True,
+) -> dict[str, Any]:
     run = _prepare_commit(body, db, actor)
-    if trigger is not None:
-        set_provenance(trigger)
 
     for item in body.items:
         source_str = item.source_path or item.file_path
@@ -834,12 +871,23 @@ def commit_manual_import(
         except sqlite3.Error as issue_err:
             logger.warning("Could not comment on issue %s after manual import: %s", body.issue_id, redact_text(str(issue_err)))
 
+    was_warning = run.download_row is not None and str(run.download_row.get("status")) == DownloadStatus.WARNING.value
     download_cleared = False
-    if run.download_row is not None and str(run.download_row.get("status")) == DownloadStatus.WARNING.value:
+    if was_warning and run.download_row is not None:
         download_cleared = _settle_download_after_manual_import(db, run.download_row, run.results, run.media_settings)
     if run.download_row is not None and run.download_row.get("request_id"):
         if any(r.get("status") == "imported" for r in run.results):
-            _complete_request_after_manual_import(db, str(run.download_row["request_id"]), run.results)
+            _complete_request_after_manual_import(
+                db,
+                str(run.download_row["request_id"]),
+                run.results,
+                download_cleared=download_cleared or not was_warning,
+                was_warning=was_warning,
+            )
+    if run.imported_count > 0:
+        _close_fulfilled_requests_and_collecting(
+            db, run, was_warning=was_warning, download_cleared=download_cleared, clear_collecting=clear_collecting
+        )
 
     imported_paths = [
         r["destination_path"]
@@ -922,29 +970,86 @@ def _dispatch_manual_import_completed(
     except Exception as ex:
         logger.warning("Failed to dispatch IMPORT_COMPLETED notification for manual import: %s", ex)
 
+def _close_fulfilled_requests_and_collecting(
+    db: Database,
+    run: _CommitRun,
+    *,
+    was_warning: bool,
+    download_cleared: bool,
+    clear_collecting: bool,
+) -> None:
+    """Close open catalog requests fulfilled by this import and clear completed 'getting it myself' albums."""
+    album_ids = [str(r["album_id"]) for r in run.results if r.get("status") == "imported" and r.get("album_id")]
+    track_ids = [str(r["track_id"]) for r in run.results if r.get("status") == "imported" and r.get("track_id")]
+    exclude_ids: list[str] = []
+    if was_warning and not download_cleared and run.download_row and run.download_row.get("request_id"):
+        exclude_ids.append(str(run.download_row["request_id"]))
+    try:
+        db.close_fulfilled_catalog_requests(
+            album_ids=album_ids, track_ids=track_ids, exclude_request_ids=exclude_ids
+        )
+    except sqlite3.Error as exc:
+        logger.warning("Could not close fulfilled requests after manual import: %s", redact_text(str(exc)))
+    if clear_collecting:
+        try:
+            db.clear_collected_albums()
+        except sqlite3.Error as exc:
+            logger.warning("Failed to clear completed 'getting it myself' albums: %s", redact_text(str(exc)))
+
+
 def _complete_request_after_manual_import(
-    db: Database, request_id: str, results: list[dict[str, Any]]
+    db: Database,
+    request_id: str,
+    results: list[dict[str, Any]],
+    *,
+    download_cleared: bool = True,
+    was_warning: bool = False,
 ) -> None:
     """Closes the request a manually imported download belongs to: available, file quality, catalog link."""
-    result = next((r for r in results if r.get("status") == "imported" and r.get("track_id")), None)
-    if result is None:
+    imported = [r for r in results if r.get("status") == "imported" and r.get("track_id")]
+    if not imported:
         return
     try:
         request = db.get_request(request_id)
-        if request is None or str(request.get("status")) in ("rejected", "declined"):
+        if request is None or str(request.get("status") or "").lower() in (
+            "rejected",
+            "declined",
+            "cancelled",
+            "canceled",
+        ):
             return
-        db.update_request_status(request_id, RequestStatus.AVAILABLE)
-        file_row = db.get_library_file_for_track(str(result["track_id"])) or {}
-        db.update_request_quality(
-            request_id,
-            current_quality=file_row.get("quality_name"),
-            cutoff_met=1 if file_row.get("cutoff_met") else 0,
-        )
-        linked_track, _linked_album = db.get_request_catalog_link(request_id)
-        if linked_track is None:
-            db.set_request_catalog(
-                request_id, status="seeded", track_id=result["track_id"], album_id=result.get("album_id")
+        file_rows = [db.get_library_file_for_track(str(r["track_id"])) or {} for r in imported]
+        batch_quality, batch_cutoff = summarize_files_quality(file_rows)
+        linked_track, linked_album = db.get_request_catalog_link(request_id)
+        if str(request.get("item_type") or "") == "album":
+            album_id = imported[0].get("album_id") or linked_album
+            if album_id and (linked_track is not None or linked_album != str(album_id)):
+                db.set_request_catalog(request_id, status="seeded", track_id=None, album_id=str(album_id))
+            album_summary = (
+                db.album_monitored_file_summary(str(album_id))
+                if album_id and (linked_album is not None or not was_warning)
+                else None
             )
+            if not download_cleared and album_summary is None:
+                return
+            db.update_request_status(request_id, RequestStatus.AVAILABLE)
+            if album_summary is not None:
+                alb_quality, alb_cutoff = album_summary
+                combined_cutoff = 1 if (alb_cutoff and batch_cutoff) else 0
+                combined_quality = batch_quality if not batch_cutoff else (alb_quality or batch_quality)
+                db.update_request_quality(request_id, current_quality=combined_quality, cutoff_met=combined_cutoff)
+            else:
+                db.update_request_quality(request_id, current_quality=batch_quality, cutoff_met=batch_cutoff)
+            return
+
+        db.update_request_status(request_id, RequestStatus.AVAILABLE)
+        db.update_request_quality(request_id, current_quality=batch_quality, cutoff_met=batch_cutoff)
+        db.set_request_catalog(
+            request_id,
+            status="seeded",
+            track_id=str(imported[0]["track_id"]),
+            album_id=imported[0].get("album_id"),
+        )
     except sqlite3.Error as exc:
         logger.warning("Could not complete request %s after manual import: %s", request_id, redact_text(str(exc)))
 
