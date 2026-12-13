@@ -923,10 +923,14 @@ class WantedBacklogWorker:
         ctx.enable_upgrades = bool(media_settings.get("enable_quality_upgrades", True))
         ctx.library_mode = media_settings.get("library_mode", "native")
 
+        paused_req_ids = {
+            r.get("id") for r in requests if r.get("status_reason") == "duplicate_mismatch"
+        }
         unfulfilled_requests = [
             r
             for r in requests
             if r.get("status") in ("processing", "pending")
+            and r.get("status_reason") != "duplicate_mismatch"
             and r.get("id") not in ctx.active_req_ids
             and (
                 (r.get("artist") or "").strip().lower(),
@@ -940,7 +944,9 @@ class WantedBacklogWorker:
                 cutoff_unmet = ctx.db.get_cutoff_unmet_requests()
                 for r in cutoff_unmet:
                     if (
-                        r.get("id") not in ctx.active_req_ids
+                        r.get("status_reason") != "duplicate_mismatch"
+                        and r.get("id") not in paused_req_ids
+                        and r.get("id") not in ctx.active_req_ids
                         and (
                             (r.get("artist") or "").strip().lower(),
                             (r.get("title") or "").strip().lower(),
@@ -1429,7 +1435,8 @@ class WantedBacklogWorker:
                     track_id,
                 )
                 if req_id:
-                    db.update_request_status(req_id, RequestStatus.PROCESSING)
+                    if min_score is None:
+                        db.update_request_status(req_id, RequestStatus.PROCESSING)
                     self._clear_collecting_outcome(db, req_id)
                 if missing_id:
                     db.update_missing_track_lidarr_status(missing_id, "grabbed")
