@@ -64,6 +64,32 @@ def test_search_title_cleans_real_examples():
     assert search_title("7 Rings") == "7 Rings"
 
 
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("The Recipe (Black Hippy Remix) - Bonus Track", "The Recipe (Black Hippy Remix)"),
+        ("The Recipe (Bonus Track)", "The Recipe"),
+        ("Planet Caravan - 2012 - Remaster", "Planet Caravan - 2012"),
+        ("Song (Deluxe Edition) [2011 Remaster]", "Song"),
+        ("Bonus Track", "Bonus Track"),
+    ],
+)
+def test_search_title_drops_noise_tails(raw: str, expected: str):
+    assert search_title(raw) == expected
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Song (Live)",
+        "Song - Acoustic",
+        "Song (Black Hippy Remix)",
+    ],
+)
+def test_search_title_keeps_version_tails(title: str):
+    assert search_title(title) == title
+
+
 # ---------------------------------------------------------------- pick
 
 

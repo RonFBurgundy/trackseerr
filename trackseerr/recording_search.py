@@ -14,6 +14,7 @@ from collections.abc import Callable, Iterable
 from typing import Any, Optional
 
 from trackseerr.clients.mbid_enricher import artist_name_key
+from trackseerr.lidarr_release import _fold, _is_noise
 from trackseerr.redaction import safe_exc
 from trackseerr.release_matching import (
     _album_artist_name,
@@ -38,12 +39,29 @@ _SOUNDTRACK_DASH_RE = re.compile(r"\s+-\s+from\s+the\b.*$", re.IGNORECASE)
 _SOUNDTRACK_BRACKET_RE = re.compile(r"\s*[\(\[]\s*from\s[^\)\]]*[\)\]]", re.IGNORECASE)
 _FEAT_BRACKET_RE = re.compile(r"\s*[\(\[]\s*(?:feat\.?|ft\.?|featuring)\s[^\)\]]*[\)\]]", re.IGNORECASE)
 _FEAT_TAIL_RE = re.compile(r"\s+(?:feat\.?|ft\.?|featuring)\s+.*$", re.IGNORECASE)
+_TAIL_QUALIFIER_RE = re.compile(r"\s*(?:[\(\[]([^\(\)\[\]]*)[\)\]]|\s-\s([^-]+))\s*$")
+
+
+def _strip_noise_tails(text: str) -> str:
+    """Remove trailing noise qualifiers (bonus track, remaster, deluxe, ...) while never emptying the title."""
+    while True:
+        match = _TAIL_QUALIFIER_RE.search(text)
+        if not match:
+            break
+        qualifier = match.group(1) if match.group(1) is not None else match.group(2)
+        if not _is_noise(_fold(qualifier)):
+            break
+        candidate = text[: match.start()].strip()
+        if not candidate:
+            break
+        text = candidate
+    return text
 
 
 def search_title(title: str, artist: str | None = None) -> str:
-    """Title cleaned for searching and comparing: track numbers, artist prefix, soundtrack and featured notes removed.
+    """Title cleaned for searching and comparing: track numbers, artist prefix, soundtrack, featured notes, and noise tails removed.
 
-    Version words (remix, live, edit, ...) are kept because the title comparison needs them.
+    Noise tails (bonus track, remaster, deluxe, ...) are removed; version words (remix, live, ...) are kept.
     """
     text = (title or "").strip()
     text = _SINGLES_PREFIX_RE.sub("", text)
@@ -56,6 +74,7 @@ def search_title(title: str, artist: str | None = None) -> str:
     text = _SOUNDTRACK_BRACKET_RE.sub("", text)
     text = _FEAT_BRACKET_RE.sub("", text)
     text = _FEAT_TAIL_RE.sub("", text)
+    text = _strip_noise_tails(text)
     return re.sub(r"\s+", " ", text).strip()
 
 
