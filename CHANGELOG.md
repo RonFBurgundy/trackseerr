@@ -12,7 +12,8 @@ heading becomes the version and date.
 ## [Unreleased]
 
 ### Added
-
+- **Change edition** album tool: pick which MusicBrainz edition of an album you have (editions with the same songs are grouped, best fit for your files first), preview the renumbering, then apply. Songs move to the right disc and number, missing ones are added, empty extras are removed, and the album keeps that edition through refreshes.
+- Manual import's **Change album** now searches MusicBrainz too: albums you don't have yet, songs, and every edition of an album. A song that isn't in your library yet is added when you import it.
 - **Where to buy**: album details list the stores MusicBrainz knows for the album, artist-direct and lossless stores like Bandcamp and Qobuz first, with a Bandcamp search when there's no link. Artist pages list the artist's own store links in the tools menu.
 - **Getting it myself** on an album stops automatic searches and downloads for it while you buy or rip it, including RSS and delayed grabs. It also monitors the album, gives it a steady violet status light and a "Getting it myself" filter in the library and on artist pages, and turns itself off once the files arrive. Your own Search clicks still work.
 - **Getting it myself on Discover**: album cards show a violet GETTING IT strip, and admins can start it from an album preview even when the album isn't in the library yet. It's added without a search.
