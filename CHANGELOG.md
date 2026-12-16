@@ -11,6 +11,9 @@ heading becomes the version and date.
 
 ## [Unreleased]
 
+### Added
+- **Open in…** under Go to in song, album and artist menus opens the item in Plex, Jellyfin or Navidrome (Navidrome opens a song's album). Media servers have an optional **Link address** for when people reach the server at a different address than TrackSeerr does.
+
 ### Changed
 - Playlist sync to Plex remembers which Plex item each song is, so later syncs check those items in one quick batch instead of searching Plex for every song again. Songs that were renamed, moved or replaced are looked up fresh.
 - Playlist sync to Jellyfin and Navidrome remembers item ids the same way.
