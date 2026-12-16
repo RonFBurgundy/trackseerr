@@ -12,6 +12,8 @@ heading becomes the version and date.
 ## [Unreleased]
 
 ### Added
+- **Pick your artists**: the first time you open Discover you can pick a few artists you love (with search and "more like your picks"), or skip. Your picks shape For Me and your mixes straight away, until your own listening takes over. Edit them any time under Account → Favourite artists.
+- Admins can let users send their favourite artists to a media server (**Users can send favourite artists as ratings**, off by default). Users who opt in get a star rating on their own Plex or Navidrome account, or a favourite on Jellyfin, so those apps' own mixes lean their way. Account shows what was sent.
 - **Open in…** under Go to in song, album and artist menus opens the item in Plex, Jellyfin or Navidrome (Plex and Navidrome open a song's album, since they have no page for a single song). Media servers have an optional **Link address** for when people reach the server at a different address than TrackSeerr does.
 - **Open in…** also sits in the album window, on artist pages, on owned albums in Discover, and in the menus of Cutoff Unmet rows, History import rows and matched songs in a playlist.
 - Long ⋯ menus show a fade and arrow when there's more below, and opening a sub-list near the bottom scrolls it into view.
