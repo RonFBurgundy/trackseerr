@@ -603,9 +603,14 @@ class SlskdDriver(AcquisitionDriver):
         """POSTs a transfer queue request to slskd, translating offline/unresponsive-peer responses."""
         url = f"{self.host_url}/api/v0/transfers/downloads/{quote(username)}"
         with httpx.Client(timeout=self.timeout) as client:
-            resp = client.post(url, headers=self._headers(), json=payload)
+            try:
+                resp = client.post(url, headers=self._headers(), json=payload)
+            except httpx.TimeoutException as exc:
+                raise PeerUnavailableError(f"Soulseek user {username} did not answer", username=username) from exc
             if resp.status_code not in (200, 201, 202):
                 body_lower = resp.text.lower()
+                if "failed to connect to user" in body_lower or "failed to establish a direct or indirect" in body_lower:
+                    raise PeerUnavailableError(f"Soulseek user {username} could not be reached", username=username)
                 if "appears to be offline" in body_lower:
                     raise PeerUnavailableError(f"Soulseek user {username} is offline", username=username)
                 if "wait timed out" in body_lower:
