@@ -11,6 +11,9 @@ heading becomes the version and date.
 
 ## [Unreleased]
 
+### Added
+- Wanted → Missing and Cutoff Unmet have a search box for artist, album or song, link artists and albums to the library, and show **Why** each song is wanted (a playlist, a request, monitored by hand, or the library). Each row's menu opens the song's full history.
+
 ### Fixed
 - Discover rows swipe freely on phones instead of stopping at every card.
 - Lists with a scrubber keep its space while they load, so rows no longer shift sideways when it appears.
