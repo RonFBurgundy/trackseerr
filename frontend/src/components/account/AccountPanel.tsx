@@ -8,6 +8,7 @@ import { UserNotificationsSection } from './UserNotificationsSection';
 import { ServerLoginsCard } from './ServerLoginsCard';
 import { DisplayCard } from './DisplayCard';
 import { ConcertsCard } from './ConcertsCard';
+import { FavoriteArtistsCard } from './FavoriteArtistsCard';
 
 export interface AccountPanelProps {
   accountHook: UseAccountReturn;
@@ -50,6 +51,8 @@ export const AccountPanel: React.FC<AccountPanelProps> = ({
       </MachinedCard>
 
       <DisplayCard />
+
+      {!enrollmentBlocking && <FavoriteArtistsCard onToast={onToast} />}
 
       {!enrollmentBlocking && <ConcertsCard onToast={onToast} />}
 

@@ -15,3 +15,4 @@ export * from './CustomizeRowsModal';
 export * from './ForMeRowView';
 export * from './ViewMoreCard';
 export * from './FeedRowFrame';
+export * from './PickArtistsModal';

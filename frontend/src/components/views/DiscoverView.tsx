@@ -7,6 +7,7 @@ import {
   DiscoveryTrackModal,
   ForMeFeed,
   ForMeRowView,
+  PickArtistsModal,
   resolveItemStatus,
 } from '@/components/discovery';
 import type { UseDiscoveryReturn } from '@/hooks/useDiscovery';
@@ -15,6 +16,7 @@ import { useDiscoveryAlbum } from '@/hooks/useDiscoveryAlbum';
 import { useLibraryManager } from '@/hooks/useLibraryManager';
 import { useDiscoveryTrack } from '@/hooks/useDiscoveryTrack';
 import { useForMe } from '@/hooks/useForMe';
+import { useFavoriteArtists } from '@/hooks/useFavoriteArtists';
 import { useNearbyShows } from '@/hooks/useConcerts';
 import { useToast } from '@/hooks/useToast';
 import { settingsRouteFor } from '@/hooks/useAppRoute';
@@ -50,6 +52,9 @@ export interface DiscoverViewProps {
 
 const DISCOVER_HOME: DiscoverRoute = { tab: 'discover' };
 
+// Closing the pick-your-artists prompt without saving or skipping hides it until the page is reloaded.
+let pickArtistsDismissedThisSession = false;
+
 export const DiscoverView: React.FC<DiscoverViewProps> = ({
   discovery,
   route,
@@ -80,6 +85,12 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     onToast: showToast,
     onDone: () => afterCollectingRef.current(),
   });
+  const favorites = useFavoriteArtists();
+  const [pickDismissed, setPickDismissed] = useState<boolean>(pickArtistsDismissedThisSession);
+  const closePickArtists = useCallback((): void => {
+    pickArtistsDismissedThisSession = true;
+    setPickDismissed(true);
+  }, []);
   const forMe = useForMe(discovery.category === 'feed' && !route.artistId && !route.forMeRow, onDropOptimistic);
 
   const { category, query, refresh: refreshDiscovery } = discovery;
@@ -284,6 +295,13 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     >
       {discovery.category === 'feed' && !route.forMeRow && <RefreshBinding onRefresh={async () => { await Promise.all([forMe.reload(), reloadShows()]); }} />}
       {toastBanner}
+      <PickArtistsModal
+        isOpen={favorites.data !== null && !favorites.data.onboarding_done && !pickDismissed && !route.forMeRow}
+        onClose={closePickArtists}
+        favorites={favorites}
+        mode="onboarding"
+        onToast={showToast}
+      />
       {discovery.category === 'feed' ? (
         route.forMeRow ? (
           <ForMeRowView
