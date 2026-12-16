@@ -681,3 +681,41 @@ def test_album_request_and_album_first_search_the_album_once(db, worker):
         worker._sweep(db)
     assert [c for c in _calls(grab) if c[0] == "album"] == [("album", "Big Album")]
     assert not [c for c in _calls(grab) if c[0] == "track"]
+
+
+def test_album_first_skips_placeholder_album(db, worker):
+    _seed_album(db, album_id="alb-un", title="Unknown Album", tracks=2)
+    grab = _grab(False)
+    with patch.object(acquisition_coordinator, "search_and_grab", grab):
+        worker._sweep(db)
+    calls = _calls(grab)
+    assert not [c for c in calls if c[0] == "album"]
+    assert sorted(calls) == [("track", "alb-un Song 1"), ("track", "alb-un Song 2")]
+
+
+def test_wanted_album_first_skips_placeholder_album(db, worker):
+    ids = _seed_album(db, album_id="alb-un", title="Unknown Album")
+    runnable = _wanted_targets(db, "alb-un", ids)
+    assert worker._wanted_album_candidates(db, runnable) == {}
+    ids2 = _seed_album(db, album_id="alb-gold", artist_id="art-2", title="Gold")
+    assert list(worker._wanted_album_candidates(db, _wanted_targets(db, "alb-gold", ids2))) == ["alb-gold"]
+
+
+def test_search_and_grab_refuses_placeholder_album(db):
+    from trackseerr.item_history import GrabTrigger
+
+    with patch.object(acquisition_coordinator, "_search_and_grab") as inner:
+        result = acquisition_coordinator.search_and_grab(
+            artist="Some Artist", title="Unknown Album", item_type="album", db=db,
+            trigger=GrabTrigger(kind="wanted", label="Wanted search"),
+        )
+    assert inner.call_count == 0
+    assert result["success"] is False
+
+
+def test_real_album_still_searched_first(db, worker):
+    _seed_album(db, album_id="alb-gold", title="Gold")
+    grab = _grab(True)
+    with patch.object(acquisition_coordinator, "search_and_grab", grab):
+        worker._sweep(db)
+    assert _calls(grab) == [("album", "Gold")]

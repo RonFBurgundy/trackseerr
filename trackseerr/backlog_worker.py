@@ -21,6 +21,7 @@ import uuid
 import httpx
 
 from trackseerr import delay_gate
+from trackseerr.album_titles import is_placeholder_album_title
 from trackseerr.exclusions import find_exclusion
 from trackseerr.indexer_status import indexer_status
 from trackseerr.library_monitoring import request_unreleased_until
@@ -838,6 +839,7 @@ class WantedBacklogWorker:
             a: info
             for a, info in whole.items()
             if a not in active and owned_by.get(a) and owned_by[a] <= selected[a] and info.get("artist") and info.get("album_title")
+            and not is_placeholder_album_title(info.get("album_title"))
         }
 
     def _wanted_album_first(
@@ -1483,6 +1485,8 @@ class WantedBacklogWorker:
         album_items: dict[str, tuple] = {}
         for album_id, info in whole.items():
             if album_id in (active_album_any or ()) or not info.get("artist") or not info.get("album_title"):
+                continue
+            if is_placeholder_album_title(info.get("album_title")):
                 continue
             album_items[album_id] = (
                 info["artist"], info["album_title"], info["album_title"], "album", None, None,
