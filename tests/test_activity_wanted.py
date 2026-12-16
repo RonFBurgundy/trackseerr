@@ -27,6 +27,7 @@ from trackseerr.models import (
     MusicRequest,
 )
 from trackseerr.storage import Database
+from trackseerr.storage_common import clean_library_name
 
 API_KEY = "lidarr-secret-key-abcdef123456"
 NOW = datetime(2026, 10, 4, 12, 0, 0, tzinfo=timezone.utc)
@@ -673,10 +674,67 @@ class TestNativeWanted:
         rec = body["records"][0]
         assert rec == {
             "id": "t-missing", "source": "native", "artist": "Alpha", "album": "First", "album_id": "al-1",
-            "title": "Missing One",
+            "artist_id": "ar-1", "track_id": "t-missing", "title": "Missing One",
             "item_type": "track", "release_date": "2001", "monitored": True, "last_searched_at": None,
             "added_at": activity_service._iso(raw_created), "collecting": False,
+            "wanted_via": "library", "wanted_by": None, "wanted_label": None, "wanted_at": rec["wanted_at"],
         }
+
+    def test_wanted_record_has_artist_and_track_ids(self, api, test_db, admin_h):
+        _library(test_db)
+        rec = api.get("/api/wanted/missing", headers=admin_h).json()["records"][1]
+        assert rec["artist_id"] == "ar-2" and rec["track_id"] == "t-missing-b" and rec["album_id"] == "al-2"
+        assert rec["wanted_via"] == "library"  # the album's own import event (upsert records one)
+
+    def test_wanted_missing_search_filters_artist_album_title(self, api, test_db, admin_h):
+        _library(test_db)
+        test_db.upsert_library_artist({"id": "ar-3", "name": "Gamma", "clean_name": "gamma", "monitored": True})
+        test_db.upsert_library_album(
+            {"id": "al-3", "artist_id": "ar-3", "title": "Third", "clean_title": "third", "year": 2020, "monitored": True}
+        )
+        test_db.upsert_library_track(
+            {"id": "t-g", "album_id": "al-3", "artist_id": "ar-3", "title": "Gee Song", "clean_title": "gee song",
+             "track_number": 1, "disc_number": 1, "monitored": True}
+        )
+        assert api.get("/api/wanted/missing", headers=admin_h).json()["total"] == 3
+        for q, expected in (("alph", "t-missing"), ("second", "t-missing-b"), ("gee", "t-g")):
+            body = api.get(f"/api/wanted/missing?q={q}", headers=admin_h).json()
+            assert [r["id"] for r in body["records"]] == [expected] and body["total"] == 1
+            idx = api.get(f"/api/wanted/missing/index?q={q}", headers=admin_h).json()
+            assert idx["total"] == 1
+
+    def test_wanted_missing_search_accent_folds_artist(self, api, test_db, admin_h):
+        _library(test_db)
+        test_db.upsert_library_artist(
+            {"id": "ar-b", "name": "Beyonc\u00e9", "clean_name": clean_library_name("Beyonc\u00e9"), "monitored": True}
+        )
+        test_db.upsert_library_album(
+            {"id": "al-b", "artist_id": "ar-b", "title": "Lemonade", "clean_title": "lemonade", "year": 2016, "monitored": True}
+        )
+        test_db.upsert_library_track(
+            {"id": "t-b", "album_id": "al-b", "artist_id": "ar-b", "title": "Formation", "clean_title": "formation",
+             "track_number": 1, "disc_number": 1, "monitored": True}
+        )
+        body = api.get("/api/wanted/missing?q=beyonce", headers=admin_h).json()
+        assert [r["id"] for r in body["records"]] == ["t-b"]
+
+    def test_wanted_provenance_track_request_wins_over_album_import(self, api, test_db, admin_h, users):
+        _library(test_db)
+        test_db.record_item_event("added_to_library", album_id="al-1")
+        test_db.record_item_event(
+            "requested", track_id="t-missing", trigger="playlist", trigger_label="Road Trip", actor_user_id="user-alice"
+        )
+        rec = api.get("/api/wanted/missing", headers=admin_h).json()["records"][0]
+        assert rec["id"] == "t-missing"
+        assert rec["wanted_via"] == "playlist" and rec["wanted_by"] == "alice" and rec["wanted_label"] == "Road Trip"
+        assert rec["wanted_at"]
+
+    def test_wanted_provenance_album_fallback_library(self, api, test_db, admin_h):
+        _library(test_db)
+        test_db.record_item_event("added_to_library", album_id="al-1")
+        records = {r["id"]: r for r in api.get("/api/wanted/missing", headers=admin_h).json()["records"]}
+        assert records["t-missing"]["wanted_via"] == "library" and records["t-missing"]["wanted_by"] is None
+        assert records["t-missing-b"]["wanted_via"] == "library"
 
     def test_missing_excludes_unmonitored_artist_and_album(self, api, test_db, admin_h):
         _library(test_db)

@@ -1,7 +1,8 @@
 """Wanted API: monitored items missing from the library, and files below their quality cutoff.
 
 Admin-only and core-only. ``native`` reads the TrackSeerr library; ``lidarr`` proxies Lidarr's wanted lists (at
-album level). The search action runs under the active mode's ``work_guard``.
+album level). ``q`` (artist/album/song text search) applies to the native lists only: Lidarr's wanted API has no
+text filter, so Lidarr mode ignores it. The search action runs under the active mode's ``work_guard``.
 """
 
 import logging
@@ -52,6 +53,7 @@ def _wanted_list(
     sort_dir: str,
     db: Database,
     client: Optional[LidarrClient],
+    q: Optional[str] = None,
 ) -> dict[str, Any]:
     key = validate_sort_key(sort_key, svc.WANTED_SORT_KEYS, "artist")
     if get_library_mode(db) == MODE_LIDARR:
@@ -61,7 +63,7 @@ def _wanted_list(
                 detail=f"Lidarr cannot sort Wanted by '{key}'; allowed: {', '.join(svc.LIDARR_WANTED_SORT)}",
             )
         return lidarr_call(svc.lidarr_wanted, require_lidarr(client), kind, page, page_size, key, sort_dir)
-    return svc.native_wanted(db, kind, page, page_size, key, sort_dir)
+    return svc.native_wanted(db, kind, page, page_size, key, sort_dir, query=q)
 
 
 @router.get("/missing", response_model=WantedPage, response_model_exclude_unset=True, summary="Monitored items that are not in the library")
@@ -70,11 +72,12 @@ def list_missing(
     page_size: int = Query(50, ge=1, le=200),
     sort_key: Optional[str] = Query(None),
     sort_dir: str = Query("asc", pattern=SORT_DIR_PATTERN),
+    q: Optional[str] = Query(None, max_length=200),
     db: Database = Depends(get_db),
     client: Optional[LidarrClient] = Depends(get_lidarr_client),
     _admin: dict[str, Any] = Depends(require_admin),
 ) -> dict[str, Any]:
-    return _wanted_list("missing", page, page_size, sort_key, sort_dir, db, client)
+    return _wanted_list("missing", page, page_size, sort_key, sort_dir, db, client, q)
 
 
 @router.get("/cutoff", response_model=WantedPage, response_model_exclude_unset=True, summary="Files below their quality profile cutoff")
@@ -83,40 +86,43 @@ def list_cutoff(
     page_size: int = Query(50, ge=1, le=200),
     sort_key: Optional[str] = Query(None),
     sort_dir: str = Query("asc", pattern=SORT_DIR_PATTERN),
+    q: Optional[str] = Query(None, max_length=200),
     db: Database = Depends(get_db),
     client: Optional[LidarrClient] = Depends(get_lidarr_client),
     _admin: dict[str, Any] = Depends(require_admin),
 ) -> dict[str, Any]:
-    return _wanted_list("cutoff", page, page_size, sort_key, sort_dir, db, client)
+    return _wanted_list("cutoff", page, page_size, sort_key, sort_dir, db, client, q)
 
 
 def _wanted_index(
-    kind: str, sort_key: Optional[str], sort_dir: str, db: Database
+    kind: str, sort_key: Optional[str], sort_dir: str, db: Database, q: Optional[str] = None
 ) -> dict[str, Any]:
     key = validate_sort_key(sort_key, svc.WANTED_SORT_KEYS, "artist")
     if get_library_mode(db) == MODE_LIDARR:
         return svc.empty_index(key, sort_dir)  # Lidarr pages server-side; there is nothing to index locally
-    return svc.native_wanted_index(db, kind, key, sort_dir)
+    return svc.native_wanted_index(db, kind, key, sort_dir, query=q)
 
 
 @router.get("/missing/index", response_model=WantedIndexResponse, response_model_exclude_unset=True, summary="Scrubber groups for the missing list (native only)")
 def missing_index(
     sort_key: Optional[str] = Query(None),
     sort_dir: str = Query("asc", pattern=SORT_DIR_PATTERN),
+    q: Optional[str] = Query(None, max_length=200),
     db: Database = Depends(get_db),
     _admin: dict[str, Any] = Depends(require_admin),
 ) -> dict[str, Any]:
-    return _wanted_index("missing", sort_key, sort_dir, db)
+    return _wanted_index("missing", sort_key, sort_dir, db, q)
 
 
 @router.get("/cutoff/index", response_model=WantedIndexResponse, response_model_exclude_unset=True, summary="Scrubber groups for the cutoff-unmet list (native only)")
 def cutoff_index(
     sort_key: Optional[str] = Query(None),
     sort_dir: str = Query("asc", pattern=SORT_DIR_PATTERN),
+    q: Optional[str] = Query(None, max_length=200),
     db: Database = Depends(get_db),
     _admin: dict[str, Any] = Depends(require_admin),
 ) -> dict[str, Any]:
-    return _wanted_index("cutoff", sort_key, sort_dir, db)
+    return _wanted_index("cutoff", sort_key, sort_dir, db, q)
 
 
 @router.post("/search", response_model=WantedSearchResponse, response_model_exclude_unset=True, summary="Search for wanted items")

@@ -234,8 +234,8 @@ def empty_index(sort_key: str, sort_dir: str) -> dict[str, Any]:
     return {"sort_key": sort_key, "sort_dir": sort_dir, "total": 0, "groups": []}
 
 
-def native_wanted_index(db: Database, kind: str, sort_key: str, sort_dir: str) -> dict[str, Any]:
-    total, groups = db.wanted_index(kind, sort_key, sort_dir)
+def native_wanted_index(db: Database, kind: str, sort_key: str, sort_dir: str, query: Optional[str] = None) -> dict[str, Any]:
+    total, groups = db.wanted_index(kind, sort_key, sort_dir, query=query)
     return {"sort_key": sort_key, "sort_dir": sort_dir, "total": total, "groups": groups}
 
 
@@ -304,13 +304,15 @@ def native_blocklist(db: Database, page: int, page_size: int, sort_key: str, sor
     return _page(SOURCE_NATIVE, page, page_size, total, sort_key, sort_dir, [native_blocklist_record(r) for r in rows])
 
 
-def native_wanted_record(row: dict[str, Any], kind: str) -> dict[str, Any]:
+def native_wanted_record(row: dict[str, Any], kind: str, provenance: Optional[dict[str, Any]] = None) -> dict[str, Any]:
     rec = {
         "id": str(row["id"]),
         "source": SOURCE_NATIVE,
         "artist": row.get("artist"),
         "album": row.get("album"),
         "album_id": str(row["album_id"]) if row.get("album_id") else None,
+        "artist_id": _opt_str(row.get("artist_id")),
+        "track_id": _opt_str(row.get("track_id")),
         "title": row.get("title"),
         "item_type": "track",
         "release_date": row.get("release_date"),
@@ -322,12 +324,21 @@ def native_wanted_record(row: dict[str, Any], kind: str) -> dict[str, Any]:
     if kind == "cutoff":
         rec["current_quality"] = row.get("current_quality")
         rec["cutoff_quality"] = row.get("cutoff_quality")
+    if provenance:
+        rec["wanted_via"] = provenance.get("via")
+        rec["wanted_by"] = provenance.get("by")
+        rec["wanted_label"] = provenance.get("label")
+        rec["wanted_at"] = _iso(provenance.get("at"))
     return rec
 
 
-def native_wanted(db: Database, kind: str, page: int, page_size: int, sort_key: str, sort_dir: str) -> dict[str, Any]:
-    rows, total = db.list_wanted(kind, page, page_size, sort_key, sort_dir)
-    return _page(SOURCE_NATIVE, page, page_size, total, sort_key, sort_dir, [native_wanted_record(r, kind) for r in rows])
+def native_wanted(
+    db: Database, kind: str, page: int, page_size: int, sort_key: str, sort_dir: str, query: Optional[str] = None
+) -> dict[str, Any]:
+    rows, total = db.list_wanted(kind, page, page_size, sort_key, sort_dir, query=query)
+    why = db.wanted_provenance(rows)
+    records = [native_wanted_record(r, kind, why.get(str(r["track_id"]))) for r in rows]
+    return _page(SOURCE_NATIVE, page, page_size, total, sort_key, sort_dir, records)
 
 
 # --------------------------------------------------------------------------------------- native: mutating actions

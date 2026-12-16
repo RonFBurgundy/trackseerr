@@ -15,6 +15,7 @@ from trackseerr.library_monitoring import album_released_sql
 from trackseerr.list_index import SortDef, build_index
 from trackseerr.storage_common import (
     REPLACEMENT_MESSAGE_PREFIX,
+    clean_library_name,
 )
 
 logger = logging.getLogger(__name__)
@@ -435,7 +436,7 @@ class ActivityStoreMixin:
           AND {_SAME_FOLDER_TWIN_MET}
     """
     _WANTED_SELECT = """
-        SELECT t.id AS id, t.id AS track_id, t.album_id AS album_id, ar.name AS artist, al.title AS album,
+        SELECT t.id AS id, t.id AS track_id, t.album_id AS album_id, t.artist_id AS artist_id, ar.name AS artist, al.title AS album,
                t.title AS title, COALESCE(NULLIF(al.release_date, ''), CAST(al.year AS TEXT)) AS release_date,
                t.monitored AS monitored, t.last_searched_at AS last_searched_at,
                t.created_at AS added_at,
@@ -443,34 +444,109 @@ class ActivityStoreMixin:
                al.collecting_since AS collecting_since
     """
 
+    @staticmethod
+    def _wanted_search(query: Optional[str]) -> tuple[str, list[Any]]:
+        """``(sql, params)`` narrowing a Wanted FROM fragment to rows whose artist, album or song matches ``query``."""
+        q = (query or "").strip()
+        if not q:
+            return "", []
+        sql = " AND (ar.clean_name LIKE ? OR ar.name LIKE ? OR al.title LIKE ? OR t.title LIKE ?)"
+        return sql, [f"%{clean_library_name(q)}%", f"%{q}%", f"%{q}%", f"%{q}%"]
+
     def list_wanted(
-        self, kind: str, page: int, page_size: int, sort_key: str, sort_dir: str
+        self, kind: str, page: int, page_size: int, sort_key: str, sort_dir: str, query: Optional[str] = None
     ) -> tuple[list[dict[str, Any]], int]:
-        """One page of native Wanted rows: ``kind`` is ``missing`` or ``cutoff``."""
+        """One page of native Wanted rows: ``kind`` is ``missing`` or ``cutoff``; ``query`` filters by artist/album/song."""
         if kind not in ("missing", "cutoff"):
             raise ValueError(f"Unknown wanted list: {kind!r}")
         order = self._order_clause(self.WANTED_SORT_KEYS, sort_key, sort_dir, "t.id")
         frm = self._WANTED_MISSING_FROM if kind == "missing" else self._WANTED_CUTOFF_FROM
+        search_sql, search_params = self._wanted_search(query)
+        frm += search_sql
         select = self._WANTED_SELECT
         if kind == "cutoff":
             select += ", f.quality_name AS current_quality, COALESCE(qp.cutoff, dp.cutoff) AS cutoff_quality"
         with self.reader() as conn:
-            total = conn.execute("SELECT COUNT(*) " + frm).fetchone()[0]
+            total = conn.execute("SELECT COUNT(*) " + frm, search_params).fetchone()[0]
             cur = conn.execute(
                 select + frm + f" {order} LIMIT ? OFFSET ?",
-                (int(page_size), (int(page) - 1) * int(page_size)),
+                (*search_params, int(page_size), (int(page) - 1) * int(page_size)),
             )
             return [dict(r) for r in cur.fetchall()], int(total)
 
-    def wanted_index(self, kind: str, sort_key: str, sort_dir: str) -> tuple[int, list[dict[str, Any]]]:
+    _PROVENANCE_EVENTS = ("requested", "request_approved", "monitored", "added_to_library")
+
+    @staticmethod
+    def _provenance_via(event: str, trigger: Optional[str]) -> str:
+        """The plain source word for an item event: playlist, request, user, import_list, library or the raw trigger."""
+        if trigger == "playlist":
+            return "playlist"
+        if trigger == "request" or event in ("requested", "request_approved"):
+            return "request"
+        if trigger in ("user", "import_list"):
+            return trigger
+        if event == "added_to_library" and trigger in (None, "", "scan", "manual_import"):
+            return "library"
+        return trigger or event
+
+    def _latest_provenance(self, conn: Any, column: str, ids: list[str], album_level_only: bool) -> dict[str, dict[str, Any]]:
+        """Newest wanted-relevant event per ``column`` id (``track_id`` or ``album_id``), one query per 500 ids."""
+        marks_events = ",".join("?" * len(self._PROVENANCE_EVENTS))
+        extra = " AND e.track_id IS NULL" if album_level_only else ""
+        found: dict[str, dict[str, Any]] = {}
+        for start in range(0, len(ids), 500):
+            chunk = ids[start : start + 500]
+            marks = ",".join("?" * len(chunk))
+            cur = conn.execute(
+                f"""SELECT key, event, "trigger", trigger_label, created_at, by_name FROM (
+                        SELECT e.{column} AS key, e.event AS event, e."trigger" AS "trigger",
+                               e.trigger_label AS trigger_label, e.created_at AS created_at, u.username AS by_name,
+                               ROW_NUMBER() OVER (PARTITION BY e.{column} ORDER BY e.created_at DESC, e.id DESC) AS rn
+                        FROM item_events e LEFT JOIN users u ON u.id = e.actor_user_id
+                        WHERE e.{column} IN ({marks}) AND e.event IN ({marks_events}){extra}
+                    ) WHERE rn = 1""",
+                (*chunk, *self._PROVENANCE_EVENTS),
+            )
+            for r in cur.fetchall():
+                found[str(r["key"])] = {
+                    "via": self._provenance_via(r["event"], r["trigger"]),
+                    "by": r["by_name"],
+                    "label": r["trigger_label"],
+                    "at": r["created_at"],
+                }
+        return found
+
+    def wanted_provenance(self, rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+        """Why each Wanted row is wanted, keyed by track id: its own newest event, else its album's.
+
+        Two queries per page at most (tracks, then albums for the tracks that have none of their own).
+        """
+        track_ids = [str(r["track_id"]) for r in rows if r.get("track_id")]
+        if not track_ids:
+            return {}
+        with self.reader() as conn:
+            by_track = self._latest_provenance(conn, "track_id", track_ids, False)
+            album_of = {str(r["track_id"]): str(r["album_id"]) for r in rows if r.get("track_id") and r.get("album_id")}
+            album_ids = sorted({a for t, a in album_of.items() if t not in by_track})
+            by_album = self._latest_provenance(conn, "album_id", album_ids, True) if album_ids else {}
+        out = dict(by_track)
+        for tid, aid in album_of.items():
+            if tid not in out and aid in by_album:
+                out[tid] = by_album[aid]
+        return out
+
+    def wanted_index(
+        self, kind: str, sort_key: str, sort_dir: str, query: Optional[str] = None
+    ) -> tuple[int, list[dict[str, Any]]]:
         """``(total, groups)`` for the native Wanted list, in the exact order ``list_wanted`` returns."""
         if kind not in ("missing", "cutoff"):
             raise ValueError(f"Unknown wanted list: {kind!r}")
         if sort_key not in self.WANTED_INDEX_SORTS:
             raise ValueError(f"Unknown sort key: {sort_key!r}")
         frm = self._WANTED_MISSING_FROM if kind == "missing" else self._WANTED_CUTOFF_FROM
+        search_sql, search_params = self._wanted_search(query)
         with self.reader() as conn:
-            return build_index(conn, frm, [], self.WANTED_INDEX_SORTS[sort_key], sort_dir)
+            return build_index(conn, frm + search_sql, search_params, self.WANTED_INDEX_SORTS[sort_key], sort_dir)
 
     def download_history_index(self, sort_dir: str, event: Optional[str] = None) -> tuple[int, list[dict[str, Any]]]:
         """``(total, groups)`` for ``download_history`` ordered by date, matching ``list_download_history``."""
