@@ -147,6 +147,9 @@ export interface ClientDraft {
   priority: number;
   enabled: boolean;
   slskd: SlskdTuning;
+  /** slskd only: ask Soulseek to rescan shares after library changes (default on). */
+  rescanShares: boolean;
+  setRescanShares: (v: boolean) => void;
   pathMappings: PathMapping[];
   setName: (v: string) => void;
   setType: (v: DownloadDriverType) => void;
@@ -181,6 +184,7 @@ export function useClientDraft(): ClientDraft {
   const [priority, setPriority] = useState<number>(DEFAULT_CLIENT_PRIORITY);
   const [enabled, setEnabled] = useState<boolean>(true);
   const [slskd, setSlskd] = useState<SlskdTuning>(EMPTY_SLSKD_TUNING);
+  const [rescanShares, setRescanShares] = useState<boolean>(true);
   const [pathMappings, setPathMappings] = useState<PathMapping[]>([]);
   // Original parsed extra settings; edits merge over it so keys the form does not know survive a save.
   const [baseExtra, setBaseExtra] = useState<Record<string, unknown>>({});
@@ -223,6 +227,7 @@ export function useClientDraft(): ClientDraft {
     const extra = parseExtra(client.extra_settings_json);
     setBaseExtra(extra);
     setSlskd(readSlskdTuning(extra));
+    setRescanShares(extra.rescan_shares_after_changes !== false);
     setPathMappings(readPathMappings(extra));
   }, []);
 
@@ -240,6 +245,7 @@ export function useClientDraft(): ClientDraft {
     setEnabled(true);
     setBaseExtra({});
     setSlskd(EMPTY_SLSKD_TUNING);
+    setRescanShares(true);
     setPathMappings([]);
   }, []);
 
@@ -259,6 +265,8 @@ export function useClientDraft(): ClientDraft {
       const ignored = slskd.ignored_users.trim();
       if (ignored) extraSettings.ignored_users = ignored;
       else delete extraSettings.ignored_users;
+      if (rescanShares) delete extraSettings.rescan_shares_after_changes;
+      else extraSettings.rescan_shares_after_changes = false;
     }
     const mappingRows = pathMappings
       .map((m) => ({ remote_path: m.remote_path.trim(), local_path: m.local_path.trim() }))
@@ -283,10 +291,10 @@ export function useClientDraft(): ClientDraft {
       category: category.trim() || undefined,
       extra_settings_json: Object.keys(extraSettings).length > 0 ? JSON.stringify(extraSettings) : undefined,
     };
-  }, [editingId, name, type, hostUrl, rpcPath, username, password, apiKey, category, priority, enabled, slskd, pathMappings, baseExtra]);
+  }, [editingId, name, type, hostUrl, rpcPath, username, password, apiKey, category, priority, enabled, slskd, rescanShares, pathMappings, baseExtra]);
 
   return {
-    editingId, name, type, hostUrl, rpcPath, username, password, apiKey, category, priority, enabled, slskd, pathMappings,
+    editingId, name, type, hostUrl, rpcPath, username, password, apiKey, category, priority, enabled, slskd, rescanShares, setRescanShares, pathMappings,
     setName, setType, setHostUrl, setRpcPath, setUsername, setPassword, setApiKey, setCategory, setPriority, setEnabled, setSlskdField,
     addPathMapping, updatePathMapping, removePathMapping,
     startEdit, reset, toPayload,

@@ -563,6 +563,11 @@ def _start_local_workers(db: Database, config: Config) -> None:
     logger.info("Starting ConcertRefreshWorker (daily concert listings refresh)")
     concert_refresh_worker.start(db=db, config=config, interval_fn=interval_fn(db, config, "concert_refresh"))
 
+    from .slskd_share_rescan import slskd_share_rescan_worker
+
+    logger.info("Starting SlskdShareRescanWorker (daily Soulseek share rescan; imports trigger it sooner)")
+    slskd_share_rescan_worker.start(db=db, config=config, interval_fn=interval_fn(db, config, "slskd_share_rescan"))
+
     from .library_self_heal import library_self_heal_worker
 
     logger.info("Starting LibrarySelfHealWorker (weekly library repair and safe renames)")
@@ -959,6 +964,7 @@ def _serve(
                 ("RecycleBinWorker", "recycle_bin", "recycle_bin_worker"),
                 ("InboxWorker", "inbox", "inbox_worker"),
                 ("ConcertRefreshWorker", "concert_refresh", "concert_refresh_worker"),
+                ("SlskdShareRescanWorker", "slskd_share_rescan", "slskd_share_rescan_worker"),
                 ("LibrarySelfHealWorker", "library_self_heal", "library_self_heal_worker"),
             ):
                 try:

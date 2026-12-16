@@ -189,6 +189,16 @@ TASKS: dict[str, TaskSpec] = {
             _presets(6 * _HOUR),
             group=GROUP_METADATA,
         ),
+        # One cheap PUT to slskd per client; imports and renames also trigger it (debounced), so daily is a safety net.
+        TaskSpec(
+            "slskd_share_rescan",
+            "Soulseek Share Rescan",
+            "Asks Soulseek (slskd) to rescan your shared folders so other users see your current files. Also runs on its own after imports, renames and moves.",
+            KIND_INTERVAL,
+            _DAY,
+            _presets(6 * _HOUR),
+            group=GROUP_LIBRARY,
+        ),
         # Local file stats only and missing-only, so it may run often (>=1h); also triggered by scans and Lidarr imports.
         TaskSpec(
             "art_thumbnail_backfill",
@@ -462,6 +472,8 @@ WORKER_THREAD_TASKS: dict[str, str] = {
     "InboxImport": "inbox_import",
     "ConcertRefreshWorkerThread": "concert_refresh",
     "ManualConcertRefreshTask": "concert_refresh",
+    "SlskdShareRescanWorkerThread": "slskd_share_rescan",
+    "ManualSlskdShareRescanTask": "slskd_share_rescan",
     "ArtStartupBackfill": "art_thumbnail_backfill",
     "ArtBackfillScheduler": "art_thumbnail_backfill",
     "ArtBackfillEvent": "art_thumbnail_backfill",

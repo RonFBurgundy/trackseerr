@@ -309,6 +309,16 @@ export const ClientsPanel: React.FC<ClientsPanelProps> = ({
                   />
                   <SettingHelp>Comma-separated Soulseek usernames never downloaded from. Default none.</SettingHelp>
                 </div>
+                <div>
+                  <TactileSwitch
+                    id="client-slskd-rescan-shares"
+                    name="rescan_shares_after_changes"
+                    label="Rescan my shares after library changes"
+                    checked={draft.rescanShares}
+                    onChange={draft.setRescanShares}
+                  />
+                  <SettingHelp>Keeps what other Soulseek users see in step with your library. Waits until imports settle and runs at most every 30 minutes.</SettingHelp>
+                </div>
               </fieldset>
             </AdvancedSetting>
           )}
