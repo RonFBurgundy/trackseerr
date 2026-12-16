@@ -220,7 +220,7 @@ def put_location(
 @router.delete("/location", response_model=ConcertLocationResponse, response_model_exclude_unset=True)
 def delete_location(
     db: Database = Depends(get_db),
-    current_user: dict[str, Any] = Depends(account_user),
+    current_user: dict[str, Any] = Depends(account_user_or_acting_key),
 ) -> dict[str, Any]:
     db.clear_concert_location(current_user["id"])
     return {"location": None}

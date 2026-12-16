@@ -260,6 +260,7 @@ def _build_api_router(app: FastAPI) -> APIRouter:
     api_router.include_router(internal.router, prefix="/internal", tags=["internal"])
     api_router.include_router(users.router, prefix="/users", tags=["users"])
     api_router.include_router(admin_users.router, prefix="/admin", tags=["admin-users"])
+    api_router.include_router(admin_users.provision_router, prefix="/admin", tags=["admin-users"])
     api_router.include_router(deployment.router, prefix="/admin", tags=["deployment"])
     api_router.include_router(playlists.router, prefix="/playlists", tags=["playlists"])
     api_router.include_router(

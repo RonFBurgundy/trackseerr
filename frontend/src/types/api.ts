@@ -1086,6 +1086,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/users/plex": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Provision Plex User
+         * @description Pre-creates a Plex account (never an admin). An existing id is returned unchanged with 200.
+         */
+        post: operations["provision_plex_user_api_admin_users_plex_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/users/{user_id}": {
         parameters: {
             query?: never;
@@ -15134,6 +15154,20 @@ export interface components {
             /** Sources */
             sources: string[];
         };
+        /**
+         * ProvisionPlexUserBody
+         * @description A Plex account to pre-create. ``thumb`` is validated but not stored: Plex sign-in keeps no avatar.
+         */
+        ProvisionPlexUserBody: {
+            /** Email */
+            email?: string | null;
+            /** Plex Id */
+            plex_id: string;
+            /** Thumb */
+            thumb?: string | null;
+            /** Username */
+            username: string;
+        };
         /** PushConfigResponse */
         PushConfigResponse: {
             /**
@@ -19995,6 +20029,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BulkPermissionsResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    provision_plex_user_api_admin_users_plex_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProvisionPlexUserBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUser"];
                 };
             };
             /** @description Validation Error */
