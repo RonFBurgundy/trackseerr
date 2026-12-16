@@ -12,7 +12,7 @@ heading becomes the version and date.
 ## [Unreleased]
 
 ### Added
-- **Open in…** under Go to in song, album and artist menus opens the item in Plex, Jellyfin or Navidrome (Navidrome opens a song's album). Media servers have an optional **Link address** for when people reach the server at a different address than TrackSeerr does.
+- **Open in…** under Go to in song, album and artist menus opens the item in Plex, Jellyfin or Navidrome (Plex and Navidrome open a song's album, since they have no page for a single song). Media servers have an optional **Link address** for when people reach the server at a different address than TrackSeerr does.
 - **Open in…** also sits in the album window, on artist pages, on owned albums in Discover, and in the menus of Cutoff Unmet rows, History import rows and matched songs in a playlist.
 - Long ⋯ menus show a fade and arrow when there's more below, and opening a sub-list near the bottom scrolls it into view.
 
