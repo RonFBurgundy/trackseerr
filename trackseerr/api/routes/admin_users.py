@@ -9,9 +9,11 @@ reset token is returned exactly once, embedded in the one-time URL, and is never
 """
 
 import logging
+import sqlite3
 import threading
 from functools import reduce
 from typing import Any, Optional
+from urllib.parse import urlparse
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Response, status
 from pydantic import BaseModel, Field, StrictBool, StrictInt, field_validator, model_validator
@@ -76,6 +78,22 @@ def admin_core_user(
 
 
 router = APIRouter(dependencies=[Depends(admin_core_user)])
+
+
+def admin_or_admin_key(
+    current_user: dict[str, Any] = Depends(require_admin),
+    config: Config = Depends(get_config),
+) -> dict[str, Any]:
+    """An admin session or the admin API key (a companion app acts by key). 404 on the gateway tier.
+
+    ``require_admin`` already refuses gateway-forwarded principals and an API key acting as a non-admin user.
+    """
+    if tier_of(config) == "gateway":
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
+    return current_user
+
+
+provision_router = APIRouter(dependencies=[Depends(admin_or_admin_key)])
 
 
 # --------------------------------------------------------------------------- validation helpers
@@ -168,6 +186,60 @@ class CreateAdminUserBody(_QuotaBody):
     @classmethod
     def _check_permissions(cls, value: Optional[int]) -> Optional[int]:
         return None if value is None else validate_permissions(value)
+
+
+class ProvisionPlexUserBody(BaseModel):
+    """A Plex account to pre-create. ``thumb`` is validated but not stored: Plex sign-in keeps no avatar."""
+
+    model_config = {"extra": "forbid"}
+
+    plex_id: str = Field(..., min_length=1, max_length=20)
+    username: str = Field(..., min_length=1, max_length=100)
+    email: Optional[str] = Field(default=None, max_length=254)
+    thumb: Optional[str] = Field(default=None, max_length=500)
+
+    @field_validator("plex_id")
+    @classmethod
+    def _check_plex_id(cls, value: str) -> str:
+        if not (value.isascii() and value.isdigit()):
+            raise ValueError("plex_id must be digits only")
+        return value
+
+    @field_validator("username")
+    @classmethod
+    def _check_username(cls, value: str) -> str:
+        name = value.strip()
+        if not name or len(name) > 100 or any(ord(c) < 32 or ord(c) == 127 or 0x80 <= ord(c) < 0xA0 for c in name):
+            raise ValueError("Invalid username")
+        return name
+
+    @field_validator("email")
+    @classmethod
+    def _check_email(cls, value: Optional[str]) -> Optional[str]:
+        mail = validate_email(value)
+        if mail is not None and mail.count("@") != 1:
+            raise ValueError("Invalid email address")
+        return mail
+
+    @field_validator("thumb")
+    @classmethod
+    def _check_thumb(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        try:
+            parsed = urlparse(value)
+            host = (parsed.hostname or "").lower()
+        except ValueError as exc:
+            raise ValueError("Invalid thumb URL") from exc
+        if (
+            parsed.scheme != "https"
+            or parsed.username is not None
+            or parsed.password is not None
+            or not (host == "plex.tv" or host.endswith(".plex.tv"))
+            or any(ord(c) < 33 for c in value)
+        ):
+            raise ValueError("thumb must be an https://plex.tv URL")
+        return value
 
 
 class UpdateAdminUserBody(_QuotaBody):
@@ -384,6 +456,36 @@ def create_admin_user(
     response.headers["Cache-Control"] = "no-store"
     logger.info("Admin %s created local user %s", actor.get("id"), user["id"])
     return {"user": serialize_user(db, row), "invite_url": f"{base}/invite/{raw_token}"}
+
+
+@provision_router.post("/users/plex", response_model=AdminUser, response_model_exclude_unset=True)
+def provision_plex_user(
+    body: ProvisionPlexUserBody,
+    response: Response,
+    db: Database = Depends(get_db),
+) -> dict[str, Any]:
+    """Pre-creates a Plex account (never an admin). An existing id is returned unchanged with 200."""
+    with _mutation_lock:
+        if db.get_user(body.plex_id) is None and db.is_tombstoned(body.plex_id):
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This account was removed")
+        existing = _admin_row(db, body.plex_id)
+        if existing is not None:
+            return serialize_user(db, existing)
+        if db.list_users_by_username(body.username):
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Username already belongs to another account")
+        created = db.import_media_server_user(body.plex_id, body.username, body.email, auth_type="plex")
+        if created is None:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Username already belongs to another account")
+    try:
+        from trackseerr.models import NotificationEvent
+        from trackseerr.notifications import notification_dispatcher
+
+        notification_dispatcher.dispatch(NotificationEvent.USER_JOINED, {"username": body.username}, db=db)
+    except (sqlite3.Error, ValueError) as exc:
+        logger.warning("Failed to dispatch user_joined notification for '%s': %s", body.username, exc)
+    logger.info("Provisioned Plex user %s via API", body.plex_id)
+    response.status_code = status.HTTP_201_CREATED
+    return serialize_user(db, _require_row(db, body.plex_id))
 
 
 @router.post("/users/bulk-permissions", response_model=BulkPermissionsResult, response_model_exclude_unset=True)

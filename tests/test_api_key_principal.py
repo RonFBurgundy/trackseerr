@@ -232,6 +232,7 @@ _ACTING_ROUTES = [
     ("GET", "/api/account", None),
     ("GET", "/api/account/location", None),
     ("PUT", "/api/account/location", {"label": "Oslo", "latitude": 59.9, "longitude": 10.7}),
+    ("DELETE", "/api/account/location", None),
     ("GET", "/api/account/location/search?q=oslo", None),
     ("GET", "/api/account/favorite-artists", None),
     ("PUT", "/api/account/favorite-artists", {"artists": [{"name": "Band"}]}),
@@ -249,7 +250,6 @@ _SESSION_ONLY_ROUTES = [
     ("GET", "/api/account/calendar-feed", None),
     ("POST", "/api/account/calendar-feed", None),
     ("DELETE", "/api/account/calendar-feed", None),
-    ("DELETE", "/api/account/location", None),
 ]
 
 
@@ -316,3 +316,15 @@ def test_acting_key_location_and_session_still_work(acct):
     assert got["location"]["label"] == "Oslo"
     assert acct["client"].get("/api/account/location", headers=_session(acct, "1001")).json()["location"] is None
     assert acct["client"].get("/api/account", headers=_session(acct, "1001")).status_code == 200
+
+
+def test_acting_key_delete_location_clears_only_named_users_city(acct):
+    body = {"label": "Oslo", "latitude": 59.9, "longitude": 10.7}
+    client = acct["client"]
+    for uid in ("1001", "1002"):
+        assert client.put("/api/account/location", json=body, headers=_session(acct, uid)).status_code == 200
+    res = client.delete("/api/account/location", headers={**acct["key"], "X-Api-User": "1002"})
+    assert res.status_code == 200 and res.json()["location"] is None
+    assert client.get("/api/account/location", headers=_session(acct, "1002")).json()["location"] is None
+    assert client.get("/api/account/location", headers=_session(acct, "1001")).json()["location"]["label"] == "Oslo"
+    assert client.delete("/api/account/location", headers=acct["key"]).status_code == 403
