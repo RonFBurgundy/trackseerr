@@ -1163,6 +1163,7 @@ const SyncPlaylistsPanel: React.FC<PlaylistsViewProps> = ({
         playlistName={tracksModalPlaylist?.name ?? ''}
         isAdmin={isAdmin}
         requestedIds={requestedIds}
+        onToast={showToast}
         onTracksChanged={() => {
           void missingHook.reload();
         }}
