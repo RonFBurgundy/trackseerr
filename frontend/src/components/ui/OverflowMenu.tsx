@@ -67,19 +67,36 @@ export const OverflowMenu: React.FC<OverflowMenuProps> = ({
   const menuRef = useRef<HTMLDivElement>(null);
   const menuId = useId();
   const [pos, setPos] = useState<MenuPosition | null>(null);
+  const [canScrollUp, setCanScrollUp] = useState<boolean>(false);
+  const [canScrollDown, setCanScrollDown] = useState<boolean>(false);
+  const lastExpandedRef = useRef<string | null>(null);
 
   const close = useCallback((): void => {
     setOpen(false);
     setExpandedKeys(new Set());
+    lastExpandedRef.current = null;
   }, []);
 
-  const toggleExpanded = useCallback((key: string): void => {
-    setExpandedKeys((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
+  const toggleExpanded = useCallback(
+    (key: string): void => {
+      const next = new Set(expandedKeys);
+      if (next.has(key)) {
+        next.delete(key);
+        if (lastExpandedRef.current === key) lastExpandedRef.current = null;
+      } else {
+        next.add(key);
+        lastExpandedRef.current = key;
+      }
+      setExpandedKeys(next);
+    },
+    [expandedKeys],
+  );
+
+  const updateScrollCues = useCallback((): void => {
+    const menu = menuRef.current;
+    if (!menu) return;
+    setCanScrollUp(menu.scrollTop > 1);
+    setCanScrollDown(menu.scrollTop + menu.clientHeight < menu.scrollHeight - 1);
   }, []);
 
   const place = useCallback((): void => {
@@ -106,7 +123,35 @@ export const OverflowMenu: React.FC<OverflowMenuProps> = ({
       return;
     }
     place();
-  }, [open, place, expandedKeys]);
+    updateScrollCues();
+  }, [open, place, expandedKeys, items, updateScrollCues]);
+
+  // Reveal the rows of the most recently opened sub-list (including links that arrive after a loading row).
+  useLayoutEffect(() => {
+    const key = lastExpandedRef.current;
+    if (!open || key === null) return;
+    if (!expandedKeys.has(key)) {
+      lastExpandedRef.current = null;
+      return;
+    }
+    const rows = menuRef.current?.querySelectorAll<HTMLElement>('[data-menu-group]') ?? [];
+    let last: HTMLElement | null = null;
+    rows.forEach((el) => {
+      if (el.dataset.menuGroup === key) last = el;
+    });
+    if (!last) return;
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    (last as HTMLElement).scrollIntoView({ block: 'nearest', behavior: reduced ? 'auto' : 'smooth' });
+  }, [open, expandedKeys, items]);
+
+  // Keep the scroll cues right when the menu box itself changes size.
+  useEffect(() => {
+    const menu = menuRef.current;
+    if (!open || !menu || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(updateScrollCues);
+    observer.observe(menu);
+    return () => observer.disconnect();
+  }, [open, pos !== null, updateScrollCues]);
 
   useEffect(() => {
     if (!open) return;
@@ -236,8 +281,15 @@ export const OverflowMenu: React.FC<OverflowMenuProps> = ({
           role="menu"
           aria-label={label}
           style={{ top: pos?.top ?? 0, right: pos?.right ?? 0, visibility: pos ? 'visible' : 'hidden' }}
+          onScroll={updateScrollCues}
           className="fixed z-[70] max-h-[calc(100dvh-2rem)] max-w-[calc(100vw-2rem)] overflow-y-auto min-w-[11rem] rounded-[4px] border border-[#2a2a2a] bg-[#181818] py-1 shadow-[0_8px_20px_rgba(0,0,0,0.6)]"
         >
+          <div
+            aria-hidden="true"
+            className={`pointer-events-none sticky top-0 z-10 -mb-5 h-5 bg-gradient-to-b from-[#181818] to-transparent transition-opacity duration-150 motion-reduce:transition-none ${
+              canScrollUp ? 'opacity-100' : 'opacity-0'
+            }`}
+          />
           {items.map((item, index) => {
             if (item.heading) {
               return (
@@ -280,6 +332,7 @@ export const OverflowMenu: React.FC<OverflowMenuProps> = ({
                     item.children?.map((child) => (
                       <button
                         key={child.key}
+                        data-menu-group={item.key}
                         type="button"
                         role={child.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
                         aria-checked={child.checked}
@@ -329,6 +382,14 @@ export const OverflowMenu: React.FC<OverflowMenuProps> = ({
               </button>
             );
           })}
+          <div
+            aria-hidden="true"
+            className={`pointer-events-none sticky bottom-0 z-10 -mt-6 flex h-6 items-end justify-center bg-gradient-to-t from-[#181818] to-transparent transition-opacity duration-150 motion-reduce:transition-none ${
+              canScrollDown ? 'opacity-100' : 'opacity-0'
+            }`}
+          >
+            <ChevronDown className="h-3.5 w-3.5 text-neutral-400" />
+          </div>
         </div>,
         document.body
       )}
