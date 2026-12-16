@@ -450,8 +450,12 @@ class ActivityStoreMixin:
         q = (query or "").strip()
         if not q:
             return "", []
+        folded = clean_library_name(q)
+        if not folded:
+            # Punctuation-only text folds to nothing; LIKE '%%' would match every row, so skip the folded clause.
+            return " AND (ar.name LIKE ? OR al.title LIKE ? OR t.title LIKE ?)", [f"%{q}%", f"%{q}%", f"%{q}%"]
         sql = " AND (ar.clean_name LIKE ? OR ar.name LIKE ? OR al.title LIKE ? OR t.title LIKE ?)"
-        return sql, [f"%{clean_library_name(q)}%", f"%{q}%", f"%{q}%", f"%{q}%"]
+        return sql, [f"%{folded}%", f"%{q}%", f"%{q}%", f"%{q}%"]
 
     def list_wanted(
         self, kind: str, page: int, page_size: int, sort_key: str, sort_dir: str, query: Optional[str] = None
@@ -487,6 +491,9 @@ class ActivityStoreMixin:
             return trigger
         if event == "added_to_library" and trigger in (None, "", "scan", "manual_import"):
             return "library"
+        if event == "monitored" and not trigger:
+            # Album/artist monitoring switched the song on with no recorded person or source.
+            return "monitored"
         return trigger or event
 
     def _latest_provenance(self, conn: Any, column: str, ids: list[str], album_level_only: bool) -> dict[str, dict[str, Any]]:

@@ -729,6 +729,26 @@ class TestNativeWanted:
         assert rec["wanted_via"] == "playlist" and rec["wanted_by"] == "alice" and rec["wanted_label"] == "Road Trip"
         assert rec["wanted_at"]
 
+    def test_wanted_search_punctuation_only_artist(self, api, test_db, admin_h):
+        _library(test_db)
+        for aid, name, n in (("ar-bang", "!!!", "b"), ("ar-oth", "Other", "o")):
+            test_db.upsert_library_artist({"id": aid, "name": name, "clean_name": clean_library_name(name), "monitored": True})
+            test_db.upsert_library_album(
+                {"id": f"al-{n}", "artist_id": aid, "title": f"Rec {n}", "clean_title": f"rec {n}", "year": 2020, "monitored": True}
+            )
+            test_db.upsert_library_track(
+                {"id": f"t-{n}", "album_id": f"al-{n}", "artist_id": aid, "title": f"Tune {n}", "clean_title": f"tune {n}",
+                 "track_number": 1, "disc_number": 1, "monitored": True}
+            )
+        body = api.get("/api/wanted/missing?q=!!!", headers=admin_h).json()
+        assert [r["id"] for r in body["records"]] == ["t-b"] and body["total"] == 1
+
+    def test_wanted_provenance_untriggered_monitored(self, api, test_db, admin_h):
+        _library(test_db)
+        test_db.record_item_event("monitored", track_id="t-missing", trigger=None)
+        records = {r["id"]: r for r in api.get("/api/wanted/missing", headers=admin_h).json()["records"]}
+        assert records["t-missing"]["wanted_via"] == "monitored"
+
     def test_wanted_provenance_album_fallback_library(self, api, test_db, admin_h):
         _library(test_db)
         test_db.record_item_event("added_to_library", album_id="al-1")

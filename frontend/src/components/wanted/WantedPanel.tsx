@@ -52,6 +52,8 @@ export function wantedReason(r: Pick<WantedRecord, 'wanted_via' | 'wanted_by' | 
       return by ? `Requested by ${by}` : 'Requested';
     case 'user':
       return by ? `Monitored by ${by}` : 'Monitored by hand';
+    case 'monitored':
+      return by ? `Monitored by ${by}` : 'Monitored';
     case 'import_list':
       return `Import list${label ? `: ${label}` : ''}`;
     case 'library':
