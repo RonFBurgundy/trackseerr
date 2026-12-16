@@ -12,6 +12,7 @@ heading becomes the version and date.
 ## [Unreleased]
 
 ### Added
+- Discover shows a **Make Discover yours** row until you've picked artists or have listening history, with buttons to pick artists and to connect ListenBrainz. Mixes that can't be built yet point to the same two steps instead of showing an error. Last.fm is only shown when your server has it set up or you've already connected it.
 - **Pick your artists**: the first time you open Discover you can pick a few artists you love (with search and "more like your picks"), or skip. Your picks shape For Me and your mixes straight away, until your own listening takes over. Edit them any time under Account → Favourite artists.
 - Admins can let users send their favourite artists to a media server (**Users can send favourite artists as ratings**, off by default). Users who opt in get a star rating on their own Plex or Navidrome account, or a favourite on Jellyfin, so those apps' own mixes lean their way. Account shows what was sent.
 - **Open in…** under Go to in song, album and artist menus opens the item in Plex, Jellyfin or Navidrome (Plex and Navidrome open a song's album, since they have no page for a single song). Media servers have an optional **Link address** for when people reach the server at a different address than TrackSeerr does.
@@ -26,6 +27,8 @@ heading becomes the version and date.
 - Wanted → Missing and Cutoff Unmet have a search box for artist, album or song, link artists and albums to the library, and show **Why** each song is wanted (a playlist, a request, monitored by hand, or the library). Each row's menu opens the song's full history.
 
 ### Fixed
+- TrackSeerr no longer searches or downloads from your own Soulseek account. Your own shares used to show up in results, and downloads from them always failed.
+- Library albums opened from Discover no longer fail when a song's length has fractions of a second.
 - Discover rows swipe freely on phones instead of stopping at every card.
 - Lists with a scrubber keep its space from the moment they open, on phones too, so rows no longer shift sideways when it appears.
 - While a list loads, a faint placeholder scrubber holds its place, and the real scrubber fades in once the list is ready.
