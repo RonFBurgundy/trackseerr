@@ -1,0 +1,82 @@
+"""Favourite artists mixin: the artists a user picks at onboarding, which seed For Me and mixes until listens take over.
+
+Mixed into ``storage.Database`` (uses ``self._lock`` / ``self.conn``). Picks are the user's own and never count as plays.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from typing import Any
+
+from trackseerr.storage_common import clean_library_name
+
+MAX_FAVORITE_ARTISTS = 50
+
+
+class FavoriteArtistStoreMixin:
+    def list_favorite_artists(self, user_id: str) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self.conn.execute(
+                "SELECT artist_name, deezer_id, image_url, rating FROM user_favorite_artists "
+                "WHERE user_id = ? ORDER BY position",
+                (str(user_id),),
+            ).fetchall()
+        return [
+            {"name": r[0], "deezer_id": r[1], "image_url": r[2], "rating": int(r[3])} for r in rows
+        ]
+
+    def favorite_artist_names(self, user_id: str) -> list[str]:
+        return [a["name"] for a in self.list_favorite_artists(user_id)]
+
+    def replace_favorite_artists(self, user_id: str, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Replace the user's picks (max 50, first of each cleaned name wins) and mark onboarding done."""
+        seen: set[str] = set()
+        rows: list[tuple[Any, ...]] = []
+        for item in items:
+            name = str(item.get("name") or "").strip()
+            clean = clean_library_name(name)
+            if not clean or clean in seen:
+                continue
+            rating = int(item.get("rating") or 5)
+            if not 1 <= rating <= 5:
+                raise ValueError(f"rating must be between 1 and 5, got {rating}")
+            seen.add(clean)
+            rows.append(
+                (
+                    str(user_id), name, clean, str(item.get("deezer_id") or ""),
+                    str(item.get("image_url") or ""), len(rows), rating,
+                )
+            )
+            if len(rows) >= MAX_FAVORITE_ARTISTS:
+                break
+        with self._lock:
+            try:
+                self.conn.execute("DELETE FROM user_favorite_artists WHERE user_id = ?", (str(user_id),))
+                self.conn.executemany(
+                    "INSERT INTO user_favorite_artists "
+                    "(user_id, artist_name, clean_name, deezer_id, image_url, position, rating) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    rows,
+                )
+                self.conn.execute(
+                    "UPDATE users SET onboarding_done_at = COALESCE(onboarding_done_at, CURRENT_TIMESTAMP) WHERE id = ?",
+                    (str(user_id),),
+                )
+                self.conn.commit()
+            except sqlite3.Error:
+                self.conn.rollback()
+                raise
+        return self.list_favorite_artists(user_id)
+
+    def mark_onboarding_done(self, user_id: str) -> None:
+        with self._lock:
+            self.conn.execute(
+                "UPDATE users SET onboarding_done_at = COALESCE(onboarding_done_at, CURRENT_TIMESTAMP) WHERE id = ?",
+                (str(user_id),),
+            )
+            self.conn.commit()
+
+    def onboarding_done_at(self, user_id: str) -> str | None:
+        with self._lock:
+            row = self.conn.execute("SELECT onboarding_done_at FROM users WHERE id = ?", (str(user_id),)).fetchone()
+        return str(row[0]) if row and row[0] else None
