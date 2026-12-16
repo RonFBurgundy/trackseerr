@@ -233,7 +233,7 @@ export const PlaylistTracksModal: React.FC<PlaylistTracksModalProps> = ({
                   onSelect: () => setFixing(t),
                 });
               }
-              if (t.status === 'matched' && t.library_track_id) {
+              if (isAdmin && t.status === 'matched' && t.library_track_id) {
                 const libraryTrackId = t.library_track_id;
                 actions.push({
                   key: 'open-in',
