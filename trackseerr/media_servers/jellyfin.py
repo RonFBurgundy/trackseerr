@@ -59,6 +59,7 @@ from trackseerr.media_servers.base import (
     ServerTrackRef,
     ServerUser,
 )
+from trackseerr.media_servers.item_id_cache import RememberedSongIds
 from trackseerr.media_servers.song_scoring import (
     artist_query_credits,
     best_scored_match,
@@ -150,8 +151,9 @@ def plan_entry_changes(current: Sequence[tuple[str, str]], desired: Sequence[str
     return remove, list(desired[matched:])
 
 
-class JellyfinMediaServer(MediaServer):
+class JellyfinMediaServer(RememberedSongIds, MediaServer):
     kind = "jellyfin"
+    _path_field = "Path"
 
     def __init__(
         self,
@@ -184,6 +186,7 @@ class JellyfinMediaServer(MediaServer):
         self._finalizer = weakref.finalize(self, self._http.close)
         self._sleep = sleep
         self._search_cache: dict[tuple[str, tuple[str, ...], int, int], tuple[list[dict[str, Any]], Any]] = {}
+        self._prefetched_songs = {}
 
     @property
     def capabilities(self) -> ServerCapabilities:
@@ -359,14 +362,22 @@ class JellyfinMediaServer(MediaServer):
                 break
         return ids[:5]
 
-    def _get_song(self, item_id: str) -> Optional[_Song]:
+    def _get_songs(self, item_ids: Sequence[str]) -> dict[str, _Song]:
+        """Fetch songs (with their file ``Path``) by item id in one request; ids the server lacks are absent."""
         body = self._request(
             "GET",
             "/Items",
-            [("Ids", item_id), ("IncludeItemTypes", "Audio"), ("Recursive", "true"), ("Fields", "Path")],
+            [("Ids", ",".join(item_ids)), ("IncludeItemTypes", "Audio"), ("Recursive", "true"), ("Fields", "Path")],
         )
         items = [i for i in (body or {}).get("Items") or [] if isinstance(i, dict) and i.get("Id")]
-        return _song_from_item(items[0]) if items else None
+        return {str(i["Id"]): _song_from_item(i) for i in items}
+
+    def _get_song(self, item_id: str) -> Optional[_Song]:
+        songs = self._get_songs([item_id])
+        return songs.get(item_id) or next(iter(songs.values()), None)
+
+    def _fetch_songs_by_ids(self, ids: list[str], found: dict[str, _Song]) -> None:
+        found.update(self._get_songs(ids))
 
     def _match_override(self, track: Track, db: Optional[Any]) -> Optional[_Song]:
         if db is None:
@@ -402,17 +413,27 @@ class JellyfinMediaServer(MediaServer):
         if hit is None:
             return None
         try:
-            return self._song_for_hit(hit)
+            return self._song_for_hit(hit, db)
         except MediaServerError as exc:
             logger.warning(
                 "Library pin for '%s' could not be looked up (%s); searching instead", track.title, type(exc).__name__
             )
             return None
 
-    def _song_for_hit(self, hit: LibraryHit) -> Optional[_Song]:
+    def _song_for_hit(self, hit: LibraryHit, db: Optional[Any] = None) -> Optional[_Song]:
+        """Find the song for ``hit``: prefetched/remembered id first, else search by album-folder/file tail."""
         target_tail = tail_two_components(hit.file_path)
         if target_tail is None or not hit.title:
             return None
+        prefetched = self._prefetched_songs.get(hit.track_id)
+        if prefetched is not None:
+            return prefetched
+        song = self._search_song_for_hit(hit, target_tail)
+        if song is not None and db is not None:
+            self._remember_song(db, hit, target_tail, song)
+        return song
+
+    def _search_song_for_hit(self, hit: LibraryHit, target_tail: tuple[str, str]) -> Optional[_Song]:
         for song in self._search_songs(hit.title, _SEARCH_MAX):
             song_path = str(song.raw.get("Path") or "")
             if song_path and tail_two_components(song_path) == target_tail:
@@ -437,7 +458,7 @@ class JellyfinMediaServer(MediaServer):
             return None
         if hit is None:
             return None
-        return self._song_for_hit(hit)
+        return self._song_for_hit(hit, db)
 
     def _search_and_pick(
         self,
@@ -496,7 +517,7 @@ class JellyfinMediaServer(MediaServer):
         hit = resolve_with_musicbrainz(db, enricher, track, budget)
         if hit is None:
             return None
-        return self._song_for_hit(hit)
+        return self._song_for_hit(hit, db)
 
     def _best(
         self,
@@ -516,7 +537,7 @@ class JellyfinMediaServer(MediaServer):
         if pin_song is not None:
             return pin_song
         if library_hit is not None:
-            hit_song = self._song_for_hit(library_hit)
+            hit_song = self._song_for_hit(library_hit, db)
             if hit_song is not None:
                 return hit_song
         isrc_match = self._match_by_isrc(track, db)
@@ -579,22 +600,26 @@ class JellyfinMediaServer(MediaServer):
             budget = MusicBrainzBudget()
         matched: list[ServerTrackRef] = []
         missing: list[Track] = []
-        for idx, track in enumerate(tracks):
-            hit = library_hits.get(idx) if library_hits else None
-            skip_search = bool(library_missing and idx in library_missing)
-            ref = self.match_track(
-                track,
-                threshold,
-                db,
-                enricher=enricher,
-                budget=budget,
-                library_hit=hit,
-                skip_search=skip_search,
-            )
-            if ref is None:
-                missing.append(track)
-            else:
-                matched.append(ref)
+        self.prefetch_server_items(db, list(library_hits.values()) if library_hits else [])
+        try:
+            for idx, track in enumerate(tracks):
+                hit = library_hits.get(idx) if library_hits else None
+                skip_search = bool(library_missing and idx in library_missing)
+                ref = self.match_track(
+                    track,
+                    threshold,
+                    db,
+                    enricher=enricher,
+                    budget=budget,
+                    library_hit=hit,
+                    skip_search=skip_search,
+                )
+                if ref is None:
+                    missing.append(track)
+                else:
+                    matched.append(ref)
+        finally:
+            self._prefetched_songs = {}
         return matched, missing
 
     def _search_tracks_by_artist(self, terms: str, limit: int) -> list[_Song]:
