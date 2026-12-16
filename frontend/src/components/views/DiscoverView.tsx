@@ -86,6 +86,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     onDone: () => afterCollectingRef.current(),
   });
   const favorites = useFavoriteArtists();
+  const [pickerEditOpen, setPickerEditOpen] = useState<boolean>(false);
   const [pickDismissed, setPickDismissed] = useState<boolean>(pickArtistsDismissedThisSession);
   const closePickArtists = useCallback((): void => {
     pickArtistsDismissedThisSession = true;
@@ -296,10 +297,20 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
       {discovery.category === 'feed' && !route.forMeRow && <RefreshBinding onRefresh={async () => { await Promise.all([forMe.reload(), reloadShows()]); }} />}
       {toastBanner}
       <PickArtistsModal
-        isOpen={favorites.data !== null && !favorites.data.onboarding_done && !pickDismissed && !route.forMeRow}
-        onClose={closePickArtists}
+        isOpen={
+          pickerEditOpen ||
+          (favorites.data !== null && !favorites.data.onboarding_done && !pickDismissed && !route.forMeRow)
+        }
+        onClose={() => {
+          if (pickerEditOpen) {
+            setPickerEditOpen(false);
+            void reloadForMe();
+          } else {
+            closePickArtists();
+          }
+        }}
         favorites={favorites}
-        mode="onboarding"
+        mode={favorites.data?.onboarding_done ? 'edit' : 'onboarding'}
         onToast={showToast}
       />
       {discovery.category === 'feed' ? (
@@ -343,6 +354,9 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             onToggleShow={async (show) => { await nearbyShows.toggleSaved(show); }}
             onToast={showToast}
             onOpenAccount={() => onNavigate({ tab: 'settings', sub: 'account' })}
+            setup={forMe.setup}
+            onPickArtists={() => setPickerEditOpen(true)}
+            onSetupListenBrainz={() => onNavigate(settingsRouteFor('requests', 'scrobbling'))}
             onOpenTasks={isAdmin ? () => onNavigate(settingsRouteFor('system', 'tasks')) : undefined}
             onViewMore={(key) => onNavigate({ tab: 'discover', forMeRow: key })}
             onLoadMore={(key) => void forMe.loadMore(key)}

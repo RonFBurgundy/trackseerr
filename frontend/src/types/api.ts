@@ -10317,6 +10317,7 @@ export interface components {
             built_at?: string | null;
             /** Rows */
             rows: components["schemas"]["ForMeRow"][];
+            setup: components["schemas"]["ForMeSetup"];
             /**
              * Stale
              * @default false
@@ -10350,6 +10351,15 @@ export interface components {
             title: string;
             /** Total */
             total: number;
+        };
+        /** ForMeSetup */
+        ForMeSetup: {
+            /** Has Listens */
+            has_listens: boolean;
+            /** Has Picks */
+            has_picks: boolean;
+            /** Listenbrainz Connected */
+            listenbrainz_connected: boolean;
         };
         /** FormatDeletedResponse */
         FormatDeletedResponse: {

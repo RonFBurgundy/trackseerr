@@ -1,6 +1,6 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { RefreshCw, SlidersHorizontal } from 'lucide-react';
-import type { AudioPreviewTrack, DiscoveryItem, DiscoveryStatus, ForMeRow } from '@/types/models';
+import type { AudioPreviewTrack, DiscoveryItem, DiscoveryStatus, ForMeRow, ForMeSetup } from '@/types/models';
 import { CassetteLoader, MachinedCard, TapeDeckButton } from '@/components/ui';
 import { useFocusedRow } from '@/hooks';
 import { ShowCard, ShowsEmptyLine, SetCityLine } from '@/components/concerts';
@@ -9,6 +9,7 @@ import { relativeTime } from '@/components/issues/issueFormat';
 import { CustomizeRowsModal } from './CustomizeRowsModal';
 import { DiscoveryCard } from './DiscoveryCard';
 import { FeedRowFrame } from './FeedRowFrame';
+import { TasteSetupLine, tasteSetupNeeds } from './TasteSetupLine';
 import { ViewMoreCard } from './ViewMoreCard';
 import { resolveItemStatus } from './itemStatus';
 
@@ -42,6 +43,10 @@ export interface ForMeFeedProps {
   onToggleShow?: (show: ConcertShow) => void | Promise<void>;
   onToast?: (message: string, tone?: 'ok' | 'error') => void;
   onOpenAccount?: () => void;
+  /** Which taste inputs the user has set up; drives the "Make Discover yours" row. */
+  setup?: ForMeSetup | null;
+  onPickArtists?: () => void;
+  onSetupListenBrainz?: () => void;
   /** Admins only: jumps to Settings, Tasks (shown in the empty shows row). */
   onOpenTasks?: () => void;
   isAdmin?: boolean;
@@ -163,6 +168,9 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
   onToggleShow,
   onToast,
   onOpenAccount,
+  setup,
+  onPickArtists,
+  onSetupListenBrainz,
   onOpenTasks,
   isAdmin = false,
 }) => {
@@ -221,6 +229,10 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
     );
   };
 
+  const needs = tasteSetupNeeds(setup);
+  const showTasteSetup =
+    (needs.picks && Boolean(onPickArtists)) || (needs.listenbrainz && Boolean(onSetupListenBrainz));
+
   return (
     <div ref={setFeedEl} className={`space-y-6 ${mode === 'scroll' ? 'pb-[45vh]' : 'pb-6'}`}>
       <div className="flex items-center justify-between gap-3">
@@ -271,6 +283,16 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
 
       {!isLoading && rows.length > 0 && (
         <div className="space-y-8">
+          {showTasteSetup && (
+            <FeedRowFrame rowKey="taste-setup" title="Make Discover yours" isFocused={false} registerRowRef={registerRowRef} fullWidth>
+              <TasteSetupLine
+                showPicks={needs.picks && Boolean(onPickArtists)}
+                showListenBrainz={needs.listenbrainz && Boolean(onSetupListenBrainz)}
+                onPickArtists={() => onPickArtists?.()}
+                onSetupListenBrainz={() => onSetupListenBrainz?.()}
+              />
+            </FeedRowFrame>
+          )}
           {rows.map((row) => row.kind === 'shows' ? (
             <React.Fragment key={row.key}>{renderShowsRow(row)}</React.Fragment>
           ) : (

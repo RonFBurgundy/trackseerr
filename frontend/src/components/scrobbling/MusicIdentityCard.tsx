@@ -42,6 +42,9 @@ export const MusicIdentityCard: React.FC<MusicIdentityCardProps> = ({
     if (await onSaveListenBrainz(lbToken)) setLbToken('');
   };
 
+  // Last.fm is never advertised: non-admins see it only when already connected or the server has it set up.
+  const showLastfm = isAdmin || config.lastfm_connected || !lastfmUnavailable;
+
   const active = config.scrobbling_enabled && (config.lastfm_connected || config.listenbrainz_connected);
 
   return (
@@ -57,6 +60,7 @@ export const MusicIdentityCard: React.FC<MusicIdentityCardProps> = ({
       </div>
 
       {/* Last.fm */}
+      {showLastfm && (
       <div className="space-y-3">
         <div className="text-xs uppercase font-mono tracking-wider text-neutral-400">Last.fm</div>
         {config.lastfm_connected ? (
@@ -94,9 +98,7 @@ export const MusicIdentityCard: React.FC<MusicIdentityCardProps> = ({
                 )}
               </div>
             </div>
-          ) : (
-            <p className="text-sm text-neutral-400">Your server admin hasn&apos;t enabled Last.fm yet</p>
-          )
+          ) : null
         ) : (
           <div className="space-y-2">
             <TapeDeckButton
@@ -121,9 +123,10 @@ export const MusicIdentityCard: React.FC<MusicIdentityCardProps> = ({
           </div>
         )}
       </div>
+      )}
 
       {/* ListenBrainz accordion */}
-      <div className="border-t border-[#222222] pt-4 space-y-3">
+      <div className={`space-y-3 ${showLastfm ? 'border-t border-[#222222] pt-4' : ''}`}>
         <button
           type="button"
           aria-expanded={lbOpen}
