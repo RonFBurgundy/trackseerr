@@ -18,6 +18,11 @@ _CHUNK = 500
 ENTITIES = ("track", "album", "artist")
 
 
+def tail_key(tail: tuple[str, str]) -> str:
+    """The ``server_item_ids.file_tail`` string for an (album folder, file name) tail; shared by every media server."""
+    return f"{tail[0]}/{tail[1]}"
+
+
 def _chunks(values: list[str], size: int = _CHUNK) -> Iterable[list[str]]:
     for start in range(0, len(values), size):
         yield values[start : start + size]

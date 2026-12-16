@@ -24,6 +24,7 @@ import trackseerr.config
 from ..censored import censored_pattern, search_text
 from ..models import Playlist, SyncResult, Track
 from ..security import is_safe_image_url, safe_data_path
+from ..server_item_store import tail_key
 
 if TYPE_CHECKING:
     from ..playlist_identity import LibraryHit, MusicBrainzBudget
@@ -606,10 +607,6 @@ class PlexClient:
         machine_id = self.machine_identifier.strip()
         return f"plex:{machine_id}" if machine_id else None
 
-    @staticmethod
-    def _tail_key(tail: Tuple[str, str]) -> str:
-        return f"{tail[0]}/{tail[1]}"
-
     def _fetch_items_by_key(self, keys: list[str]) -> list[object]:
         """Fetch Plex items by ratingKey in one request; per-key fetch when the batch is rejected."""
         try:
@@ -650,7 +647,7 @@ class PlexClient:
         wanted: dict[str, Tuple[str, Tuple[str, str]]] = {}
         for track_id, (item_id, tail) in cached.items():
             current = self._tail_two_components(by_track[track_id].file_path)
-            if current is None or not item_id or tail != self._tail_key(current):
+            if current is None or not item_id or tail != tail_key(current):
                 stale.append(track_id)
             else:
                 wanted[track_id] = (item_id, current)
@@ -687,7 +684,7 @@ class PlexClient:
         if server_key is None or not hit.track_id or rating_key in (None, ""):
             return
         try:
-            db.save_server_item_id(server_key, "track", hit.track_id, str(rating_key), self._tail_key(tail))
+            db.save_server_item_id(server_key, "track", hit.track_id, str(rating_key), tail_key(tail))
         except sqlite3.Error as e:
             logger.warning("Could not remember Plex item id for track %s: %s", hit.track_id, safe_exc(e))
 

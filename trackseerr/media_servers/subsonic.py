@@ -49,6 +49,7 @@ from trackseerr.media_servers.base import (
     ServerUser,
 )
 from trackseerr.media_servers.navidrome import NavidromeAdmin
+from trackseerr.media_servers.item_id_cache import RememberedSongIds
 from trackseerr.media_servers.song_scoring import (
     DURATION_TOLERANCE_SECONDS as DURATION_TOLERANCE_SECONDS,
     artist_query_credits,
@@ -242,7 +243,7 @@ def _chunks(items: Sequence[str], size: int = _ID_CHUNK) -> Iterator[list[str]]:
         yield list(items[start : start + size])
 
 
-class SubsonicMediaServer(MediaServer):
+class SubsonicMediaServer(RememberedSongIds, MediaServer):
     kind = "subsonic"
     paths_relative = True  # song ``path`` is relative to the music folder
 
@@ -285,6 +286,7 @@ class SubsonicMediaServer(MediaServer):
         self._navidrome_admin: Optional[NavidromeAdmin] = None
         self._navidrome_admin_checked = False
         self._search_cache: dict[tuple[str, int, int], list[dict[str, Any]]] = {}
+        self._prefetched_songs = {}
 
     def with_login(self, username: str, password: str) -> "SubsonicMediaServer":
         """Return a new adapter against the same server authenticated with ``username`` and ``password``."""
@@ -563,17 +565,34 @@ class SubsonicMediaServer(MediaServer):
         if hit is None:
             return None
         try:
-            return self._song_for_hit(hit)
+            return self._song_for_hit(hit, db)
         except MediaServerError as exc:
             logger.warning(
                 "Library pin for '%s' could not be looked up (%s); searching instead", track.title, type(exc).__name__
             )
             return None
 
-    def _song_for_hit(self, hit: LibraryHit) -> Optional[_Song]:
+    def _fetch_songs_by_ids(self, ids: list[str], found: dict[str, _Song]) -> None:
+        """One ``getSong`` per id, sequentially; "not found" means stale, any other error aborts the prefetch."""
+        for song_id in ids:
+            song = self._get_song(song_id)
+            if song is not None:
+                found[song_id] = song
+
+    def _song_for_hit(self, hit: LibraryHit, db: Optional[Any] = None) -> Optional[_Song]:
+        """Find the song for ``hit``: prefetched/remembered id first, else search by album-folder/file tail."""
         target_tail = tail_two_components(hit.file_path)
         if target_tail is None or not hit.title:
             return None
+        prefetched = self._prefetched_songs.get(hit.track_id)
+        if prefetched is not None:
+            return prefetched
+        song = self._search_song_for_hit(hit, target_tail)
+        if song is not None and db is not None:
+            self._remember_song(db, hit, target_tail, song)
+        return song
+
+    def _search_song_for_hit(self, hit: LibraryHit, target_tail: tuple[str, str]) -> Optional[_Song]:
         artist = first_artist_query(hit.artist) if hit.artist else ""
         queries = [q for q in dict.fromkeys([f"{hit.title} {artist}".strip(), hit.title]) if q]
         for idx, query in enumerate(queries):
@@ -594,7 +613,7 @@ class SubsonicMediaServer(MediaServer):
             return None
         if hit is None:
             return None
-        return self._song_for_hit(hit)
+        return self._song_for_hit(hit, db)
 
     def _search_and_pick(
         self,
@@ -694,7 +713,7 @@ class SubsonicMediaServer(MediaServer):
         hit = resolve_with_musicbrainz(db, enricher, track, budget)
         if hit is None:
             return None
-        return self._song_for_hit(hit)
+        return self._song_for_hit(hit, db)
 
     def _best(
         self,
@@ -714,7 +733,7 @@ class SubsonicMediaServer(MediaServer):
         if pin_song is not None:
             return pin_song
         if library_hit is not None:
-            hit_song = self._song_for_hit(library_hit)
+            hit_song = self._song_for_hit(library_hit, db)
             if hit_song is not None:
                 return hit_song
         isrc_match = self._match_by_isrc(track, db)
@@ -780,22 +799,26 @@ class SubsonicMediaServer(MediaServer):
             budget = MusicBrainzBudget()
         matched: list[ServerTrackRef] = []
         missing: list[Track] = []
-        for idx, track in enumerate(tracks):
-            hit = library_hits.get(idx) if library_hits else None
-            skip_search = bool(library_missing and idx in library_missing)
-            ref = self.match_track(
-                track,
-                threshold,
-                db,
-                enricher=enricher,
-                budget=budget,
-                library_hit=hit,
-                skip_search=skip_search,
-            )
-            if ref is None:
-                missing.append(track)
-            else:
-                matched.append(ref)
+        self.prefetch_server_items(db, list(library_hits.values()) if library_hits else [])
+        try:
+            for idx, track in enumerate(tracks):
+                hit = library_hits.get(idx) if library_hits else None
+                skip_search = bool(library_missing and idx in library_missing)
+                ref = self.match_track(
+                    track,
+                    threshold,
+                    db,
+                    enricher=enricher,
+                    budget=budget,
+                    library_hit=hit,
+                    skip_search=skip_search,
+                )
+                if ref is None:
+                    missing.append(track)
+                else:
+                    matched.append(ref)
+        finally:
+            self._prefetched_songs = {}
         return matched, missing
 
     def search_tracks(self, query: str, limit: int = 20) -> list[dict[str, Any]]:
