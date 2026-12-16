@@ -32,6 +32,28 @@ _INITIALISM_RE = re.compile(rf"\b(?:[^\W\d_][{_INITIALISM_SEPS}]){{2,}}(?:[^\W\d
 _INITIALISM_SEP_RE = re.compile(rf"[{_INITIALISM_SEPS}]")
 
 
+def _has_letters(text: str) -> tuple[bool, bool]:
+    """Return (has_any_letter, has_latin_letter) for ``text``."""
+    letters = [ch for ch in text if ch.isalpha()]
+    latin = any(unicodedata.name(ch, "").startswith("LATIN") for ch in letters)
+    return bool(letters), latin
+
+
+def scripts_disjoint(a: Any, b: Any) -> bool:
+    """True when one title has Latin letters and the other has letters but none Latin.
+
+    Titles in different scripts cannot be compared, e.g. ``花園`` vs ``The Flower Garden``.
+    Digits and punctuation are ignored; ``None``/empty values give False.
+    """
+    if not a or not b:
+        return False
+    any_a, latin_a = _has_letters(str(a))
+    any_b, latin_b = _has_letters(str(b))
+    if not (any_a and any_b):
+        return False
+    return latin_a != latin_b
+
+
 def fold_text(text: Any) -> str:
     """Fold vulgar fractions, accents, non-decomposing Latin letters, and dotted initialisms.
 
