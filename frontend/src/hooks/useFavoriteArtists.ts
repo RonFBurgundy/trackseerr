@@ -85,14 +85,17 @@ export function useFavoriteArtists(enabled: boolean = true): UseFavoriteArtistsR
 }
 
 export interface UseArtistSuggestionsReturn {
+  /** Latest rows; the previous rows stay in place while the next request is in flight. */
   results: ArtistSuggestion[];
+  /** Which kind of request produced `results` (a name search, or "more like" the seeds). */
+  resultsMode: 'search' | 'suggest';
   isLoading: boolean;
   error: string | null;
 }
 
 /**
  * Deezer artist search for `query`; with an empty query, "more like these" for `seeds` (nothing without seeds).
- * Searches are debounced 300ms.
+ * Searches are debounced 300ms. A request in flight never clears the rows already shown.
  */
 export function useArtistSuggestions(
   query: string,
@@ -100,6 +103,7 @@ export function useArtistSuggestions(
   enabled: boolean
 ): UseArtistSuggestionsReturn {
   const [results, setResults] = useState<ArtistSuggestion[]>([]);
+  const [resultsMode, setResultsMode] = useState<'search' | 'suggest'>('suggest');
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const debouncedQuery = useDebouncedValue(query.trim(), 300);
@@ -110,19 +114,22 @@ export function useArtistSuggestions(
     const seedList = debouncedSeeds ? debouncedSeeds.split('\n') : [];
     if (!debouncedQuery && seedList.length === 0) {
       setResults([]);
+      setResultsMode('suggest');
       setError(null);
       return undefined;
     }
     let cancelled = false;
+    const mode = debouncedQuery ? 'search' : 'suggest';
     setIsLoading(true);
     setError(null);
     getFavoriteArtistSuggestions(debouncedQuery, seedList)
       .then((rows) => {
-        if (!cancelled) setResults(rows);
+        if (cancelled) return;
+        setResults(rows);
+        setResultsMode(mode);
       })
       .catch((err: unknown) => {
         if (cancelled) return;
-        setResults([]);
         setError(errorMessage(err, 'Artist search failed'));
       })
       .finally(() => {
@@ -133,7 +140,7 @@ export function useArtistSuggestions(
     };
   }, [enabled, debouncedQuery, debouncedSeeds]);
 
-  return { results, isLoading, error };
+  return { results, resultsMode, isLoading, error };
 }
 
 /** What happened to each pick on each rating server; reloads when `refreshKey` changes. */
