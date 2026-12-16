@@ -29,6 +29,7 @@ _EDITABLE = (
     "use_playlists",
     "use_users",
     "use_scrobbles",
+    "link_url",
     "sort_order",
 )
 _BOOL_COLUMNS = (
@@ -43,7 +44,7 @@ _BOOL_COLUMNS = (
 _COLUMNS = (
     "id, kind, source, name, url, username, password, api_key, credentials_type, "
     "music_section, verify_ssl, enabled, use_refresh, use_playlists, use_users, "
-    "use_scrobbles, is_login, path_mapping_json, sort_order, created_at, updated_at"
+    "use_scrobbles, is_login, path_mapping_json, link_url, sort_order, created_at, updated_at"
 )
 
 

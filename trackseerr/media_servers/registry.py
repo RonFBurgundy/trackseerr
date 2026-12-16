@@ -67,6 +67,7 @@ class ServerRecord:
     roles: frozenset[str] = frozenset(ROLES)
     is_login: bool = False
     path_mapping: Optional[dict[str, Any]] = None
+    link_url: str = ""
 
     @property
     def locked(self) -> bool:
@@ -193,6 +194,7 @@ def _record_from_row(row: dict[str, Any], env_by_id: dict[str, ServerRecord]) ->
         roles=roles,
         is_login=bool(row["is_login"]),
         path_mapping=row.get("path_mapping"),
+        link_url=str(row.get("link_url") or ""),
     )
 
 

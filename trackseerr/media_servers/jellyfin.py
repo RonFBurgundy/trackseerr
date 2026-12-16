@@ -420,6 +420,16 @@ class JellyfinMediaServer(RememberedSongIds, MediaServer):
             )
             return None
 
+    def _song_container_ids(self, song: _Song) -> tuple[str, str]:
+        raw = song.raw
+        artist_id = ""
+        for key in ("AlbumArtists", "ArtistItems"):
+            entries = [e for e in raw.get(key) or [] if isinstance(e, dict) and e.get("Id")]
+            if entries:
+                artist_id = str(entries[0]["Id"])
+                break
+        return str(raw.get("AlbumId") or ""), artist_id
+
     def _song_for_hit(self, hit: LibraryHit, db: Optional[Any] = None) -> Optional[_Song]:
         """Find the song for ``hit``: prefetched/remembered id first, else search by album-folder/file tail."""
         target_tail = tail_two_components(hit.file_path)

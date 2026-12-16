@@ -194,6 +194,8 @@ class FakeJellyfin:
             "Name": s.title,
             "Type": "Audio",
             "Album": s.album,
+            "AlbumId": f"alb-{s.album}",
+            "AlbumArtists": [{"Id": f"aa-{s.artist}", "Name": s.artist}],
             "AlbumArtist": s.artist,
             "Artists": artists,
             "ArtistItems": [{"Id": f"a-{a}", "Name": a} for a in artists],

@@ -28,7 +28,7 @@ from trackseerr.models import (
     LibraryFile,
     LibraryTrack,
 )
-from trackseerr.server_item_store import forget_server_items_for_tracks_cur
+from trackseerr.server_item_store import forget_server_items_for_album_tracks_cur, forget_server_items_for_tracks_cur
 from trackseerr.storage_common import (
     _TRACK_DURATION_TOLERANCE,
     _merge_track_rows,
@@ -294,6 +294,7 @@ class LibraryCatalogStoreMixin:
         """Deletes a library album and cascades to child tracks and files (history is kept)."""
         with self._lock:
             self._emit_removed("album", str(album_id))
+            forget_server_items_for_album_tracks_cur(self.conn.cursor(), album_id)
             cur = self.conn.execute(
                 "DELETE FROM library_albums WHERE id = ?",
                 (str(album_id),),

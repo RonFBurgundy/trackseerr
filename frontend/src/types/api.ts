@@ -2733,6 +2733,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/library/albums/{album_id}/server-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Album Server Links
+         * @description Open-in links for an album on every connected media server that has it.
+         */
+        get: operations["get_album_server_links_api_library_albums__album_id__server_links_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/library/artists": {
         parameters: {
             query?: never;
@@ -3029,6 +3049,26 @@ export interface paths {
          * @description Asks Lidarr to search for every monitored missing album of the artist (Lidarr mode only).
          */
         post: operations["search_artist_api_library_artists__artist_id__search_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/artists/{artist_id}/server-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Artist Server Links
+         * @description Open-in links for an artist on every connected media server that has it.
+         */
+        get: operations["get_artist_server_links_api_library_artists__artist_id__server_links_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4167,6 +4207,26 @@ export interface paths {
          * @description Updates monitoring status for a single track.
          */
         put: operations["set_track_monitored_api_library_tracks__track_id__monitored_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/tracks/{track_id}/server-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Track Server Links
+         * @description Open-in links for a song on every connected media server that has it.
+         */
+        get: operations["get_track_server_links_api_library_tracks__track_id__server_links_get"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -13463,6 +13523,11 @@ export interface components {
              * @enum {string}
              */
             kind: "plex" | "subsonic" | "jellyfin";
+            /**
+             * Link Url
+             * @default
+             */
+            link_url: string;
             /** Locked */
             locked: boolean;
             /** Music Section */
@@ -13535,6 +13600,11 @@ export interface components {
              * @enum {string}
              */
             kind: "plex" | "subsonic" | "jellyfin";
+            /**
+             * Link Url
+             * @default
+             */
+            link_url: string;
             /**
              * Music Section
              * @default
@@ -16371,6 +16441,23 @@ export interface components {
             lastfm_api_secret?: string | null;
             /** Plex History Poll Minutes */
             plex_history_poll_minutes?: number | null;
+        };
+        /**
+         * ServerLink
+         * @description One "Open in ..." link: where a library item lives on a connected media server.
+         */
+        ServerLink: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "plex" | "subsonic" | "jellyfin";
+            /** Server Id */
+            server_id: string;
+            /** Server Name */
+            server_name: string;
+            /** Url */
+            url: string;
         };
         /** ServerLinkedUser */
         ServerLinkedUser: {
@@ -22683,6 +22770,37 @@ export interface operations {
             };
         };
     };
+    get_album_server_links_api_library_albums__album_id__server_links_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                album_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServerLink"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_artists_api_library_artists_get: {
         parameters: {
             query?: {
@@ -23207,6 +23325,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CommandResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_artist_server_links_api_library_artists__artist_id__server_links_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                artist_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServerLink"][];
                 };
             };
             /** @description Validation Error */
@@ -25098,6 +25247,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LibraryTrackRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_track_server_links_api_library_tracks__track_id__server_links_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                track_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServerLink"][];
                 };
             };
             /** @description Validation Error */

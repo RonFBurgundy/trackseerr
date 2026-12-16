@@ -36,6 +36,7 @@ function itemToTestPayload(item: MediaServerItem): MediaServerPayload {
     api_key: item.api_key,
     music_section: item.music_section,
     verify_ssl: item.verify_ssl,
+    link_url: item.link_url,
     enabled: item.enabled,
     use_refresh: item.use_refresh,
     use_playlists: item.use_playlists,

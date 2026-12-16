@@ -685,6 +685,12 @@ class PlexClient:
             return
         try:
             db.save_server_item_id(server_key, "track", hit.track_id, str(rating_key), tail_key(tail))
+            db.remember_server_containers(
+                server_key,
+                hit.track_id,
+                str(getattr(item, "parentRatingKey", "") or ""),
+                str(getattr(item, "grandparentRatingKey", "") or ""),
+            )
         except sqlite3.Error as e:
             logger.warning("Could not remember Plex item id for track %s: %s", hit.track_id, safe_exc(e))
 

@@ -119,6 +119,7 @@ class MigrationsMixin:
                 (128, self._migration_v128),
                 (129, self._migration_v129),
                 (130, self._migration_v130),
+                (131, self._migration_v131),
             ]
 
             applied = 0
@@ -934,6 +935,13 @@ class MigrationsMixin:
             """
         )
         cur.execute("CREATE INDEX IF NOT EXISTS idx_server_item_ids_item ON server_item_ids(server_key, item_id)")
+
+    def _migration_v131(self, cur: sqlite3.Cursor) -> None:
+        """v131: media_servers.link_url is the address people open in their browser/app for "Open in" links."""
+        cur.execute("PRAGMA table_info(media_servers)")
+        cols = {row[1] for row in cur.fetchall()}
+        if "link_url" not in cols:
+            cur.execute("ALTER TABLE media_servers ADD COLUMN link_url TEXT NOT NULL DEFAULT ''")
 
     def _migration_v126(self, cur: sqlite3.Cursor) -> None:
         """v126: mark files that came from a recorded import with where they came from (safe to run twice).

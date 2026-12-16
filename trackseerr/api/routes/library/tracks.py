@@ -26,12 +26,14 @@ from trackseerr.api.schemas.library import (
     ItemHistoryResponse,
     LibraryTrackRecord,
     RejectCurrentResponse,
+    ServerLink,
     SuccessResponse,
     TracksUpdatedResponse,
 )
 from trackseerr.clients.core_client import CoreClient
 from trackseerr.config import Config
 from trackseerr.exclusions import annotate_exclusions, find_exclusion
+from trackseerr.open_in_links import server_links
 from trackseerr.library_availability import get_item_availability
 from trackseerr.library_manager import MODE_NATIVE, ModeChanged, work_guard
 from trackseerr.models import (
@@ -44,6 +46,19 @@ from trackseerr.storage import Database
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+
+@router.get("/tracks/{track_id}/server-links", dependencies=[Depends(require_core_tier)], response_model=list[ServerLink])
+def get_track_server_links(
+    track_id: str,
+    db: Database = Depends(get_db),
+    config: Config = Depends(get_config),
+    _user: dict[str, Any] = Depends(require_user),
+) -> list[dict[str, str]]:
+    """Open-in links for a song on every connected media server that has it."""
+    if db.get_library_track(track_id) is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Track not found")
+    return server_links(db, config, "track", track_id)
 
 from ._shared import (native_only, _unlink_library_file, _enrich_tracks)
 from .models import (TrackMonitoredRequest, TrackBulkEditRequest)

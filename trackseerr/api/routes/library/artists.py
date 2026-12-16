@@ -16,6 +16,7 @@ from fastapi.responses import RedirectResponse
 from trackseerr import art_pipeline
 from trackseerr import lidarr_library
 from trackseerr.api.dependencies import (
+    get_config,
     get_db,
     get_discovery_client,
     get_lidarr_client,
@@ -26,6 +27,7 @@ from trackseerr.api.dependencies import (
     track_admin_actor,
 )
 from trackseerr.api.schemas.library import (
+    ServerLink,
     ArtistRefreshResponse,
     BulkArtistsResult,
     CommandResponse,
@@ -67,6 +69,8 @@ from trackseerr.models import (
 from trackseerr.library import (
     find_folder_art,
 )
+from trackseerr.config import Config
+from trackseerr.open_in_links import server_links
 from trackseerr.storage import Database, clean_library_name
 from trackseerr.tag_store import UnknownTag
 from trackseerr.track_counts import positive_int as _positive_int
@@ -75,6 +79,19 @@ from trackseerr.track_counts import positive_int as _positive_int
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+
+@router.get("/artists/{artist_id}/server-links", dependencies=[Depends(require_core_tier)], response_model=list[ServerLink])
+def get_artist_server_links(
+    artist_id: str,
+    db: Database = Depends(get_db),
+    config: Config = Depends(get_config),
+    _user: dict[str, Any] = Depends(require_user),
+) -> list[dict[str, str]]:
+    """Open-in links for an artist on every connected media server that has it."""
+    if db.get_library_artist(artist_id) is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Artist not found")
+    return server_links(db, config, "artist", artist_id)
 
 from ._shared import (validate_media_path, NATIVE_ONLY_DETAIL, _is_lidarr, native_only, _lidarr_fetch, _lidarr_mutation, _lidarr_image, _versioned_art_url, artist_tile_image_url, _art_media_type, _native_art, _with_discovery_ids, _enrich_artists, _attach_album_at_home, _unlink_library_file, _artist_track_counts, _cutoff_unmet_counts, _missing_monitored_counts, _collecting_missing_counts)
 from .models import (

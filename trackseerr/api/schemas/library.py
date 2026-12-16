@@ -469,6 +469,15 @@ class LibraryStats(ApiModel):
 # ------------------------------------------------------------------------------------------------ small results
 
 
+class ServerLink(ApiModel):
+    """One "Open in ..." link: where a library item lives on a connected media server."""
+
+    server_id: str
+    server_name: str
+    kind: Literal["plex", "subsonic", "jellyfin"]
+    url: str
+
+
 class SuccessResponse(ApiModel):
     success: bool
 
