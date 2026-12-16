@@ -57,6 +57,7 @@ export const MediaServerList: React.FC<MediaServerListProps> = ({ onToast, onSer
     kind,
     name,
     url,
+    linkUrl,
     username,
     password,
     apiKey,
@@ -296,6 +297,27 @@ export const MediaServerList: React.FC<MediaServerListProps> = ({ onToast, onSer
                 autoComplete="off"
               />
             </div>
+
+            {kind !== 'plex' && (
+              <div className="col-span-full">
+                <label htmlFor="ms-link-url" className={compactLabelClass}>
+                  Link address
+                </label>
+                <input
+                  id="ms-link-url"
+                  name="link_url"
+                  type="text"
+                  value={linkUrl}
+                  onChange={(e) => draft.setLinkUrl(e.target.value)}
+                  placeholder="https://music.example.com"
+                  className={compactInputClass}
+                  autoComplete="off"
+                />
+                <p className="mt-1 text-xs text-neutral-500">
+                  Optional. The address people use to open this server from Open in&hellip; links. Leave blank to use the server address above.
+                </p>
+              </div>
+            )}
 
             {kind === 'plex' && (
               <>

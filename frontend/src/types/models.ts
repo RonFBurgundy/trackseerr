@@ -96,6 +96,9 @@ export type PhysicalPlan = NonNullable<Schema<'AlbumPhysicalRequest'>['plan']>;
 
 export type StoreLinkItem = Schema<'StoreLinkRecord'>;
 
+/** One "Open in ..." link to a library item on a connected media server. */
+export type ServerLink = Schema<'ServerLink'>;
+
 export type TrackItem = Schema<'LibraryTrackRecord'>;
 
 export type LibraryStats = Schema<'LibraryStats'>;

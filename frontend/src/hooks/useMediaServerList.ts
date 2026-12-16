@@ -12,6 +12,7 @@ export interface MediaServerListState {
   kind: MediaServerKind;
   name: string;
   url: string;
+  linkUrl: string;
   username: string;
   password: string;
   apiKey: string;
@@ -24,6 +25,7 @@ export interface MediaServerListState {
   setKind: (v: MediaServerKind) => void;
   setName: (v: string) => void;
   setUrl: (v: string) => void;
+  setLinkUrl: (v: string) => void;
   setUsername: (v: string) => void;
   setPassword: (v: string) => void;
   setApiKey: (v: string) => void;
@@ -48,6 +50,7 @@ export function useMediaServerList(): MediaServerListState {
   const [kind, setKind] = useState<MediaServerKind>('plex');
   const [name, setName] = useState<string>('');
   const [url, setUrl] = useState<string>('');
+  const [linkUrl, setLinkUrl] = useState<string>('');
   const [username, setUsername] = useState<string>('');
   const [password, setPassword] = useState<string>('');
   const [apiKey, setApiKey] = useState<string>('');
@@ -93,6 +96,7 @@ export function useMediaServerList(): MediaServerListState {
     setKind(item.kind);
     setName(item.name);
     setUrl(item.url);
+    setLinkUrl(item.link_url);
     setUsername(item.username);
     setPassword(item.password);
     setApiKey(item.api_key);
@@ -109,6 +113,7 @@ export function useMediaServerList(): MediaServerListState {
     setKind('plex');
     setName('');
     setUrl('');
+    setLinkUrl('');
     setUsername('');
     setPassword('');
     setApiKey('');
@@ -131,7 +136,7 @@ export function useMediaServerList(): MediaServerListState {
       api_key: apiKey,
       music_section: musicSection.trim(),
       verify_ssl: editing ? editing.verify_ssl : true,
-      link_url: editing ? editing.link_url : '',
+      link_url: linkUrl.trim(),
       enabled,
       use_refresh: useRefresh,
       use_playlists: usePlaylists,
@@ -139,7 +144,7 @@ export function useMediaServerList(): MediaServerListState {
       use_scrobbles: useScrobbles,
       sort_order: editing ? editing.sort_order : 0,
     }),
-    [kind, name, url, username, password, apiKey, musicSection, enabled, useRefresh, usePlaylists, useUsers, useScrobbles]
+    [kind, name, url, linkUrl, username, password, apiKey, musicSection, enabled, useRefresh, usePlaylists, useUsers, useScrobbles]
   );
 
   return {
@@ -151,6 +156,7 @@ export function useMediaServerList(): MediaServerListState {
     kind,
     name,
     url,
+    linkUrl,
     username,
     password,
     apiKey,
@@ -163,6 +169,7 @@ export function useMediaServerList(): MediaServerListState {
     setKind,
     setName,
     setUrl,
+    setLinkUrl,
     setUsername,
     setPassword,
     setApiKey,
