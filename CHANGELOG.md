@@ -12,6 +12,7 @@ heading becomes the version and date.
 ## [Unreleased]
 
 ### Added
+- Admins (or the admin API key) can create accounts for Plex users who haven't signed in yet with `POST /api/admin/users/plex`. New accounts get the same defaults as a first Plex sign-in, are never admins, and existing accounts are never changed. The API key with `X-Api-User` can also clear that user's concert city.
 - Apps using the API key can now act as a named user (`X-Api-User`) to read the account, set the concert city, and manage favourite artists and onboarding. Without `X-Api-User` these calls are refused, and password, two-factor and calendar-feed settings still need the person signed in.
 - Soulseek shares are rescanned after TrackSeerr imports, renames, moves or deletes files, so other users see your current library. It waits 15 minutes for changes to settle and runs at most every 30 minutes. A daily **Soulseek Share Rescan** task covers changes made outside TrackSeerr, and the Soulseek client has a switch to turn it off.
 - Discover shows a **Make Discover yours** row until you've picked artists or have listening history, with buttons to pick artists and to connect ListenBrainz. Mixes that can't be built yet point to the same two steps instead of showing an error. Last.fm is only shown when your server has it set up or you've already connected it.
