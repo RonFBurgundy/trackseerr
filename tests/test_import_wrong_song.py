@@ -1051,3 +1051,34 @@ def test_reject_wrong_song_va_album_uses_item_artist(db: Database, tmp_path: Pat
     )
     assert stats["imported"] == 1
     assert db.get_library_file_for_track("trk-va") is not None
+
+
+def _cross_script_verdict(tmp_path: Path, title: str, file_duration: Any) -> Any:
+    audio = tmp_path / "x.flac"
+    _flac(audio)
+    track = {"id": "t1", "title": "The Flower Garden", "duration_seconds": 180, "mb_recording_id": REC_1}
+    settings = {"import_fingerprint": "all", "acoustid_api_key": "k"}
+    fp_result = {
+        "status": "ok",
+        "matches": [
+            {"acoustid_id": ACOUSTID_2, "recording_id": REC_2, "title": title, "artist": "久石譲", "score": 0.95}
+        ],
+    }
+    with patch("trackseerr.track_matching.fingerprint_and_lookup", return_value=fp_result):
+        return fingerprint_verdict(audio, settings, track, file_duration=file_duration)
+
+
+def test_fingerprint_cross_script_same_length_not_wrong(tmp_path: Path) -> None:
+    assert _cross_script_verdict(tmp_path, "花園", 181) == {"wrong_song": None, "acoustid_id": None}
+
+
+def test_fingerprint_cross_script_length_mismatch_still_wrong(tmp_path: Path) -> None:
+    assert _cross_script_verdict(tmp_path, "花園", 240)["wrong_song"] is not None
+
+
+def test_fingerprint_cross_script_no_duration_still_wrong(tmp_path: Path) -> None:
+    assert _cross_script_verdict(tmp_path, "花園", None)["wrong_song"] is not None
+
+
+def test_fingerprint_same_script_different_title_still_wrong(tmp_path: Path) -> None:
+    assert _cross_script_verdict(tmp_path, "Other Song", 181)["wrong_song"] is not None

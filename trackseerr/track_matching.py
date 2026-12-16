@@ -28,6 +28,7 @@ from trackseerr.rename_verification import _same_song
 from trackseerr.search_terms import primary_artist, title_core
 from trackseerr.storage import Database, clean_library_name
 from trackseerr.storage_common import compact_library_name
+from trackseerr.text_fold import scripts_disjoint
 
 
 logger = logging.getLogger(__name__)
@@ -551,6 +552,15 @@ def fingerprint_verdict(
     best = good[0]
     if not best.get("title"):
         return None
+    if scripts_disjoint(best.get("title"), track_title) and _durations_within(
+        file_duration, track.get("duration_seconds"), 5.0
+    ):
+        logger.info(
+            "Fingerprint title %r is in another script than %r and the length matches; not calling it a wrong song",
+            best["title"],
+            track_title,
+        )
+        return {"wrong_song": None, "acoustid_id": None}
     logger.info("Import match for %s rejected by fingerprint: audio is %s", Path(file_path).name, best["title"])
     return {
         "wrong_song": {

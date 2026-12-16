@@ -57,3 +57,14 @@ def test_clean_library_name_accents() -> None:
 
 def test_norm_title_initialism() -> None:
     assert titles_match("Whole Lot of BS", "Whole Lot of B.S.")
+
+
+def test_scripts_disjoint() -> None:
+    from trackseerr.text_fold import scripts_disjoint
+
+    assert scripts_disjoint("花園", "The Flower Garden")
+    assert scripts_disjoint("Кино", "Kino")
+    assert not scripts_disjoint("Ponyo", "Ponyo Flies")
+    assert not scripts_disjoint("花園 (Live)", "The Flower Garden")
+    assert not scripts_disjoint(None, "x")
+    assert not scripts_disjoint("123", "abc")
