@@ -49,6 +49,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/account/favorite-artists": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Favorite Artists */
+        get: operations["get_favorite_artists_api_account_favorite_artists_get"];
+        /** Put Favorite Artists */
+        put: operations["put_favorite_artists_api_account_favorite_artists_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/account/favorite-artists/suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Favorite Artist Suggestions
+         * @description Deezer artist search for ``q``; with no ``q``, artists related to the user's picks (or the ``seed`` names).
+         */
+        get: operations["favorite_artist_suggestions_api_account_favorite_artists_suggestions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/account/location": {
         parameters: {
             query?: never;
@@ -500,6 +538,23 @@ export interface paths {
          * @description Sends a synthetic Web Push test notification strictly to the caller's devices.
          */
         post: operations["test_push_notification_api_account_notifications_push_test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/account/onboarding/skip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Skip Onboarding */
+        post: operations["skip_onboarding_api_account_onboarding_skip_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8496,6 +8551,15 @@ export interface components {
             /** Success */
             success: boolean;
         };
+        /** ArtistSuggestion */
+        ArtistSuggestion: {
+            /** Deezer Id */
+            deezer_id: string;
+            /** Image Url */
+            image_url: string;
+            /** Name */
+            name: string;
+        };
         /** ArtistTagsRequest */
         ArtistTagsRequest: {
             /**
@@ -10096,6 +10160,49 @@ export interface components {
             count: number;
             /** Value */
             value: string;
+        };
+        /** FavoriteArtist */
+        FavoriteArtist: {
+            /** Deezer Id */
+            deezer_id: string;
+            /** Image Url */
+            image_url: string;
+            /** Name */
+            name: string;
+            /** Rating */
+            rating: number;
+        };
+        /** FavoriteArtistIn */
+        FavoriteArtistIn: {
+            /**
+             * Deezer Id
+             * @default
+             */
+            deezer_id: string;
+            /**
+             * Image Url
+             * @default
+             */
+            image_url: string;
+            /** Name */
+            name: string;
+            /**
+             * Rating
+             * @default 5
+             */
+            rating: number;
+        };
+        /** FavoriteArtistsResponse */
+        FavoriteArtistsResponse: {
+            /** Artists */
+            artists: components["schemas"]["FavoriteArtist"][];
+            /** Onboarding Done */
+            onboarding_done: boolean;
+        };
+        /** FavoriteArtistsUpdate */
+        FavoriteArtistsUpdate: {
+            /** Artists */
+            artists: components["schemas"]["FavoriteArtistIn"][];
         };
         /** FeaturedChart */
         FeaturedChart: {
@@ -17942,6 +18049,91 @@ export interface operations {
             };
         };
     };
+    get_favorite_artists_api_account_favorite_artists_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FavoriteArtistsResponse"];
+                };
+            };
+        };
+    };
+    put_favorite_artists_api_account_favorite_artists_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FavoriteArtistsUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FavoriteArtistsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    favorite_artist_suggestions_api_account_favorite_artists_suggestions_get: {
+        parameters: {
+            query?: {
+                q?: string;
+                seed?: string[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArtistSuggestion"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_location_api_account_location_get: {
         parameters: {
             query?: never;
@@ -18804,6 +18996,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TestNotificationResponse"];
+                };
+            };
+        };
+    };
+    skip_onboarding_api_account_onboarding_skip_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FavoriteArtistsResponse"];
                 };
             };
         };

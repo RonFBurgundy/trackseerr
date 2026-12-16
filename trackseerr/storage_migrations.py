@@ -120,6 +120,7 @@ class MigrationsMixin:
                 (129, self._migration_v129),
                 (130, self._migration_v130),
                 (131, self._migration_v131),
+                (132, self._migration_v132),
             ]
 
             applied = 0
@@ -942,6 +943,23 @@ class MigrationsMixin:
         cols = {row[1] for row in cur.fetchall()}
         if "link_url" not in cols:
             cur.execute("ALTER TABLE media_servers ADD COLUMN link_url TEXT NOT NULL DEFAULT ''")
+
+    def _migration_v132(self, cur: sqlite3.Cursor) -> None:
+        """v132: users pick favourite artists (seed For Me and mixes); users.onboarding_done_at records pick-or-skip."""
+        cur.execute("PRAGMA table_info(users)")
+        cols = {row[1] for row in cur.fetchall()}
+        if "onboarding_done_at" not in cols:
+            cur.execute("ALTER TABLE users ADD COLUMN onboarding_done_at TEXT")
+        cur.execute(
+            "CREATE TABLE IF NOT EXISTS user_favorite_artists ("
+            "user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
+            "artist_name TEXT NOT NULL, clean_name TEXT NOT NULL, "
+            "deezer_id TEXT NOT NULL DEFAULT '', image_url TEXT NOT NULL DEFAULT '', "
+            "position INTEGER NOT NULL, "
+            "rating INTEGER NOT NULL DEFAULT 5 CHECK (rating BETWEEN 1 AND 5), "
+            "created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP), "
+            "PRIMARY KEY (user_id, clean_name))"
+        )
 
     def _migration_v126(self, cur: sqlite3.Cursor) -> None:
         """v126: mark files that came from a recorded import with where they came from (safe to run twice).

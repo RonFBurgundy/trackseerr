@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 from trackseerr.library_availability import get_item_availability
+from trackseerr.storage_common import clean_library_name
 from trackseerr.models import Playlist, RequestStatus, Track
 from trackseerr.media_servers import MEDIA_SERVER_SUBSONIC, MediaServerError, PlaylistSyncOptions, as_media_server
 from trackseerr.redaction import redact_text, safe_exc  # noqa: F401 - pinned by test_exception_redaction
@@ -153,6 +154,13 @@ def compile_user_mix(  # noqa: C901
         seeds = [seed_artist]
     else:
         seeds = [row["artist"] for row in db.top_artists(user_id, since_iso, limit=10) if row.get("artist")]
+        have = {clean_library_name(s) for s in seeds}
+        for name in db.favorite_artist_names(user_id):
+            if len(seeds) >= 10:
+                break
+            if clean_library_name(name) not in have:
+                have.add(clean_library_name(name))
+                seeds.append(name)
         if not seeds:
             raise InsufficientHistoryError("Not enough listening history to build this mix yet")
     seed_keys = {s.strip().lower() for s in seeds}
