@@ -361,6 +361,21 @@ def test_mb_success_resets_busy_counter(db: Database) -> None:
     assert "busy" in result.errors["musicbrainz"] and "skipped" not in result.errors["musicbrainz"]
 
 
+def test_mb_breaker_trips_on_total_busy(db: Database) -> None:
+    _mb_setup(db, 30)
+    calls: list[str] = []
+
+    def mb(mbid: str, s: Any, e: Any) -> list[dict[str, Any]]:
+        calls.append(mbid)
+        if len(calls) % 2 == 1:
+            raise ProviderRateLimited("busy")
+        return []
+
+    result = cr.run_concert_refresh(db, today=TODAY, fetchers=_fetchers(mb=mb))
+    assert len(calls) == 19
+    assert result.errors["musicbrainz"] == cr.MB_BUSY_MESSAGE
+
+
 def test_already_running_run_is_discarded(db: Database) -> None:
     class Run:
         discard = False

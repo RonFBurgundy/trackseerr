@@ -40,6 +40,7 @@ _mb_last_call = 0.0
 _mb_place_cache: dict[str, dict[str, Any]] = {}
 _mb_place_misses: set[str] = set()  # failed lookups: not retried until reset_mb_run_state()
 MB_MIN_INTERVAL = 1.1
+MB_PAUSE_SECONDS = 30.0
 _MB_BACKOFF = (5.0, 15.0)
 
 
@@ -527,15 +528,27 @@ def fetch_showpass(
 # --------------------------------------------------------------------------- MusicBrainz
 
 
+def _mb_governor() -> Any:
+    """Shared per-host rate governor, so concert and metadata lookups split one MusicBrainz budget."""
+    from trackseerr.clients.mbid_enricher import _governor
+
+    return _governor("musicbrainz.org")
+
+
 def _mb_get(
     session: Any, url: str, params: dict[str, Any], min_interval: float, sleep: Callable[[float], None]
 ) -> dict[str, Any]:
     """MusicBrainz GET, spaced at least ``min_interval`` seconds from the previous call."""
     global _mb_last_call
+    gov = _mb_governor()
+    if gov.paused():
+        raise ProviderRateLimited("MusicBrainz is paused after rate limiting", gov.pause_remaining())
     with _mb_lock:
         wait = _mb_last_call + min_interval - time.monotonic()
         if wait > 0:
             sleep(wait)
+        gov.acquire_slot()
+        gov.record_request()
         try:
             return _get_json(
                 session,
@@ -546,6 +559,9 @@ def _mb_get(
                 backoff=_MB_BACKOFF,
                 busy_is_rate_limit=True,
             )
+        except ProviderRateLimited as exc:
+            gov.pause_for(exc.retry_after or MB_PAUSE_SECONDS)
+            raise
         finally:
             _mb_last_call = time.monotonic()
 
