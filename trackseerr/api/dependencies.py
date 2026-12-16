@@ -541,6 +541,8 @@ def _api_key_principal(request: Request, db: Database) -> dict[str, Any]:
     elif int(user["permissions"]) & int(UserPermission.ADMIN):
         user["is_admin"] = True
     user["via_api_key"] = True
+    if requested:
+        user["api_key_acting_user"] = True  # X-Api-User named this account explicitly
     return user
 
 
