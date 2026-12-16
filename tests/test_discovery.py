@@ -454,6 +454,29 @@ class TestLibraryAlbumDetail:
         })
         return artist_id, album_id
 
+    def test_library_album_detail_rounds_fractional_durations(self, app_and_client, test_db, test_config, seeded_user):
+        app, client = app_and_client
+        headers = _auth_headers(seeded_user, test_db, test_config)
+        _, album_id = self._seed_two_disc_album(test_db)
+        real_list = test_db.list_library_tracks
+        floats = {"Disc 1 Track 1": 215.6, "Disc 1 Track 2": 180.4, "Disc 2 Track 1": None}
+
+        def fractional(*args, **kwargs):
+            rows = real_list(*args, **kwargs)
+            for r in rows:
+                r["duration_seconds"] = floats[r["title"]]
+            return rows
+
+        test_db.list_library_tracks = fractional
+
+        mock_disc = MagicMock(spec=DiscoveryClient)
+        mock_disc.search_artist.return_value = {"id": "deezer:artist:4032", "name": "Boards of Canada"}
+        app.dependency_overrides[get_discovery_client] = lambda: mock_disc
+
+        resp = client.get(f"/api/discovery/album/library:album:{album_id}", headers=headers)
+        assert resp.status_code == 200
+        assert [t["duration_seconds"] for t in resp.json()["tracks"]] == [216, 180, None]
+
     def test_library_album_detail_returns_tracks_in_order(self, app_and_client, test_db, test_config, seeded_user):
         app, client = app_and_client
         headers = _auth_headers(seeded_user, test_db, test_config)

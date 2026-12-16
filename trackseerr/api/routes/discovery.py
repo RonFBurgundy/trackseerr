@@ -57,6 +57,13 @@ router = APIRouter()
 _CORE_ANNOTATE_BATCH_SIZE = 200
 
 
+def _whole_seconds(value: Any) -> Optional[int]:
+    """Rounds a library duration (may be fractional) to whole seconds; None if unusable."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value or value in (float("inf"), float("-inf")):
+        return None
+    return int(round(value))
+
+
 def _gateway_core_client(config: Optional[Config]) -> Optional[CoreClient]:
     """Returns a CoreClient when running as a gateway with a configured core, else None."""
     if config is None:
@@ -1188,7 +1195,7 @@ def _library_album_detail(
             "album": album_title,
             "track_number": t.get("track_number"),
             "disc_number": t.get("disc_number"),
-            "duration_seconds": t.get("duration_seconds"),
+            "duration_seconds": _whole_seconds(t.get("duration_seconds")),
         }
         if artist_discovery_id and track_artist == artist_name:
             track_dict["artist_discovery_id"] = artist_discovery_id
