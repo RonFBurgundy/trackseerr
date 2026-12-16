@@ -131,6 +131,7 @@ export function useMediaServerList(): MediaServerListState {
       api_key: apiKey,
       music_section: musicSection.trim(),
       verify_ssl: editing ? editing.verify_ssl : true,
+      link_url: editing ? editing.link_url : '',
       enabled,
       use_refresh: useRefresh,
       use_playlists: usePlaylists,

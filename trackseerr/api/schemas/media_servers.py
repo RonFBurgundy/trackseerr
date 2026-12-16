@@ -20,6 +20,7 @@ class MediaServerItem(ApiModel):
     api_key: str
     music_section: str
     verify_ssl: bool
+    link_url: str = ""
     enabled: bool
     use_refresh: bool
     use_playlists: bool
@@ -41,6 +42,7 @@ class MediaServerPayload(BaseModel):
     api_key: str = ""
     music_section: str = ""
     verify_ssl: bool = True
+    link_url: str = ""
     enabled: bool = True
     use_refresh: bool = True
     use_playlists: bool = True

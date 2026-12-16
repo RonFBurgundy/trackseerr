@@ -45,11 +45,28 @@ def forget_server_items_for_tracks_cur(cur: sqlite3.Cursor, track_ids: Iterable[
 
 def forget_server_items_for_album_tracks_cur(cur: sqlite3.Cursor, album_id: object) -> int:
     """Delete remembered track ids for every track of ``album_id`` (call before deleting the tracks)."""
-    return cur.execute(
+    removed = cur.execute(
         "DELETE FROM server_item_ids WHERE entity = 'track' "
         "AND library_id IN (SELECT id FROM library_tracks WHERE album_id = ?)",
         (str(album_id),),
     ).rowcount
+    removed += forget_server_container_cur(cur, "album", album_id)
+    return removed
+
+
+def forget_server_container_cur(cur: sqlite3.Cursor, entity: str, library_id: object) -> int:
+    """Delete every server's remembered item id for one album or artist row (call before deleting it)."""
+    return cur.execute(
+        "DELETE FROM server_item_ids WHERE entity = ? AND library_id = ?", (entity, str(library_id))
+    ).rowcount
+
+
+def forget_server_artist_items_cur(cur: sqlite3.Cursor, artist_id: object) -> int:
+    """Delete remembered ids for an artist, its albums and their tracks (call before deleting the artist)."""
+    removed = forget_server_container_cur(cur, "artist", artist_id)
+    for (album_id,) in cur.execute("SELECT id FROM library_albums WHERE artist_id = ?", (str(artist_id),)).fetchall():
+        removed += forget_server_items_for_album_tracks_cur(cur, album_id)
+    return removed
 
 
 class ServerItemStoreMixin:
@@ -101,6 +118,42 @@ class ServerItemStoreMixin:
                 ).rowcount
             self.conn.commit()
         return removed
+
+    def library_track_owner_ids(self, track_id: str) -> Optional[tuple[str, str]]:
+        """``(album_id, artist_id)`` for a library track (the artist is the album's), or None when it is unknown."""
+        with self.reader() as conn:
+            row = conn.execute(
+                "SELECT t.album_id, a.artist_id FROM library_tracks t "
+                "JOIN library_albums a ON a.id = t.album_id WHERE t.id = ?",
+                (str(track_id),),
+            ).fetchone()
+        return (str(row[0]), str(row[1])) if row else None
+
+    def library_file_track_for(self, entity: str, library_id: str) -> Optional[str]:
+        """Id of one filed track inside a library album or artist (None when it has no file)."""
+        if entity == "album":
+            where, join = "t.album_id = ?", ""
+        elif entity == "artist":
+            where, join = "a.artist_id = ?", "JOIN library_albums a ON a.id = t.album_id"
+        else:
+            raise ValueError(f"unsupported container entity: {entity!r}")
+        with self.reader() as conn:
+            row = conn.execute(
+                f"SELECT t.id FROM library_tracks t {join} "
+                f"WHERE {where} AND EXISTS (SELECT 1 FROM library_files f WHERE f.track_id = t.id) "
+                "ORDER BY t.id LIMIT 1",
+                (str(library_id),),
+            ).fetchone()
+        return str(row[0]) if row else None
+
+    def remember_server_containers(self, server_key: str, track_id: str, album_item: str, artist_item: str) -> None:
+        """Remember the server's album and artist ids for the library track's album and its artist."""
+        owners = self.library_track_owner_ids(track_id)
+        if owners is None:
+            return
+        for entity, library_id, item_id in (("album", owners[0], album_item), ("artist", owners[1], artist_item)):
+            if item_id:
+                self.save_server_item_id(server_key, entity, library_id, str(item_id))
 
     def forget_server_items_for_tracks(self, track_ids: Iterable[object]) -> int:
         """Drop remembered ids for these songs on every server (their file moved, changed or went away)."""

@@ -49,6 +49,10 @@ class RememberedSongIds:
             """Adapter hook: fill ``found`` (item id -> song) for ids the server still has; may raise ``MediaServerError``."""
             ...
 
+    def _song_container_ids(self, song: "_Song") -> tuple[str, str]:
+        """``(album item id, artist item id)`` of ``song`` on this server; empty strings when it does not say."""
+        return "", ""
+
     def _song_tail(self, song: "_Song") -> Optional[tuple[str, str]]:
         return tail_two_components(str(song.raw.get(self._path_field) or ""))
 
@@ -111,5 +115,7 @@ class RememberedSongIds:
             return
         try:
             db.save_server_item_id(server_key, "track", hit.track_id, str(song.id), tail_key(tail))
+            album_item, artist_item = self._song_container_ids(song)
+            db.remember_server_containers(server_key, hit.track_id, album_item, artist_item)
         except sqlite3.Error as e:
             logger.warning("Could not remember %s item id for track %s: %s", self.kind, hit.track_id, safe_exc(e))

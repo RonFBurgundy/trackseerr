@@ -23,6 +23,7 @@ from trackseerr.library_monitoring import (
 )
 from trackseerr.list_index import fold_search_text, library_sort_key
 from trackseerr.library_track_index import TRACK_COLUMNS
+from trackseerr.server_item_store import forget_server_artist_items_cur
 from trackseerr.models import (
     LibraryArtist,
 )
@@ -466,6 +467,7 @@ class LibraryArtistStoreMixin:
         """Deletes a library artist and cascades to child albums, tracks, and files (history is kept)."""
         with self._lock:
             self._emit_removed("artist", str(artist_id))
+            forget_server_artist_items_cur(self.conn.cursor(), artist_id)
             cur = self.conn.execute(
                 "DELETE FROM library_artists WHERE id = ?",
                 (str(artist_id),),

@@ -304,6 +304,12 @@ class SubsonicMediaServer(RememberedSongIds, MediaServer):
         copy.legacy_overrides = self.legacy_overrides
         return copy
 
+    def is_navidrome(self) -> bool:
+        """True when the server reports itself as Navidrome (pings once and remembers the answer)."""
+        if self._is_navidrome is None:
+            self._request("ping")
+        return bool(self._is_navidrome)
+
     def navidrome_admin(self) -> Optional[NavidromeAdmin]:
         """Return a cached :class:`NavidromeAdmin` client when this server is Navidrome and uses an admin password login."""
         if self._api_key or not self._user or not self._password:
@@ -578,6 +584,9 @@ class SubsonicMediaServer(RememberedSongIds, MediaServer):
             song = self._get_song(song_id)
             if song is not None:
                 found[song_id] = song
+
+    def _song_container_ids(self, song: _Song) -> tuple[str, str]:
+        return str(song.raw.get("albumId") or ""), str(song.raw.get("artistId") or "")
 
     def _song_for_hit(self, hit: LibraryHit, db: Optional[Any] = None) -> Optional[_Song]:
         """Find the song for ``hit``: prefetched/remembered id first, else search by album-folder/file tail."""
