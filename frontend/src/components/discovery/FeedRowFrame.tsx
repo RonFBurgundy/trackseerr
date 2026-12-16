@@ -18,7 +18,7 @@ export interface FeedRowFrameProps {
 const GRID_CLASS =
   'grid grid-flow-col gap-3 sm:gap-4 auto-cols-[calc((100%-2*0.75rem)/3)] sm:auto-cols-[calc((100%-3*1rem)/4)] md:auto-cols-[calc((100%-4*1rem)/5)] lg:auto-cols-[calc((100%-5*1rem)/6)] xl:auto-cols-[calc((100%-6*1rem)/7)] 2xl:auto-cols-[calc((100%-7*1rem)/8)]';
 const SCROLL_CLASS =
-  'overflow-x-auto overscroll-x-contain snap-x snap-mandatory scroll-smooth motion-reduce:scroll-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden';
+  'overflow-x-auto overscroll-x-contain [@media(pointer:fine)]:snap-x [@media(pointer:fine)]:snap-mandatory [-webkit-overflow-scrolling:touch] scroll-smooth motion-reduce:scroll-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden';
 
 /** Shared Discover row chrome: focus-swapped title, dimming, arrow buttons and the snap-scrolling card grid. */
 export const FeedRowFrame: React.FC<FeedRowFrameProps> = ({

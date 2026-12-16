@@ -47,6 +47,8 @@ export function groupIndexForOffset(groups: readonly GroupIndexGroup[], index: n
 }
 
 const DESKTOP_WIDTH_PX = 28;
+/** Width the desktop rail's slot keeps while a list loads, so rows do not reflow when the rail appears. */
+export const SCRUBBER_RESERVED_WIDTH_PX = DESKTOP_WIDTH_PX;
 /** Desktop rail never grows past this, however long the longest label is; longer labels are shortened instead. */
 const DESKTOP_MAX_WIDTH_PX = 72;
 /** Advance width (px) of one character of the 10px bold mono label. */
@@ -546,10 +548,11 @@ export const ScrubberRail: React.FC<ScrubberRailProps> = ({ groups, pending = fa
     effective.length >= 2;
 
   const overlay = viewport?.overlayRail ?? false;
+  const reserving = viewport !== null && !viewport.overlayRail && !visible && (pending || viewport.loading);
   useEffect(() => {
-    if (!scrollElement || !visible) return undefined;
+    if (!scrollElement || !(visible || reserving)) return undefined;
     scrollElement.dataset.scrubber = 'on';
-    if (overlay) {
+    if (visible && overlay) {
       scrollElement.dataset.rail = 'overlay';
       scrollElement.style.setProperty('--overlay-rail-w', `${OVERLAY_WIDTH_PX}px`);
     }
@@ -558,8 +561,11 @@ export const ScrubberRail: React.FC<ScrubberRailProps> = ({ groups, pending = fa
       delete scrollElement.dataset.scrubber;
       delete scrollElement.dataset.rail;
     };
-  }, [scrollElement, visible, overlay]);
+  }, [scrollElement, visible, reserving, overlay]);
 
+  if (reserving) {
+    return <div aria-hidden="true" style={{ width: SCRUBBER_RESERVED_WIDTH_PX }} className="h-full" />;
+  }
   if (!viewport || !visible) return null;
   return <GroupRail groups={effective} viewport={viewport} touch={touch} ariaLabel={ariaLabel} />;
 };

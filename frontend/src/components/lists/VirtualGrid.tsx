@@ -156,8 +156,8 @@ export function VirtualGrid<T>({
   const topRow = virtualRows.find((vr) => vr.end > scrollOffset + 1);
   const topIndex = (topRow ? topRow.index : 0) * columns;
   const viewport = useMemo<ListViewport>(
-    () => ({ scrollElement: scrollEl, topIndex, atEnd, overlayRail, total, fits, scrollToOffset }),
-    [scrollEl, topIndex, atEnd, overlayRail, total, fits, scrollToOffset]
+    () => ({ scrollElement: scrollEl, topIndex, atEnd, overlayRail, total, loading, fits, scrollToOffset }),
+    [scrollEl, topIndex, atEnd, overlayRail, total, loading, fits, scrollToOffset]
   );
 
   const placeholder = renderPlaceholder ?? DEFAULT_PLACEHOLDER;

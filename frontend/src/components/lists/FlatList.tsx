@@ -550,8 +550,8 @@ export function FlatList<T>({
   const topIndex = topRow ? topRow.index : 0;
   const overlayRail = useMediaQuery('(max-width: 1023px)');
   const viewport = useMemo<ListViewport>(
-    () => ({ scrollElement: scrollEl, topIndex, atEnd, overlayRail, total, fits, scrollToOffset }),
-    [scrollEl, topIndex, atEnd, overlayRail, total, fits, scrollToOffset]
+    () => ({ scrollElement: scrollEl, topIndex, atEnd, overlayRail, total, loading, fits, scrollToOffset }),
+    [scrollEl, topIndex, atEnd, overlayRail, total, loading, fits, scrollToOffset]
   );
 
   const hasRows = total > 0;
