@@ -50,6 +50,7 @@ def test_fresh_db_has_media_servers_table(tmp_path: Path) -> None:
             "use_playlists",
             "use_users",
             "use_scrobbles",
+            "use_ratings",
             "is_login",
             "path_mapping_json",
             "sort_order",

@@ -142,6 +142,7 @@ export function useMediaServerList(): MediaServerListState {
       use_playlists: usePlaylists,
       use_users: useUsers,
       use_scrobbles: useScrobbles,
+      use_ratings: editing ? editing.use_ratings : false,
       sort_order: editing ? editing.sort_order : 0,
     }),
     [kind, name, url, linkUrl, username, password, apiKey, musicSection, enabled, useRefresh, usePlaylists, useUsers, useScrobbles]

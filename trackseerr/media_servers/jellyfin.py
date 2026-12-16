@@ -38,6 +38,7 @@ import weakref
 from datetime import datetime, timezone
 from itertools import islice
 from typing import Any, Callable, Iterator, Optional, Sequence
+from urllib.parse import quote
 
 import httpx
 
@@ -239,6 +240,10 @@ class JellyfinMediaServer(RememberedSongIds, MediaServer):
             break
         assert response is not None  # the loop always sets it or raises
         return self._decode(path, response)
+
+    def set_favorite(self, user_id: str, item_id: str) -> None:
+        """Mark an item as a favourite of the Jellyfin user ``user_id`` (the API key acts for that user)."""
+        self._request("POST", f"/Users/{quote(str(user_id), safe='')}/FavoriteItems/{quote(str(item_id), safe='')}")
 
     @staticmethod
     def _decode(path: str, response: httpx.Response) -> Any:

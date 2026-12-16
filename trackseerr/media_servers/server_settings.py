@@ -25,6 +25,7 @@ LOCKED_EDITABLE = (
     "use_playlists",
     "use_users",
     "use_scrobbles",
+    "use_ratings",
     "link_url",
     "sort_order",
 )
@@ -88,6 +89,7 @@ def present(row: dict[str, Any], record: Optional[registry.ServerRecord] = None)
         "use_playlists": bool(row["use_playlists"]),
         "use_users": bool(row["use_users"]),
         "use_scrobbles": bool(row["use_scrobbles"]),
+        "use_ratings": bool(row["use_ratings"]),
         "is_login": bool(row["is_login"]),
         "sort_order": int(row["sort_order"]),
         "locked": row["source"] == MEDIA_SERVER_SOURCE_ENV,
@@ -178,6 +180,7 @@ def validate(values: dict[str, Any]) -> dict[str, Any]:
         "use_playlists": bool(values.get("use_playlists", True)),
         "use_users": bool(values.get("use_users", True)),
         "use_scrobbles": bool(values.get("use_scrobbles", True)),
+        "use_ratings": bool(values.get("use_ratings", False)),
         "sort_order": int(values.get("sort_order") or 0),
     }
 

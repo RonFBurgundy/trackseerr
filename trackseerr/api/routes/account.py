@@ -17,7 +17,7 @@ import requests
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, Field
 
-from trackseerr import geocode, local_auth
+from trackseerr import favorite_ratings, geocode, local_auth
 from trackseerr.api.dependencies import get_config, get_current_user, get_db, get_discovery_client
 from trackseerr.api.schemas.account import (
     CalendarFeedCreated,
@@ -29,6 +29,7 @@ from trackseerr.api.schemas.account import (
     ConcertLocationUpdate,
     FavoriteArtistsResponse,
     FavoriteArtistsUpdate,
+    FavoriteRatingStatus,
     MfaSetupResponse,
     PlaceSearchResponse,
     RecoveryCodesResponse,
@@ -391,8 +392,20 @@ def mfa_regenerate_recovery_codes(
     return {"recovery_codes": codes}
 
 
-def _favorites_payload(db: Database, user_id: str) -> dict[str, Any]:
-    return {"artists": db.list_favorite_artists(user_id), "onboarding_done": db.onboarding_done_at(user_id) is not None}
+def _favorites_payload(db: Database, user_id: str, config: Optional[Config] = None) -> dict[str, Any]:
+    return {
+        "artists": db.list_favorite_artists(user_id),
+        "onboarding_done": db.onboarding_done_at(user_id) is not None,
+        "share_ratings": db.share_favorite_ratings(user_id),
+        "rating_servers": favorite_ratings.rating_servers(config) if config is not None else [],
+    }
+
+
+def _send_ratings(db: Database, config: Config, user_id: str) -> None:
+    try:
+        favorite_ratings.send_favorite_ratings(db, config, user_id)
+    except sqlite3.Error as exc:
+        logger.warning("Handing favourite artists to media servers failed for %s: %s", user_id, exc)
 
 
 def _rebuild_for_me(db: Database, config: Config, discovery: DiscoveryClient, user: dict[str, Any]) -> None:
@@ -407,9 +420,21 @@ def _rebuild_for_me(db: Database, config: Config, discovery: DiscoveryClient, us
 @router.get("/favorite-artists", response_model=FavoriteArtistsResponse, response_model_exclude_unset=True)
 def get_favorite_artists(
     db: Database = Depends(get_db),
+    config: Config = Depends(get_config),
     current_user: dict[str, Any] = Depends(account_user),
 ) -> dict[str, Any]:
-    return _favorites_payload(db, current_user["id"])
+    return _favorites_payload(db, current_user["id"], config)
+
+
+@router.get(
+    "/favorite-artists/ratings", response_model=list[FavoriteRatingStatus], response_model_exclude_unset=True
+)
+def get_favorite_artist_ratings(
+    db: Database = Depends(get_db),
+    current_user: dict[str, Any] = Depends(account_user),
+) -> list[dict[str, Any]]:
+    """What happened to each of the signed-in user's picks on each server (only their own rows)."""
+    return db.list_favorite_rating_status(current_user["id"])
 
 
 @router.put("/favorite-artists", response_model=FavoriteArtistsResponse, response_model_exclude_unset=True)
@@ -425,17 +450,22 @@ def put_favorite_artists(
         db.replace_favorite_artists(current_user["id"], [a.model_dump() for a in body.artists])
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    if body.share_ratings is not None:
+        db.set_share_favorite_ratings(current_user["id"], body.share_ratings)
     background_tasks.add_task(_rebuild_for_me, db, config, discovery, current_user)
-    return _favorites_payload(db, current_user["id"])
+    if db.share_favorite_ratings(current_user["id"]):  # also re-sends after the picks change; idempotent
+        background_tasks.add_task(_send_ratings, db, config, current_user["id"])
+    return _favorites_payload(db, current_user["id"], config)
 
 
 @router.post("/onboarding/skip", response_model=FavoriteArtistsResponse, response_model_exclude_unset=True)
 def skip_onboarding(
     db: Database = Depends(get_db),
+    config: Config = Depends(get_config),
     current_user: dict[str, Any] = Depends(account_user),
 ) -> dict[str, Any]:
     db.mark_onboarding_done(current_user["id"])
-    return _favorites_payload(db, current_user["id"])
+    return _favorites_payload(db, current_user["id"], config)
 
 
 _SUGGEST_SEED_CAP = 5
