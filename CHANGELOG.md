@@ -15,6 +15,7 @@ heading becomes the version and date.
 - A Soulseek user who can't be reached, or who doesn't answer when a download is queued, now gets the usual cooldown, so the same unreachable user isn't tried again every hour.
 - Songs filed under "Unknown Album" are no longer searched as a whole album called "Unknown Album". They're searched song by song.
 - A download is no longer rejected as the wrong song just because its fingerprint names the song in another script (for example Japanese 花園 for "The Flower Garden"), as long as the length matches.
+- The daily concert refresh now shares MusicBrainz's rate limit with metadata lookups and stops asking MusicBrainz for the rest of the run after repeated busy answers, so it no longer slows down album and song matching.
 
 ## [0.11.7] - 2026-12-13
 
