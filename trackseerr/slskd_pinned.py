@@ -398,6 +398,11 @@ def _record_grab_active(
     ctx.db.stamp_slskd_pin_tried(release_id)
 
 
+def _is_own_account_pin(presence: _PresenceCache, username: str) -> bool:
+    check = getattr(presence._driver, "is_own_username", None)
+    return bool(callable(check) and check(username) is True)
+
+
 def _retry_single_pin(ctx: _RetryContext, pin: dict[str, Any]) -> None:
     db = ctx.db
     release_id = str(pin["release_id"])
@@ -406,7 +411,7 @@ def _retry_single_pin(ctx: _RetryContext, pin: dict[str, Any]) -> None:
     username = str(pin.get("username") or "")
 
     files = db.list_library_files_for_track(track_id) if track_id and not _is_folder_pin(release_id) else []
-    if _should_drop_pin(db, pin, files, ctx.now):
+    if _is_own_account_pin(ctx.presence, username) or _should_drop_pin(db, pin, files, ctx.now):
         db.delete_slskd_pin(release_id)
         ctx.counts["dropped"] += 1
         return

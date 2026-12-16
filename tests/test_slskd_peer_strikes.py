@@ -578,3 +578,96 @@ def test_offline_peer_fallback_caps_at_three_attempts_and_restores_pending(test_
     restore_mock.assert_called_once_with(claimed)
     assert test_db.slskd_cooldown("u1::Music%2Fsong.flac") is not None
     assert test_db.slskd_cooldown("u4::Music%2Fsong.flac") is None
+
+
+# --- own Soulseek account is never searched or downloaded from ---
+
+
+def _http_client(app_json=None, *, get_exc=None, status=200):
+    client = MagicMock()
+    client.__enter__.return_value = client
+    if get_exc is not None:
+        client.get.side_effect = get_exc
+    else:
+        resp = MagicMock(status_code=status, text="x")
+        resp.json.return_value = app_json
+        client.get.return_value = resp
+    return client
+
+
+def _own_payload():
+    def user(name):
+        return {
+            "username": name,
+            "queueLength": 0,
+            "uploadSpeed": 1_000_000,
+            "files": [{"filename": f"Music\\\\{name}\\\\a.flac", "extension": "flac", "size": 1}],
+        }
+
+    return [user("Dj-PopParon"), user("alice")]
+
+
+def test_own_username_read_from_application_and_cached():
+    driver = SlskdDriver(host_url="http://slskd:5030", api_key="k")
+    client = _http_client({"user": {"username": "dj-popparon"}})
+    with patch("trackseerr.clients.acquisition.slskd.httpx.Client", return_value=client):
+        assert driver.get_own_username() == "dj-popparon"
+        assert driver.get_own_username() == "dj-popparon"
+    assert client.get.call_count == 1
+
+
+def test_search_drops_own_account_case_insensitively():
+    driver = SlskdDriver(host_url="http://slskd:5030", api_key="k")
+    client = _http_client({"user": {"username": "dj-popparon"}})
+    with patch("trackseerr.clients.acquisition.slskd.httpx.Client", return_value=client):
+        results = driver._parse_responses(_own_payload(), "A", "a", None)
+    assert {r.extra["username"] for r in results} == {"alice"}
+    assert driver.own_files_dropped == 1
+
+
+def test_download_from_own_account_raises_without_posting():
+    driver = SlskdDriver(host_url="http://slskd:5030", api_key="k")
+    client = _http_client({"user": {"username": "dj-popparon"}})
+    cand = AcquisitionSearchResult(
+        download_id="DJ-popparon::x.flac",
+        title="t",
+        artist="a",
+        item_type="track",
+        size_bytes=1,
+        source="slskd",
+        protocol="slskd",
+        extra={"username": "DJ-popparon", "filename": "x.flac", "size": 1},
+    )
+    with patch("trackseerr.clients.acquisition.slskd.httpx.Client", return_value=client):
+        with pytest.raises(PeerUnavailableError, match="own account"):
+            driver.download(cand)
+    client.post.assert_not_called()
+
+
+def test_unreadable_own_username_means_no_filtering():
+    driver = SlskdDriver(host_url="http://slskd:5030", api_key="k")
+    client = _http_client(get_exc=httpx.ConnectError("down"))
+    with patch("trackseerr.clients.acquisition.slskd.httpx.Client", return_value=client):
+        results = driver._parse_responses(_own_payload(), "A", "a", None)
+    assert {r.extra["username"] for r in results} == {"Dj-PopParon", "alice"}
+    assert driver.get_own_username() is None
+
+
+def test_pinned_rare_source_from_own_account_is_dropped(test_db):
+    from trackseerr import slskd_pinned
+    from tests.test_slskd_pinned_retry import _pin, _seed_slskd_client, _seed_track
+
+    _seed_slskd_client(test_db)
+    _seed_track(test_db)
+    _pin(test_db, release_id="Dj-PopParon::Music%2Fa.flac", username="Dj-PopParon")
+    driver = SlskdDriver(host_url="http://slskd:5030", api_key="k")
+    driver._own_username = "dj-popparon"
+    grab = MagicMock()
+    with (
+        patch.object(slskd_pinned, "get_acquisition_driver", return_value=driver),
+        patch.object(slskd_pinned.acquisition_coordinator, "grab_candidate", grab),
+    ):
+        counts = slskd_pinned.retry_due_pins(test_db)
+    assert counts["dropped"] == 1
+    grab.assert_not_called()
+    assert test_db.slskd_pins_for_user("Dj-PopParon") == []
