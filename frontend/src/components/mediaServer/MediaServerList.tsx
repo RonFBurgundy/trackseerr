@@ -68,6 +68,7 @@ export const MediaServerList: React.FC<MediaServerListProps> = ({ onToast, onSer
     usePlaylists,
     useUsers,
     useScrobbles,
+    useRatings,
   } = draft;
 
   const editing = servers.find((s) => s.id === editingId) ?? null;
@@ -481,6 +482,18 @@ export const MediaServerList: React.FC<MediaServerListProps> = ({ onToast, onSer
                 />
               </>
             )}
+            <div className="space-y-1">
+              <TactileSwitch
+                id="ms-use-ratings"
+                name="use_ratings"
+                label="Users can send favourite artists as ratings"
+                checked={useRatings}
+                onChange={draft.setUseRatings}
+              />
+              <p className="text-tiny text-neutral-400">
+                Off by default. Users choose whether to share; it only changes their own account.
+              </p>
+            </div>
           </div>
 
           <ActionBar align="end" className="col-span-full pt-2">

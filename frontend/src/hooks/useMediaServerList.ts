@@ -22,6 +22,7 @@ export interface MediaServerListState {
   usePlaylists: boolean;
   useUsers: boolean;
   useScrobbles: boolean;
+  useRatings: boolean;
   setKind: (v: MediaServerKind) => void;
   setName: (v: string) => void;
   setUrl: (v: string) => void;
@@ -35,6 +36,7 @@ export interface MediaServerListState {
   setUsePlaylists: (v: boolean) => void;
   setUseUsers: (v: boolean) => void;
   setUseScrobbles: (v: boolean) => void;
+  setUseRatings: (v: boolean) => void;
   startEdit: (item: MediaServerItem) => void;
   reset: () => void;
   toPayload: (editing: MediaServerItem | null) => MediaServerPayload;
@@ -60,6 +62,7 @@ export function useMediaServerList(): MediaServerListState {
   const [usePlaylists, setUsePlaylists] = useState<boolean>(true);
   const [useUsers, setUseUsers] = useState<boolean>(true);
   const [useScrobbles, setUseScrobbles] = useState<boolean>(true);
+  const [useRatings, setUseRatings] = useState<boolean>(false);
 
   const reload = useCallback(async () => {
     try {
@@ -106,6 +109,7 @@ export function useMediaServerList(): MediaServerListState {
     setUsePlaylists(item.use_playlists);
     setUseUsers(item.use_users);
     setUseScrobbles(item.use_scrobbles);
+    setUseRatings(item.use_ratings);
   }, []);
 
   const reset = useCallback(() => {
@@ -123,6 +127,7 @@ export function useMediaServerList(): MediaServerListState {
     setUsePlaylists(true);
     setUseUsers(true);
     setUseScrobbles(true);
+    setUseRatings(false);
   }, []);
 
   const toPayload = useCallback(
@@ -142,10 +147,10 @@ export function useMediaServerList(): MediaServerListState {
       use_playlists: usePlaylists,
       use_users: useUsers,
       use_scrobbles: useScrobbles,
-      use_ratings: editing ? editing.use_ratings : false,
+      use_ratings: useRatings,
       sort_order: editing ? editing.sort_order : 0,
     }),
-    [kind, name, url, linkUrl, username, password, apiKey, musicSection, enabled, useRefresh, usePlaylists, useUsers, useScrobbles]
+    [kind, name, url, linkUrl, username, password, apiKey, musicSection, enabled, useRefresh, usePlaylists, useUsers, useScrobbles, useRatings]
   );
 
   return {
@@ -167,6 +172,7 @@ export function useMediaServerList(): MediaServerListState {
     usePlaylists,
     useUsers,
     useScrobbles,
+    useRatings,
     setKind,
     setName,
     setUrl,
@@ -180,6 +186,7 @@ export function useMediaServerList(): MediaServerListState {
     setUsePlaylists,
     setUseUsers,
     setUseScrobbles,
+    setUseRatings,
     startEdit,
     reset,
     toPayload,
