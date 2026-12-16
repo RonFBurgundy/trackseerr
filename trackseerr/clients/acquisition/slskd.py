@@ -56,6 +56,9 @@ class SlskdDriver(AcquisitionDriver):
         self.download_dir = (download_dir or "").strip() or None
         self.timeout = timeout
         self._downloads_root: Optional[str] = None
+        self._own_username: Optional[str] = None
+        self._own_username_unreadable_logged = False
+        self.own_files_dropped = 0
         self._directories: Optional[dict[str, Any]] = None
         self._user_status_logged: bool = False
         self.user_status_unsupported: bool = False
@@ -208,6 +211,52 @@ class SlskdDriver(AcquisitionDriver):
         if isinstance(server, dict) and server.get("isLoggedIn") is False:
             return True, f"slskd {version} (connected; not logged in to the Soulseek network yet)"
         return True, f"slskd {version}"
+
+    def get_own_username(self) -> Optional[str]:
+        """The Soulseek account slskd is logged in as, read once and cached (None when unreadable).
+
+        slskd reports it as ``user.username`` (``GET /api/v0/application``); older builds put it in
+        ``server.username`` or ``GET /api/v0/server``. Unreadable means no filtering, never an error.
+        """
+        if self._own_username:
+            return self._own_username
+        name = self._read_own_username()
+        if name:
+            self._own_username = name
+        elif not self._own_username_unreadable_logged:
+            self._own_username_unreadable_logged = True
+            logger.info("slskd did not report its own Soulseek username; own shares will not be filtered")
+        return self._own_username
+
+    def _read_own_username(self) -> Optional[str]:
+        if not is_safe_service_url(self.host_url):
+            return None
+        for path in ("application", "server"):
+            try:
+                with httpx.Client(timeout=5.0) as client:
+                    resp = client.get(f"{self.host_url}/api/v0/{path}", headers=self._headers())
+                    if resp.status_code != 200:
+                        continue
+                    data = resp.json() if resp.text else {}
+            except (httpx.HTTPError, ValueError) as exc:
+                logger.debug("slskd own-username lookup via /%s failed: %s: %s", path, type(exc).__name__, exc)
+                continue
+            if not isinstance(data, dict):
+                continue
+            for holder in (data.get("user"), data.get("server"), data):
+                if isinstance(holder, dict):
+                    name = str(holder.get("username") or "").strip()
+                    if name:
+                        return name
+        return None
+
+    def is_own_username(self, username: Any) -> bool:
+        """True when ``username`` is this slskd's own Soulseek account (case-insensitive)."""
+        clean = str(username or "").strip().lower()
+        if not clean:
+            return False
+        own = self.get_own_username()
+        return bool(own) and own.lower() == clean
 
     def server_logged_in(self) -> Optional[bool]:
         """Checks whether slskd is connected and logged in to the Soulseek network."""
@@ -383,6 +432,9 @@ class SlskdDriver(AcquisitionDriver):
     def _peer_rejected(self, user_resp: dict[str, Any]) -> bool:
         """True when the peer is ignored, has too long a queue, or is slower than the configured minimum."""
         uname = str(user_resp.get("username", "")).strip().lower()
+        if self.is_own_username(uname):
+            self.own_files_dropped += len(user_resp.get("files") or [])
+            return True
         if uname and uname in self.ignored_users:
             return True
         queue = int(user_resp.get("queueLength") or 0)
@@ -538,6 +590,7 @@ class SlskdDriver(AcquisitionDriver):
         album: Optional[str],
     ) -> list[AcquisitionSearchResult]:
         results: list[AcquisitionSearchResult] = []
+        self.own_files_dropped = 0
         for user_resp in payload:
             if self._peer_rejected(user_resp):
                 self.peers_filtered += 1
@@ -555,6 +608,8 @@ class SlskdDriver(AcquisitionDriver):
             for directory, dir_files in by_dir.items():
                 if len(dir_files) >= 2:
                     results.append(self._build_folder_result(user_resp, directory, dir_files, artist, album))
+        if self.own_files_dropped:
+            logger.debug("slskd search dropped %d file(s) shared by this server's own account", self.own_files_dropped)
         return results
 
     def _log_user_status_once(self, detail: str) -> None:
@@ -601,6 +656,10 @@ class SlskdDriver(AcquisitionDriver):
         self, username: str, payload: list[dict[str, Any]], context: str
     ) -> None:
         """POSTs a transfer queue request to slskd, translating offline/unresponsive-peer responses."""
+        if self.is_own_username(username):
+            raise PeerUnavailableError(
+                f"Soulseek user {username} is this server's own account", username=username
+            )
         url = f"{self.host_url}/api/v0/transfers/downloads/{quote(username)}"
         with httpx.Client(timeout=self.timeout) as client:
             try:
