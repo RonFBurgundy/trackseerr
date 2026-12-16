@@ -13,6 +13,7 @@ heading becomes the version and date.
 
 ### Changed
 - Playlist sync to Plex remembers which Plex item each song is, so later syncs check those items in one quick batch instead of searching Plex for every song again. Songs that were renamed, moved or replaced are looked up fresh.
+- Playlist sync to Jellyfin and Navidrome remembers item ids the same way.
 
 ### Added
 - Wanted → Missing and Cutoff Unmet have a search box for artist, album or song, link artists and albums to the library, and show **Why** each song is wanted (a playlist, a request, monitored by hand, or the library). Each row's menu opens the song's full history.
