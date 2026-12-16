@@ -14,6 +14,8 @@ export interface ListViewport {
   /** True on narrow screens, where the rail is a slim unboxed overlay on the list's right edge. */
   overlayRail: boolean;
   total: number;
+  /** True while the first page of rows is loading. */
+  loading: boolean;
   /** True when all content fits without scrolling. */
   fits: boolean;
   /** Jumps so the item at `index` is at the top. Coordinates with the virtualizer. */
