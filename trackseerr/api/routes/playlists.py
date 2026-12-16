@@ -60,7 +60,7 @@ from trackseerr.clients.spotify_scraper import SpotifyWebScraper
 from trackseerr.clients.youtube_music import get_shared_youtube_music_client
 from ytmusicapi.exceptions import YTMusicError
 from trackseerr.config import MEDIA_SERVER_NONE, Config
-from trackseerr.native_match import match_playlist_tracks_native
+from trackseerr.native_match import match_playlist_tracks_native, resolve_playlist_library_hits
 from trackseerr.library_monitoring import validate_list_monitor_mode
 from trackseerr.list_monitoring import apply_playlist_missing_safely
 from trackseerr.m3u import parse_m3u
@@ -822,6 +822,28 @@ def _require_visible_playlist(db: Database, playlist_id: str, current_user: dict
     return playlist
 
 
+def _attach_library_track_ids(
+    db: Database, items: list[PlaylistTrackItem], entries_by_item: dict[int, dict[str, Any]]
+) -> None:
+    """Fills ``library_track_id`` on matched rows with one database-only batch resolve (no network)."""
+    if not entries_by_item:
+        return
+    order = sorted(entries_by_item)
+    tracks = [
+        Track(
+            title=str(entries_by_item[i].get("title") or ""),
+            artist=str(entries_by_item[i].get("artist") or ""),
+            album=str(entries_by_item[i].get("album") or ""),
+        )
+        for i in order
+    ]
+    hits, _missing = resolve_playlist_library_hits(db, tracks)
+    for pos, item_index in enumerate(order):
+        hit = hits.get(pos)
+        if hit is not None:
+            items[item_index].library_track_id = hit.track_id
+
+
 @router.get("/{playlist_id}/tracks", response_model=PlaylistTracksResponse, response_model_exclude_unset=True)
 def get_playlist_tracks_status(
     playlist_id: str,
@@ -841,6 +863,7 @@ def get_playlist_tracks_status(
 
     items: list[PlaylistTrackItem] = []
     used: set[int] = set()
+    matched_entries: dict[int, dict[str, Any]] = {}
     for entry in _snapshot_entries(playlist):
         title = str(entry.get("title") or "")
         artist = str(entry.get("artist") or "")
@@ -867,7 +890,10 @@ def get_playlist_tracks_status(
         }
         if monitor is not None:
             item_kwargs["monitor_state"] = monitor
+        if state == "matched":
+            matched_entries[len(items)] = entry
         items.append(PlaylistTrackItem(**item_kwargs))
+    _attach_library_track_ids(db, items, matched_entries)
     for row in missing_rows:
         if int(row["id"]) in used:
             continue

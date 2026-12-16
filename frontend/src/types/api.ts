@@ -14598,6 +14598,8 @@ export interface components {
             album: string;
             /** Artist */
             artist: string;
+            /** Library Track Id */
+            library_track_id?: string | null;
             /** Missing Track Id */
             missing_track_id?: number | null;
             /** Monitor State */
