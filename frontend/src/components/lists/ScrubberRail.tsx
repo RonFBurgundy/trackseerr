@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { GroupIndexGroup } from '@/types/activity';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useListViewport, type ListViewport } from './ListViewportContext';
@@ -548,11 +548,11 @@ export const ScrubberRail: React.FC<ScrubberRailProps> = ({ groups, pending = fa
     effective.length >= 2;
 
   const overlay = viewport?.overlayRail ?? false;
-  const reserving = viewport !== null && !viewport.overlayRail && !visible && (pending || viewport.loading);
-  useEffect(() => {
-    if (!scrollElement || !(visible || reserving)) return undefined;
+  // Space for the rail is held for the whole life of the list, drawn or not, so rows never shift sideways.
+  useLayoutEffect(() => {
+    if (!scrollElement) return undefined;
     scrollElement.dataset.scrubber = 'on';
-    if (visible && overlay) {
+    if (overlay) {
       scrollElement.dataset.rail = 'overlay';
       scrollElement.style.setProperty('--overlay-rail-w', `${OVERLAY_WIDTH_PX}px`);
     }
@@ -561,9 +561,9 @@ export const ScrubberRail: React.FC<ScrubberRailProps> = ({ groups, pending = fa
       delete scrollElement.dataset.scrubber;
       delete scrollElement.dataset.rail;
     };
-  }, [scrollElement, visible, reserving, overlay]);
+  }, [scrollElement, overlay]);
 
-  if (reserving) {
+  if (viewport && !visible && !overlay) {
     return <div aria-hidden="true" style={{ width: SCRUBBER_RESERVED_WIDTH_PX }} className="h-full" />;
   }
   if (!viewport || !visible) return null;
