@@ -12,6 +12,7 @@ heading becomes the version and date.
 ## [Unreleased]
 
 ### Added
+- Soulseek shares are rescanned after TrackSeerr imports, renames, moves or deletes files, so other users see your current library. It waits 15 minutes for changes to settle and runs at most every 30 minutes. A daily **Soulseek Share Rescan** task covers changes made outside TrackSeerr, and the Soulseek client has a switch to turn it off.
 - Discover shows a **Make Discover yours** row until you've picked artists or have listening history, with buttons to pick artists and to connect ListenBrainz. Mixes that can't be built yet point to the same two steps instead of showing an error. Last.fm is only shown when your server has it set up or you've already connected it.
 - **Pick your artists**: the first time you open Discover you can pick a few artists you love (with search and "more like your picks"), or skip. Your picks shape For Me and your mixes straight away, until your own listening takes over. Edit them any time under Account → Favourite artists.
 - Admins can let users send their favourite artists to a media server (**Users can send favourite artists as ratings**, off by default). Users who opt in get a star rating on their own Plex or Navidrome account, or a favourite on Jellyfin, so those apps' own mixes lean their way. Account shows what was sent.
