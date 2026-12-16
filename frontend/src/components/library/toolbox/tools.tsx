@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import type { AlbumItem, ArtistItem, TrackItem } from '@/types/models';
 import { MonitorLed, type OverflowMenuItem } from '@/components/ui';
+import { openInMediaServer } from '@/lib';
 import { refreshArtist, searchAlbum, setAlbumCollecting, toggleAlbumMonitored } from '@/services/libraryService';
 import {
   type ToolboxDialogKind,
@@ -484,7 +485,8 @@ export const ALBUM_TOOLS: readonly AlbumToolDef[] = [
     destructive: false,
     isVisible: (_item, host) => openInVisible(host),
     view: (_item, host) => openInView(host),
-    act: { kind: 'none' },
+    // Row menus can't expand the per-server list, so selecting the row itself opens the primary server.
+    act: { kind: 'call', call: (item, host) => void openInMediaServer('album', item.id, host.onToast) },
   },
 ];
 
@@ -626,7 +628,8 @@ export const ARTIST_TOOLS: readonly ArtistToolDef[] = [
     destructive: false,
     isVisible: (_item, host) => openInVisible(host),
     view: (_item, host) => openInView(host),
-    act: { kind: 'none' },
+    // Row menus can't expand the per-server list, so selecting the row itself opens the primary server.
+    act: { kind: 'call', call: (item, host) => void openInMediaServer('artist', item.id, host.onToast) },
   },
 ];
 
@@ -824,7 +827,8 @@ export const TRACK_TOOLS: readonly TrackToolDef[] = [
     destructive: false,
     isVisible: (_item, host) => openInVisible(host),
     view: (_item, host) => openInView(host),
-    act: { kind: 'none' },
+    // Row menus can't expand the per-server list, so selecting the row itself opens the primary server.
+    act: { kind: 'call', call: (item, host) => void openInMediaServer('track', item.id, host.onToast) },
   },
 ];
 
