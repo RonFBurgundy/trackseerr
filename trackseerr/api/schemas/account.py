@@ -103,6 +103,7 @@ class FavoriteArtistIn(BaseModel):
 
 class FavoriteArtistsUpdate(BaseModel):
     artists: list[FavoriteArtistIn] = Field(min_length=1, max_length=50)
+    share_ratings: Optional[bool] = None
 
 
 class FavoriteArtist(ApiModel):
@@ -112,9 +113,27 @@ class FavoriteArtist(ApiModel):
     rating: int
 
 
+class RatingServer(ApiModel):
+    server_id: str
+    name: str
+    kind: str
+    stars: bool
+
+
+class FavoriteRatingStatus(ApiModel):
+    artist_name: str
+    server_id: str
+    status: str
+    detail: str
+    rating: int
+    updated_at: str
+
+
 class FavoriteArtistsResponse(ApiModel):
     artists: list[FavoriteArtist]
     onboarding_done: bool
+    share_ratings: bool = False
+    rating_servers: list[RatingServer] = []
 
 
 class ArtistSuggestion(ApiModel):

@@ -83,7 +83,7 @@ def test_fk_cascade_on_user_delete(env) -> None:
 
 def test_put_replaces_dedupes_and_marks_done(env) -> None:
     assert env.tc.get("/api/account/favorite-artists", headers=env.alice).json() == {
-        "artists": [], "onboarding_done": False,
+        "artists": [], "onboarding_done": False, "share_ratings": False, "rating_servers": [],
     }
     r = _put(env, env.alice, ["Beyoncé", "beyonce", "Portishead"])
     assert r.status_code == 200, r.text
@@ -107,7 +107,7 @@ def test_put_caps_at_50_and_validates(env) -> None:
 def test_users_are_isolated(env) -> None:
     _put(env, env.alice, ["Radiohead"])
     assert env.tc.get("/api/account/favorite-artists", headers=env.bob).json() == {
-        "artists": [], "onboarding_done": False,
+        "artists": [], "onboarding_done": False, "share_ratings": False, "rating_servers": [],
     }
     _put(env, env.bob, ["Portishead"])
     assert [a["name"] for a in env.db.list_favorite_artists("u1")] == ["Radiohead"]

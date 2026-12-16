@@ -42,6 +42,7 @@ function itemToTestPayload(item: MediaServerItem): MediaServerPayload {
     use_playlists: item.use_playlists,
     use_users: item.use_users,
     use_scrobbles: item.use_scrobbles,
+    use_ratings: item.use_ratings,
     sort_order: item.sort_order,
   };
 }

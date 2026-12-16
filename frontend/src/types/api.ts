@@ -67,6 +67,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/account/favorite-artists/ratings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Favorite Artist Ratings
+         * @description What happened to each of the signed-in user's picks on each server (only their own rows).
+         */
+        get: operations["get_favorite_artist_ratings_api_account_favorite_artists_ratings_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/account/favorite-artists/suggestions": {
         parameters: {
             query?: never;
@@ -10198,11 +10218,38 @@ export interface components {
             artists: components["schemas"]["FavoriteArtist"][];
             /** Onboarding Done */
             onboarding_done: boolean;
+            /**
+             * Rating Servers
+             * @default []
+             */
+            rating_servers: components["schemas"]["RatingServer"][];
+            /**
+             * Share Ratings
+             * @default false
+             */
+            share_ratings: boolean;
         };
         /** FavoriteArtistsUpdate */
         FavoriteArtistsUpdate: {
             /** Artists */
             artists: components["schemas"]["FavoriteArtistIn"][];
+            /** Share Ratings */
+            share_ratings?: boolean | null;
+        };
+        /** FavoriteRatingStatus */
+        FavoriteRatingStatus: {
+            /** Artist Name */
+            artist_name: string;
+            /** Detail */
+            detail: string;
+            /** Rating */
+            rating: number;
+            /** Server Id */
+            server_id: string;
+            /** Status */
+            status: string;
+            /** Updated At */
+            updated_at: string;
         };
         /** FeaturedChart */
         FeaturedChart: {
@@ -13651,6 +13698,8 @@ export interface components {
             url: string;
             /** Use Playlists */
             use_playlists: boolean;
+            /** Use Ratings */
+            use_ratings: boolean;
             /** Use Refresh */
             use_refresh: boolean;
             /** Use Scrobbles */
@@ -13742,6 +13791,11 @@ export interface components {
              * @default true
              */
             use_playlists: boolean;
+            /**
+             * Use Ratings
+             * @default false
+             */
+            use_ratings: boolean;
             /**
              * Use Refresh
              * @default true
@@ -15540,6 +15594,17 @@ export interface components {
             discographies: number;
             /** Tracks */
             tracks: number;
+        };
+        /** RatingServer */
+        RatingServer: {
+            /** Kind */
+            kind: string;
+            /** Name */
+            name: string;
+            /** Server Id */
+            server_id: string;
+            /** Stars */
+            stars: boolean;
         };
         /** RecoveryCodesResponse */
         RecoveryCodesResponse: {
@@ -18098,6 +18163,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_favorite_artist_ratings_api_account_favorite_artists_ratings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FavoriteRatingStatus"][];
                 };
             };
         };

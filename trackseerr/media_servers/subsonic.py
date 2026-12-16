@@ -1094,6 +1094,12 @@ class SubsonicMediaServer(RememberedSongIds, MediaServer):
         created_id = self._create_playlist_with_ids(playlist.name, ids, comment, lookup_own=False)
         return created_id, True
 
+    def set_rating(self, item_id: str, rating: int) -> None:
+        """Rate an artist, album or song 1-5 stars as the account this adapter is signed in with (``setRating``)."""
+        if not 1 <= int(rating) <= 5:
+            raise ValueError(f"rating must be between 1 and 5, got {rating}")
+        self._request("setRating", [("id", item_id), ("rating", int(rating))], mutating=True)
+
     def delete_playlist(self, playlist_id: str) -> None:
         """Delete a playlist by id on the Subsonic server."""
         self._request("deletePlaylist", [("id", playlist_id)], mutating=True)

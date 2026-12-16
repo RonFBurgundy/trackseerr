@@ -26,6 +26,7 @@ class MediaServerItem(ApiModel):
     use_playlists: bool
     use_users: bool
     use_scrobbles: bool
+    use_ratings: bool
     is_login: bool
     sort_order: int
     locked: bool
@@ -48,6 +49,7 @@ class MediaServerPayload(BaseModel):
     use_playlists: bool = True
     use_users: bool = True
     use_scrobbles: bool = True
+    use_ratings: bool = False
     sort_order: int = 0
 
 
