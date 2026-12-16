@@ -6,6 +6,7 @@ import {
   HardDrive,
   Loader2,
   Music,
+  PlayCircle,
   Radio,
   Search,
   Shuffle,
@@ -24,11 +25,12 @@ import { useAlbumStatusFilter } from '@/hooks/useAlbumStatusFilter';
 import { useBulkSelection } from '@/hooks/useBulkSelection';
 import { useAlbumBulkEdit, type AlbumBulkEditChange } from '@/hooks/useAlbumBulkEdit';
 import { useAlbumBulkActions } from '@/hooks/useAlbumBulkActions';
+import { useServerLinks } from '@/hooks/useServerLinks';
 import { useStoreLinks } from '@/hooks/useStoreLinks';
 import { useArtistShows } from '@/hooks/useConcerts';
 import { ShowsRow } from '@/components/concerts';
 import { errorMessage } from '@/services/apiClient';
-import { ConfirmDialog, MachinedCard, MonitorLed, TactileSwitch, TapeDeckButton, TabStrip, CassetteLoader, deriveStatusLed } from '@/components/ui';
+import { ConfirmDialog, OverflowMenu, type OverflowMenuItem, MachinedCard, MonitorLed, TactileSwitch, TapeDeckButton, TabStrip, CassetteLoader, deriveStatusLed } from '@/components/ui';
 import { DetailHeaderBar, PageFrame } from '@/components/layout';
 
 import { ArtistAlbumCard } from './ArtistAlbumCard';
@@ -185,6 +187,15 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
     { artistMbid: artist?.mbid, artist: artist?.name },
     !!artist
   );
+  const { links: serverLinks } = useServerLinks('artist', artist ? String(artist.id) : null, Boolean(artist));
+  const openInItems: OverflowMenuItem[] = serverLinks.map((link) => ({
+    key: `open-in-${link.server_name}-${link.url}`,
+    label: `Open in ${link.server_name}`,
+    icon: <PlayCircle className="h-3.5 w-3.5 text-[#e599cf]" />,
+    onSelect: () => {
+      window.open(link.url, '_blank', 'noopener,noreferrer');
+    },
+  }));
   const { isArtistActive, settledVersion } = useLibraryInProgressView();
   const lastSettledRef = useRef<number>(settledVersion);
   useEffect(() => {
@@ -486,9 +497,28 @@ export const ArtistDetail: React.FC<ArtistDetailProps> = ({
             )}
           </div>
 
-          {(artist?.mbid || (isAdmin && artist) || artist?.bio) && (
+          {(artist?.mbid || serverLinks.length > 0 || (isAdmin && artist) || artist?.bio) && (
             <div className="col-span-2 sm:col-span-1 sm:col-start-2 min-w-0 flex flex-col gap-1.5 sm:gap-2 sm:self-end">
               <div className="flex items-center gap-1 sm:gap-2 min-w-0">
+              {serverLinks.length === 1 && (
+                <a
+                  href={serverLinks[0].url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[3px] bg-[#ba478f]/20 text-[#e599cf] border border-[#ba478f]/40 hover:bg-[#ba478f]/30 transition-colors after:absolute after:-inset-1 after:content-['']"
+                  title={`Open in ${serverLinks[0].server_name}`}
+                  aria-label={`Open in ${serverLinks[0].server_name}`}
+                >
+                  <PlayCircle className="h-4 w-4" />
+                </a>
+              )}
+              {serverLinks.length > 1 && (
+                <OverflowMenu
+                  label="Open in…"
+                  triggerIcon={<PlayCircle className="h-4 w-4 text-[#e599cf]" />}
+                  items={openInItems}
+                />
+              )}
               {artist?.mbid && (
                 <a
                   href={`https://musicbrainz.org/artist/${artist.mbid}`}

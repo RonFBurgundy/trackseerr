@@ -5,6 +5,7 @@ import { MEDIA_ISSUE_TYPES } from '@/types/models';
 import { useAlbumTracks } from '@/hooks/useAlbumTracks';
 import { useLibraryInProgressView } from '@/hooks/useLibraryInProgress';
 import { useMbSubmit } from '@/hooks/useMbSubmit';
+import { useServerLinks } from '@/hooks/useServerLinks';
 import { useStoreLinks } from '@/hooks/useStoreLinks';
 import { errorMessage } from '@/services/apiClient';
 import { getAlbumDetail } from '@/services/libraryService';
@@ -88,6 +89,11 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
     }
   }, [album, patchAllMonitored, reload]);
   const mbSubmit = useMbSubmit();
+  const { links: serverLinks } = useServerLinks(
+    'album',
+    album ? String(album.id) : null,
+    album !== null && (album.track_file_count ?? 0) > 0
+  );
   const { links: storeLinks, loading: storeLinksLoading } = useStoreLinks(
     {
       releaseGroupMbid: album?.mb_release_group_id,
@@ -132,6 +138,15 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
     : album?.mb_release_group_id
       ? `https://musicbrainz.org/release-group/${album.mb_release_group_id}`
       : null;
+
+  const openInItems: OverflowMenuItem[] = serverLinks.map((link) => ({
+    key: `open-in-${link.server_name}-${link.url}`,
+    label: `Open in ${link.server_name}`,
+    icon: <ExternalLink className="h-3.5 w-3.5 text-[#e599cf]" />,
+    onSelect: () => {
+      window.open(link.url, '_blank', 'noopener,noreferrer');
+    },
+  }));
 
   const buyMenuItems: OverflowMenuItem[] = [];
   if (storeLinksLoading) {
@@ -214,6 +229,23 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
       footer={
         <>
           <>
+            {album && serverLinks.length === 1 && (
+              <ExternalLinkKey
+                href={serverLinks[0].url}
+                label={`Open in ${serverLinks[0].server_name}`}
+                icon={<ExternalLink className="h-3.5 w-3.5" />}
+              />
+            )}
+            {album && serverLinks.length > 1 && (
+              <OverflowMenu
+                label="Open in…"
+                triggerLabel="Open in…"
+                triggerTone="external"
+                triggerIcon={<ExternalLink className="h-3.5 w-3.5" />}
+                items={openInItems}
+                className="w-full sm:w-auto"
+              />
+            )}
             {mbAlbumUrl && (
               <ExternalLinkKey
                 href={mbAlbumUrl}
