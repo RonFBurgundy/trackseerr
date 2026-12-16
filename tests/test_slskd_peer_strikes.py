@@ -305,6 +305,81 @@ def test_offline_peer_raises_peer_unavailable():
         assert folder_exc.value.reason == "peer_offline"
 
 
+def _enqueue_candidates():
+    single = AcquisitionSearchResult(
+        download_id="bob::Music%2Fsong.flac",
+        title="Artist - Song [FLAC]",
+        artist="Artist",
+        source="slskd",
+        protocol="slskd",
+        size_bytes=1234,
+        extra={"username": "bob", "filename": "Music/song.flac", "size": 1234},
+    )
+    folder = AcquisitionSearchResult(
+        download_id="bob::dir::Music%2FAlbum",
+        title="Album [FLAC]",
+        artist="Artist",
+        item_type="album",
+        source="slskd",
+        protocol="slskd",
+        size_bytes=2468,
+        extra={
+            "username": "bob",
+            "files": [{"filename": "Music/Album/01.flac", "size": 1234}, {"filename": "Music/Album/02.flac", "size": 1234}],
+        },
+    )
+    return single, folder
+
+
+def _enqueue_client(*, resp=None, side_effect=None):
+    mock_client = MagicMock()
+    mock_client.__enter__.return_value = mock_client
+    if resp is not None:
+        mock_client.post.return_value = resp
+    if side_effect is not None:
+        mock_client.post.side_effect = side_effect
+    return mock_client
+
+
+def test_failed_to_connect_raises_peer_unavailable():
+    driver = SlskdDriver(host_url="http://slskd:5030", api_key="secret")
+    text = "Failed to connect to user bob: Failed to establish a direct or indirect message connection to bob (85.1.1.1)"
+    mock_client = _enqueue_client(resp=MagicMock(status_code=500, text=text))
+    with patch("trackseerr.clients.acquisition.slskd.httpx.Client", return_value=mock_client):
+        for cand in _enqueue_candidates():
+            with pytest.raises(PeerUnavailableError) as exc:
+                driver.download(cand)
+            assert exc.value.username == "bob"
+
+
+def test_enqueue_timeout_raises_peer_unavailable():
+    driver = SlskdDriver(host_url="http://slskd:5030", api_key="secret")
+    mock_client = _enqueue_client(side_effect=httpx.ReadTimeout("timed out"))
+    with patch("trackseerr.clients.acquisition.slskd.httpx.Client", return_value=mock_client):
+        for cand in _enqueue_candidates():
+            with pytest.raises(PeerUnavailableError) as exc:
+                driver.download(cand)
+            assert exc.value.username == "bob"
+
+
+def test_slskd_connect_error_is_not_peer_unavailable():
+    driver = SlskdDriver(host_url="http://slskd:5030", api_key="secret")
+    mock_client = _enqueue_client(side_effect=httpx.ConnectError("refused"))
+    with patch("trackseerr.clients.acquisition.slskd.httpx.Client", return_value=mock_client):
+        for cand in _enqueue_candidates():
+            with pytest.raises(httpx.ConnectError):
+                driver.download(cand)
+
+
+def test_other_500_still_runtime_error():
+    driver = SlskdDriver(host_url="http://slskd:5030", api_key="secret")
+    mock_client = _enqueue_client(resp=MagicMock(status_code=500, text="Internal error"))
+    with patch("trackseerr.clients.acquisition.slskd.httpx.Client", return_value=mock_client):
+        for cand in _enqueue_candidates():
+            with pytest.raises(RuntimeError):
+                driver.download(cand)
+
+
 def test_offline_peer_does_not_back_off_client(test_db):
     _client_row(test_db, cid="slskd-1", driver_type="slskd", priority=1)
     _client_row(test_db, cid="slskd-2", driver_type="slskd", priority=2)
