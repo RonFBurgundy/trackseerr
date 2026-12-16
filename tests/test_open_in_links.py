@@ -200,10 +200,11 @@ def test_deleting_album_and_artist_forgets_their_ids(db: Database) -> None:
 # ---- links ------------------------------------------------------------------------------------------------------
 
 
-def test_plex_track_link_url_format(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_plex_track_link_opens_the_album_page(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
     _seed(db)
     client = _plex("abc123")
     db.save_server_item_id(client.server_key, "track", "trk-1", "77")
+    db.save_server_item_id(client.server_key, "album", "alb-1", "88")
     wiring = _Wiring(monkeypatch)
     wiring.add(_rec("plex", "plex-1"), client)
     links = open_in_links.server_links(db, CFG, "track", "trk-1")
@@ -212,7 +213,7 @@ def test_plex_track_link_url_format(db: Database, monkeypatch: pytest.MonkeyPatc
             "server_id": "plex-1",
             "server_name": "plex-name",
             "kind": "plex",
-            "url": "https://app.plex.tv/desktop/#!/server/abc123/details?key=%2Flibrary%2Fmetadata%2F77",
+            "url": "https://app.plex.tv/desktop/#!/server/abc123/details?key=%2Flibrary%2Fmetadata%2F88",
         }
     ]
 
