@@ -1163,3 +1163,13 @@ CREATE TABLE discover_row_prefs (
                 hidden INTEGER NOT NULL DEFAULT 0,
                 PRIMARY KEY (user_id, row_key)
             );
+CREATE TABLE server_item_ids (
+                server_key TEXT NOT NULL,
+                entity TEXT NOT NULL CHECK (entity IN ('track', 'album', 'artist')),
+                library_id TEXT NOT NULL,
+                item_id TEXT NOT NULL,
+                file_tail TEXT NOT NULL DEFAULT '',
+                verified_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+                PRIMARY KEY (server_key, entity, library_id)
+            );
+CREATE INDEX idx_server_item_ids_item ON server_item_ids(server_key, item_id);

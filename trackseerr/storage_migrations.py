@@ -118,6 +118,7 @@ class MigrationsMixin:
                 (127, self._migration_v127),
                 (128, self._migration_v128),
                 (129, self._migration_v129),
+                (130, self._migration_v130),
             ]
 
             applied = 0
@@ -916,6 +917,23 @@ class MigrationsMixin:
         cols = {row[1] for row in cur.fetchall()}
         if "edition_pinned" not in cols:
             cur.execute("ALTER TABLE library_albums ADD COLUMN edition_pinned INTEGER NOT NULL DEFAULT 0")
+
+    def _migration_v130(self, cur: sqlite3.Cursor) -> None:
+        """v130: server_item_ids remembers which media-server item each library song/album/artist is."""
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS server_item_ids (
+                server_key TEXT NOT NULL,
+                entity TEXT NOT NULL CHECK (entity IN ('track', 'album', 'artist')),
+                library_id TEXT NOT NULL,
+                item_id TEXT NOT NULL,
+                file_tail TEXT NOT NULL DEFAULT '',
+                verified_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+                PRIMARY KEY (server_key, entity, library_id)
+            )
+            """
+        )
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_server_item_ids_item ON server_item_ids(server_key, item_id)")
 
     def _migration_v126(self, cur: sqlite3.Cursor) -> None:
         """v126: mark files that came from a recorded import with where they came from (safe to run twice).

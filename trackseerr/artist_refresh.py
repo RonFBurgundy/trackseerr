@@ -14,6 +14,7 @@ import requests
 from trackseerr import art_pipeline
 from trackseerr.album_titles import is_placeholder_track_title
 from trackseerr.album_years import merge_album_year, merge_release_date, normalize_release_date, plausible_year
+from trackseerr.server_item_store import forget_server_items_for_tracks_cur
 from trackseerr.mb_metadata_store import get_shared_discovery_client, get_shared_enricher
 from trackseerr.track_matching import (
     reconcile_audio_file_to_track,
@@ -154,6 +155,7 @@ def reconcile_artist_files(db: Database, artist_id: str) -> int:  # noqa: C901
             matched = reconcile_audio_file_to_track(meta, candidate_tracks)
             if matched:
                 with db._lock:
+                    forget_server_items_for_tracks_cur(db.conn.cursor(), [f.get("track_id"), matched["id"]])
                     db.conn.execute(
                         "UPDATE library_files SET track_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
                         (matched["id"], f["id"]),
