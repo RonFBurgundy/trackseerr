@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Ban, FolderInput, History, ListFilter, Search } from 'lucide-react';
+import { Ban, FolderInput, History, ListFilter, PlayCircle, Search } from 'lucide-react';
 import type { IndexFetcher, ListSortDir, WantedCutoffRecord, WantedListName, WantedRecord } from '@/types/activity';
 import { getWantedCutoff, getWantedIndex, getWantedMissing, searchWanted } from '@/services/activityService';
 import { errorMessage } from '@/services/apiClient';
+import { openInMediaServer } from '@/lib/openInMediaServer';
 import { pagedFetcher, useVirtualPagedList } from '@/hooks/useVirtualPagedList';
 import { useGroupIndex } from '@/hooks/useGroupIndex';
 import { useListSelection } from '@/hooks/useListSelection';
@@ -228,6 +229,17 @@ export const WantedPanel: React.FC<WantedPanelProps> = ({ list: listName, onToas
           onSelect: () => setHistoryTarget({ trackId: String(trackId), title: `${r.artist ?? ''} – ${r.title}` }),
         });
       }
+      if (isCutoff && r.track_id) {
+        const trackId = String(r.track_id);
+        items.push({
+          key: 'open-in',
+          label: 'Open in media server',
+          icon: <PlayCircle className="h-3.5 w-3.5" />,
+          onSelect: () => {
+            void openInMediaServer('track', trackId, onToast);
+          },
+        });
+      }
       items.push({
         key: 'exclude',
         label: 'Exclude…',
@@ -244,7 +256,7 @@ export const WantedPanel: React.FC<WantedPanelProps> = ({ list: listName, onToas
       });
       return items;
     },
-    []
+    [isCutoff, onToast]
   );
 
   const rowMenuLabel = useCallback(

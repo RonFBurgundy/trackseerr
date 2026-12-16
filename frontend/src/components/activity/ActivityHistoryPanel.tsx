@@ -1,8 +1,9 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { AlertOctagon, AlertTriangle, ArrowUpCircle, CheckCircle2, Download, Trash2, XCircle } from 'lucide-react';
+import { AlertOctagon, AlertTriangle, ArrowUpCircle, CheckCircle2, Download, PlayCircle, Trash2, XCircle } from 'lucide-react';
 import type { ActivityHistoryEvent, ActivityHistoryRecord, ListSortDir } from '@/types/activity';
 import { getActivityHistory, getActivityHistoryIndex, markHistoryFailed } from '@/services/activityService';
 import { errorMessage } from '@/services/apiClient';
+import { openInMediaServer } from '@/lib/openInMediaServer';
 import { pagedFetcher, useVirtualPagedList } from '@/hooks/useVirtualPagedList';
 import { useGroupIndex } from '@/hooks/useGroupIndex';
 import { ConfirmDialog, EjectIcon, StatusChip, TapeDeckButton, TabStrip, type OverflowMenuItem, type StatusTone } from '@/components/ui';
@@ -100,20 +101,30 @@ export const ActivityHistoryPanel: React.FC<ActivityPanelProps> = ({ onToast }) 
 
   const rowMenu = useCallback(
     (r: ActivityHistoryRecord): OverflowMenuItem[] => {
+      const items: OverflowMenuItem[] = [];
       if (r.event === 'grabbed' && r.can_mark_failed) {
-        return [
-          {
-            key: 'mark-failed',
-            label: 'Mark as failed…',
-            icon: <AlertOctagon className="h-3.5 w-3.5" />,
-            disabled: busyId === r.id,
-            onSelect: () => setFailingId(r.id),
-          },
-        ];
+        items.push({
+          key: 'mark-failed',
+          label: 'Mark as failed…',
+          icon: <AlertOctagon className="h-3.5 w-3.5" />,
+          disabled: busyId === r.id,
+          onSelect: () => setFailingId(r.id),
+        });
       }
-      return [];
+      if (r.album_id && (r.event === 'imported' || r.event === 'upgraded')) {
+        const albumId = String(r.album_id);
+        items.push({
+          key: 'open-in',
+          label: 'Open album in media server',
+          icon: <PlayCircle className="h-3.5 w-3.5" />,
+          onSelect: () => {
+            void openInMediaServer('album', albumId, onToast);
+          },
+        });
+      }
+      return items;
     },
-    [busyId]
+    [busyId, onToast]
   );
 
   const rowMenuLabel = useCallback(
