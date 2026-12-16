@@ -1,17 +1,48 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { useTailoredMixes } from '@/hooks/useTailoredMixes';
+import { useFavoriteArtists } from '@/hooks/useFavoriteArtists';
+import { settingsRouteFor } from '@/hooks/useAppRoute';
+import type { AppRoute } from '@/hooks/useAppRoute';
+import { getScrobbleConfig } from '@/services/scrobbleService';
+import { PickArtistsModal } from '@/components/discovery/PickArtistsModal';
+import { TasteSetupLine } from '@/components/discovery/TasteSetupLine';
 import { TapeDeckButton, ActionBar, CassetteLoader } from '@/components/ui';
 import { MixCard } from './MixCard';
 import { NewMixForm } from './NewMixForm';
 
 export interface TailoredMixesSectionProps {
   isAdmin: boolean;
+  /** Lets the "not enough listening history" prompt open Settings, Scrobbling. Omit to hide that line. */
+  onNavigate?: (route: AppRoute) => void;
 }
 
-export const TailoredMixesSection: React.FC<TailoredMixesSectionProps> = ({ isAdmin }) => {
+/** The server's stable 409 detail when a non-radio mix has no listening history to draw on. */
+const NO_HISTORY_MESSAGE = 'Not enough listening history';
+
+export const TailoredMixesSection: React.FC<TailoredMixesSectionProps> = ({ isAdmin, onNavigate }) => {
   const m = useTailoredMixes(isAdmin);
   const [showNew, setShowNew] = useState<boolean>(false);
+  const favorites = useFavoriteArtists();
+  const [pickerOpen, setPickerOpen] = useState<boolean>(false);
+  const [lbConnected, setLbConnected] = useState<boolean | null>(null);
+  const needsHistory = Boolean(m.error?.includes(NO_HISTORY_MESSAGE));
+
+  useEffect(() => {
+    if (!needsHistory || lbConnected !== null) return;
+    let cancelled = false;
+    getScrobbleConfig()
+      .then((cfg) => {
+        if (!cancelled) setLbConnected(cfg.listenbrainz_connected);
+      })
+      .catch(() => {
+        // Unknown state: leave the ListenBrainz line out rather than guess.
+        if (!cancelled) setLbConnected(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [needsHistory, lbConnected]);
 
   return (
     <div className="space-y-6">
@@ -40,7 +71,31 @@ export const TailoredMixesSection: React.FC<TailoredMixesSectionProps> = ({ isAd
         )}
       </div>
 
-      {m.error && (
+      {needsHistory && (
+        <div className="space-y-2">
+          <TasteSetupLine
+            showPicks={favorites.data !== null && favorites.data.artists.length === 0}
+            showListenBrainz={lbConnected === false && Boolean(onNavigate)}
+            onPickArtists={() => setPickerOpen(true)}
+            onSetupListenBrainz={() => onNavigate?.(settingsRouteFor('requests', 'scrobbling'))}
+          />
+          <p className="text-xs font-mono text-neutral-400">
+            This mix needs some listening history first.{' '}
+            <button type="button" onClick={m.clearError} className="underline underline-offset-2 hover:text-white">
+              Dismiss
+            </button>
+          </p>
+        </div>
+      )}
+
+      <PickArtistsModal
+        isOpen={pickerOpen}
+        onClose={() => setPickerOpen(false)}
+        favorites={favorites}
+        mode={favorites.data?.onboarding_done ? 'edit' : 'onboarding'}
+      />
+
+      {m.error && !needsHistory && (
         <div
           role="alert"
           className="flex items-center gap-2 bg-[#161616] border border-[#ef4444] rounded-[4px] px-4 py-2.5 text-xs font-mono text-[#ef4444]"

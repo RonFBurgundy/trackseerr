@@ -45,6 +45,8 @@ export interface RequestItemOptions {
 
 export type ForMeRow = Omit<Schema<'ForMeRow'>, 'items'> & { items: DiscoveryItem[] };
 
+export type ForMeSetup = Schema<'ForMeSetup'>;
+
 export type ForMeFeed = Omit<Schema<'ForMeFeed'>, 'rows'> & { rows: ForMeRow[] };
 
 export type ForMeRowPage = Omit<Schema<'ForMeRowPage'>, 'items'> & { items: DiscoveryItem[] };

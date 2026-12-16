@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { DiscoveryItem, ForMeRow } from '@/types/models';
+import type { DiscoveryItem, ForMeRow, ForMeSetup } from '@/types/models';
 import { getForMe, getForMeRow, refreshForMe } from '@/services/discoveryService';
 
 const STALE_RETRY_MS = 20_000;
@@ -20,6 +20,8 @@ export interface UseForMeReturn {
   isLoading: boolean;
   error: string | null;
   builtAt: string | null;
+  /** Which taste inputs the user has set up; null until the first feed load. */
+  setup: ForMeSetup | null;
   loadingMore: Record<string, boolean>;
   exhausted: Record<string, boolean>;
   loadMore: (rowKey: string) => Promise<void>;
@@ -36,6 +38,7 @@ export function useForMe(
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [builtAt, setBuiltAt] = useState<string | null>(null);
+  const [setup, setSetup] = useState<ForMeSetup | null>(null);
   const [loadingMore, setLoadingMore] = useState<Record<string, boolean>>({});
 
   const mountedRef = useRef(true);
@@ -74,6 +77,7 @@ export function useForMe(
           if (!mountedRef.current) return;
           setRows(feed.rows);
           setBuiltAt(feed.built_at ?? null);
+          setSetup(feed.setup);
           const ids = collectFeedIds(feed.rows);
           if (ids.length > 0) onItemsFetchedRef.current?.(ids);
         })
@@ -96,6 +100,7 @@ export function useForMe(
         if (cancelled || !mountedRef.current) return;
         setRows(feed.rows);
         setBuiltAt(feed.built_at ?? null);
+        setSetup(feed.setup);
         const ids = collectFeedIds(feed.rows);
         if (ids.length > 0) onItemsFetchedRef.current?.(ids);
         if (feed.stale) {
@@ -131,6 +136,7 @@ export function useForMe(
       if (!mountedRef.current) return;
       setRows(feed.rows);
       setBuiltAt(feed.built_at ?? null);
+      setSetup(feed.setup);
       const ids = collectFeedIds(feed.rows);
       if (ids.length > 0) onItemsFetchedRef.current?.(ids);
       if (feed.stale) {
@@ -159,6 +165,7 @@ export function useForMe(
       if (!mountedRef.current) return;
       setRows(feed.rows);
       setBuiltAt(feed.built_at ?? null);
+      setSetup(feed.setup);
       const ids = collectFeedIds(feed.rows);
       if (ids.length > 0) onItemsFetchedRef.current?.(ids);
       if (feed.stale) {
@@ -215,7 +222,7 @@ export function useForMe(
     exhausted[r.key] = r.items.length >= r.total;
   }
 
-  return { rows, isLoading, error, builtAt, loadingMore, exhausted, loadMore, refresh, reload };
+  return { rows, isLoading, error, builtAt, setup, loadingMore, exhausted, loadMore, refresh, reload };
 }
 
 export interface UseForMeRowReturn {

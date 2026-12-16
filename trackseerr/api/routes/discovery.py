@@ -905,6 +905,22 @@ def _lb_chart_rows(
     return annotated_rows, warming
 
 
+def _for_me_setup(db: Database, user: dict[str, Any]) -> dict[str, bool]:
+    """Which taste inputs the user has set up (cheap reads), so the UI can point at the missing ones."""
+    from datetime import timedelta
+
+    from trackseerr import for_me
+
+    user_id = str(user["id"])
+    since_iso = (datetime.now(timezone.utc) - timedelta(days=for_me._LISTEN_WINDOW_DAYS)).isoformat(timespec="seconds")
+    scrobble_cfg = db.get_scrobble_config(user_id) or {}
+    return {
+        "has_picks": bool(db.list_favorite_artists(user_id)),
+        "has_listens": bool(db.top_artists(user_id, since_iso, limit=1)),
+        "listenbrainz_connected": bool(scrobble_cfg.get("listenbrainz_token")),
+    }
+
+
 def _build_for_me_feed(
     snap: dict[str, Any],
     discovery: DiscoveryClient,
@@ -952,6 +968,7 @@ def _build_for_me_feed(
         "rows": rows,
         "built_at": snap.get("built_at"),
         "stale": bool(snap.get("stale", False)) or lb_warming,
+        "setup": _for_me_setup(db, user),
     }
 
 

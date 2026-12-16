@@ -16,3 +16,4 @@ export * from './ForMeRowView';
 export * from './ViewMoreCard';
 export * from './FeedRowFrame';
 export * from './PickArtistsModal';
+export * from './TasteSetupLine';
