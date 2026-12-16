@@ -567,6 +567,36 @@ class TestDiscoveryDepthAPI:
         data = resp.json()
         assert data["tracks"][0]["status"] == "in_library"
 
+    def test_album_endpoint_owned_album_carries_library_album_id_for_admin(
+        self, app_and_client, test_db, test_config, seeded_users
+    ):
+        app, client = app_and_client
+        test_db.upsert_library_artist({"id": "lib-art-1", "name": "Daft Punk"})
+        test_db.upsert_library_album({"id": "lib-alb-1", "artist_id": "lib-art-1", "title": "Discovery"})
+        test_db.upsert_library_track(
+            {"id": "lib-trk-1", "album_id": "lib-alb-1", "artist_id": "lib-art-1", "title": "One More Time",
+             "track_number": 1, "disc_number": 1, "duration_seconds": 320.0}
+        )
+        test_db.upsert_library_file(
+            {"id": "lib-file-1", "track_id": "lib-trk-1", "file_path": "/music/dp/one.flac",
+             "relative_path": "one.flac", "codec": "flac", "quality_name": "FLAC", "size_bytes": 99}
+        )
+
+        def _album(album_id: str, title: str) -> dict:
+            return {"id": album_id, "title": title, "artist": "Daft Punk", "tracks": []}
+
+        mock_discovery = MagicMock(spec=DiscoveryClient)
+        mock_discovery.get_album_details.side_effect = lambda aid: (
+            _album(aid, "Discovery") if aid.endswith("1") else _album(aid, "Homework Unreleased")
+        )
+        app.dependency_overrides[get_discovery_client] = lambda: mock_discovery
+        admin_h = _auth_headers(seeded_users["admin"], test_db, test_config)
+
+        owned = client.get("/api/discovery/album/deezer:album:1", headers=admin_h).json()
+        assert owned["library_album_id"] == "lib-alb-1"
+        absent = client.get("/api/discovery/album/deezer:album:2", headers=admin_h).json()
+        assert "library_album_id" not in absent
+
     def test_artist_endpoint_200_with_annotated_discography(
         self, app_and_client, test_db, test_config, seeded_users
     ):
