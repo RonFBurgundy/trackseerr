@@ -17560,6 +17560,8 @@ export interface components {
             album_id?: string | null;
             /** Artist */
             artist?: string | null;
+            /** Artist Id */
+            artist_id?: string | null;
             /**
              * Collecting
              * @default false
@@ -17583,6 +17585,16 @@ export interface components {
             source: string;
             /** Title */
             title?: string | null;
+            /** Track Id */
+            track_id?: string | null;
+            /** Wanted At */
+            wanted_at?: string | null;
+            /** Wanted By */
+            wanted_by?: string | null;
+            /** Wanted Label */
+            wanted_label?: string | null;
+            /** Wanted Via */
+            wanted_via?: string | null;
         };
         /**
          * WantedSearchRequest
@@ -31540,6 +31552,7 @@ export interface operations {
                 page_size?: number;
                 sort_key?: string | null;
                 sort_dir?: string;
+                q?: string | null;
             };
             header?: never;
             path?: never;
@@ -31572,6 +31585,7 @@ export interface operations {
             query?: {
                 sort_key?: string | null;
                 sort_dir?: string;
+                q?: string | null;
             };
             header?: never;
             path?: never;
@@ -31606,6 +31620,7 @@ export interface operations {
                 page_size?: number;
                 sort_key?: string | null;
                 sort_dir?: string;
+                q?: string | null;
             };
             header?: never;
             path?: never;
@@ -31638,6 +31653,7 @@ export interface operations {
             query?: {
                 sort_key?: string | null;
                 sort_dir?: string;
+                q?: string | null;
             };
             header?: never;
             path?: never;
