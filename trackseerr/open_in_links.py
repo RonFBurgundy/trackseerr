@@ -103,7 +103,9 @@ def _link_for_server(
     if server_key is None:
         return None
     target_entity, target_id = entity, library_id
-    if navidrome and entity == "track":  # Navidrome has no page for one song: open its album
+    # Navidrome and Plex Web have no page for a single song (Plex shows "Missing details"): open its album.
+    # Jellyfin has item pages for songs, so it keeps song-level links.
+    if (navidrome or rec.kind == MEDIA_SERVER_PLEX) and entity == "track":
         owners = db.library_track_owner_ids(library_id)
         if owners is None:
             return None
