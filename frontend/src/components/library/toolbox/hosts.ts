@@ -1,4 +1,4 @@
-import type { AlbumItem, ArtistItem, StoreLinkItem, TrackItem } from '@/types/models';
+import type { AlbumItem, ArtistItem, ServerLink, StoreLinkItem, TrackItem } from '@/types/models';
 import type { UseIssuesReturn } from '@/hooks/useIssues';
 
 /** What a tool acts on. */
@@ -23,6 +23,9 @@ export interface ToolboxHostBase extends ToolEnv {
   onToast: (msg: string, tone?: 'ok' | 'error') => void;
   /** Runs after a tool changed the item. */
   onChanged: () => void;
+  /** Where the item lives on each media server. useToolbox fills these in once the menu is first opened. */
+  serverLinks?: readonly ServerLink[];
+  serverLinksLoading?: boolean;
 }
 
 /** What a place that shows albums (a card, tile or window) supplies. Callbacks it leaves out hide the tools that need them. */

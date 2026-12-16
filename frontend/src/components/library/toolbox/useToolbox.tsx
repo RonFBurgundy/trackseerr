@@ -1,6 +1,8 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import type { OverflowMenuItem } from '@/components/ui';
+import { useServerLinks } from '@/hooks/useServerLinks';
+import type { ServerLinkEntity } from '@/services/libraryService';
 import { useAddToCollection, type UseAddToCollectionReturn } from '@/hooks/useAddToCollection';
 import { errorMessage } from '@/services/apiClient';
 import type { ToolboxDialogKind, ToolContext, ToolEntity, ToolHostMap } from './hosts';
@@ -12,6 +14,8 @@ export interface UseToolboxReturn {
   dialog: ToolboxDialogKind | null;
   closeDialog: () => void;
   picker: UseAddToCollectionReturn;
+  /** Pass to the menu's `onOpen`; the first open starts the media server link lookup. */
+  onMenuOpen: () => void;
 }
 
 const NOOP = (): void => {};
@@ -24,8 +28,24 @@ export function useToolbox<E extends ToolEntity>(
   entity: E,
   item: ToolItemMap[E] | null,
   context: ToolContext,
-  host: ToolHostMap[E]
+  hostIn: ToolHostMap[E]
 ): UseToolboxReturn {
+  const [menuHasOpened, setMenuHasOpened] = useState<boolean>(false);
+  const onMenuOpen = useCallback((): void => setMenuHasOpened(true), []);
+  // Lazy: nothing is fetched until the user opens this item's menu for the first time.
+  const serverLinkEntity: ServerLinkEntity | null = entity === 'library' ? null : entity;
+  const { links, loaded } = useServerLinks(
+    serverLinkEntity ?? 'album',
+    serverLinkEntity && item !== null && 'id' in item ? String(item.id) : null,
+    menuHasOpened && serverLinkEntity !== null
+  );
+  // `serverLinks` stays undefined until the lookup finished, so "Open in..." shows (as "Finding it...") before and
+  // while loading and disappears only when the servers really have nothing.
+  const serverLinks = loaded ? links : undefined;
+  const host = useMemo<ToolHostMap[E]>(
+    () => ({ ...hostIn, serverLinks, serverLinksLoading: !loaded }),
+    [hostIn, serverLinks, loaded]
+  );
   const [dialog, setDialog] = useState<ToolboxDialogKind | null>(null);
   const [busyTool, setBusyTool] = useState<string | null>(null);
   const { onToast, onChanged } = host;
@@ -92,5 +112,5 @@ export function useToolbox<E extends ToolEntity>(
     return out;
   }, [entity, item, context, host, busyTool, select]);
 
-  return { items, dialog, closeDialog, picker };
+  return { items, dialog, closeDialog, picker, onMenuOpen };
 }

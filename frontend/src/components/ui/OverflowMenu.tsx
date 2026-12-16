@@ -43,6 +43,8 @@ export interface OverflowMenuProps {
   /** Small 24px icon trigger for overlaying art tiles. The hit area still extends past the visible key. */
   compact?: boolean;
   className?: string;
+  /** Called each time the menu opens. */
+  onOpen?: () => void;
 }
 
 /** Three-dot trigger with a small popup menu. Escape and outside click close it. */
@@ -56,6 +58,7 @@ export const OverflowMenu: React.FC<OverflowMenuProps> = ({
   triggerBadge,
   compact = false,
   className = '',
+  onOpen,
 }) => {
   const [open, setOpen] = useState<boolean>(false);
   const [expandedKeys, setExpandedKeys] = useState<ReadonlySet<string>>(() => new Set());
@@ -187,7 +190,10 @@ export const OverflowMenu: React.FC<OverflowMenuProps> = ({
         aria-controls={open ? menuId : undefined}
         onClick={() => {
           if (open) close();
-          else setOpen(true);
+          else {
+            setOpen(true);
+            onOpen?.();
+          }
         }}
         className={
           triggerLabel

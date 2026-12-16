@@ -35,7 +35,7 @@ const AlbumToolbox: React.FC<ForEntity<'album'>> = ({ item, context, host, label
   const toolbox = useToolbox('album', item, context, host);
   return (
     <>
-      <OverflowMenu items={toolbox.items} label={label} compact={compact} triggerIcon={triggerIcon} className={className} />
+      <OverflowMenu items={toolbox.items} label={label} compact={compact} triggerIcon={triggerIcon} className={className} onOpen={toolbox.onMenuOpen} />
       {item !== null && <ToolboxDialogs entity="album" item={item} host={host} toolbox={toolbox} />}
     </>
   );
@@ -45,7 +45,7 @@ const ArtistToolbox: React.FC<ForEntity<'artist'>> = ({ item, context, host, lab
   const toolbox = useToolbox('artist', item, context, host);
   return (
     <>
-      <OverflowMenu items={toolbox.items} label={label} compact={compact} triggerIcon={triggerIcon} className={className} />
+      <OverflowMenu items={toolbox.items} label={label} compact={compact} triggerIcon={triggerIcon} className={className} onOpen={toolbox.onMenuOpen} />
       {item !== null && <ToolboxDialogs entity="artist" item={item} host={host} toolbox={toolbox} />}
     </>
   );
@@ -55,7 +55,7 @@ const TrackToolbox: React.FC<ForEntity<'track'>> = ({ item, context, host, label
   const toolbox = useToolbox('track', item, context, host);
   return (
     <>
-      <OverflowMenu items={toolbox.items} label={label} compact={compact} triggerIcon={triggerIcon} className={className} />
+      <OverflowMenu items={toolbox.items} label={label} compact={compact} triggerIcon={triggerIcon} className={className} onOpen={toolbox.onMenuOpen} />
       {item !== null && <ToolboxDialogs entity="track" item={item} host={host} toolbox={toolbox} />}
     </>
   );
@@ -63,7 +63,7 @@ const TrackToolbox: React.FC<ForEntity<'track'>> = ({ item, context, host, label
 
 const LibraryToolbox: React.FC<ForEntity<'library'>> = ({ item, context, host, label, compact = false, triggerIcon, className }) => {
   const toolbox = useToolbox('library', item, context, host);
-  return <OverflowMenu items={toolbox.items} label={label} compact={compact} triggerIcon={triggerIcon} className={className} />;
+  return <OverflowMenu items={toolbox.items} label={label} compact={compact} triggerIcon={triggerIcon} className={className} onOpen={toolbox.onMenuOpen} />;
 };
 
 /**
