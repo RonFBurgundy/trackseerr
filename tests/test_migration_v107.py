@@ -54,6 +54,7 @@ def test_fresh_db_has_media_servers_table(tmp_path: Path) -> None:
             "path_mapping_json",
             "sort_order",
             "created_at",
+            "link_url",
             "updated_at",
         }
         cur.execute(
