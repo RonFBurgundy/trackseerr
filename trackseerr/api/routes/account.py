@@ -18,7 +18,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, R
 from pydantic import BaseModel, Field
 
 from trackseerr import favorite_ratings, geocode, local_auth
-from trackseerr.api.dependencies import get_config, get_current_user, get_db, get_discovery_client
+from trackseerr.api.dependencies import get_config, get_current_user, get_current_user_or_api_key, get_db, get_discovery_client
 from trackseerr.api.schemas.account import (
     CalendarFeedCreated,
     CalendarFeedStatus,
@@ -85,6 +85,20 @@ class PasswordAndCodeRequest(BaseModel):
 def account_user(current_user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
     if current_user.get("via_api_key") or str(current_user.get("id")) in _NON_ACCOUNT_IDS:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account endpoints require a user session")
+    return current_user
+
+
+def account_user_or_acting_key(
+    current_user: dict[str, Any] = Depends(get_current_user_or_api_key),
+) -> dict[str, Any]:
+    """A session user, or an API-key caller that named a real account with ``X-Api-User``.
+
+    The bare key (acting as the oldest admin) is refused: these routes touch one person's own data.
+    """
+    if str(current_user.get("id")) in _NON_ACCOUNT_IDS:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account endpoints require a user session")
+    if current_user.get("via_api_key") and not current_user.get("api_key_acting_user"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Name the account with X-Api-User")
     return current_user
 
 
@@ -161,7 +175,7 @@ def _auto_approve(user: dict[str, Any], config: Config) -> dict[str, bool]:
 def get_account(
     db: Database = Depends(get_db),
     config: Config = Depends(get_config),
-    current_user: dict[str, Any] = Depends(account_user),
+    current_user: dict[str, Any] = Depends(account_user_or_acting_key),
 ) -> dict[str, Any]:
     stored = db.get_user(current_user["id"])
     if stored is None:
@@ -183,7 +197,7 @@ def get_account(
 @router.get("/location", response_model=ConcertLocationResponse, response_model_exclude_unset=True)
 def get_location(
     db: Database = Depends(get_db),
-    current_user: dict[str, Any] = Depends(account_user),
+    current_user: dict[str, Any] = Depends(account_user_or_acting_key),
 ) -> dict[str, Any]:
     return {"location": db.get_concert_location(current_user["id"])}
 
@@ -192,7 +206,7 @@ def get_location(
 def put_location(
     body: ConcertLocationUpdate,
     db: Database = Depends(get_db),
-    current_user: dict[str, Any] = Depends(account_user),
+    current_user: dict[str, Any] = Depends(account_user_or_acting_key),
 ) -> dict[str, Any]:
     try:
         saved = db.set_concert_location(
@@ -247,7 +261,7 @@ def delete_calendar_feed(
 @router.get("/location/search", response_model=PlaceSearchResponse, response_model_exclude_unset=True)
 def search_location(
     q: str = Query(..., max_length=100),
-    current_user: dict[str, Any] = Depends(account_user),
+    current_user: dict[str, Any] = Depends(account_user_or_acting_key),
 ) -> dict[str, Any]:
     try:
         results = geocode.search_places(q)
@@ -421,7 +435,7 @@ def _rebuild_for_me(db: Database, config: Config, discovery: DiscoveryClient, us
 def get_favorite_artists(
     db: Database = Depends(get_db),
     config: Config = Depends(get_config),
-    current_user: dict[str, Any] = Depends(account_user),
+    current_user: dict[str, Any] = Depends(account_user_or_acting_key),
 ) -> dict[str, Any]:
     return _favorites_payload(db, current_user["id"], config)
 
@@ -431,7 +445,7 @@ def get_favorite_artists(
 )
 def get_favorite_artist_ratings(
     db: Database = Depends(get_db),
-    current_user: dict[str, Any] = Depends(account_user),
+    current_user: dict[str, Any] = Depends(account_user_or_acting_key),
 ) -> list[dict[str, Any]]:
     """What happened to each of the signed-in user's picks on each server (only their own rows)."""
     return db.list_favorite_rating_status(current_user["id"])
@@ -444,7 +458,7 @@ def put_favorite_artists(
     db: Database = Depends(get_db),
     config: Config = Depends(get_config),
     discovery: DiscoveryClient = Depends(get_discovery_client),
-    current_user: dict[str, Any] = Depends(account_user),
+    current_user: dict[str, Any] = Depends(account_user_or_acting_key),
 ) -> dict[str, Any]:
     try:
         db.replace_favorite_artists(current_user["id"], [a.model_dump() for a in body.artists])
@@ -462,7 +476,7 @@ def put_favorite_artists(
 def skip_onboarding(
     db: Database = Depends(get_db),
     config: Config = Depends(get_config),
-    current_user: dict[str, Any] = Depends(account_user),
+    current_user: dict[str, Any] = Depends(account_user_or_acting_key),
 ) -> dict[str, Any]:
     db.mark_onboarding_done(current_user["id"])
     return _favorites_payload(db, current_user["id"], config)
@@ -521,7 +535,7 @@ def favorite_artist_suggestions(
     seed: list[str] = Query(default=[], max_length=10),
     db: Database = Depends(get_db),
     discovery: DiscoveryClient = Depends(get_discovery_client),
-    current_user: dict[str, Any] = Depends(account_user),
+    current_user: dict[str, Any] = Depends(account_user_or_acting_key),
 ) -> list[dict[str, str]]:
     """Deezer artist search for ``q``; with no ``q``, artists related to the user's picks (or the ``seed`` names)."""
     try:

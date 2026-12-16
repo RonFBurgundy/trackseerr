@@ -224,3 +224,95 @@ def test_api_key_without_admin_refused_403_on_requests_and_layout(env):
     )
     assert r_layout.status_code == 403
     assert db.conn.execute("SELECT COUNT(*) FROM discover_row_prefs WHERE user_id = 'api_key_user'").fetchone()[0] == 0
+
+
+# --- account routes: the key may act as a NAMED user on profile, city and favourite-artist routes ---
+
+_ACTING_ROUTES = [
+    ("GET", "/api/account", None),
+    ("GET", "/api/account/location", None),
+    ("PUT", "/api/account/location", {"label": "Oslo", "latitude": 59.9, "longitude": 10.7}),
+    ("GET", "/api/account/location/search?q=oslo", None),
+    ("GET", "/api/account/favorite-artists", None),
+    ("PUT", "/api/account/favorite-artists", {"artists": [{"name": "Band"}]}),
+    ("GET", "/api/account/favorite-artists/suggestions?q=band", None),
+    ("GET", "/api/account/favorite-artists/ratings", None),
+    ("POST", "/api/account/onboarding/skip", None),
+]
+
+_SESSION_ONLY_ROUTES = [
+    ("POST", "/api/account/password", {"current_password": "a", "new_password": "bbbbbbbbbbbb"}),
+    ("POST", "/api/account/mfa/setup", None),
+    ("POST", "/api/account/mfa/confirm", {"code": "123456"}),
+    ("POST", "/api/account/mfa/disable", {"password": "a", "code": "123456"}),
+    ("POST", "/api/account/mfa/recovery-codes", {"password": "a", "code": "123456"}),
+    ("GET", "/api/account/calendar-feed", None),
+    ("POST", "/api/account/calendar-feed", None),
+    ("DELETE", "/api/account/calendar-feed", None),
+    ("DELETE", "/api/account/location", None),
+]
+
+
+@pytest.fixture
+def acct(env, monkeypatch):
+    from unittest.mock import MagicMock
+
+    from trackseerr import geocode
+    from trackseerr.api.dependencies import get_discovery_client
+
+    env["db"].upsert_user("1002", "Bob", "b@x.tv", is_admin=False)
+    discovery = MagicMock()
+    discovery.search_artists.return_value = []
+    env["client"].app.dependency_overrides[get_discovery_client] = lambda: discovery
+    monkeypatch.setattr(geocode, "search_places", lambda q: [])
+    return env
+
+
+def _call(env, method, path, body, headers):
+    return env["client"].request(method, path, json=body, headers=headers)
+
+
+@pytest.mark.parametrize("method,path,body", _ACTING_ROUTES)
+def test_acting_key_reaches_account_route(acct, method, path, body):
+    res = _call(acct, method, path, body, {**acct["key"], "X-Api-User": "1001"})
+    assert res.status_code == 200, res.text
+
+
+@pytest.mark.parametrize("method,path,body", _ACTING_ROUTES)
+def test_bare_key_refused_on_account_route(acct, method, path, body):
+    res = _call(acct, method, path, body, acct["key"])
+    assert res.status_code == 403 and res.json()["detail"] == "Name the account with X-Api-User"
+
+
+@pytest.mark.parametrize("method,path,body", _ACTING_ROUTES)
+def test_unknown_and_disabled_x_api_user_on_account_route(acct, method, path, body):
+    assert _call(acct, method, path, body, {**acct["key"], "X-Api-User": "nobody"}).status_code == 401
+    assert _call(acct, method, path, body, {**acct["key"], "X-Api-User": "ghost"}).status_code == 403
+
+
+@pytest.mark.parametrize("method,path,body", _SESSION_ONLY_ROUTES)
+def test_session_only_account_routes_refuse_acting_key(acct, method, path, body):
+    res = _call(acct, method, path, body, {**acct["key"], "X-Api-User": "1001"})
+    assert res.status_code in (401, 403)
+    assert _call(acct, method, path, body, acct["key"]).status_code in (401, 403)
+
+
+def test_acting_key_favourites_belong_to_named_user_only(acct):
+    key_a = {**acct["key"], "X-Api-User": "alice"}
+    res = acct["client"].put("/api/account/favorite-artists", json={"artists": [{"name": "Radiohead"}]}, headers=key_a)
+    assert res.status_code == 200, res.text
+    seen = acct["client"].get("/api/account/favorite-artists", headers=_session(acct, "1001")).json()
+    assert [a["name"] for a in seen["artists"]] == ["Radiohead"]
+    other = acct["client"].get("/api/account/favorite-artists", headers=_session(acct, "1002")).json()
+    assert other["artists"] == []
+    assert acct["client"].get("/api/account", headers=key_a).json()["id"] == "1001"
+
+
+def test_acting_key_location_and_session_still_work(acct):
+    key_b = {**acct["key"], "X-Api-User": "1002"}
+    body = {"label": "Oslo", "latitude": 59.9, "longitude": 10.7}
+    assert acct["client"].put("/api/account/location", json=body, headers=key_b).status_code == 200
+    got = acct["client"].get("/api/account/location", headers=_session(acct, "1002")).json()
+    assert got["location"]["label"] == "Oslo"
+    assert acct["client"].get("/api/account/location", headers=_session(acct, "1001")).json()["location"] is None
+    assert acct["client"].get("/api/account", headers=_session(acct, "1001")).status_code == 200
