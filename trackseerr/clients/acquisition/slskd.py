@@ -12,6 +12,7 @@ import httpx
 
 from trackseerr.clients.acquisition.base import AcquisitionDriver, PeerUnavailableError
 from trackseerr.models import AcquisitionSearchResult, DownloadStatus
+from trackseerr.read_only import is_read_only, log_blocked
 from trackseerr.security import is_safe_service_url
 
 logger = logging.getLogger(__name__)
@@ -251,6 +252,27 @@ class SlskdDriver(AcquisitionDriver):
         except Exception as e:
             logger.warning("slskd reconnect unexpected error: %s: %s", type(e).__name__, e)
             return False
+
+    def rescan_shares(self) -> bool:
+        """Asks slskd to rescan its shared folders (``PUT /api/v0/shares``); True when a scan started or one is already running."""
+        if is_read_only():
+            log_blocked("slskd share rescan")
+            return False
+        if not is_safe_service_url(self.host_url):
+            return False
+        try:
+            with httpx.Client(timeout=self.timeout) as client:
+                resp = client.put(f"{self.host_url}/api/v0/shares", headers=self._headers())
+        except (httpx.HTTPError, ValueError) as e:
+            logger.warning("slskd share rescan error: %s: %s", type(e).__name__, e)
+            return False
+        if 200 <= resp.status_code < 300 or resp.status_code == 409:
+            return True
+        if resp.status_code in (401, 403):
+            logger.warning("slskd share rescan refused (HTTP %d): slskd API key needs write access", resp.status_code)
+            return False
+        logger.warning("slskd share rescan failed: HTTP %d: %s", resp.status_code, resp.text[:120])
+        return False
 
     def search(
         self,

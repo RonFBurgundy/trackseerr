@@ -25,7 +25,7 @@ from trackseerr.api.schemas.system import (
     TaskProgress,
     TaskRunItem,
 )
-from trackseerr import art_pipeline, concert_refresh, inbox, library_health, pack_scanner, process_stats, recycle_bin, seed_cleanup
+from trackseerr import art_pipeline, concert_refresh, slskd_share_rescan, inbox, library_health, pack_scanner, process_stats, recycle_bin, seed_cleanup
 from trackseerr.acquisition_worker import acquisition_worker
 from trackseerr.update_check import (
     run_update_check,
@@ -153,6 +153,7 @@ _MANUAL_RUNNABLE = {
     "playlist_request_repair",
     "quality_cutoff_recheck",
     "slskd_soften_peer_blocks",
+    "slskd_share_rescan",
     "library_self_heal",
     "library_retag",
 }
@@ -328,6 +329,7 @@ def get_all_scheduled_tasks(
         "mb_release_match": ("running" if "mb_release_match" in _running_tasks else "idle", None, False),
         "playlist_request_repair": ("running" if "playlist_request_repair" in _running_tasks else "idle", None, False),
         "quality_cutoff_recheck": ("running" if "quality_cutoff_recheck" in _running_tasks else "idle", None, False),
+        "slskd_share_rescan": ("running" if "slskd_share_rescan" in _running_tasks else "idle", None, False),
         "slskd_soften_peer_blocks": ("running" if "slskd_soften_peer_blocks" in _running_tasks else "idle", None, False),
         "library_self_heal": (
             "running"
@@ -995,6 +997,13 @@ def run_scheduled_task(  # noqa: C901, PLR0915
             run.message = ", ".join(f"{k}={v}" for k, v in counts.items())
 
         _run_manual(db, task_id, "ManualSlskdSoftenPeerBlocksTask", _soften, cancellable=False)
+
+    elif task_id == "slskd_share_rescan":
+        def _rescan(run: RunHandle) -> None:
+            ok, failed = slskd_share_rescan.run_now(db)
+            run.message = f"asked={ok}, failed={failed}" if (ok or failed) else "no slskd client to rescan"
+
+        _run_manual(db, task_id, "ManualSlskdShareRescanTask", _rescan, cancellable=False)
 
     elif task_id == "library_self_heal":
         with _tasks_lock:

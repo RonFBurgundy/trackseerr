@@ -15,6 +15,7 @@ from typing import Any
 import requests
 
 from trackseerr.itunes_import import apply_mappings
+from trackseerr import slskd_share_rescan
 from trackseerr.media_servers import registry
 from trackseerr.media_servers.base import (
     MediaServer,
@@ -462,6 +463,11 @@ def request_library_refresh(
     paths: Iterable[str] | None = None,
     db: Any = None,
 ) -> None:
+    # Soulseek's share index goes stale with every file change; this runs even with no media server configured.
+    try:
+        slskd_share_rescan.request_rescan(reason, db=db)
+    except slskd_share_rescan.ShareRescanError as exc:
+        logger.warning("Could not schedule a Soulseek share rescan: %s", safe_exc(exc))
     if registry.is_installed():
         for rec, adapter in registry.media_servers(registry.ROLE_REFRESH):
             try:
@@ -501,6 +507,7 @@ def flush_now() -> bool:
 def reset_for_tests() -> None:
     global _window_minutes
     _window_minutes = None
+    slskd_share_rescan.reset_for_tests()
     _scheduler.reset_for_tests()
     with _schedulers_lock:
         schedulers = list(_schedulers.values())
