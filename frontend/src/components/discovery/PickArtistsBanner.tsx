@@ -6,38 +6,65 @@ export interface PickArtistsBannerProps {
   onStart: () => void;
   onDismiss: () => void;
   isDismissing?: boolean;
+  artUrls: string[];
+  onSetupListenBrainz?: () => void;
 }
 
-/** One wide promo card that sits in the feed like a row and invites the user to pick favourite artists. */
-export const PickArtistsBanner: React.FC<PickArtistsBannerProps> = ({ onStart, onDismiss, isDismissing = false }) => (
-  <MachinedCard className="relative border-l-2 border-l-[var(--accent-amber)] p-4 sm:p-5 sm:min-h-[9rem]">
-    <div className="absolute right-2 top-2">
-      <TapeDeckButton
+/** One wide hero card at the top of the feed that invites the user to pick favourite artists. */
+export const PickArtistsBanner: React.FC<PickArtistsBannerProps> = ({
+  onStart,
+  onDismiss,
+  isDismissing = false,
+  artUrls,
+  onSetupListenBrainz,
+}) => {
+  const tiles = artUrls.slice(0, 4);
+  return (
+    <MachinedCard className="relative overflow-hidden">
+      <button
         type="button"
-        size="sm"
         onClick={onDismiss}
         disabled={isDismissing}
         aria-label="Not now"
         title="Not now"
-        icon={<X className="h-3.5 w-3.5" />}
-      />
-    </div>
-    <div className="flex h-full flex-col gap-4 pr-10 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
-      <div className="flex min-w-0 items-start gap-4">
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[4px] border border-[var(--accent-amber)]/40 bg-[var(--accent-amber)]/10 text-[var(--accent-amber)]">
-          <Heart className="h-5 w-5" />
+        className="absolute right-1.5 top-1.5 z-10 p-1 text-neutral-500 hover:text-neutral-200 disabled:opacity-50"
+      >
+        <X className="h-4 w-4" />
+      </button>
+      <div className="grid grid-cols-[7rem_minmax(0,1fr)] gap-x-3 p-2 sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-x-4 sm:p-4">
+        <div className="relative flex h-28 w-28 items-center justify-center overflow-hidden rounded-[4px] border-2 border-[#e5a00d]/70 bg-[#1a1a1a] shadow-xl sm:h-36 sm:w-36">
+          {tiles.length >= 4 ? (
+            <div className="grid h-full w-full grid-cols-2 grid-rows-2">
+              {tiles.map((url) => (
+                <img key={url} src={url} alt="" width={72} height={72} loading="lazy" decoding="async" className="h-full w-full object-cover" />
+              ))}
+            </div>
+          ) : (
+            <Heart className="h-10 w-10 text-[#e5a00d]" />
+          )}
         </div>
-        <div className="min-w-0 space-y-1">
-          <h3 className="text-base font-semibold text-neutral-100 sm:text-lg">Make Discover yours</h3>
-          <p className="text-sm text-neutral-400">
-            Pick a few artists you love and we'll tune your recommendations and mixes to your taste. Takes about a
-            minute.
+        <div className="flex min-w-0 flex-col justify-between gap-2 pr-8">
+          <div className="min-w-0">
+            <span className="font-mono text-micro uppercase tracking-widest text-[#e5a00d]">For you</span>
+            <h2 className="font-mono text-[length:calc(17px*var(--text-scale,1))] font-black leading-tight tracking-tight text-white sm:text-3xl">
+              Make Discover yours
+            </h2>
+          </div>
+          <p className="line-clamp-2 text-sm text-neutral-300">
+            Pick a few artists you love and we'll tune your picks and mixes.
           </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <TapeDeckButton size="sm" variant="amber" onClick={onStart} icon={<Heart className="h-3.5 w-3.5" />}>
+              Pick artists
+            </TapeDeckButton>
+            {onSetupListenBrainz && (
+              <TapeDeckButton size="sm" onClick={onSetupListenBrainz}>
+                Connect ListenBrainz
+              </TapeDeckButton>
+            )}
+          </div>
         </div>
       </div>
-      <TapeDeckButton type="button" size="sm" active onClick={onStart} className="w-full shrink-0 sm:w-auto">
-        Pick artists
-      </TapeDeckButton>
-    </div>
-  </MachinedCard>
-);
+    </MachinedCard>
+  );
+};

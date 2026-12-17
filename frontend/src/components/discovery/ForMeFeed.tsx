@@ -238,6 +238,27 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
 
   const needs = tasteSetupNeeds(setup);
   const showTasteSetup = needs.listenbrainz && Boolean(onSetupListenBrainz);
+  const bannerShown = Boolean(showPickBanner && onPickArtists && onDismissPickBanner);
+  const bannerArtUrls = useMemo(() => {
+    const seen = new Set<string>();
+    const urls: string[] = [];
+    const collect = (artistsOnly: boolean): void => {
+      for (const row of rows) {
+        for (const item of row.items) {
+          if (urls.length >= 4) return;
+          if (artistsOnly && item.type !== 'artist') continue;
+          const url = item.cover_url;
+          if (url && !seen.has(url)) {
+            seen.add(url);
+            urls.push(url);
+          }
+        }
+      }
+    };
+    collect(true);
+    collect(false);
+    return urls;
+  }, [rows]);
 
   return (
     <div ref={setFeedEl} className={`space-y-6 ${mode === 'scroll' ? 'pb-[45vh]' : 'pb-6'}`}>
@@ -290,15 +311,15 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
       {!isLoading && rows.length > 0 && (
         <div className="space-y-8">
           {showPickBanner && onPickArtists && onDismissPickBanner && (
-            <FeedRowFrame rowKey="pick-artists" title="For you" isFocused={false} registerRowRef={registerRowRef} fullWidth>
-              <PickArtistsBanner
-                onStart={onPickArtists}
-                onDismiss={onDismissPickBanner}
-                isDismissing={isDismissingPickBanner}
-              />
-            </FeedRowFrame>
+            <PickArtistsBanner
+              onStart={onPickArtists}
+              onDismiss={onDismissPickBanner}
+              isDismissing={isDismissingPickBanner}
+              artUrls={bannerArtUrls}
+              onSetupListenBrainz={showTasteSetup ? onSetupListenBrainz : undefined}
+            />
           )}
-          {showTasteSetup && (
+          {showTasteSetup && !bannerShown && (
             <FeedRowFrame rowKey="taste-setup" title="Make Discover yours" isFocused={false} registerRowRef={registerRowRef} fullWidth>
               <TasteSetupLine
                 showListenBrainz
