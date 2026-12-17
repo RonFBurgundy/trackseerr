@@ -316,7 +316,7 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
               onDismiss={onDismissPickBanner}
               isDismissing={isDismissingPickBanner}
               artUrls={bannerArtUrls}
-              onSetupListenBrainz={showTasteSetup ? onSetupListenBrainz : undefined}
+              listenBrainz={onSetupListenBrainz && setup ? { connected: setup.listenbrainz_connected, onSetup: onSetupListenBrainz } : undefined}
             />
           )}
           {showTasteSetup && !bannerShown && (

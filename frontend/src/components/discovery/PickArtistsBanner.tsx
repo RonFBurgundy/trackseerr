@@ -1,5 +1,5 @@
 import React from 'react';
-import { Heart, X } from 'lucide-react';
+import { Check, Heart, X } from 'lucide-react';
 import { MachinedCard, TapeDeckButton } from '@/components/ui';
 
 export interface PickArtistsBannerProps {
@@ -7,7 +7,7 @@ export interface PickArtistsBannerProps {
   onDismiss: () => void;
   isDismissing?: boolean;
   artUrls: string[];
-  onSetupListenBrainz?: () => void;
+  listenBrainz?: { connected: boolean; onSetup: () => void };
 }
 
 /** One wide hero card at the top of the feed that invites the user to pick favourite artists. */
@@ -16,7 +16,7 @@ export const PickArtistsBanner: React.FC<PickArtistsBannerProps> = ({
   onDismiss,
   isDismissing = false,
   artUrls,
-  onSetupListenBrainz,
+  listenBrainz,
 }) => {
   const tiles = artUrls.slice(0, 4);
   return (
@@ -50,19 +50,34 @@ export const PickArtistsBanner: React.FC<PickArtistsBannerProps> = ({
               Make Discover yours
             </h2>
           </div>
-          <p className="line-clamp-2 text-sm text-neutral-300">
+          <p className="text-sm text-neutral-300">
             Pick a few artists you love and we'll tune your picks and mixes.
           </p>
-          <div className="flex flex-wrap items-center gap-2">
-            <TapeDeckButton size="sm" variant="amber" onClick={onStart} icon={<Heart className="h-3.5 w-3.5" />}>
-              Pick artists
+        </div>
+        <div className="col-span-2 mt-2 grid grid-cols-2 gap-2 sm:mt-3">
+          <TapeDeckButton
+            size="sm"
+            variant="amber"
+            onClick={onStart}
+            icon={<Heart className="h-3.5 w-3.5" />}
+            className={listenBrainz ? 'w-full justify-center' : 'col-span-2 w-full justify-center'}
+          >
+            Pick artists
+          </TapeDeckButton>
+          {listenBrainz && (listenBrainz.connected ? (
+            <TapeDeckButton
+              size="sm"
+              disabled
+              icon={<Check className="h-3.5 w-3.5 text-emerald-400" />}
+              className="w-full justify-center"
+            >
+              ListenBrainz connected
             </TapeDeckButton>
-            {onSetupListenBrainz && (
-              <TapeDeckButton size="sm" onClick={onSetupListenBrainz}>
-                Connect ListenBrainz
-              </TapeDeckButton>
-            )}
-          </div>
+          ) : (
+            <TapeDeckButton size="sm" onClick={listenBrainz.onSetup} className="w-full justify-center">
+              Connect ListenBrainz
+            </TapeDeckButton>
+          ))}
         </div>
       </div>
     </MachinedCard>
