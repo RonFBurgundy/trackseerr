@@ -619,6 +619,19 @@ def revoke_admin_user_sessions(
     return {"status": "success", "id": user_id}
 
 
+@router.post("/users/{user_id}/reset-onboarding", response_model=AdminUserAck, response_model_exclude_unset=True)
+def reset_admin_user_onboarding(
+    user_id: str,
+    actor: dict[str, Any] = Depends(admin_core_user),
+    db: Database = Depends(get_db),
+) -> dict[str, Any]:
+    """Shows the pick-artists prompt again for this user; their saved picks are left alone."""
+    _require_row(db, user_id)
+    db.reset_onboarding(user_id)
+    logger.info("Admin %s reset the pick-artists prompt for user %s", actor.get("id"), user_id)
+    return {"status": "success", "id": user_id}
+
+
 @router.delete("/users/{user_id}", response_model=AdminUserAck, response_model_exclude_unset=True)
 def delete_admin_user(
     user_id: str,

@@ -76,6 +76,12 @@ class FavoriteArtistStoreMixin:
             )
             self.conn.commit()
 
+    def reset_onboarding(self, user_id: str) -> None:
+        """Clears the onboarding mark so the pick-artists prompt shows again; picks are kept."""
+        with self._lock:
+            self.conn.execute("UPDATE users SET onboarding_done_at = NULL WHERE id = ?", (str(user_id),))
+            self.conn.commit()
+
     def onboarding_done_at(self, user_id: str) -> str | None:
         with self._lock:
             row = self.conn.execute("SELECT onboarding_done_at FROM users WHERE id = ?", (str(user_id),)).fetchone()
