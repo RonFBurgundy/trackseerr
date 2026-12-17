@@ -1,5 +1,5 @@
 import React from 'react';
-import { Check, Heart, X } from 'lucide-react';
+import { Check, Heart, Radio, X } from 'lucide-react';
 import { MachinedCard, TapeDeckButton } from '@/components/ui';
 
 export interface PickArtistsBannerProps {
@@ -71,11 +71,22 @@ export const PickArtistsBanner: React.FC<PickArtistsBannerProps> = ({
               icon={<Check className="h-3.5 w-3.5 text-emerald-400" />}
               className="w-full justify-center"
             >
-              ListenBrainz connected
+              <span className="overflow-hidden whitespace-nowrap">
+                <span className="sm:hidden">Connected</span>
+                <span className="hidden sm:inline">ListenBrainz connected</span>
+              </span>
             </TapeDeckButton>
           ) : (
-            <TapeDeckButton size="sm" onClick={listenBrainz.onSetup} className="w-full justify-center">
-              Connect ListenBrainz
+            <TapeDeckButton
+              size="sm"
+              onClick={listenBrainz.onSetup}
+              icon={<Radio className="h-3.5 w-3.5" />}
+              className="w-full justify-center"
+            >
+              <span className="overflow-hidden whitespace-nowrap">
+                <span className="sm:hidden">ListenBrainz</span>
+                <span className="hidden sm:inline">Connect ListenBrainz</span>
+              </span>
             </TapeDeckButton>
           ))}
         </div>
