@@ -52,9 +52,6 @@ export interface DiscoverViewProps {
 
 const DISCOVER_HOME: DiscoverRoute = { tab: 'discover' };
 
-// Closing the pick-your-artists prompt without saving or skipping hides it until the page is reloaded.
-let pickArtistsDismissedThisSession = false;
-
 export const DiscoverView: React.FC<DiscoverViewProps> = ({
   discovery,
   route,
@@ -87,11 +84,16 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   });
   const favorites = useFavoriteArtists();
   const [pickerEditOpen, setPickerEditOpen] = useState<boolean>(false);
-  const [pickDismissed, setPickDismissed] = useState<boolean>(pickArtistsDismissedThisSession);
-  const closePickArtists = useCallback((): void => {
-    pickArtistsDismissedThisSession = true;
-    setPickDismissed(true);
-  }, []);
+  const [dismissingPicks, setDismissingPicks] = useState<boolean>(false);
+  const { skip: skipFavorites } = favorites;
+  const dismissPickBanner = useCallback(async (): Promise<void> => {
+    setDismissingPicks(true);
+    try {
+      if (!(await skipFavorites())) showToast(favorites.error ?? 'Could not hide this', 'error');
+    } finally {
+      setDismissingPicks(false);
+    }
+  }, [skipFavorites, showToast, favorites.error]);
   const forMe = useForMe(discovery.category === 'feed' && !route.artistId && !route.forMeRow, onDropOptimistic);
 
   const { category, query, refresh: refreshDiscovery } = discovery;
@@ -297,17 +299,11 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
       {discovery.category === 'feed' && !route.forMeRow && <RefreshBinding onRefresh={async () => { await Promise.all([forMe.reload(), reloadShows()]); }} />}
       {toastBanner}
       <PickArtistsModal
-        isOpen={
-          pickerEditOpen ||
-          (favorites.data !== null && !favorites.data.onboarding_done && !pickDismissed && !route.forMeRow)
-        }
+        isOpen={pickerEditOpen}
         onClose={() => {
-          if (pickerEditOpen) {
-            setPickerEditOpen(false);
-            void reloadForMe();
-          } else {
-            closePickArtists();
-          }
+          setPickerEditOpen(false);
+          void reloadForMe();
+          void favorites.reload();
         }}
         favorites={favorites}
         mode={favorites.data?.onboarding_done ? 'edit' : 'onboarding'}
@@ -356,6 +352,9 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             onOpenAccount={() => onNavigate({ tab: 'settings', sub: 'account' })}
             setup={forMe.setup}
             onPickArtists={() => setPickerEditOpen(true)}
+            showPickBanner={favorites.data !== null && !favorites.data.onboarding_done}
+            onDismissPickBanner={() => void dismissPickBanner()}
+            isDismissingPickBanner={dismissingPicks}
             onSetupListenBrainz={() => onNavigate(settingsRouteFor('requests', 'scrobbling'))}
             onOpenTasks={isAdmin ? () => onNavigate(settingsRouteFor('system', 'tasks')) : undefined}
             onViewMore={(key) => onNavigate({ tab: 'discover', forMeRow: key })}
