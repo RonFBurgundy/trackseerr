@@ -10,7 +10,7 @@ import { CustomizeRowsModal } from './CustomizeRowsModal';
 import { DiscoveryCard } from './DiscoveryCard';
 import { FeedRowFrame } from './FeedRowFrame';
 import { PickArtistsBanner } from './PickArtistsBanner';
-import { TasteSetupLine, tasteSetupNeeds } from './TasteSetupLine';
+import { tasteSetupNeeds } from './TasteSetupLine';
 import { ViewMoreCard } from './ViewMoreCard';
 import { resolveItemStatus } from './itemStatus';
 
@@ -55,6 +55,8 @@ export interface ForMeFeedProps {
   onOpenTasks?: () => void;
   isAdmin?: boolean;
 }
+
+const LB_PROMPT_DISMISSED_KEY = 'trackseerr.discover.lbPromptDismissed';
 
 interface ForMeRowSectionProps {
   row: ForMeRow;
@@ -182,6 +184,22 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
   isAdmin = false,
 }) => {
   const [isCustomizeOpen, setIsCustomizeOpen] = useState(false);
+  const [lbPromptDismissed, setLbPromptDismissed] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(LB_PROMPT_DISMISSED_KEY) === '1';
+    } catch (err) {
+      console.warn('Could not read the ListenBrainz prompt dismissal', err);
+      return false;
+    }
+  });
+  const dismissLbPrompt = useCallback(() => {
+    setLbPromptDismissed(true);
+    try {
+      window.localStorage.setItem(LB_PROMPT_DISMISSED_KEY, '1');
+    } catch (err) {
+      console.warn('Could not remember the ListenBrainz prompt dismissal', err);
+    }
+  }, []);
   const containerRef = useRef<HTMLElement | null>(null);
   const rowRefs = useRef<Map<string, HTMLElement>>(new Map());
 
@@ -319,13 +337,12 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
               listenBrainz={onSetupListenBrainz && setup ? { connected: setup.listenbrainz_connected, onSetup: onSetupListenBrainz } : undefined}
             />
           )}
-          {showTasteSetup && !bannerShown && (
-            <FeedRowFrame rowKey="taste-setup" title="Make Discover yours" isFocused={false} registerRowRef={registerRowRef} fullWidth>
-              <TasteSetupLine
-                showListenBrainz
-                onSetupListenBrainz={() => onSetupListenBrainz?.()}
-              />
-            </FeedRowFrame>
+          {showTasteSetup && !bannerShown && !lbPromptDismissed && (
+            <PickArtistsBanner
+              onDismiss={dismissLbPrompt}
+              artUrls={bannerArtUrls}
+              listenBrainz={{ connected: false, onSetup: () => onSetupListenBrainz?.() }}
+            />
           )}
           {rows.map((row) => row.kind === 'shows' ? (
             <React.Fragment key={row.key}>{renderShowsRow(row)}</React.Fragment>

@@ -3,7 +3,7 @@ import { Check, Heart, Radio, X } from 'lucide-react';
 import { MachinedCard, TapeDeckButton } from '@/components/ui';
 
 export interface PickArtistsBannerProps {
-  onStart: () => void;
+  onStart?: () => void;
   onDismiss: () => void;
   isDismissing?: boolean;
   artUrls: string[];
@@ -51,25 +51,29 @@ export const PickArtistsBanner: React.FC<PickArtistsBannerProps> = ({
             </h2>
           </div>
           <p className="text-sm text-neutral-300">
-            Pick a few artists you love and we'll tune your picks and mixes.
+            {onStart
+              ? "Pick a few artists you love and we'll tune your picks and mixes."
+              : 'Connect ListenBrainz and your listening will shape your picks and mixes.'}
           </p>
         </div>
         <div className="col-span-2 mt-2 grid grid-cols-2 gap-2 sm:mt-3">
-          <TapeDeckButton
-            size="sm"
-            variant="amber"
-            onClick={onStart}
-            icon={<Heart className="h-3.5 w-3.5" />}
-            className={listenBrainz ? 'w-full justify-center' : 'col-span-2 w-full justify-center'}
-          >
-            Pick artists
-          </TapeDeckButton>
+          {onStart && (
+            <TapeDeckButton
+              size="sm"
+              variant="amber"
+              onClick={onStart}
+              icon={<Heart className="h-3.5 w-3.5" />}
+              className={listenBrainz ? 'w-full justify-center' : 'col-span-2 w-full justify-center'}
+            >
+              Pick artists
+            </TapeDeckButton>
+          )}
           {listenBrainz && (listenBrainz.connected ? (
             <TapeDeckButton
               size="sm"
               disabled
               icon={<Check className="h-3.5 w-3.5 text-emerald-400" />}
-              className="w-full justify-center"
+              className={onStart ? 'w-full justify-center' : 'col-span-2 w-full justify-center'}
             >
               <span className="overflow-hidden whitespace-nowrap">
                 <span className="sm:hidden">Connected</span>
@@ -81,7 +85,7 @@ export const PickArtistsBanner: React.FC<PickArtistsBannerProps> = ({
               size="sm"
               onClick={listenBrainz.onSetup}
               icon={<Radio className="h-3.5 w-3.5" />}
-              className="w-full justify-center"
+              className={onStart ? 'w-full justify-center' : 'col-span-2 w-full justify-center'}
             >
               <span className="overflow-hidden whitespace-nowrap">
                 <span className="sm:hidden">ListenBrainz</span>
