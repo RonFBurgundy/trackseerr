@@ -485,6 +485,7 @@ def skip_onboarding(
 _SUGGEST_SEED_CAP = 5
 _SUGGEST_RELATED_FETCH = 12
 _SUGGEST_RESULT_CAP = 24
+_SUGGEST_TRENDING_CAP = 10
 
 
 def _suggestion(name: str, deezer_id: Any, image_url: Any) -> dict[str, str]:
@@ -529,6 +530,19 @@ def _related_suggestions(
     return out
 
 
+def _trending_suggestions(discovery: DiscoveryClient) -> list[dict[str, str]]:
+    out: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for art in discovery.get_chart_artists(_SUGGEST_TRENDING_CAP) or []:
+        name = str(art.get("name") or "")
+        clean = clean_library_name(name)
+        if not clean or clean in seen:
+            continue
+        seen.add(clean)
+        out.append(_suggestion(name, art.get("id"), art.get("picture")))
+    return out
+
+
 @router.get("/favorite-artists/suggestions", response_model=list[ArtistSuggestion])
 def favorite_artist_suggestions(
     q: str = Query("", max_length=200),
@@ -537,7 +551,10 @@ def favorite_artist_suggestions(
     discovery: DiscoveryClient = Depends(get_discovery_client),
     current_user: dict[str, Any] = Depends(account_user_or_acting_key),
 ) -> list[dict[str, str]]:
-    """Deezer artist search for ``q``; with no ``q``, artists related to the user's picks (or the ``seed`` names)."""
+    """Deezer artist search for ``q``; with no ``q``, artists related to the user's picks (or the ``seed`` names).
+
+    With no ``q``, no ``seed`` and no saved picks, falls back to trending Deezer chart artists.
+    """
     try:
         if q.strip():
             return _search_suggestions(discovery, q)
@@ -545,6 +562,8 @@ def favorite_artist_suggestions(
             seeds = [{"name": s.strip(), "deezer_id": ""} for s in seed if s.strip()]
         else:
             seeds = [{"name": a["name"], "deezer_id": a["deezer_id"]} for a in db.list_favorite_artists(current_user["id"])]
+        if not seeds:
+            return _trending_suggestions(discovery)
         return _related_suggestions(discovery, seeds)
     except (requests.RequestException, ValueError, KeyError) as exc:
         logger.warning("Favourite artist suggestions failed: %s", exc)

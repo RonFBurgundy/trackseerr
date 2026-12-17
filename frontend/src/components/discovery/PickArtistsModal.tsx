@@ -170,7 +170,7 @@ export const PickArtistsModal: React.FC<PickArtistsModalProps> = ({
   const seedsChanged = currentSeeds.join('\n') !== appliedSeeds.join('\n');
 
   useEffect(() => {
-    if (resultsMode === 'suggest') setSuggestions((prev) => mergeSuggestions(prev, results));
+    if (resultsMode === 'suggest' || resultsMode === 'trending') setSuggestions((prev) => mergeSuggestions(prev, results));
   }, [results, resultsMode]);
 
   const shown = searching ? results : suggestions;
@@ -311,12 +311,12 @@ export const PickArtistsModal: React.FC<PickArtistsModalProps> = ({
         )}
 
         <section
-          aria-label={searching ? 'Search results' : 'More like your picks'}
+          aria-label={searching ? 'Search results' : picks.length > 0 ? 'More like your picks' : 'Trending now'}
           className="flex min-h-0 flex-1 flex-col gap-2"
         >
           <div className="flex h-7 shrink-0 items-center justify-between gap-2">
             <h4 className="text-tiny font-mono uppercase tracking-wider text-[var(--text-secondary)]">
-              {searching ? 'Search results' : picks.length > 0 ? 'More like your picks' : ''}
+              {searching ? 'Search results' : picks.length > 0 ? 'More like your picks' : 'Trending now'}
             </h4>
             {!searching && seedsChanged && picks.length > 0 && (
               <TapeDeckButton type="button" size="sm" onClick={() => setAppliedSeeds(currentSeeds)}>

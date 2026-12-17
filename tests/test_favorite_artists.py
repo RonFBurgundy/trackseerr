@@ -156,6 +156,35 @@ def test_suggestions_seed_param_for_unsaved_picks(env) -> None:
     assert r.json() == [{"name": "Rel", "deezer_id": "9", "image_url": "p"}]
 
 
+def test_suggestions_trending_when_no_picks(env) -> None:
+    env.discovery.get_chart_artists.return_value = [
+        {"id": "1", "name": "Chart A", "picture": "p1"},
+        {"id": "2", "name": "Chart B", "picture": "p2"},
+    ]
+    r = env.tc.get("/api/account/favorite-artists/suggestions", headers=env.alice)
+    assert r.json() == [
+        {"name": "Chart A", "deezer_id": "1", "image_url": "p1"},
+        {"name": "Chart B", "deezer_id": "2", "image_url": "p2"},
+    ]
+    env.discovery.get_chart_artists.assert_called_once_with(10)
+    env.discovery.get_related_artists.assert_not_called()
+
+
+def test_suggestions_with_picks_skip_trending(env) -> None:
+    _put(env, env.alice, ["A"], deezer_id="")
+    env.discovery.search_artist.return_value = {"id": "deezer:artist:1"}
+    env.discovery.get_related_artists.return_value = [{"id": "10", "name": "A1", "picture": "p"}]
+    r = env.tc.get("/api/account/favorite-artists/suggestions", headers=env.alice)
+    assert [a["name"] for a in r.json()] == ["A1"]
+    env.discovery.get_chart_artists.assert_not_called()
+
+
+def test_suggestions_trending_failure_is_empty(env) -> None:
+    env.discovery.get_chart_artists.side_effect = requests.ConnectionError("down")
+    r = env.tc.get("/api/account/favorite-artists/suggestions", headers=env.alice)
+    assert r.status_code == 200 and r.json() == []
+
+
 def test_suggestions_deezer_failure_is_empty_not_500(env) -> None:
     env.discovery.search_artists.side_effect = requests.ConnectionError("down")
     r = env.tc.get("/api/account/favorite-artists/suggestions", params={"q": "x"}, headers=env.alice)

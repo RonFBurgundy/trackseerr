@@ -87,14 +87,14 @@ export function useFavoriteArtists(enabled: boolean = true): UseFavoriteArtistsR
 export interface UseArtistSuggestionsReturn {
   /** Latest rows; the previous rows stay in place while the next request is in flight. */
   results: ArtistSuggestion[];
-  /** Which kind of request produced `results` (a name search, or "more like" the seeds). */
-  resultsMode: 'search' | 'suggest';
+  /** Which kind of request produced `results` (a name search, "more like" the seeds, or trending with neither). */
+  resultsMode: 'search' | 'suggest' | 'trending';
   isLoading: boolean;
   error: string | null;
 }
 
 /**
- * Deezer artist search for `query`; with an empty query, "more like these" for `seeds` (nothing without seeds).
+ * Deezer artist search for `query`; with an empty query, "more like these" for `seeds` (trending artists without seeds).
  * Searches are debounced 300ms. A request in flight never clears the rows already shown.
  */
 export function useArtistSuggestions(
@@ -103,7 +103,7 @@ export function useArtistSuggestions(
   enabled: boolean
 ): UseArtistSuggestionsReturn {
   const [results, setResults] = useState<ArtistSuggestion[]>([]);
-  const [resultsMode, setResultsMode] = useState<'search' | 'suggest'>('suggest');
+  const [resultsMode, setResultsMode] = useState<'search' | 'suggest' | 'trending'>('trending');
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const debouncedQuery = useDebouncedValue(query.trim(), 300);
@@ -112,14 +112,8 @@ export function useArtistSuggestions(
   useEffect(() => {
     if (!enabled) return undefined;
     const seedList = debouncedSeeds ? debouncedSeeds.split('\n') : [];
-    if (!debouncedQuery && seedList.length === 0) {
-      setResults([]);
-      setResultsMode('suggest');
-      setError(null);
-      return undefined;
-    }
     let cancelled = false;
-    const mode = debouncedQuery ? 'search' : 'suggest';
+    const mode = debouncedQuery ? 'search' : seedList.length > 0 ? 'suggest' : 'trending';
     setIsLoading(true);
     setError(null);
     getFavoriteArtistSuggestions(debouncedQuery, seedList)

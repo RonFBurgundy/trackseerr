@@ -131,6 +131,21 @@ class TestDeezerParsing:
         client.get_related_artists("42", limit=5)
         assert client.session.get.call_count == 1
 
+    def test_get_chart_artists_parses_and_caches(self):
+        client = DiscoveryClient()
+        client.session = MagicMock()
+        client.session.get.return_value = _resp(
+            {"data": [{"id": 1, "name": "Chart A", "picture_xl": "xl"}, {"id": 2, "name": "Chart B"}, {"name": "NoId"}]}
+        )
+        out = client.get_chart_artists(10)
+        assert out == [
+            {"id": "1", "name": "Chart A", "picture": "xl"},
+            {"id": "2", "name": "Chart B", "picture": ""},
+        ]
+        assert "chart/0/artists?limit=10" in client.session.get.call_args[0][0]
+        assert client.get_chart_artists(10) == out
+        assert client.session.get.call_count == 1
+
     def test_top_tracks_parsed(self):
         client = DiscoveryClient()
         client.session = MagicMock()

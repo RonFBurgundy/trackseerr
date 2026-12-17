@@ -447,6 +447,42 @@ class DiscoveryClient:
         self._persist_l2(cache_key, "deezer_artist_top", results, TTL_DEEZER_TOP)
         return results
 
+    def get_chart_artists(self, limit: int = 10) -> list[dict[str, Any]]:
+        """Keyless Deezer ``/chart/0/artists``; returns ``[{id, name, picture}]`` (picture is '' when absent)."""
+        cache_key = f"chart_artists:v1:{limit}"
+        cached = self._get_cached(cache_key)
+        if cached is not None:
+            return cached
+        hit, l2_data = self._lookup_l2(cache_key)
+        if hit:
+            return l2_data
+
+        try:
+            resp = self._deezer_get(f"https://api.deezer.com/chart/0/artists?limit={int(limit)}")
+            if resp is None or resp.status_code != 200:
+                logger.warning("Deezer chart artists returned HTTP %s", resp.status_code if resp is not None else "None")
+                return []
+            data = resp.json()
+            if isinstance(data, dict) and "error" in data:
+                return []
+        except (requests.RequestException, ValueError) as exc:
+            logger.warning("Deezer chart artists query failed: %s", exc)
+            return []
+
+        results: list[dict[str, Any]] = []
+        for art in data.get("data", []) if isinstance(data, dict) else []:
+            if not isinstance(art, dict) or not art.get("id"):
+                continue
+            name = str(art.get("name", "")).strip()
+            if name:
+                picture = art.get("picture_xl") or art.get("picture_big") or art.get("picture_medium") or ""
+                results.append({"id": str(art["id"]), "name": name, "picture": picture})
+        results = results[: max(0, int(limit))]
+        self._set_cached(cache_key, results)
+        from trackseerr.mb_metadata_store import TTL_DEEZER_TOP
+        self._persist_l2(cache_key, "deezer_artist_top", results, TTL_DEEZER_TOP)
+        return results
+
     def get_artist_top_tracks(self, deezer_artist_id: Any, limit: int = 10) -> list[dict[str, Any]]:
         """Keyless Deezer ``/artist/{id}/top``; returns ``[{title, artist, album}]``."""
         num_id = self._numeric_artist_id(deezer_artist_id)
