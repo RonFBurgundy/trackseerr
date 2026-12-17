@@ -97,6 +97,8 @@ export interface paths {
         /**
          * Favorite Artist Suggestions
          * @description Deezer artist search for ``q``; with no ``q``, artists related to the user's picks (or the ``seed`` names).
+         *
+         *     With no ``q``, no ``seed`` and no saved picks, falls back to trending Deezer chart artists.
          */
         get: operations["favorite_artist_suggestions_api_account_favorite_artists_suggestions_get"];
         put?: never;

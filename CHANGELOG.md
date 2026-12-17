@@ -23,6 +23,9 @@ heading becomes the version and date.
 - Long ⋯ menus show a fade and arrow when there's more below, and opening a sub-list near the bottom scrolls it into view.
 
 ### Changed
+- Discover no longer opens the pick-your-artists window by itself. A **Make Discover yours** card at the top of the feed offers it instead, alongside a ListenBrainz button that shows a check once you're connected. Tap ✕ to hide the card for good.
+- The pick-your-artists window opens with ten trending artists, so there's something to pick before you search.
+- Scrobbling settings lead with ListenBrainz, the free community service. Last.fm sits below it in a section you can expand.
 - Playlist sync to Plex remembers which Plex item each song is, so later syncs check those items in one quick batch instead of searching Plex for every song again. Songs that were renamed, moved or replaced are looked up fresh.
 - Playlist sync to Jellyfin and Navidrome remembers item ids the same way.
 
