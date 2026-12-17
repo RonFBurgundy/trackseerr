@@ -13,15 +13,16 @@ export function tasteSetupNeeds(setup: ForMeSetup | null | undefined): { picks: 
 }
 
 export interface TasteSetupLineProps {
-  showPicks: boolean;
+  /** Used by the Mixes page; Discover shows the pick-artists banner instead. */
+  showPicks?: boolean;
   showListenBrainz: boolean;
-  onPickArtists: () => void;
+  onPickArtists?: () => void;
   onSetupListenBrainz: () => void;
 }
 
 /** Up to two full-width lines that point the user at the inputs Discover and mixes are built from. */
 export const TasteSetupLine: React.FC<TasteSetupLineProps> = ({
-  showPicks,
+  showPicks = false,
   showListenBrainz,
   onPickArtists,
   onSetupListenBrainz,
@@ -29,7 +30,7 @@ export const TasteSetupLine: React.FC<TasteSetupLineProps> = ({
   if (!showPicks && !showListenBrainz) return null;
   return (
     <MachinedCard className="space-y-3 p-3">
-      {showPicks && (
+      {showPicks && onPickArtists && (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-2 text-sm text-neutral-300">
             <Heart className="h-4 w-4 shrink-0 text-neutral-500" />

@@ -9,6 +9,7 @@ import { relativeTime } from '@/components/issues/issueFormat';
 import { CustomizeRowsModal } from './CustomizeRowsModal';
 import { DiscoveryCard } from './DiscoveryCard';
 import { FeedRowFrame } from './FeedRowFrame';
+import { PickArtistsBanner } from './PickArtistsBanner';
 import { TasteSetupLine, tasteSetupNeeds } from './TasteSetupLine';
 import { ViewMoreCard } from './ViewMoreCard';
 import { resolveItemStatus } from './itemStatus';
@@ -46,6 +47,9 @@ export interface ForMeFeedProps {
   /** Which taste inputs the user has set up; drives the "Make Discover yours" row. */
   setup?: ForMeSetup | null;
   onPickArtists?: () => void;
+  showPickBanner?: boolean;
+  onDismissPickBanner?: () => void;
+  isDismissingPickBanner?: boolean;
   onSetupListenBrainz?: () => void;
   /** Admins only: jumps to Settings, Tasks (shown in the empty shows row). */
   onOpenTasks?: () => void;
@@ -170,6 +174,9 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
   onOpenAccount,
   setup,
   onPickArtists,
+  showPickBanner,
+  onDismissPickBanner,
+  isDismissingPickBanner,
   onSetupListenBrainz,
   onOpenTasks,
   isAdmin = false,
@@ -230,8 +237,7 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
   };
 
   const needs = tasteSetupNeeds(setup);
-  const showTasteSetup =
-    (needs.picks && Boolean(onPickArtists)) || (needs.listenbrainz && Boolean(onSetupListenBrainz));
+  const showTasteSetup = needs.listenbrainz && Boolean(onSetupListenBrainz);
 
   return (
     <div ref={setFeedEl} className={`space-y-6 ${mode === 'scroll' ? 'pb-[45vh]' : 'pb-6'}`}>
@@ -283,12 +289,19 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
 
       {!isLoading && rows.length > 0 && (
         <div className="space-y-8">
+          {showPickBanner && onPickArtists && onDismissPickBanner && (
+            <FeedRowFrame rowKey="pick-artists" title="For you" isFocused={false} registerRowRef={registerRowRef} fullWidth>
+              <PickArtistsBanner
+                onStart={onPickArtists}
+                onDismiss={onDismissPickBanner}
+                isDismissing={isDismissingPickBanner}
+              />
+            </FeedRowFrame>
+          )}
           {showTasteSetup && (
             <FeedRowFrame rowKey="taste-setup" title="Make Discover yours" isFocused={false} registerRowRef={registerRowRef} fullWidth>
               <TasteSetupLine
-                showPicks={needs.picks && Boolean(onPickArtists)}
-                showListenBrainz={needs.listenbrainz && Boolean(onSetupListenBrainz)}
-                onPickArtists={() => onPickArtists?.()}
+                showListenBrainz
                 onSetupListenBrainz={() => onSetupListenBrainz?.()}
               />
             </FeedRowFrame>
