@@ -34,6 +34,7 @@ from trackseerr.download_store import DownloadStoreMixin
 from trackseerr.activity_store import ActivityStoreMixin
 from trackseerr.notification_store import NotificationStoreMixin
 from trackseerr.library_artist_store import LibraryArtistStoreMixin
+from trackseerr.server_item_store import ServerItemStoreMixin
 from trackseerr.library_catalog_store import LibraryCatalogStoreMixin
 from trackseerr.scrobble_store import ScrobbleStoreMixin
 from trackseerr.storage_migrations import MigrationsMixin
@@ -48,6 +49,7 @@ from trackseerr.slskd_challenge_store import SlskdChallengeStoreMixin
 from trackseerr.health_store import HealthStoreMixin
 from trackseerr.exclusion_store import ExclusionStoreMixin
 from trackseerr.concert_store import ConcertStoreMixin
+from trackseerr.favorite_artist_store import FavoriteArtistStoreMixin
 from trackseerr.pack_index_store import PackIndexStoreMixin
 
 # Re-exported: callers import these from trackseerr.storage.
@@ -114,7 +116,9 @@ class Database(
     SearchLogStoreMixin,
     ExclusionStoreMixin,
     ConcertStoreMixin,
+    FavoriteArtistStoreMixin,
     PackIndexStoreMixin,
+    ServerItemStoreMixin,
 ):
     """Thread-safe SQLite database wrapper with WAL mode, foreign keys, and migrations."""
     def __init__(self, db_path: Optional[Union[str, Path]] = None) -> None:

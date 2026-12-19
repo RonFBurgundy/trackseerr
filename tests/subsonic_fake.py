@@ -165,6 +165,8 @@ class FakeSubsonic:
             "title": s.title,
             "artist": s.artist,
             "album": s.album,
+            "albumId": f"alb-{s.album}",
+            "artistId": f"art-{s.artist}",
             "duration": s.duration,
             "isDir": False,
             "type": "music",

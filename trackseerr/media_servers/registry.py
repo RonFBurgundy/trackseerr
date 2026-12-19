@@ -39,13 +39,15 @@ ROLE_REFRESH = "refresh"
 ROLE_PLAYLISTS = "playlists"
 ROLE_USERS = "users"
 ROLE_SCROBBLES = "scrobbles"
-ROLES = (ROLE_REFRESH, ROLE_PLAYLISTS, ROLE_USERS, ROLE_SCROBBLES)
+ROLE_RATINGS = "ratings"
+ROLES = (ROLE_REFRESH, ROLE_PLAYLISTS, ROLE_USERS, ROLE_SCROBBLES, ROLE_RATINGS)
 
 _ROLE_FLAGS = (
     ("use_refresh", ROLE_REFRESH),
     ("use_playlists", ROLE_PLAYLISTS),
     ("use_users", ROLE_USERS),
     ("use_scrobbles", ROLE_SCROBBLES),
+    ("use_ratings", ROLE_RATINGS),
 )
 
 
@@ -64,9 +66,10 @@ class ServerRecord:
     music_section: str = ""
     verify_ssl: bool = True
     enabled: bool = True
-    roles: frozenset[str] = frozenset(ROLES)
+    roles: frozenset[str] = frozenset(ROLES) - {ROLE_RATINGS}  # ratings is opt-in, never on by default
     is_login: bool = False
     path_mapping: Optional[dict[str, Any]] = None
+    link_url: str = ""
 
     @property
     def locked(self) -> bool:
@@ -193,6 +196,7 @@ def _record_from_row(row: dict[str, Any], env_by_id: dict[str, ServerRecord]) ->
         roles=roles,
         is_login=bool(row["is_login"]),
         path_mapping=row.get("path_mapping"),
+        link_url=str(row.get("link_url") or ""),
     )
 
 
@@ -509,6 +513,7 @@ def client_for(pair: Optional[tuple[ServerRecord, MediaServer]]) -> Optional[Any
 __all__ = [
     "RETRY_SECONDS",
     "ROLE_PLAYLISTS",
+    "ROLE_RATINGS",
     "ROLE_REFRESH",
     "ROLE_SCROBBLES",
     "ROLE_USERS",

@@ -1,6 +1,6 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { RefreshCw, SlidersHorizontal } from 'lucide-react';
-import type { AudioPreviewTrack, DiscoveryItem, DiscoveryStatus, ForMeRow } from '@/types/models';
+import type { AudioPreviewTrack, DiscoveryItem, DiscoveryStatus, ForMeRow, ForMeSetup } from '@/types/models';
 import { CassetteLoader, MachinedCard, TapeDeckButton } from '@/components/ui';
 import { useFocusedRow } from '@/hooks';
 import { ShowCard, ShowsEmptyLine, SetCityLine } from '@/components/concerts';
@@ -9,6 +9,8 @@ import { relativeTime } from '@/components/issues/issueFormat';
 import { CustomizeRowsModal } from './CustomizeRowsModal';
 import { DiscoveryCard } from './DiscoveryCard';
 import { FeedRowFrame } from './FeedRowFrame';
+import { PickArtistsBanner } from './PickArtistsBanner';
+import { tasteSetupNeeds } from './TasteSetupLine';
 import { ViewMoreCard } from './ViewMoreCard';
 import { resolveItemStatus } from './itemStatus';
 
@@ -42,10 +44,19 @@ export interface ForMeFeedProps {
   onToggleShow?: (show: ConcertShow) => void | Promise<void>;
   onToast?: (message: string, tone?: 'ok' | 'error') => void;
   onOpenAccount?: () => void;
+  /** Which taste inputs the user has set up; drives the "Make Discover yours" row. */
+  setup?: ForMeSetup | null;
+  onPickArtists?: () => void;
+  showPickBanner?: boolean;
+  onDismissPickBanner?: () => void;
+  isDismissingPickBanner?: boolean;
+  onSetupListenBrainz?: () => void;
   /** Admins only: jumps to Settings, Tasks (shown in the empty shows row). */
   onOpenTasks?: () => void;
   isAdmin?: boolean;
 }
+
+const LB_PROMPT_DISMISSED_KEY = 'trackseerr.discover.lbPromptDismissed';
 
 interface ForMeRowSectionProps {
   row: ForMeRow;
@@ -163,10 +174,32 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
   onToggleShow,
   onToast,
   onOpenAccount,
+  setup,
+  onPickArtists,
+  showPickBanner,
+  onDismissPickBanner,
+  isDismissingPickBanner,
+  onSetupListenBrainz,
   onOpenTasks,
   isAdmin = false,
 }) => {
   const [isCustomizeOpen, setIsCustomizeOpen] = useState(false);
+  const [lbPromptDismissed, setLbPromptDismissed] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(LB_PROMPT_DISMISSED_KEY) === '1';
+    } catch (err) {
+      console.warn('Could not read the ListenBrainz prompt dismissal', err);
+      return false;
+    }
+  });
+  const dismissLbPrompt = useCallback(() => {
+    setLbPromptDismissed(true);
+    try {
+      window.localStorage.setItem(LB_PROMPT_DISMISSED_KEY, '1');
+    } catch (err) {
+      console.warn('Could not remember the ListenBrainz prompt dismissal', err);
+    }
+  }, []);
   const containerRef = useRef<HTMLElement | null>(null);
   const rowRefs = useRef<Map<string, HTMLElement>>(new Map());
 
@@ -221,6 +254,30 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
     );
   };
 
+  const needs = tasteSetupNeeds(setup);
+  const showTasteSetup = needs.listenbrainz && Boolean(onSetupListenBrainz);
+  const bannerShown = Boolean(showPickBanner && onPickArtists && onDismissPickBanner);
+  const bannerArtUrls = useMemo(() => {
+    const seen = new Set<string>();
+    const urls: string[] = [];
+    const collect = (artistsOnly: boolean): void => {
+      for (const row of rows) {
+        for (const item of row.items) {
+          if (urls.length >= 4) return;
+          if (artistsOnly && item.type !== 'artist') continue;
+          const url = item.cover_url;
+          if (url && !seen.has(url)) {
+            seen.add(url);
+            urls.push(url);
+          }
+        }
+      }
+    };
+    collect(true);
+    collect(false);
+    return urls;
+  }, [rows]);
+
   return (
     <div ref={setFeedEl} className={`space-y-6 ${mode === 'scroll' ? 'pb-[45vh]' : 'pb-6'}`}>
       <div className="flex items-center justify-between gap-3">
@@ -271,6 +328,22 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
 
       {!isLoading && rows.length > 0 && (
         <div className="space-y-8">
+          {showPickBanner && onPickArtists && onDismissPickBanner && (
+            <PickArtistsBanner
+              onStart={onPickArtists}
+              onDismiss={onDismissPickBanner}
+              isDismissing={isDismissingPickBanner}
+              artUrls={bannerArtUrls}
+              listenBrainz={onSetupListenBrainz && setup ? { connected: setup.listenbrainz_connected, onSetup: onSetupListenBrainz } : undefined}
+            />
+          )}
+          {showTasteSetup && !bannerShown && !lbPromptDismissed && (
+            <PickArtistsBanner
+              onDismiss={dismissLbPrompt}
+              artUrls={bannerArtUrls}
+              listenBrainz={{ connected: false, onSetup: () => onSetupListenBrainz?.() }}
+            />
+          )}
           {rows.map((row) => row.kind === 'shows' ? (
             <React.Fragment key={row.key}>{renderShowsRow(row)}</React.Fragment>
           ) : (

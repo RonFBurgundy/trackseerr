@@ -49,6 +49,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/account/favorite-artists": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Favorite Artists */
+        get: operations["get_favorite_artists_api_account_favorite_artists_get"];
+        /** Put Favorite Artists */
+        put: operations["put_favorite_artists_api_account_favorite_artists_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/account/favorite-artists/ratings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Favorite Artist Ratings
+         * @description What happened to each of the signed-in user's picks on each server (only their own rows).
+         */
+        get: operations["get_favorite_artist_ratings_api_account_favorite_artists_ratings_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/account/favorite-artists/suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Favorite Artist Suggestions
+         * @description Deezer artist search for ``q``; with no ``q``, artists related to the user's picks (or the ``seed`` names).
+         *
+         *     With no ``q``, no ``seed`` and no saved picks, falls back to trending Deezer chart artists.
+         */
+        get: operations["favorite_artist_suggestions_api_account_favorite_artists_suggestions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/account/location": {
         parameters: {
             query?: never;
@@ -500,6 +560,23 @@ export interface paths {
          * @description Sends a synthetic Web Push test notification strictly to the caller's devices.
          */
         post: operations["test_push_notification_api_account_notifications_push_test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/account/onboarding/skip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Skip Onboarding */
+        post: operations["skip_onboarding_api_account_onboarding_skip_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1011,6 +1088,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/users/plex": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Provision Plex User
+         * @description Pre-creates a Plex account (never an admin). An existing id is returned unchanged with 200.
+         */
+        post: operations["provision_plex_user_api_admin_users_plex_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/users/{user_id}": {
         parameters: {
             query?: never;
@@ -1077,6 +1174,26 @@ export interface paths {
         put?: never;
         /** Reset Admin User Mfa */
         post: operations["reset_admin_user_mfa_api_admin_users__user_id__reset_mfa_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/users/{user_id}/reset-onboarding": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reset Admin User Onboarding
+         * @description Shows the pick-artists prompt again for this user; their saved picks are left alone.
+         */
+        post: operations["reset_admin_user_onboarding_api_admin_users__user_id__reset_onboarding_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2733,6 +2850,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/library/albums/{album_id}/server-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Album Server Links
+         * @description Open-in links for an album on every connected media server that has it.
+         */
+        get: operations["get_album_server_links_api_library_albums__album_id__server_links_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/library/artists": {
         parameters: {
             query?: never;
@@ -3029,6 +3166,26 @@ export interface paths {
          * @description Asks Lidarr to search for every monitored missing album of the artist (Lidarr mode only).
          */
         post: operations["search_artist_api_library_artists__artist_id__search_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/artists/{artist_id}/server-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Artist Server Links
+         * @description Open-in links for an artist on every connected media server that has it.
+         */
+        get: operations["get_artist_server_links_api_library_artists__artist_id__server_links_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4167,6 +4324,26 @@ export interface paths {
          * @description Updates monitoring status for a single track.
          */
         put: operations["set_track_monitored_api_library_tracks__track_id__monitored_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/tracks/{track_id}/server-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Track Server Links
+         * @description Open-in links for a song on every connected media server that has it.
+         */
+        get: operations["get_track_server_links_api_library_tracks__track_id__server_links_get"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -8436,6 +8613,15 @@ export interface components {
             /** Success */
             success: boolean;
         };
+        /** ArtistSuggestion */
+        ArtistSuggestion: {
+            /** Deezer Id */
+            deezer_id: string;
+            /** Image Url */
+            image_url: string;
+            /** Name */
+            name: string;
+        };
         /** ArtistTagsRequest */
         ArtistTagsRequest: {
             /**
@@ -10037,6 +10223,76 @@ export interface components {
             /** Value */
             value: string;
         };
+        /** FavoriteArtist */
+        FavoriteArtist: {
+            /** Deezer Id */
+            deezer_id: string;
+            /** Image Url */
+            image_url: string;
+            /** Name */
+            name: string;
+            /** Rating */
+            rating: number;
+        };
+        /** FavoriteArtistIn */
+        FavoriteArtistIn: {
+            /**
+             * Deezer Id
+             * @default
+             */
+            deezer_id: string;
+            /**
+             * Image Url
+             * @default
+             */
+            image_url: string;
+            /** Name */
+            name: string;
+            /**
+             * Rating
+             * @default 5
+             */
+            rating: number;
+        };
+        /** FavoriteArtistsResponse */
+        FavoriteArtistsResponse: {
+            /** Artists */
+            artists: components["schemas"]["FavoriteArtist"][];
+            /** Onboarding Done */
+            onboarding_done: boolean;
+            /**
+             * Rating Servers
+             * @default []
+             */
+            rating_servers: components["schemas"]["RatingServer"][];
+            /**
+             * Share Ratings
+             * @default false
+             */
+            share_ratings: boolean;
+        };
+        /** FavoriteArtistsUpdate */
+        FavoriteArtistsUpdate: {
+            /** Artists */
+            artists: components["schemas"]["FavoriteArtistIn"][];
+            /** Share Ratings */
+            share_ratings?: boolean | null;
+        };
+        /** FavoriteRatingStatus */
+        FavoriteRatingStatus: {
+            /** Artist Name */
+            artist_name: string;
+            /** Detail */
+            detail: string;
+            /** Rating */
+            rating: number;
+            /** Server Id */
+            server_id: string;
+            /** Status */
+            status: string;
+            /** Updated At */
+            updated_at: string;
+        };
         /** FeaturedChart */
         FeaturedChart: {
             /** Category */
@@ -10103,6 +10359,7 @@ export interface components {
             built_at?: string | null;
             /** Rows */
             rows: components["schemas"]["ForMeRow"][];
+            setup: components["schemas"]["ForMeSetup"];
             /**
              * Stale
              * @default false
@@ -10136,6 +10393,15 @@ export interface components {
             title: string;
             /** Total */
             total: number;
+        };
+        /** ForMeSetup */
+        ForMeSetup: {
+            /** Has Listens */
+            has_listens: boolean;
+            /** Has Picks */
+            has_picks: boolean;
+            /** Listenbrainz Connected */
+            listenbrainz_connected: boolean;
         };
         /** FormatDeletedResponse */
         FormatDeletedResponse: {
@@ -13463,6 +13729,11 @@ export interface components {
              * @enum {string}
              */
             kind: "plex" | "subsonic" | "jellyfin";
+            /**
+             * Link Url
+             * @default
+             */
+            link_url: string;
             /** Locked */
             locked: boolean;
             /** Music Section */
@@ -13479,6 +13750,8 @@ export interface components {
             url: string;
             /** Use Playlists */
             use_playlists: boolean;
+            /** Use Ratings */
+            use_ratings: boolean;
             /** Use Refresh */
             use_refresh: boolean;
             /** Use Scrobbles */
@@ -13536,6 +13809,11 @@ export interface components {
              */
             kind: "plex" | "subsonic" | "jellyfin";
             /**
+             * Link Url
+             * @default
+             */
+            link_url: string;
+            /**
              * Music Section
              * @default
              */
@@ -13565,6 +13843,11 @@ export interface components {
              * @default true
              */
             use_playlists: boolean;
+            /**
+             * Use Ratings
+             * @default false
+             */
+            use_ratings: boolean;
             /**
              * Use Refresh
              * @default true
@@ -14528,6 +14811,8 @@ export interface components {
             album: string;
             /** Artist */
             artist: string;
+            /** Library Track Id */
+            library_track_id?: string | null;
             /** Missing Track Id */
             missing_track_id?: number | null;
             /** Monitor State */
@@ -14890,6 +15175,20 @@ export interface components {
             provider: string;
             /** Sources */
             sources: string[];
+        };
+        /**
+         * ProvisionPlexUserBody
+         * @description A Plex account to pre-create. ``thumb`` is validated but not stored: Plex sign-in keeps no avatar.
+         */
+        ProvisionPlexUserBody: {
+            /** Email */
+            email?: string | null;
+            /** Plex Id */
+            plex_id: string;
+            /** Thumb */
+            thumb?: string | null;
+            /** Username */
+            username: string;
         };
         /** PushConfigResponse */
         PushConfigResponse: {
@@ -15361,6 +15660,17 @@ export interface components {
             discographies: number;
             /** Tracks */
             tracks: number;
+        };
+        /** RatingServer */
+        RatingServer: {
+            /** Kind */
+            kind: string;
+            /** Name */
+            name: string;
+            /** Server Id */
+            server_id: string;
+            /** Stars */
+            stars: boolean;
         };
         /** RecoveryCodesResponse */
         RecoveryCodesResponse: {
@@ -16371,6 +16681,23 @@ export interface components {
             lastfm_api_secret?: string | null;
             /** Plex History Poll Minutes */
             plex_history_poll_minutes?: number | null;
+        };
+        /**
+         * ServerLink
+         * @description One "Open in ..." link: where a library item lives on a connected media server.
+         */
+        ServerLink: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "plex" | "subsonic" | "jellyfin";
+            /** Server Id */
+            server_id: string;
+            /** Server Name */
+            server_name: string;
+            /** Url */
+            url: string;
         };
         /** ServerLinkedUser */
         ServerLinkedUser: {
@@ -17560,6 +17887,8 @@ export interface components {
             album_id?: string | null;
             /** Artist */
             artist?: string | null;
+            /** Artist Id */
+            artist_id?: string | null;
             /**
              * Collecting
              * @default false
@@ -17583,6 +17912,16 @@ export interface components {
             source: string;
             /** Title */
             title?: string | null;
+            /** Track Id */
+            track_id?: string | null;
+            /** Wanted At */
+            wanted_at?: string | null;
+            /** Wanted By */
+            wanted_by?: string | null;
+            /** Wanted Label */
+            wanted_label?: string | null;
+            /** Wanted Via */
+            wanted_via?: string | null;
         };
         /**
          * WantedSearchRequest
@@ -17837,6 +18176,111 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CalendarFeedStatus"];
+                };
+            };
+        };
+    };
+    get_favorite_artists_api_account_favorite_artists_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FavoriteArtistsResponse"];
+                };
+            };
+        };
+    };
+    put_favorite_artists_api_account_favorite_artists_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FavoriteArtistsUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FavoriteArtistsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_favorite_artist_ratings_api_account_favorite_artists_ratings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FavoriteRatingStatus"][];
+                };
+            };
+        };
+    };
+    favorite_artist_suggestions_api_account_favorite_artists_suggestions_get: {
+        parameters: {
+            query?: {
+                q?: string;
+                seed?: string[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArtistSuggestion"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -18703,6 +19147,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TestNotificationResponse"];
+                };
+            };
+        };
+    };
+    skip_onboarding_api_account_onboarding_skip_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FavoriteArtistsResponse"];
                 };
             };
         };
@@ -19600,6 +20064,39 @@ export interface operations {
             };
         };
     };
+    provision_plex_user_api_admin_users_plex_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProvisionPlexUserBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUser"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     delete_admin_user_api_admin_users__user_id__delete: {
         parameters: {
             query?: never;
@@ -19750,6 +20247,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdminUser"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reset_admin_user_onboarding_api_admin_users__user_id__reset_onboarding_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUserAck"];
                 };
             };
             /** @description Validation Error */
@@ -22671,6 +23199,37 @@ export interface operations {
             };
         };
     };
+    get_album_server_links_api_library_albums__album_id__server_links_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                album_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServerLink"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_artists_api_library_artists_get: {
         parameters: {
             query?: {
@@ -23195,6 +23754,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CommandResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_artist_server_links_api_library_artists__artist_id__server_links_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                artist_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServerLink"][];
                 };
             };
             /** @description Validation Error */
@@ -25086,6 +25676,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LibraryTrackRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_track_server_links_api_library_tracks__track_id__server_links_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                track_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServerLink"][];
                 };
             };
             /** @description Validation Error */
@@ -31540,6 +32161,7 @@ export interface operations {
                 page_size?: number;
                 sort_key?: string | null;
                 sort_dir?: string;
+                q?: string | null;
             };
             header?: never;
             path?: never;
@@ -31572,6 +32194,7 @@ export interface operations {
             query?: {
                 sort_key?: string | null;
                 sort_dir?: string;
+                q?: string | null;
             };
             header?: never;
             path?: never;
@@ -31606,6 +32229,7 @@ export interface operations {
                 page_size?: number;
                 sort_key?: string | null;
                 sort_dir?: string;
+                q?: string | null;
             };
             header?: never;
             path?: never;
@@ -31638,6 +32262,7 @@ export interface operations {
             query?: {
                 sort_key?: string | null;
                 sort_dir?: string;
+                q?: string | null;
             };
             header?: never;
             path?: never;

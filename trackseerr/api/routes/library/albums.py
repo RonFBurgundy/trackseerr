@@ -15,6 +15,7 @@ from trackseerr import art_pipeline
 from trackseerr import lidarr_library
 from trackseerr.match_suggestions import MIN_SUGGEST_CONFIDENCE
 from trackseerr.api.dependencies import (
+    get_config,
     get_db,
     get_media_client,
     get_discovery_client,
@@ -26,6 +27,7 @@ from trackseerr.api.dependencies import (
     track_admin_actor,
 )
 from trackseerr.api.schemas.library import (
+    ServerLink,
     AlbumDeleteFilesResponse,
     AlbumEditionApplyRequest,
     AlbumEditionApplyResponse,
@@ -67,12 +69,27 @@ from trackseerr import match_suggestions
 from trackseerr.media_servers import as_media_server
 from trackseerr.media_servers.refresh_scheduler import request_library_refresh
 from trackseerr.mb_seed import build_release_seed, link_album_release
+from trackseerr.config import Config
+from trackseerr.open_in_links import server_links
 from trackseerr.storage import Database
 
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+
+@router.get("/albums/{album_id}/server-links", dependencies=[Depends(require_core_tier)], response_model=list[ServerLink])
+def get_album_server_links(
+    album_id: str,
+    db: Database = Depends(get_db),
+    config: Config = Depends(get_config),
+    _user: dict[str, Any] = Depends(require_user),
+) -> list[dict[str, str]]:
+    """Open-in links for an album on every connected media server that has it."""
+    if db.get_library_album(album_id) is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Album not found")
+    return server_links(db, config, "album", album_id)
 
 from ._shared import (_is_lidarr, native_only, _lidarr_fetch, _lidarr_mutation, _lidarr_image, _versioned_art_url, _art_media_type, _native_art, _unlink_library_file, _enrich_albums, _attach_album_at_home, _cutoff_unmet_counts, _missing_monitored_counts, _collecting_missing_counts, _chunked)
 from .models import (AlbumBulkExcludeRequest, AlbumSearchBulkRequest, AlbumPhysicalRequest, AlbumCollectingRequest, AlbumMonitoredRequest, AlbumBulkEditRequest)

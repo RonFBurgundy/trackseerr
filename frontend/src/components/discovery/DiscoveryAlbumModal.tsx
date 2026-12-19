@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { ExternalLink, Pause, Play, ShoppingBag } from 'lucide-react';
-import { CassetteLoader, MonitorLed, ObsidianModal, OverflowMenu, TapeDeckButton, type OverflowMenuItem } from '@/components/ui';
+import { CassetteLoader, ExternalLinkKey, MonitorLed, ObsidianModal, OverflowMenu, TapeDeckButton, type OverflowMenuItem } from '@/components/ui';
 import { useStoreLinks } from '@/hooks/useStoreLinks';
+import { useServerLinks } from '@/hooks/useServerLinks';
 import { formatCalendarDate } from '@/components/lists';
 import { IssueReportButton } from '@/components/issues';
 import type { UseIssuesReturn } from '@/hooks/useIssues';
@@ -111,6 +112,15 @@ export const DiscoveryAlbumModal: React.FC<DiscoveryAlbumModalProps> = ({
     }
   }
   const isInLibrary = isOwnedStatus(albumStatus);
+  const { links: serverLinks } = useServerLinks('album', isInLibrary ? libraryAlbumId : null, isInLibrary && libraryAlbumId !== null);
+  const openInItems: OverflowMenuItem[] = serverLinks.map((link) => ({
+    key: `open-in-${link.server_name}-${link.url}`,
+    label: `Open in ${link.server_name}`,
+    icon: <ExternalLink className="h-3.5 w-3.5 text-[#e599cf]" />,
+    onSelect: () => {
+      window.open(link.url, '_blank', 'noopener,noreferrer');
+    },
+  }));
   // Reports are about media we have, so only for items that are (partly) in the library.
   const canReport = isInLibrary || albumStatus === 'partial' || album.status === 'partial';
 
@@ -128,6 +138,23 @@ export const DiscoveryAlbumModal: React.FC<DiscoveryAlbumModalProps> = ({
         <div className="flex w-full flex-col items-stretch justify-between gap-2 sm:flex-row sm:items-center">
           <span className="text-center font-mono text-xs text-neutral-400 sm:text-left">{tracks.length} Tracks</span>
           <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center">
+            {serverLinks.length === 1 && (
+              <ExternalLinkKey
+                href={serverLinks[0].url}
+                label={`Open in ${serverLinks[0].server_name}`}
+                icon={<ExternalLink className="h-3.5 w-3.5" />}
+              />
+            )}
+            {serverLinks.length > 1 && (
+              <OverflowMenu
+                label="Open in…"
+                triggerLabel="Open in…"
+                triggerTone="external"
+                triggerIcon={<ExternalLink className="h-3.5 w-3.5" />}
+                items={openInItems}
+                className="w-full sm:w-auto"
+              />
+            )}
             <OverflowMenu
               label="Where to buy"
               triggerLabel="Where to buy"

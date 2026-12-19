@@ -51,10 +51,17 @@ class ForMeRow(ApiModel):
     total: int
 
 
+class ForMeSetup(ApiModel):
+    has_picks: bool
+    has_listens: bool
+    listenbrainz_connected: bool
+
+
 class ForMeFeed(ApiModel):
     rows: list[ForMeRow]
     built_at: Optional[str] = None
     stale: bool = False
+    setup: ForMeSetup
 
 
 class ForMeRowPage(ForMeRow):

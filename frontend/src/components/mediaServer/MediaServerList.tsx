@@ -36,11 +36,13 @@ function itemToTestPayload(item: MediaServerItem): MediaServerPayload {
     api_key: item.api_key,
     music_section: item.music_section,
     verify_ssl: item.verify_ssl,
+    link_url: item.link_url,
     enabled: item.enabled,
     use_refresh: item.use_refresh,
     use_playlists: item.use_playlists,
     use_users: item.use_users,
     use_scrobbles: item.use_scrobbles,
+    use_ratings: item.use_ratings,
     sort_order: item.sort_order,
   };
 }
@@ -56,6 +58,7 @@ export const MediaServerList: React.FC<MediaServerListProps> = ({ onToast, onSer
     kind,
     name,
     url,
+    linkUrl,
     username,
     password,
     apiKey,
@@ -65,6 +68,7 @@ export const MediaServerList: React.FC<MediaServerListProps> = ({ onToast, onSer
     usePlaylists,
     useUsers,
     useScrobbles,
+    useRatings,
   } = draft;
 
   const editing = servers.find((s) => s.id === editingId) ?? null;
@@ -296,6 +300,27 @@ export const MediaServerList: React.FC<MediaServerListProps> = ({ onToast, onSer
               />
             </div>
 
+            {kind !== 'plex' && (
+              <div className="col-span-full">
+                <label htmlFor="ms-link-url" className={compactLabelClass}>
+                  Link address
+                </label>
+                <input
+                  id="ms-link-url"
+                  name="link_url"
+                  type="text"
+                  value={linkUrl}
+                  onChange={(e) => draft.setLinkUrl(e.target.value)}
+                  placeholder="https://music.example.com"
+                  className={compactInputClass}
+                  autoComplete="off"
+                />
+                <p className="mt-1 text-xs text-neutral-500">
+                  Optional. The address people use to open this server from Open in&hellip; links. Leave blank to use the server address above.
+                </p>
+              </div>
+            )}
+
             {kind === 'plex' && (
               <>
                 <div>
@@ -457,6 +482,18 @@ export const MediaServerList: React.FC<MediaServerListProps> = ({ onToast, onSer
                 />
               </>
             )}
+            <div className="space-y-1">
+              <TactileSwitch
+                id="ms-use-ratings"
+                name="use_ratings"
+                label="Users can send favourite artists as ratings"
+                checked={useRatings}
+                onChange={draft.setUseRatings}
+              />
+              <p className="text-tiny text-neutral-400">
+                Off by default. Users choose whether to share; it only changes their own account.
+              </p>
+            </div>
           </div>
 
           <ActionBar align="end" className="col-span-full pt-2">

@@ -31,6 +31,7 @@ from trackseerr.clients.acquisition.base import (
     PeerUnavailableError,
 )
 from trackseerr.clients.acquisition.slskd import SlskdNotLoggedInError
+from trackseerr.album_titles import is_placeholder_album_title
 from trackseerr.collecting import blocks_automatic_grab
 from trackseerr.exclusions import find_exclusion
 from trackseerr.indexer_status import indexer_status
@@ -1747,6 +1748,9 @@ class AcquisitionCoordinator:
         """
         if db is None:
             raise ValueError("Database instance must be provided to search_and_grab")
+        if item_type == "album" and is_placeholder_album_title(title):
+            logger.info("Skipping album search for placeholder album %r by %r", title, artist)
+            return {"success": False, "message": "No acceptable releases found"}
         hit = find_exclusion(
             db,
             artist=artist,

@@ -75,10 +75,13 @@ const PLAYLIST_SERVICE_LABELS: Readonly<Record<string, string>> = {
 };
 
 const SMART_LIDARR_HINT = 'Smart collections need TrackSeerr as the library manager (Settings \u2192 Library)';
+import type { AppRoute } from '@/hooks/useAppRoute';
 import { TailoredMixesSection } from '@/components/mixes';
 import { NoMediaServerNote, ServerPlaylistsSection } from '@/components/mediaServer';
 
 export interface PlaylistsViewProps {
+  /** Opens another page (used by the Mixes prompt that points to ListenBrainz setup). */
+  onNavigate?: (route: AppRoute) => void;
   playlists: Playlist[];
   users: User[];
   playlistServers?: MediaServerItem[];
@@ -1163,6 +1166,7 @@ const SyncPlaylistsPanel: React.FC<PlaylistsViewProps> = ({
         playlistName={tracksModalPlaylist?.name ?? ''}
         isAdmin={isAdmin}
         requestedIds={requestedIds}
+        onToast={showToast}
         onTracksChanged={() => {
           void missingHook.reload();
         }}
@@ -1294,7 +1298,7 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = (props) => {
           users={props.users}
         />
       )}
-      {section === 'mixes' && <TailoredMixesSection isAdmin={isAdmin} />}
+      {section === 'mixes' && <TailoredMixesSection isAdmin={isAdmin} onNavigate={props.onNavigate} />}
     </PageFrame>
   );
 };

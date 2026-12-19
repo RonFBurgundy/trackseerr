@@ -18,6 +18,9 @@ from trackseerr.storage import Database
 # Adding a new require_user route without adding it to a gateway allowlist or here fails CI.
 GATEWAY_NOT_EXPOSED: dict[tuple[str, str], str] = {
     ("GET", "/api/library/{entity}/{entity_id}/history"): "Core-only library audit trail (Depends(require_core_tier)).",
+    ("GET", "/api/library/artists/{artist_id}/server-links"): "Core-only Open in… media server links (Depends(require_core_tier)); library is not exposed on the gateway.",
+    ("GET", "/api/library/albums/{album_id}/server-links"): "Core-only Open in… media server links (Depends(require_core_tier)); library is not exposed on the gateway.",
+    ("GET", "/api/library/tracks/{track_id}/server-links"): "Core-only Open in… media server links (Depends(require_core_tier)); library is not exposed on the gateway.",
     ("GET", "/api/system/changelog"): "Changelog/build metadata endpoint is not exposed on the gateway.",
     ("POST", "/api/library/availability/annotate"): "Core-only batch annotation called server-side by the gateway; never served to browsers on the gateway.",
 }

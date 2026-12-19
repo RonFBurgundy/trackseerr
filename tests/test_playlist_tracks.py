@@ -415,3 +415,56 @@ def test_playlist_tracks_accepts_admin_api_key(app_and_client, test_db):
     body = resp.json()
     assert body["total"] == 1
     assert [t["title"] for t in body["tracks"]] == ["Song 1"]
+
+
+def _seed_owned_track(db: Database, *, track_id: str, title: str, artist: str, album: str) -> None:
+    db.upsert_library_artist({"id": f"art-{track_id}", "name": artist})
+    db.upsert_library_album({"id": f"alb-{track_id}", "artist_id": f"art-{track_id}", "title": album})
+    db.upsert_library_track(
+        {
+            "id": track_id,
+            "album_id": f"alb-{track_id}",
+            "artist_id": f"art-{track_id}",
+            "title": title,
+            "track_number": 1,
+            "disc_number": 1,
+            "duration_seconds": 180.0,
+        }
+    )
+    db.upsert_library_file(
+        {
+            "id": f"file-{track_id}",
+            "track_id": track_id,
+            "file_path": f"/music/{artist}/{album}/{title}.flac",
+            "relative_path": f"{title}.flac",
+            "codec": "flac",
+            "quality_name": "FLAC",
+            "size_bytes": 1234,
+        }
+    )
+
+
+def test_tracks_endpoint_matched_row_carries_library_track_id(app_and_client, test_db, secret_key):
+    _, client = app_and_client
+    ck = _cookies(test_db, "admin-1", "admin_user", True, secret_key)
+    _add(client, ck, ["admin-1"])
+    _seed_owned_track(test_db, track_id="lib-trk-1", title="Song 1", artist="Artist 1", album="Album 1")
+    test_db.record_sync_result(
+        PL_ID, status="success", missing_tracks=[Track(title="Song 2", artist="Artist 2", album="Album 2")]
+    )
+    with patch("trackseerr.api.routes.playlists.resolve_playlist_library_hits", wraps=_resolve_spy) as spy:
+        data = client.get(f"/api/playlists/{PL_ID}/tracks", cookies=ck).json()
+    assert spy.call_count == 1  # one batch call per request
+    by_title = {t["title"]: t for t in data["tracks"]}
+    assert by_title["Song 1"]["status"] == "matched"
+    assert by_title["Song 1"]["library_track_id"] == "lib-trk-1"
+    assert by_title["Song 3"]["status"] == "matched"
+    assert "library_track_id" not in by_title["Song 3"]  # matched upstream but not resolvable here
+    assert by_title["Song 2"]["status"] == "missing"
+    assert "library_track_id" not in by_title["Song 2"]
+
+
+def _resolve_spy(db, tracks):
+    from trackseerr.native_match import resolve_playlist_library_hits
+
+    return resolve_playlist_library_hits(db, tracks)

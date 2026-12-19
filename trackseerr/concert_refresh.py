@@ -58,6 +58,7 @@ _TITLE_ACT_SPLIT = re.compile(
 Link = tuple[str, str, str]
 ProgressFn = Callable[[int, int, str, int, Optional[int]], None]  # stage, stages, label, current, total
 MB_BUSY_LIMIT = 3
+MB_BUSY_TOTAL_LIMIT = 10
 MB_BUSY_MESSAGE = "MusicBrainz was busy; skipped the rest this run"
 STAGE_COUNT = 3
 STAGE_LABELS = ("Listing sources", "MusicBrainz artists", "Saving")
@@ -228,6 +229,7 @@ class _Collector:
         self.dead: set[str] = set()
         self.events: list[dict[str, Any]] = []
         self.mb_busy = 0
+        self.mb_busy_total = 0
 
     def call(self, provider: str, fn: Callable[[], list[dict[str, Any]]]) -> list[dict[str, Any]]:
         if provider in self.dead:
@@ -254,8 +256,16 @@ class _Collector:
         if provider != "musicbrainz":
             return
         self.mb_busy = self.mb_busy + 1 if busy else 0
-        if self.mb_busy >= MB_BUSY_LIMIT and provider not in self.dead:
-            logger.warning("Concert refresh: MusicBrainz busy %d times in a row; skipping it for this run", self.mb_busy)
+        if busy:
+            self.mb_busy_total += 1
+        consecutive = self.mb_busy >= MB_BUSY_LIMIT
+        if (consecutive or self.mb_busy_total >= MB_BUSY_TOTAL_LIMIT) and provider not in self.dead:
+            logger.warning(
+                "Concert refresh: MusicBrainz busy (%d in a row, %d total; %s limit hit); skipping it for this run",
+                self.mb_busy,
+                self.mb_busy_total,
+                "consecutive" if consecutive else "total",
+            )
             self.dead.add(provider)
             self.result.errors[provider] = MB_BUSY_MESSAGE
 

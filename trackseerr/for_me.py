@@ -601,10 +601,17 @@ def _build_track_row(
 def _because_seeds(db: Any, config: Any, user_id: str) -> list[str]:
     since_iso = (datetime.now(timezone.utc) - timedelta(days=_LISTEN_WINDOW_DAYS)).isoformat(timespec="seconds")
     seeds = [str(r["artist"]) for r in db.top_artists(user_id, since_iso, limit=_BECAUSE_LIMIT) if r.get("artist")]
+    seen = {clean_library_name(s) for s in seeds}
+    for name in db.favorite_artist_names(user_id):
+        if len(seeds) >= _BECAUSE_LIMIT:
+            break
+        clean = clean_library_name(name)
+        if clean and clean not in seen:
+            seen.add(clean)
+            seeds.append(name)
     if seeds:
         return seeds
 
-    seen: set[str] = set()
     fallback: list[str] = []
     for item in lastfm_top_tracks(db, config, user_id):
         name = str(item.artist_name or "").strip()

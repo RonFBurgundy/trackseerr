@@ -11,6 +11,40 @@ heading becomes the version and date.
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-19
+
+### Added
+- Admins (or the admin API key) can create accounts for Plex users who haven't signed in yet with `POST /api/admin/users/plex`. New accounts get the same defaults as a first Plex sign-in, are never admins, and existing accounts are never changed. The API key with `X-Api-User` can also clear that user's concert city.
+- Apps using the API key can now act as a named user (`X-Api-User`) to read the account, set the concert city, and manage favourite artists and onboarding. Without `X-Api-User` these calls are refused, and password, two-factor and calendar-feed settings still need the person signed in.
+- Soulseek shares are rescanned after TrackSeerr imports, renames, moves or deletes files, so other users see your current library. It waits 15 minutes for changes to settle and runs at most every 30 minutes. A daily **Soulseek Share Rescan** task covers changes made outside TrackSeerr, and the Soulseek client has a switch to turn it off.
+- Discover shows a **Make Discover yours** row until you've picked artists or have listening history, with buttons to pick artists and to connect ListenBrainz. Mixes that can't be built yet point to the same two steps instead of showing an error. Last.fm is only shown when your server has it set up or you've already connected it.
+- **Pick your artists**: the first time you open Discover you can pick a few artists you love (with search and "more like your picks"), or skip. Your picks shape For Me and your mixes straight away, until your own listening takes over. Edit them any time under Account → Favourite artists.
+- Admins can let users send their favourite artists to a media server (**Users can send favourite artists as ratings**, off by default). Users who opt in get a star rating on their own Plex or Navidrome account, or a favourite on Jellyfin, so those apps' own mixes lean their way. Account shows what was sent.
+- **Open in…** under Go to in song, album and artist menus opens the item in Plex, Jellyfin or Navidrome (Plex and Navidrome open a song's album, since they have no page for a single song). Media servers have an optional **Link address** for when people reach the server at a different address than TrackSeerr does.
+- **Open in…** also sits in the album window, on artist pages, on owned albums in Discover, and in the menus of Cutoff Unmet rows, History import rows and matched songs in a playlist.
+- Long ⋯ menus show a fade and arrow when there's more below, and opening a sub-list near the bottom scrolls it into view.
+- Wanted → Missing and Cutoff Unmet have a search box for artist, album or song, link artists and albums to the library, and show **Why** each song is wanted (a playlist, a request, monitored by hand, or the library). Each row's menu opens the song's full history.
+
+### Changed
+- Discover no longer opens the pick-your-artists window by itself. A **Make Discover yours** card at the top of the feed offers it instead, alongside a ListenBrainz button that shows a check once you're connected. Tap ✕ to hide the card for good.
+- The pick-your-artists window opens with ten trending artists, so there's something to pick before you search.
+- If you've already picked artists but haven't connected ListenBrainz, Discover shows the same bright card with just a ListenBrainz button. Tap ✕ to hide it on that device.
+- Admins (or the admin API key) can bring back the pick-your-artists card for one user with `POST /api/admin/users/{id}/reset-onboarding`. Saved picks are kept.
+- Scrobbling settings lead with ListenBrainz, the free community service. Last.fm sits below it in a section you can expand.
+- Playlist sync to Plex remembers which Plex item each song is, so later syncs check those items in one quick batch instead of searching Plex for every song again. Songs that were renamed, moved or replaced are looked up fresh.
+- Playlist sync to Jellyfin and Navidrome remembers item ids the same way.
+
+### Fixed
+- TrackSeerr no longer searches or downloads from your own Soulseek account. Your own shares used to show up in results, and downloads from them always failed.
+- Library albums opened from Discover no longer fail when a song's length has fractions of a second.
+- Discover rows swipe freely on phones instead of stopping at every card.
+- Lists with a scrubber keep its space from the moment they open, on phones too, so rows no longer shift sideways when it appears.
+- While a list loads, a faint placeholder scrubber holds its place, and the real scrubber fades in once the list is ready.
+- A Soulseek user who can't be reached, or who doesn't answer when a download is queued, now gets the usual cooldown, so the same unreachable user isn't tried again every hour.
+- Songs filed under "Unknown Album" are no longer searched as a whole album called "Unknown Album". They're searched song by song.
+- A download is no longer rejected as the wrong song just because its fingerprint names the song in another script (for example Japanese 花園 for "The Flower Garden"), as long as the length matches.
+- The daily concert refresh now shares MusicBrainz's rate limit with metadata lookups and stops asking MusicBrainz for the rest of the run after repeated busy answers, so it no longer slows down album and song matching.
+
 ## [0.11.7] - 2026-12-13
 
 ### Added

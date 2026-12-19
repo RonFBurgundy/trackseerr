@@ -25,6 +25,8 @@ LOCKED_EDITABLE = (
     "use_playlists",
     "use_users",
     "use_scrobbles",
+    "use_ratings",
+    "link_url",
     "sort_order",
 )
 _LOCKED_IMMUTABLE_KEYS = ("kind", "url", "username", "password", "api_key", "music_section", "verify_ssl")
@@ -50,6 +52,18 @@ def _norm_url(url: str) -> str:
     return (url or "").strip().rstrip("/").lower()
 
 
+def _clean_link_url(value: Any) -> str:
+    """Validate the optional "Open in" link address: empty, or an http(s) URL that passes the safe-URL check."""
+    link_url = str(value or "").strip().rstrip("/")
+    if not link_url:
+        return ""
+    if not link_url.lower().startswith(("http://", "https://")):
+        raise ServerSettingsError("Link address must start with http:// or https://")
+    if not is_safe_service_url(link_url):
+        raise ServerSettingsError("Prohibited or invalid link address")
+    return link_url
+
+
 def present(row: dict[str, Any], record: Optional[registry.ServerRecord] = None) -> dict[str, Any]:
     """Return a media-server row safe for API responses with secrets masked and capabilities attached."""
     use_record = row["source"] == MEDIA_SERVER_SOURCE_ENV and record is not None and record.id == row["id"]
@@ -69,11 +83,13 @@ def present(row: dict[str, Any], record: Optional[registry.ServerRecord] = None)
         "api_key": mask_secret(raw_api_key) if raw_api_key else "",
         "music_section": music_section,
         "verify_ssl": bool(row["verify_ssl"]),
+        "link_url": str(row.get("link_url") or ""),
         "enabled": bool(row["enabled"]),
         "use_refresh": bool(row["use_refresh"]),
         "use_playlists": bool(row["use_playlists"]),
         "use_users": bool(row["use_users"]),
         "use_scrobbles": bool(row["use_scrobbles"]),
+        "use_ratings": bool(row["use_ratings"]),
         "is_login": bool(row["is_login"]),
         "sort_order": int(row["sort_order"]),
         "locked": row["source"] == MEDIA_SERVER_SOURCE_ENV,
@@ -147,6 +163,8 @@ def validate(values: dict[str, Any]) -> dict[str, Any]:
         if not api_key and not (username and password):
             raise ServerSettingsError("Enter a username and password, or an API key")
 
+    link_url = _clean_link_url(values.get("link_url"))
+
     return {
         "kind": kind,
         "name": name,
@@ -156,11 +174,13 @@ def validate(values: dict[str, Any]) -> dict[str, Any]:
         "api_key": api_key,
         "music_section": music_section,
         "verify_ssl": bool(values.get("verify_ssl", True)),
+        "link_url": link_url,
         "enabled": bool(values.get("enabled", True)),
         "use_refresh": bool(values.get("use_refresh", True)),
         "use_playlists": bool(values.get("use_playlists", True)),
         "use_users": bool(values.get("use_users", True)),
         "use_scrobbles": bool(values.get("use_scrobbles", True)),
+        "use_ratings": bool(values.get("use_ratings", False)),
         "sort_order": int(values.get("sort_order") or 0),
     }
 
@@ -220,6 +240,8 @@ def _save_locked(
             raise ServerSettingsError("Media server name must not be blank")
         _ensure_unique_name(db, cleaned_name, exclude_id=server_id)
         updates["name"] = cleaned_name
+    if "link_url" in updates:
+        updates["link_url"] = _clean_link_url(updates["link_url"])
     if not updates:
         return stored
     updated = db.update_media_server_row(server_id, updates)

@@ -33,6 +33,12 @@ from trackseerr.models import (
 )
 
 
+@pytest.fixture(autouse=True)
+def _no_own_soulseek_lookup(monkeypatch):
+    """Skip the GET /api/v0/application own-username lookup so mocked request sequences stay fixed."""
+    monkeypatch.setattr(SlskdDriver, "get_own_username", lambda self: None)
+
+
 # ---------------------------------------------------------------------------
 # SSRF Validation Tests
 # ---------------------------------------------------------------------------

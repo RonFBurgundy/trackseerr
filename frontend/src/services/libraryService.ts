@@ -1,5 +1,6 @@
 import type { Schema } from '@/types/apiSchema';
 import type {
+  ServerLink,
   AlbumEditionApplyResponse,
   AlbumEditionPreview,
   AlbumEditionsResponse,
@@ -569,4 +570,15 @@ export async function deleteAlbumFiles(
     `/api/library/albums/${encodeURIComponent(String(albumId))}/delete-files`,
     { method: 'POST', body }
   );
+}
+
+export type ServerLinkEntity = 'track' | 'album' | 'artist';
+
+/** Where a song, album or artist lives on each connected media server. The first call may take a moment. */
+export async function getServerLinks(
+  entity: ServerLinkEntity,
+  id: string,
+  signal?: AbortSignal
+): Promise<ServerLink[]> {
+  return apiRequest<ServerLink[]>(`/api/library/${entity}s/${encodeURIComponent(id)}/server-links`, { signal });
 }

@@ -24,6 +24,7 @@ import trackseerr.config
 from ..censored import censored_pattern, search_text
 from ..models import Playlist, SyncResult, Track
 from ..security import is_safe_image_url, safe_data_path
+from ..server_item_store import tail_key
 
 if TYPE_CHECKING:
     from ..playlist_identity import LibraryHit, MusicBrainzBudget
@@ -265,6 +266,7 @@ class PlexClient:
         self._local_account_cache: Optional[tuple[float, dict[str, str]]] = None
         self._cloud_names_cache: Optional[tuple[float, frozenset[str]]] = None
         self._sections_cache: Optional[list[Any]] = None
+        self._prefetched_items: dict[str, object] = {}
         self._server_token_warned = False
         self._token_confirmed: bool = (
             os.environ.get("PLEX_TOKEN_CONFIRMED", "").strip().lower() in ("1", "true", "yes", "on")
@@ -599,11 +601,114 @@ class PlexClient:
                     return matched
         return None
 
-    def _plex_item_for_file(self, hit: "LibraryHit") -> Optional[object]:
-        """Find the Plex track whose media part file shares the album-folder/file tail of ``hit.file_path``."""
+    @property
+    def server_key(self) -> Optional[str]:
+        """Key for remembered item ids (``plex:<machineIdentifier>``); None disables the cache."""
+        machine_id = self.machine_identifier.strip()
+        return f"plex:{machine_id}" if machine_id else None
+
+    def _fetch_items_by_key(self, keys: list[str]) -> list[object]:
+        """Fetch Plex items by ratingKey in one request; per-key fetch when the batch is rejected."""
+        try:
+            return list(self.server.fetchItems("/library/metadata/" + ",".join(keys)) or [])
+        except Unauthorized:
+            raise  # a subclass of BadRequest, but never a per-item problem
+        except (NotFound, BadRequest) as e:
+            logger.debug("Batch Plex item fetch rejected (%s); fetching %d item(s) one by one", safe_exc(e), len(keys))
+        items: list[object] = []
+        for key in keys:
+            try:
+                items.append(self.server.fetchItem(int(key)))
+            except Unauthorized:
+                raise
+            except (NotFound, BadRequest, ValueError):
+                continue
+        return items
+
+    def prefetch_server_items(self, db: Optional[Any], hits: List["LibraryHit"]) -> None:
+        """Load remembered Plex items for ``hits`` (100 per request) so matching can skip searching Plex.
+
+        Only items whose media part still ends in the remembered tail AND the hit's current tail are kept; anything
+        else is forgotten so the normal search runs and re-learns it. Plex/DB errors just skip the prefetch.
+        """
+        self._prefetched_items = {}
+        server_key = self.server_key
+        if db is None or server_key is None:
+            return
+        by_track = {h.track_id: h for h in hits if h.track_id and h.file_path}
+        if not by_track:
+            return
+        try:
+            cached = db.get_server_item_ids(server_key, "track", list(by_track))
+        except sqlite3.Error as e:
+            logger.warning("Could not read remembered Plex item ids: %s", safe_exc(e))
+            return
+        stale: list[str] = []
+        wanted: dict[str, Tuple[str, Tuple[str, str]]] = {}
+        for track_id, (item_id, tail) in cached.items():
+            current = self._tail_two_components(by_track[track_id].file_path)
+            if current is None or not item_id or tail != tail_key(current):
+                stale.append(track_id)
+            else:
+                wanted[track_id] = (item_id, current)
+        self._resolve_cached_items(wanted, stale)
+        if stale:
+            try:
+                db.forget_server_item_ids(server_key, "track", stale)
+            except sqlite3.Error as e:
+                logger.warning("Could not forget stale Plex item ids: %s", safe_exc(e))
+
+    def _resolve_cached_items(self, wanted: dict[str, Tuple[str, Tuple[str, str]]], stale: list[str]) -> None:
+        """Fetch ``wanted`` (track_id -> (ratingKey, tail)) from Plex; fill the prefetch map, append misses to ``stale``."""
+        track_ids = list(wanted)
+        for start in range(0, len(track_ids), 100):
+            chunk = track_ids[start : start + 100]
+            keys = list(dict.fromkeys(wanted[t][0] for t in chunk))
+            try:
+                fetched = self._fetch_items_by_key(keys)
+            except (PlexApiException, requests.RequestException) as e:
+                logger.warning("Plex item prefetch failed, falling back to searching: %s", safe_exc(e))
+                return
+            by_key = {str(getattr(i, "ratingKey", "")): i for i in fetched}
+            for track_id in chunk:
+                item_id, tail = wanted[track_id]
+                item = by_key.get(item_id)
+                if item is not None and self._match_tail([item], tail) is not None:
+                    self._prefetched_items[track_id] = item
+                else:
+                    stale.append(track_id)
+
+    def _remember_item(self, db: Any, hit: "LibraryHit", tail: Tuple[str, str], item: object) -> None:
+        server_key = self.server_key
+        rating_key = getattr(item, "ratingKey", None)
+        if server_key is None or not hit.track_id or rating_key in (None, ""):
+            return
+        try:
+            db.save_server_item_id(server_key, "track", hit.track_id, str(rating_key), tail_key(tail))
+            db.remember_server_containers(
+                server_key,
+                hit.track_id,
+                str(getattr(item, "parentRatingKey", "") or ""),
+                str(getattr(item, "grandparentRatingKey", "") or ""),
+            )
+        except sqlite3.Error as e:
+            logger.warning("Could not remember Plex item id for track %s: %s", hit.track_id, safe_exc(e))
+
+    def _plex_item_for_file(self, hit: "LibraryHit", db: Optional[Any] = None) -> Optional[object]:
+        """Find the Plex track for ``hit``: prefetched/remembered id first, else search by album-folder/file tail."""
         target_tail = self._tail_two_components(hit.file_path)
         if target_tail is None or not hit.title:
             return None
+        prefetched = self._prefetched_items.get(hit.track_id)
+        if prefetched is not None:
+            return prefetched
+        item = self._search_item_for_file(hit, target_tail)
+        if item is not None and db is not None:
+            self._remember_item(db, hit, target_tail, item)
+        return item
+
+    def _search_item_for_file(self, hit: "LibraryHit", target_tail: Tuple[str, str]) -> Optional[object]:
+        """Search Plex for the track whose media part file shares ``target_tail``."""
         album_match = self._plex_item_from_albums(hit, target_tail)
         if album_match is not None:
             return album_match
@@ -629,7 +734,7 @@ class PlexClient:
             return None
         if hit is None:
             return None
-        item = self._plex_item_for_file(hit)
+        item = self._plex_item_for_file(hit, db)
         if item is not None:
             logger.debug("Matched '%s - %s' by ISRC", track.artist, track.title)
         return item
@@ -665,7 +770,7 @@ class PlexClient:
         if hit is None:
             return None
         try:
-            item = self._plex_item_for_file(hit)
+            item = self._plex_item_for_file(hit, db)
         except (PlexApiException, requests.RequestException) as e:
             logger.warning("Library pin resolution failed for '%s': %s", track.title, safe_exc(e))
             return None
@@ -726,7 +831,7 @@ class PlexClient:
 
         # 3. Pre-resolved native library hit: map file path directly before falling back to search
         if library_hit is not None:
-            item = self._plex_item_for_file(library_hit)
+            item = self._plex_item_for_file(library_hit, db)
             if item is not None:
                 return item
 
@@ -758,7 +863,7 @@ class PlexClient:
 
             hit = resolve_with_musicbrainz(db, enricher, track, budget)
             if hit is not None:
-                item = self._plex_item_for_file(hit)
+                item = self._plex_item_for_file(hit, db)
                 if item is not None:
                     logger.debug("Matched '%s - %s' via %s", track.artist, track.title, hit.via)
                     return item
@@ -837,22 +942,26 @@ class PlexClient:
         available_tracks = []
         missing_tracks = []
 
-        for idx, track in enumerate(tracks):
-            hit = library_hits.get(idx) if library_hits else None
-            skip_search = bool(library_missing and idx in library_missing)
-            match = self.match_track(
-                track,
-                threshold=threshold,
-                db=db,
-                enricher=enricher,
-                budget=budget,
-                library_hit=hit,
-                skip_search=skip_search,
-            )
-            if match is not None:
-                available_tracks.append(match)
-            else:
-                missing_tracks.append(track)
+        self.prefetch_server_items(db, list(library_hits.values()) if library_hits else [])
+        try:
+            for idx, track in enumerate(tracks):
+                hit = library_hits.get(idx) if library_hits else None
+                skip_search = bool(library_missing and idx in library_missing)
+                match = self.match_track(
+                    track,
+                    threshold=threshold,
+                    db=db,
+                    enricher=enricher,
+                    budget=budget,
+                    library_hit=hit,
+                    skip_search=skip_search,
+                )
+                if match is not None:
+                    available_tracks.append(match)
+                else:
+                    missing_tracks.append(track)
+        finally:
+            self._prefetched_items = {}
 
         return available_tracks, missing_tracks
 

@@ -10,6 +10,11 @@ import type {
   MfaSetupResponse,
 } from '@/types/account';
 
+export type FavoriteArtistsResponse = Schema<'FavoriteArtistsResponse'>;
+export type FavoriteArtistsUpdate = Schema<'FavoriteArtistsUpdate'>;
+export type ArtistSuggestion = Schema<'ArtistSuggestion'>;
+export type FavoriteRatingStatus = Schema<'FavoriteRatingStatus'>;
+
 export async function getAccount(): Promise<AccountInfo> {
   return apiRequest<AccountInfo>('/api/account');
 }
@@ -111,4 +116,34 @@ export function createCalendarFeed(): Promise<CalendarFeedCreated> {
 
 export function disableCalendarFeed(): Promise<CalendarFeedStatus> {
   return apiRequest<CalendarFeedStatus>('/api/account/calendar-feed', { method: 'DELETE' });
+}
+
+const FAVORITE_ARTISTS = '/api/account/favorite-artists';
+
+export async function getFavoriteArtists(): Promise<FavoriteArtistsResponse> {
+  return apiRequest<FavoriteArtistsResponse>(FAVORITE_ARTISTS);
+}
+
+export async function saveFavoriteArtists(payload: FavoriteArtistsUpdate): Promise<FavoriteArtistsResponse> {
+  return apiRequest<FavoriteArtistsResponse>(FAVORITE_ARTISTS, { method: 'PUT', body: payload });
+}
+
+export async function skipOnboarding(): Promise<FavoriteArtistsResponse> {
+  return apiRequest<FavoriteArtistsResponse>('/api/account/onboarding/skip', { method: 'POST' });
+}
+
+/** `q` searches; with no `q`, returns artists related to the saved picks or the given `seeds`. */
+export async function getFavoriteArtistSuggestions(
+  query: string,
+  seeds: readonly string[] = []
+): Promise<ArtistSuggestion[]> {
+  const params = new URLSearchParams();
+  if (query) params.set('q', query);
+  else seeds.forEach((seed) => params.append('seed', seed));
+  const qs = params.toString();
+  return apiRequest<ArtistSuggestion[]>(`${FAVORITE_ARTISTS}/suggestions${qs ? `?${qs}` : ''}`);
+}
+
+export async function getFavoriteArtistRatings(): Promise<FavoriteRatingStatus[]> {
+  return apiRequest<FavoriteRatingStatus[]>(`${FAVORITE_ARTISTS}/ratings`);
 }

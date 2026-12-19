@@ -45,6 +45,8 @@ export interface RequestItemOptions {
 
 export type ForMeRow = Omit<Schema<'ForMeRow'>, 'items'> & { items: DiscoveryItem[] };
 
+export type ForMeSetup = Schema<'ForMeSetup'>;
+
 export type ForMeFeed = Omit<Schema<'ForMeFeed'>, 'rows'> & { rows: ForMeRow[] };
 
 export type ForMeRowPage = Omit<Schema<'ForMeRowPage'>, 'items'> & { items: DiscoveryItem[] };
@@ -95,6 +97,9 @@ export type PhysicalFormat = NonNullable<Schema<'AlbumPhysicalRequest'>['formats
 export type PhysicalPlan = NonNullable<Schema<'AlbumPhysicalRequest'>['plan']>;
 
 export type StoreLinkItem = Schema<'StoreLinkRecord'>;
+
+/** One "Open in ..." link to a library item on a connected media server. */
+export type ServerLink = Schema<'ServerLink'>;
 
 export type TrackItem = Schema<'LibraryTrackRecord'>;
 

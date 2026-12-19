@@ -28,6 +28,7 @@ from trackseerr.models import (
     LibraryFile,
     LibraryTrack,
 )
+from trackseerr.server_item_store import forget_server_items_for_album_tracks_cur, forget_server_items_for_tracks_cur
 from trackseerr.storage_common import (
     _TRACK_DURATION_TOLERANCE,
     _merge_track_rows,
@@ -293,6 +294,7 @@ class LibraryCatalogStoreMixin:
         """Deletes a library album and cascades to child tracks and files (history is kept)."""
         with self._lock:
             self._emit_removed("album", str(album_id))
+            forget_server_items_for_album_tracks_cur(self.conn.cursor(), album_id)
             cur = self.conn.execute(
                 "DELETE FROM library_albums WHERE id = ?",
                 (str(album_id),),
@@ -1945,6 +1947,7 @@ class LibraryCatalogStoreMixin:
                 "UPDATE media_issues SET track_id = NULL WHERE track_id = ?",
                 (tid,),
             )
+            forget_server_items_for_tracks_cur(self.conn.cursor(), [tid])
             cur = self.conn.execute(
                 "DELETE FROM library_tracks WHERE id = ?",
                 (tid,),
@@ -2074,6 +2077,7 @@ class LibraryCatalogStoreMixin:
 
             track_id = str(d.get("track_id") or "")
             newly_linked = self._file_link_is_new(file_id, track_id, file_path)
+            self._forget_changed_file_link(file_id, track_id, file_path)
             relative_path = str(d.get("relative_path") or "")
             codec = str(d.get("codec") or "")
             bitrate = int(d["bitrate"]) if d.get("bitrate") is not None else None
@@ -2162,6 +2166,7 @@ class LibraryCatalogStoreMixin:
 
                 track_id = str(d.get("track_id") or "")
                 newly_linked = self._file_link_is_new(file_id, track_id, file_path)
+                self._forget_changed_file_link(file_id, track_id, file_path)
                 relative_path = str(d.get("relative_path") or "")
                 codec = str(d.get("codec") or "")
                 bitrate = int(d["bitrate"]) if d.get("bitrate") is not None else None
@@ -2273,6 +2278,14 @@ class LibraryCatalogStoreMixin:
 
                 updates.append((new_path, rel_path, fid))
 
+            file_ids = [u[2] for u in updates]
+            for start in range(0, len(file_ids), 500):
+                chunk = file_ids[start : start + 500]
+                marks = ",".join("?" * len(chunk))
+                owners = self.conn.execute(
+                    f"SELECT track_id FROM library_files WHERE id IN ({marks})", chunk
+                ).fetchall()
+                forget_server_items_for_tracks_cur(self.conn.cursor(), [r[0] for r in owners])
             self.conn.executemany(
                 "UPDATE library_files SET file_path = ?, relative_path = ? WHERE id = ?",
                 updates,
@@ -2340,6 +2353,9 @@ class LibraryCatalogStoreMixin:
     def delete_library_file(self, file_id: str) -> bool:
         """Deletes a library file record."""
         with self._lock:
+            owner = self.conn.execute("SELECT track_id FROM library_files WHERE id = ?", (str(file_id),)).fetchone()
+            if owner is not None:
+                forget_server_items_for_tracks_cur(self.conn.cursor(), [owner[0]])
             cur = self.conn.execute(
                 "DELETE FROM library_files WHERE id = ?",
                 (str(file_id),),
@@ -2350,6 +2366,8 @@ class LibraryCatalogStoreMixin:
     def relink_library_file(self, file_id: str, track_id: str) -> bool:
         """Points a library file row at another track. True when the row existed and was updated."""
         with self._lock:
+            owner = self.conn.execute("SELECT track_id FROM library_files WHERE id = ?", (str(file_id),)).fetchone()
+            forget_server_items_for_tracks_cur(self.conn.cursor(), [owner[0] if owner else None, track_id])
             cur = self.conn.execute(
                 "UPDATE library_files SET track_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
                 (str(track_id), str(file_id)),

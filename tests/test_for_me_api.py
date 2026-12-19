@@ -1007,3 +1007,59 @@ def test_total_reflects_post_filter_count_beyond_twenty(app_and_client, seeded_u
     assert len(row["items"]) == 10
     assert row["total"] == 18
 
+
+
+def _get_setup(client, headers) -> dict:
+    snap = {"rows": [], "built_at": "2026-12-10T00:00:00Z", "stale": False}
+    with (
+        patch("trackseerr.for_me.get_or_build", return_value=snap),
+        patch("trackseerr.for_me.build_now_row", return_value=None),
+    ):
+        resp = client.get("/api/discovery/for-me", headers=headers)
+    assert resp.status_code == 200
+    return resp.json()["setup"]
+
+
+def test_setup_nothing_set_up(app_and_client, seeded_user, test_db, test_config):
+    _, client = app_and_client
+    headers = _auth_headers(seeded_user, test_db, test_config)
+    assert _get_setup(client, headers) == {
+        "has_picks": False,
+        "has_listens": False,
+        "listenbrainz_connected": False,
+    }
+
+
+def test_setup_picks_only(app_and_client, seeded_user, test_db, test_config):
+    _, client = app_and_client
+    headers = _auth_headers(seeded_user, test_db, test_config)
+    test_db.replace_favorite_artists(seeded_user["id"], [{"name": "Massive Attack"}])
+    setup = _get_setup(client, headers)
+    assert setup["has_picks"] is True
+    assert setup["has_listens"] is False
+    assert setup["listenbrainz_connected"] is False
+
+
+def test_setup_listens_only(app_and_client, seeded_user, test_db, test_config):
+    from datetime import datetime, timezone
+
+    _, client = app_and_client
+    headers = _auth_headers(seeded_user, test_db, test_config)
+    test_db.insert_listen(
+        seeded_user["id"],
+        artist="Portishead",
+        title="Roads",
+        played_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    )
+    setup = _get_setup(client, headers)
+    assert setup["has_picks"] is False
+    assert setup["has_listens"] is True
+
+
+def test_setup_listenbrainz_connected(app_and_client, seeded_user, test_db, test_config):
+    _, client = app_and_client
+    headers = _auth_headers(seeded_user, test_db, test_config)
+    test_db.upsert_scrobble_config(seeded_user["id"], listenbrainz_token="lb-secret")
+    setup = _get_setup(client, headers)
+    assert setup["listenbrainz_connected"] is True
+    assert "lb-secret" not in str(setup)

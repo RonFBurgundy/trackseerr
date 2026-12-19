@@ -118,6 +118,10 @@ class MigrationsMixin:
                 (127, self._migration_v127),
                 (128, self._migration_v128),
                 (129, self._migration_v129),
+                (130, self._migration_v130),
+                (131, self._migration_v131),
+                (132, self._migration_v132),
+                (133, self._migration_v133),
             ]
 
             applied = 0
@@ -916,6 +920,66 @@ class MigrationsMixin:
         cols = {row[1] for row in cur.fetchall()}
         if "edition_pinned" not in cols:
             cur.execute("ALTER TABLE library_albums ADD COLUMN edition_pinned INTEGER NOT NULL DEFAULT 0")
+
+    def _migration_v130(self, cur: sqlite3.Cursor) -> None:
+        """v130: server_item_ids remembers which media-server item each library song/album/artist is."""
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS server_item_ids (
+                server_key TEXT NOT NULL,
+                entity TEXT NOT NULL CHECK (entity IN ('track', 'album', 'artist')),
+                library_id TEXT NOT NULL,
+                item_id TEXT NOT NULL,
+                file_tail TEXT NOT NULL DEFAULT '',
+                verified_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+                PRIMARY KEY (server_key, entity, library_id)
+            )
+            """
+        )
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_server_item_ids_item ON server_item_ids(server_key, item_id)")
+
+    def _migration_v131(self, cur: sqlite3.Cursor) -> None:
+        """v131: media_servers.link_url is the address people open in their browser/app for "Open in" links."""
+        cur.execute("PRAGMA table_info(media_servers)")
+        cols = {row[1] for row in cur.fetchall()}
+        if "link_url" not in cols:
+            cur.execute("ALTER TABLE media_servers ADD COLUMN link_url TEXT NOT NULL DEFAULT ''")
+
+    def _migration_v132(self, cur: sqlite3.Cursor) -> None:
+        """v132: users pick favourite artists (seed For Me and mixes); users.onboarding_done_at records pick-or-skip."""
+        cur.execute("PRAGMA table_info(users)")
+        cols = {row[1] for row in cur.fetchall()}
+        if "onboarding_done_at" not in cols:
+            cur.execute("ALTER TABLE users ADD COLUMN onboarding_done_at TEXT")
+        cur.execute(
+            "CREATE TABLE IF NOT EXISTS user_favorite_artists ("
+            "user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
+            "artist_name TEXT NOT NULL, clean_name TEXT NOT NULL, "
+            "deezer_id TEXT NOT NULL DEFAULT '', image_url TEXT NOT NULL DEFAULT '', "
+            "position INTEGER NOT NULL, "
+            "rating INTEGER NOT NULL DEFAULT 5 CHECK (rating BETWEEN 1 AND 5), "
+            "created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP), "
+            "PRIMARY KEY (user_id, clean_name))"
+        )
+
+    def _migration_v133(self, cur: sqlite3.Cursor) -> None:
+        """v133: users may hand favourite-artist picks to a media server as ratings (admin role + user opt-in)."""
+        cur.execute("PRAGMA table_info(media_servers)")
+        if "use_ratings" not in {row[1] for row in cur.fetchall()}:
+            cur.execute("ALTER TABLE media_servers ADD COLUMN use_ratings INTEGER NOT NULL DEFAULT 0")
+        cur.execute("PRAGMA table_info(users)")
+        if "share_favorite_ratings" not in {row[1] for row in cur.fetchall()}:
+            cur.execute("ALTER TABLE users ADD COLUMN share_favorite_ratings INTEGER NOT NULL DEFAULT 0")
+        cur.execute(
+            "CREATE TABLE IF NOT EXISTS favorite_artist_ratings_sent ("
+            "user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
+            "server_id TEXT NOT NULL REFERENCES media_servers(id) ON DELETE CASCADE, "
+            "clean_name TEXT NOT NULL, item_id TEXT NOT NULL DEFAULT '', rating INTEGER NOT NULL DEFAULT 0, "
+            "status TEXT NOT NULL CHECK (status IN ('sent','not_on_server','no_account','failed')), "
+            "detail TEXT NOT NULL DEFAULT '', "
+            "updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP), "
+            "PRIMARY KEY (user_id, server_id, clean_name))"
+        )
 
     def _migration_v126(self, cur: sqlite3.Cursor) -> None:
         """v126: mark files that came from a recorded import with where they came from (safe to run twice).

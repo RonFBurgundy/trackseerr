@@ -27,6 +27,11 @@ from trackseerr.lidarr_release import titles_match
 from trackseerr.media_match import split_artist_credits
 from trackseerr.models import LibraryArtist
 from trackseerr.redaction import safe_exc
+from trackseerr.server_item_store import (
+    forget_server_container_cur,
+    forget_server_items_for_album_tracks_cur,
+    forget_server_items_for_tracks_cur,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -154,6 +159,7 @@ def _merge_album_rows(cur: sqlite3.Cursor, keep_album: str, dupe_album: sqlite3.
     for table, column in _ALBUM_REF_COLUMNS:
         cur.execute(f"UPDATE {table} SET {column} = ? WHERE {column} = ?", (keep_album, dupe_id))
     _carry_album_collect_state(cur, keep_album, dupe_id)
+    forget_server_container_cur(cur, "album", dupe_id)
     cur.execute("DELETE FROM library_albums WHERE id = ?", (dupe_id,))
     _fill_empty(cur, "library_albums", _ALBUM_FILL_COLUMNS, keep_album, dupe_album)
     if int(dupe_album["edition_pinned"] or 0):
@@ -192,6 +198,7 @@ def _track_has_file(cur: sqlite3.Cursor, track: sqlite3.Row) -> bool:
 def _merge_matched_track(cur: sqlite3.Cursor, source_track: sqlite3.Row, holder_track: sqlite3.Row) -> None:
     source_tid = str(source_track["id"])
     holder_tid = str(holder_track["id"])
+    forget_server_items_for_tracks_cur(cur, [source_tid, holder_tid])
     cur.execute("UPDATE library_files SET track_id = ? WHERE track_id = ?", (holder_tid, source_tid))
     rec_id = (
         source_track["mb_recording_id"]
@@ -255,6 +262,7 @@ def _repoint_and_delete_source_album(cur: sqlite3.Cursor, source_id: str, holder
     for table, column in _ALBUM_REF_COLUMNS:
         cur.execute(f"UPDATE {table} SET {column} = ? WHERE {column} = ?", (holder_id, source_id))
     _carry_album_collect_state(cur, holder_id, source_id)
+    forget_server_container_cur(cur, "album", source_id)
     cur.execute("DELETE FROM library_albums WHERE id = ?", (source_id,))
 
 
@@ -441,6 +449,7 @@ def _merge_artist_into(db: Any, keep_id: str, dupe_id: str) -> int:
             _fill_empty(cur, "library_artists", _ARTIST_FILL_COLUMNS, keep_id, dupe)
             if dupe["monitored"]:
                 cur.execute("UPDATE library_artists SET monitored = 1 WHERE id = ?", (keep_id,))
+            forget_server_container_cur(cur, "artist", dupe_id)
             cur.execute("DELETE FROM library_artists WHERE id = ?", (dupe_id,))
             db.conn.commit()
             if hasattr(db, "_clear_artist_key_cache"):
@@ -524,6 +533,7 @@ def _drop_wrong_discography(db: Any, artist_id: str) -> int:
             cur = db.conn.cursor()
             doomed = [str(r["id"]) for r in cur.execute(_REMOVABLE_ALBUMS_SQL, (artist_id,)).fetchall()]
             for album_id in doomed:
+                forget_server_items_for_album_tracks_cur(cur, album_id)
                 cur.execute("DELETE FROM library_tracks WHERE album_id = ?", (album_id,))
                 cur.execute("DELETE FROM library_albums WHERE id = ?", (album_id,))
             cur.execute(
@@ -551,6 +561,7 @@ def prune_various_artists_albums(db: Any, counts: dict[str, int]) -> None:
             cur = db.conn.cursor()
             doomed = [str(r["id"]) for r in cur.execute(sql, (artist_id,)).fetchall()]
             for album_id in doomed:
+                forget_server_items_for_album_tracks_cur(cur, album_id)
                 cur.execute("DELETE FROM library_tracks WHERE album_id = ?", (album_id,))
                 cur.execute("DELETE FROM library_collection_albums WHERE album_id = ?", (album_id,))
                 cur.execute("DELETE FROM library_albums WHERE id = ?", (album_id,))

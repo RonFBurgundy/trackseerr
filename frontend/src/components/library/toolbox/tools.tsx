@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import type { AlbumItem, ArtistItem, TrackItem } from '@/types/models';
 import { MonitorLed, type OverflowMenuItem } from '@/components/ui';
+import { openInMediaServer } from '@/lib';
 import { refreshArtist, searchAlbum, setAlbumCollecting, toggleAlbumMonitored } from '@/services/libraryService';
 import {
   type ToolboxDialogKind,
@@ -35,6 +36,7 @@ import {
   type ToolEntity,
   type LibraryToolbarItem,
   type ToolEnv,
+  type ToolboxHostBase,
   type ToolHostMap,
   type TrackToolboxHost,
 } from './hosts';
@@ -105,6 +107,7 @@ export type AlbumToolId =
   | 'collecting'
   | 'at-home'
   | 'open-album'
+  | 'open-in'
   | 'history'
   | 'add-to-collection'
   | 'exclude';
@@ -115,6 +118,7 @@ export type ArtistToolId =
   | 'rename'
   | 'retag'
   | 'where-to-buy'
+  | 'open-in'
   | 'refresh'
   | 'mb-unlinked'
   | 'exclude';
@@ -128,6 +132,7 @@ export type TrackToolId =
   | 'open-album'
   | 'open-owned-album'
   | 'open-artist'
+  | 'open-in'
   | 'musicbrainz';
 
 export type LibraryToolId =
@@ -197,6 +202,37 @@ function excludedWithArtist(album: AlbumItem, env: ToolEnv): boolean {
   return Boolean(
     env.artistExcluded || (album.exclusion_reason && album.exclusion_reason.toLowerCase().startsWith('excluded artist'))
   );
+}
+
+/** Shared by the three "Open in..." tools: where the item lives on each connected media server (loaded lazily). */
+function openInVisible(host: ToolboxHostBase): boolean {
+  return host.serverLinks === undefined || host.serverLinks.length > 0;
+}
+
+function openInView(host: ToolboxHostBase): ToolView {
+  if (host.serverLinks === undefined) {
+    return {
+      children: [
+        {
+          key: 'open-in-loading',
+          label: 'Finding it on your media servers\u2026',
+          icon: <Loader2 className={`${ICON} animate-spin`} />,
+          disabled: true,
+          onSelect: () => {},
+        },
+      ],
+    };
+  }
+  return {
+    children: host.serverLinks.map((link) => ({
+      key: `open-in-${link.server_id}`,
+      label: `Open in ${link.server_name}`,
+      icon: <ExternalLink className={`${ICON} text-[#e599cf]`} />,
+      onSelect: () => {
+        window.open(link.url, '_blank', 'noopener,noreferrer');
+      },
+    })),
+  };
 }
 
 /** Every album tool, in menu order within each section. */
@@ -439,6 +475,19 @@ export const ALBUM_TOOLS: readonly AlbumToolDef[] = [
         : { label: 'Remove exclusion', icon: <Ban className={`${ICON} text-red-400`} /> };
     },
   },
+  {
+    id: 'open-in',
+    entity: 'album',
+    section: 'goto',
+    label: 'Open in\u2026',
+    icon: <ExternalLink className={ICON} />,
+    adminOnly: false,
+    destructive: false,
+    isVisible: (_item, host) => openInVisible(host),
+    view: (_item, host) => openInView(host),
+    // Row menus can't expand the per-server list, so selecting the row itself opens the primary server.
+    act: { kind: 'call', call: (item, host) => void openInMediaServer('album', item.id, host.onToast) },
+  },
 ];
 
 /** Every artist tool, in menu order within each section. */
@@ -568,6 +617,19 @@ export const ARTIST_TOOLS: readonly ArtistToolDef[] = [
     view: (artist) =>
       artist.excluded ? { label: 'Remove exclusion', icon: <Ban className={`${ICON} text-red-400`} /> } : {},
     act: { kind: 'dialog', dialog: (artist) => (artist.excluded ? 'remove-exclusion' : 'exclude') },
+  },
+  {
+    id: 'open-in',
+    entity: 'artist',
+    section: 'goto',
+    label: 'Open in\u2026',
+    icon: <ExternalLink className={ICON} />,
+    adminOnly: false,
+    destructive: false,
+    isVisible: (_item, host) => openInVisible(host),
+    view: (_item, host) => openInView(host),
+    // Row menus can't expand the per-server list, so selecting the row itself opens the primary server.
+    act: { kind: 'call', call: (item, host) => void openInMediaServer('artist', item.id, host.onToast) },
   },
 ];
 
@@ -754,6 +816,19 @@ export const TRACK_TOOLS: readonly TrackToolDef[] = [
         window.open(`https://musicbrainz.org/recording/${track.mb_recording_id}`, '_blank', 'noopener,noreferrer');
       },
     },
+  },
+  {
+    id: 'open-in',
+    entity: 'track',
+    section: 'goto',
+    label: 'Open in\u2026',
+    icon: <ExternalLink className={ICON} />,
+    adminOnly: false,
+    destructive: false,
+    isVisible: (_item, host) => openInVisible(host),
+    view: (_item, host) => openInView(host),
+    // Row menus can't expand the per-server list, so selecting the row itself opens the primary server.
+    act: { kind: 'call', call: (item, host) => void openInMediaServer('track', item.id, host.onToast) },
   },
 ];
 

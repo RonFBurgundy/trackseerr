@@ -510,6 +510,23 @@ def test_revoke_sessions_sets_marker_and_kills_existing_sessions(env):
     assert client.get("/api/account", headers=env["alice"]).status_code == 401
 
 
+def test_reset_onboarding_clears_mark_and_keeps_picks(env):
+    client, db = env["client"], env["db"]
+    db.replace_favorite_artists("1001", [{"name": "A"}])
+    assert db.onboarding_done_at("1001") is not None
+    res = client.post("/api/admin/users/1001/reset-onboarding", headers=env["admin"])
+    assert res.status_code == 200
+    assert db.onboarding_done_at("1001") is None
+    assert [a["name"] for a in db.list_favorite_artists("1001")] == ["A"]
+    assert client.post("/api/admin/users/1001/reset-onboarding", headers=env["admin"]).status_code == 200
+
+
+def test_reset_onboarding_requires_admin(env):
+    client = env["client"]
+    assert client.post("/api/admin/users/1001/reset-onboarding", headers=env["alice"]).status_code == 403
+    assert client.post("/api/admin/users/nope/reset-onboarding", headers=env["admin"]).status_code == 404
+
+
 # --------------------------------------------------------------------------- reset password / MFA
 
 

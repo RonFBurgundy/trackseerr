@@ -128,6 +128,8 @@ class PlaylistTrackItem(ApiModel):
     # Set only on missing rows.
     monitor_state: Optional[Literal["monitored", "grabbed", "requested", "not_monitored"]] = None
     suggestion: Optional[Literal["pending", "approved"]] = None
+    # Set only on matched rows that resolve to a library track (drives "Open in ...").
+    library_track_id: Optional[str] = None
 
 
 class PlaylistTracksResponse(ApiModel):

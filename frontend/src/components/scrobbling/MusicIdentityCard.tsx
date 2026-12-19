@@ -33,7 +33,7 @@ export const MusicIdentityCard: React.FC<MusicIdentityCardProps> = ({
   onSaveListenBrainz,
   onUnlinkListenBrainz,
 }) => {
-  const [lbOpen, setLbOpen] = useState<boolean>(config.listenbrainz_connected);
+  const [lastfmOpen, setLastfmOpen] = useState<boolean>(config.lastfm_connected);
   const [lbToken, setLbToken] = useState<string>('');
 
   const handleSaveLb = async (e: React.FormEvent) => {
@@ -41,6 +41,9 @@ export const MusicIdentityCard: React.FC<MusicIdentityCardProps> = ({
     if (!lbToken.trim()) return;
     if (await onSaveListenBrainz(lbToken)) setLbToken('');
   };
+
+  // Last.fm is never advertised: non-admins see it only when already connected or the server has it set up.
+  const showLastfm = isAdmin || config.lastfm_connected || !lastfmUnavailable;
 
   const active = config.scrobbling_enabled && (config.lastfm_connected || config.listenbrainz_connected);
 
@@ -56,96 +59,24 @@ export const MusicIdentityCard: React.FC<MusicIdentityCardProps> = ({
         )}
       </div>
 
-      {/* Last.fm */}
+      {/* ListenBrainz */}
       <div className="space-y-3">
-        <div className="text-xs uppercase font-mono tracking-wider text-neutral-400">Last.fm</div>
-        {config.lastfm_connected ? (
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="text-sm text-white">
-              Connected as <span className="font-mono text-[#e5a00d]">{config.lastfm_username ?? 'unknown'}</span>
-            </div>
-            <TapeDeckButton size="sm" variant="danger" disabled={isSaving} onClick={() => void onDisconnectLastfm()}>
+        <div className="text-xs uppercase font-mono tracking-wider text-neutral-400">ListenBrainz</div>
+        {config.listenbrainz_connected ? (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sm text-white">
+            <span>
+              Connected as{' '}
+              <span className="font-mono text-[#e5a00d]">{config.listenbrainz_username ?? 'unknown'}</span>
+            </span>
+            <TapeDeckButton size="sm" variant="danger" disabled={isSaving} onClick={() => void onUnlinkListenBrainz()}>
               Disconnect
             </TapeDeckButton>
           </div>
-        ) : lastfmUnavailable ? (
-          isAdmin ? (
-            <div className="space-y-2 text-sm text-neutral-400">
-              <p>Last.fm needs a server API key and secret &mdash; add them in Server Scrobbling below.</p>
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
-                <a
-                  href="https://www.last.fm/api/account/create"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-[#e5a00d] hover:underline"
-                >
-                  Create a Last.fm API account
-                </a>
-                {serverCardId && (
-                  <button
-                    type="button"
-                    className="text-[#e5a00d] hover:underline"
-                    onClick={() =>
-                      document.getElementById(serverCardId)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-                    }
-                  >
-                    Go to Server Scrobbling
-                  </button>
-                )}
-              </div>
-            </div>
-          ) : (
-            <p className="text-sm text-neutral-400">Your server admin hasn&apos;t enabled Last.fm yet</p>
-          )
         ) : (
-          <div className="space-y-2">
-            <TapeDeckButton
-              variant="amber"
-              disabled={isSaving}
-              onClick={() => void onConnectLastfm()}
-              icon={isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Radio className="h-4 w-4" />}
-              className="w-full sm:w-auto"
-            >
-              Connect Last.fm
-            </TapeDeckButton>
-            <p className="text-xs text-neutral-400">
-              <a
-                href="https://www.last.fm/join"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-[#e5a00d] hover:underline"
-              >
-                Don&apos;t have a Last.fm account? Create one in 30 seconds
-              </a>
-            </p>
-          </div>
-        )}
-      </div>
-
-      {/* ListenBrainz accordion */}
-      <div className="border-t border-[#222222] pt-4 space-y-3">
-        <button
-          type="button"
-          aria-expanded={lbOpen}
-          onClick={() => setLbOpen((v) => !v)}
-          className="w-full min-h-[36px] flex items-center justify-between text-left text-xs uppercase font-mono tracking-wider text-neutral-400 hover:text-white"
-        >
-          <span>ListenBrainz</span>
-          <span className="text-[#e5a00d]">{lbOpen ? '−' : '+'}</span>
-        </button>
-        {lbOpen && (
           <div className="space-y-3">
-            {config.listenbrainz_connected && (
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sm text-white">
-                <span>
-                  Connected as{' '}
-                  <span className="font-mono text-[#e5a00d]">{config.listenbrainz_username ?? 'unknown'}</span>
-                </span>
-                <TapeDeckButton size="sm" variant="danger" disabled={isSaving} onClick={() => void onUnlinkListenBrainz()}>
-                  Disconnect
-                </TapeDeckButton>
-              </div>
-            )}
+            <p className="text-xs text-neutral-400">
+              Free and open, run by the MetaBrainz community. Paste your user token to connect.
+            </p>
             <form onSubmit={handleSaveLb} className="flex flex-col sm:flex-row gap-2">
               <input
                 id="music-identity-lb-token"
@@ -158,13 +89,108 @@ export const MusicIdentityCard: React.FC<MusicIdentityCardProps> = ({
                 placeholder="ListenBrainz user token"
                 className={inputClass}
               />
-              <TapeDeckButton type="submit" size="sm" disabled={isSaving || !lbToken.trim()}>
+              <TapeDeckButton type="submit" size="sm" variant="amber" disabled={isSaving || !lbToken.trim()}>
                 Save
               </TapeDeckButton>
             </form>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+              <a
+                href="https://listenbrainz.org/settings/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-[#e5a00d] hover:underline"
+              >
+                Get your token
+              </a>
+              <a
+                href="https://listenbrainz.org/login/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-[#e5a00d] hover:underline"
+              >
+                Don&apos;t have an account? Sign up free
+              </a>
+            </div>
           </div>
         )}
       </div>
+
+      {/* Last.fm accordion */}
+      {showLastfm && (
+        <div className="space-y-3 border-t border-[#222222] pt-4">
+          <button
+            type="button"
+            aria-expanded={lastfmOpen}
+            onClick={() => setLastfmOpen((v) => !v)}
+            className="w-full min-h-[36px] flex items-center justify-between text-left text-xs uppercase font-mono tracking-wider text-neutral-400 hover:text-white"
+          >
+            <span>Last.fm</span>
+            <span className="text-[#e5a00d]">{lastfmOpen ? '−' : '+'}</span>
+          </button>
+          {lastfmOpen && (
+            <div className="space-y-3">
+            {config.lastfm_connected ? (
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="text-sm text-white">
+                  Connected as <span className="font-mono text-[#e5a00d]">{config.lastfm_username ?? 'unknown'}</span>
+                </div>
+                <TapeDeckButton size="sm" variant="danger" disabled={isSaving} onClick={() => void onDisconnectLastfm()}>
+                  Disconnect
+                </TapeDeckButton>
+              </div>
+            ) : lastfmUnavailable ? (
+              isAdmin ? (
+                <div className="space-y-2 text-sm text-neutral-400">
+                  <p>Last.fm needs a server API key and secret &mdash; add them in Server Scrobbling below.</p>
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+                    <a
+                      href="https://www.last.fm/api/account/create"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[#e5a00d] hover:underline"
+                    >
+                      Create a Last.fm API account
+                    </a>
+                    {serverCardId && (
+                      <button
+                        type="button"
+                        className="text-[#e5a00d] hover:underline"
+                        onClick={() =>
+                          document.getElementById(serverCardId)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                        }
+                      >
+                        Go to Server Scrobbling
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ) : null
+            ) : (
+              <div className="space-y-2">
+                <TapeDeckButton
+                  disabled={isSaving}
+                  onClick={() => void onConnectLastfm()}
+                  icon={isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Radio className="h-4 w-4" />}
+                  className="w-full sm:w-auto"
+                >
+                  Connect Last.fm
+                </TapeDeckButton>
+                <p className="text-xs text-neutral-400">
+                  <a
+                    href="https://www.last.fm/join"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-[#e5a00d] hover:underline"
+                  >
+                    Don&apos;t have a Last.fm account? Create one in 30 seconds
+                  </a>
+                </p>
+              </div>
+            )}
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="border-t border-[#222222] pt-4">
         <TactileSwitch

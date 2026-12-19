@@ -57,6 +57,13 @@ router = APIRouter()
 _CORE_ANNOTATE_BATCH_SIZE = 200
 
 
+def _whole_seconds(value: Any) -> Optional[int]:
+    """Rounds a library duration (may be fractional) to whole seconds; None if unusable."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value or value in (float("inf"), float("-inf")):
+        return None
+    return int(round(value))
+
+
 def _gateway_core_client(config: Optional[Config]) -> Optional[CoreClient]:
     """Returns a CoreClient when running as a gateway with a configured core, else None."""
     if config is None:
@@ -905,6 +912,22 @@ def _lb_chart_rows(
     return annotated_rows, warming
 
 
+def _for_me_setup(db: Database, user: dict[str, Any]) -> dict[str, bool]:
+    """Which taste inputs the user has set up (cheap reads), so the UI can point at the missing ones."""
+    from datetime import timedelta
+
+    from trackseerr import for_me
+
+    user_id = str(user["id"])
+    since_iso = (datetime.now(timezone.utc) - timedelta(days=for_me._LISTEN_WINDOW_DAYS)).isoformat(timespec="seconds")
+    scrobble_cfg = db.get_scrobble_config(user_id) or {}
+    return {
+        "has_picks": bool(db.list_favorite_artists(user_id)),
+        "has_listens": bool(db.top_artists(user_id, since_iso, limit=1)),
+        "listenbrainz_connected": bool(scrobble_cfg.get("listenbrainz_token")),
+    }
+
+
 def _build_for_me_feed(
     snap: dict[str, Any],
     discovery: DiscoveryClient,
@@ -952,6 +975,7 @@ def _build_for_me_feed(
         "rows": rows,
         "built_at": snap.get("built_at"),
         "stale": bool(snap.get("stale", False)) or lb_warming,
+        "setup": _for_me_setup(db, user),
     }
 
 
@@ -1171,7 +1195,7 @@ def _library_album_detail(
             "album": album_title,
             "track_number": t.get("track_number"),
             "disc_number": t.get("disc_number"),
-            "duration_seconds": t.get("duration_seconds"),
+            "duration_seconds": _whole_seconds(t.get("duration_seconds")),
         }
         if artist_discovery_id and track_artist == artist_name:
             track_dict["artist_discovery_id"] = artist_discovery_id

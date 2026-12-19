@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { GroupIndexGroup } from '@/types/activity';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useListViewport, type ListViewport } from './ListViewportContext';
@@ -47,6 +47,8 @@ export function groupIndexForOffset(groups: readonly GroupIndexGroup[], index: n
 }
 
 const DESKTOP_WIDTH_PX = 28;
+/** Width the desktop rail's slot keeps while a list loads, so rows do not reflow when the rail appears. */
+export const SCRUBBER_RESERVED_WIDTH_PX = DESKTOP_WIDTH_PX;
 /** Desktop rail never grows past this, however long the longest label is; longer labels are shortened instead. */
 const DESKTOP_MAX_WIDTH_PX = 72;
 /** Advance width (px) of one character of the 10px bold mono label. */
@@ -522,6 +524,86 @@ const GroupRail: React.FC<RailProps> = ({ groups, viewport, touch, ariaLabel }) 
   );
 };
 
+const RAIL_FADE_MS = 200;
+const SKELETON_ROWS = 6;
+
+type SkeletonPhase = 'on' | 'fading' | 'off';
+
+/** Keeps the skeleton mounted for one fade after loading ends, then drops it. */
+function useSkeletonPhase(loading: boolean): SkeletonPhase {
+  const [phase, setPhase] = useState<SkeletonPhase>(loading ? 'on' : 'off');
+  useEffect(() => {
+    if (loading) {
+      setPhase('on');
+      return undefined;
+    }
+    setPhase((prev) => (prev === 'on' ? 'fading' : prev));
+    const timer = window.setTimeout(() => setPhase('off'), RAIL_FADE_MS);
+    return () => window.clearTimeout(timer);
+  }, [loading]);
+  return loading ? 'on' : phase === 'on' ? 'fading' : phase;
+}
+
+/** Mounts transparent, then fades to opaque; the child is interactive from the first frame. */
+const FadeIn: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => setShown(true));
+    return () => window.cancelAnimationFrame(frame);
+  }, []);
+  return (
+    <div
+      className="h-full transition-opacity duration-200 ease-out motion-reduce:transition-none"
+      style={{ opacity: shown ? 1 : 0 }}
+    >
+      {children}
+    </div>
+  );
+};
+
+/** Placeholder rail drawn while a list loads: same chrome as GroupRail with pulsing label bars or dots. */
+const RailSkeleton: React.FC<{ overlay: boolean; fading: boolean }> = ({ overlay, fading }) => {
+  const slots = Array.from({ length: SKELETON_ROWS }, (_, i) => i);
+  return (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none absolute right-0 top-0 h-full transition-opacity duration-200 ease-out motion-reduce:transition-none"
+      style={{ width: overlay ? OVERLAY_WIDTH_PX : SCRUBBER_RESERVED_WIDTH_PX, opacity: fading ? 0 : 1 }}
+    >
+      <div
+        className={`relative h-full py-1.5 ${overlay ? 'rounded-r-[3px]' : 'rounded-[4px] border border-[#1a1a1a] bg-[#0d0d0d]'}`}
+        style={
+          overlay
+            ? { background: 'linear-gradient(to left, rgba(10,10,10,0.6), rgba(10,10,10,0))' }
+            : { boxShadow: 'inset 0 2px 4px rgba(0,0,0,0.8), 0 1px 0 rgba(255,255,255,0.04)' }
+        }
+      >
+        {overlay && <div className="absolute inset-y-0 right-[3px] w-px bg-[#2a2a2a]" />}
+        <div className="relative h-full">
+          {slots.map((i) => {
+            const y = `${((i + 0.5) / SKELETON_ROWS) * 100}%`;
+            if (overlay) {
+              return (
+                <span
+                  key={i}
+                  className="absolute right-[2px] h-[3px] w-[3px] rounded-full bg-[#1d1d1d] animate-pulse motion-reduce:animate-none"
+                  style={{ top: y }}
+                />
+              );
+            }
+            return (
+              <div key={i} className="absolute inset-x-0 flex flex-col items-end gap-[3px] pr-1.5" style={{ top: y, transform: 'translateY(-50%)' }}>
+                <span className="h-[6px] w-[12px] rounded-[2px] bg-[#1d1d1d] animate-pulse motion-reduce:animate-none" />
+                {i < SKELETON_ROWS - 1 && <span className="h-[3px] w-[3px] rounded-full bg-[#2a2a2a] mr-[4px]" />}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+};
+
 /**
  * Right-side scrubber for virtualized lists. Mount it in the `rail` slot of FlatList / VirtualGrid; it reads the
  * list's viewport from context. When a list has no group index or fewer than two groups (e.g. Queue or Blocklist),
@@ -546,8 +628,9 @@ export const ScrubberRail: React.FC<ScrubberRailProps> = ({ groups, pending = fa
     effective.length >= 2;
 
   const overlay = viewport?.overlayRail ?? false;
-  useEffect(() => {
-    if (!scrollElement || !visible) return undefined;
+  // Space for the rail is held for the whole life of the list, drawn or not, so rows never shift sideways.
+  useLayoutEffect(() => {
+    if (!scrollElement) return undefined;
     scrollElement.dataset.scrubber = 'on';
     if (overlay) {
       scrollElement.dataset.rail = 'overlay';
@@ -558,8 +641,26 @@ export const ScrubberRail: React.FC<ScrubberRailProps> = ({ groups, pending = fa
       delete scrollElement.dataset.scrubber;
       delete scrollElement.dataset.rail;
     };
-  }, [scrollElement, visible, overlay]);
+  }, [scrollElement, overlay]);
 
-  if (!viewport || !visible) return null;
-  return <GroupRail groups={effective} viewport={viewport} touch={touch} ariaLabel={ariaLabel} />;
+  const loadingNow = viewport !== null && !visible && (viewport.loading || pending);
+  const skeleton = useSkeletonPhase(loadingNow);
+  if (!viewport) return null;
+  const hasRail = visible && scrollElement !== null;
+  if (!hasRail && skeleton === 'off') {
+    return overlay ? null : <div aria-hidden="true" style={{ width: SCRUBBER_RESERVED_WIDTH_PX }} className="h-full" />;
+  }
+  return (
+    <div
+      className="relative h-full"
+      style={hasRail ? undefined : { width: overlay ? OVERLAY_WIDTH_PX : SCRUBBER_RESERVED_WIDTH_PX }}
+    >
+      {hasRail && (
+        <FadeIn>
+          <GroupRail groups={effective} viewport={viewport} touch={touch} ariaLabel={ariaLabel} />
+        </FadeIn>
+      )}
+      {skeleton !== 'off' && <RailSkeleton overlay={overlay} fading={skeleton === 'fading' || hasRail} />}
+    </div>
+  );
 };

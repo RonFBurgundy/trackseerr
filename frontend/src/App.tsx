@@ -653,6 +653,7 @@ const MainApp: React.FC = () => {
 
               {activeTab === 'playlists' && (
                 <PlaylistsView
+                  onNavigate={handleNavigate}
                   playlists={playlists}
                   users={users}
                   playlistServers={playlistServers}

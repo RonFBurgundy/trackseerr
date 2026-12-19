@@ -1,9 +1,10 @@
 import React, { useMemo, useState } from 'react';
-import { AlertCircle, Check } from 'lucide-react';
+import { AlertCircle, Check, PlayCircle } from 'lucide-react';
 import { ConfirmDialog, ListRow, ObsidianModal, PageLoader, StatusChip, TapeDeckButton, type ListRowAction } from '@/components/ui';
 import { usePlaylistTracks } from '@/hooks/usePlaylistTracks';
 import { createTrackAlias } from '@/services/trackFixService';
 import { errorMessage } from '@/services/apiClient';
+import { openInMediaServer } from '@/lib/openInMediaServer';
 import type { Schema } from '@/types/apiSchema';
 import type { DiscoveryItem, DiscoveryStatus } from '@/types/models';
 import { FindTrackPanel } from './FindTrackPanel';
@@ -24,6 +25,8 @@ export interface PlaylistTracksModalProps {
   requestedIds?: ReadonlyMap<string, DiscoveryStatus>;
   /** Called when the modal closes after a request or track update so the parent can refresh missing tracks. */
   onTracksChanged?: () => void;
+  /** Reports the result of "Open in media server". */
+  onToast: (message: string, tone?: 'ok' | 'error') => void;
 }
 
 type TrackFilter = 'all' | 'missing';
@@ -38,6 +41,7 @@ export const PlaylistTracksModal: React.FC<PlaylistTracksModalProps> = ({
   onRequest,
   requestedIds,
   onTracksChanged,
+  onToast,
 }) => {
   const { data, loading, error, reload } = usePlaylistTracks(isOpen ? playlistId : null);
   const [filter, setFilter] = useState<TrackFilter>('all');
@@ -227,6 +231,17 @@ export const PlaylistTracksModal: React.FC<PlaylistTracksModalProps> = ({
                   label: 'Fix',
                   variant: 'amber',
                   onSelect: () => setFixing(t),
+                });
+              }
+              if (isAdmin && t.status === 'matched' && t.library_track_id) {
+                const libraryTrackId = t.library_track_id;
+                actions.push({
+                  key: 'open-in',
+                  label: 'Open in media server',
+                  icon: <PlayCircle className="h-3.5 w-3.5" />,
+                  onSelect: () => {
+                    void openInMediaServer('track', libraryTrackId, onToast);
+                  },
                 });
               }
               if (isAdmin && t.status === 'missing') {

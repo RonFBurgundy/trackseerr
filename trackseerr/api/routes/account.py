@@ -7,28 +7,36 @@ On the gateway these routes are forwarded to core as the signed-in user (see
 import hashlib
 import logging
 import secrets
+import sqlite3
 import threading
 import time
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+import requests
+
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, Field
 
-from trackseerr import geocode, local_auth
-from trackseerr.api.dependencies import get_config, get_current_user, get_db
+from trackseerr import favorite_ratings, geocode, local_auth
+from trackseerr.api.dependencies import get_config, get_current_user, get_current_user_or_api_key, get_db, get_discovery_client
 from trackseerr.api.schemas.account import (
     CalendarFeedCreated,
     CalendarFeedStatus,
     AccountResponse,
+    ArtistSuggestion,
     ChangePasswordResponse,
     ConcertLocationResponse,
     ConcertLocationUpdate,
+    FavoriteArtistsResponse,
+    FavoriteArtistsUpdate,
+    FavoriteRatingStatus,
     MfaSetupResponse,
     PlaceSearchResponse,
     RecoveryCodesResponse,
     StatusResponse,
 )
 from trackseerr.api.sessions import start_session
+from trackseerr.clients.discovery import DiscoveryClient
 from trackseerr.config import Config
 from trackseerr.local_login import (
     DETAIL_INVALID_CODE,
@@ -37,6 +45,7 @@ from trackseerr.local_login import (
     serialized_attempt,
     throttle_key,
 )
+from trackseerr.storage_common import clean_library_name
 from trackseerr.request_submission import is_auto_approved, quota_snapshot
 from trackseerr.storage import Database
 
@@ -76,6 +85,20 @@ class PasswordAndCodeRequest(BaseModel):
 def account_user(current_user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
     if current_user.get("via_api_key") or str(current_user.get("id")) in _NON_ACCOUNT_IDS:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account endpoints require a user session")
+    return current_user
+
+
+def account_user_or_acting_key(
+    current_user: dict[str, Any] = Depends(get_current_user_or_api_key),
+) -> dict[str, Any]:
+    """A session user, or an API-key caller that named a real account with ``X-Api-User``.
+
+    The bare key (acting as the oldest admin) is refused: these routes touch one person's own data.
+    """
+    if str(current_user.get("id")) in _NON_ACCOUNT_IDS:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account endpoints require a user session")
+    if current_user.get("via_api_key") and not current_user.get("api_key_acting_user"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Name the account with X-Api-User")
     return current_user
 
 
@@ -152,7 +175,7 @@ def _auto_approve(user: dict[str, Any], config: Config) -> dict[str, bool]:
 def get_account(
     db: Database = Depends(get_db),
     config: Config = Depends(get_config),
-    current_user: dict[str, Any] = Depends(account_user),
+    current_user: dict[str, Any] = Depends(account_user_or_acting_key),
 ) -> dict[str, Any]:
     stored = db.get_user(current_user["id"])
     if stored is None:
@@ -174,7 +197,7 @@ def get_account(
 @router.get("/location", response_model=ConcertLocationResponse, response_model_exclude_unset=True)
 def get_location(
     db: Database = Depends(get_db),
-    current_user: dict[str, Any] = Depends(account_user),
+    current_user: dict[str, Any] = Depends(account_user_or_acting_key),
 ) -> dict[str, Any]:
     return {"location": db.get_concert_location(current_user["id"])}
 
@@ -183,7 +206,7 @@ def get_location(
 def put_location(
     body: ConcertLocationUpdate,
     db: Database = Depends(get_db),
-    current_user: dict[str, Any] = Depends(account_user),
+    current_user: dict[str, Any] = Depends(account_user_or_acting_key),
 ) -> dict[str, Any]:
     try:
         saved = db.set_concert_location(
@@ -197,7 +220,7 @@ def put_location(
 @router.delete("/location", response_model=ConcertLocationResponse, response_model_exclude_unset=True)
 def delete_location(
     db: Database = Depends(get_db),
-    current_user: dict[str, Any] = Depends(account_user),
+    current_user: dict[str, Any] = Depends(account_user_or_acting_key),
 ) -> dict[str, Any]:
     db.clear_concert_location(current_user["id"])
     return {"location": None}
@@ -238,7 +261,7 @@ def delete_calendar_feed(
 @router.get("/location/search", response_model=PlaceSearchResponse, response_model_exclude_unset=True)
 def search_location(
     q: str = Query(..., max_length=100),
-    current_user: dict[str, Any] = Depends(account_user),
+    current_user: dict[str, Any] = Depends(account_user_or_acting_key),
 ) -> dict[str, Any]:
     try:
         results = geocode.search_places(q)
@@ -381,3 +404,167 @@ def mfa_regenerate_recovery_codes(
     codes = local_auth.generate_recovery_codes()
     db.replace_recovery_codes(current_user["id"], [local_auth.hash_recovery_code(c) for c in codes])
     return {"recovery_codes": codes}
+
+
+def _favorites_payload(db: Database, user_id: str, config: Optional[Config] = None) -> dict[str, Any]:
+    return {
+        "artists": db.list_favorite_artists(user_id),
+        "onboarding_done": db.onboarding_done_at(user_id) is not None,
+        "share_ratings": db.share_favorite_ratings(user_id),
+        "rating_servers": favorite_ratings.rating_servers(config) if config is not None else [],
+    }
+
+
+def _send_ratings(db: Database, config: Config, user_id: str) -> None:
+    try:
+        favorite_ratings.send_favorite_ratings(db, config, user_id)
+    except sqlite3.Error as exc:
+        logger.warning("Handing favourite artists to media servers failed for %s: %s", user_id, exc)
+
+
+def _rebuild_for_me(db: Database, config: Config, discovery: DiscoveryClient, user: dict[str, Any]) -> None:
+    from trackseerr import for_me
+
+    try:
+        for_me.get_or_build(db, config, discovery, user, force=True)
+    except (requests.RequestException, sqlite3.Error, ValueError) as exc:
+        logger.warning("For Me rebuild after favourite artists failed for %s: %s", user.get("id"), exc)
+
+
+@router.get("/favorite-artists", response_model=FavoriteArtistsResponse, response_model_exclude_unset=True)
+def get_favorite_artists(
+    db: Database = Depends(get_db),
+    config: Config = Depends(get_config),
+    current_user: dict[str, Any] = Depends(account_user_or_acting_key),
+) -> dict[str, Any]:
+    return _favorites_payload(db, current_user["id"], config)
+
+
+@router.get(
+    "/favorite-artists/ratings", response_model=list[FavoriteRatingStatus], response_model_exclude_unset=True
+)
+def get_favorite_artist_ratings(
+    db: Database = Depends(get_db),
+    current_user: dict[str, Any] = Depends(account_user_or_acting_key),
+) -> list[dict[str, Any]]:
+    """What happened to each of the signed-in user's picks on each server (only their own rows)."""
+    return db.list_favorite_rating_status(current_user["id"])
+
+
+@router.put("/favorite-artists", response_model=FavoriteArtistsResponse, response_model_exclude_unset=True)
+def put_favorite_artists(
+    body: FavoriteArtistsUpdate,
+    background_tasks: BackgroundTasks,
+    db: Database = Depends(get_db),
+    config: Config = Depends(get_config),
+    discovery: DiscoveryClient = Depends(get_discovery_client),
+    current_user: dict[str, Any] = Depends(account_user_or_acting_key),
+) -> dict[str, Any]:
+    try:
+        db.replace_favorite_artists(current_user["id"], [a.model_dump() for a in body.artists])
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    if body.share_ratings is not None:
+        db.set_share_favorite_ratings(current_user["id"], body.share_ratings)
+    background_tasks.add_task(_rebuild_for_me, db, config, discovery, current_user)
+    if db.share_favorite_ratings(current_user["id"]):  # also re-sends after the picks change; idempotent
+        background_tasks.add_task(_send_ratings, db, config, current_user["id"])
+    return _favorites_payload(db, current_user["id"], config)
+
+
+@router.post("/onboarding/skip", response_model=FavoriteArtistsResponse, response_model_exclude_unset=True)
+def skip_onboarding(
+    db: Database = Depends(get_db),
+    config: Config = Depends(get_config),
+    current_user: dict[str, Any] = Depends(account_user_or_acting_key),
+) -> dict[str, Any]:
+    db.mark_onboarding_done(current_user["id"])
+    return _favorites_payload(db, current_user["id"], config)
+
+
+_SUGGEST_SEED_CAP = 5
+_SUGGEST_RELATED_FETCH = 12
+_SUGGEST_RESULT_CAP = 24
+_SUGGEST_TRENDING_CAP = 10
+
+
+def _suggestion(name: str, deezer_id: Any, image_url: Any) -> dict[str, str]:
+    return {"name": name, "deezer_id": str(deezer_id or ""), "image_url": str(image_url or "")}
+
+
+def _search_suggestions(discovery: DiscoveryClient, q: str) -> list[dict[str, str]]:
+    found = discovery.search_artists(q, 12)
+    if not found:
+        return []
+    return [_suggestion(a["name"], a.get("id"), a.get("image_url")) for a in found if a.get("name")]
+
+
+def _related_for_seed(discovery: DiscoveryClient, name: str, deezer_id: str) -> list[dict[str, Any]]:
+    if not deezer_id:
+        hit = discovery.search_artist(name)
+        deezer_id = str((hit or {}).get("id") or "")
+    if not deezer_id:
+        return []
+    return discovery.get_related_artists(deezer_id, limit=_SUGGEST_RELATED_FETCH) or []
+
+
+def _related_suggestions(
+    discovery: DiscoveryClient, seeds: list[dict[str, str]]
+) -> list[dict[str, str]]:
+    picked = {clean_library_name(s["name"]) for s in seeds}
+    lists = [_related_for_seed(discovery, s["name"], s.get("deezer_id", "")) for s in seeds[:_SUGGEST_SEED_CAP]]
+    out: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for rank in range(max((len(rel) for rel in lists), default=0)):
+        for rel in lists:
+            if rank >= len(rel):
+                continue
+            art = rel[rank]
+            clean = clean_library_name(str(art.get("name") or ""))
+            if not clean or clean in picked or clean in seen:
+                continue
+            seen.add(clean)
+            out.append(_suggestion(str(art["name"]), art.get("id"), art.get("picture")))
+            if len(out) >= _SUGGEST_RESULT_CAP:
+                return out
+    return out
+
+
+def _trending_suggestions(discovery: DiscoveryClient) -> list[dict[str, str]]:
+    out: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for art in discovery.get_chart_artists(_SUGGEST_TRENDING_CAP) or []:
+        name = str(art.get("name") or "")
+        clean = clean_library_name(name)
+        if not clean or clean in seen:
+            continue
+        seen.add(clean)
+        out.append(_suggestion(name, art.get("id"), art.get("picture")))
+    return out
+
+
+@router.get("/favorite-artists/suggestions", response_model=list[ArtistSuggestion])
+def favorite_artist_suggestions(
+    q: str = Query("", max_length=200),
+    seed: list[str] = Query(default=[], max_length=10),
+    db: Database = Depends(get_db),
+    discovery: DiscoveryClient = Depends(get_discovery_client),
+    current_user: dict[str, Any] = Depends(account_user_or_acting_key),
+) -> list[dict[str, str]]:
+    """Deezer artist search for ``q``; with no ``q``, artists related to the user's picks (or the ``seed`` names).
+
+    With no ``q``, no ``seed`` and no saved picks, falls back to trending Deezer chart artists.
+    """
+    try:
+        if q.strip():
+            return _search_suggestions(discovery, q)
+        if seed:
+            seeds = [{"name": s.strip(), "deezer_id": ""} for s in seed if s.strip()]
+        else:
+            seeds = [{"name": a["name"], "deezer_id": a["deezer_id"]} for a in db.list_favorite_artists(current_user["id"])]
+        if not seeds:
+            return _trending_suggestions(discovery)
+        return _related_suggestions(discovery, seeds)
+    except (requests.RequestException, ValueError, KeyError) as exc:
+        logger.warning("Favourite artist suggestions failed: %s", exc)
+        return []

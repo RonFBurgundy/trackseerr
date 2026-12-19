@@ -9,6 +9,7 @@ import sqlite3
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
+from trackseerr.server_item_store import forget_server_items_for_tracks_cur
 from trackseerr.text_fold import fold_text
 from trackseerr.text_limits import cap
 
@@ -35,7 +36,7 @@ _NEAR_TITLE_RATIO = 0.8  # title similarity that lets a matching track number co
 _TRACK_DURATION_TOLERANCE = 2.0  # seconds: durations this close count as the same recording when merging tracks
 SEED_COMPLETE_ACTIONS = ("keep", "remove", "remove_and_delete")
 BASELINE_VERSION = 71  # the squashed baseline storage_schema.sql was cut at; older databases cannot upgrade
-SCHEMA_VERSION = 129  # head of the migration list in Database._migrate; bump with every new migration (tests import it)
+SCHEMA_VERSION = 133  # head of the migration list in Database._migrate; bump with every new migration (tests import it)
 SLSKD_LADDER_MINUTES: tuple[int, ...] = (60, 360, 1440, 10080)
 
 
@@ -202,6 +203,7 @@ def _merge_track_rows(cur: sqlite3.Cursor, keep_id: str, dupe_ids: list[str]) ->
     keep_row = cur.fetchone()
     rows = ([keep_row] if keep_row else []) + [dupe_rows[i] for i in dupe_ids if i in dupe_rows]
     any_monitored = any(int(r[1] or 0) for r in rows)
+    forget_server_items_for_tracks_cur(cur, [keep_id, *dupe_ids])
     for table in ("library_files", "active_downloads", "download_history"):
         cur.execute(f"UPDATE {table} SET track_id = ? WHERE track_id IN ({dmarks})", [keep_id, *dupe_ids])
     if cur.execute(

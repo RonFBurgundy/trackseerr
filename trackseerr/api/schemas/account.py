@@ -92,3 +92,51 @@ class PlaceResult(ApiModel):
 
 class PlaceSearchResponse(ApiModel):
     results: list[PlaceResult]
+
+
+class FavoriteArtistIn(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    deezer_id: str = Field(default="", max_length=64)
+    image_url: str = Field(default="", max_length=1000)
+    rating: int = Field(default=5, ge=1, le=5)
+
+
+class FavoriteArtistsUpdate(BaseModel):
+    artists: list[FavoriteArtistIn] = Field(min_length=1, max_length=50)
+    share_ratings: Optional[bool] = None
+
+
+class FavoriteArtist(ApiModel):
+    name: str
+    deezer_id: str
+    image_url: str
+    rating: int
+
+
+class RatingServer(ApiModel):
+    server_id: str
+    name: str
+    kind: str
+    stars: bool
+
+
+class FavoriteRatingStatus(ApiModel):
+    artist_name: str
+    server_id: str
+    status: str
+    detail: str
+    rating: int
+    updated_at: str
+
+
+class FavoriteArtistsResponse(ApiModel):
+    artists: list[FavoriteArtist]
+    onboarding_done: bool
+    share_ratings: bool = False
+    rating_servers: list[RatingServer] = []
+
+
+class ArtistSuggestion(ApiModel):
+    name: str
+    deezer_id: str
+    image_url: str

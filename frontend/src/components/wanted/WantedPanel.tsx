@@ -1,13 +1,17 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Ban, FolderInput, ListFilter, Search } from 'lucide-react';
+import { Ban, FolderInput, History, ListFilter, PlayCircle, Search } from 'lucide-react';
 import type { IndexFetcher, ListSortDir, WantedCutoffRecord, WantedListName, WantedRecord } from '@/types/activity';
 import { getWantedCutoff, getWantedIndex, getWantedMissing, searchWanted } from '@/services/activityService';
 import { errorMessage } from '@/services/apiClient';
+import { openInMediaServer } from '@/lib/openInMediaServer';
 import { pagedFetcher, useVirtualPagedList } from '@/hooks/useVirtualPagedList';
 import { useGroupIndex } from '@/hooks/useGroupIndex';
 import { useListSelection } from '@/hooks/useListSelection';
-import { ConfirmDangerButton, StatusChip, TapeDeckButton, type OverflowMenuItem } from '@/components/ui';
+import { useDebouncedValue } from '@/hooks/useDebouncedValue';
+import { ConfirmDangerButton, SearchBar, StatusChip, TapeDeckButton, type OverflowMenuItem } from '@/components/ui';
 import { ExcludeConfirm } from '@/components/library/ExcludeConfirm';
+import { ItemHistoryModal } from '@/components/library/ItemHistoryModal';
+import { LibraryLink } from '@/components/activity/LibraryLink';
 import { ManualImportModal } from '@/components/manualImport';
 import { ManualSearchModal } from '@/components/manualSearch';
 import type { ManualSearchTarget } from '@/types/manualSearch';
@@ -36,6 +40,30 @@ const fetchCutoff = pagedFetcher<WantedRow>(getWantedCutoff);
 const MAX_NATIVE_SEARCH_ALL = 1000;
 const getKey = (r: WantedRow): string | number => r.id;
 
+/** Plain-English "why is this wanted" text for the Why column. */
+export function wantedReason(r: Pick<WantedRecord, 'wanted_via' | 'wanted_by' | 'wanted_label'>): string {
+  const via = r.wanted_via;
+  if (!via) return '-';
+  const by = r.wanted_by;
+  const label = r.wanted_label;
+  switch (via) {
+    case 'playlist':
+      return label ? `Playlist: ${label}` : 'Playlist';
+    case 'request':
+      return by ? `Requested by ${by}` : 'Requested';
+    case 'user':
+      return by ? `Monitored by ${by}` : 'Monitored by hand';
+    case 'monitored':
+      return by ? `Monitored by ${by}` : 'Monitored';
+    case 'import_list':
+      return `Import list${label ? `: ${label}` : ''}`;
+    case 'library':
+      return 'Library';
+    default:
+      return via;
+  }
+}
+
 /** Missing / Cutoff Unmet list. Cutoff rows carry current and cutoff quality (absent on missing rows). */
 export const WantedPanel: React.FC<WantedPanelProps> = ({ list: listName, onToast }) => {
   const isCutoff = listName === 'cutoff';
@@ -50,17 +78,27 @@ export const WantedPanel: React.FC<WantedPanelProps> = ({ list: listName, onToas
     id: string | number;
     payload: { library_track_id?: string; library_album_id?: string };
   } | null>(null);
+  const [searchInput, setSearchInput] = useState<string>('');
+  const [historyTarget, setHistoryTarget] = useState<{ trackId: string; title: string } | null>(null);
   const { selected, setSelected, clear } = useListSelection();
+  const searchQuery = useDebouncedValue(searchInput.trim(), 300);
+  const filters = useMemo(() => (searchQuery ? { q: searchQuery } : undefined), [searchQuery]);
 
   const list = useVirtualPagedList<WantedRow>(isCutoff ? fetchCutoff : fetchMissing, {
     sortKey,
     sortDir,
     getKey,
+    filters,
   });
+
+  // A new search changes the rows under the selection.
+  useEffect(() => {
+    clear();
+  }, [searchQuery, clear]);
 
   const fetchIndex = useCallback<IndexFetcher>((q, signal) => getWantedIndex(listName, q, signal), [listName]);
   // Native mode only; Lidarr answers `groups: []`, which hides the rail.
-  const index = useGroupIndex(fetchIndex, { sortKey, sortDir, total: list.total, enabled: list.mode !== 'lidarr' });
+  const index = useGroupIndex(fetchIndex, { sortKey, sortDir, filters, total: list.total, enabled: list.mode !== 'lidarr' });
 
   const onSortChange = useCallback((key: string, dir: ListSortDir) => {
     setSortKey(key);
@@ -102,7 +140,7 @@ export const WantedPanel: React.FC<WantedPanelProps> = ({ list: listName, onToas
 
   const columns = useMemo<FlatListColumn<WantedRow>[]>(() => {
     const cols: FlatListColumn<WantedRow>[] = [
-      { key: 'artist', label: 'Artist', sortable: true, width: 'minmax(0,1.1fr)', mobile: 'title', render: (r) => orDash(r.artist) },
+      { key: 'artist', label: 'Artist', sortable: true, width: 'minmax(0,1.1fr)', mobile: 'title', render: (r) => <LibraryLink kind="artist" id={r.artist_id} label={r.artist} /> },
       {
         key: 'album',
         label: 'Album',
@@ -111,7 +149,7 @@ export const WantedPanel: React.FC<WantedPanelProps> = ({ list: listName, onToas
         mobile: 'sub',
         render: (r) => (
           <>
-            {orDash(r.album)}
+            <LibraryLink kind="album" id={r.album_id} label={r.album} />
             {r.collecting && (
               <StatusChip tone="collecting" className="ml-2 align-middle">
                 Getting it myself
@@ -126,6 +164,15 @@ export const WantedPanel: React.FC<WantedPanelProps> = ({ list: listName, onToas
       { key: 'last_searched_at', label: 'Last searched', sortable: !lidarrMode, width: '150px', mobile: 'meta', render: (r) => formatDateTime(r.last_searched_at) },
       { key: 'added_at', label: 'Added', sortable: !lidarrMode, width: '150px', mobile: 'meta', render: (r) => formatDateTime(r.added_at) },
     ];
+    if (!lidarrMode) {
+      cols.push({
+        key: 'wanted_via',
+        label: 'Why',
+        width: 'minmax(0,0.9fr)',
+        mobile: 'meta',
+        render: (r) => <span title={r.wanted_at ? formatDateTime(r.wanted_at) : undefined}>{wantedReason(r)}</span>,
+      });
+    }
     if (isCutoff) {
       cols.push(
         { key: 'current_quality', label: 'Current', width: '100px', mobile: 'meta', render: (r) => orDash(r.current_quality) },
@@ -173,6 +220,26 @@ export const WantedPanel: React.FC<WantedPanelProps> = ({ list: listName, onToas
             }),
         });
       }
+      if (r.track_id) {
+        const trackId = r.track_id;
+        items.push({
+          key: 'history',
+          label: 'History',
+          icon: <History className="h-3.5 w-3.5" />,
+          onSelect: () => setHistoryTarget({ trackId: String(trackId), title: `${r.artist ?? ''} – ${r.title}` }),
+        });
+      }
+      if (isCutoff && r.track_id) {
+        const trackId = String(r.track_id);
+        items.push({
+          key: 'open-in',
+          label: 'Open in media server',
+          icon: <PlayCircle className="h-3.5 w-3.5" />,
+          onSelect: () => {
+            void openInMediaServer('track', trackId, onToast);
+          },
+        });
+      }
       items.push({
         key: 'exclude',
         label: 'Exclude…',
@@ -189,7 +256,7 @@ export const WantedPanel: React.FC<WantedPanelProps> = ({ list: listName, onToas
       });
       return items;
     },
-    []
+    [isCutoff, onToast]
   );
 
   const rowMenuLabel = useCallback(
@@ -215,6 +282,17 @@ export const WantedPanel: React.FC<WantedPanelProps> = ({ list: listName, onToas
 
   const toolbar = (
     <>
+      {!lidarrMode && (
+        <SearchBar
+          id="wanted-search"
+          name="wanted-filter"
+          ariaLabel="Search wanted songs"
+          value={searchInput}
+          onChange={setSearchInput}
+          placeholder="Search artist, album or song…"
+          className="min-w-0 flex-1"
+        />
+      )}
       <TapeDeckButton
         size="sm"
         variant="amber"
@@ -265,7 +343,13 @@ export const WantedPanel: React.FC<WantedPanelProps> = ({ list: listName, onToas
         rowMenu={rowMenu}
         rowMenuLabel={rowMenuLabel}
         rowDetails={rowDetails}
-        emptyMessage={isCutoff ? 'Nothing is below its cutoff.' : 'Nothing is missing.'}
+        emptyMessage={
+          searchQuery
+            ? 'No wanted songs match your search.'
+            : isCutoff
+              ? 'Nothing is below its cutoff.'
+              : 'Nothing is missing.'
+        }
         rail={<ScrubberRail groups={index.groups} pending={index.pending} ariaLabel="Jump to group" />}
       />
       <ManualSearchModal
@@ -283,6 +367,15 @@ export const WantedPanel: React.FC<WantedPanelProps> = ({ list: listName, onToas
           void list.refresh();
         }}
       />
+      {historyTarget && (
+        <ItemHistoryModal
+          isOpen
+          onClose={() => setHistoryTarget(null)}
+          entity="track"
+          entityId={historyTarget.trackId}
+          title={historyTarget.title}
+        />
+      )}
       {excludeTarget && (
         <ExcludeConfirm
           isOpen

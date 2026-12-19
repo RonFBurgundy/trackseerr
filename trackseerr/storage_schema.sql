@@ -242,8 +242,10 @@ CREATE TABLE media_servers (
                 use_playlists INTEGER NOT NULL DEFAULT 1,
                 use_users INTEGER NOT NULL DEFAULT 1,
                 use_scrobbles INTEGER NOT NULL DEFAULT 1,
+                use_ratings INTEGER NOT NULL DEFAULT 0,
                 is_login INTEGER NOT NULL DEFAULT 0,
                 path_mapping_json TEXT NOT NULL DEFAULT '',
+                link_url TEXT NOT NULL DEFAULT '',
                 sort_order INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
                 updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
@@ -392,7 +394,7 @@ CREATE TABLE users (
                 is_admin INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
                 updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
-            , permissions INTEGER NOT NULL DEFAULT 34, request_limit_quota INTEGER, request_limit_days INTEGER DEFAULT 7, auth_type TEXT NOT NULL DEFAULT 'plex', password_hash TEXT, password_changed_at TEXT, disabled INTEGER NOT NULL DEFAULT 0, sessions_revoked_at TEXT, last_login_at TEXT, totp_secret TEXT, totp_last_counter INTEGER, failed_logins INTEGER NOT NULL DEFAULT 0, locked_until TEXT, quota_tracks INTEGER, quota_albums INTEGER, quota_discographies INTEGER, quota_window_days INTEGER, last_seen_changelog_version TEXT);
+            , permissions INTEGER NOT NULL DEFAULT 34, request_limit_quota INTEGER, request_limit_days INTEGER DEFAULT 7, auth_type TEXT NOT NULL DEFAULT 'plex', password_hash TEXT, password_changed_at TEXT, disabled INTEGER NOT NULL DEFAULT 0, sessions_revoked_at TEXT, last_login_at TEXT, totp_secret TEXT, totp_last_counter INTEGER, failed_logins INTEGER NOT NULL DEFAULT 0, locked_until TEXT, quota_tracks INTEGER, quota_albums INTEGER, quota_discographies INTEGER, quota_window_days INTEGER, last_seen_changelog_version TEXT, onboarding_done_at TEXT, share_favorite_ratings INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE web_push_subscriptions (
                 id TEXT PRIMARY KEY,
                 user_id TEXT NOT NULL,
@@ -791,6 +793,7 @@ CREATE TABLE concert_event_artists (event_id TEXT NOT NULL REFERENCES concert_ev
 CREATE INDEX idx_concert_event_artists_artist ON concert_event_artists(artist_id);
 CREATE TABLE user_saved_shows (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, event_id TEXT NOT NULL REFERENCES concert_events(id) ON DELETE CASCADE, saved_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP), PRIMARY KEY (user_id, event_id));
 CREATE TABLE user_calendar_feeds (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, token_hash TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP));
+CREATE TABLE user_favorite_artists (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, artist_name TEXT NOT NULL, clean_name TEXT NOT NULL, deezer_id TEXT NOT NULL DEFAULT '', image_url TEXT NOT NULL DEFAULT '', position INTEGER NOT NULL, rating INTEGER NOT NULL DEFAULT 5 CHECK (rating BETWEEN 1 AND 5), created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP), PRIMARY KEY (user_id, clean_name));
 CREATE INDEX idx_playlist_targets_user ON playlist_targets(user_id);
 CREATE INDEX idx_missing_tracks_playlist ON missing_tracks(playlist_id);
 CREATE INDEX idx_sessions_user ON sessions(user_id);
@@ -1163,3 +1166,14 @@ CREATE TABLE discover_row_prefs (
                 hidden INTEGER NOT NULL DEFAULT 0,
                 PRIMARY KEY (user_id, row_key)
             );
+CREATE TABLE server_item_ids (
+                server_key TEXT NOT NULL,
+                entity TEXT NOT NULL CHECK (entity IN ('track', 'album', 'artist')),
+                library_id TEXT NOT NULL,
+                item_id TEXT NOT NULL,
+                file_tail TEXT NOT NULL DEFAULT '',
+                verified_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+                PRIMARY KEY (server_key, entity, library_id)
+            );
+CREATE INDEX idx_server_item_ids_item ON server_item_ids(server_key, item_id);
+CREATE TABLE favorite_artist_ratings_sent (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, server_id TEXT NOT NULL REFERENCES media_servers(id) ON DELETE CASCADE, clean_name TEXT NOT NULL, item_id TEXT NOT NULL DEFAULT '', rating INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL CHECK (status IN ('sent','not_on_server','no_account','failed')), detail TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP), PRIMARY KEY (user_id, server_id, clean_name));

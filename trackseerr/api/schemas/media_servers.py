@@ -20,11 +20,13 @@ class MediaServerItem(ApiModel):
     api_key: str
     music_section: str
     verify_ssl: bool
+    link_url: str = ""
     enabled: bool
     use_refresh: bool
     use_playlists: bool
     use_users: bool
     use_scrobbles: bool
+    use_ratings: bool
     is_login: bool
     sort_order: int
     locked: bool
@@ -41,11 +43,13 @@ class MediaServerPayload(BaseModel):
     api_key: str = ""
     music_section: str = ""
     verify_ssl: bool = True
+    link_url: str = ""
     enabled: bool = True
     use_refresh: bool = True
     use_playlists: bool = True
     use_users: bool = True
     use_scrobbles: bool = True
+    use_ratings: bool = False
     sort_order: int = 0
 
 

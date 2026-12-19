@@ -36,6 +36,36 @@ def _noop(_s):
     return None
 
 
+class StubGovernor:
+    def __init__(self, paused=False):
+        self._paused = paused
+        self.slots = 0
+        self.records = 0
+        self.pauses = []
+
+    def paused(self):
+        return self._paused
+
+    def pause_remaining(self):
+        return 12.0
+
+    def acquire_slot(self):
+        self.slots += 1
+
+    def record_request(self):
+        self.records += 1
+
+    def pause_for(self, seconds):
+        self.pauses.append(seconds)
+
+
+@pytest.fixture(autouse=True)
+def _stub_mb_governor(monkeypatch):
+    gov = StubGovernor()
+    monkeypatch.setattr(cp, "_mb_governor", lambda: gov)
+    return gov
+
+
 def _tm_event(i, **kw):
     ev = {
         "id": f"E{i}",
@@ -255,6 +285,28 @@ def test_mb_calls_spaced(monkeypatch):
     cp.fetch_musicbrainz_artist_events("a1", START, END, session=s, sleep=fake_sleep)
     assert cp.MB_MIN_INTERVAL >= 1.1
     assert len(waits) == 1 and waits[0] == pytest.approx(cp.MB_MIN_INTERVAL)
+
+
+def test_mb_skips_request_when_governor_paused(monkeypatch):
+    gov = StubGovernor(paused=True)
+    monkeypatch.setattr(cp, "_mb_governor", lambda: gov)
+    s = FakeSession([FakeResp(body={"events": []})])
+    with pytest.raises(cp.ProviderRateLimited):
+        cp.fetch_musicbrainz_artist_events("a1", START, END, session=s, min_interval=0, sleep=_noop)
+    assert s.calls == []
+
+
+def test_mb_rate_limited_pauses_shared_governor(_stub_mb_governor):
+    s = FakeSession([FakeResp(503), FakeResp(503), FakeResp(503)])
+    with pytest.raises(cp.ProviderRateLimited):
+        cp.fetch_musicbrainz_artist_events("a1", START, END, session=s, min_interval=0, sleep=_noop)
+    assert _stub_mb_governor.pauses == [30.0]
+
+
+def test_mb_uses_shared_governor_slot(_stub_mb_governor):
+    s = FakeSession([FakeResp(body={"events": []})])
+    cp.fetch_musicbrainz_artist_events("a1", START, END, session=s, min_interval=0, sleep=_noop)
+    assert _stub_mb_governor.slots == 1 and _stub_mb_governor.records == 1
 
 
 def test_mb_failed_place_not_repeated_within_run():
