@@ -11,6 +11,8 @@ heading becomes the version and date.
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-19
+
 ### Added
 - Admins (or the admin API key) can create accounts for Plex users who haven't signed in yet with `POST /api/admin/users/plex`. New accounts get the same defaults as a first Plex sign-in, are never admins, and existing accounts are never changed. The API key with `X-Api-User` can also clear that user's concert city.
 - Apps using the API key can now act as a named user (`X-Api-User`) to read the account, set the concert city, and manage favourite artists and onboarding. Without `X-Api-User` these calls are refused, and password, two-factor and calendar-feed settings still need the person signed in.
@@ -21,6 +23,7 @@ heading becomes the version and date.
 - **Open in…** under Go to in song, album and artist menus opens the item in Plex, Jellyfin or Navidrome (Plex and Navidrome open a song's album, since they have no page for a single song). Media servers have an optional **Link address** for when people reach the server at a different address than TrackSeerr does.
 - **Open in…** also sits in the album window, on artist pages, on owned albums in Discover, and in the menus of Cutoff Unmet rows, History import rows and matched songs in a playlist.
 - Long ⋯ menus show a fade and arrow when there's more below, and opening a sub-list near the bottom scrolls it into view.
+- Wanted → Missing and Cutoff Unmet have a search box for artist, album or song, link artists and albums to the library, and show **Why** each song is wanted (a playlist, a request, monitored by hand, or the library). Each row's menu opens the song's full history.
 
 ### Changed
 - Discover no longer opens the pick-your-artists window by itself. A **Make Discover yours** card at the top of the feed offers it instead, alongside a ListenBrainz button that shows a check once you're connected. Tap ✕ to hide the card for good.
@@ -30,9 +33,6 @@ heading becomes the version and date.
 - Scrobbling settings lead with ListenBrainz, the free community service. Last.fm sits below it in a section you can expand.
 - Playlist sync to Plex remembers which Plex item each song is, so later syncs check those items in one quick batch instead of searching Plex for every song again. Songs that were renamed, moved or replaced are looked up fresh.
 - Playlist sync to Jellyfin and Navidrome remembers item ids the same way.
-
-### Added
-- Wanted → Missing and Cutoff Unmet have a search box for artist, album or song, link artists and albums to the library, and show **Why** each song is wanted (a playlist, a request, monitored by hand, or the library). Each row's menu opens the song's full history.
 
 ### Fixed
 - TrackSeerr no longer searches or downloads from your own Soulseek account. Your own shares used to show up in results, and downloads from them always failed.
