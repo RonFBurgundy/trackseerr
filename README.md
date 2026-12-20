@@ -9,6 +9,7 @@
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE.md)
 [![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)](https://www.python.org/downloads/release/python-3120/)
 [![Status: 1.0.0 cued up](https://img.shields.io/badge/status-1.0.0%20cued%20up-brightgreen.svg)](#status)
+[![Ko-fi](https://img.shields.io/badge/Ko--fi-support-555555?logo=ko-fi&logoColor=white)](https://ko-fi.com/ronfburgundy)
 
 TrackSeerr is a self-hosted music request and library manager. Your users find music and ask for it. TrackSeerr gets it, files it, and puts it on your media server, along with their playlists.
 
