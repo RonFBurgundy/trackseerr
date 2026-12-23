@@ -185,6 +185,15 @@ Presets:
 | Clean Minimal | Drops a leading The, A, or An from names. |
 | Audiophile / Detailed | Adds codec, bit depth, and sample rate to every file name. |
 
+**Featured artists** decides where "feat." credits go in file names:
+
+| Choice | File name |
+|---|---|
+| Leave the title as MusicBrainz has it | `Song`. MusicBrainz keeps featured artists in the artist credit, not the title, so this usually leaves them out. |
+| Add to the title | `Song (feat. B)` |
+| Add to the artist | Artist `A feat. B`, title `Song` |
+| Leave out | `Song` |
+
 New imports use the current format. To rename files already in the library, click **Rename files** on the **Library** page, an artist page, or an album. TrackSeerr shows each current path next to its new path. Pick the files to rename and apply.
 
 Renames that only tidy a name are ticked for you, such as removing a copy number like " (1)" or stray spaces. If AcoustID has checked a file, the result shows next to it. **Audio is a different track** means the file is linked to the wrong song: fix the link before renaming it. **Same song, other edition** means AcoustID found the same song under another edition, such as a remaster or single version; the link is fine.
@@ -201,6 +210,22 @@ TrackSeerr protects seeding torrents. If a library file shares data with a seedi
 
 - With **Copy and tag**, TrackSeerr makes a private copy of the file before writing tags. The original seeding file remains untouched.
 - With **Keep hardlink**, TrackSeerr skips tagging the file so the torrent stays intact.
+
+### What goes in the tags
+
+These settings are in **Settings > Media Management > Root Folders & Naming**, under **Audio Tagging**. They apply to new imports, files you import by hand, and Retag. To update files you already have, run **Retag files** after changing them.
+
+| Setting | What it does |
+|---|---|
+| Year tag | **First release year** (default) puts the album's original release date in the year tag. **Year of the edition you have** uses the date of the edition you own instead, such as a 2011 remaster. The original release date is always saved as well (the ORIGINALDATE tag), so players that read it can show both. If MusicBrainz can't be reached, the year tag is left as it is. Files you import by hand always get the first release year; run Retag afterwards to switch them to the edition year. |
+| Featured artists in tags | **Same as file names** (default) follows the Featured artists naming setting. **Add to the artist** writes `A feat. B` as the artist. **Add to the title** writes artist `A` and title `Song (feat. B)`, which keeps one clean artist per song on iPods and car stereos. **Main artist only** leaves featured artists out. |
+| Genre tag | **Don't write a genre** (default) leaves whatever genre a file already has. **Main genre** or **Up to three genres** writes the artist's genres from MusicBrainz. Only names on MusicBrainz's official genre list are used, so free-form tags such as a city or a country are skipped. Songs on compilations get their own artist's genres. |
+| Write sort tags | Writes sort tags so The Smiths sorts under S. Only names starting with The, A, or An get one. Sort tags you set yourself in other names are left alone. |
+| MP3 tag version | Advanced. **ID3v2.4** (default) or **ID3v2.3**. Pick v2.3 if an older iPod, car stereo, or Windows shows blank or garbled MP3 tags. ID3v2.3 can only hold the year of the original release, not the full date. It only affects MP3 files. |
+
+For an older iPod or car stereo, a good setup is **Add to the title**, **First release year**, **Write sort tags** on, and **ID3v2.3**.
+
+The Retag preview shows each change, including a switch of MP3 tag version. With **Year of the edition you have**, the preview looks up each album's edition on MusicBrainz, so a large preview takes longer the first time.
 
 ## Deleted and rejected files
 

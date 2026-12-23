@@ -11,7 +11,13 @@ heading becomes the version and date.
 
 ## [Unreleased]
 
+### Added
+- New tag options under Settings > Media Management > Audio Tagging: year tag from the first release or from your edition, featured artists in the artist or the title, genre tags from MusicBrainz, sort tags (The Smiths under S), and ID3v2.3 for older iPods and car stereos. The original release date is now always saved too.
+- Featured artists can now go in file names as "Song (feat. B)" with the new **Add to the title** naming option.
+
 ### Fixed
+- With the default featured-artist setting, featured artists were left out of file names and tags, because MusicBrainz lists them in the artist credit rather than the song title. Pick **Add to the title** or **Add to the artist** to keep them.
+- Custom format names show again next to their scores when editing a quality profile.
 - Seeding items in the download queue show a compact "Seeding" percentage badge instead of a long ratio-and-time line, with the full details behind the chevron.
 
 ## [0.12.0] - 2026-12-19
