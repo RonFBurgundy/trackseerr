@@ -13394,6 +13394,12 @@ export interface components {
              */
             featured_artists: string;
             /**
+             * Id3 Version
+             * @description ID3 tag version written to MP3 files: 2.4 or 2.3
+             * @default 2.4
+             */
+            id3_version: string;
+            /**
              * Import Bitrate Check
              * @description Per-track bitrate check on import: off, warn or reject
              * @default warn
@@ -13566,6 +13572,30 @@ export interface components {
              */
             standard_track_format: string;
             /**
+             * Tag Date Source
+             * @description Which date goes in the year tag: original (first release) or edition (the release you have)
+             * @default original
+             */
+            tag_date_source: string;
+            /**
+             * Tag Featured Artists
+             * @description Featured artist placement in audio tags: same_as_files, in_artist, in_title, or primary_only
+             * @default same_as_files
+             */
+            tag_featured_artists: string;
+            /**
+             * Tag Genre
+             * @description How many genres to write into audio tags: off, primary, or top3
+             * @default off
+             */
+            tag_genre: string;
+            /**
+             * Tag Sort Names
+             * @description Write sort-name tags (ARTISTSORT, ALBUMARTISTSORT, ALBUMSORT)
+             * @default false
+             */
+            tag_sort_names: boolean;
+            /**
              * Ticketmaster Api Key
              * @description Ticketmaster Discovery API key for concert listings (masked on read)
              */
@@ -13627,6 +13657,8 @@ export interface components {
             enrich_mbids?: boolean | null;
             /** Featured Artists */
             featured_artists?: string | null;
+            /** Id3 Version */
+            id3_version?: string | null;
             /** Import Bitrate Check */
             import_bitrate_check?: ("off" | "warn" | "reject") | null;
             /** Import Fingerprint */
@@ -13683,6 +13715,14 @@ export interface components {
             staging_folder_path?: string | null;
             /** Standard Track Format */
             standard_track_format?: string | null;
+            /** Tag Date Source */
+            tag_date_source?: string | null;
+            /** Tag Featured Artists */
+            tag_featured_artists?: string | null;
+            /** Tag Genre */
+            tag_genre?: string | null;
+            /** Tag Sort Names */
+            tag_sort_names?: boolean | null;
             /** Ticketmaster Api Key */
             ticketmaster_api_key?: string | null;
             /** Torrent Hardlink Tags */
