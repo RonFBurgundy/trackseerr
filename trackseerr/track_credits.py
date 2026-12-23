@@ -10,7 +10,8 @@ from typing import Any, Optional
 logger = logging.getLogger(__name__)
 
 REMIX_CREDIT_MODES = ("original", "remixer", "as_credited")
-FEATURED_ARTIST_MODES = ("in_title", "in_artist", "drop")
+FEATURED_ARTIST_MODES = ("in_title", "in_artist", "drop", "add_to_title")
+TAG_FEATURED_ARTIST_MODES = ("same_as_files", "in_artist", "in_title", "primary_only")
 
 _FEAT_RE = re.compile(r"\b(feat|ft|featuring)\b\.?", re.IGNORECASE)
 _TRAILING_FEAT_RE = re.compile(r"\s*[\(\[]\s*(?:feat|ft|featuring)\b\.?[^()\[\]]*[\)\]]\s*$", re.IGNORECASE)
@@ -62,6 +63,14 @@ def _join_primaries(primaries: list[dict[str, Any]]) -> str:
     return "".join(primary_parts).strip()
 
 
+def _styled_title(title: str, featured_names: list[str], mode: str) -> str:
+    if mode in ("in_artist", "drop"):
+        return _TRAILING_FEAT_RE.sub("", title).strip()
+    if mode == "add_to_title" and featured_names and not _FEAT_RE.search(title):
+        return f"{title} (feat. {' & '.join(featured_names)})"
+    return title
+
+
 def apply_credit_style(
     credits: list[dict[str, Any]],
     title: str,
@@ -100,9 +109,7 @@ def apply_credit_style(
         if str(f.get("artist_name") or "").strip()
     ]
 
-    out_title = title
-    if featured_artists in ("in_artist", "drop"):
-        out_title = _TRAILING_FEAT_RE.sub("", out_title).strip()
+    out_title = _styled_title(title, featured_names, featured_artists)
 
     if featured_artists == "in_artist" and featured_names:
         artist = f"{base} feat. {' & '.join(featured_names)}"
@@ -133,6 +140,36 @@ def tag_artist_from_credits(
     artist = apply_credit_style(credits, title, remix_credit, featured_artists)[0]
 
     return artist, mbid
+
+
+def tag_credit_style(
+    credits: list[dict[str, Any]],
+    title: str,
+    settings: dict[str, Any],
+) -> tuple[str | None, str, str | None]:
+    """Calculates credited track artist, styled title, and primary MBID for audio tagging."""
+    if not credits:
+        return None, title, None
+
+    credits_sorted = [c for _, c in sorted(enumerate(credits), key=_credit_pos_key)]
+    primaries = [c for c in credits_sorted if c.get("role") == "primary"]
+    mbid = str(primaries[0].get("artist_mbid") or "").strip() or None if primaries else None
+
+    cfg = settings or {}
+    remix_credit = cfg.get("remix_credit") or "original"
+    tag_mode = cfg.get("tag_featured_artists")
+    if tag_mode not in TAG_FEATURED_ARTIST_MODES:
+        tag_mode = "same_as_files"
+
+    mode_map = {
+        "same_as_files": cfg.get("featured_artists") or "in_title",
+        "in_artist": "in_artist",
+        "in_title": "add_to_title",
+        "primary_only": "drop",
+    }
+    featured_mode = mode_map[tag_mode]
+    artist, out_title = apply_credit_style(credits, title, remix_credit, featured_mode)
+    return artist, out_title, mbid
 
 
 def credits_from_mb_artist_credit(artist_credit: Any) -> list[dict[str, Any]]:
