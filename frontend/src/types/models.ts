@@ -1,7 +1,14 @@
 import type { Narrow, Schema } from './apiSchema';
 import type { MonitorOption } from './monitoring';
 import type { ListMonitorMode } from './importLists';
-import type { FeaturedArtists, RemixCredit } from './naming';
+import type {
+  FeaturedArtists,
+  Id3Version,
+  RemixCredit,
+  TagDateSource,
+  TagFeaturedArtists,
+  TagGenreMode,
+} from './naming';
 /**
  * Domain & UI models for TrackSeerr React SPA.
  * Strictly typed with zero `any` / `as any`.
@@ -177,6 +184,10 @@ export type MediaManagementSettings = Narrow<
     import_bitrate_check: ImportBitrateCheck;
     remix_credit: RemixCredit;
     featured_artists: FeaturedArtists;
+    tag_date_source: TagDateSource;
+    id3_version: Id3Version;
+    tag_genre: TagGenreMode;
+    tag_featured_artists: TagFeaturedArtists;
   }
 > & { seed_rule_conflict?: boolean };
 

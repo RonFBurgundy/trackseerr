@@ -7,6 +7,7 @@ export * from './GeneralPanel';
 export * from './MediaFoldersPanel';
 export * from './MetadataSourcesPanel';
 export * from './RecycleBinSection';
+export * from './TagOptionsSection';
 export * from './ClientsPanel';
 export * from './IndexersPanel';
 export * from './LidarrPanel';
