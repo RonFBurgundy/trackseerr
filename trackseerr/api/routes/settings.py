@@ -262,6 +262,17 @@ class MediaManagementSettingsModel(ApiModel):
     quarantine_folder_path: str = Field(
         "", description="Folder for downloads rejected by import security; empty = <library root>/.trackseerr-quarantine"
     )
+    tag_date_source: str = Field(
+        "original",
+        description="Which date goes in the year tag: original (first release) or edition (the release you have)",
+    )
+    id3_version: str = Field("2.4", description="ID3 tag version written to MP3 files: 2.4 or 2.3")
+    tag_genre: str = Field("off", description="How many genres to write into audio tags: off, primary, or top3")
+    tag_sort_names: bool = Field(False, description="Write sort-name tags (ARTISTSORT, ALBUMARTISTSORT, ALBUMSORT)")
+    tag_featured_artists: str = Field(
+        "same_as_files",
+        description="Featured artist placement in audio tags: same_as_files, in_artist, in_title, or primary_only",
+    )
     effective_recycle_bin_path: str | None = Field(None, description="Resolved recycle bin folder (read-only)")
     effective_quarantine_folder_path: str | None = Field(None, description="Resolved quarantine folder (read-only)")
     warnings: list[str] = Field(default_factory=list, description="Non-blocking notes from the last save (read-only)")
@@ -317,6 +328,11 @@ class MediaManagementUpdateModel(BaseModel):
     recycle_bin_cleanup_days: int | None = Field(None, ge=0)
     recycle_bin_permanent_delete: bool | None = None
     quarantine_folder_path: str | None = None
+    tag_date_source: str | None = None
+    id3_version: str | None = None
+    tag_genre: str | None = None
+    tag_sort_names: bool | None = None
+    tag_featured_artists: str | None = None
 
     @model_validator(mode="before")
     @classmethod
