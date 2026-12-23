@@ -97,6 +97,22 @@ contributions. Priority: P1 = user-facing bug or data risk, P2 = noticeable fric
     owned if any edition has it. Off unless an album has more than one edition, so nothing changes for everyone
     else. Read-only integration audit before shipping.
 
+52. **P2 · Core Docker healthcheck probes the wrong port** (Ron, 2026-12-22). `Dockerfile` hardcodes
+    `http://127.0.0.1:5250/api/health` in the HEALTHCHECK (L34-35), but the app binds `$PORT` (default 5250; the live
+    Unraid deploy sets `PORT=5251`), so `TrackSeerr-Core` shows `(unhealthy)` even though `/api/health` returns 200 on
+    5251. Fix the HEALTHCHECK to read `$PORT` (e.g. `http://127.0.0.1:${PORT}/api/health`) instead of hardcoding 5250,
+    then rebuild the image. Cosmetic today, but a false `(unhealthy)` hides real health issues and can trigger a
+    restart-on-unhealthy policy.
+
+53. **P1 · Deezer public API shuts down Jan 2027** (Ron, 2026-12-23). Deezer confirmed (community-manager reply; still
+    no formal announcement or exact date) that it will discontinue unauthenticated access to the public API in January
+    2027; the developer portal already closed to new apps Oct 2025. TrackSeerr's Deezer surface: browse/search and
+    charts (`clients/discovery.py`, already dual-sourced with iTunes and degrades fine), compilation-track placement
+    (`deezer_home.py`, fallback only), and playlist import/sync (`clients/deezer.py`) — the one hard break, Deezer-only.
+    Prep: gate every Deezer call behind a `DEEZER_ENABLED` flag (default on); confirm `deezer:*` stored IDs fail soft;
+    **open decision** = drop Deezer playlist import or move to the unofficial GraphQL/ARL path (fragile, advised
+    against). Revisit when Deezer firms up the date.
+
 ## Done
 
 Shipped items, one line each. Details are in the commit and in `CHANGELOG.md`.
