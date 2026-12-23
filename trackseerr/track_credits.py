@@ -7,11 +7,12 @@ import re
 import sqlite3
 from typing import Any, Optional
 
+from trackseerr.tag_options import TAG_FEATURED_ARTIST_MODES
+
 logger = logging.getLogger(__name__)
 
 REMIX_CREDIT_MODES = ("original", "remixer", "as_credited")
 FEATURED_ARTIST_MODES = ("in_title", "in_artist", "drop", "add_to_title")
-TAG_FEATURED_ARTIST_MODES = ("same_as_files", "in_artist", "in_title", "primary_only")
 
 _FEAT_RE = re.compile(r"\b(feat|ft|featuring)\b\.?", re.IGNORECASE)
 _TRAILING_FEAT_RE = re.compile(r"\s*[\(\[]\s*(?:feat|ft|featuring)\b\.?[^()\[\]]*[\)\]]\s*$", re.IGNORECASE)
@@ -117,29 +118,6 @@ def apply_credit_style(
         artist = base
 
     return (artist or None, out_title)
-
-
-def tag_artist_from_credits(
-    credits: list[dict[str, Any]],
-    title: str,
-    settings: dict[str, Any],
-) -> tuple[str | None, str | None]:
-    """Calculates credited track artist and primary MBID for audio tagging.
-
-    The title is NOT rewritten in tags.
-    """
-    if not credits:
-        return None, None
-
-    credits_sorted = [c for _, c in sorted(enumerate(credits), key=_credit_pos_key)]
-    primaries = [c for c in credits_sorted if c.get("role") == "primary"]
-    mbid = str(primaries[0].get("artist_mbid") or "").strip() or None if primaries else None
-
-    remix_credit = (settings or {}).get("remix_credit") or "original"
-    featured_artists = (settings or {}).get("featured_artists") or "in_title"
-    artist = apply_credit_style(credits, title, remix_credit, featured_artists)[0]
-
-    return artist, mbid
 
 
 def tag_credit_style(

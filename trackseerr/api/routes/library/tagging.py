@@ -57,7 +57,8 @@ from trackseerr.library import (
     resolve_collision,
     write_audio_tags,
 )
-from trackseerr.track_credits import tag_artist_from_credits
+from trackseerr.tag_profile import id3_version_for, tag_extras
+from trackseerr.track_credits import tag_credit_style
 from trackseerr.job_tracker import track_job
 from trackseerr.task_manager import TRIGGER_MANUAL, record_task_run
 from trackseerr.naming import build_track_path
@@ -693,6 +694,11 @@ TAG_DIFF_FIELDS: tuple[tuple[str, str], ...] = (
     ("album", "album"),
     ("title", "title"),
     ("date", "date"),
+    ("originaldate", "originaldate"),
+    ("genre", "genre"),
+    ("artistsort", "artistsort"),
+    ("albumartistsort", "albumartistsort"),
+    ("albumsort", "albumsort"),
     ("tracknumber", "track_number"),
     ("totaltracks", "total_tracks"),
     ("discnumber", "disc_number"),
@@ -773,6 +779,7 @@ def _inspect_retag_file(
 def _compute_tag_diffs(
     current_meta: dict[str, Any],
     proposed_tags: dict[str, Any],
+    id3_version: Optional[str] = None,
 ) -> list[dict[str, Any]]:
     if not current_meta:
         return []
@@ -792,22 +799,29 @@ def _compute_tag_diffs(
                 "current": _format_diff_val(current_val),
                 "proposed": _format_diff_val(proposed_val),
             })
+    current_id3 = current_meta.get("id3_version")
+    if id3_version is not None and current_id3 is not None and current_id3 != id3_version:
+        diffs.append({
+            "field": "id3_version",
+            "current": current_id3,
+            "proposed": id3_version,
+        })
     return diffs
 
 
-def _resolve_track_artist_and_mbid(
+def _resolve_track_credit(
     db: Database,
     track_id: Any,
     title: str,
     media_settings: Optional[dict[str, Any]],
-) -> tuple[Optional[str], Optional[str]]:
+) -> tuple[Optional[str], str, Optional[str]]:
     m_settings = media_settings if media_settings is not None else db.get_media_management_settings()
     try:
         credits = db.list_track_artists(str(track_id))
     except sqlite3.Error as exc:
         logger.warning("Loading track artists for track %s failed: %s", track_id, exc)
         credits = []
-    return tag_artist_from_credits(credits, title, m_settings)
+    return tag_credit_style(credits, title, m_settings)
 
 
 def _resolve_retag_album_artist(
@@ -825,6 +839,53 @@ def _resolve_retag_album_artist(
     return artist["name"], base_mbid
 
 
+def _retag_tags(
+    db: Database,
+    enricher: Any,
+    album: dict[str, Any],
+    artist: dict[str, Any],
+    track: dict[str, Any],
+    media_settings: Optional[dict[str, Any]],
+    *,
+    total_discs: int,
+    album_artist_name: str,
+    album_artist_mbid: Optional[str],
+    edition_cache: Optional[dict[Any, Optional[str]]] = None,
+) -> dict[str, Any]:
+    m_settings = media_settings if media_settings is not None else db.get_media_management_settings()
+    track_artist, track_title, track_mbid = _resolve_track_credit(
+        db, track["id"], str(track["title"]), m_settings
+    )
+    effective_artist = track_artist or artist["name"]
+    tags = build_tags_to_write(
+        artist=effective_artist,
+        album_artist=album_artist_name,
+        album=album["title"],
+        title=track_title or track["title"],
+        track_number=track.get("track_number"),
+        total_tracks=album.get("total_tracks"),
+        disc_number=track.get("disc_number"),
+        total_discs=total_discs,
+        musicbrainz_artistid=track_mbid or artist.get("mbid"),
+        musicbrainz_albumartistid=album_artist_mbid,
+        musicbrainz_albumid=album.get("mb_release_id"),
+        musicbrainz_releasegroupid=album.get("mb_release_group_id"),
+        musicbrainz_trackid=track.get("mb_recording_id"),
+    )
+    tags.update(
+        tag_extras(
+            album=album,
+            album_artist_name=album_artist_name,
+            track_artist_name=effective_artist,
+            artist=artist,
+            settings=m_settings,
+            enricher=enricher,
+            cache=edition_cache,
+        )
+    )
+    return tags
+
+
 def _evaluate_file_retag(
     db: Database,
     t: dict[str, Any],
@@ -837,6 +898,7 @@ def _evaluate_file_retag(
     discs_cache: Optional[dict[str, int]] = None,
     media_settings: Optional[dict[str, Any]] = None,
     enricher: Optional[Any] = None,
+    edition_cache: Optional[dict[Any, Optional[str]]] = None,
 ) -> Optional[dict[str, Any]]:
     current_path_str = f.get("file_path")
     if not current_path_str:
@@ -877,26 +939,21 @@ def _evaluate_file_retag(
         db, enricher, album, artist, media_settings, base_mbid
     )
 
-    track_artist, track_mbid = _resolve_track_artist_and_mbid(db, t["id"], t["title"], media_settings)
-
-    proposed_tags = build_tags_to_write(
-        artist=track_artist or artist["name"],
-        album_artist=album_artist_name,
-        album=album["title"],
-        title=t["title"],
-        date=album.get("release_date") or album.get("year"),
-        track_number=t.get("track_number"),
-        total_tracks=album.get("total_tracks"),
-        disc_number=t.get("disc_number"),
+    proposed_tags = _retag_tags(
+        db,
+        enricher,
+        album,
+        artist,
+        t,
+        media_settings,
         total_discs=total_discs,
-        musicbrainz_artistid=track_mbid or artist.get("mbid"),
-        musicbrainz_albumartistid=album_artist_mbid,
-        musicbrainz_albumid=album.get("mb_release_id"),
-        musicbrainz_releasegroupid=album.get("mb_release_group_id"),
-        musicbrainz_trackid=t.get("mb_recording_id"),
+        album_artist_name=album_artist_name,
+        album_artist_mbid=album_artist_mbid,
+        edition_cache=edition_cache,
     )
 
-    diffs = _compute_tag_diffs(current_meta, proposed_tags)
+    target_id3 = (media_settings or {}).get("id3_version") or "2.4"
+    diffs = _compute_tag_diffs(current_meta, proposed_tags, id3_version=target_id3)
 
     return {
         "file_id": str(f["id"]),
@@ -952,10 +1009,33 @@ def _album_cover_bytes(album: dict[str, Any], file_path: Optional[Path] = None) 
 
     return None
 
+def _normalize_genre_list(val: Any) -> list[str]:
+    if val is None:
+        return []
+    if isinstance(val, (list, tuple)):
+        return [str(v).strip() for v in val if str(v).strip()]
+    return [part.strip() for part in str(val).split(";") if part.strip()]
+
+
+def _dates_differ(current_val: Any, proposed_val: Any) -> bool:
+    c_str = str(current_val).strip()
+    p_str = (normalize_tag_date(proposed_val) or "").strip()
+    if c_str == p_str:
+        return False
+    c_year = _extract_year(c_str)
+    p_year = _extract_year(p_str)
+    if c_year is not None and p_year is not None and c_year == p_year:
+        if len(c_str) == 4 or len(p_str) == 4:
+            return False
+    return True
+
+
 def _tags_differ(field: str, current_val: Any, proposed_val: Any) -> bool:
     """Returns True if current and proposed tag values differ."""
     if proposed_val is None:
         return False
+    if field == "genre":
+        return _normalize_genre_list(current_val) != _normalize_genre_list(proposed_val)
     if proposed_val == "" and (current_val is None or current_val == ""):
         return False
     if current_val is None:
@@ -967,23 +1047,18 @@ def _tags_differ(field: str, current_val: Any, proposed_val: Any) -> bool:
         except (ValueError, TypeError):
             return str(current_val).strip() != str(proposed_val).strip()
 
-    if field == "date":
-        c_str = str(current_val).strip()
-        p_str = (normalize_tag_date(proposed_val) or "").strip()
-        if c_str == p_str:
-            return False
-        c_year = _extract_year(c_str)
-        p_year = _extract_year(p_str)
-        if c_year is not None and p_year is not None and c_year == p_year:
-            if len(c_str) == 4 or len(p_str) == 4:
-                return False
-        return True
+    if field in ("date", "originaldate"):
+        return _dates_differ(current_val, proposed_val)
 
     return str(current_val).strip() != str(proposed_val).strip()
+
 
 def _format_diff_val(val: Any) -> Optional[str]:
     if val is None:
         return None
+    if isinstance(val, (list, tuple)):
+        joined = "; ".join(str(v).strip() for v in val if str(v).strip())
+        return joined if joined else None
     s = str(val).strip()
     return s if s else None
 
@@ -1019,6 +1094,7 @@ def retag_preview(  # noqa: C901, PLR0915
     artist_cache: dict[str, dict[str, Any]] = {}
     album_cache: dict[str, dict[str, Any]] = {}
     discs_cache: dict[str, int] = {}
+    edition_cache: dict[Any, Optional[str]] = {}
     enricher = get_shared_enricher(db)
 
     preview_items: list[dict[str, Any]] = []
@@ -1040,6 +1116,7 @@ def retag_preview(  # noqa: C901, PLR0915
             discs_cache=discs_cache,
             media_settings=media_settings,
             enricher=enricher,
+            edition_cache=edition_cache,
         )
         if not res:
             continue
@@ -1074,6 +1151,7 @@ class _RetagRun:
     skipped_count: int = 0
     error_count: int = 0
     album_retagged_files: dict[str, list[str]] = field(default_factory=dict)
+    edition_cache: dict[Any, Optional[str]] = field(default_factory=dict)
 
 
 def _update_retag_progress(
@@ -1152,29 +1230,20 @@ def _retag_one_file(
 
         total_discs = _album_total_discs(run.db, track["album_id"])
         album_artist_mbid = _resolve_retag_album_artist_mbid(run.db, album, artist)
-
-        track_artist, track_mbid = _resolve_track_artist_and_mbid(
-            run.db, track["id"], track["title"], run.media_settings
-        )
-
         album_artist_name, album_artist_mbid = _resolve_retag_album_artist(
             run.db, run.enricher, album, artist, run.media_settings, album_artist_mbid
         )
-        tags_to_write = build_tags_to_write(
-            artist=track_artist or artist["name"],
-            album_artist=album_artist_name,
-            album=album["title"],
-            title=track["title"],
-            date=album.get("release_date") or album.get("year"),
-            track_number=track.get("track_number"),
-            total_tracks=album.get("total_tracks"),
-            disc_number=track.get("disc_number"),
+        tags_to_write = _retag_tags(
+            run.db,
+            run.enricher,
+            album,
+            artist,
+            track,
+            run.media_settings,
             total_discs=total_discs,
-            musicbrainz_artistid=track_mbid or artist.get("mbid"),
-            musicbrainz_albumartistid=album_artist_mbid,
-            musicbrainz_albumid=album.get("mb_release_id"),
-            musicbrainz_releasegroupid=album.get("mb_release_group_id"),
-            musicbrainz_trackid=track.get("mb_recording_id"),
+            album_artist_name=album_artist_name,
+            album_artist_mbid=album_artist_mbid,
+            edition_cache=run.edition_cache,
         )
 
         cover_bytes = _album_cover_bytes(album, file_path=p) if run.embed_art_requested else None
@@ -1185,7 +1254,12 @@ def _retag_one_file(
 
         ok = False
         if run.write_tags_setting:
-            ok = write_audio_tags(p, tags=tags_to_write, cover_art_bytes=cover_bytes)
+            ok = write_audio_tags(
+                p,
+                tags=tags_to_write,
+                cover_art_bytes=cover_bytes,
+                id3_version=id3_version_for(run.media_settings),
+            )
         elif run.embed_art_requested and cover_bytes:
             ok = embed_album_artwork(p, cover_bytes)
 
@@ -1381,6 +1455,7 @@ def retag_library(
             discs_cache=discs_cache,
             media_settings=media_settings,
             enricher=enricher,
+            edition_cache=run.edition_cache,
         )
 
         if not res:
