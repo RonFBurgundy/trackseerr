@@ -756,7 +756,7 @@ def test_confirmed_import_writes_acoustid_id(db: Database, tmp_path: Path) -> No
 
     captured_tags: list[dict[str, Any]] = []
 
-    def capture_write(_path: Path, tags: dict[str, Any], cover_art_bytes: bytes | None = None) -> None:
+    def capture_write(_path: Path, tags: dict[str, Any], cover_art_bytes: bytes | None = None, **kwargs: Any) -> None:
         captured_tags.append(dict(tags))
 
     with patch("trackseerr.acquisition_import.write_audio_tags", side_effect=capture_write):
@@ -819,7 +819,7 @@ def test_no_acoustid_id_when_mode_unsure(db: Database, tmp_path: Path) -> None:
 
     captured_tags: list[dict[str, Any]] = []
 
-    def capture_write(_path: Path, tags: dict[str, Any], cover_art_bytes: bytes | None = None) -> None:
+    def capture_write(_path: Path, tags: dict[str, Any], cover_art_bytes: bytes | None = None, **kwargs: Any) -> None:
         captured_tags.append(dict(tags))
 
     with patch("trackseerr.acquisition_import.write_audio_tags", side_effect=capture_write):

@@ -247,7 +247,10 @@ def test_manual_import_tags_builds_separate_dict_and_falls_back_in_edition_mode(
         "mb_release_id": "rel-1",
         "mb_release_group_id": "rg-1",
     }
-    track = {"title": "Song"}
+    track = {"id": "t1", "title": "Song"}
+    run.db = SimpleNamespace(
+        get_library_artist=lambda _i: None, list_track_artists=lambda _i: meta["track_credits"]
+    )
 
     tags = _manual_import_tags(run, meta, artist, album, track)  # type: ignore[arg-type]
 
@@ -327,7 +330,10 @@ def test_tag_extras_artistsort_uses_primary_artist() -> None:
 
 
 def _manual_run(**settings: Any) -> Any:
-    return SimpleNamespace(media_settings=settings, db=SimpleNamespace(get_library_artist=lambda _i: None))
+    return SimpleNamespace(
+        media_settings=settings,
+        db=SimpleNamespace(get_library_artist=lambda _i: None, list_track_artists=lambda _i: []),
+    )
 
 
 def test_manual_import_tags_drop_stale_source_values() -> None:
@@ -345,14 +351,14 @@ def test_manual_import_tags_drop_stale_source_values() -> None:
     }
     album = {"id": "a", "title": "OK Computer", "release_date": "1997-05-21"}
     tags = _manual_import_tags(
-        _manual_run(tag_sort_names=True), meta, {"name": "Radiohead"}, album, {"title": "Song"}  # type: ignore[arg-type]
+        _manual_run(tag_sort_names=True), meta, {"name": "Radiohead"}, album, {"id": "t1", "title": "Song"}  # type: ignore[arg-type]
     )
     assert tags["artistsort"] == "" and tags["albumartistsort"] == "" and tags["albumsort"] == ""
     assert tags["date"] == "1997-05-21" and tags["originaldate"] == "1997-05-21"
     assert "genre" not in tags and "id3_version" not in tags
 
     off = _manual_import_tags(
-        _manual_run(), meta, {"name": "Radiohead"}, album, {"title": "Song"}  # type: ignore[arg-type]
+        _manual_run(), meta, {"name": "Radiohead"}, album, {"id": "t1", "title": "Song"}  # type: ignore[arg-type]
     )
     assert "artistsort" not in off and "albumsort" not in off and "genre" not in off
 
@@ -360,6 +366,6 @@ def test_manual_import_tags_drop_stale_source_values() -> None:
 def test_manual_import_tags_album_without_date_leaves_file_year() -> None:
     meta = {"artist": "X", "title": "S", "year": 1999, "date": "1999-02-03"}
     tags = _manual_import_tags(
-        _manual_run(), meta, {"name": "X"}, {"id": "a", "title": "T"}, {"title": "S"}  # type: ignore[arg-type]
+        _manual_run(), meta, {"name": "X"}, {"id": "a", "title": "T"}, {"id": "t1", "title": "S"}  # type: ignore[arg-type]
     )
     assert "date" not in tags and tags["year"] == 1999

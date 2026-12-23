@@ -178,7 +178,7 @@ def test_import_writes_catalog_ids_over_text_lookup(test_db: Database, workspace
 
     captured_tags: list[dict[str, Any]] = []
 
-    def _capture_write_tags(path: Path, tags: dict[str, Any], cover_art_bytes: Any = None) -> None:
+    def _capture_write_tags(path: Path, tags: dict[str, Any], cover_art_bytes: Any = None, **kwargs: Any) -> None:
         captured_tags.append(dict(tags))
 
     monkeypatch.setattr("trackseerr.acquisition_import.write_audio_tags", _capture_write_tags)
@@ -335,7 +335,7 @@ def test_import_writes_album_artist_mbid_and_catalog_total_tracks(
 
     captured_tags: list[dict[str, Any]] = []
 
-    def _capture_write_tags(path: Path, tags: dict[str, Any], cover_art_bytes: Any = None) -> None:
+    def _capture_write_tags(path: Path, tags: dict[str, Any], cover_art_bytes: Any = None, **kwargs: Any) -> None:
         captured_tags.append(dict(tags))
 
     monkeypatch.setattr("trackseerr.acquisition_import.write_audio_tags", _capture_write_tags)

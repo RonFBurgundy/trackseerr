@@ -698,8 +698,14 @@ def _manual_import_tags(
     # Values read from the source file belong to whatever artist it was tagged as; the matched catalog rows decide.
     for stale in ("artistsort", "albumartistsort", "albumsort", "genre", "originaldate", "id3_version", "date"):
         tags.pop(stale, None)
+    # Stored credits only: ``meta["track_credits"]`` falls back to the source file's tag artist.
+    try:
+        credits = run.db.list_track_artists(str(track["id"]))
+    except sqlite3.Error as exc:
+        logger.warning("Could not load credits for track %s: %s", track["id"], exc)
+        credits = []
     artist_t, title_t, mbid_t = tag_credit_style(
-        meta.get("track_credits") or [],
+        credits,
         str(track["title"]),
         run.media_settings,
     )
