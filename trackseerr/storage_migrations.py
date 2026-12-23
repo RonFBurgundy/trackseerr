@@ -123,6 +123,7 @@ class MigrationsMixin:
                 (132, self._migration_v132),
                 (133, self._migration_v133),
                 (134, self._migration_v134),
+                (135, self._migration_v135),
             ]
 
             applied = 0
@@ -996,6 +997,40 @@ class MigrationsMixin:
         for col_name, col_def in additions:
             if col_name not in cols:
                 cur.execute(f"ALTER TABLE media_management_settings ADD COLUMN {col_name} {col_def}")
+
+    def _migration_v135(self, cur: sqlite3.Cursor) -> None:
+        """v135: findings accept kind 'edition_mismatch' (table rebuild) and Self-Heal retag setting (safe to run twice)."""
+        cur.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='library_health_findings'")
+        row = cur.fetchone()
+        if row and row[0] and "'edition_mismatch'" not in row[0]:
+            cur.execute("""
+                CREATE TABLE library_health_findings_v135 (
+                    id TEXT PRIMARY KEY,
+                    kind TEXT NOT NULL CHECK (kind IN ('server_unindexed', 'server_stale', 'weak_match', 'orphan_torrent', 'cleanup_failed', 'long_name', 'edition_mismatch')),
+                    server_kind TEXT,
+                    cause TEXT NOT NULL,
+                    group_key TEXT NOT NULL,
+                    path TEXT NOT NULL,
+                    detail_json TEXT,
+                    first_seen TEXT NOT NULL,
+                    last_seen TEXT NOT NULL,
+                    dismissed INTEGER NOT NULL DEFAULT 0,
+                    UNIQUE (kind, path)
+                )
+            """)
+            cur.execute("""
+                INSERT INTO library_health_findings_v135 (
+                    id, kind, server_kind, cause, group_key, path, detail_json, first_seen, last_seen, dismissed
+                )
+                SELECT id, kind, server_kind, cause, group_key, path, detail_json, first_seen, last_seen, dismissed
+                FROM library_health_findings
+            """)
+            cur.execute("DROP TABLE library_health_findings")
+            cur.execute("ALTER TABLE library_health_findings_v135 RENAME TO library_health_findings")
+            cur.execute("CREATE INDEX IF NOT EXISTS idx_lib_health_findings_group ON library_health_findings(group_key)")
+        cur.execute("PRAGMA table_info(media_management_settings)")
+        if "self_heal_retag" not in {r[1] for r in cur.fetchall()}:
+            cur.execute("ALTER TABLE media_management_settings ADD COLUMN self_heal_retag INTEGER NOT NULL DEFAULT 1")
 
     def _migration_v126(self, cur: sqlite3.Cursor) -> None:
         """v126: mark files that came from a recorded import with where they came from (safe to run twice).

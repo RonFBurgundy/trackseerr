@@ -6,7 +6,6 @@ from typing import Any, Iterator
 
 import pytest
 
-import trackseerr.api.routes.library.tagging as tagging
 import trackseerr.artist_repair as artist_repair
 import trackseerr.library_self_heal as lsh
 from tests.test_rename_verify_api import R1, R2, _seed, _seed_copy_suffix, _settings
@@ -163,17 +162,19 @@ def test_worker_skips_when_mb_release_match_is_running(db: Database, monkeypatch
         db.finish_task_run(run_id, "success", datetime.now(timezone.utc).isoformat(), "done", 10)
 
 
-def test_never_calls_retag(db: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_retag_stage_runs_safe_only(db: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     root = tmp_path / "music"
     root.mkdir()
     _settings(db, root)
     _seed_copy_suffix(db, root, R1)
 
-    monkeypatch.setattr(
-        tagging,
-        "retag_library",
-        lambda *a, **kw: (_ for _ in ()).throw(AssertionError("retag_library must never be called")),
-    )
+    calls: list[bool] = []
+
+    def fake_retag(d: Any, server: Any, **kw: Any) -> dict[str, Any]:
+        calls.append(bool(kw.get("safe_only")))
+        return {"retagged": 0, "errors": 0, "held_edition": 0, "held_review": 0, "unconfirmed": 0, "edition_findings": []}
+
+    monkeypatch.setattr(lsh, "retag_library", fake_retag)
     monkeypatch.setattr(
         artist_repair, "run_repair_and_match", lambda d, run, **kw: setattr(run, "message", "repair: ok")
     )
@@ -183,6 +184,7 @@ def test_never_calls_retag(db: Database, tmp_path: Path, monkeypatch: pytest.Mon
     run_self_heal(db, _cfg(), run)
     assert run.message is not None
     assert "renames: renamed=1 blocked=0 errors=0" in run.message
+    assert calls == [True]
 
 
 def test_run_if_due_skips_when_paused(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -342,11 +344,12 @@ def test_self_heal_records_stages_in_order(db: Database, monkeypatch: pytest.Mon
     run = _RecordingRun()
     run_self_heal(db, _cfg(), run)
 
-    expected_total = len(artist_repair.REPAIR_STAGES) + 2
+    expected_total = len(artist_repair.REPAIR_STAGES) + 3
     assert [s[0] for s in stages] == list(range(1, expected_total + 1))
     assert all(s[1] == expected_total for s in stages)
-    assert stages[-2][2] == "Removing missing file records"
-    assert stages[-1][2] == "Renaming files"
+    assert stages[-3][2] == "Removing missing file records"
+    assert stages[-2][2] == "Renaming files"
+    assert stages[-1][2] == "Fixing tags"
 
 
 def test_self_heal_removes_missing_file_records(

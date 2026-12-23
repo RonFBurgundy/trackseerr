@@ -269,6 +269,10 @@ class MediaManagementSettingsModel(ApiModel):
     id3_version: str = Field("2.4", description="ID3 tag version written to MP3 files: 2.4 or 2.3")
     tag_genre: str = Field("off", description="How many genres to write into audio tags: off, primary, or top3")
     tag_sort_names: bool = Field(False, description="Write sort-name tags (ARTISTSORT, ALBUMARTISTSORT, ALBUMSORT)")
+    self_heal_retag: bool = Field(
+        True,
+        description="Library Self-Heal fixes tags it is sure about (new tags, featured-artist style, casing) on its weekly run",
+    )
     tag_featured_artists: str = Field(
         "same_as_files",
         description="Featured artist placement in audio tags: same_as_files, in_artist, in_title, or primary_only",
@@ -333,6 +337,7 @@ class MediaManagementUpdateModel(BaseModel):
     tag_genre: str | None = None
     tag_sort_names: bool | None = None
     tag_featured_artists: str | None = None
+    self_heal_retag: bool | None = None
 
     @model_validator(mode="before")
     @classmethod

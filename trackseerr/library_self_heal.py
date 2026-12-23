@@ -1,4 +1,4 @@
-"""Scheduled library self-heal task: runs safe catalog repairs and applies safe renames."""
+"""Scheduled library self-heal task: runs safe catalog repairs, applies safe renames and fixes tags it is sure about."""
 
 import logging
 import sqlite3
@@ -7,8 +7,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from trackseerr.api.routes.library.tagging import apply_renames, safe_rename_file_ids
-from trackseerr.library_health import resolve_confident_weak_findings
+from trackseerr.api.routes.library.tagging import apply_renames, retag_library, safe_rename_file_ids
+from trackseerr.library_health import record_edition_mismatch_findings, resolve_confident_weak_findings
 from trackseerr.library_manager import get_library_mode
 from trackseerr.media_servers import get_media_server
 from trackseerr.missing_file_cleanup import prune_missing_file_records
@@ -31,10 +31,11 @@ WORKER_WAKE_SECONDS = 3600.0
 
 
 def run_self_heal(db: Any, config: Any, run: Any) -> None:
-    """Runs catalog repair + release matching, removes missing file records, then applies safe library-wide renames (never retags)."""
+    """Runs catalog repair + release matching, removes missing file records, then applies safe library-wide renames and
+    retags files whose changes are all safe and confirmed (edition mismatches become Library Health findings)."""
     from trackseerr.artist_repair import REPAIR_STAGES, run_repair_and_match
 
-    total_stages = len(REPAIR_STAGES) + 2
+    total_stages = len(REPAIR_STAGES) + 3
     run_repair_and_match(db, run, stage_count=total_stages)
     if run.should_stop():
         return
@@ -60,9 +61,11 @@ def run_self_heal(db: Any, config: Any, run: Any) -> None:
     if run.should_stop():
         return
 
-    run.set_stage(total_stages, total_stages, "Renaming files")
+    run.set_stage(total_stages - 1, total_stages, "Renaming files")
     if lidarr_mode:
         run.message = f"{run.message or ''}; renames: skipped (Lidarr mode)"
+        run.set_stage(total_stages, total_stages, "Fixing tags")
+        run.message = f"{run.message or ''}; retags: skipped (Lidarr mode)"
         return
 
     ids = safe_rename_file_ids(db)
@@ -79,6 +82,36 @@ def run_self_heal(db: Any, config: Any, run: Any) -> None:
         run.message = f"{run.message}; weak matches resolved={weak_resolved}"
     for err in errors[:5]:
         logger.warning("LibrarySelfHeal rename error: %s", redact_text(str(err)))
+    if run.should_stop():
+        return
+    _run_retag_stage(db, config, run, total_stages, total_stages)
+
+
+def _run_retag_stage(db: Any, config: Any, run: Any, stage: int, total: int) -> None:
+    """Final stage: safe, confirmed retags; edition mismatches are recorded as Library Health findings."""
+    run.set_stage(stage, total, "Fixing tags")
+    media_settings = db.get_media_management_settings() or {}
+    if not media_settings.get("write_audio_tags", True):
+        run.message = f"{run.message or ''}; retags: skipped (tag writing is off)"
+        return
+    if not media_settings.get("self_heal_retag", True):
+        run.message = f"{run.message or ''}; retags: skipped (turned off in settings)"
+        return
+    media_server = get_media_server(config) if config is not None else None
+    started = datetime.now(timezone.utc).isoformat()
+    res = retag_library(db, media_server, should_stop=run.should_stop, safe_only=True)
+    if run.should_stop():
+        run.message = f"{run.message or ''}; retags: stopped early (findings left unchanged)"
+        return
+    try:
+        record_edition_mismatch_findings(db, list(res.get("edition_findings") or []), started)
+    except sqlite3.Error as exc:
+        logger.warning("LibrarySelfHeal could not record edition findings: %s", safe_exc(exc))
+    run.message = (
+        f"{run.message or ''}; retags: fixed={int(res.get('retagged', 0))} "
+        f"held_edition={int(res.get('held_edition', 0))} held_review={int(res.get('held_review', 0))} "
+        f"unconfirmed={int(res.get('unconfirmed', 0))} errors={int(res.get('errors', 0))}"
+    )
 
 
 def _task_running(db: Any, task_id: str) -> bool:

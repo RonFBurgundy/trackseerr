@@ -5,7 +5,7 @@ import os
 import sqlite3
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Iterator, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import JSONResponse
@@ -56,6 +56,13 @@ from trackseerr.library import (
     inspect_audio_file,
     resolve_collision,
     write_audio_tags,
+)
+from trackseerr.retag_policy import (
+    VERDICT_EDITION,
+    VERDICT_REVIEW,
+    VERDICT_SAFE,
+    VERDICT_UNCONFIRMED,
+    classify_retag,
 )
 from trackseerr.tag_profile import id3_version_for, tag_extras
 from trackseerr.track_credits import tag_credit_style
@@ -1393,18 +1400,148 @@ def retag_apply(
         return _execute_apply()
 
 
+def _retag_confirmed(
+    db: Database,
+    f: dict[str, Any],
+    t: dict[str, Any],
+    diffs: list[dict[str, Any]],
+    fp_row: Optional[dict[str, Any]] = None,
+) -> bool:
+    """True when the file is confirmed to be this track: an AcoustID VERIFIED verdict, or it already carries the
+    catalog recording id. Cached fingerprint rows only; AcoustID is never called from here."""
+    if fp_row is not None:
+        try:
+            verdict = verdict_for(db, fp_row, t, str(f.get("file_path") or ""))
+        except sqlite3.Error as exc:
+            logger.warning("Retag confirmation lookup failed for file %s: %s", f.get("id"), exc)
+            verdict = None
+        if verdict is not None and verdict["status"] == VERIFIED:
+            return True
+    has_recording = bool(t.get("mb_recording_id"))
+    return has_recording and not any(d.get("field") == "musicbrainz_trackid" for d in diffs)
+
+
+def _library_pairs_with_fingerprints(
+    db: Database, batch_size: int = 1000
+) -> Iterator[tuple[dict[str, Any], dict[str, Any], Optional[dict[str, Any]]]]:
+    """Yields ``(track, file, cached fingerprint row)`` with one fingerprint query per batch of files."""
+    batch: list[tuple[dict[str, Any], dict[str, Any]]] = []
+
+    def _flush() -> Iterator[tuple[dict[str, Any], dict[str, Any], Optional[dict[str, Any]]]]:
+        cached = db.get_file_fingerprints([str(f["id"]) for _, f in batch])
+        for t, f in batch:
+            yield t, f, cached.get(str(f["id"]))
+        batch.clear()
+
+    for pair in db.iter_library_files_for_rename(batch_size):
+        batch.append(pair)
+        if len(batch) >= batch_size:
+            yield from _flush()
+    yield from _flush()
+
+
+def _note_edition_hold(
+    edition_albums: dict[str, dict[str, Any]],
+    res: dict[str, Any],
+    reason_fields: list[str],
+) -> None:
+    """Groups a held file under its album for the edition-mismatch finding."""
+    album = res["album"]
+    artist = res["artist"]
+    entry = edition_albums.get(str(album["id"]))
+    if entry is None:
+        resolved = res.get("resolved_path")
+        folder = str(Path(resolved).parent) if resolved else str(Path(str(res["path"])).parent)
+        entry = {
+            "album_id": str(album["id"]),
+            "album_title": album.get("title"),
+            "artist_name": artist.get("name"),
+            "album_path": folder,
+            "file_count": 0,
+            "_fields": set(),
+            "sample": [],
+        }
+        edition_albums[str(album["id"])] = entry
+    entry["file_count"] += 1
+    entry["_fields"].update(reason_fields)
+    if len(entry["sample"]) < 3:
+        wanted = next((d for d in res["diffs"] if d["field"] in reason_fields), None)
+        if wanted is not None:
+            entry["sample"].append(
+                {
+                    "path": res["path"],
+                    "field": wanted["field"],
+                    "current": wanted["current"],
+                    "proposed": wanted["proposed"],
+                }
+            )
+
+
+def _empty_retag_summary(safe_only: bool) -> dict[str, Any]:
+    empty: dict[str, Any] = {"scanned": 0, "retagged": 0, "unchanged": 0, "skipped": 0, "errors": 0}
+    if safe_only:
+        empty.update({"held_edition": 0, "held_review": 0, "unconfirmed": 0, "edition_findings": []})
+    return empty
+
+
+def _retag_outcome(run: _RetagRun, idx: int, fid: str) -> str:
+    """Retags one file and says what happened: ``retagged``, ``errors``, ``skipped`` or ``""``."""
+    prev = (run.retagged_count, run.error_count, run.skipped_count)
+    _retag_one_file(run, idx, fid)
+    if run.retagged_count > prev[0]:
+        return "retagged"
+    if run.error_count > prev[1]:
+        return "errors"
+    return "skipped" if run.skipped_count > prev[2] else ""
+
+
+def _safe_to_write(
+    db: Database,
+    t: dict[str, Any],
+    f: dict[str, Any],
+    fp_row: Optional[dict[str, Any]],
+    res: dict[str, Any],
+    held: dict[str, int],
+    edition_albums: dict[str, dict[str, Any]],
+) -> bool:
+    """True when every change is safe and the song is confirmed; otherwise counts the hold (and groups edition ones)."""
+    verdict, reason_fields = classify_retag(
+        res["diffs"], confirmed=_retag_confirmed(db, f, t, res["diffs"], fp_row)
+    )
+    if verdict == VERDICT_SAFE:
+        return True
+    held[verdict] += 1
+    if verdict == VERDICT_EDITION:
+        _note_edition_hold(edition_albums, res, reason_fields)
+    return False
+
+
+def _finalize_edition_findings(edition_albums: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for entry in edition_albums.values():
+        item = {k: v for k, v in entry.items() if k != "_fields"}
+        item["fields"] = sorted(entry["_fields"])
+        out.append(item)
+    return out
+
+
 def retag_library(
     db: Database,
     plex_client: Optional[Any] = None,
     should_stop: Optional[Callable[[], bool]] = None,
     on_progress: Optional[Callable[[int, Optional[int]], None]] = None,
-) -> dict[str, int]:
-    """Iterates through all library files, computes tag diffs, and writes tags for files that differ from the catalog."""
+    safe_only: bool = False,
+) -> dict[str, Any]:
+    """Iterates through all library files, computes tag diffs, and writes tags for files that differ from the catalog.
+
+    With ``safe_only`` only files whose every change is safe and whose song is confirmed are written; files pointing at
+    a different edition are returned grouped per album in ``edition_findings`` and everything else is left alone.
+    """
     media_settings = db.get_media_management_settings()
     write_tags_enabled = bool(media_settings.get("write_audio_tags", True))
     if not write_tags_enabled:
         logger.info("write_audio_tags disabled in media management settings; skipping library retag")
-        return {"scanned": 0, "retagged": 0, "unchanged": 0, "skipped": 0, "errors": 0}
+        return _empty_retag_summary(safe_only)
 
     total: Optional[int] = None
     if on_progress is not None:
@@ -1425,6 +1562,8 @@ def retag_library(
     unchanged = 0
     skipped = 0
     errors = 0
+    held = {VERDICT_EDITION: 0, VERDICT_REVIEW: 0, VERDICT_UNCONFIRMED: 0}
+    edition_albums: dict[str, dict[str, Any]] = {}
 
     run = _RetagRun(
         db=db,
@@ -1437,7 +1576,12 @@ def retag_library(
         enricher=enricher,
     )
 
-    for t, f in db.iter_library_files_for_rename(1000):
+    pairs = (
+        _library_pairs_with_fingerprints(db)
+        if safe_only
+        else ((t, f, None) for t, f in db.iter_library_files_for_rename(1000))
+    )
+    for t, f, fp_row in pairs:
         if should_stop is not None and should_stop():
             break
 
@@ -1472,31 +1616,36 @@ def retag_library(
             unchanged += 1
             continue
 
-        prev_retagged = run.retagged_count
-        prev_skipped = run.skipped_count
-        prev_errors = run.error_count
+        if safe_only and not _safe_to_write(db, t, f, fp_row, res, held, edition_albums):
+            continue
 
-        _retag_one_file(run, scanned - 1, str(f["id"]))
-
-        if run.retagged_count > prev_retagged:
-            retagged += 1
-        elif run.error_count > prev_errors:
-            errors += 1
-        elif run.skipped_count > prev_skipped:
-            skipped += 1
+        outcome = _retag_outcome(run, scanned - 1, str(f["id"]))
+        retagged += outcome == "retagged"
+        errors += outcome == "errors"
+        skipped += outcome == "skipped"
 
     _finish_retag(run)
 
     if on_progress is not None:
         on_progress(scanned, total)
 
-    return {
+    summary: dict[str, Any] = {
         "scanned": scanned,
         "retagged": retagged,
         "unchanged": unchanged,
         "skipped": skipped,
         "errors": errors,
     }
+    if safe_only:
+        summary.update(
+            {
+                "held_edition": held[VERDICT_EDITION],
+                "held_review": held[VERDICT_REVIEW],
+                "unconfirmed": held[VERDICT_UNCONFIRMED],
+                "edition_findings": _finalize_edition_findings(edition_albums),
+            }
+        )
+    return summary
 
 
 @router.post(

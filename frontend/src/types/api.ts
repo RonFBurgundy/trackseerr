@@ -13573,6 +13573,12 @@ export interface components {
              */
             seed_time_limit_minutes?: number | null;
             /**
+             * Self Heal Retag
+             * @description Library Self-Heal fixes tags it is sure about (new tags, featured-artist style, casing) on its weekly run
+             * @default true
+             */
+            self_heal_retag: boolean;
+            /**
              * Staging Folder Path
              * @description Optional extra allowed import folder; empty means download clients' folders only
              * @default
@@ -13723,6 +13729,8 @@ export interface components {
             seed_ratio_limit?: number | null;
             /** Seed Time Limit Minutes */
             seed_time_limit_minutes?: number | null;
+            /** Self Heal Retag */
+            self_heal_retag?: boolean | null;
             /** Staging Folder Path */
             staging_folder_path?: string | null;
             /** Standard Track Format */

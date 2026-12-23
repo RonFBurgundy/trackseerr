@@ -202,6 +202,7 @@ class SettingsStoreMixin:
             tg = str(res.get("tag_genre") or TAG_OPTION_DEFAULTS["tag_genre"])
             res["tag_genre"] = tg if tg in TAG_GENRE_MODES else TAG_OPTION_DEFAULTS["tag_genre"]
             res["tag_sort_names"] = bool(res.get("tag_sort_names", 0))
+            res["self_heal_retag"] = bool(res.get("self_heal_retag", 1))
             tfa = str(res.get("tag_featured_artists") or TAG_OPTION_DEFAULTS["tag_featured_artists"])
             res["tag_featured_artists"] = (
                 tfa if tfa in TAG_FEATURED_ARTIST_MODES else TAG_OPTION_DEFAULTS["tag_featured_artists"]
@@ -264,6 +265,7 @@ class SettingsStoreMixin:
             "tag_genre",
             "tag_sort_names",
             "tag_featured_artists",
+            "self_heal_retag",
         }
         if settings.get("recycle_bin_cleanup_days") is not None and int(settings["recycle_bin_cleanup_days"]) < 0:
             raise ValueError("recycle_bin_cleanup_days must be 0 or greater")
@@ -320,6 +322,7 @@ class SettingsStoreMixin:
                     "recycle_bin_permanent_delete",
                     "inbox_auto_import",
                     "tag_sort_names",
+                    "self_heal_retag",
                 ):
                     if v is not None:
                         updates[k] = 1 if bool(v) else 0

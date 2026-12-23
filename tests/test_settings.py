@@ -285,6 +285,7 @@ class TestMediaManagementAPI:
             "tag_genre": "top3",
             "tag_sort_names": True,
             "tag_featured_artists": "primary_only",
+            "self_heal_retag": False,
         }
         resp = client.put("/api/settings/media-management", json=payload, headers=admin_headers)
         assert resp.status_code == 200

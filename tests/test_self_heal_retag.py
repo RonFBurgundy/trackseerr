@@ -1,0 +1,227 @@
+"""Library Self-Heal retag stage: safe confirmed retags, edition holds, findings lifecycle."""
+
+from pathlib import Path
+from typing import Any, Iterator
+
+import pytest
+from mutagen.flac import FLAC
+
+import trackseerr.api.routes.library.tagging  # noqa: F401  (import first: avoids a circular import via the API package)
+import trackseerr.artist_repair as artist_repair
+import trackseerr.library_self_heal as lsh
+from tests.test_retag import _setup_library_track
+from trackseerr.api.routes.library.tagging import retag_library
+from trackseerr.config import Config
+from trackseerr.library_health import KIND_EDITION_MISMATCH
+from trackseerr.library_self_heal import run_self_heal
+from trackseerr.storage import Database
+from trackseerr.task_manager import RunHandle
+
+
+@pytest.fixture
+def db(tmp_path: Path) -> Iterator[Database]:
+    database = Database(tmp_path / "heal_retag.db")
+    yield database
+    database.close()
+
+
+def _seed_tagged(db: Database, tmp_path: Path, *, recording_id: bool = True) -> Path:
+    """One catalog track + FLAC fully tagged from the catalog (written by a normal full retag)."""
+    path = _setup_library_track(db, tmp_path / "music" / "Daft Punk" / "Discovery")[1]
+    if not recording_id:
+        db.conn.execute("UPDATE library_tracks SET mb_recording_id = NULL WHERE id = 'trk-1'")
+        db.conn.commit()
+    res = retag_library(db)
+    assert res["retagged"] == 1 and res["errors"] == 0
+    return path
+
+
+def _edit(path: Path, **tags: str | None) -> None:
+    audio = FLAC(path)
+    for key, value in tags.items():
+        if value is None:
+            if key in audio:
+                del audio[key]
+        else:
+            audio[key] = value
+    audio.save()
+
+
+def _read(path: Path, key: str) -> list[str]:
+    return list(FLAC(path).get(key, []))
+
+
+def _patch_heal(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(artist_repair, "run_repair_and_match", lambda d, run, **kw: setattr(run, "message", "repair"))
+    monkeypatch.setattr(lsh, "safe_rename_file_ids", lambda d: [])
+    monkeypatch.setattr(lsh, "apply_renames", lambda d, ids, srv: {"renamed_count": 0, "blocked_count": 0, "errors": []})
+    monkeypatch.setattr(lsh, "get_media_server", lambda cfg: None)
+
+
+def _cfg() -> Config:
+    return Config(plex_url="http://plex.invalid:32400", plex_token="t")
+
+
+def test_verified_by_recording_id_gets_missing_originaldate(db: Database, tmp_path: Path) -> None:
+    path = _seed_tagged(db, tmp_path)
+    original = _read(path, "originaldate")
+    assert original, "full retag should have written ORIGINALDATE"
+    _edit(path, originaldate=None, originalyear=None)
+
+    res = retag_library(db, safe_only=True)
+
+    assert res["retagged"] == 1
+    assert res["edition_findings"] == []
+    assert _read(path, "originaldate") == original
+
+
+def test_edition_mismatch_not_written_and_reported(db: Database, tmp_path: Path) -> None:
+    path = _seed_tagged(db, tmp_path)
+    _edit(path, tracknumber="5", originaldate=None, originalyear=None)
+
+    res = retag_library(db, safe_only=True)
+
+    assert res["retagged"] == 0
+    assert res["held_edition"] == 1
+    assert _read(path, "tracknumber") == ["5"]
+    assert _read(path, "originaldate") == []
+    (finding,) = res["edition_findings"]
+    assert finding["album_id"] == "alb-1"
+    assert finding["album_title"] == "Discovery"
+    assert finding["artist_name"] == "Daft Punk"
+    assert finding["album_path"] == str(path.parent)
+    assert finding["file_count"] == 1
+    assert finding["fields"] == ["tracknumber"]
+    assert finding["sample"][0]["field"] == "tracknumber"
+    assert finding["sample"][0]["current"] == "5"
+
+
+def test_unconfirmed_file_not_written(db: Database, tmp_path: Path) -> None:
+    path = _seed_tagged(db, tmp_path, recording_id=False)
+    _edit(path, originaldate=None, originalyear=None)
+
+    res = retag_library(db, safe_only=True)
+
+    assert res["retagged"] == 0
+    assert res["unconfirmed"] == 1
+    assert _read(path, "originaldate") == []
+
+
+def test_review_change_not_written(db: Database, tmp_path: Path) -> None:
+    path = _seed_tagged(db, tmp_path)
+    _edit(path, artist="Someone Else", originaldate=None, originalyear=None)
+
+    res = retag_library(db, safe_only=True)
+
+    assert res["retagged"] == 0
+    assert res["held_review"] == 1
+    assert _read(path, "artist") == ["Someone Else"]
+
+
+def test_full_retag_still_writes_edition_mismatch(db: Database, tmp_path: Path) -> None:
+    path = _seed_tagged(db, tmp_path)
+    _edit(path, tracknumber="5")
+
+    res = retag_library(db, safe_only=False)
+
+    assert res["retagged"] == 1
+    assert "edition_findings" not in res
+    assert _read(path, "tracknumber") == ["1"]
+
+
+def test_self_heal_off_writes_nothing_and_keeps_findings(
+    db: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _seed_tagged(db, tmp_path)
+    _patch_heal(monkeypatch)
+    _edit(path, tracknumber="5")
+    run_self_heal(db, _cfg(), RunHandle())
+    assert len(db.list_library_health_findings()) == 1
+
+    db.update_media_management_settings({"self_heal_retag": False})
+    _edit(path, originaldate=None, originalyear=None)
+    run = RunHandle()
+    run_self_heal(db, _cfg(), run)
+
+    assert _read(path, "originaldate") == []
+    assert "retags: skipped (turned off in settings)" in (run.message or "")
+    findings = db.list_library_health_findings()
+    assert [f["kind"] for f in findings] == [KIND_EDITION_MISMATCH]
+
+
+def test_self_heal_on_records_finding_then_clears_after_fix(
+    db: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _seed_tagged(db, tmp_path)
+    _patch_heal(monkeypatch)
+    _edit(path, tracknumber="5")
+
+    run = RunHandle()
+    run_self_heal(db, _cfg(), run)
+
+    assert "retags: fixed=0 held_edition=1 held_review=0 unconfirmed=0 errors=0" in (run.message or "")
+    (finding,) = db.list_library_health_findings()
+    assert finding["kind"] == KIND_EDITION_MISMATCH
+    assert finding["cause"] == "edition_mismatch"
+    assert finding["group_key"] == "album:alb-1"
+    assert finding["path"] == str(path.parent)
+    assert finding["detail"]["album_id"] == "alb-1"
+
+    _edit(path, tracknumber="1")
+    run_self_heal(db, _cfg(), RunHandle())
+    assert db.list_library_health_findings() == []
+
+
+def test_self_heal_fixes_safe_tag_when_on(db: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = _seed_tagged(db, tmp_path)
+    original = _read(path, "originaldate")
+    _patch_heal(monkeypatch)
+    _edit(path, originaldate=None, originalyear=None)
+
+    run = RunHandle()
+    run_self_heal(db, _cfg(), run)
+
+    assert _read(path, "originaldate") == original
+    assert "retags: fixed=1" in (run.message or "")
+
+
+def test_self_heal_lidarr_mode_skips_retag_stage(
+    db: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _seed_tagged(db, tmp_path)
+    _patch_heal(monkeypatch)
+    _edit(path, tracknumber="5")
+    run_self_heal(db, _cfg(), RunHandle())
+    db.update_media_management_settings({"library_mode": "lidarr"})
+    monkeypatch.setattr(
+        lsh, "retag_library", lambda *a, **kw: (_ for _ in ()).throw(AssertionError("must not retag in Lidarr mode"))
+    )
+
+    run = RunHandle()
+    run_self_heal(db, _cfg(), run)
+
+    assert "retags: skipped (Lidarr mode)" in (run.message or "")
+    assert len(db.list_library_health_findings()) == 1
+
+
+def test_self_heal_tag_writing_off_skips_stage(
+    db: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _seed_tagged(db, tmp_path)
+    _patch_heal(monkeypatch)
+    db.update_media_management_settings({"write_audio_tags": False})
+    run = RunHandle()
+    run_self_heal(db, _cfg(), run)
+    assert "retags: skipped (tag writing is off)" in (run.message or "")
+
+
+def test_edition_findings_param_type(db: Database) -> None:
+    from trackseerr.library_health import record_edition_mismatch_findings
+
+    rows: list[dict[str, Any]] = [
+        {"album_id": "a1", "album_title": "T", "artist_name": "A", "album_path": "/m/a", "file_count": 2,
+         "fields": ["totaltracks"], "sample": []}
+    ]
+    assert record_edition_mismatch_findings(db, rows, "2026-01-01T00:00:00+00:00") == 1
+    assert record_edition_mismatch_findings(db, [], "2026-01-02T00:00:00+00:00") == 0
+    assert db.list_library_health_findings() == []
