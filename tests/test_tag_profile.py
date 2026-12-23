@@ -53,7 +53,7 @@ def test_album_tag_dates_edition_mode_matches_release() -> None:
     assert enricher.calls == ["rg-1"]
 
 
-def test_album_tag_dates_edition_mode_release_missing_falls_back() -> None:
+def test_album_tag_dates_edition_mode_release_missing_leaves_date_alone() -> None:
     album = {
         "id": "alb-1",
         "release_date": "1985-06-01",
@@ -62,10 +62,10 @@ def test_album_tag_dates_edition_mode_release_missing_falls_back() -> None:
     }
     enricher = _FakeEnricher([{"id": "rel-2", "date": "1985-06-01"}])
     date, original = album_tag_dates(album, {"tag_date_source": "edition"}, enricher=enricher)
-    assert (date, original) == ("1985-06-01", "1985-06-01")
+    assert (date, original) == (None, "1985-06-01")
 
 
-def test_album_tag_dates_edition_mode_http_error_logs_and_falls_back(
+def test_album_tag_dates_edition_mode_http_error_logs_and_leaves_date_alone(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     album = {
@@ -78,7 +78,7 @@ def test_album_tag_dates_edition_mode_http_error_logs_and_falls_back(
     with caplog.at_level(logging.WARNING, logger="trackseerr.tag_profile"):
         date, original = album_tag_dates(album, {"tag_date_source": "edition"}, enricher=enricher)
 
-    assert (date, original) == ("1985-06-01", "1985-06-01")
+    assert (date, original) == (None, "1985-06-01")
     assert any("Edition date lookup failed for album alb-err" in rec.message for rec in caplog.records)
 
 
@@ -98,17 +98,24 @@ def test_album_tag_dates_edition_cache_calls_enricher_once() -> None:
     assert second == ("2011-09-26", "1985-06-01")
     assert enricher.calls == ["rg-1"]
 
-    # Misses are cached too
+    # A release that is present but has no date is a definite answer and is cached
+    nodate = {"id": "alb-nd", "release_date": "1985-06-01", "mb_release_id": "rel-nd", "mb_release_group_id": "rg-3"}
+    nd_enricher = _FakeEnricher([{"id": "rel-nd", "date": ""}])
+    assert album_tag_dates(nodate, {"tag_date_source": "edition"}, enricher=nd_enricher, cache=cache) == (
+        "1985-06-01",
+        "1985-06-01",
+    )
+    assert "alb-nd" in cache and cache["alb-nd"] is None
+
+    # An unavailable edition (release not listed) is not cached
     missing_album = {
         "id": "alb-miss",
         "release_date": "1985-06-01",
         "mb_release_id": "rel-none",
         "mb_release_group_id": "rg-2",
     }
-    album_tag_dates(missing_album, {"tag_date_source": "edition"}, enricher=enricher, cache=cache)
-    album_tag_dates(missing_album, {"tag_date_source": "edition"}, enricher=enricher, cache=cache)
-    assert cache["alb-miss"] is None
-    assert enricher.calls == ["rg-1", "rg-2"]
+    assert album_tag_dates(missing_album, {"tag_date_source": "edition"}, enricher=enricher, cache=cache)[0] is None
+    assert "alb-miss" not in cache
 
 
 def test_album_tag_dates_no_album() -> None:
@@ -279,3 +286,80 @@ def test_tag_extras_compilation_uses_track_artist_genres_only() -> None:
         settings={"tag_genre": "top3"},
     )
     assert "genre" not in without_row
+
+
+def test_album_tag_dates_edition_empty_list_is_not_cached_and_logs(caplog: pytest.LogCaptureFixture) -> None:
+    album = {"id": "alb-e", "release_date": "1985-06-01", "mb_release_id": "rel-1", "mb_release_group_id": "rg-1"}
+    cache: dict[Any, str | None] = {}
+    with caplog.at_level(logging.DEBUG, logger="trackseerr.tag_profile"):
+        got = album_tag_dates(album, {"tag_date_source": "edition"}, enricher=_FakeEnricher([]), cache=cache)
+    assert got == (None, "1985-06-01")
+    assert cache == {}
+    assert any("Edition date unavailable for album alb-e" in r.message for r in caplog.records)
+    extras = tag_extras(
+        album=album,
+        album_artist_name="A",
+        track_artist_name="A",
+        artist={"name": "A"},
+        settings={"tag_date_source": "edition"},
+        enricher=_FakeEnricher([]),
+    )
+    assert "date" not in extras and extras["originaldate"] == "1985-06-01"
+
+
+def test_album_tag_dates_edition_without_release_id_uses_original() -> None:
+    album = {"id": "alb-n", "release_date": "1985-06-01", "mb_release_group_id": "rg-1"}
+    enricher = _FakeEnricher([])
+    assert album_tag_dates(album, {"tag_date_source": "edition"}, enricher=enricher) == ("1985-06-01", "1985-06-01")
+    assert enricher.calls == []
+
+
+def test_tag_extras_artistsort_uses_primary_artist() -> None:
+    got = tag_extras(
+        album={"title": "OK Computer", "release_date": "2016-11-25"},
+        album_artist_name="The Weeknd",
+        track_artist_name="The Weeknd feat. Drake",
+        artist={"name": "The Weeknd"},
+        settings={"tag_sort_names": True},
+    )
+    assert got["artistsort"] == "Weeknd, The"
+    assert got["albumartistsort"] == "Weeknd, The"
+
+
+def _manual_run(**settings: Any) -> Any:
+    return SimpleNamespace(media_settings=settings, db=SimpleNamespace(get_library_artist=lambda _i: None))
+
+
+def test_manual_import_tags_drop_stale_source_values() -> None:
+    meta = {
+        "artist": "The Beatles",
+        "title": "Song",
+        "year": 1969,
+        "date": "1969",
+        "artistsort": "Beatles, The",
+        "albumartistsort": "Beatles, The",
+        "albumsort": "Old, The",
+        "genre": "Rock",
+        "originaldate": "1969",
+        "id3_version": 3,
+    }
+    album = {"id": "a", "title": "OK Computer", "release_date": "1997-05-21"}
+    tags = _manual_import_tags(
+        _manual_run(tag_sort_names=True), meta, {"name": "Radiohead"}, album, {"title": "Song"}  # type: ignore[arg-type]
+    )
+    assert tags["artistsort"] == "" and tags["albumartistsort"] == "" and tags["albumsort"] == ""
+    assert tags["date"] == "1997-05-21" and tags["originaldate"] == "1997-05-21"
+    assert "genre" not in tags and "id3_version" not in tags
+
+    off = _manual_import_tags(
+        _manual_run(), meta, {"name": "Radiohead"}, album, {"title": "Song"}  # type: ignore[arg-type]
+    )
+    assert "artistsort" not in off and "albumsort" not in off and "genre" not in off
+
+
+def test_manual_import_tags_album_without_date_leaves_file_year() -> None:
+    meta = {"artist": "X", "title": "S", "year": 1999, "date": "1999-02-03"}
+    tags = _manual_import_tags(
+        _manual_run(), meta, {"name": "X"}, {"id": "a", "title": "T"}, {"title": "S"}  # type: ignore[arg-type]
+    )
+    assert "date" not in tags and tags["year"] == 1999

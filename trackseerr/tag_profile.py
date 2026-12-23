@@ -9,29 +9,34 @@ from typing import Any
 import httpx
 
 from trackseerr.clients.mbid_enricher import VARIOUS_ARTISTS_MBID
-from trackseerr.library import normalize_tag_date
+from trackseerr.library import normalize_tag_date, primary_artist
 from trackseerr.tag_options import id3_version_number, pick_genres, sort_name
 
 logger = logging.getLogger(__name__)
 
 
-def _match_edition_date(releases: Any, rel_id: Any) -> str | None:
+# Edition lookup could not tell which date the release has (lookup failed, empty list, release absent).
+_EDITION_UNAVAILABLE: Any = object()
+
+
+def _match_edition_date(releases: Any, rel_id: Any) -> Any:
+    """Edition date of ``rel_id``; ``None`` when the release has no date; ``_EDITION_UNAVAILABLE`` when absent."""
     for rel in releases or ():
         if isinstance(rel, dict) and rel.get("id") == rel_id:
             raw_date = rel.get("date")
             return (normalize_tag_date(raw_date) or None) if raw_date else None
-    return None
+    return _EDITION_UNAVAILABLE
 
 
 def _lookup_edition_date(
     album: dict[str, Any],
     enricher: Any | None,
     cache: dict[Any, str | None] | None,
-) -> str | None:
+) -> Any:
     rel_id = album.get("mb_release_id")
     rg_id = album.get("mb_release_group_id")
     if not rel_id or not rg_id or enricher is None:
-        return None
+        return None  # nothing to look up: the caller keeps the original date
 
     album_id = album.get("id")
     cache_key = album_id if album_id is not None else (rg_id, rel_id)
@@ -43,9 +48,10 @@ def _lookup_edition_date(
         edition_date = _match_edition_date(releases, rel_id)
     except (httpx.HTTPError, OSError, ValueError, KeyError, sqlite3.Error) as exc:
         logger.warning("Edition date lookup failed for album %s: %s", album_id or rel_id, exc)
-        edition_date = None
+        return _EDITION_UNAVAILABLE
 
-    if cache is not None:
+    # An unavailable result (the enricher swallows errors and returns []) is never cached, so a later run retries.
+    if cache is not None and edition_date is not _EDITION_UNAVAILABLE:
         cache[cache_key] = edition_date
     return edition_date
 
@@ -66,7 +72,10 @@ def album_tag_dates(
     date = original
     if (settings or {}).get("tag_date_source") == "edition":
         edition_date = _lookup_edition_date(album, enricher, cache)
-        if edition_date:
+        if edition_date is _EDITION_UNAVAILABLE:
+            logger.debug("Edition date unavailable for album %s; leaving the year tag unchanged", album.get("id"))
+            date = None
+        elif edition_date:
             date = edition_date
 
     return date, original
@@ -111,8 +120,8 @@ def tag_extras(
 
     if cfg.get("tag_sort_names"):
         for key, value in (
-            ("artistsort", track_artist_name),
-            ("albumartistsort", album_artist_name),
+            ("artistsort", primary_artist(track_artist_name)),
+            ("albumartistsort", primary_artist(album_artist_name)),
             ("albumsort", (album or {}).get("title")),
         ):
             sorted_val = sort_name(value)

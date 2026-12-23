@@ -12903,10 +12903,16 @@ export interface components {
             album?: string | null;
             /** Album Artist */
             album_artist?: string | null;
+            /** Albumartistsort */
+            albumartistsort?: string | null;
+            /** Albumsort */
+            albumsort?: string | null;
             /** Artist */
             artist?: string | null;
             /** Artists */
             artists?: string[] | null;
+            /** Artistsort */
+            artistsort?: string | null;
             /** Bitrate */
             bitrate?: number | null;
             /** Bits Per Sample */
@@ -12923,6 +12929,10 @@ export interface components {
             extension?: string | null;
             /** File Path */
             file_path?: string | null;
+            /** Genre */
+            genre?: string | null;
+            /** Id3 Version */
+            id3_version?: string | null;
             /** Isrc */
             isrc?: string | null;
             /** Musicbrainz Albumartistid */
@@ -12935,6 +12945,8 @@ export interface components {
             musicbrainz_releasegroupid?: string | null;
             /** Musicbrainz Trackid */
             musicbrainz_trackid?: string | null;
+            /** Originaldate */
+            originaldate?: string | null;
             /** Quality Full */
             quality_full?: string | null;
             /** Release Year */

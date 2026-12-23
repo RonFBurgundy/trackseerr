@@ -735,6 +735,12 @@ class ManualImportTags(ApiModel):
     acoustid_id: Optional[str] = None
     isrc: Optional[str] = None
     quality_full: Optional[str] = None
+    originaldate: Optional[str] = None
+    genre: Optional[str] = None
+    artistsort: Optional[str] = None
+    albumartistsort: Optional[str] = None
+    albumsort: Optional[str] = None
+    id3_version: Optional[str] = None
 
 
 class ManualImportCandidateTrack(ApiModel):

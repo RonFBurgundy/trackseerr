@@ -695,6 +695,9 @@ def _manual_import_tags(
     ``tag_date_source`` is ``"edition"``, dates fall back to the original date.
     """
     tags = dict(meta)
+    # Values read from the source file belong to whatever artist it was tagged as; the matched catalog rows decide.
+    for stale in ("artistsort", "albumartistsort", "albumsort", "genre", "originaldate", "id3_version", "date"):
+        tags.pop(stale, None)
     artist_t, title_t, mbid_t = tag_credit_style(
         meta.get("track_credits") or [],
         str(track["title"]),
@@ -717,6 +720,10 @@ def _manual_import_tags(
             settings=run.media_settings,
         )
     )
+    if run.media_settings.get("tag_sort_names"):
+        # An empty string clears the sort tag; a missing key would leave the source file's stale value.
+        for key in ("artistsort", "albumartistsort", "albumsort"):
+            tags.setdefault(key, "")
     return tags
 
 

@@ -15,6 +15,9 @@ REMIX_CREDIT_MODES = ("original", "remixer", "as_credited")
 FEATURED_ARTIST_MODES = ("in_title", "in_artist", "drop", "add_to_title")
 
 _FEAT_RE = re.compile(r"\b(feat|ft|featuring)\b\.?", re.IGNORECASE)
+_TITLE_CREDITED_RE = re.compile(
+    r"(?:[\(\[]\s*(?:feat|ft|featuring)\b|\b(?:feat|ft)\.\s|\bfeaturing\s)", re.IGNORECASE
+)
 _TRAILING_FEAT_RE = re.compile(r"\s*[\(\[]\s*(?:feat|ft|featuring)\b\.?[^()\[\]]*[\)\]]\s*$", re.IGNORECASE)
 _TRAILING_GROUP_RE = re.compile(r"[\(\[]([^()\[\]]*)[\)\]]\s*$")
 _REMIX_WORDS = frozenset({"remix", "bootleg", "flip", "edit", "rework", "mix", "refix", "re-edit", "dub"})
@@ -67,7 +70,7 @@ def _join_primaries(primaries: list[dict[str, Any]]) -> str:
 def _styled_title(title: str, featured_names: list[str], mode: str) -> str:
     if mode in ("in_artist", "drop"):
         return _TRAILING_FEAT_RE.sub("", title).strip()
-    if mode == "add_to_title" and featured_names and not _FEAT_RE.search(title):
+    if mode == "add_to_title" and featured_names and not _TITLE_CREDITED_RE.search(title):
         return f"{title} (feat. {' & '.join(featured_names)})"
     return title
 
@@ -130,7 +133,11 @@ def tag_credit_style(
     title: str,
     settings: dict[str, Any],
 ) -> tuple[str | None, str, str | None]:
-    """Calculates credited track artist, styled title, and primary MBID for audio tagging."""
+    """Calculates credited track artist, styled title, and primary MBID for audio tagging.
+
+    The returned title may differ from the stored one: "Add to the title" appends "(feat. ...)", while
+    "Add to the artist" and "Drop" strip a trailing "(feat. ...)" from it. Only the tags are affected.
+    """
     if not credits:
         return None, title, None
 

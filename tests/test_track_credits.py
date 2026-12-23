@@ -362,3 +362,17 @@ def test_naming_credits_no_track_id_uses_tags(test_db) -> None:
         ("Tag Performer", "primary", "tags")
     ]
 
+
+
+def test_add_to_title_only_skips_titles_that_already_credit_someone() -> None:
+    credits = [
+        {"artist_name": "A", "role": "primary", "join_phrase": "", "position": 1},
+        {"artist_name": "B", "role": "featured", "join_phrase": "", "position": 2},
+    ]
+    for title, expected in (
+        ("Feat of Clay", "Feat of Clay (feat. B)"),
+        ("Song (feat. B) [Remix]", "Song (feat. B) [Remix]"),
+        ("Song feat. B", "Song feat. B"),
+        ("Song [ft. B]", "Song [ft. B]"),
+    ):
+        assert apply_credit_style(credits, title, "original", "add_to_title")[1] == expected
