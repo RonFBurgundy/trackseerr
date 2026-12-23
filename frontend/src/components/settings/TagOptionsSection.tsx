@@ -44,6 +44,7 @@ export const TagOptionsSection: React.FC<TagOptionsSectionProps> = React.memo(({
   const featuredArtistsId = useId();
   const genreId = useId();
   const sortNamesId = useId();
+  const selfHealRetagId = useId();
   const id3VersionId = useId();
 
   if (settings?.write_audio_tags === false) {
@@ -143,6 +144,24 @@ export const TagOptionsSection: React.FC<TagOptionsSectionProps> = React.memo(({
           </div>
           <SettingHelp>
             Files The Smiths under S. Only names starting with The, A or An get a sort tag.
+          </SettingHelp>
+        </div>
+
+        <div>
+          <div className="flex items-center justify-between gap-3 py-1">
+            <label htmlFor={selfHealRetagId} className="text-xs font-mono text-neutral-300">
+              Let Self-Heal fix tags
+            </label>
+            <TactileSwitch
+              id={selfHealRetagId}
+              name="self_heal_retag"
+              checked={settings?.self_heal_retag ?? true}
+              onChange={(val) => onChange((prev) => (prev ? { ...prev, self_heal_retag: val } : null))}
+              ariaLabel="Let Self-Heal fix tags"
+            />
+          </div>
+          <SettingHelp>
+            Once a week, Library Self-Heal writes tag fixes it is sure about: new tags, the featured-artist style, and capital letters. Files from a different edition are listed in Needs review instead.
           </SettingHelp>
         </div>
 

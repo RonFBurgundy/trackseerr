@@ -13,6 +13,7 @@ heading becomes the version and date.
 
 ### Added
 - New tag options under Settings > Media Management > Audio Tagging: year tag from the first release or from your edition, featured artists in the artist or the title, genre tags from MusicBrainz, sort tags (The Smiths under S), and ID3v2.3 for older iPods and car stereos. The original release date is now always saved too.
+- Library Self-Heal now fixes tags it is sure about each week, such as the original release date and the featured-artist style, on files AcoustID has confirmed. Albums whose files come from a different edition are listed in Needs review instead. Turn it off with **Let Self-Heal fix tags**.
 - Featured artists can now go in file names as "Song (feat. B)" with the new **Add to the title** naming option.
 
 ### Fixed

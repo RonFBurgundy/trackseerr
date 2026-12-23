@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { ChevronDown, EyeOff, FolderX } from 'lucide-react';
 import { MachinedCard, TapeDeckButton } from '@/components/ui';
+import { parseEditionMismatchDetail } from '@/types/libraryHealth';
 import type { LibraryHealthFinding, LibraryHealthGroup } from '@/types/libraryHealth';
-import { findingsOfGroup, parentDir, sectionsByCause } from './reviewCauses';
+import { editionMismatchLine, findingsOfGroup, parentDir, sectionsByCause } from './reviewCauses';
 
 export interface ReviewGroupListProps {
   groups: readonly LibraryHealthGroup[];
@@ -10,6 +11,8 @@ export interface ReviewGroupListProps {
   busy: boolean;
   onDismiss: (path: string, scope: 'file' | 'folder') => Promise<void>;
   onShorten?: (findingId: string) => Promise<void>;
+  /** Opens the album's page (where Change edition lives). */
+  onOpenAlbum?: (albumId: string) => void;
 }
 
 const groupId = (g: LibraryHealthGroup): string => `${g.kind}|${g.cause}|${g.group_key}`;
@@ -30,7 +33,7 @@ function findingServersSuffix(detail: Record<string, unknown> | null | undefined
 }
 
 /** Groups bucketed under a heading per cause; each row expands to its findings with dismiss actions. */
-export const ReviewGroupList: React.FC<ReviewGroupListProps> = React.memo(({ groups, findings, busy, onDismiss, onShorten }) => {
+export const ReviewGroupList: React.FC<ReviewGroupListProps> = React.memo(({ groups, findings, busy, onDismiss, onShorten, onOpenAlbum }) => {
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
 
   const toggle = (id: string): void =>
@@ -94,11 +97,24 @@ export const ReviewGroupList: React.FC<ReviewGroupListProps> = React.memo(({ gro
                 {isOpen && (
                   <ul className="border-t border-[var(--border-subtle)] pt-2 space-y-1">
                     {items.length === 0 && <li className="text-tiny font-mono text-[var(--text-muted)]">No file details available</li>}
-                    {items.map((f) => (
+                    {items.map((f) => {
+                      const edition = f.kind === 'edition_mismatch' ? parseEditionMismatchDetail(f.detail) : null;
+                      const label = edition ? editionMismatchLine(edition) : `${f.path}${findingServersSuffix(f.detail)}`;
+                      return (
                       <li key={f.id} className="flex items-center gap-2">
-                        <span className="min-w-0 flex-1 truncate text-tiny font-mono text-[var(--text-secondary)]" title={f.path}>
-                          {f.path}{findingServersSuffix(f.detail)}
+                        <span className="min-w-0 flex-1 truncate text-tiny font-mono text-[var(--text-secondary)]" title={edition ? label : f.path}>
+                          {label}
                         </span>
+                        {edition && onOpenAlbum && (
+                          <TapeDeckButton
+                            size="sm"
+                            disabled={busy}
+                            onClick={() => onOpenAlbum(edition.album_id)}
+                            aria-label={`Open album ${edition.album_title ?? edition.album_id}`}
+                          >
+                            Open album
+                          </TapeDeckButton>
+                        )}
                         {f.kind === 'long_name' && onShorten && (
                           <TapeDeckButton
                             size="sm"
@@ -119,7 +135,8 @@ export const ReviewGroupList: React.FC<ReviewGroupListProps> = React.memo(({ gro
                           Dismiss file
                         </TapeDeckButton>
                       </li>
-                    ))}
+                      );
+                    })}
                   </ul>
                 )}
               </MachinedCard>

@@ -33,6 +33,8 @@ export interface ActivityViewProps {
   reviewCount?: number;
   /** Refreshes the nav badge after findings change. */
   onReviewChanged?: () => void;
+  /** Opens an album's page in the library. */
+  onOpenAlbum?: (albumId: string) => void;
 }
 
 export const ActivityView: React.FC<ActivityViewProps> = ({
@@ -40,6 +42,7 @@ export const ActivityView: React.FC<ActivityViewProps> = ({
   onSubChange,
   reviewCount = 0,
   onReviewChanged,
+  onOpenAlbum,
 }) => {
   const { toast, showToast } = useToast();
   // Panels own their paged data; bumping the key remounts the active one, which reloads it from the server.
@@ -71,7 +74,7 @@ export const ActivityView: React.FC<ActivityViewProps> = ({
       {tab === 'blocklist' && <ActivityBlocklistPanel onToast={showToast} />}
       {tab === 'exclusions' && <ActivityExclusionsPanel onToast={showToast} />}
       {tab === 'searches' && <ActivitySearchesPanel onToast={showToast} />}
-      {tab === 'review' && <NeedsReviewPanel onToast={showToast} onChanged={onReviewChanged ?? noop} />}
+      {tab === 'review' && <NeedsReviewPanel onToast={showToast} onChanged={onReviewChanged ?? noop} onOpenAlbum={onOpenAlbum} />}
       </React.Fragment>
     </PageFrame>
   );

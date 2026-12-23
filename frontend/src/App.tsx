@@ -686,6 +686,7 @@ const MainApp: React.FC = () => {
                   onSubChange={(sub, o) => handleNavigate({ tab: 'activity', sub }, o)}
                   reviewCount={reviewHealth.count}
                   onReviewChanged={() => void reviewHealth.refresh()}
+                  onOpenAlbum={(albumId) => handleNavigate({ tab: 'library', sub: 'albums', detail: { albumId } })}
                 />
               )}
 

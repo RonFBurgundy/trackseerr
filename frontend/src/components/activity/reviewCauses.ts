@@ -1,4 +1,4 @@
-import type { LibraryHealthFinding, LibraryHealthGroup } from '@/types/libraryHealth';
+import type { EditionMismatchDetail, LibraryHealthFinding, LibraryHealthGroup } from '@/types/libraryHealth';
 
 /** Human labels for the known finding causes; order here is the display order. */
 export const CAUSE_LABELS: Readonly<Record<string, string>> = {
@@ -13,6 +13,7 @@ export const CAUSE_LABELS: Readonly<Record<string, string>> = {
   unknown: 'Unknown cause',
   stale_entry: 'Stale server entries',
   weak_tag_match: 'Weak tag matches',
+  edition_mismatch: "Files don't match the album's edition",
 };
 
 const CAUSE_ORDER: readonly string[] = Object.keys(CAUSE_LABELS);
@@ -60,6 +61,27 @@ function str(value: unknown): string | null {
 
 function num(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+const EDITION_FIELD_WORDS: Readonly<Record<string, string>> = {
+  tracknumber: 'track numbers',
+  totaltracks: 'total tracks',
+  discnumber: 'disc numbers',
+  totaldiscs: 'total discs',
+  musicbrainz_trackid: 'recording IDs',
+  musicbrainz_albumid: 'release ID',
+  musicbrainz_releasegroupid: 'release group',
+  date: 'year',
+};
+
+/** One-line summary of an edition_mismatch finding: Artist — Album · N files · differs: ... */
+export function editionMismatchLine(d: EditionMismatchDetail): string {
+  const head = [d.artist_name, d.album_title].filter((p): p is string => !!p).join(' — ') || 'Album';
+  const parts = [head];
+  if (d.file_count !== undefined) parts.push(`${d.file_count} ${d.file_count === 1 ? 'file' : 'files'}`);
+  const words = (d.fields ?? []).map((f) => EDITION_FIELD_WORDS[f] ?? f.replace(/_/g, ' '));
+  if (words.length > 0) parts.push(`differs: ${words.join(', ')}`);
+  return parts.join(' · ');
 }
 
 export interface WeakMatchInfo {

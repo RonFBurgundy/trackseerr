@@ -25,6 +25,8 @@ import { isSeedCleanupKind } from './seedCleanupInfo';
 export interface NeedsReviewPanelProps extends ActivityPanelProps {
   /** Called whenever findings may have changed so the nav badge can refresh. */
   onChanged: () => void;
+  /** Opens an album's page in the library. */
+  onOpenAlbum?: (albumId: string) => void;
 }
 
 const num = (n: number | null): string => (n === null ? '-' : n.toLocaleString());
@@ -37,7 +39,7 @@ function statsLine(run: LibraryHealthRun, serverName: string): string {
   return `${num(run.disk_files)} files on disk · ${num(run.server_files)} in ${serverName} · ${num(run.unindexed)} not indexed · ${num(run.stale)} stale`;
 }
 
-export const NeedsReviewPanel: React.FC<NeedsReviewPanelProps> = ({ onToast, onChanged }) => {
+export const NeedsReviewPanel: React.FC<NeedsReviewPanelProps> = ({ onToast, onChanged, onOpenAlbum }) => {
   const hl = useLibraryHealth({ onChanged, onToast });
   const [importScope, setImportScope] = useState<ManualImportScope | null>(null);
   const { data, loading, error, running, busy } = hl;
@@ -189,7 +191,7 @@ export const NeedsReviewPanel: React.FC<NeedsReviewPanelProps> = ({ onToast, onC
         ) : (
           <div className="space-y-4">
             {supported && regularGroups.length > 0 && (
-              <ReviewGroupList groups={regularGroups} findings={data.findings} busy={busy} onDismiss={hl.dismiss} onShorten={hl.shorten} />
+              <ReviewGroupList groups={regularGroups} findings={data.findings} busy={busy} onDismiss={hl.dismiss} onShorten={hl.shorten} onOpenAlbum={onOpenAlbum} />
             )}
             {weak.length > 0 && <ReviewWeakMatches findings={weak} busy={busy} onRematch={rematch} onDismiss={hl.dismiss} />}
             {orphans.length > 0 && <ReviewOrphans findings={orphans} busy={busy} onRemove={hl.removeOrphan} />}
