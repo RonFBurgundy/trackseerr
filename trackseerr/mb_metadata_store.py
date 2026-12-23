@@ -20,8 +20,10 @@ logger = logging.getLogger(__name__)
 TTL_LOOKUP = 30 * 86400.0  # kinds: artist_lookup, url_lookup, track_lookup, album_lookup
 TTL_ARTIST_DETAILS = 7 * 86400.0
 TTL_DISCOGRAPHY = 7 * 86400.0  # weekly; the admin Refresh button (force=True) still fetches immediately
-TTL_RG_TRACKS = 30 * 86400.0
-TTL_RG_LOOKUP = 30 * 86400.0
+TTL_RG_TRACKS = 90 * 86400.0  # track lists get corrected now and then, so not 180
+TTL_RG_LOOKUP = 90 * 86400.0  # also used for rg_identity
+TTL_RG_RELEASES = 180 * 86400.0  # a release group's release list; Self-Heal reads it per album
+TTL_REC_RGS = 180 * 86400.0  # recording -> release groups; effectively immutable, and Self-Heal refetches thousands of them
 NEGATIVE_BACKOFF_STEPS: tuple[float, ...] = (1 * 86400.0, 7 * 86400.0, 30 * 86400.0)
 TTL_NEGATIVE = NEGATIVE_BACKOFF_STEPS[0]
 

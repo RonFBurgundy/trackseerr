@@ -700,3 +700,55 @@ def test_user_agent_is_trackseerr_versioned(test_db: Database) -> None:
     assert session_ua.startswith(expected_prefix)
     assert "TrackSeerr" not in session_ua
     assert "Lidarr" not in session_ua
+
+
+def _expiry_days(test_db: Database, key: str) -> float:
+    row = test_db.conn.execute(
+        "SELECT fetched_at, expires_at FROM mb_metadata_cache WHERE cache_key = ?", (key,)
+    ).fetchone()
+    fetched = datetime.fromisoformat(row[0])
+    expires = datetime.fromisoformat(row[1])
+    return (expires - fetched).total_seconds() / 86400.0
+
+
+def test_recording_release_groups_cached_for_180_days(test_db: Database) -> None:
+    """rec_rgs entries live ~180 days (plus up to 15% jitter), not the 30-day default."""
+    enricher = MbidEnricherClient(base_url="https://api.brainzmash.cc", store=MbMetadataStore(test_db))
+    mock_resp = MagicMock(status_code=200)
+    mock_resp.json.return_value = {
+        "releases": [
+            {"release-group": {"id": "rg-1", "title": "Album", "primary-type": "Album"}, "artist-credit": []}
+        ]
+    }
+    with patch.object(enricher._session, "get", return_value=mock_resp):
+        groups = enricher.get_recording_release_groups("REC-1")
+    assert [g["id"] for g in groups] == ["rg-1"]
+    days = _expiry_days(test_db, "rec_rgs:v2:rec-1")
+    assert 179.0 <= days <= 180.0 * 1.15 + 1.0
+
+
+def test_unknown_kind_keeps_default_ttl(test_db: Database) -> None:
+    """A kind without an explicit entry still gets the 30-day default."""
+    enricher = MbidEnricherClient(base_url="https://api.brainzmash.cc", store=MbMetadataStore(test_db))
+    enricher._remember("some:key", "mystery_kind", {"x": 1})
+    days = _expiry_days(test_db, "some:key")
+    assert 29.0 <= days <= 30.0 * 1.15 + 1.0
+
+
+@pytest.mark.parametrize(
+    ("kind", "low", "high"),
+    [("rg_releases", 179.0, 180.0), ("rg_tracks", 89.0, 90.0), ("rg_lookup", 89.0, 90.0)],
+)
+def test_self_heal_kinds_have_long_ttls(test_db: Database, kind: str, low: float, high: float) -> None:
+    """Kinds Self-Heal reads per album live 90-180 days (plus up to 15% jitter)."""
+    enricher = MbidEnricherClient(base_url="https://api.brainzmash.cc", store=MbMetadataStore(test_db))
+    enricher._remember(f"{kind}:k", kind, [{"x": 1}])
+    days = _expiry_days(test_db, f"{kind}:k")
+    assert low <= days <= high * 1.15 + 1.0
+
+
+def test_rg_identity_uses_90_day_constant() -> None:
+    """rg_identity passes TTL_RG_LOOKUP explicitly, so it follows that constant (90 days)."""
+    from trackseerr.mb_metadata_store import TTL_RG_LOOKUP
+
+    assert TTL_RG_LOOKUP == 90 * 86400.0

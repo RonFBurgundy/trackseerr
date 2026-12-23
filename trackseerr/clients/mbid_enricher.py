@@ -804,7 +804,9 @@ class MbidEnricherClient:
             TTL_ARTIST_DETAILS,
             TTL_DISCOGRAPHY,
             TTL_LOOKUP,
+            TTL_REC_RGS,
             TTL_RG_LOOKUP,
+            TTL_RG_RELEASES,
             TTL_RG_TRACKS,
             ttl_with_jitter,
         )
@@ -822,6 +824,8 @@ class MbidEnricherClient:
                     "discography": TTL_DISCOGRAPHY,
                     "rg_tracks": TTL_RG_TRACKS,
                     "rg_lookup": TTL_RG_LOOKUP,
+                    "rec_rgs": TTL_REC_RGS,
+                    "rg_releases": TTL_RG_RELEASES,
                 }
                 base_ttl = default_ttls.get(kind, TTL_LOOKUP)
                 store_ttl = ttl_with_jitter(base_ttl)

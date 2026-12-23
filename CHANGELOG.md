@@ -18,6 +18,7 @@ heading becomes the version and date.
 
 ### Fixed
 - With the default featured-artist setting, featured artists were left out of file names and tags, because MusicBrainz lists them in the artist credit rather than the song title. Pick **Add to the title** or **Add to the artist** to keep them.
+- Library Self-Heal no longer slows to hours when a batch of saved MusicBrainz lookups expires at once; those lookups are now kept for 90-180 days.
 - Custom format names show again next to their scores when editing a quality profile.
 - Seeding items in the download queue show a compact "Seeding" percentage badge instead of a long ratio-and-time line, with the full details behind the chevron.
 
