@@ -122,6 +122,7 @@ class MigrationsMixin:
                 (131, self._migration_v131),
                 (132, self._migration_v132),
                 (133, self._migration_v133),
+                (134, self._migration_v134),
             ]
 
             applied = 0
@@ -980,6 +981,21 @@ class MigrationsMixin:
             "updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP), "
             "PRIMARY KEY (user_id, server_id, clean_name))"
         )
+
+    def _migration_v134(self, cur: sqlite3.Cursor) -> None:
+        """v134: tag-writing options (date source, ID3 version, genre, sort names, featured artists in tags)."""
+        cur.execute("PRAGMA table_info(media_management_settings)")
+        cols = {row[1] for row in cur.fetchall()}
+        additions = (
+            ("tag_date_source", "TEXT NOT NULL DEFAULT 'original'"),
+            ("id3_version", "TEXT NOT NULL DEFAULT '2.4'"),
+            ("tag_genre", "TEXT NOT NULL DEFAULT 'off'"),
+            ("tag_sort_names", "INTEGER NOT NULL DEFAULT 0"),
+            ("tag_featured_artists", "TEXT NOT NULL DEFAULT 'same_as_files'"),
+        )
+        for col_name, col_def in additions:
+            if col_name not in cols:
+                cur.execute(f"ALTER TABLE media_management_settings ADD COLUMN {col_name} {col_def}")
 
     def _migration_v126(self, cur: sqlite3.Cursor) -> None:
         """v126: mark files that came from a recorded import with where they came from (safe to run twice).

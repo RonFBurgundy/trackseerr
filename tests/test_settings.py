@@ -275,6 +275,48 @@ class TestMediaManagementAPI:
         assert get_data["featured_artists"] == "in_artist"
         assert get_data["compilation_artist_folder"] == "Compilations"
 
+    def test_put_tag_settings_round_trip(self, app_and_client, test_db, test_config, seeded_users):
+        _, client = app_and_client
+        admin_headers = _auth_headers(seeded_users["admin"], test_db, test_config)
+
+        payload = {
+            "tag_date_source": "edition",
+            "id3_version": "2.3",
+            "tag_genre": "top3",
+            "tag_sort_names": True,
+            "tag_featured_artists": "primary_only",
+        }
+        resp = client.put("/api/settings/media-management", json=payload, headers=admin_headers)
+        assert resp.status_code == 200
+        data = resp.json()
+        for key, value in payload.items():
+            assert data[key] == value
+
+        db_settings = test_db.get_media_management_settings()
+        for key, value in payload.items():
+            assert db_settings[key] == value
+
+        get_resp = client.get("/api/settings/media-management", headers=admin_headers)
+        assert get_resp.status_code == 200
+        get_data = get_resp.json()["settings"]
+        for key, value in payload.items():
+            assert get_data[key] == value
+
+    def test_put_tag_settings_rejects_invalid(self, app_and_client, test_db, test_config, seeded_users):
+        _, client = app_and_client
+        admin_headers = _auth_headers(seeded_users["admin"], test_db, test_config)
+
+        invalid_cases = [
+            ("tag_date_source", "x", "original"),
+            ("id3_version", "2.2", "2.4"),
+            ("tag_genre", "all", "off"),
+            ("tag_featured_artists", "x", "same_as_files"),
+        ]
+        for key, bad_value, expected_default in invalid_cases:
+            resp = client.put("/api/settings/media-management", json={key: bad_value}, headers=admin_headers)
+            assert resp.status_code in (400, 422)
+            assert test_db.get_media_management_settings()[key] == expected_default
+
     def test_put_mb_mirror_url_org_stores_cc(self, app_and_client, test_db, test_config, seeded_users):
         _, client = app_and_client
         admin_headers = _auth_headers(seeded_users["admin"], test_db, test_config)
