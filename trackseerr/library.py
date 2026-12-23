@@ -18,7 +18,7 @@ from typing import Any, Callable, Optional
 
 import mutagen
 from mutagen.flac import FLAC, Picture
-from mutagen.id3 import APIC, ID3, TALB, TDRC, TIT2, TPOS, TPE1, TPE2, TRCK, TSRC, TXXX, UFID
+from mutagen.id3 import APIC, ID3, TALB, TCON, TDOR, TDRC, TIT2, TPOS, TPE1, TPE2, TRCK, TSO2, TSOA, TSOP, TSRC, TXXX, UFID
 from mutagen.mp3 import MP3
 from mutagen.mp4 import MP4, MP4Cover
 from mutagen.oggopus import OggOpus
@@ -238,6 +238,12 @@ class _TagFields:
     musicbrainz_trackid: str | None = None
     acoustid_id: str | None = None
     isrc: str | None = None
+    original_date: str | None = None
+    genres: list[str] = field(default_factory=list)
+    artist_sort: str | None = None
+    album_artist_sort: str | None = None
+    album_sort: str | None = None
+    id3_version: str | None = None
 
 
 def _read_flac_tags(audio: Any, tags: Any, f: _TagFields) -> None:
@@ -263,6 +269,11 @@ def _read_flac_tags(audio: Any, tags: Any, f: _TagFields) -> None:
         f.musicbrainz_trackid = tags.get("musicbrainz_trackid", [None])[0]
         f.acoustid_id = tags.get("acoustid_id", [None])[0]
         f.isrc = tags.get("isrc", [None])[0]
+        f.original_date = tags.get("originaldate", [None])[0] or tags.get("originalyear", [None])[0]
+        f.genres = _clean_credits(tags.get("genre"))
+        f.artist_sort = tags.get("artistsort", [None])[0]
+        f.album_artist_sort = tags.get("albumartistsort", [None])[0]
+        f.album_sort = tags.get("albumsort", [None])[0]
 
 
 def _read_mp3_tags(audio: Any, tags: Any, f: _TagFields) -> None:
@@ -300,6 +311,14 @@ def _read_mp3_tags(audio: Any, tags: Any, f: _TagFields) -> None:
             f.musicbrainz_trackid = id3_val("TXXX:MusicBrainz Track Id") or id3_val("TXXX:MusicBrainz Recording Id")
         f.acoustid_id = id3_val("TXXX:Acoustid Id")
         f.isrc = id3_val("TSRC") or id3_val("TXXX:ISRC")
+        f.original_date = id3_val("TDOR") or id3_val("TORY")
+        tcon_frame = tags.get("TCON")
+        f.genres = _clean_credits(getattr(tcon_frame, "text", None))
+        f.artist_sort = id3_val("TSOP")
+        f.album_artist_sort = id3_val("TSO2")
+        f.album_sort = id3_val("TSOA")
+        if getattr(tags, "version", None):
+            f.id3_version = f"2.{tags.version[1]}"
 
 
 def _read_mp4_tags(audio: Any, tags: Any, f: _TagFields) -> None:
@@ -338,6 +357,11 @@ def _read_mp4_tags(audio: Any, tags: Any, f: _TagFields) -> None:
         f.musicbrainz_trackid = mp4_val("----:com.apple.iTunes:MusicBrainz Track Id")
         f.acoustid_id = mp4_val("----:com.apple.iTunes:Acoustid Id")
         f.isrc = mp4_val("----:com.apple.iTunes:ISRC")
+        f.genres = _clean_credits(tags.get("\xa9gen"))
+        f.artist_sort = mp4_val("soar")
+        f.album_artist_sort = mp4_val("soaa")
+        f.album_sort = mp4_val("soal")
+        f.original_date = mp4_val("----:com.apple.iTunes:ORIGINALDATE")
 
 
 def _read_ogg_tags(audio: Any, tags: Any, f: _TagFields) -> None:
@@ -359,6 +383,11 @@ def _read_ogg_tags(audio: Any, tags: Any, f: _TagFields) -> None:
         f.musicbrainz_trackid = tags.get("musicbrainz_trackid", [None])[0]
         f.acoustid_id = tags.get("acoustid_id", [None])[0]
         f.isrc = tags.get("isrc", [None])[0]
+        f.original_date = tags.get("originaldate", [None])[0] or tags.get("originalyear", [None])[0]
+        f.genres = _clean_credits(tags.get("genre"))
+        f.artist_sort = tags.get("artistsort", [None])[0]
+        f.album_artist_sort = tags.get("albumartistsort", [None])[0]
+        f.album_sort = tags.get("albumsort", [None])[0]
 
 
 def _read_fallback_tags(audio: Any, tags: Any, suffix: str, f: _TagFields) -> None:
@@ -469,6 +498,12 @@ def inspect_audio_file(file_path: str | Path) -> dict[str, Any]:
         "musicbrainz_trackid": f.musicbrainz_trackid,
         "acoustid_id": f.acoustid_id,
         "isrc": f.isrc,
+        "originaldate": f.original_date,
+        "genre": "; ".join(f.genres) or None,
+        "artistsort": f.artist_sort,
+        "albumartistsort": f.album_artist_sort,
+        "albumsort": f.album_sort,
+        "id3_version": f.id3_version,
     }
 
     metadata["quality_full"] = format_quality(metadata)
@@ -604,6 +639,107 @@ class _TagValues:
     mb_track: Any = None
     acoustid_id: Any = None
     isrc: Any = None
+    original_date: Any = None
+    genres: Any = None
+    artist_sort: Any = None
+    album_artist_sort: Any = None
+    album_sort: Any = None
+
+
+def _genre_list(val: Any) -> list[str] | None:
+    """Normalize a genre value (string or sequence) into a list of stripped non-empty strings."""
+    if val is None:
+        return None
+    if isinstance(val, str):
+        return [part.strip() for part in val.split(";") if part.strip()]
+    if isinstance(val, (list, tuple)):
+        return [str(item).strip() for item in val if str(item).strip()]
+    s = str(val).strip()
+    return [s] if s else []
+
+
+def _apply_vorbis_extra(audio: Any, vals: _TagValues) -> None:
+    """Write or delete extra Vorbis comment fields (originaldate/year, genre, sort tags)."""
+    if vals.original_date == "":
+        for key in ("originaldate", "originalyear"):
+            if key in audio:
+                del audio[key]
+    elif vals.original_date is not None:
+        orig_str = str(vals.original_date)
+        audio["originaldate"] = [orig_str]
+        if len(orig_str) >= 4 and orig_str[:4].isdigit():
+            audio["originalyear"] = [orig_str[:4]]
+
+    if vals.genres is not None:
+        if not vals.genres:
+            if "genre" in audio:
+                del audio["genre"]
+        else:
+            audio["genre"] = [str(g) for g in vals.genres]
+
+    for key, val in (
+        ("artistsort", vals.artist_sort),
+        ("albumartistsort", vals.album_artist_sort),
+        ("albumsort", vals.album_sort),
+    ):
+        if val == "":
+            if key in audio:
+                del audio[key]
+        elif val is not None:
+            audio[key] = [str(val)]
+
+
+def _apply_id3_extra(tags: Any, vals: _TagValues) -> None:
+    """Write or delete extra ID3 frames (TDOR, TCON, TSOP, TSO2, TSOA)."""
+    if vals.original_date == "":
+        tags.delall("TDOR")
+        tags.delall("TORY")
+    elif vals.original_date is not None:
+        tags.setall("TDOR", [TDOR(encoding=3, text=[str(vals.original_date)])])
+
+    if vals.genres is not None:
+        if not vals.genres:
+            tags.delall("TCON")
+        else:
+            tags.setall("TCON", [TCON(encoding=3, text=[str(g) for g in vals.genres])])
+
+    for frame_id, frame_cls, val in (
+        ("TSOP", TSOP, vals.artist_sort),
+        ("TSO2", TSO2, vals.album_artist_sort),
+        ("TSOA", TSOA, vals.album_sort),
+    ):
+        if val == "":
+            tags.delall(frame_id)
+        elif val is not None:
+            tags.setall(frame_id, [frame_cls(encoding=3, text=[str(val)])])
+
+
+def _apply_mp4_extra(audio: Any, vals: _TagValues) -> None:
+    """Write or delete extra MP4 atoms (ORIGINALDATE, genre, soar, soaa, soal)."""
+    orig_key = "----:com.apple.iTunes:ORIGINALDATE"
+    if vals.original_date == "":
+        if orig_key in audio:
+            del audio[orig_key]
+    elif vals.original_date is not None:
+        audio[orig_key] = [str(vals.original_date).encode("utf-8")]
+
+    if vals.genres is not None:
+        if not vals.genres:
+            if "\xa9gen" in audio:
+                del audio["\xa9gen"]
+        else:
+            audio["\xa9gen"] = [str(g) for g in vals.genres]
+
+    for key, val in (
+        ("soar", vals.artist_sort),
+        ("soaa", vals.album_artist_sort),
+        ("soal", vals.album_sort),
+    ):
+        if val == "":
+            if key in audio:
+                del audio[key]
+        elif val is not None:
+            audio[key] = [str(val)]
 
 
 def _write_flac_tags(  # noqa: C901
@@ -653,6 +789,8 @@ def _write_flac_tags(  # noqa: C901
     if vals.isrc is not None:
         audio["isrc"] = [str(vals.isrc)]
 
+    _apply_vorbis_extra(audio, vals)
+
     if cover_art_bytes:
         pic = Picture()
         pic.type = 3  # Cover (front)
@@ -669,21 +807,22 @@ def _write_mp3_tags(
     path: Path,
     vals: _TagValues,
     cover_art_bytes: bytes | None = None,
+    id3_version: int = 4,
 ) -> bool:
     audio = MP3(str(path))
     if audio.tags is None:
         audio.add_tags()
 
-    if vals.title is not None:
-        audio.tags.setall("TIT2", [TIT2(encoding=3, text=[str(vals.title)])])
-    if vals.artist is not None:
-        audio.tags.setall("TPE1", [TPE1(encoding=3, text=[str(vals.artist)])])
-    if vals.album is not None:
-        audio.tags.setall("TALB", [TALB(encoding=3, text=[str(vals.album)])])
-    if vals.album_artist is not None:
-        audio.tags.setall("TPE2", [TPE2(encoding=3, text=[str(vals.album_artist)])])
-    if vals.date is not None:
-        audio.tags.setall("TDRC", [TDRC(encoding=3, text=[str(vals.date)])])
+    for frame_id, frame_cls, val in (
+        ("TIT2", TIT2, vals.title),
+        ("TPE1", TPE1, vals.artist),
+        ("TALB", TALB, vals.album),
+        ("TPE2", TPE2, vals.album_artist),
+        ("TDRC", TDRC, vals.date),
+        ("TSRC", TSRC, vals.isrc),
+    ):
+        if val is not None:
+            audio.tags.setall(frame_id, [frame_cls(encoding=3, text=[str(val)])])
     if vals.track is not None:
         track_val = f"{vals.track}/{vals.total_tracks}" if vals.total_tracks else str(vals.track)
         audio.tags.setall("TRCK", [TRCK(encoding=3, text=[track_val])])
@@ -707,8 +846,8 @@ def _write_mp3_tags(
             "UFID:http://musicbrainz.org",
             [UFID(owner="http://musicbrainz.org", data=str(vals.mb_track).encode("ascii"))],
         )
-    if vals.isrc is not None:
-        audio.tags.setall("TSRC", [TSRC(encoding=3, text=[str(vals.isrc)])])
+
+    _apply_id3_extra(audio.tags, vals)
 
     if cover_art_bytes:
         mime = "image/png" if cover_art_bytes.startswith(b"\x89PNG") else "image/jpeg"
@@ -717,7 +856,10 @@ def _write_mp3_tags(
             [APIC(encoding=3, mime=mime, type=3, desc="Cover", data=cover_art_bytes)],
         )
 
-    audio.save(v2_version=4)
+    v2_ver = 3 if id3_version == 3 else 4
+    if v2_ver == 3:
+        audio.tags.update_to_v23()
+    audio.save(v2_version=v2_ver)
     return True
 
 
@@ -774,6 +916,8 @@ def _write_mp4_tags(  # noqa: C901
         audio["----:com.apple.iTunes:Acoustid Id"] = [str(vals.acoustid_id).encode("utf-8")]
     if vals.isrc is not None:
         audio["----:com.apple.iTunes:ISRC"] = [str(vals.isrc).encode("utf-8")]
+
+    _apply_mp4_extra(audio, vals)
 
     if cover_art_bytes:
         img_fmt = (
@@ -839,6 +983,8 @@ def _write_ogg_tags(  # noqa: C901
     if vals.isrc is not None:
         audio["isrc"] = [str(vals.isrc)]
 
+    _apply_vorbis_extra(audio, vals)
+
     if cover_art_bytes:
         pic = Picture()
         pic.type = 3
@@ -854,10 +1000,12 @@ def write_audio_tags(
     file_path: str | Path,
     tags: dict[str, Any],
     cover_art_bytes: bytes | None = None,
+    *,
+    id3_version: int = 4,
 ) -> bool:
     """Writes normalized audio metadata tags and optional cover artwork to an audio file.
 
-    Supports FLAC, MP3 (ID3v2.4), M4A/AAC/MP4, and Ogg/Opus containers.
+    Supports FLAC, MP3 (ID3v2.4 or v2.3), M4A/AAC/MP4, and Ogg/Opus containers.
     Returns True on success, or False if the file is invalid or tagging encounters an error.
     """
     try:
@@ -885,6 +1033,16 @@ def write_audio_tags(
         mb_track = tags.get("musicbrainz_trackid")
         tag_acoustid_id = tags.get("acoustid_id")
         tag_isrc = tags.get("isrc")
+        t_original_date = tags.get("originaldate")
+        if t_original_date is None:
+            t_original_date = tags.get("original_date")
+        t_genres_raw = tags.get("genre")
+        if t_genres_raw is None:
+            t_genres_raw = tags.get("genres")
+        t_genres = _genre_list(t_genres_raw)
+        t_artist_sort = tags.get("artistsort")
+        t_album_artist_sort = tags.get("albumartistsort")
+        t_album_sort = tags.get("albumsort")
 
         vals = _TagValues(
             title=t_title,
@@ -903,6 +1061,11 @@ def write_audio_tags(
             mb_track=mb_track,
             acoustid_id=tag_acoustid_id,
             isrc=tag_isrc,
+            original_date=t_original_date,
+            genres=t_genres,
+            artist_sort=t_artist_sort,
+            album_artist_sort=t_album_artist_sort,
+            album_sort=t_album_sort,
         )
 
         # 1. FLAC
@@ -911,7 +1074,7 @@ def write_audio_tags(
 
         # 2. MP3
         elif suffix == ".mp3":
-            return _write_mp3_tags(path, vals, cover_art_bytes)
+            return _write_mp3_tags(path, vals, cover_art_bytes, id3_version=id3_version)
 
         # 3. MP4 / M4A / AAC
         elif suffix in (".m4a", ".aac", ".mp4"):
