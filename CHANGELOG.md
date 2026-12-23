@@ -12,7 +12,7 @@ heading becomes the version and date.
 ## [Unreleased]
 
 ### Fixed
-- Seeding rows in the download queue no longer balloon into several lines when their ratio and time details are long — the line stays on one line with the full text on hover.
+- Seeding items in the download queue show a compact "Seeding" percentage badge instead of a long ratio-and-time line, with the full details behind the chevron.
 
 ## [0.12.0] - 2026-12-19
 

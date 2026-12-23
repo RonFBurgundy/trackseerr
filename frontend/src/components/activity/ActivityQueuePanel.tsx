@@ -7,7 +7,7 @@ import { pagedFetcher, useVirtualPagedList, type ListKey } from '@/hooks/useVirt
 import { usePolling } from '@/hooks/usePolling';
 import { useListSelection } from '@/hooks/useListSelection';
 import { ConfirmDangerButton, ConfirmDialog, EjectIcon, StatusChip, TactileSwitch, TapeDeckButton, type OverflowMenuItem } from '@/components/ui';
-import { SeedingLine } from './SeedingLine';
+import { seedingDetailText } from './SeedingLine';
 import { SoulseekQueueDetail } from './SoulseekQueueDetail';
 import { ManualImportModal } from '@/components/manualImport';
 import type { ManualImportScope } from '@/types/manualImport';
@@ -33,6 +33,15 @@ const getKey = (r: ActivityQueueRecord): string | number => r.id;
 const rowTone = (r: ActivityQueueRecord): RowTone => (r.stalled ? 'warning' : null);
 const NO_GROUPS = [] as const;
 
+const seedingPercent = (seeding: ActivityQueueRecord['seeding']): number | null => {
+  if (!seeding) return null;
+  const ratioPct = seeding.ratio_target ? seeding.ratio / seeding.ratio_target : null;
+  const timePct = seeding.time_target_minutes ? seeding.seeding_minutes / seeding.time_target_minutes : null;
+  const vals = [ratioPct, timePct].filter((v): v is number => v != null);
+  if (vals.length === 0) return null;
+  return Math.min(100, Math.round(100 * Math.max(...vals)));
+};
+
 const TitleCell: React.FC<{ record: ActivityQueueRecord }> = ({ record }) => (
   <span className="truncate">{orDash(record.title)}</span>
 );
@@ -47,7 +56,11 @@ const StatusCell: React.FC<{ record: ActivityQueueRecord }> = ({ record }) => {
           <AlertTriangle /> Stalled
         </StatusChip>
       )}
-      {record.seeding && <SeedingLine seeding={record.seeding} />}
+      {record.seeding && (
+        <StatusChip tone="neutral" title={seedingDetailText(record.seeding)}>
+          Seeding {seedingPercent(record.seeding) != null ? `${seedingPercent(record.seeding)}%` : ''}
+        </StatusChip>
+      )}
     </span>
   );
 };
@@ -326,6 +339,7 @@ export const ActivityQueuePanel: React.FC<ActivityPanelProps> = ({ onToast }) =>
 
   const rowDetails = useCallback((r: ActivityQueueRecord): React.ReactNode | null => {
     const details: { label: string; value: string }[] = [];
+    if (r.seeding) details.push({ label: 'Seeding', value: seedingDetailText(r.seeding) });
     if (r.album) details.push({ label: 'Album', value: r.album });
     if (r.protocol) details.push({ label: 'Protocol', value: r.protocol });
     if (r.indexer) details.push({ label: 'Indexer', value: r.indexer });
