@@ -16,10 +16,10 @@ export const SeedingLine: React.FC<{ seeding: ActivitySeeding }> = ({ seeding })
       : mins <= 0
         ? 'removes on next check'
         : `removes in ~${formatMinutes(mins)}`;
+  const text = ['Seeding', ratio, time, removes].filter(Boolean).join(' \u00b7 ');
   return (
-    <span className="basis-full text-micro font-mono text-[#e5a00d] break-words" title="Seeding ratio and time versus targets">
-      Seeding &middot; {ratio} &middot; {time}
-      {removes && <> &middot; {removes}</>}
+    <span className="block max-w-full truncate text-micro font-mono text-[#e5a00d]" title={text}>
+      {text}
     </span>
   );
 };
