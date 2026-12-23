@@ -872,12 +872,14 @@ def _retag_tags(
         musicbrainz_releasegroupid=album.get("mb_release_group_id"),
         musicbrainz_trackid=track.get("mb_recording_id"),
     )
+    track_artist_row = db.get_library_artist(str(track["artist_id"])) if track.get("artist_id") else None
     tags.update(
         tag_extras(
             album=album,
             album_artist_name=album_artist_name,
             track_artist_name=effective_artist,
             artist=artist,
+            track_artist_row=track_artist_row,
             settings=m_settings,
             enricher=enricher,
             cache=edition_cache,
@@ -1261,7 +1263,7 @@ def _retag_one_file(
                 id3_version=id3_version_for(run.media_settings),
             )
         elif run.embed_art_requested and cover_bytes:
-            ok = embed_album_artwork(p, cover_bytes)
+            ok = embed_album_artwork(p, cover_bytes, id3_version=id3_version_for(run.media_settings))
 
         if not ok:
             err = f"Failed to write audio tags to {p.name}"

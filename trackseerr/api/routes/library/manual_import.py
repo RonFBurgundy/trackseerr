@@ -711,6 +711,9 @@ def _manual_import_tags(
             album_artist_name=artist["name"],
             track_artist_name=tags["artist"],
             artist=artist,
+            track_artist_row=(
+                run.db.get_library_artist(str(track["artist_id"])) if track.get("artist_id") else None
+            ),
             settings=run.media_settings,
         )
     )

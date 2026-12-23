@@ -1912,5 +1912,42 @@ def test_retag_featured_in_title_mode(
     assert p2.json() == []
 
 
+def test_retag_mp3_v23_second_preview_empty(
+    app_and_client, test_db: Database, test_config: Config, seeded_users, tmp_path: Path
+):
+    """ID3v2.3 keeps sort tags and multi-value genres stable, so a second preview has no diffs."""
+    _, client = app_and_client
+    admin_headers = _auth_headers(seeded_users["admin"], test_db, test_config)
+    music_dir = tmp_path / "music"
 
+    _setup_library_track(
+        test_db,
+        music_dir,
+        artist_name="The Smiths",
+        album_title="Meat Is Murder",
+        track_title="How Soon Is Now?",
+        year=1985,
+        initial_tags={"artist": "The Smiths", "album": "Meat Is Murder", "title": "How Soon Is Now?"},
+        is_flac=False,
+        file_name="track.mp3",
+    )
+    test_db.upsert_library_artist({
+        "id": "art-1",
+        "name": "The Smiths",
+        "mbid": "mbid-artist-1",
+        "genres": "alternative rock, indie pop",
+        "monitored": True,
+    })
+    test_db.update_media_management_settings({
+        "id3_version": "2.3",
+        "tag_genre": "top3",
+        "tag_sort_names": True,
+    })
 
+    apply_resp = client.post("/api/library/retag/apply", json={"file_ids": ["fl-1"]}, headers=admin_headers)
+    assert apply_resp.status_code == 200
+    assert apply_resp.json()["applied_count"] == 1
+
+    p2 = client.post("/api/library/retag/preview", json={"album_id": "alb-1"}, headers=admin_headers)
+    assert p2.status_code == 200
+    assert p2.json() == []

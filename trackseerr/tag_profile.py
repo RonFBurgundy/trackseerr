@@ -8,6 +8,7 @@ from typing import Any
 
 import httpx
 
+from trackseerr.clients.mbid_enricher import VARIOUS_ARTISTS_MBID
 from trackseerr.library import normalize_tag_date
 from trackseerr.tag_options import id3_version_number, pick_genres, sort_name
 
@@ -71,6 +72,14 @@ def album_tag_dates(
     return date, original
 
 
+def _is_compilation_album(album: dict[str, Any] | None, artist: dict[str, Any] | None) -> bool:
+    """True for compilations and Various Artists albums, whose artist genres are meaningless junk."""
+    if str((album or {}).get("album_type") or "").lower() == "compilation":
+        return True
+    row = artist or {}
+    return row.get("mbid") == VARIOUS_ARTISTS_MBID or str(row.get("name") or "").strip().lower() == "various artists"
+
+
 def tag_extras(
     *,
     album: dict[str, Any] | None,
@@ -80,6 +89,7 @@ def tag_extras(
     settings: dict[str, Any] | None,
     enricher: Any | None = None,
     cache: dict[Any, str | None] | None = None,
+    track_artist_row: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Compute extra tag values (dates, genre, sort names), omitting None/empty values."""
     cfg = settings or {}
@@ -91,7 +101,10 @@ def tag_extras(
     if originaldate is not None:
         extras["originaldate"] = originaldate
 
-    genres_csv = (album or {}).get("genres") or (artist or {}).get("genres")
+    if _is_compilation_album(album, artist):
+        genres_csv = (track_artist_row or {}).get("genres")
+    else:
+        genres_csv = (album or {}).get("genres") or (artist or {}).get("genres")
     picked = pick_genres(genres_csv, cfg.get("tag_genre") or "off")
     if picked:
         extras["genre"] = picked

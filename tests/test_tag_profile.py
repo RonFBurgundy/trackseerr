@@ -256,3 +256,26 @@ def test_manual_import_tags_builds_separate_dict_and_falls_back_in_edition_mode(
     assert tags["artistsort"] == "Smiths, The"
     assert tags["albumartistsort"] == "Smiths, The"
     assert tags["albumsort"] == "Queen Is Dead, The"
+
+
+def test_tag_extras_compilation_uses_track_artist_genres_only() -> None:
+    album = {"title": "Mix", "release_date": "2010-01-01", "album_type": "compilation", "genres": "rock"}
+    va_row = {"name": "Various Artists", "genres": "absolute, bogus artist, rock"}
+    got = tag_extras(
+        album=album,
+        album_artist_name="Various Artists",
+        track_artist_name="Some DJ",
+        artist=va_row,
+        track_artist_row={"genres": "techno, minimal techno"},
+        settings={"tag_genre": "top3"},
+    )
+    assert got["genre"] == ["Techno", "Minimal Techno"]
+
+    without_row = tag_extras(
+        album=album,
+        album_artist_name="Various Artists",
+        track_artist_name="Some DJ",
+        artist=va_row,
+        settings={"tag_genre": "top3"},
+    )
+    assert "genre" not in without_row

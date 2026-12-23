@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import functools
+import logging
 import re
+from pathlib import Path
 from typing import Any
 
 TAG_DATE_SOURCES = ("original", "edition")
@@ -17,6 +20,10 @@ TAG_OPTION_DEFAULTS: dict[str, Any] = {
     "tag_sort_names": False,
     "tag_featured_artists": "same_as_files",
 }
+
+logger = logging.getLogger(__name__)
+
+_MB_GENRES_PATH = Path(__file__).resolve().parent / "data" / "mb_genres.txt"
 
 _LEADING_ARTICLES = ("the", "a", "an")
 _WORD_START_RE = re.compile(r"(^|[\s-])([^\s-])")
@@ -43,6 +50,17 @@ def sort_name(value: str | None) -> str | None:
     return None
 
 
+@functools.lru_cache(maxsize=1)
+def known_genres() -> frozenset[str]:
+    """Official MusicBrainz genre names (lowercase); empty when the list cannot be read."""
+    try:
+        text = _MB_GENRES_PATH.read_text(encoding="utf-8")
+    except OSError as exc:
+        logger.warning("Could not load MusicBrainz genre list %s: %s", _MB_GENRES_PATH, exc)
+        return frozenset()
+    return frozenset(line.strip().lower() for line in text.splitlines() if line.strip())
+
+
 def _cap_genre(genre: str) -> str:
     """Uppercase only the first character of each space- or hyphen-separated word."""
     return _WORD_START_RE.sub(lambda m: m.group(1) + m.group(2).upper(), genre)
@@ -57,11 +75,14 @@ def pick_genres(genres: str | None, mode: str) -> list[str] | None:
     limit = 1 if mode == "primary" else 3
     seen: set[str] = set()
     picked: list[str] = []
+    allowed = known_genres()
     for raw in genres.split(","):
         cleaned = raw.strip()
         if not cleaned:
             continue
         key = cleaned.lower()
+        if allowed and key not in allowed:
+            continue
         if key in seen:
             continue
         seen.add(key)

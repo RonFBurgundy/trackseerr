@@ -36,6 +36,7 @@ from trackseerr.storage_common import (
     _titles_near_equal,
     clean_library_name,
 )
+from trackseerr.track_credits import strip_trailing_feat
 
 logger = logging.getLogger(__name__)
 
@@ -1170,6 +1171,18 @@ class LibraryCatalogStoreMixin:
                         f"SELECT t.*, {has_file} FROM library_tracks t "
                         "WHERE t.album_id = ? AND REPLACE(t.clean_title, ' ', '') = ?",
                         (str(album_id), squashed),
+                    ).fetchall(),
+                    track_number,
+                    disc_number,
+                )
+                if row:
+                    return self._map_library_track(row)
+            bare_title = strip_trailing_feat(title or "")
+            if bare_title and bare_title != (title or "").strip():
+                row = self._pick_title_match(
+                    self.conn.execute(
+                        f"SELECT t.*, {has_file} FROM library_tracks t WHERE t.album_id = ? AND t.clean_title = ?",
+                        (str(album_id), clean_library_name(bare_title)),
                     ).fetchall(),
                     track_number,
                     disc_number,

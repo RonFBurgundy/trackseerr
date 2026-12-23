@@ -10,7 +10,7 @@ from mutagen.flac import FLAC
 from mutagen.id3 import ID3
 from mutagen.mp3 import MP3
 
-from trackseerr.library import inspect_audio_file, write_audio_tags
+from trackseerr.library import embed_album_artwork, inspect_audio_file, write_audio_tags
 
 EXTRA_TAGS = {
     "title": "The Queen Is Dead",
@@ -239,3 +239,49 @@ def test_unknown_id3_version_falls_back_to_v24(tmp_path: Path) -> None:
     assert write_audio_tags(path, {"title": "Song", "artist": "Artist"}, id3_version=7)
     assert ID3(str(path)).version == (2, 4, 0)
     assert inspect_audio_file(path)["id3_version"] == "2.4"
+
+
+def test_mp3_id3_v23_keeps_sort_tags(tmp_path: Path) -> None:
+    path = tmp_path / "v23sort.mp3"
+    _create_minimal_mp3(path)
+
+    assert write_audio_tags(
+        path,
+        {
+            "title": "Song",
+            "artist": "The Smiths",
+            "artistsort": "Smiths, The",
+            "albumartistsort": "Smiths, The",
+            "albumsort": "Queen Is Dead, The",
+        },
+        id3_version=3,
+    )
+    id3 = ID3(str(path), translate=False)
+    assert id3.version == (2, 3, 0)
+    assert "TSOP" in id3 and "TSOA" in id3 and "TSO2" in id3
+
+    meta = inspect_audio_file(path)
+    assert meta["artistsort"] == "Smiths, The"
+    assert meta["albumartistsort"] == "Smiths, The"
+    assert meta["albumsort"] == "Queen Is Dead, The"
+
+
+def test_mp3_id3_v23_genres_read_back_as_list(tmp_path: Path) -> None:
+    path = tmp_path / "v23genre.mp3"
+    _create_minimal_mp3(path)
+
+    assert write_audio_tags(path, {"title": "Song", "genre": ["Alternative Rock", "Indie Pop"]}, id3_version=3)
+    assert inspect_audio_file(path)["genre"] == "Alternative Rock; Indie Pop"
+
+
+def test_embed_album_artwork_keeps_v23(tmp_path: Path) -> None:
+    path = tmp_path / "art23.mp3"
+    _create_minimal_mp3(path)
+    assert write_audio_tags(path, {"title": "Song"}, id3_version=3)
+    assert ID3(str(path), translate=False).version == (2, 3, 0)
+
+    jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 32 + b"\xff\xd9"
+    assert embed_album_artwork(path, jpeg, id3_version=3)
+    id3 = ID3(str(path), translate=False)
+    assert id3.version == (2, 3, 0)
+    assert id3.getall("APIC")

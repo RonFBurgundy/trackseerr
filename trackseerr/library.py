@@ -313,7 +313,11 @@ def _read_mp3_tags(audio: Any, tags: Any, f: _TagFields) -> None:
         f.isrc = id3_val("TSRC") or id3_val("TXXX:ISRC")
         f.original_date = id3_val("TDOR") or id3_val("TORY")
         tcon_frame = tags.get("TCON")
-        f.genres = _clean_credits(getattr(tcon_frame, "text", None))
+        tcon_text = list(getattr(tcon_frame, "text", None) or [])
+        if getattr(tags, "version", None) and tags.version[1] == 3:
+            # v2.3 joins multiple genres with "/" in one value.
+            tcon_text = [g.strip() for v in tcon_text for g in str(v).split("/") if g.strip()]
+        f.genres = _clean_credits(tcon_text)
         f.artist_sort = id3_val("TSOP")
         f.album_artist_sort = id3_val("TSO2")
         f.album_sort = id3_val("TSOA")
@@ -858,7 +862,13 @@ def _write_mp3_tags(
 
     v2_ver = 3 if id3_version == 3 else 4
     if v2_ver == 3:
+        # update_to_v23() drops the v2.4-only sort frames; iTunes writes them in v2.3, so keep them.
+        kept_sort = [fr for fid in ("TSOP", "TSOA") for fr in audio.tags.getall(fid)]
+        audio.tags.delall("TSOP")
+        audio.tags.delall("TSOA")
         audio.tags.update_to_v23()
+        for fr in kept_sort:
+            audio.tags.add(fr)
     audio.save(v2_version=v2_ver)
     return True
 
@@ -1096,7 +1106,7 @@ def write_audio_tags(
         return False
 
 
-def embed_album_artwork(file_path: str | Path, image_data: bytes) -> bool:
+def embed_album_artwork(file_path: str | Path, image_data: bytes, *, id3_version: int = 4) -> bool:
     """Embeds cover artwork directly into an audio file without changing existing tags.
 
     Supports FLAC, MP3, M4A/AAC/MP4, and Ogg/Opus containers.
@@ -1105,7 +1115,7 @@ def embed_album_artwork(file_path: str | Path, image_data: bytes) -> bool:
     if not image_data:
         logger.warning("Cannot embed empty image data into %s", file_path)
         return False
-    return write_audio_tags(file_path=file_path, tags={}, cover_art_bytes=image_data)
+    return write_audio_tags(file_path=file_path, tags={}, cover_art_bytes=image_data, id3_version=id3_version)
 
 
 MAX_ARCHIVE_UNCOMPRESSED_BYTES = 10 * 1024**3

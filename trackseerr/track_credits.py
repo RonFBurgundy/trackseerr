@@ -120,6 +120,11 @@ def apply_credit_style(
     return (artist or None, out_title)
 
 
+def strip_trailing_feat(title: str) -> str:
+    """Remove a trailing "(feat. ...)" group from a title."""
+    return _TRAILING_FEAT_RE.sub("", title).strip()
+
+
 def tag_credit_style(
     credits: list[dict[str, Any]],
     title: str,

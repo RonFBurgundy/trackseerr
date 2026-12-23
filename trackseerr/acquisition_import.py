@@ -2562,6 +2562,11 @@ class ImportPipelineMixin(ImportCatalogMixin):
                     album_artist_name=tags_to_write.get("albumartist"),
                     track_artist_name=tags_to_write.get("artist"),
                     artist=album_artist_row,
+                    track_artist_row=(
+                        db.get_library_artist(str(matched_expected_track["artist_id"]))
+                        if matched_expected_track and matched_expected_track.get("artist_id")
+                        else None
+                    ),
                     settings=ctx.media_settings,
                     enricher=get_shared_enricher(db)
                     if ctx.media_settings.get("tag_date_source") == "edition"
@@ -2620,7 +2625,7 @@ class ImportPipelineMixin(ImportCatalogMixin):
                 logger.warning("Error writing audio tags to %s: %s", placed_path, e)
         elif file_embed_art and job.cover_bytes:
             try:
-                embed_album_artwork(placed_path, job.cover_bytes)
+                embed_album_artwork(placed_path, job.cover_bytes, id3_version=id3_version_for(ctx.media_settings))
             except Exception as e:
                 logger.warning("Error embedding artwork into %s: %s", placed_path, e)
 

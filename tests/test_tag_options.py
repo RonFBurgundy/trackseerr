@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from trackseerr.tag_options import id3_version_number, pick_genres, sort_name
+from trackseerr.tag_options import id3_version_number, known_genres, pick_genres, sort_name
 
 
 @pytest.mark.parametrize(
@@ -41,7 +41,7 @@ def test_pick_genres_primary_and_top3() -> None:
 
 def test_pick_genres_dedup_casing_and_empty() -> None:
     assert pick_genres("rock, Rock", "top3") == ["Rock"]
-    assert pick_genres("80s pop", "primary") == ["80s Pop"]
+    assert pick_genres("synth-pop", "primary") == ["Synth-Pop"]
     assert pick_genres("", "primary") == []
     assert pick_genres(None, "primary") == []
 
@@ -57,3 +57,18 @@ def test_pick_genres_dedup_casing_and_empty() -> None:
 )
 def test_id3_version_number(raw: str | None, expected: int) -> None:
     assert id3_version_number(raw) == expected
+
+
+def test_pick_genres_drops_junk_tags() -> None:
+    assert pick_genres("9818784, absolute, bogus artist, compilation, rock", "top3") == ["Rock"]
+    assert pick_genres("american, alternative rock, paris, grunge, punk", "top3") == [
+        "Alternative Rock",
+        "Grunge",
+        "Punk",
+    ]
+
+
+def test_known_genres_is_the_musicbrainz_list() -> None:
+    genres = known_genres()
+    assert "hip hop" in genres
+    assert "american" not in genres
