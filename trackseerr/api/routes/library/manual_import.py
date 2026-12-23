@@ -82,7 +82,8 @@ from trackseerr.library import (
 )
 from trackseerr.naming import build_track_path
 from trackseerr.artist_folders import resolve_artist_folder
-from trackseerr.track_credits import naming_credits
+from trackseerr.tag_profile import id3_version_for, tag_extras
+from trackseerr.track_credits import naming_credits, tag_credit_style
 from trackseerr.quality import evaluate_release, parse_release_title
 from trackseerr.recycle_bin import (
     is_system_dirname,
@@ -681,6 +682,41 @@ def _upsert_commit_file_row(
     return file_id
 
 
+def _manual_import_tags(
+    run: _CommitRun,
+    meta: dict[str, Any],
+    artist: dict[str, Any],
+    album: dict[str, Any],
+    track: dict[str, Any],
+) -> dict[str, Any]:
+    """Build the tag dict for manual import without mutating naming ``meta``.
+
+    No enricher is passed so manual import never waits on the network; when
+    ``tag_date_source`` is ``"edition"``, dates fall back to the original date.
+    """
+    tags = dict(meta)
+    artist_t, title_t, mbid_t = tag_credit_style(
+        meta.get("track_credits") or [],
+        str(track["title"]),
+        run.media_settings,
+    )
+    tags["artist"] = artist_t or artist["name"]
+    tags["title"] = title_t
+    tags["albumartist"] = artist["name"]
+    if mbid_t:
+        tags["musicbrainz_artistid"] = mbid_t
+    tags.update(
+        tag_extras(
+            album=album,
+            album_artist_name=artist["name"],
+            track_artist_name=tags["artist"],
+            artist=artist,
+            settings=run.media_settings,
+        )
+    )
+    return tags
+
+
 def _record_commit_file(
     run: _CommitRun,
     item: ManualImportItem,
@@ -711,7 +747,12 @@ def _record_commit_file(
         write_tags = False
     if write_tags:
         try:
-            write_audio_tags(placed_file, meta)
+            tags = _manual_import_tags(run, meta, artist, album, track)
+            write_audio_tags(
+                placed_file,
+                tags,
+                id3_version=id3_version_for(run.media_settings),
+            )
         except Exception as exc:
             logger.warning("Error writing tags to %s: %s", placed_file, exc)
 

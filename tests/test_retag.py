@@ -704,8 +704,11 @@ def test_retag_lidarr_mode_conflict_409(
     assert resp_apply.status_code == 409
 
 
-def test_importer_writes_same_tags_regression(tmp_path: Path):
-    """build_tags_to_write produces the exact canonical tag dictionary expected by acquisition worker."""
+def test_importer_writes_same_tags_regression(test_db: Database, tmp_path: Path):
+    """build_tags_to_write + tag_extras produces the same canonical tags and originaldate for importer and Retag."""
+    from trackseerr.api.routes.library.tagging import _retag_tags
+    from trackseerr.tag_profile import tag_extras
+
     metadata = {
         "artist": "Meta Artist",
         "album": "Meta Album",
@@ -764,6 +767,53 @@ def test_importer_writes_same_tags_regression(tmp_path: Path):
     assert tags_retag["discnumber"] == 2
     assert tags_retag["totaldiscs"] == 2
     assert tags_retag["musicbrainz_artistid"] == "mb-art-retag"
+
+    # Case 4: Importer and Retag produce identical date and originaldate for the same catalog album
+    artist_row = {"id": "art-reg", "name": "Req Artist", "mbid": "mb-art"}
+    album_row = {
+        "id": "alb-reg",
+        "artist_id": "art-reg",
+        "title": "Req Album",
+        "year": 2022,
+        "release_date": "2022-04-01",
+        "total_tracks": 10,
+        "mb_release_id": "mb-alb",
+        "mb_release_group_id": "mb-rg",
+    }
+    track_row = {
+        "id": "trk-reg",
+        "album_id": "alb-reg",
+        "artist_id": "art-reg",
+        "title": "Meta Title",
+        "track_number": 4,
+        "disc_number": 1,
+        "mb_recording_id": "mb-trk",
+    }
+    settings = test_db.get_media_management_settings()
+
+    importer_tags = dict(tags_multi)
+    importer_tags.update(
+        tag_extras(
+            album=album_row,
+            album_artist_name=importer_tags.get("albumartist"),
+            track_artist_name=importer_tags.get("artist"),
+            artist=artist_row,
+            settings=settings,
+        )
+    )
+    retag_tags = _retag_tags(
+        test_db,
+        None,
+        album_row,
+        artist_row,
+        track_row,
+        settings,
+        total_discs=1,
+        album_artist_name="Req Artist",
+        album_artist_mbid="mb-art",
+    )
+    assert importer_tags["date"] == retag_tags["date"] == "2022-04-01"
+    assert importer_tags["originaldate"] == retag_tags["originaldate"] == "2022-04-01"
 
 
 def test_retag_embed_art(
@@ -1067,6 +1117,7 @@ def test_retag_library_counts_and_options(test_db: Database, tmp_path: Path):
         "album": "Batch Album",
         "title": "Track 1",
         "date": "2022-01-01",
+        "originaldate": "2022-01-01",
         "tracknumber": 1,
         "totaltracks": 3,
         "discnumber": 1,
@@ -1630,6 +1681,235 @@ def test_write_audio_tags_empty_albumartist_id_removes_tag(tmp_path: Path, fmt: 
     assert not meta["musicbrainz_albumartistid"]
     assert meta["artist"] == "Wilkinson"
     assert meta["album"] == "UKF"
+
+
+def test_retag_writes_originaldate_and_second_preview_empty(
+    app_and_client, test_db: Database, test_config: Config, seeded_users, tmp_path: Path
+):
+    """Apply writes ORIGINALDATE from album release_date and a second preview reports no diffs."""
+    _, client = app_and_client
+    admin_headers = _auth_headers(seeded_users["admin"], test_db, test_config)
+    music_dir = tmp_path / "music"
+
+    _, file_path = _setup_library_track(
+        test_db,
+        music_dir,
+        year=2001,
+        initial_tags={"artist": "Daft Punk", "album": "Discovery", "title": "One More Time"},
+    )
+
+    p1 = client.post("/api/library/retag/preview", json={"album_id": "alb-1"}, headers=admin_headers)
+    assert p1.status_code == 200
+    diffs = {d["field"]: d for d in p1.json()[0]["changes"]}
+    assert diffs["originaldate"]["proposed"] == "2001-03-12"
+
+    apply_resp = client.post(
+        "/api/library/retag/apply",
+        json={"file_ids": ["fl-1"]},
+        headers=admin_headers,
+    )
+    assert apply_resp.status_code == 200
+    assert apply_resp.json()["applied_count"] == 1
+
+    audio = FLAC(str(file_path))
+    assert audio["originaldate"] == ["2001-03-12"]
+
+    p2 = client.post("/api/library/retag/preview", json={"album_id": "alb-1"}, headers=admin_headers)
+    assert p2.status_code == 200
+    assert p2.json() == []
+
+
+def test_retag_edition_date_source_uses_edition_date(
+    app_and_client, test_db: Database, test_config: Config, seeded_users, tmp_path: Path
+):
+    """With tag_date_source='edition', DATE uses the release's edition date and ORIGINALDATE keeps first release."""
+    _, client = app_and_client
+    admin_headers = _auth_headers(seeded_users["admin"], test_db, test_config)
+    music_dir = tmp_path / "music"
+
+    _, file_path = _setup_library_track(
+        test_db,
+        music_dir,
+        year=1985,
+        album_mbid="rel-1",
+        release_group_mbid="rg-1",
+        initial_tags={"artist": "Old", "title": "Old"},
+    )
+    test_db.update_media_management_settings({"tag_date_source": "edition"})
+
+    fake_enricher = MagicMock()
+    fake_enricher.get_release_group_releases.return_value = [
+        {"id": "rel-1", "date": "2011-09-26"},
+        {"id": "rel-2", "date": "1985-03-12"},
+    ]
+
+    with patch(
+        "trackseerr.api.routes.library.tagging.get_shared_enricher",
+        return_value=fake_enricher,
+    ):
+        apply_resp = client.post(
+            "/api/library/retag/apply",
+            json={"file_ids": ["fl-1"]},
+            headers=admin_headers,
+        )
+        assert apply_resp.status_code == 200
+        assert apply_resp.json()["applied_count"] == 1
+
+        audio = FLAC(str(file_path))
+        assert audio["date"] == ["2011-09-26"]
+        assert audio["originaldate"] == ["1985-03-12"]
+
+        p2 = client.post("/api/library/retag/preview", json={"album_id": "alb-1"}, headers=admin_headers)
+        assert p2.status_code == 200
+        assert p2.json() == []
+
+
+def test_retag_genre_and_sort_tags_when_enabled(
+    app_and_client, test_db: Database, test_config: Config, seeded_users, tmp_path: Path
+):
+    """Enabling tag_genre and tag_sort_names previews, writes, and clears diffs on second preview."""
+    _, client = app_and_client
+    admin_headers = _auth_headers(seeded_users["admin"], test_db, test_config)
+    music_dir = tmp_path / "music"
+
+    _, file_path = _setup_library_track(
+        test_db,
+        music_dir,
+        artist_name="The Smiths",
+        album_title="Meat Is Murder",
+        track_title="How Soon Is Now?",
+        year=1985,
+        initial_tags={"artist": "The Smiths", "album": "Meat Is Murder", "title": "How Soon Is Now?"},
+    )
+    test_db.upsert_library_artist({
+        "id": "art-1",
+        "name": "The Smiths",
+        "mbid": "mbid-artist-1",
+        "genres": "alternative rock, grunge",
+        "monitored": True,
+    })
+    test_db.update_media_management_settings({
+        "tag_genre": "top3",
+        "tag_sort_names": True,
+    })
+
+    p1 = client.post("/api/library/retag/preview", json={"album_id": "alb-1"}, headers=admin_headers)
+    assert p1.status_code == 200
+    diffs = {d["field"]: d for d in p1.json()[0]["changes"]}
+    assert diffs["genre"]["proposed"] == "Alternative Rock; Grunge"
+    assert diffs["artistsort"]["proposed"] == "Smiths, The"
+
+    apply_resp = client.post(
+        "/api/library/retag/apply",
+        json={"file_ids": ["fl-1"]},
+        headers=admin_headers,
+    )
+    assert apply_resp.status_code == 200
+    assert apply_resp.json()["applied_count"] == 1
+
+    audio = FLAC(str(file_path))
+    assert audio["genre"] == ["Alternative Rock", "Grunge"]
+    assert audio["artistsort"] == ["Smiths, The"]
+
+    p2 = client.post("/api/library/retag/preview", json={"album_id": "alb-1"}, headers=admin_headers)
+    assert p2.status_code == 200
+    assert p2.json() == []
+
+
+def test_retag_id3_version_change_shows_diff_and_applies(
+    app_and_client, test_db: Database, test_config: Config, seeded_users, tmp_path: Path
+):
+    """Changing id3_version to 2.3 shows an id3_version diff on MP3, writes ID3v2.3, and clears diffs."""
+    from mutagen.id3 import ID3
+
+    _, client = app_and_client
+    admin_headers = _auth_headers(seeded_users["admin"], test_db, test_config)
+    music_dir = tmp_path / "music"
+
+    _, file_path = _setup_library_track(
+        test_db,
+        music_dir,
+        initial_tags={
+            "artist": "Daft Punk",
+            "albumartist": "Daft Punk",
+            "album": "Discovery",
+            "title": "One More Time",
+            "date": "2001-03-12",
+            "originaldate": "2001-03-12",
+            "tracknumber": 1,
+            "totaltracks": 14,
+            "discnumber": 1,
+            "totaldiscs": 1,
+            "musicbrainz_artistid": "mbid-artist-1",
+            "musicbrainz_albumartistid": "mbid-artist-1",
+            "musicbrainz_albumid": "mbid-album-1",
+            "musicbrainz_releasegroupid": "mbid-rg-1",
+            "musicbrainz_trackid": "mbid-trk-1",
+        },
+        is_flac=False,
+        file_name="track.mp3",
+    )
+    test_db.update_media_management_settings({"id3_version": "2.3"})
+
+    p1 = client.post("/api/library/retag/preview", json={"album_id": "alb-1"}, headers=admin_headers)
+    assert p1.status_code == 200
+    assert len(p1.json()) == 1
+    diffs = {d["field"]: d for d in p1.json()[0]["changes"]}
+    assert diffs["id3_version"] == {"field": "id3_version", "current": "2.4", "proposed": "2.3"}
+
+    apply_resp = client.post(
+        "/api/library/retag/apply",
+        json={"file_ids": ["fl-1"]},
+        headers=admin_headers,
+    )
+    assert apply_resp.status_code == 200
+    assert apply_resp.json()["applied_count"] == 1
+    assert ID3(str(file_path)).version == (2, 3, 0)
+
+    p2 = client.post("/api/library/retag/preview", json={"album_id": "alb-1"}, headers=admin_headers)
+    assert p2.status_code == 200
+    assert p2.json() == []
+
+
+def test_retag_featured_in_title_mode(
+    app_and_client, test_db: Database, test_config: Config, seeded_users, tmp_path: Path
+):
+    """tag_featured_artists='in_title' writes 'Song (feat. B)' to TITLE and 'A' to ARTIST."""
+    _, client = app_and_client
+    admin_headers = _auth_headers(seeded_users["admin"], test_db, test_config)
+    music_dir = tmp_path / "music"
+
+    _, file_path = _setup_library_track(
+        test_db,
+        music_dir,
+        artist_name="A",
+        track_title="Song",
+        initial_tags={"artist": "Old", "title": "Song"},
+    )
+    test_db.replace_track_artists(
+        "trk-1",
+        [
+            {"artist_name": "A", "artist_mbid": "mbid-a", "role": "primary", "join_phrase": " feat. ", "source": "musicbrainz"},
+            {"artist_name": "B", "artist_mbid": "mbid-b", "role": "featured", "join_phrase": "", "source": "musicbrainz"},
+        ],
+    )
+    test_db.update_media_management_settings({"tag_featured_artists": "in_title"})
+
+    apply_resp = client.post(
+        "/api/library/retag/apply",
+        json={"file_ids": ["fl-1"]},
+        headers=admin_headers,
+    )
+    assert apply_resp.status_code == 200
+    assert apply_resp.json()["applied_count"] == 1
+
+    meta = inspect_audio_file(file_path)
+    assert meta["artist"] == "A"
+    assert meta["title"] == "Song (feat. B)"
+
+    p2 = client.post("/api/library/retag/preview", json={"album_id": "alb-1"}, headers=admin_headers)
+    assert p2.status_code == 200
+    assert p2.json() == []
 
 
 

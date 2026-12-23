@@ -50,7 +50,8 @@ from trackseerr.library import (
     resolve_collision,
     write_audio_tags,
 )
-from trackseerr.track_credits import tag_artist_from_credits
+from trackseerr.tag_profile import id3_version_for, tag_extras
+from trackseerr.track_credits import tag_credit_style
 from trackseerr.models import (
     DownloadStatus,
     IssueType,
@@ -2509,17 +2510,20 @@ class ImportPipelineMixin(ImportCatalogMixin):
 
         # Tag writing and artwork embedding
         track_artist: Optional[str] = None
+        track_tag_title: Optional[str] = None
         credited_mbid: Optional[str] = None
         track_credits = metadata.get("track_credits")
         if isinstance(track_credits, list) and track_credits:
             track_title = str(metadata.get("title") or (job.req.get("title") if job.req else "") or "")
-            credited_artist, credited_mbid = tag_artist_from_credits(
+            credited_artist, styled_title, credited_mbid = tag_credit_style(
                 track_credits,
                 track_title,
                 ctx.media_settings,
             )
             if credited_artist is not None:
                 track_artist = credited_artist
+            if styled_title:
+                track_tag_title = styled_title
 
         album_artist_row: Optional[dict[str, Any]] = None
         if target_album_for_file and target_album_for_file.get("artist_id"):
@@ -2540,6 +2544,8 @@ class ImportPipelineMixin(ImportCatalogMixin):
             total_tracks=catalog_total_tracks,
             acoustid_id=job.acoustid_ids.get(str(af)),
         )
+        if track_tag_title is not None:
+            tags_to_write["title"] = track_tag_title
 
         tags_to_write.update(
             _catalog_mbid_tags(
@@ -2549,6 +2555,19 @@ class ImportPipelineMixin(ImportCatalogMixin):
                 track_artist_mbid=credited_mbid,
             )
         )
+        if target_album_for_file:
+            tags_to_write.update(
+                tag_extras(
+                    album=target_album_for_file,
+                    album_artist_name=tags_to_write.get("albumartist"),
+                    track_artist_name=tags_to_write.get("artist"),
+                    artist=album_artist_row,
+                    settings=ctx.media_settings,
+                    enricher=get_shared_enricher(db)
+                    if ctx.media_settings.get("tag_date_source") == "edition"
+                    else None,
+                )
+            )
 
         # Asynchronously enrich with MBIDs if enabled
         if ctx.media_settings.get("enrich_mbids", True):
@@ -2591,7 +2610,12 @@ class ImportPipelineMixin(ImportCatalogMixin):
         if file_write_tags:
             art_to_embed = job.cover_bytes if file_embed_art else None
             try:
-                write_audio_tags(placed_path, tags=tags_to_write, cover_art_bytes=art_to_embed)
+                write_audio_tags(
+                    placed_path,
+                    tags=tags_to_write,
+                    cover_art_bytes=art_to_embed,
+                    id3_version=id3_version_for(ctx.media_settings),
+                )
             except Exception as e:
                 logger.warning("Error writing audio tags to %s: %s", placed_path, e)
         elif file_embed_art and job.cover_bytes:
