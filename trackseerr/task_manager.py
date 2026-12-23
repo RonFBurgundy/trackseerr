@@ -351,7 +351,7 @@ TASKS: dict[str, TaskSpec] = {
         TaskSpec(
             "library_self_heal",
             "Library Self-Heal",
-            "Repairs artists, fills MusicBrainz IDs from AcoustID, links albums and picks editions, then applies the renames Rename Files marks as safe. Never rewrites tags. Pause it to stop automatic renames.",
+            "Repairs artists, fills MusicBrainz IDs from AcoustID, links albums and picks editions, applies the renames Rename Files marks as safe, then writes tag fixes it is sure about. Albums from a different edition go to Needs review. Pause it to stop automatic renames and tag fixes.",
             KIND_INTERVAL,
             7 * _DAY,
             _presets(_DAY),
