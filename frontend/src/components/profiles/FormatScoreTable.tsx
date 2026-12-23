@@ -31,7 +31,7 @@ export const FormatScoreTable: React.FC<FormatScoreTableProps> = ({ formats, sco
               placeholder="0"
               value={scores[f.id] ?? ''}
               onChange={(e) => onScore(f.id, e.target.value)}
-              className={`${compactInputClass} w-24 shrink-0 text-right font-mono`}
+              className={`${compactInputClass} !w-24 shrink-0 text-right font-mono`}
             />
           </li>
         );
