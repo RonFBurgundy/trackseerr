@@ -113,6 +113,22 @@ contributions. Priority: P1 = user-facing bug or data risk, P2 = noticeable fric
     **open decision** = drop Deezer playlist import or move to the unofficial GraphQL/ARL path (fragile, advised
     against). Revisit when Deezer firms up the date.
 
+54. **P2 · Taste profile & discovery feedback** (Ron, 2026-12-24). Every Discover row and every tailored mix's
+    discovery half comes from Deezer related artists, which go away with Deezer's API (#53). Replace that source,
+    then make Discover steerable and explain itself. Linking ListenBrainz (already under Scrobbling) unlocks the full
+    version; shared similarity data stays open to everyone. See [taste-profile-and-feedback.md](taste-profile-and-feedback.md).
+    Everything personal is per user; only public music facts are shared. Setup lives in "Make Discovery Yours"
+    (artists → genres → ListenBrainz, same modal).
+    1. **Similar-artist sources**: ListenBrainz similar artists, MusicBrainz relationships, Deezer while it lasts;
+       Last.fm last resort, only with an admin key, nothing depends on it. Also feeds the artist picker. Done when Discover and mixes fill with Deezer off.
+    2. **Clean genres**: official MusicBrainz genre list, genres on candidates; makes the dead `excluded_genres` mix
+       setting work; adds the genre step to onboarding.
+    3. **One-tap feedback** in the card ⋯ menu: More like this, Not for me, Hide genre; undo list in Customize rows.
+       Never an acquisition exclusion.
+    4. **Taste profile, genre rows, reasons**: weighted listens/favorites/feedback, "Because you listen to [genre]"
+       rows, genre focus for mixes, a plain reason line per card (no % scores); ListenBrainz step in onboarding.
+    5. **Shows**: support acts on bills with artists you play, local shows in your genres.
+
 ## Done
 
 Shipped items, one line each. Details are in the commit and in `CHANGELOG.md`.
