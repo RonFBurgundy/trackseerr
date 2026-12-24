@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Disc, Library, Loader2, Plus, User } from 'lucide-react';
-import { MachinedCard, StatusMessage, TapeDeckButton, CassetteLoader } from '@/components/ui';
+import { MachinedCard, StatusMessage, TapeDeckButton, CassetteLoader, MonitorLed } from '@/components/ui';
 import { DetailHeaderBar, PageFrame } from '@/components/layout';
 import { useArtistProfile } from '@/hooks/useArtistProfile';
 import { useArtistShows } from '@/hooks/useConcerts';
@@ -155,8 +155,8 @@ const ProfileHero: React.FC<HeroProps> = React.memo(({ profile, isAdmin, nativeM
               >
                 <span className="truncate">
                   In Library · {library.album_count} {library.album_count === 1 ? 'album' : 'albums'}
-                  {library.monitored && <span className="hidden sm:inline"> · monitored</span>}
                 </span>
+                {library.monitored && <MonitorLed state="monitored" className="ml-1.5" />}
               </span>
             )}
           </div>

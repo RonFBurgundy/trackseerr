@@ -159,6 +159,7 @@ class TasteFeedbackEffect(ApiModel):
     lifted: int
     hidden: int
     favourite_added: bool
+    favourites_full: bool = False
     rating_sent_to: list[str]
 
 

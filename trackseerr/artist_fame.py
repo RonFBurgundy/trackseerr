@@ -23,6 +23,7 @@ from __future__ import annotations
 import logging
 import math
 import re
+import sqlite3
 from dataclasses import dataclass
 from typing import Any, Collection, Optional
 
@@ -49,6 +50,19 @@ _NOT_LANGUAGE_EDITIONS = frozenset(
      "outreachwiki", "sourceswiki", "donatewiki", "wikimaniawiki", "labswiki", "testwiki", "test2wiki"}
 )
 _QID = re.compile(r"/(Q\d+)(?:[/?#]|$)")
+
+
+@dataclass
+class FameBudget:
+    """Live MusicBrainz artist lookups still allowed; one is shared by every fame call of a Discover build."""
+
+    remaining: int = MB_LOOKUP_BUDGET
+
+    def take(self) -> bool:
+        if self.remaining <= 0:
+            return False
+        self.remaining -= 1
+        return True
 
 
 @dataclass(frozen=True)
@@ -97,11 +111,15 @@ def _fetch_sitelinks(qids: list[str]) -> dict[str, int]:
     if isinstance(entities, dict):
         for qid, entity in entities.items():
             if isinstance(entity, dict) and "missing" not in entity:
-                found[str(qid)] = count_wikipedias(entity.get("sitelinks"))
+                count = count_wikipedias(entity.get("sitelinks"))
+                found[str(qid)] = count
+                redirects = entity.get("redirects")
+                if isinstance(redirects, dict) and redirects.get("from"):
+                    found[str(redirects["from"])] = count  # a merged item answers under its target id
     return found
 
 
-def _qid_langs(db: Any, qids: list[str]) -> dict[str, int]:
+def _qid_langs(db: Any, qids: list[str], allow_network: bool = True) -> dict[str, int]:
     """Wikipedia language count per QID: cached 30 days, one batched request per 50 misses, failures cached 20 minutes."""
     store = MbMetadataStore(db)
     langs: dict[str, int] = {}
@@ -112,7 +130,7 @@ def _qid_langs(db: Any, qids: list[str]) -> dict[str, int]:
             missing.append(qid)
         elif isinstance(cached, dict) and isinstance(cached.get("langs"), int):
             langs[qid] = cached["langs"]
-    for start in range(0, len(missing), BATCH_SIZE):
+    for start in range(0, len(missing) if allow_network else 0, BATCH_SIZE):
         batch = missing[start : start + BATCH_SIZE]
         try:
             found = _fetch_sitelinks(batch)
@@ -122,9 +140,10 @@ def _qid_langs(db: Any, qids: list[str]) -> dict[str, int]:
                 store.put(_cache_key(qid), "wikidata_sitelinks", {"failed": True}, FAILURE_TTL_SECONDS)
             continue
         for qid in batch:
-            count = found.get(qid, 0)
-            store.put(_cache_key(qid), "wikidata_sitelinks", {"langs": count}, ttl_with_jitter(CACHE_TTL_SECONDS))
-            langs[qid] = count
+            if qid not in found:  # absent from the answer: not zero, just unknown
+                continue
+            store.put(_cache_key(qid), "wikidata_sitelinks", {"langs": found[qid]}, ttl_with_jitter(CACHE_TTL_SECONDS))
+            langs[qid] = found[qid]
     return langs
 
 
@@ -135,19 +154,20 @@ def _qid_of(details: Any) -> Optional[str]:
     return match.group(1) if match else None
 
 
-def _qids_for(db: Any, mbids: list[str]) -> dict[str, str]:
+def _qids_for(
+    db: Any, mbids: list[str], allow_network: bool = True, budget: Optional[FameBudget] = None
+) -> dict[str, str]:
     """Wikidata QID per MBID from the enricher's artist details (cache first; at most ``MB_LOOKUP_BUDGET`` live lookups)."""
     enricher = get_shared_enricher(db)
     store = getattr(enricher, "_store", None)
-    budget = MB_LOOKUP_BUDGET
+    budget = budget if budget is not None else FameBudget()
     out: dict[str, str] = {}
     for mbid in mbids:
         clean = store.resolve_redirect(mbid) if store is not None else mbid
         hit, details = enricher._lookup(f"artist_details:v4:{clean.lower()}")
         if not hit:
-            if budget <= 0:
+            if not allow_network or not budget.take():
                 continue
-            budget -= 1
             details = enricher.get_artist_details(mbid)
         qid = _qid_of(details)
         if qid:
@@ -155,29 +175,42 @@ def _qids_for(db: Any, mbids: list[str]) -> dict[str, str]:
     return out
 
 
-def _wiki_langs(db: Any, mbids: list[str]) -> dict[str, int]:
+def _wiki_langs(
+    db: Any, mbids: list[str], allow_network: bool = True, budget: Optional[FameBudget] = None
+) -> dict[str, int]:
     """Wikipedia language count per MBID; artists with no Wikidata link or no answer yet are left out."""
     try:
-        qids = _qids_for(db, mbids)
+        qids = _qids_for(db, mbids, allow_network, budget)
+        if not qids:
+            return {}
+        langs = _qid_langs(db, list(dict.fromkeys(qids.values())), allow_network)
     except (requests.RequestException, ValueError, OSError) as exc:
         logger.warning("artist_fame: MusicBrainz artist lookup failed: %s", exc)
         return {}
-    if not qids:
+    except sqlite3.Error as exc:
+        logger.warning("artist_fame: metadata cache error, fame left out of this row: %s", exc)
         return {}
-    langs = _qid_langs(db, list(dict.fromkeys(qids.values())))
     return {mbid: langs[qid] for mbid, qid in qids.items() if qid in langs}
 
 
-def fame(db: Any, mbids: Collection[str], users: Optional[dict[str, int]] = None) -> dict[str, Fame]:
+def fame(
+    db: Any,
+    mbids: Collection[str],
+    users: Optional[dict[str, int]] = None,
+    *,
+    allow_network: bool = True,
+    budget: Optional[FameBudget] = None,
+) -> dict[str, Fame]:
     """``Fame`` per MBID; artists unknown to both signals are left out.
 
-    ``users`` is an already fetched ``listener_counts`` result (skips a second lookup).
+    ``users`` is an already fetched ``listener_counts`` result (skips a second lookup). ``allow_network=False`` reads
+    the cache only; ``budget`` caps live MusicBrainz lookups across several calls.
     """
     wanted = list(dict.fromkeys(m for m in mbids if m))
     if not wanted:
         return {}
     counts = users if users is not None else listener_counts(db, wanted)
-    langs = _wiki_langs(db, wanted)
+    langs = _wiki_langs(db, wanted, allow_network, budget)
     out: dict[str, Fame] = {}
     for mbid in wanted:
         score = score_of(counts.get(mbid), langs.get(mbid))

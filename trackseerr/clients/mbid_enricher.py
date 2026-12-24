@@ -281,6 +281,11 @@ def _first_matching_artist_id(artists: list[Any], wanted_key: str) -> Optional[s
     return None
 
 
+def _matching_artist_count(artists: list[Any], wanted_key: str) -> int:
+    """How many search hits match ``wanted_key`` exactly (after folding)."""
+    return sum(1 for hit in artists if isinstance(hit, dict) and _artist_hit_matches(hit, wanted_key))
+
+
 def _year_of(value: Any) -> Optional[int]:
     """Parse leading 4-digit year from MusicBrainz date string (YYYY, YYYY-MM, YYYY-MM-DD)."""
     if value is None:
@@ -1245,11 +1250,25 @@ class MbidEnricherClient:
                 top = artists[0].get("name") if isinstance(artists[0], dict) else None
                 logger.info("no exact MusicBrainz artist match for %r (top hit %r)", artist_name, top)
             self._remember(cache_key, "artist_lookup", mbid)
+            self._remember(
+                f"artist_hits:v1:{clean_name.lower()}", "artist_lookup",
+                _matching_artist_count(artists, artist_name_key(artist_name)),
+            )
             return True, mbid
 
         except Exception as exc:
             logger.warning("MbidEnricherClient: lookup_artist_mbid failed for '%s': %s", artist_name, exc)
             return False, None
+
+    def artist_exact_hit_count(self, artist_name: str) -> Optional[int]:
+        """How many MusicBrainz artists share this exact name, from the last ``resolve_artist_mbid`` answer.
+
+        None when no count is cached (callers must then treat the name as possibly shared)."""
+        clean_name = _sanitize_lucene_query(artist_name)
+        if not clean_name:
+            return None
+        hit, count = self._lookup(f"artist_hits:v1:{clean_name.lower()}")
+        return count if hit and isinstance(count, int) else None
 
     def lookup_album_mbids(  # noqa: C901
         self, artist_name: str, album_title: str

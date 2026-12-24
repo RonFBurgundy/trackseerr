@@ -57,6 +57,7 @@ from trackseerr.local_login import (
     serialized_attempt,
     throttle_key,
 )
+from trackseerr.favorite_artist_store import MAX_FAVORITE_ARTISTS
 from trackseerr.storage_common import clean_library_name
 from trackseerr.request_submission import is_auto_approved, quota_snapshot
 from trackseerr.storage import Database
@@ -594,7 +595,7 @@ def put_taste_genres(
 
 
 def _feedback_effect(
-    db: Database, config: Config, user_id: str, kind: str, name: str, favourite_added: bool
+    db: Database, config: Config, user_id: str, kind: str, name: str, favourite_added: bool, favourites_full: bool = False
 ) -> dict[str, Any]:
     """The instant-feedback numbers for one tap, from cached similar artists only (never the network)."""
     similar = 0
@@ -603,11 +604,17 @@ def _feedback_effect(
             similar = len(similar_artists(db, None, name, limit=_SUGGEST_RELATED_FETCH * 2, config=config, cache_only=True))
         except (sqlite3.Error, requests.RequestException, httpx.HTTPError) as exc:
             logger.warning("Could not count similar artists for feedback on '%s': %s", name, exc)
-    rated = favorite_ratings.servers_that_will_rate(db, config, user_id, name) if kind == "more_artist" else []
+    rated: list[str] = []
+    if kind == "more_artist":
+        try:
+            rated = favorite_ratings.servers_that_will_rate(db, config, user_id, name)
+        except sqlite3.Error as exc:
+            logger.warning("Could not list rating servers for feedback on '%s': %s", name, exc)
     return {
         "lifted": similar if kind == "more_artist" else 0,
         "hidden": similar if kind == "hide_artist" else 0,
         "favourite_added": favourite_added,
+        "favourites_full": favourites_full,
         "rating_sent_to": rated,
     }
 
@@ -625,14 +632,21 @@ def post_taste_feedback(
     if not db.add_discovery_feedback(user_id, body.kind, body.name):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Not a known genre or artist name")
     favourite_added = False
+    favourites_full = False
     if body.kind == "more_artist":  # one system: More like this is also a favourite (and a media-server rating)
         favourite_added = db.add_favorite_artist(user_id, body.name)
+        if not favourite_added:
+            picks = db.list_favorite_artists(user_id)
+            clean = clean_library_name(body.name)
+            favourites_full = len(picks) >= MAX_FAVORITE_ARTISTS and not any(
+                clean_library_name(p["name"]) == clean for p in picks
+            )
         if db.share_favorite_ratings(user_id):
             background_tasks.add_task(_send_one_rating, db, config, user_id, body.name)
     elif body.kind == "hide_artist":
         db.remove_favorite_artist(user_id, body.name)  # a rating already on the server is never cleared
     background_tasks.add_task(_rebuild_for_me, db, config, discovery, current_user)
-    effect = _feedback_effect(db, config, user_id, body.kind, body.name, favourite_added)
+    effect = _feedback_effect(db, config, user_id, body.kind, body.name, favourite_added, favourites_full)
     return {**_taste_payload(db, user_id), "effect": effect}
 
 

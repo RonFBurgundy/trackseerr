@@ -43,6 +43,10 @@ def _no_mb_name_lookup(monkeypatch):
     """Artist pages resolve a MusicBrainz id by name; keep that offline (no match) unless a test overrides it."""
     enr = MagicMock()
     enr.resolve_artist_mbid.return_value = (True, None)
+    enr.artist_exact_hit_count.return_value = 1
+    from trackseerr import artist_profile
+
+    artist_profile._mbid_lookup_failed_at.clear()
     monkeypatch.setattr("trackseerr.mb_metadata_store.get_shared_enricher", lambda _db: enr)
     return enr
 
@@ -965,3 +969,49 @@ def test_top_track_owned_by_title_match(db):
     assert annotate_item_statuses(items, db)[0]["status"] in ("available", "in_library")
     no_artist = [{**items[0], "artist": None}]
     assert annotate_item_statuses(no_artist, db)[0]["status"] == "none"
+
+
+# ------------------------------------------------------------------ name-only MusicBrainz ids are verified first
+
+
+def _name_disc(deezer_titles: list[str], mb_titles: list[str]) -> MagicMock:
+    disc = MagicMock(spec=DiscoveryClient)
+    mb_id = f"musicbrainz:artist:{MBID}"
+
+    def details(artist_id: str):
+        titles = mb_titles if artist_id == mb_id else deezer_titles
+        return {**_details("Never Dull", albums=[_dalb(str(i), t) for i, t in enumerate(titles)]), "id": artist_id}
+
+    disc.get_artist_details.side_effect = details
+    disc.get_artist_top_tracks_detailed.return_value = []
+    return disc
+
+
+def test_shared_name_keeps_original_page(db, _no_mb_name_lookup):
+    _no_mb_name_lookup.resolve_artist_mbid.return_value = (True, MBID)
+    _no_mb_name_lookup.artist_exact_hit_count.return_value = 3
+    res = _build(db, _name_disc(["Alpha", "Beta"], ["Gamma", "Delta"]), "deezer:artist:399")
+    assert res["artist"]["discovery_id"] == "deezer:artist:399"
+
+
+def test_unique_name_switches_to_mb_page(db, _no_mb_name_lookup):
+    _no_mb_name_lookup.resolve_artist_mbid.return_value = (True, MBID)
+    _no_mb_name_lookup.artist_exact_hit_count.return_value = 1
+    res = _build(db, _name_disc(["Alpha", "Beta"], ["Gamma", "Delta"]), "deezer:artist:399")
+    assert res["artist"]["discovery_id"] == f"musicbrainz:artist:{MBID}"
+
+
+def test_album_overlap_confirms_mb_page(db, _no_mb_name_lookup):
+    _no_mb_name_lookup.resolve_artist_mbid.return_value = (True, MBID)
+    _no_mb_name_lookup.artist_exact_hit_count.return_value = None
+    res = _build(db, _name_disc(["Alpha", "Beta", "Zeta"], ["alpha", "Beta (Deluxe Edition)", "Gamma"]), "deezer:artist:399")
+    assert res["artist"]["discovery_id"] == f"musicbrainz:artist:{MBID}"
+
+
+def test_failed_mbid_lookup_not_retried_within_window(db, _no_mb_name_lookup):
+    _no_mb_name_lookup.resolve_artist_mbid.return_value = (False, None)
+    disc = _name_disc(["Alpha"], [])
+    for _ in range(3):
+        res = _build(db, disc, "deezer:artist:399")
+        assert res["artist"]["discovery_id"] == "deezer:artist:399"
+    assert _no_mb_name_lookup.resolve_artist_mbid.call_count == 1

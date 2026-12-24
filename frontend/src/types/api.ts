@@ -17663,6 +17663,11 @@ export interface components {
         TasteFeedbackEffect: {
             /** Favourite Added */
             favourite_added: boolean;
+            /**
+             * Favourites Full
+             * @default false
+             */
+            favourites_full: boolean;
             /** Hidden */
             hidden: number;
             /** Lifted */

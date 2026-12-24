@@ -406,3 +406,24 @@ def test_feedback_effect_counts(env, monkeypatch) -> None:
     assert down["effect"]["hidden"] == 14 and down["effect"]["lifted"] == 0 and down["effect"]["favourite_added"] is False
     genre = env.tc.post("/api/account/taste/feedback", json={"kind": "like_genre", "name": "rock"}, headers=env.alice).json()
     assert genre["effect"]["lifted"] == 0 and genre["effect"]["hidden"] == 0
+
+
+def test_effect_reports_full_favourites(env) -> None:
+    env.db.replace_favorite_artists("u1", [{"name": f"Band {i}", "rating": 5} for i in range(50)])
+    effect = _more(env).json()["effect"]
+    assert effect["favourite_added"] is False and effect["favourites_full"] is True
+    again = _more(env, "Band 3").json()["effect"]  # already a favourite: not "full"
+    assert again["favourite_added"] is False and again["favourites_full"] is False
+
+
+def test_effect_survives_rating_lookup_db_error(env, monkeypatch) -> None:
+    import sqlite3
+
+    from trackseerr import favorite_ratings
+
+    def boom(*_a, **_kw):
+        raise sqlite3.OperationalError("locked")
+
+    monkeypatch.setattr(favorite_ratings, "servers_that_will_rate", boom)
+    r = _more(env)
+    assert r.status_code == 200 and r.json()["effect"]["rating_sent_to"] == []

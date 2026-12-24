@@ -1753,7 +1753,7 @@ def _further_setup(monkeypatch, second: list, seed_genres=("shoegaze",)):
     monkeypatch.setattr(for_me, "memo_artist_genres", lambda *_a, **_kw: list(seed_genres))
     monkeypatch.setattr(for_me, "_cached_mbid", lambda *_a, **_kw: None)
     monkeypatch.setattr(for_me, "_library_clean_names", lambda _db, cleans, config=None: set())
-    monkeypatch.setattr(for_me, "listener_counts", lambda _db, mbids: {})
+    monkeypatch.setattr(for_me, "listener_counts", lambda _db, mbids, **_kw: {})
     return sc
 
 
@@ -1827,7 +1827,7 @@ def test_further_ceiling_from_user_taste_clamped(db: Database, monkeypatch) -> N
     ):
         monkeypatch.setattr(for_me, "listener_counts", lambda _db, mbids, c=counts: {f"mb-A{i}": v for i, v in enumerate(c)})
         assert for_me._further_ceiling(db, profile) == want
-    monkeypatch.setattr(for_me, "listener_counts", lambda _db, mbids: {})
+    monkeypatch.setattr(for_me, "listener_counts", lambda _db, mbids, **_kw: {})
     assert for_me._further_ceiling(db, profile) == 80_000
 
 
@@ -1929,7 +1929,7 @@ def test_further_drops_wikipedia_famous(db: Database, monkeypatch) -> None:
     second = [_hop_pick(f"Far {i}") for i in range(8)]
     second += [replace(_hop_pick("Star"), wiki_langs=40), replace(_hop_pick("Loud"), fame=0.9)]
     _further_setup(monkeypatch, second)
-    monkeypatch.setattr(for_me, "_further_fame_ceiling", lambda _db, _profile: 0.5)
+    monkeypatch.setattr(for_me, "_further_fame_ceiling", lambda _db, _profile, *_a: 0.5)
     row = for_me._build_further_row(db, MagicMock(), _gems_profile(), for_me.FeedbackView(), set(), None, _further_ctx(db))
     assert row is not None
     names = [i["artist"] for i in row["items"]]
@@ -1943,7 +1943,7 @@ def test_further_fame_ceiling_is_users_60th_percentile(db: Database, monkeypatch
     profile = TasteProfile(artists=tuple((f"A{i}", 1.0) for i in range(5)), genres=(("Shoegaze", 1.0),))
     monkeypatch.setattr(for_me, "_cached_mbid", lambda _db, name, _x: f"mb-{name}")
     scores = [0.1, 0.2, 0.3, 0.4, 0.9]
-    monkeypatch.setattr(for_me, "fame_of", lambda _db, mbids: {f"mb-A{i}": Fame(None, None, s) for i, s in enumerate(scores)})
+    monkeypatch.setattr(for_me, "fame_of", lambda _db, mbids, **_kw: {f"mb-A{i}": Fame(None, None, s) for i, s in enumerate(scores)})
     assert for_me._further_fame_ceiling(db, profile) == 0.3
-    monkeypatch.setattr(for_me, "fame_of", lambda _db, mbids: {})
+    monkeypatch.setattr(for_me, "fame_of", lambda _db, mbids, **_kw: {})
     assert for_me._further_fame_ceiling(db, profile) is None

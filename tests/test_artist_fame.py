@@ -58,11 +58,11 @@ def test_failure_negative_cached(db):
     assert get.call_count == 1  # the second call hit the 20 minute failure cache
 
 
-def test_missing_entity_cached_as_zero(db):
+def test_missing_entity_is_not_stored(db):
     with patch.object(af.requests, "get", return_value=_resp({"Q9": {"missing": ""}})) as get:
-        assert af._qid_langs(db, ["Q9"]) == {"Q9": 0}
-        assert af._qid_langs(db, ["Q9"]) == {"Q9": 0}
-    assert get.call_count == 1
+        assert af._qid_langs(db, ["Q9"]) == {}
+        assert af._qid_langs(db, ["Q9"]) == {}
+    assert get.call_count == 2
 
 
 def test_qid_from_details():
@@ -82,7 +82,7 @@ def test_score_is_max_of_two_signals():
 
 
 def test_fame_combines_signals_and_omits_unknown(db, monkeypatch):
-    monkeypatch.setattr(af, "_wiki_langs", lambda _db, mbids: {"m-wiki": 40})
+    monkeypatch.setattr(af, "_wiki_langs", lambda _db, mbids, *_a: {"m-wiki": 40})
     out = af.fame(db, ["m-wiki", "m-users", "m-none"], users={"m-wiki": 100, "m-users": 50_000})
     assert out["m-wiki"].wiki_langs == 40 and out["m-wiki"].users == 100
     assert out["m-wiki"].score == pytest.approx(af.score_of(100, 40))
@@ -91,7 +91,7 @@ def test_fame_combines_signals_and_omits_unknown(db, monkeypatch):
 
 
 def test_wiki_langs_maps_mbid_to_qid(db, monkeypatch):
-    monkeypatch.setattr(af, "_qids_for", lambda _db, mbids: {"m1": "Q1", "m2": "Q2"})
+    monkeypatch.setattr(af, "_qids_for", lambda _db, mbids, *_a: {"m1": "Q1", "m2": "Q2"})
     with patch.object(af.requests, "get", return_value=_resp({"Q1": _entity("enwiki", "dewiki", "frwiki"), "Q2": _entity("enwiki")})):
         assert af._wiki_langs(db, ["m1", "m2", "m3"]) == {"m1": 3, "m2": 1}
 
@@ -114,3 +114,49 @@ def test_users_are_discounted_against_wikipedia_reach():
     assert af.score_of(13_460, 38) == pytest.approx(0.79, abs=0.01)  # Migos: Wikipedia reach dominates
     assert af.score_of(13_460, 38) > af.score_of(30_561, 4) > af.score_of(4_247, 5)
     assert af.score_of(500_000, None) == pytest.approx(0.6, abs=0.01)  # users alone never exceed 0.6
+
+
+def test_fame_live_budget_shared_per_build(db, monkeypatch):
+    enricher = MagicMock()
+    enricher._store = None
+    enricher._lookup.return_value = (False, None)
+    enricher.get_artist_details.return_value = None
+    monkeypatch.setattr(af, "get_shared_enricher", lambda _db: enricher)
+    budget = af.FameBudget(remaining=5)
+    af._qids_for(db, [f"a{i}" for i in range(4)], budget=budget)
+    af._qids_for(db, [f"b{i}" for i in range(4)], budget=budget)
+    assert enricher.get_artist_details.call_count == 5 and budget.remaining == 0
+
+
+def test_fame_cache_only_no_network(db, monkeypatch):
+    enricher = MagicMock()
+    enricher._store = None
+    cached = {"urls": {"wikidata": "https://www.wikidata.org/wiki/Q7"}}
+    enricher._lookup.side_effect = lambda key: (True, cached) if key.endswith("m-cached") else (False, None)
+    monkeypatch.setattr(af, "get_shared_enricher", lambda _db: enricher)
+    with patch.object(af.requests, "get") as get:
+        assert af._wiki_langs(db, ["m-cached", "m-new"], allow_network=False) == {}
+        assert af.fame(db, ["m-cached"], users={}, allow_network=False) == {}
+    get.assert_not_called()
+    enricher.get_artist_details.assert_not_called()
+
+
+def test_fame_sqlite_error_degrades(db, monkeypatch, caplog):
+    import sqlite3
+
+    def boom(*_a, **_kw):
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(af, "_qids_for", boom)
+    assert af._wiki_langs(db, ["m1"]) == {}
+    assert "metadata cache error" in caplog.text
+
+
+def test_wikidata_redirect_counts(db):
+    entities = {"Q2": {**_entity("enwiki", "dewiki"), "redirects": {"from": "Q1", "to": "Q2"}}, "Q3": {"missing": ""}}
+    with patch.object(af.requests, "get", return_value=_resp(entities)):
+        langs = af._qid_langs(db, ["Q1", "Q3"])
+    assert langs == {"Q1": 2}
+    store = af.MbMetadataStore(db)
+    assert store.get(af._cache_key("Q1"))[1] == {"langs": 2}
+    assert store.get(af._cache_key("Q3"))[0] is False

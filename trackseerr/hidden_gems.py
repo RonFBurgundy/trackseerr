@@ -272,7 +272,7 @@ def _second_hop(
         exclude=excluded, config=ctx.config, cache_only=ctx.cache_only,
         genre_memo=ctx.genre_memo, similar_memo=ctx.similar_memo, per_seed=_RELATED_FETCH_LIMIT,
         drop=lambda cleans: _library_clean_names(db, cleans, config=ctx.config),
-        popularity=True, prepool=150,
+        popularity=True, fame_budget=ctx.fame_budget, prepool=150,
     )
     users = {**seed_users, **{clean_library_name(g.pick.name): g.pick.listeners for g in top if g.pick.listeners is not None}}
     scored = [
@@ -294,7 +294,7 @@ def _neighbour_gems(
     if not found:
         return []
     counts = listener_counts(db, [a.mbid for a in found])
-    fames = fame_of(db, [a.mbid for a in found], users=counts)
+    fames = fame_of(db, [a.mbid for a in found], users=counts, allow_network=not ctx.cache_only, budget=ctx.fame_budget)
     profile_genres = [g for g, _w in ctx.profile_genres[:PROFILE_GENRE_TOP]]
     top = max(a.score for a in found) or 1.0
     low, high = score_range
@@ -423,7 +423,7 @@ def build_gems(
         exclude=seed_clean | heard, config=ctx.config, cache_only=ctx.cache_only,
         genre_memo=ctx.genre_memo, similar_memo=ctx.similar_memo, per_seed=_RELATED_FETCH_LIMIT,
         drop=lambda cleans: _library_clean_names(db, cleans, config=ctx.config),
-        popularity=True, prepool=300,
+        popularity=True, fame_budget=ctx.fame_budget, prepool=300,
     )
     rested = {k for k, ev in counts.items() if _rested(ev) or ev.get("hidden") or ev.get("requested")} | heard
     scored = [(s, p) for s, p in _gem_scores(picks, seed_users, dampened) if clean_library_name(p.name) not in rested]

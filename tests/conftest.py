@@ -65,7 +65,7 @@ def _stub_wikipedia_reach(request, monkeypatch):
         return
     from trackseerr import artist_fame
 
-    monkeypatch.setattr(artist_fame, "_wiki_langs", lambda db, mbids: {})
+    monkeypatch.setattr(artist_fame, "_wiki_langs", lambda db, mbids, *a, **kw: {})
 
 
 @pytest.fixture(autouse=True)

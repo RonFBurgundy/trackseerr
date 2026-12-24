@@ -11,7 +11,7 @@ from typing import Any, Callable, Collection, Literal, Optional, Sequence
 import requests
 
 from trackseerr.artist_genres import artist_type, genre_family, genre_neighbours, memo_artist_genres
-from trackseerr.artist_fame import USERS_REF, fame as fame_of
+from trackseerr.artist_fame import USERS_REF, FameBudget, fame as fame_of
 from trackseerr.artist_popularity import listener_counts
 from trackseerr.discovery_feedback import FeedbackView
 from trackseerr.similar_artists import SimilarArtist, _cached_mbid, similar_artists
@@ -352,6 +352,7 @@ def score_candidates(
     cf_artists: Optional[dict[str, float]] = None,
     fresh_keys: Collection[str] = (),
     feedback_sets: Optional[dict[str, Any]] = None,
+    fame_budget: Optional[FameBudget] = None,
 ) -> list[Pick]:
     """Rank artists similar to the seeds, gated to the listener's genre lanes.
 
@@ -388,7 +389,7 @@ def score_candidates(
         cands = [c for c in cands if clean_library_name(c.art.name) not in gone]
     cands = cands[: min(max(limit * 3, 40), prepool or 300)]
     picks = _rank(cands, ctx, limit * 3 if popularity else limit, limit // 2 if min_picks is None else min_picks)
-    return _sorted(_apply_popularity(db, picks, mode), limit) if popularity else picks
+    return _sorted(_apply_popularity(db, picks, mode, allow_network=not cache_only, budget=fame_budget), limit) if popularity else picks
 
 
 def cf_artist_strengths(artist_names: Sequence[str]) -> dict[str, float]:
@@ -434,11 +435,13 @@ def _popularity_terms(log_users: Optional[float], median_log: float, mode: str) 
     return novelty * novelty_mult, raw * penalty_mult
 
 
-def _apply_popularity(db: Any, picks: list[Pick], mode: str) -> list[Pick]:
+def _apply_popularity(
+    db: Any, picks: list[Pick], mode: str, *, allow_network: bool = True, budget: Optional[FameBudget] = None
+) -> list[Pick]:
     """Re-score ``picks`` by fame (ListenBrainz listeners and Wikipedia reach; one batched lookup of each)."""
     mbids = [p.mbid for p in picks if p.mbid]
     counts = listener_counts(db, mbids) if picks else {}
-    fames = fame_of(db, mbids, users=counts) if mbids else {}
+    fames = fame_of(db, mbids, users=counts, allow_network=allow_network, budget=budget) if mbids else {}
     logs = [fames[m].score * _FAME_LOG_SCALE for m in mbids if m in fames]
     median_log = statistics.median(logs) if logs else 0.0
     out: list[Pick] = []

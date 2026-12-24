@@ -63,7 +63,8 @@ export function feedbackToastMessage(kind: 'more_artist' | 'hide_artist', name: 
   const parts = [`More like ${name}`];
   if (effect.lifted > 0) parts.push(`${plural(effect.lifted, 'similar artist')} lifted`);
   if (effect.favourite_added) parts.push('added to favourites');
-  if (effect.rating_sent_to.length > 0) parts.push(`rated in ${effect.rating_sent_to.join(', ')}`);
+  else if (effect.favourites_full) parts.push('favourites full');
+  if (effect.rating_sent_to.length > 0) parts.push(`rating sent to ${effect.rating_sent_to.join(', ')}`);
   return parts.join(' · ');
 }
 

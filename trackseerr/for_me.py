@@ -20,7 +20,7 @@ from trackseerr.api.routes.discovery import _gateway_core_client
 from trackseerr.clients.discovery import DiscoveryUpstreamError
 from trackseerr.clients.import_lists.base import ImportListItem
 from trackseerr.clients.lidarr import LidarrApiError
-from trackseerr.artist_fame import fame as fame_of
+from trackseerr.artist_fame import FameBudget, fame as fame_of
 from trackseerr.artist_popularity import listener_counts
 from trackseerr.artist_genres import artist_genres, genres_adjacent, genres_hit, memo_artist_genres
 from trackseerr.clients.import_lists.base import ImportListError
@@ -141,6 +141,7 @@ class _RowCtx:
     genre_memo: dict[str, list[str]] = field(default_factory=dict)
     similar_memo: dict[str, list[Any]] = field(default_factory=dict)
     cache_only: bool = False
+    fame_budget: FameBudget = field(default_factory=FameBudget)  # live fame lookups left for this whole build
     pictures: dict[str, Optional[str]] = field(default_factory=dict)  # artist_picture results, shared by every row
     cf_artists: dict[str, float] = field(default_factory=dict)  # clean artist -> 0..1 from the listener's ListenBrainz picks
     rested: frozenset[str] = frozenset()  # clean names resting after being shown without interest (see discover_event_store)
@@ -189,6 +190,7 @@ def _scored_rels(
         cf_artists=ctx.cf_artists,
         fresh_keys=ctx.fresh,
         feedback_sets=ctx.feedback_sets,
+        fame_budget=ctx.fame_budget,
     )
     ctx.first_hop.extend(picks)
     if feed:
@@ -1301,10 +1303,14 @@ def _further_ceiling(db: Any, profile: TasteProfile) -> int:
     return max(_FURTHER_CEILING_MIN, min(_FURTHER_CEILING_MAX, pct))
 
 
-def _further_fame_ceiling(db: Any, profile: TasteProfile) -> Optional[float]:
+def _further_fame_ceiling(db: Any, profile: TasteProfile, ctx: Optional[_RowCtx] = None) -> Optional[float]:
     """Fame ceiling for "Further out": the 60th percentile fame score of the user's own artists; None when unknown."""
     mbids = [m for m in (_cached_mbid(db, n, None) for n, _w in profile.artists[:_FURTHER_TASTE_ARTISTS]) if m]
-    scores = sorted(f.score for f in fame_of(db, mbids).values()) if mbids else []
+    scores = sorted(
+        f.score for f in fame_of(
+            db, mbids, allow_network=not (ctx and ctx.cache_only), budget=ctx.fame_budget if ctx else None
+        ).values()
+    ) if mbids else []
     return scores[int(0.6 * (len(scores) - 1))] if scores else None
 
 
@@ -1339,6 +1345,7 @@ def _build_further_row(
         per_seed=_RELATED_FETCH_LIMIT,
         drop=lambda cleans: _library_clean_names(db, cleans, config=config),
         popularity=True,
+        fame_budget=ctx.fame_budget,
         prepool=200,
         cf_artists=ctx.cf_artists,
         fresh_keys=ctx.fresh,
@@ -1350,7 +1357,7 @@ def _build_further_row(
     ]
     ceiling = _further_ceiling(db, profile)
     picks = [p for p in picks if p.listeners is not None and p.listeners <= ceiling]
-    fame_ceiling = _further_fame_ceiling(db, profile)
+    fame_ceiling = _further_fame_ceiling(db, profile, ctx)
     picks = [
         p for p in picks
         if not (p.wiki_langs is not None and p.wiki_langs >= _FURTHER_ALWAYS_DROP_WIKI_LANGS)
