@@ -835,7 +835,9 @@ class DiscoveryClient:
                 return l2_data
 
         result: Optional[dict[str, Any]] = None
-        if clean_id.startswith("deezer:artist:"):
+        if clean_id.startswith("musicbrainz:artist:"):
+            result = self._get_musicbrainz_artist_details(clean_id.removeprefix("musicbrainz:artist:"))
+        elif clean_id.startswith("deezer:artist:"):
             num_id = clean_id.removeprefix("deezer:artist:")
             result = self._get_deezer_artist_details(num_id)
         elif clean_id.startswith("itunes:artist:"):
@@ -858,6 +860,59 @@ class DiscoveryClient:
             self._persist_l2(cache_key, "deezer_artist", result, TTL_DEEZER_ARTIST)
 
         return result
+
+    def _get_musicbrainz_artist_details(self, mbid: str) -> Optional[dict[str, Any]]:
+        """Artist page data from MusicBrainz (keyless): name, discography grouped by release type, picture."""
+        mbid = mbid.strip()
+        if not mbid or self._store is None:
+            return None
+        from trackseerr.mb_metadata_store import get_shared_enricher
+        from trackseerr.similar_artists import artist_picture
+
+        db = self._store.db
+        try:
+            enricher = get_shared_enricher(db)
+            details = enricher.get_artist_details(mbid)
+            if not details or not details.get("name"):
+                return None
+            groups = enricher.get_artist_discography(mbid)
+            name = str(details["name"]).strip()
+            image_url = artist_picture(db, self, name, mbid)
+        except (requests.RequestException, ValueError, TypeError, KeyError, AttributeError) as exc:
+            logger.warning("Error fetching MusicBrainz artist %s: %s", mbid, exc)
+            return None
+
+        buckets: dict[str, list[dict[str, Any]]] = {"albums": [], "singles_eps": [], "compilations": []}
+        for rg in groups or []:
+            if not isinstance(rg, dict) or not rg.get("id") or not rg.get("title"):
+                continue
+            kind = str(rg.get("album_type") or "album")
+            title = str(rg["title"]).strip()
+            item = {
+                "id": f"musicbrainz:release-group:{rg['id']}",
+                "item_type": "album",
+                "title": title,
+                "artist": name,
+                "album": title,
+                "cover_url": f"https://coverartarchive.org/release-group/{rg['id']}/front-250",
+                "release_date": normalize_release_date(rg.get("first_release_date")),
+                "record_type": kind,
+                "track_count": None,
+            }
+            if kind in ("single", "ep"):
+                buckets["singles_eps"].append(item)
+            elif kind == "compilation":
+                buckets["compilations"].append(item)
+            else:
+                buckets["albums"].append(item)
+        return {
+            "id": f"musicbrainz:artist:{mbid}",
+            "name": name,
+            "image_url": image_url,
+            "nb_album": sum(len(v) for v in buckets.values()),
+            "nb_fan": 0,
+            **buckets,
+        }
 
     # -------------------------------------------------------------------------
     # Internal Helpers

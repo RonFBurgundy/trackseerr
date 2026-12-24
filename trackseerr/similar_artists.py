@@ -281,6 +281,15 @@ def artist_top_tracks(db: Any, discovery: Any, name: str, mbid: Optional[str] = 
     return _run_top("Deezer top tracks", _deezer_top, discovery, name, limit)
 
 
+def artist_picture(db: Any, discovery: Any, name: str, mbid: Optional[str] = None) -> Optional[str]:
+    """Keyless artist image: the cover of the release behind their most popular recording, or None."""
+    tracks = artist_top_tracks(db, discovery, name, mbid, limit=1)
+    for t in tracks:
+        if t.cover_url:
+            return t.cover_url
+    return None
+
+
 def _itunes_artist(discovery: Any, name: str) -> Optional[dict[str, Optional[str]]]:
     # _search_itunes has no artist entity; album results carry the artist name and artist_discovery_id.
     want = clean_library_name(name)

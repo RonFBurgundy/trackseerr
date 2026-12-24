@@ -187,6 +187,16 @@ def test_top_tracks_falls_back_to_deezer(db):
     assert out == [sa.TopTrack("Dz Song", "Seed Band", "Dz LP")]
 
 
+def test_artist_picture_from_top_recording(db):
+    rows = [{"recording_name": "Song", "artist_name": "Seed Band", "caa_release_mbid": "rel", "caa_id": 55}]
+    with patch.object(sa, "get_shared_enricher", return_value=_enricher()), patch.object(sa, "get_json", return_value=rows):
+        assert sa.artist_picture(db, MagicMock(), "Seed Band", SEED) == "https://coverartarchive.org/release/rel/55-250.jpg"
+    with patch.object(sa, "get_shared_enricher", return_value=_enricher()), patch.object(
+        sa, "get_json", return_value=[{"recording_name": "Bare", "artist_name": "Other"}]
+    ):
+        assert sa.artist_picture(db, MagicMock(), "Other", "other-mbid") is None
+
+
 def test_resolve_discovery_artist_deezer_then_itunes():
     discovery = MagicMock()
     discovery.search_artist.return_value = {"id": "deezer:artist:13", "image_url": "http://img"}

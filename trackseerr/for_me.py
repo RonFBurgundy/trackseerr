@@ -27,7 +27,7 @@ from trackseerr.library_manager import MODE_LIDARR, build_lidarr_client, get_lib
 from trackseerr.library_monitoring import album_in_metadata_profile, normalize_secondary_types
 from trackseerr.lidarr_release import titles_match
 from trackseerr.listening_playlists import lastfm_top_tracks, listenbrainz_picks, listenbrainz_recommendations
-from trackseerr.similar_artists import resolve_discovery_artist, similar_artists
+from trackseerr.similar_artists import artist_picture, resolve_discovery_artist, similar_artists
 from trackseerr.storage_common import clean_library_name
 from trackseerr.taste_profile import TasteProfile, build_taste_profile
 from trackseerr.text_fold import genre_key
@@ -157,11 +157,15 @@ def _in_native_library(db: Any, rel: dict[str, Any]) -> bool:
     return bool(deezer_id and db.get_library_artist_by_foreign_id(f"deezer:artist:{deezer_id}") is not None)
 
 
-def _candidate_card(discovery: Any, rel: dict[str, Any], name: str) -> Optional[dict[str, Any]]:
+def _candidate_card(db: Any, discovery: Any, rel: dict[str, Any], name: str) -> Optional[dict[str, Any]]:
     """Build the artist card for a kept candidate, resolving a discovery id when it has no Deezer id."""
     deezer_id = str(rel.get("deezer_id") or "").strip()
     if deezer_id:
         return _artist_card(f"deezer:artist:{deezer_id}", name, rel.get("picture"), _reason_for(rel))
+    mbid = str(rel.get("mbid") or "").strip()
+    if mbid:
+        picture = rel.get("picture") or artist_picture(db, discovery, name, mbid)
+        return _artist_card(f"musicbrainz:artist:{mbid}", name, picture, _reason_for(rel))
     resolved = resolve_discovery_artist(discovery, name)
     if not resolved or not resolved.get("id"):
         return None
@@ -243,7 +247,7 @@ def _filter_artist_candidates(
             continue
         if find_exclusion(db, artist=name) is not None:
             continue
-        card = _candidate_card(discovery, rel, name)
+        card = _candidate_card(db, discovery, rel, name)
         if card is None:
             continue
         local_seen.add(clean)

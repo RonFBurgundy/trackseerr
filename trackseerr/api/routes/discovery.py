@@ -1387,7 +1387,7 @@ def get_artist_profile(
 ) -> dict[str, Any]:
     """Unified artist profile: top tracks plus the full discography merged with what the library owns.
 
-    Pass exactly one of ``discovery_id`` (``deezer:artist:<n>`` / ``itunes:artist:<n>``) or ``library_artist_id``.
+    Pass exactly one of ``discovery_id`` (``deezer:artist:<n>`` / ``itunes:artist:<n>`` / ``musicbrainz:artist:<mbid>``) or ``library_artist_id``.
     Admins get the full profile; everyone else gets library-free fields only (see ``shape_for_requester``).
     Library data survives a Deezer or MusicBrainz failure (empty discography, ``link_confidence: "none"``).
     """

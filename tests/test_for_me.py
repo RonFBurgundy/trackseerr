@@ -1110,7 +1110,7 @@ def test_because_row_uses_similar_artists(db: Database, config: Config, user: di
 def test_candidate_without_deezer_id_resolves_itunes(db: Database, config: Config, user: dict, monkeypatch) -> None:
     _no_lists(monkeypatch)
     _seed_listens(db, user)
-    monkeypatch.setattr(for_me, "similar_artists", MagicMock(return_value=[_sim("Itunes Only", mbid="m-1")]))
+    monkeypatch.setattr(for_me, "similar_artists", MagicMock(return_value=[_sim("Itunes Only")]))
     resolve = MagicMock(return_value={"id": "itunes:artist:555", "picture": None})
     monkeypatch.setattr(for_me, "resolve_discovery_artist", resolve)
     rows = for_me.build_rows(db, config, MagicMock(), user)
@@ -1118,6 +1118,32 @@ def test_candidate_without_deezer_id_resolves_itunes(db: Database, config: Confi
     assert item["id"] == "itunes:artist:555"
     assert item["artist_discovery_id"] == "itunes:artist:555"
     assert item["cover_url"] is None
+
+
+def test_card_uses_musicbrainz_id_without_search(db: Database, config: Config, user: dict, monkeypatch) -> None:
+    _no_lists(monkeypatch)
+    _seed_listens(db, user)
+    monkeypatch.setattr(for_me, "similar_artists", MagicMock(return_value=[_sim("Mb Only", mbid="m-9")]))
+    resolve = MagicMock()
+    monkeypatch.setattr(for_me, "resolve_discovery_artist", resolve)
+    monkeypatch.setattr(for_me, "artist_picture", MagicMock(return_value="https://img/mb.jpg"))
+    rows = for_me.build_rows(db, config, MagicMock(), user)
+    item = next(r for r in rows if r["key"] == "because:0")["items"][0]
+    assert item["id"] == "musicbrainz:artist:m-9"
+    assert item["artist_discovery_id"] == "musicbrainz:artist:m-9"
+    assert item["cover_url"] == "https://img/mb.jpg"
+    resolve.assert_not_called()
+
+
+def test_card_without_mbid_still_resolves(db: Database, config: Config, user: dict, monkeypatch) -> None:
+    _no_lists(monkeypatch)
+    _seed_listens(db, user)
+    monkeypatch.setattr(for_me, "similar_artists", MagicMock(return_value=[_sim("No Ids")]))
+    resolve = MagicMock(return_value={"id": "itunes:artist:7", "picture": None})
+    monkeypatch.setattr(for_me, "resolve_discovery_artist", resolve)
+    rows = for_me.build_rows(db, config, MagicMock(), user)
+    assert next(r for r in rows if r["key"] == "because:0")["items"][0]["id"] == "itunes:artist:7"
+    resolve.assert_called_once()
 
 
 def test_unresolvable_candidate_skipped(db: Database, config: Config, user: dict, monkeypatch) -> None:

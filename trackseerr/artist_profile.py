@@ -16,7 +16,7 @@ from typing import Any, Optional
 
 import requests
 
-from trackseerr import artist_links, lidarr_library
+from trackseerr import artist_links, lidarr_library, similar_artists
 from trackseerr.artist_links import ArtistLink, LibraryIndex, LidarrLibraryIndex, NativeLibraryIndex
 from trackseerr.clients.lidarr import LidarrApiError, LidarrClient, LidarrNotFound
 from trackseerr.library_manager import MODE_LIDARR, get_library_mode
@@ -268,8 +268,27 @@ def match_discography(
 # ---------------------------------------------------------------------------------------------------- profile
 
 
-def _fetch_top_tracks(discovery: Any, discovery_id: Optional[str]) -> list[dict[str, Any]]:
-    """Deezer top tracks (up to 10) raw items; [] for non-Deezer ids or when Deezer fails."""
+def _musicbrainz_top_tracks(db: Any, discovery: Any, discovery_id: str) -> list[dict[str, Any]]:
+    mbid = discovery_id.removeprefix("musicbrainz:artist:")
+    name = ""
+    try:
+        details = discovery.get_artist_details(discovery_id)
+        name = str((details or {}).get("name") or "")
+        tracks = similar_artists.artist_top_tracks(db, discovery, name, mbid, limit=TOP_TRACKS_LIMIT)
+    except (requests.RequestException, ValueError) as exc:
+        logger.warning("Top tracks unavailable for %s: %s", discovery_id, exc)
+        return []
+    return [
+        {"id": f"musicbrainz:recording:{t.recording_mbid}" if t.recording_mbid else None,
+         "title": t.title, "album": t.album, "duration": None, "preview_url": None}
+        for t in tracks
+    ]
+
+
+def _fetch_top_tracks(db: Any, discovery: Any, discovery_id: Optional[str]) -> list[dict[str, Any]]:
+    """Top tracks (up to 10) raw items: Deezer, or MusicBrainz/ListenBrainz for ``musicbrainz:artist:`` ids."""
+    if discovery_id and discovery_id.startswith("musicbrainz:artist:"):
+        return _musicbrainz_top_tracks(db, discovery, discovery_id)
     if not discovery_id or not discovery_id.startswith("deezer:artist:"):
         return []
     try:
@@ -301,8 +320,8 @@ def _shape_top_tracks(raw: list[dict[str, Any]], annotate: Any) -> list[dict[str
     return result
 
 
-def _top_tracks(discovery: Any, discovery_id: Optional[str], annotate: Any) -> list[dict[str, Any]]:
-    return _shape_top_tracks(_fetch_top_tracks(discovery, discovery_id), annotate)
+def _top_tracks(db: Any, discovery: Any, discovery_id: Optional[str], annotate: Any) -> list[dict[str, Any]]:
+    return _shape_top_tracks(_fetch_top_tracks(db, discovery, discovery_id), annotate)
 
 
 def _fetch_details(discovery: Any, discovery_id: str) -> Optional[dict[str, Any]]:
@@ -314,13 +333,13 @@ def _fetch_details(discovery: Any, discovery_id: str) -> Optional[dict[str, Any]
 
 
 def _fetch_details_and_top(
-    discovery: Any, discovery_id: Optional[str]
+    db: Any, discovery: Any, discovery_id: Optional[str]
 ) -> tuple[Optional[dict[str, Any]], list[dict[str, Any]]]:
     if not discovery_id:
         return None, []
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
         fut_details = executor.submit(_fetch_details, discovery, discovery_id)
-        fut_top = executor.submit(_fetch_top_tracks, discovery, discovery_id)
+        fut_top = executor.submit(_fetch_top_tracks, db, discovery, discovery_id)
         details = fut_details.result()
         top_raw = fut_top.result()
     return details, top_raw
@@ -402,7 +421,7 @@ def build_profile(  # noqa: C901
 
     if discovery_id:
         prefetch_id = discovery_id
-        details, prefetched_raw = _fetch_details_and_top(discovery, discovery_id)
+        details, prefetched_raw = _fetch_details_and_top(db, discovery, discovery_id)
         if index is not None:
             link = artist_links.resolve_from_discovery(db, discovery, discovery_id, library=index, details=details)
         else:
@@ -417,7 +436,7 @@ def build_profile(  # noqa: C901
             return None
         if link.discovery_id:
             prefetch_id = link.discovery_id
-            details, prefetched_raw = _fetch_details_and_top(discovery, link.discovery_id)
+            details, prefetched_raw = _fetch_details_and_top(db, discovery, link.discovery_id)
 
     library_data = None
     if source is not None and link.library_artist_id:
@@ -426,7 +445,7 @@ def build_profile(  # noqa: C901
     effective_discovery_id = link.discovery_id or discovery_id
     if effective_discovery_id != prefetch_id:
         if effective_discovery_id:
-            details, prefetched_raw = _fetch_details_and_top(discovery, effective_discovery_id)
+            details, prefetched_raw = _fetch_details_and_top(db, discovery, effective_discovery_id)
         else:
             details, prefetched_raw = None, []
 
@@ -481,7 +500,7 @@ def warm_profile_cache(db: Database, discovery: Any, library_artist_id: str) -> 
         if not link.discovery_id:
             return False
         discovery.get_artist_details(link.discovery_id)
-        _fetch_top_tracks(discovery, link.discovery_id)
+        _fetch_top_tracks(db, discovery, link.discovery_id)
         return True
     except (requests.RequestException, ValueError) as exc:
         logger.warning("warm_profile_cache failed for %s: %s", library_artist_id, exc)
