@@ -156,6 +156,11 @@ def _track_availability(
 ) -> Optional[dict[str, Any]]:
     artist_row = _artist_row(db, artist_clean, fid)
     track_row = None
+    recording_id = fid.removeprefix("musicbrainz:recording:") if fid and fid.startswith("musicbrainz:recording:") else ""
+    if recording_id:
+        by_recording = db.get_library_track_by_mb_recording_id(recording_id)
+        if by_recording and db.get_library_file_for_track(by_recording["id"]):
+            return _build_track_availability(db, by_recording)
     if artist_row and album_clean:
         album_row = db.get_library_album_by_title(artist_row["id"], album_clean)
         if album_row:
