@@ -162,14 +162,6 @@ export interface TestIndexerPayload {
 export type SystemStatusInfo = Schema<'SystemStatusResponse'>;
 export type SystemUpdateInfo = Schema<'SystemUpdateResponse'>;
 
-export interface AudioPreviewTrack {
-  id: string;
-  title: string;
-  artist: string;
-  cover_url?: string;
-  preview_url: string;
-}
-
 export type ScanStatus = Schema<'ScanStatus'>;
 
 /** Lidarr migration job state: running counts only, the backend sends no totals to compute a percentage from. */

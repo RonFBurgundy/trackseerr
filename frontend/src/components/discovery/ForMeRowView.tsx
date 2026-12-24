@@ -1,6 +1,6 @@
 import React from 'react';
 import { ArrowLeft } from 'lucide-react';
-import type { AudioPreviewTrack, DiscoveryItem, DiscoveryStatus } from '@/types/models';
+import type { DiscoveryItem, DiscoveryStatus } from '@/types/models';
 import { useForMeRow } from '@/hooks/useForMe';
 import { useGemRowTracking } from '@/hooks/useGemEvents';
 import { isHiddenByFeedback, type CardFeedbackHandler } from '@/hooks/useDiscoverFeedback';
@@ -13,11 +13,8 @@ export interface ForMeRowViewProps {
   onBack: () => void;
   requestedIds: ReadonlyMap<string, DiscoveryStatus>;
   requestingId: string | null;
-  currentPreviewTrackId?: string;
-  isPreviewPlaying?: boolean;
   onOpenItem: (item: DiscoveryItem) => void;
   onRequestClick: (e: React.MouseEvent, item: DiscoveryItem) => void;
-  onPlayTrack: (track: AudioPreviewTrack) => void;
   onOpenArtist: (discoveryId: string) => void;
   onFeedback?: CardFeedbackHandler;
   /** Lowercased names of artists hidden this session; their cards are not shown. */
@@ -33,11 +30,8 @@ export const ForMeRowView: React.FC<ForMeRowViewProps> = ({
   onBack,
   requestedIds,
   requestingId,
-  currentPreviewTrackId,
-  isPreviewPlaying = false,
   onOpenItem,
   onRequestClick,
-  onPlayTrack,
   onOpenArtist,
   onFeedback,
   hiddenArtists,
@@ -82,17 +76,14 @@ export const ForMeRowView: React.FC<ForMeRowViewProps> = ({
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4">
           {items.map((item) => {
             const { status } = resolveItemStatus(item, requestedIds, requestingId === item.id);
-            const isPlayingThis = currentPreviewTrackId === item.id && isPreviewPlaying;
 
             return (
               <div key={item.id} ref={tracked.trackCard(item)} className="min-w-0">
                 <DiscoveryCard
                   item={item}
                   status={status}
-                  isPlayingThis={isPlayingThis}
                   onOpen={tracked.onOpenItem}
                   onRequest={tracked.onRequestClick}
-                  onPlay={onPlayTrack}
                   onOpenArtist={tracked.onOpenArtist}
                   onFeedback={tracked.onFeedback}
                   isAdmin={isAdmin}

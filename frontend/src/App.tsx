@@ -4,7 +4,6 @@ import type { ArtistDiscographyAlbum, DiscoveryItem, DiscoveryStatus, Playlist, 
 import type { ListMonitorMode } from '@/types/importLists';
 import {
   useAuth,
-  useAudioPlayer,
   useDiscovery,
   useRequests,
   toRequestForeignId,
@@ -40,7 +39,6 @@ import {
   RefreshBinding,
   gateRoute,
   routesEqual,
-  AudioPlayerBar,
   ObsidianModal,
   TapeDeckButton,
   MachinedCard,
@@ -136,7 +134,6 @@ const MainApp: React.FC = () => {
           accountHook.account.mfa_required &&
           !accountHook.account.mfa_enabled
       ));
-  const audioPlayer = useAudioPlayer();
   const discovery = useDiscovery(auth.isAuthenticated);
   // Optimistic request statuses keyed by discovery item id; cleared when rejected, deleted, or superseded by server data.
   const [requestStatuses, setRequestStatuses] = useState<Map<string, DiscoveryStatus>>(new Map());
@@ -297,7 +294,6 @@ const MainApp: React.FC = () => {
   const handleRequestItem = async (item: DiscoveryItem, options?: RequestItemOptions): Promise<DiscoveryStatus> => {
     const created = await requestsHook.submitRequest({
       id: item.id,
-      preview_url: item.preview_url ?? undefined,
       release_date: item.release_date ?? undefined,
       title: item.title,
       artist: item.artist ?? '',
@@ -456,8 +452,8 @@ const MainApp: React.FC = () => {
       <main
         ref={mainRef}
         className="relative flex flex-col flex-1 min-h-0 overflow-hidden px-4 sm:px-6 pt-4"
-        // Bottom room: the safe-area inset, plus the audio bar while a preview is loaded. Lists size to this edge.
-        style={{ paddingBottom: `calc(${audioPlayer.currentTrack ? '6.5rem' : '1rem'} + env(safe-area-inset-bottom, 0px))` }}
+        // Bottom room: the safe-area inset. Lists size to this edge.
+        style={{ paddingBottom: 'calc(1rem + env(safe-area-inset-bottom, 0px))' }}
       >
         <PullRefreshIndicator {...pull} />
         {auth.isLoading ? (
@@ -598,9 +594,6 @@ const MainApp: React.FC = () => {
                   onNavigateUp={navigateUp}
                   isAdmin={auth.canUseAdminUi}
                   currentUserId={auth.user?.id}
-                  onPlayTrack={audioPlayer.play}
-                  currentPreviewTrackId={audioPlayer.currentTrack?.id}
-                  isPreviewPlaying={audioPlayer.isPlaying}
                   onRequest={async (item, options) => {
                     await handleRequestItem(item, options);
                   }}
@@ -641,9 +634,6 @@ const MainApp: React.FC = () => {
                   libraryHook={libraryHook}
                   issuesHook={issuesHook}
                   isAdmin={auth.canUseAdminUi}
-                  onPlayTrack={audioPlayer.play}
-                  currentPreviewTrackId={audioPlayer.currentTrack?.id}
-                  isPreviewPlaying={audioPlayer.isPlaying}
                   requestedIds={requestStatuses}
                   onDropOptimistic={dropRequestStatuses}
                   users={users}
@@ -725,17 +715,6 @@ const MainApp: React.FC = () => {
         )}
       </main>
 
-      {/* Persistent Audio Player Bar */}
-      <AudioPlayerBar
-        currentTrack={audioPlayer.currentTrack}
-        isPlaying={audioPlayer.isPlaying}
-        progress={audioPlayer.progress}
-        duration={audioPlayer.duration}
-        currentTime={audioPlayer.currentTime}
-        onToggle={audioPlayer.toggle}
-        onStop={audioPlayer.stop}
-        onSeek={audioPlayer.seek}
-      />
 
       {/* Plex Sign-In Modal */}
       <ObsidianModal

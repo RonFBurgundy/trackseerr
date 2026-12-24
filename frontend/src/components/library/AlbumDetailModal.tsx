@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef } from 'react';
-import { Disc, ExternalLink, Loader2, MoreHorizontal, ShoppingBag, User } from 'lucide-react';
+import { Disc, ExternalLink, Headphones, Loader2, MoreHorizontal, ShoppingBag, User } from 'lucide-react';
 import type { AlbumItem } from '@/types/models';
 import { MEDIA_ISSUE_TYPES } from '@/types/models';
 import { useAlbumTracks } from '@/hooks/useAlbumTracks';
@@ -161,7 +161,12 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
       buyMenuItems.push({
         key: `store-${link.store}-${link.url}`,
         label: link.label,
-        icon: <ExternalLink className="h-3.5 w-3.5 text-[#e599cf]" />,
+        icon: link.listen ? (
+          <Headphones className="h-3.5 w-3.5 text-[#e599cf]" />
+        ) : (
+          <ExternalLink className="h-3.5 w-3.5 text-[#e599cf]" />
+        ),
+        title: link.listen ? 'Has previews' : undefined,
         onSelect: () => {
           window.open(link.url, '_blank', 'noopener,noreferrer');
         },

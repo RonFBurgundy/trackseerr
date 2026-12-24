@@ -15,7 +15,6 @@ import type {
   ArtistProfileAlbum,
   ArtistProfileLibraryOnly,
   ArtistProfileTrack,
-  AudioPreviewTrack,
   DiscoveryItem,
   DiscoveryStatus,
 } from '@/types/models';
@@ -44,9 +43,6 @@ export interface ArtistProfileViewProps {
   onOpenAlbum: (item: DiscoveryItem) => void;
   /** Opens the track detail modal for a top track. */
   onOpenTrack: (item: DiscoveryItem) => void;
-  onPlayTrack: (track: AudioPreviewTrack) => void;
-  currentPreviewTrackId?: string;
-  isPreviewPlaying: boolean;
   onRequest: (item: DiscoveryItem) => Promise<void>;
   onRequestDiscography: (artist: string, albums: ArtistDiscographyAlbum[]) => Promise<void>;
   requestedIds: ReadonlyMap<string, DiscoveryStatus>;
@@ -197,9 +193,6 @@ export const ArtistProfileView: React.FC<ArtistProfileViewProps> = ({
   onToast,
   onOpenAlbum,
   onOpenTrack,
-  onPlayTrack,
-  currentPreviewTrackId,
-  isPreviewPlaying,
   onRequest,
   onRequestDiscography,
   requestedIds,
@@ -284,13 +277,6 @@ export const ArtistProfileView: React.FC<ArtistProfileViewProps> = ({
     [requestItem]
   );
 
-  const handlePlay = useCallback(
-    (track: ArtistProfileTrack): void => {
-      if (!track.preview_url) return;
-      onPlayTrack({ id: track.id, title: track.title, artist: artistName, cover_url: artistImage, preview_url: track.preview_url });
-    },
-    [onPlayTrack, artistName, artistImage]
-  );
 
   const handleOpenTrack = useCallback(
     (track: ArtistProfileTrack): void => {
@@ -379,8 +365,6 @@ export const ArtistProfileView: React.FC<ArtistProfileViewProps> = ({
                   status={effectiveStatus(track.status, track.id, requestedIds, track.request_id, track.request_status)}
                   busy={busyIds.has(track.id)}
                   isAdmin={isAdmin}
-                  isPlaying={isPreviewPlaying && currentPreviewTrackId === track.id}
-                  onPlay={handlePlay}
                   onRequest={handleRequestTrack}
                   onOpen={handleOpenTrack}
                 />

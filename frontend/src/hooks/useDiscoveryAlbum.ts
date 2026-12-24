@@ -8,7 +8,6 @@ export interface DiscoveryAlbumTrack {
   duration_seconds?: number;
   track_number?: number;
   disc_number?: number;
-  preview_url?: string;
   status?: DiscoveryStatus;
   request_id?: string | null;
   request_status?: string | null;

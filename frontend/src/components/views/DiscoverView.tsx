@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import type { ArtistDiscographyAlbum, DiscoveryItem, DiscoveryStatus, AudioPreviewTrack, RequestItemOptions } from '@/types/models';
+import type { ArtistDiscographyAlbum, DiscoveryItem, DiscoveryStatus, RequestItemOptions } from '@/types/models';
 import {
   ArtistProfileView,
   DiscoveryAlbumModal,
@@ -44,9 +44,6 @@ export interface DiscoverViewProps {
   /** Library links and chips on the profile render only for admins. */
   isAdmin: boolean;
   currentUserId?: string;
-  onPlayTrack: (track: AudioPreviewTrack) => void;
-  currentPreviewTrackId?: string;
-  isPreviewPlaying?: boolean;
   onRequest: (item: DiscoveryItem, options?: RequestItemOptions) => Promise<void>;
   /** POST /api/requests/batch with kind=discography. Throws the server's quota/duplicate message. */
   onRequestDiscography: (artist: string, albums: ArtistDiscographyAlbum[]) => Promise<void>;
@@ -69,9 +66,6 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   onNavigateUp,
   isAdmin,
   currentUserId,
-  onPlayTrack,
-  currentPreviewTrackId,
-  isPreviewPlaying = false,
   onRequest,
   onRequestDiscography,
   requestedIds,
@@ -225,11 +219,8 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
       isLoading={album.isLoading}
       requestedIds={requestedIds}
       requestingId={requestingId}
-      currentPreviewTrackId={currentPreviewTrackId}
-      isPreviewPlaying={isPreviewPlaying}
       issuesHook={issuesHook}
       onClose={closeAlbum}
-      onPlayTrack={onPlayTrack}
       onRequestAlbum={() => void requestWithBusy(current)}
       onRequestTrack={(item) => void requestWithBusy(item)}
       onOpenTrack={(item) => void openTrack(item)}
@@ -250,11 +241,8 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
       error={trackDetail.error}
       requestedIds={requestedIds}
       requestingId={requestingId}
-      currentPreviewTrackId={currentPreviewTrackId}
-      isPreviewPlaying={isPreviewPlaying}
       issuesHook={issuesHook}
       onClose={closeTrack}
-      onPlayTrack={onPlayTrack}
       onRequestTrack={(item) => void requestWithBusy(item)}
       onRequestAlbum={(item) => void requestWithBusy(item)}
       onOpenArtist={openArtist}
@@ -278,9 +266,6 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
           onToast={showToast}
           onOpenAlbum={handleOpenItem}
           onOpenTrack={(item) => void openTrack(item)}
-          onPlayTrack={onPlayTrack}
-          currentPreviewTrackId={currentPreviewTrackId}
-          isPreviewPlaying={isPreviewPlaying}
           onRequest={onRequest}
           onRequestDiscography={onRequestDiscography}
           requestedIds={requestedIds}
@@ -346,11 +331,8 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             onBack={() => onNavigateUp(DISCOVER_HOME)}
             requestedIds={requestedIds}
             requestingId={requestingId}
-            currentPreviewTrackId={currentPreviewTrackId}
-            isPreviewPlaying={isPreviewPlaying}
             onOpenItem={handleOpenItem}
             onRequestClick={handleRequestClick}
-            onPlayTrack={onPlayTrack}
             onOpenArtist={openArtist}
             onFeedback={(item, kind, genre) => void sendFeedback(item, kind, genre)}
             hiddenArtists={hiddenArtists}
@@ -405,11 +387,8 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             loadingMoreByRow={forMe.loadingMore}
             requestedIds={requestedIds}
             requestingId={requestingId}
-            currentPreviewTrackId={currentPreviewTrackId}
-            isPreviewPlaying={isPreviewPlaying}
             onOpenItem={handleOpenItem}
             onRequestClick={handleRequestClick}
-            onPlayTrack={onPlayTrack}
             onOpenArtist={openArtist}
             onFeedback={(item, kind, genre) => void sendFeedback(item, kind, genre)}
             hiddenArtists={hiddenArtists}
@@ -449,17 +428,14 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4">
               {discovery.items.map((item) => {
                 const { status } = resolveItemStatus(item, requestedIds, requestingId === item.id);
-                const isPlayingThis = currentPreviewTrackId === item.id && isPreviewPlaying;
 
                 return (
                   <DiscoveryCard
                     key={item.id}
                     item={item}
                     status={status}
-                    isPlayingThis={isPlayingThis}
                     onOpen={handleOpenItem}
                     onRequest={handleRequestClick}
-                    onPlay={onPlayTrack}
                     onOpenArtist={openArtist}
                     isAdmin={isAdmin}
                   />

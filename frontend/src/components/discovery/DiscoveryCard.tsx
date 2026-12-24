@@ -1,6 +1,6 @@
 import React from 'react';
-import { Play, Pause, Plus, Check, Disc, Loader2 } from 'lucide-react';
-import type { AudioPreviewTrack, DiscoveryItem, DiscoveryStatus } from '@/types/models';
+import { Plus, Check, Disc, Loader2 } from 'lucide-react';
+import type { DiscoveryItem, DiscoveryStatus } from '@/types/models';
 import { MachinedCard, OverflowMenu, StatusChip, TapeDeckButton } from '@/components/ui';
 import { capitalizeGenre, feedbackArtistName, type CardFeedbackHandler } from '@/hooks/useDiscoverFeedback';
 import { ArtistNameLink } from './ArtistNameLink';
@@ -9,10 +9,8 @@ import { describeStatus } from './itemStatus';
 export interface DiscoveryCardProps {
   item: DiscoveryItem;
   status: DiscoveryStatus;
-  isPlayingThis: boolean;
   onOpen: (item: DiscoveryItem) => void;
   onRequest: (e: React.MouseEvent, item: DiscoveryItem) => void;
-  onPlay: (track: AudioPreviewTrack) => void;
   onOpenArtist: (discoveryId: string) => void;
   /** When set, the card shows a menu with "More like", "Not for me" and "Hide {genre}". */
   onFeedback?: CardFeedbackHandler;
@@ -23,10 +21,8 @@ export interface DiscoveryCardProps {
 export const DiscoveryCard: React.FC<DiscoveryCardProps> = React.memo(({
   item,
   status,
-  isPlayingThis,
   onOpen,
   onRequest,
-  onPlay,
   onOpenArtist,
   onFeedback,
   isAdmin = false,
@@ -119,31 +115,6 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = React.memo(({
                 ]}
               />
             </div>
-          )}
-
-          {/* 30s Preview Key Overlay */}
-          {!isArtist && item.preview_url && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onPlay({
-                  id: item.id,
-                  title: item.title,
-                  artist: item.artist ?? '',
-                  cover_url: item.cover_url ?? undefined,
-                  preview_url: item.preview_url!,
-                });
-              }}
-              className="absolute bottom-2 left-2 inline-flex h-9 w-9 items-center justify-center rounded-[3px] bg-black/80 hover:bg-[#e5a00d] text-white hover:text-black border border-[#2a2a2a] shadow-lg transition-colors z-10"
-              aria-label="Toggle 30s preview"
-            >
-              {isPlayingThis ? (
-                <Pause className="h-3.5 w-3.5" />
-              ) : (
-                <Play className="h-3.5 w-3.5 fill-current" />
-              )}
-            </button>
           )}
         </div>
       </div>

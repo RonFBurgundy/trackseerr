@@ -23,3 +23,4 @@ export * from './TasteSetupLine';
 export * from './tasteMapRender';
 export * from './TasteMapCanvas';
 export * from './TasteMapPanel';
+export * from './storeLinkMenuItems';

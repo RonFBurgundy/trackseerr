@@ -3,7 +3,7 @@ import { Disc, Layers, Music, User, X } from 'lucide-react';
 import type { UseLibraryReturn, LibraryTab } from '@/hooks/useLibrary';
 import type { AppRoute, LibraryRoute, NavigateOptions } from '@/hooks/useAppRoute';
 import { useLibraryDrilldown } from '@/hooks/useLibraryDrilldown';
-import type { AlbumItem, ArtistDiscographyAlbum, AudioPreviewTrack, DiscoveryItem, DiscoveryStatus, RequestItemOptions, User as UserModel } from '@/types/models';
+import type { AlbumItem, ArtistDiscographyAlbum, DiscoveryItem, DiscoveryStatus, RequestItemOptions, User as UserModel } from '@/types/models';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { useLibraryManager } from '@/hooks/useLibraryManager';
 import { useLibrarySearch, type LibrarySearchItem } from '@/hooks/useLibrarySearch';
@@ -64,10 +64,7 @@ export interface LibraryViewProps {
   onRequestDiscography: (artist: string, albums: ArtistDiscographyAlbum[]) => Promise<void>;
   /** Admin report keys on the album modal. */
   issuesHook: UseIssuesReturn;
-  /** Preview playback and request state for the release modal on the artist page. */
-  onPlayTrack: (track: AudioPreviewTrack) => void;
-  currentPreviewTrackId?: string;
-  isPreviewPlaying?: boolean;
+  /** Request state for the release modal on the artist page. */
   requestedIds: ReadonlyMap<string, DiscoveryStatus>;
   onDropOptimistic?: (ids: readonly string[]) => void;
   users?: UserModel[];
@@ -94,9 +91,6 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   onRequestItem,
   onRequestDiscography,
   issuesHook,
-  onPlayTrack,
-  currentPreviewTrackId,
-  isPreviewPlaying = false,
   requestedIds,
   onDropOptimistic,
   users = [],
@@ -464,9 +458,6 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             onRequestItem={onRequestItem}
             onRequestDiscography={onRequestDiscography}
             onViewInDiscover={(discoveryId) => onNavigate({ tab: 'discover', artistId: discoveryId })}
-            onPlayTrack={onPlayTrack}
-            currentPreviewTrackId={currentPreviewTrackId}
-            isPreviewPlaying={isPreviewPlaying}
             requestedIds={requestedIds}
             onDropOptimistic={onDropOptimistic}
             issuesHook={issuesHook}

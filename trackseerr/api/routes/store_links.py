@@ -22,6 +22,7 @@ class StoreLinkRecord(ApiModel):
     label: str
     url: str
     kind: Literal["direct", "search"]
+    listen: bool = False
 
 
 class StoreLinksResponse(ApiModel):

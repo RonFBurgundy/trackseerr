@@ -9,6 +9,7 @@ import {
   ExternalLink,
   FileText,
   FileWarning,
+  Headphones,
   Flag,
   FolderInput,
   HardDrive,
@@ -561,7 +562,12 @@ export const ARTIST_TOOLS: readonly ArtistToolDef[] = [
       children: (host.storeLinks ?? []).map((link) => ({
         key: `store-${link.store}-${link.url}`,
         label: link.label,
-        icon: <ExternalLink className={`${ICON} text-[#e599cf]`} />,
+        icon: link.listen ? (
+          <Headphones className={`${ICON} text-[#e599cf]`} />
+        ) : (
+          <ExternalLink className={`${ICON} text-[#e599cf]`} />
+        ),
+        title: link.listen ? 'Has previews' : undefined,
         onSelect: () => {
           window.open(link.url, '_blank', 'noopener,noreferrer');
         },

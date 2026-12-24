@@ -1,17 +1,18 @@
 import React, { useEffect, useState } from 'react';
-import { ExternalLink, Pause, Play, ShoppingBag } from 'lucide-react';
-import { CassetteLoader, ExternalLinkKey, MonitorLed, ObsidianModal, OverflowMenu, TapeDeckButton, type OverflowMenuItem } from '@/components/ui';
+import { ExternalLink, ShoppingBag } from 'lucide-react';
+import { CassetteLoader, ExternalLinkKey, MonitorLed, ObsidianModal, OverflowMenu, type OverflowMenuItem } from '@/components/ui';
 import { useStoreLinks } from '@/hooks/useStoreLinks';
 import { useServerLinks } from '@/hooks/useServerLinks';
 import { formatCalendarDate } from '@/components/lists';
 import { IssueReportButton } from '@/components/issues';
 import type { UseIssuesReturn } from '@/hooks/useIssues';
 import type { DiscoveryAlbumTrack } from '@/hooks/useDiscoveryAlbum';
-import type { AudioPreviewTrack, DiscoveryItem, DiscoveryStatus } from '@/types/models';
+import type { DiscoveryItem, DiscoveryStatus } from '@/types/models';
 import { MEDIA_ISSUE_TYPES } from '@/types/models';
 import { ArtistNameLink } from './ArtistNameLink';
 import { ProfileRequestButton } from './ProfileRequestButton';
 import { ProfileStatusBadge } from './ProfileStatusBadge';
+import { storeLinkMenuItems } from './storeLinkMenuItems';
 import { effectiveStatus, isActiveStatus, isLiveRequest, isOwnedStatus, libraryAlbumIdOf } from './profileItems';
 
 export interface DiscoveryAlbumModalProps {
@@ -20,11 +21,8 @@ export interface DiscoveryAlbumModalProps {
   isLoading: boolean;
   requestedIds: ReadonlyMap<string, DiscoveryStatus>;
   requestingId: string | null;
-  currentPreviewTrackId?: string;
-  isPreviewPlaying: boolean;
   issuesHook: UseIssuesReturn;
   onClose: () => void;
-  onPlayTrack: (track: AudioPreviewTrack) => void;
   onRequestAlbum: () => void;
   onRequestTrack: (item: DiscoveryItem) => void;
   /** Open the track detail modal for a tracklist row. */
@@ -47,11 +45,8 @@ export const DiscoveryAlbumModal: React.FC<DiscoveryAlbumModalProps> = ({
   isLoading,
   requestedIds,
   requestingId,
-  currentPreviewTrackId,
-  isPreviewPlaying,
   issuesHook,
   onClose,
-  onPlayTrack,
   onRequestAlbum,
   onRequestTrack,
   onOpenTrack,
@@ -97,20 +92,7 @@ export const DiscoveryAlbumModal: React.FC<DiscoveryAlbumModalProps> = ({
       },
     });
   }
-  if (storeLinksLoading) {
-    buyItems.push({ key: 'loading-stores', label: 'Loading stores…', disabled: true, onSelect: () => {} });
-  } else {
-    for (const link of storeLinks) {
-      buyItems.push({
-        key: `store-${link.store}-${link.url}`,
-        label: link.label,
-        icon: <ExternalLink className="h-3.5 w-3.5 text-[#e599cf]" />,
-        onSelect: () => {
-          window.open(link.url, '_blank', 'noopener,noreferrer');
-        },
-      });
-    }
-  }
+  buyItems.push(...storeLinkMenuItems(storeLinks, storeLinksLoading));
   const isInLibrary = isOwnedStatus(albumStatus);
   const { links: serverLinks } = useServerLinks('album', isInLibrary ? libraryAlbumId : null, isInLibrary && libraryAlbumId !== null);
   const openInItems: OverflowMenuItem[] = serverLinks.map((link) => ({
@@ -216,14 +198,12 @@ export const DiscoveryAlbumModal: React.FC<DiscoveryAlbumModalProps> = ({
         ) : tracks.length > 0 ? (
           <div className="divide-y divide-[#1f1f1f] overflow-hidden rounded-[4px] border border-[#1f1f1f]">
             {tracks.map((t, idx) => {
-              const isPlaying = currentPreviewTrackId === t.id && isPreviewPlaying;
               const trackItem: DiscoveryItem = {
                 id: t.id,
                 title: t.title,
                 artist: album.artist,
                 album: album.title,
                 cover_url: album.cover_url,
-                preview_url: t.preview_url,
                 release_date: album.release_date,
                 type: 'track',
                 status: t.status,
@@ -244,16 +224,6 @@ export const DiscoveryAlbumModal: React.FC<DiscoveryAlbumModalProps> = ({
                     <span className="truncate text-sm text-neutral-200 hover:text-white">{t.title}</span>
                   </button>
                   <div className="flex flex-shrink-0 items-center gap-2">
-                    {t.preview_url && (
-                      <TapeDeckButton
-                        size="sm"
-                        aria-label={isPlaying ? `Pause preview of ${t.title}` : `Play preview of ${t.title}`}
-                        onClick={() =>
-                          onPlayTrack({ id: t.id, title: t.title, artist: album.artist ?? '', cover_url: album.cover_url ?? undefined, preview_url: t.preview_url ?? '' })
-                        }
-                        icon={isPlaying ? <Pause className="h-3 w-3 text-[#e5a00d]" /> : <Play className="h-3 w-3 fill-current" />}
-                      />
-                    )}
                     {(() => {
                       const rawTrackStatus = effectiveStatus(t.status, t.id, requestedIds, t.request_id, t.request_status);
                       const trackStatus: DiscoveryStatus =

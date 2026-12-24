@@ -1,13 +1,15 @@
 import React from 'react';
-import { Pause, Play } from 'lucide-react';
-import { ObsidianModal, PageLoader, TapeDeckButton } from '@/components/ui';
+import { ShoppingBag } from 'lucide-react';
+import { ObsidianModal, OverflowMenu, PageLoader } from '@/components/ui';
+import { useStoreLinks } from '@/hooks/useStoreLinks';
 import { IssueReportButton } from '@/components/issues';
 import type { UseIssuesReturn } from '@/hooks/useIssues';
-import type { AudioPreviewTrack, DiscoveryItem, DiscoveryStatus, DiscoveryTrackDetail } from '@/types/models';
+import type { DiscoveryItem, DiscoveryStatus, DiscoveryTrackDetail } from '@/types/models';
 import { MEDIA_ISSUE_TYPES } from '@/types/models';
 import { ArtistNameLink } from './ArtistNameLink';
 import { ProfileRequestButton } from './ProfileRequestButton';
 import { ProfileStatusBadge } from './ProfileStatusBadge';
+import { storeLinkMenuItems } from './storeLinkMenuItems';
 import { effectiveStatus, isActiveStatus, isOwnedStatus } from './profileItems';
 
 export interface DiscoveryTrackModalProps {
@@ -18,11 +20,8 @@ export interface DiscoveryTrackModalProps {
   error: string | null;
   requestedIds: ReadonlyMap<string, DiscoveryStatus>;
   requestingId: string | null;
-  currentPreviewTrackId?: string;
-  isPreviewPlaying: boolean;
   issuesHook: UseIssuesReturn;
   onClose: () => void;
-  onPlayTrack: (track: AudioPreviewTrack) => void;
   /** Request this single track (item carries `type: 'track'`). */
   onRequestTrack: (item: DiscoveryItem) => void;
   /** Request the whole album the track is on (item carries `type: 'album'`). */
@@ -58,11 +57,8 @@ export const DiscoveryTrackModal: React.FC<DiscoveryTrackModalProps> = ({
   error,
   requestedIds,
   requestingId,
-  currentPreviewTrackId,
-  isPreviewPlaying,
   issuesHook,
   onClose,
-  onPlayTrack,
   onRequestTrack,
   onRequestAlbum,
   onOpenArtist,
@@ -75,7 +71,6 @@ export const DiscoveryTrackModal: React.FC<DiscoveryTrackModalProps> = ({
   const albumTitle = detail?.album ?? track.album ?? undefined;
   const albumId = detail?.album_discovery_id ?? track.album_discovery_id;
   const cover = detail?.cover_url ?? track.cover_url ?? undefined;
-  const previewUrl = detail?.preview_url ?? track.preview_url ?? undefined;
   const releaseDate = detail?.release_date ?? track.release_date ?? undefined;
 
   const requestId = detail ? detail.request_id : track.request_id;
@@ -91,7 +86,12 @@ export const DiscoveryTrackModal: React.FC<DiscoveryTrackModalProps> = ({
   const effectiveTrackRequestStatus = status === rawTrackStatus ? requestStatus : detail?.album_request_status;
   // Reports are about media we have, so only for tracks that are in the library.
   const canReport = isOwnedStatus(status) || status === 'partial';
-  const isPlaying = currentPreviewTrackId === track.id && isPreviewPlaying;
+
+  const { links: storeLinks, loading: storeLinksLoading } = useStoreLinks(
+    { releaseGroupMbid: null, artist, album: albumTitle ?? null },
+    artist !== ''
+  );
+  const buyItems = storeLinkMenuItems(storeLinks, storeLinksLoading);
 
   const trackItem: DiscoveryItem = {
     id: track.id,
@@ -99,7 +99,6 @@ export const DiscoveryTrackModal: React.FC<DiscoveryTrackModalProps> = ({
     artist,
     album: albumTitle,
     cover_url: cover,
-    preview_url: previewUrl,
     release_date: releaseDate,
     type: 'track',
     artist_discovery_id: artistId,
@@ -134,6 +133,14 @@ export const DiscoveryTrackModal: React.FC<DiscoveryTrackModalProps> = ({
       subtitle={title}
       footer={
         <div className="flex w-full flex-col items-stretch justify-end gap-2 sm:flex-row sm:items-center">
+          <OverflowMenu
+            label="Where to buy"
+            triggerLabel="Where to buy"
+            triggerTone="external"
+            triggerIcon={<ShoppingBag className="h-3.5 w-3.5" />}
+            items={buyItems}
+            className="w-full sm:w-auto"
+          />
           {albumItem && (
             <ProfileRequestButton
               size="md"
@@ -203,16 +210,6 @@ export const DiscoveryTrackModal: React.FC<DiscoveryTrackModalProps> = ({
                   reference={{ discoveryId: track.id, itemType: 'track' }}
                   issuesHook={issuesHook}
                 />
-              )}
-              {previewUrl && (
-                <TapeDeckButton
-                  size="sm"
-                  aria-label={isPlaying ? `Pause preview of ${title}` : `Play preview of ${title}`}
-                  onClick={() => onPlayTrack({ id: track.id, title, artist, cover_url: cover, preview_url: previewUrl })}
-                  icon={isPlaying ? <Pause className="h-3 w-3 text-[#e5a00d]" /> : <Play className="h-3 w-3 fill-current" />}
-                >
-                  Preview
-                </TapeDeckButton>
               )}
             </div>
           </div>
