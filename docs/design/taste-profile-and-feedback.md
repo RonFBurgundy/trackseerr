@@ -208,6 +208,72 @@ It goes in the card's chevron details row, not the cramped end slot.
 Both appear as cards in the existing Concerts section on Discover, using the current concert card, with the reason
 line from phase 4.
 
+## Phase 6: the taste map ("city at night")
+
+**Status:** planned. Build after phases 1-5 have been used on the dev copy for a while.
+
+### What it is
+
+Your taste profile drawn as a city seen from orbit at night: think New York from the space station, or Tokyo in 1986.
+Each genre is an island, and its lights are artists. Bright, dense districts are what you play most. Faint pinpricks
+out at the edges and across the water are artists TrackSeerr thinks you'd like but you don't own yet. Thin lines
+join similar artists, like roads and bridges between districts.
+
+It isn't a new tool. It's a picture of what Discover already uses to pick music for you, and you can steer Discover
+from it.
+
+### Where it lives
+
+A **Feed / Map** toggle at the top of Discover (`SegmentedChoice`, the same control used elsewhere). No new page
+and no new nav entry. The feed stays the default and the accessible way in.
+
+### Look (TrackSeerr's obsidian theme, as a night city)
+
+- **Ground:** the obsidian page background, with a faint scan-line/CRT texture at very low opacity. That's the
+  1986 feel, matching the tape-deck UI.
+- **Your music:** warm sodium-amber lights in the house accent colour (`#e5a00d`). Brightness and density follow
+  play weight, so your core genres glow like a downtown.
+- **To discover:** small cool-white points, dimmer, at the edges of each island and in the water between islands.
+- **Hidden genres:** dark water. Their islands aren't drawn.
+- **Links:** hairline amber lines at low opacity, brighter on hover or tap.
+- **Labels:** genre names in the house mono font, small uppercase, like district names on a map. Artist names only
+  when zoomed in or tapped.
+- **Colour rules:** green and blue are not used on the map. They already mean "in library" and "working on it" in
+  the status lights, so the map keeps to amber and white. No pulsing or animated lights; only a short fade when you
+  zoom.
+
+### How it behaves
+
+- **Window switch:** "30 days / This year / All time" changes the profile window, so you can watch your taste
+  move. The layout stays put; only the brightness changes.
+- **Tap an artist light:** a small card with the reason line ("Like Radiohead"). Your artists open their library
+  page; new ones open the discovery artist page. The same ⋯ actions as Discover cards: More like this, Not for me.
+- **Tap a genre island:** zoom in, with "Like" / "Hide" for that genre (the same feedback as the onboarding chips).
+- **Phone:** pinch to zoom and drag to pan. It opens zoomed out on genre islands only (about 12 islands, 150
+  lights) and adds artist lights as you zoom in.
+
+### Data and layout (kept simple to maintain)
+
+- **One endpoint:** `GET /api/discovery/map?window=30d|365d|all` returns `genres` (name, weight, x, y, radius),
+  `artists` (name, genre, weight, owned, discovery id, reason, x, y) and `links` (pairs with score). It's built
+  from `taste_profile.build_taste_profile` plus the cached `similar_artists` lists, so there are no new sources or
+  keys.
+- **Positions are computed on the server and stay stable.** Genres sit on a spiral by weight. Each artist's spot
+  is seeded from a hash of its name within its genre's island, so the city doesn't rearrange itself between
+  visits. There's no physics simulation and no graph library.
+- **Cached with the Discover snapshot**, rebuilt when it rebuilds. Capped at about 30 genres, 400 artists and 800
+  links.
+- **Drawn on one `<canvas>`** with plain 2D drawing: radial-gradient sprites for the glow, additive blending for
+  dense districts. That needs no new frontend dependency. It goes through a hook (`useTasteMap`) and a presentational
+  `TasteMapCanvas`, following the frontend skill.
+- **Per user:** like everything else in #54, the map shows only the signed-in user's own profile.
+
+### Done when
+
+On the dev copy, each user's map shows their actual top genres as the brightest islands. Tapping a light and using
+More like this / Not for me changes the next Discover build. The map is smooth at 60 fps on a mid-range phone at
+the default zoom.
+
 ## Not doing
 
 - Nothing that needs Last.fm or any paid service; Last.fm is an optional last resort only.
