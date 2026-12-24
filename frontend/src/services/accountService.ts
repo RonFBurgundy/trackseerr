@@ -143,6 +143,12 @@ export async function addTasteFeedback(kind: TasteFeedbackKind, name: string): P
   return apiRequest<TasteSettings>('/api/account/taste/feedback', { method: 'POST', body: { kind, name } });
 }
 
+export type GemEventKind = Schema<'GemEventCreate'>['event'];
+
+export async function postGemEvent(artist: string, event: GemEventKind): Promise<void> {
+  await apiRequest<Schema<'GemEventResponse'>>('/api/account/discovery/gem-events', { method: 'POST', body: { artist, event } });
+}
+
 export async function removeTasteFeedback(kind: TasteFeedbackKind, key: string): Promise<TasteSettings> {
   return apiRequest<TasteSettings>(`/api/account/taste/feedback/${kind}/${encodeURIComponent(key)}`, { method: 'DELETE' });
 }

@@ -2,7 +2,7 @@ import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { RefreshCw, SlidersHorizontal } from 'lucide-react';
 import type { AudioPreviewTrack, DiscoveryItem, DiscoveryStatus, ForMeRow, ForMeSetup } from '@/types/models';
 import { CassetteLoader, MachinedCard, TapeDeckButton } from '@/components/ui';
-import { useFocusedRow, withoutHiddenArtists, type CardFeedbackHandler } from '@/hooks';
+import { useFocusedRow, useGemRowTracking, withoutHiddenArtists, type CardFeedbackHandler } from '@/hooks';
 import { ShowCard, ShowsEmptyLine, SetCityLine } from '@/components/concerts';
 import type { ConcertShow } from '@/types/concerts';
 import { relativeTime } from '@/components/issues/issueFormat';
@@ -108,6 +108,7 @@ const ForMeRowSection: React.FC<ForMeRowSectionProps> = React.memo(({
   isAdmin = false,
 }) => {
   const hasMore = row.total > row.items.length;
+  const tracked = useGemRowTracking(row.key, row.items, { onOpenItem, onRequestClick, onOpenArtist, onFeedback });
 
   const handleNearEnd = useCallback(() => {
     if (hasMore && !isLoadingMore) {
@@ -128,16 +129,16 @@ const ForMeRowSection: React.FC<ForMeRowSectionProps> = React.memo(({
         const isPlayingThis = currentPreviewTrackId === item.id && isPreviewPlaying;
 
         return (
-          <div key={item.id} className="snap-start min-w-0">
+          <div key={item.id} ref={tracked.trackCard(item)} className="snap-start min-w-0">
             <DiscoveryCard
               item={item}
               status={status}
               isPlayingThis={isPlayingThis}
-              onOpen={onOpenItem}
-              onRequest={onRequestClick}
+              onOpen={tracked.onOpenItem}
+              onRequest={tracked.onRequestClick}
               onPlay={onPlayTrack}
-              onOpenArtist={onOpenArtist}
-              onFeedback={onFeedback}
+              onOpenArtist={tracked.onOpenArtist}
+              onFeedback={tracked.onFeedback}
               isAdmin={isAdmin}
               className="h-full"
             />

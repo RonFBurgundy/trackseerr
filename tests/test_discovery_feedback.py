@@ -286,3 +286,25 @@ def test_audit_24_background_build_clears_flag_on_http_error(db, monkeypatch) ->
             break
         time.sleep(0.02)
     assert for_me._BUILDING == set()
+
+
+def test_gem_event_route_records(env) -> None:
+    r = env.tc.post("/api/account/discovery/gem-events", json={"artist": "Cool Band", "event": "opened"}, headers=env.alice)
+    assert r.status_code == 200 and r.json() == {"ok": True}
+    for _ in range(2):  # shown is deduplicated for 24 hours
+        env.tc.post("/api/account/discovery/gem-events", json={"artist": "Cool Band", "event": "shown"}, headers=env.alice)
+    assert env.db.gem_event_counts("u1")[clean_library_name("Cool Band")] == {"opened": 1, "shown": 1}
+
+
+def test_gem_event_route_rejects_unknown_event(env) -> None:
+    r = env.tc.post("/api/account/discovery/gem-events", json={"artist": "Cool Band", "event": "bogus"}, headers=env.alice)
+    assert r.status_code == 422
+    assert env.db.gem_event_counts("u1") == {}
+
+
+def test_gem_event_requires_user(env) -> None:
+    from trackseerr.api.dependencies import get_current_user_or_api_key
+
+    env.tc.app.dependency_overrides[get_current_user_or_api_key] = lambda: {"id": "gateway_service"}
+    r = env.tc.post("/api/account/discovery/gem-events", json={"artist": "Cool Band", "event": "opened"})
+    assert r.status_code == 403

@@ -2,6 +2,7 @@ import React from 'react';
 import { ArrowLeft } from 'lucide-react';
 import type { AudioPreviewTrack, DiscoveryItem, DiscoveryStatus } from '@/types/models';
 import { useForMeRow } from '@/hooks/useForMe';
+import { useGemRowTracking } from '@/hooks/useGemEvents';
 import { isHiddenByFeedback, type CardFeedbackHandler } from '@/hooks/useDiscoverFeedback';
 import { CassetteLoader, TapeDeckButton } from '@/components/ui';
 import { DiscoveryCard } from './DiscoveryCard';
@@ -47,6 +48,7 @@ export const ForMeRowView: React.FC<ForMeRowViewProps> = ({
 }) => {
   const { row, items: allItems, isLoading, error, hasMore, loadMore } = useForMeRow(rowKey, onDropOptimistic, refreshNonce);
   const items = hiddenArtists ? allItems.filter((it) => !isHiddenByFeedback(it, hiddenArtists, hiddenGenres)) : allItems;
+  const tracked = useGemRowTracking(rowKey, items, { onOpenItem, onRequestClick, onOpenArtist, onFeedback });
 
   return (
     <div className="space-y-6">
@@ -83,18 +85,20 @@ export const ForMeRowView: React.FC<ForMeRowViewProps> = ({
             const isPlayingThis = currentPreviewTrackId === item.id && isPreviewPlaying;
 
             return (
-              <DiscoveryCard
-                key={item.id}
-                item={item}
-                status={status}
-                isPlayingThis={isPlayingThis}
-                onOpen={onOpenItem}
-                onRequest={onRequestClick}
-                onPlay={onPlayTrack}
-                onOpenArtist={onOpenArtist}
-                onFeedback={onFeedback}
-                isAdmin={isAdmin}
-              />
+              <div key={item.id} ref={tracked.trackCard(item)} className="min-w-0">
+                <DiscoveryCard
+                  item={item}
+                  status={status}
+                  isPlayingThis={isPlayingThis}
+                  onOpen={tracked.onOpenItem}
+                  onRequest={tracked.onRequestClick}
+                  onPlay={onPlayTrack}
+                  onOpenArtist={tracked.onOpenArtist}
+                  onFeedback={tracked.onFeedback}
+                  isAdmin={isAdmin}
+                  className="h-full"
+                />
+              </div>
             );
           })}
         </div>

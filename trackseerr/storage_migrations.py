@@ -126,6 +126,7 @@ class MigrationsMixin:
                 (135, self._migration_v135),
                 (136, self._migration_v136),
                 (137, self._migration_v137),
+                (138, self._migration_v138),
             ]
 
             applied = 0
@@ -999,6 +1000,20 @@ class MigrationsMixin:
         for col_name, col_def in additions:
             if col_name not in cols:
                 cur.execute(f"ALTER TABLE media_management_settings ADD COLUMN {col_name} {col_def}")
+
+    def _migration_v138(self, cur: sqlite3.Cursor) -> None:
+        """v138: Hidden gems event log (shown/opened/requested/more/hidden/played per user and artist); safe to run twice."""
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS user_gem_events (
+                user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                artist_key TEXT NOT NULL,
+                event TEXT NOT NULL CHECK (event IN ('shown','opened','requested','more','hidden','played')),
+                created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+            )
+            """
+        )
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_user_gem_events_user_artist ON user_gem_events(user_id, artist_key)")
 
     def _migration_v137(self, cur: sqlite3.Cursor) -> None:
         """v137: tailored mixes can focus on chosen genres (included_genres_json); safe to run twice."""

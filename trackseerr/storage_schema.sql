@@ -796,6 +796,8 @@ CREATE TABLE user_saved_shows (user_id TEXT NOT NULL REFERENCES users(id) ON DEL
 CREATE TABLE user_calendar_feeds (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, token_hash TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP));
 CREATE TABLE user_favorite_artists (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, artist_name TEXT NOT NULL, clean_name TEXT NOT NULL, deezer_id TEXT NOT NULL DEFAULT '', image_url TEXT NOT NULL DEFAULT '', position INTEGER NOT NULL, rating INTEGER NOT NULL DEFAULT 5 CHECK (rating BETWEEN 1 AND 5), created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP), PRIMARY KEY (user_id, clean_name));
 CREATE TABLE user_discovery_feedback (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, kind TEXT NOT NULL CHECK (kind IN ('like_genre','hide_genre','more_artist','hide_artist')), target_key TEXT NOT NULL, display_name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP), PRIMARY KEY (user_id, kind, target_key));
+CREATE TABLE user_gem_events (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, artist_key TEXT NOT NULL, event TEXT NOT NULL CHECK (event IN ('shown','opened','requested','more','hidden','played')), created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP));
+CREATE INDEX idx_user_gem_events_user_artist ON user_gem_events(user_id, artist_key);
 CREATE INDEX idx_playlist_targets_user ON playlist_targets(user_id);
 CREATE INDEX idx_missing_tracks_playlist ON missing_tracks(playlist_id);
 CREATE INDEX idx_sessions_user ON sessions(user_id);

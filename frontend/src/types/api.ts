@@ -49,6 +49,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/account/discovery/gem-events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Gem Event
+         * @description Records one Hidden gems view or tap; ``shown`` is deduplicated to one per artist per 24 hours.
+         */
+        post: operations["post_gem_event_api_account_discovery_gem_events_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/account/favorite-artists": {
         parameters: {
             query?: never;
@@ -10590,6 +10610,21 @@ export interface components {
             /** Version Match */
             version_match?: boolean | null;
         };
+        /** GemEventCreate */
+        GemEventCreate: {
+            /** Artist */
+            artist: string;
+            /**
+             * Event
+             * @enum {string}
+             */
+            event: "shown" | "opened" | "requested" | "more" | "hidden" | "played";
+        };
+        /** GemEventResponse */
+        GemEventResponse: {
+            /** Ok */
+            ok: boolean;
+        };
         /** GeneralSettingsModel */
         GeneralSettingsModel: {
             /**
@@ -18463,6 +18498,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CalendarFeedStatus"];
+                };
+            };
+        };
+    };
+    post_gem_event_api_account_discovery_gem_events_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GemEventCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GemEventResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

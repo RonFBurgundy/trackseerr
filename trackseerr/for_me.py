@@ -1192,11 +1192,6 @@ def _build_genre_rows(
     return rows
 
 
-_GEMS_MIN_ITEMS = 6
-GEMS_MAX_LISTENERS = 25_000  # ListenBrainz total_user_count; Radiohead is about 461k
-GEMS_RELAXED_MAX_LISTENERS = 60_000
-
-
 def _build_gems_row(
     db: Any,
     discovery: Any,
@@ -1204,41 +1199,27 @@ def _build_gems_row(
     seen_clean: set[str],
     config: Any,
     ctx: _RowCtx,
+    user_id: str,
 ) -> Optional[dict[str, Any]]:
-    """The "Hidden gems" row: on-genre picks from the least-listened-to third of the scored pool (ListenBrainz listeners)."""
+    """The "Hidden gems" row: never-heard, quality-checked artists next to the user's lesser-known favourites."""
+    from trackseerr import hidden_gems
+
     if not profile.artists:
         return None
-    seeds = list(profile.artists[:_GENRE_SEED_COUNT])
-    seed_clean = {clean_library_name(s) for s, _w in seeds if clean_library_name(s)}
-    pool = _scored_rels(
-        db, discovery, seeds, ctx, mode="deeper", exclude=seed_clean | seen_clean, limit=ROW_LIMIT * 2,
-        min_picks=ROW_LIMIT, popularity=True,
-    )
-    counts = sorted(int(r["listeners"]) for r in pool if r.get("listeners") is not None)
-    if not counts:
+    gems = hidden_gems.build_gems(db, discovery, user_id, profile, ctx.view, ctx, seen_clean=seen_clean)
+    if len(gems) < hidden_gems.GEMS_MIN_ITEMS:
         return None
-    cutoff = counts[(len(counts) - 1) // 3]
-    items: list[dict[str, Any]] = []
-    gems: list[dict[str, Any]] = []
-    for cap in (GEMS_MAX_LISTENERS, GEMS_RELAXED_MAX_LISTENERS):
-        gems = [
-            r for r in pool
-            if r.get("listeners") is not None
-            and int(r["listeners"]) <= min(cutoff, cap)
-            and float(r.get("genre_fit") or 0) > 0
-        ]
-        trial_seen = set(seen_clean)  # the filter records kept names; a failed attempt must not hide them
-        items = _filter_artist_candidates(db, discovery, gems, seed_clean, trial_seen, config=config, pictures=ctx.pictures)
-        if len(items) >= _GEMS_MIN_ITEMS:
-            seen_clean.update(trial_seen)
-            break
-    if len(items) < _GEMS_MIN_ITEMS:
+    seed_clean = {clean_library_name(s) for s, _w in profile.artists[:_GENRE_SEED_COUNT] if clean_library_name(s)}
+    trial_seen = set(seen_clean)  # the filter records kept names; a failed attempt must not hide them
+    items = _filter_artist_candidates(db, discovery, gems, seed_clean, trial_seen, config=config, pictures=ctx.pictures)
+    if len(items) < hidden_gems.GEMS_MIN_ITEMS:
         return None
+    seen_clean.update(trial_seen)
     by_clean = {clean_library_name(str(r.get("name") or "")): r for r in gems}
     for item in items:
-        rel = by_clean.get(clean_library_name(str(item.get("artist") or "")), {})
-        genre, seed = str(rel.get("top_genre") or ""), str(rel.get("seed") or "")
-        item["reason"] = " · ".join(p for p in ("Hidden gem", genre, f"like {seed}" if seed else "") if p)
+        reason = by_clean.get(clean_library_name(str(item.get("artist") or "")), {}).get("reason")
+        if reason:
+            item["reason"] = reason
     return {"key": "gems", "title": "Hidden gems", "kind": "artists", "items": items}
 
 
@@ -1332,7 +1313,7 @@ def build_rows_with_meta(
     genre_memo = ctx.genre_memo
     rows.extend(_build_because_rows(db, config, discovery, user_id, seen_artists, seeds=because_seeds, ctx=ctx))
     rows.extend(_build_genre_rows(db, discovery, profile, view, seen_artists, config, ctx=ctx))
-    gems_row = _build_gems_row(db, discovery, profile, seen_artists, config, ctx)
+    gems_row = _build_gems_row(db, discovery, profile, seen_artists, config, ctx, user_id)
     if gems_row is not None:
         rows.append(gems_row)
 

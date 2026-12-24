@@ -160,6 +160,15 @@ class TasteGenresUpdate(BaseModel):
     hidden: list[str] = Field(default_factory=list, max_length=50)
 
 
+class GemEventCreate(BaseModel):
+    artist: str = Field(min_length=1, max_length=200)
+    event: Literal["shown", "opened", "requested", "more", "hidden", "played"]
+
+
+class GemEventResponse(BaseModel):
+    ok: bool
+
+
 class TasteFeedbackCreate(BaseModel):
     kind: Literal["like_genre", "hide_genre", "more_artist", "hide_artist"]
     name: str = Field(min_length=1, max_length=200)
