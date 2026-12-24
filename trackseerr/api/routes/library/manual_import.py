@@ -82,8 +82,9 @@ from trackseerr.library import (
 )
 from trackseerr.naming import build_track_path
 from trackseerr.artist_folders import resolve_artist_folder
-from trackseerr.tag_profile import id3_version_for, tag_extras
-from trackseerr.track_credits import naming_credits, tag_credit_style
+from trackseerr.tag_profile import id3_version_for
+from trackseerr.tag_recipe import catalog_tags_for_import
+from trackseerr.track_credits import naming_credits
 from trackseerr.quality import evaluate_release, parse_release_title
 from trackseerr.recycle_bin import (
     is_system_dirname,
@@ -691,40 +692,28 @@ def _manual_import_tags(
 ) -> dict[str, Any]:
     """Build the tag dict for manual import without mutating naming ``meta``.
 
-    No enricher is passed so manual import never waits on the network; when
-    ``tag_date_source`` is ``"edition"``, dates fall back to the original date.
+    Built by the shared tag recipe (``tag_recipe``) so Retag finds nothing to change. No enricher is
+    passed so manual import never waits on the network; when ``tag_date_source`` is ``"edition"``,
+    dates fall back to the original date.
     """
     tags = dict(meta)
     # Values read from the source file belong to whatever artist it was tagged as; the matched catalog rows decide.
     for stale in ("artistsort", "albumartistsort", "albumsort", "genre", "originaldate", "id3_version", "date"):
         tags.pop(stale, None)
-    # Stored credits only: ``meta["track_credits"]`` falls back to the source file's tag artist.
-    try:
-        credits = run.db.list_track_artists(str(track["id"]))
-    except sqlite3.Error as exc:
-        logger.warning("Could not load credits for track %s: %s", track["id"], exc)
-        credits = []
-    artist_t, title_t, mbid_t = tag_credit_style(
-        credits,
-        str(track["title"]),
-        run.media_settings,
-    )
-    tags["artist"] = artist_t or artist["name"]
-    tags["title"] = title_t
-    tags["albumartist"] = artist["name"]
-    if mbid_t:
-        tags["musicbrainz_artistid"] = mbid_t
+    # Same dict Retag proposes (stored credits, catalog MBIDs, dates, genre, sort names).
+    album_artist = (
+        run.db.get_library_artist(str(album["artist_id"]))
+        if album.get("artist_id") and album["artist_id"] != artist.get("id")
+        else None
+    ) or artist
     tags.update(
-        tag_extras(
-            album=album,
-            album_artist_name=artist["name"],
-            track_artist_name=tags["artist"],
-            artist=artist,
-            track_artist_row=(
-                run.db.get_library_artist(str(track["artist_id"])) if track.get("artist_id") else None
-            ),
-            settings=run.media_settings,
-        )
+        {
+            key: value
+            for key, value in catalog_tags_for_import(
+                run.db, album, album_artist, track, run.media_settings
+            ).items()
+            if value is not None
+        }
     )
     if run.media_settings.get("tag_sort_names"):
         # An empty string clears the sort tag; a missing key would leave the source file's stale value.

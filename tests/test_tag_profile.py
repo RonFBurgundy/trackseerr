@@ -249,7 +249,9 @@ def test_manual_import_tags_builds_separate_dict_and_falls_back_in_edition_mode(
     }
     track = {"id": "t1", "title": "Song"}
     run.db = SimpleNamespace(
-        get_library_artist=lambda _i: None, list_track_artists=lambda _i: meta["track_credits"]
+        get_library_artist=lambda _i: None,
+        list_track_artists=lambda _i: meta["track_credits"],
+        list_library_tracks=lambda **_k: [],
     )
 
     tags = _manual_import_tags(run, meta, artist, album, track)  # type: ignore[arg-type]
@@ -332,7 +334,11 @@ def test_tag_extras_artistsort_uses_primary_artist() -> None:
 def _manual_run(**settings: Any) -> Any:
     return SimpleNamespace(
         media_settings=settings,
-        db=SimpleNamespace(get_library_artist=lambda _i: None, list_track_artists=lambda _i: []),
+        db=SimpleNamespace(
+            get_library_artist=lambda _i: None,
+            list_track_artists=lambda _i: [],
+            list_library_tracks=lambda **_k: [],
+        ),
     )
 
 

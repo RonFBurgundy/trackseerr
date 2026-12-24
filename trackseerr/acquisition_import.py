@@ -51,6 +51,7 @@ from trackseerr.library import (
     write_audio_tags,
 )
 from trackseerr.tag_profile import id3_version_for, tag_extras
+from trackseerr.tag_recipe import catalog_tags_for_import, import_enricher
 from trackseerr.track_credits import tag_credit_style
 from trackseerr.models import (
     DownloadStatus,
@@ -514,6 +515,51 @@ def _catalog_mbid_tags(
     elif not is_compilation and album_artist and album_artist.get("mbid"):
         tags["musicbrainz_artistid"] = str(album_artist["mbid"])
     return tags
+
+
+def _recipe_tags_for_match(
+    db: Database,
+    media_settings: dict[str, Any],
+    track: Optional[dict[str, Any]],
+    album: Optional[dict[str, Any]],
+    album_artist: Optional[dict[str, Any]],
+) -> Optional[dict[str, Any]]:
+    """Retag's tag dict for a file matched to a catalog track, or None when there is no full catalog match."""
+    if not track or not track.get("id") or not album or not album_artist:
+        return None
+    return catalog_tags_for_import(
+        db, album, album_artist, track, media_settings, enricher=import_enricher(db, media_settings)
+    )
+
+
+def _apply_legacy_catalog_tags(
+    db: Database,
+    ctx: "_PollContext",
+    tags_to_write: dict[str, Any],
+    album: Optional[dict[str, Any]],
+    track: Optional[dict[str, Any]],
+    album_artist_row: Optional[dict[str, Any]],
+    credited_mbid: Optional[str],
+) -> None:
+    """Unmatched-file path: whatever catalog MBIDs and extras are available, as before the shared recipe."""
+    tags_to_write.update(
+        _catalog_mbid_tags(album, track, album_artist=album_artist_row, track_artist_mbid=credited_mbid)
+    )
+    if not album:
+        return
+    tags_to_write.update(
+        tag_extras(
+            album=album,
+            album_artist_name=tags_to_write.get("albumartist"),
+            track_artist_name=tags_to_write.get("artist"),
+            artist=album_artist_row,
+            track_artist_row=(
+                db.get_library_artist(str(track["artist_id"])) if track and track.get("artist_id") else None
+            ),
+            settings=ctx.media_settings,
+            enricher=get_shared_enricher(db) if ctx.media_settings.get("tag_date_source") == "edition" else None,
+        )
+    )
 
 
 def _file_quality_key(
@@ -2547,31 +2593,15 @@ class ImportPipelineMixin(ImportCatalogMixin):
         if track_tag_title is not None:
             tags_to_write["title"] = track_tag_title
 
-        tags_to_write.update(
-            _catalog_mbid_tags(
-                target_album_for_file,
-                matched_expected_track,
-                album_artist=album_artist_row,
-                track_artist_mbid=credited_mbid,
-            )
+        recipe_tags = _recipe_tags_for_match(
+            db, ctx.media_settings, matched_expected_track, target_album_for_file, album_artist_row
         )
-        if target_album_for_file:
-            tags_to_write.update(
-                tag_extras(
-                    album=target_album_for_file,
-                    album_artist_name=tags_to_write.get("albumartist"),
-                    track_artist_name=tags_to_write.get("artist"),
-                    artist=album_artist_row,
-                    track_artist_row=(
-                        db.get_library_artist(str(matched_expected_track["artist_id"]))
-                        if matched_expected_track and matched_expected_track.get("artist_id")
-                        else None
-                    ),
-                    settings=ctx.media_settings,
-                    enricher=get_shared_enricher(db)
-                    if ctx.media_settings.get("tag_date_source") == "edition"
-                    else None,
-                )
+        if recipe_tags is not None:
+            # Matched to a catalog track: the same dict Retag proposes; acoustid_id (import-only) is kept.
+            tags_to_write.update(recipe_tags)
+        else:
+            _apply_legacy_catalog_tags(
+                db, ctx, tags_to_write, target_album_for_file, matched_expected_track, album_artist_row, credited_mbid
             )
 
         # Asynchronously enrich with MBIDs if enabled

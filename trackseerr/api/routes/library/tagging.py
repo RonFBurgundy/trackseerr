@@ -50,7 +50,6 @@ from trackseerr.media_servers.refresh_scheduler import request_library_refresh
 from trackseerr.library import (
     _extract_year,
     normalize_tag_date,
-    build_tags_to_write,
     embed_album_artwork,
     find_folder_art,
     inspect_audio_file,
@@ -64,8 +63,8 @@ from trackseerr.retag_policy import (
     VERDICT_UNCONFIRMED,
     classify_retag,
 )
-from trackseerr.tag_profile import id3_version_for, tag_extras
-from trackseerr.track_credits import tag_credit_style
+from trackseerr.tag_profile import id3_version_for
+from trackseerr.tag_recipe import catalog_tags, resolve_album_artist, resolve_album_artist_mbid, resolve_track_credit
 from trackseerr.job_tracker import track_job
 from trackseerr.task_manager import TRIGGER_MANUAL, record_task_run
 from trackseerr.naming import build_track_path
@@ -89,8 +88,6 @@ from trackseerr.rename_verification import (
     start_verification,
     verdict_for,
 )
-from trackseerr.clients.mbid_enricher import VARIOUS_ARTISTS_MBID
-from trackseerr.compilation_artist import compilation_display_artist
 from trackseerr.mb_metadata_store import get_shared_enricher
 from trackseerr.storage import Database
 
@@ -717,24 +714,7 @@ TAG_DIFF_FIELDS: tuple[tuple[str, str], ...] = (
     ("musicbrainz_trackid", "musicbrainz_trackid"),
 )
 
-def _resolve_retag_album_artist_mbid(
-    db: Database,
-    album: dict[str, Any],
-    artist: dict[str, Any],
-    artist_cache: Optional[dict[str, dict[str, Any]]] = None,
-) -> Optional[str]:
-    if str(album.get("album_type") or "").strip().lower() == "compilation":
-        return VARIOUS_ARTISTS_MBID
-    alb_artist_id = album.get("artist_id")
-    if not alb_artist_id or alb_artist_id == artist.get("id"):
-        return artist.get("mbid")
-    cache = artist_cache if artist_cache is not None else {}
-    if alb_artist_id not in cache:
-        alb_art = db.get_library_artist(alb_artist_id)
-        if alb_art:
-            cache[alb_artist_id] = alb_art
-    album_artist = cache.get(alb_artist_id) or artist
-    return album_artist.get("mbid") if album_artist else None
+_resolve_retag_album_artist_mbid = resolve_album_artist_mbid
 
 
 def _inspect_retag_file(
@@ -816,83 +796,9 @@ def _compute_tag_diffs(
     return diffs
 
 
-def _resolve_track_credit(
-    db: Database,
-    track_id: Any,
-    title: str,
-    media_settings: Optional[dict[str, Any]],
-) -> tuple[Optional[str], str, Optional[str]]:
-    m_settings = media_settings if media_settings is not None else db.get_media_management_settings()
-    try:
-        credits = db.list_track_artists(str(track_id))
-    except sqlite3.Error as exc:
-        logger.warning("Loading track artists for track %s failed: %s", track_id, exc)
-        credits = []
-    return tag_credit_style(credits, title, m_settings)
-
-
-def _resolve_retag_album_artist(
-    db: Database,
-    enricher: Any,
-    album: dict[str, Any],
-    artist: dict[str, Any],
-    media_settings: dict[str, Any] | None,
-    base_mbid: str | None,
-) -> tuple[str, str | None]:
-    """Return (album_artist, album_artist_mbid), clearing the MBID when series/label overrides."""
-    display_artist = compilation_display_artist(db, enricher, album, artist, media_settings or {})
-    if display_artist:
-        return display_artist, ""
-    return artist["name"], base_mbid
-
-
-def _retag_tags(
-    db: Database,
-    enricher: Any,
-    album: dict[str, Any],
-    artist: dict[str, Any],
-    track: dict[str, Any],
-    media_settings: Optional[dict[str, Any]],
-    *,
-    total_discs: int,
-    album_artist_name: str,
-    album_artist_mbid: Optional[str],
-    edition_cache: Optional[dict[Any, Optional[str]]] = None,
-) -> dict[str, Any]:
-    m_settings = media_settings if media_settings is not None else db.get_media_management_settings()
-    track_artist, track_title, track_mbid = _resolve_track_credit(
-        db, track["id"], str(track["title"]), m_settings
-    )
-    effective_artist = track_artist or artist["name"]
-    tags = build_tags_to_write(
-        artist=effective_artist,
-        album_artist=album_artist_name,
-        album=album["title"],
-        title=track_title or track["title"],
-        track_number=track.get("track_number"),
-        total_tracks=album.get("total_tracks"),
-        disc_number=track.get("disc_number"),
-        total_discs=total_discs,
-        musicbrainz_artistid=track_mbid or artist.get("mbid"),
-        musicbrainz_albumartistid=album_artist_mbid,
-        musicbrainz_albumid=album.get("mb_release_id"),
-        musicbrainz_releasegroupid=album.get("mb_release_group_id"),
-        musicbrainz_trackid=track.get("mb_recording_id"),
-    )
-    track_artist_row = db.get_library_artist(str(track["artist_id"])) if track.get("artist_id") else None
-    tags.update(
-        tag_extras(
-            album=album,
-            album_artist_name=album_artist_name,
-            track_artist_name=effective_artist,
-            artist=artist,
-            track_artist_row=track_artist_row,
-            settings=m_settings,
-            enricher=enricher,
-            cache=edition_cache,
-        )
-    )
-    return tags
+_resolve_track_credit = resolve_track_credit
+_resolve_retag_album_artist = resolve_album_artist
+_retag_tags = catalog_tags
 
 
 def _evaluate_file_retag(
