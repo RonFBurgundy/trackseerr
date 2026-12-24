@@ -75,6 +75,7 @@ def _patch_similar(monkeypatch):
     monkeypatch.setattr(for_me, "artist_genres", lambda db, name, mbid=None, library_only=False: [])
     monkeypatch.setattr("trackseerr.taste_profile.artist_genres", lambda db, name, mbid=None: [])
     monkeypatch.setattr("trackseerr.discovery_feedback.artist_genres", lambda db, name, mbid=None, library_only=False: [])
+    monkeypatch.setattr("trackseerr.recommend.listener_counts", lambda db, mbids: {})
     yield
     _RELATED_BY_DISC.clear()
 
@@ -1446,3 +1447,60 @@ def test_row_ctx_memo_shared_across_rows(db: Database, config: Config, user: dic
     for_me.build_rows(db, config, MagicMock(), user)
     assert calls, "expected similar-artist lookups"
     assert len(calls) == len(set(calls))  # each seed fetched once even though several rows use it
+
+
+# ---- Hidden gems row and popularity in the similar row ----
+
+
+def _gem_rel(i: int, listeners, genre_fit: float = 12.0) -> dict:
+    return {
+        "name": f"Gem {i}", "mbid": "", "deezer_id": str(100 + i), "picture": None, "relation": None,
+        "seed": "Seed", "seeds": ["Seed"], "listeners": listeners, "genre_fit": genre_fit, "top_genre": "Shoegaze",
+    }
+
+
+def _gems_profile():
+    from trackseerr.taste_profile import TasteProfile
+
+    return TasteProfile(artists=(("Seed", 1.0),), genres=(("Shoegaze", 1.0),))
+
+
+def test_hidden_gems_row_low_listeners_only(db: Database, monkeypatch) -> None:
+    pool = [_gem_rel(i, 100 + i * 1000) for i in range(1, 19)]  # 18 known counts, ascending
+    pool.append(_gem_rel(19, None))  # unknown listeners never qualify
+    pool.append(_gem_rel(20, 50, genre_fit=0.0))  # off-genre never qualifies
+    scored = MagicMock(return_value=pool)
+    monkeypatch.setattr(for_me, "_scored_rels", scored)
+    ctx = for_me._RowCtx([], for_me.FeedbackView(), None)
+    row = for_me._build_gems_row(db, MagicMock(), _gems_profile(), set(), None, ctx)
+    assert row is not None and row["key"] == "gems" and row["title"] == "Hidden gems"
+    names = [i["artist"] for i in row["items"]]
+    assert names == [f"Gem {i}" for i in range(1, 7)]  # bottom third of the 19 known counts, in score order
+    assert row["items"][0]["reason"] == "Hidden gem · Shoegaze · like Seed"
+    kwargs = scored.call_args.kwargs
+    assert kwargs["mode"] == "deeper" and kwargs["popularity"] is True and kwargs["limit"] == for_me.ROW_LIMIT * 3
+
+
+def test_hidden_gems_row_skipped_when_short(db: Database, monkeypatch) -> None:
+    pool = [_gem_rel(i, 100 + i * 1000) for i in range(1, 13)]  # bottom third = 4 items
+    monkeypatch.setattr(for_me, "_scored_rels", MagicMock(return_value=pool))
+    ctx = for_me._RowCtx([], for_me.FeedbackView(), None)
+    assert for_me._build_gems_row(db, MagicMock(), _gems_profile(), set(), None, ctx) is None
+
+
+def test_hidden_gems_row_skips_artists_in_earlier_rows(db: Database, monkeypatch) -> None:
+    pool = [_gem_rel(i, 100 + i * 1000) for i in range(1, 25)]
+    monkeypatch.setattr(for_me, "_scored_rels", MagicMock(return_value=pool))
+    ctx = for_me._RowCtx([], for_me.FeedbackView(), None)
+    seen = {for_me.clean_library_name("Gem 1")}
+    row = for_me._build_gems_row(db, MagicMock(), _gems_profile(), seen, None, ctx)
+    assert row is not None and "Gem 1" not in [i["artist"] for i in row["items"]]
+
+
+def test_similar_row_uses_popularity(db: Database, monkeypatch) -> None:
+    monkeypatch.setattr(for_me, "_similar_library_seeds", lambda _db: ["Lib One"])
+    scored = MagicMock(return_value=[])
+    monkeypatch.setattr(for_me, "_scored_rels", scored)
+    for_me._build_similar_row(db, MagicMock(), set())
+    kwargs = scored.call_args.kwargs
+    assert kwargs["popularity"] is True and kwargs["mode"] == "balanced"

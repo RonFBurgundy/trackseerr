@@ -203,3 +203,49 @@ def test_min_picks_controls_relax():
     assert [p.name for p in strict] == ["Rock1"]
     relaxed = _run(world, [("A", 1.0)], limit=100)
     assert len(relaxed) == 3
+
+
+def _pop_world():
+    return _World(
+        {"A": [_sim("Famous", 0.5, mbid="m-famous"), _sim("Obscure", 0.5, mbid="m-obscure"), _sim("Middle", 0.5, mbid="m-mid")]},
+        {"A": ["rock"], "Famous": ["rock"], "Obscure": ["rock"], "Middle": ["rock"]},
+    )
+
+
+def _run_pop(world, counts, **kw):
+    with patch.object(rec, "listener_counts", return_value=counts):
+        return _by_name(_run(world, [("A", 1.0)], popularity=True, **kw))
+
+
+def test_popularity_penalty_lowers_famous_artist():
+    counts = {"m-famous": 5_000_000, "m-obscure": 300, "m-mid": 20_000}
+    picks = _run_pop(_pop_world(), counts)
+    assert picks["Famous"].parts.popularity_penalty > 0
+    assert picks["Obscure"].parts.popularity_penalty == 0
+    assert picks["Obscure"].parts.novelty > picks["Famous"].parts.novelty
+    assert picks["Obscure"].parts.total > picks["Famous"].parts.total
+    assert picks["Famous"].listeners == 5_000_000
+
+
+def test_unknown_listeners_neutral():
+    counts = {"m-famous": 5_000_000, "m-obscure": 300}  # "Middle" has no count
+    picks = _run_pop(_pop_world(), counts)
+    assert picks["Middle"].listeners is None
+    assert picks["Middle"].parts.popularity_penalty == 0
+
+
+def test_parts_sum_with_popularity():
+    counts = {"m-famous": 5_000_000, "m-obscure": 300, "m-mid": 20_000}
+    for mode in ("close", "balanced", "deeper"):
+        for p in _run_pop(_pop_world(), counts, mode=mode).values():
+            parts = p.parts
+            assert parts.total == pytest.approx(
+                parts.similarity + parts.genre_fit + parts.consensus - parts.lane_penalty + parts.novelty - parts.popularity_penalty
+            )
+
+
+def test_popularity_off_by_default_never_looks_up_listeners():
+    with patch.object(rec, "listener_counts") as lookup:
+        picks = _run(_pop_world(), [("A", 1.0)])
+    lookup.assert_not_called()
+    assert all(p.parts.novelty == 0 and p.listeners is None for p in picks)

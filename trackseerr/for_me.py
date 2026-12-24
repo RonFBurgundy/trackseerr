@@ -144,6 +144,7 @@ def _scored_rels(
     exclude: set[str],
     limit: int,
     min_picks: Optional[int] = None,
+    popularity: bool = False,
 ) -> list[dict[str, Any]]:
     """Recommendation-scorer picks for ``seeds`` as the plain candidate dicts the row filters expect."""
     picks = recommend.score_candidates(
@@ -162,6 +163,7 @@ def _scored_rels(
         per_seed=_RELATED_FETCH_LIMIT,
         drop=lambda cleans: _library_clean_names(db, cleans, config=ctx.config),
         min_picks=min_picks,
+        popularity=popularity,
     )
     return [
         {
@@ -172,6 +174,9 @@ def _scored_rels(
             "relation": pick.relation,
             "seed": pick.seeds[0] if pick.seeds else "",
             "seeds": list(pick.seeds[:2]),
+            "listeners": pick.listeners,
+            "genre_fit": pick.parts.genre_fit,
+            "top_genre": pick.genres[0] if pick.genres else "",
         }
         for pick in picks
     ]
@@ -1009,6 +1014,7 @@ def _build_similar_row(
     ranked = _scored_rels(
         db, discovery, [(s, 1.0) for s in seeds], ctx, mode="balanced", exclude=seed_clean | seen_clean,
         limit=ROW_LIMIT * 2, min_picks=ROW_LIMIT // 2,
+        popularity=True,
     )
     items = _filter_artist_candidates(db, discovery, ranked, seed_clean, seen_clean)
     if not items:
@@ -1081,6 +1087,45 @@ def _build_genre_rows(
         if row is not None:
             rows.append(row)
     return rows
+
+
+_GEMS_MIN_ITEMS = 6
+
+
+def _build_gems_row(
+    db: Any,
+    discovery: Any,
+    profile: TasteProfile,
+    seen_clean: set[str],
+    config: Any,
+    ctx: _RowCtx,
+) -> Optional[dict[str, Any]]:
+    """The "Hidden gems" row: on-genre picks from the least-listened-to third of the scored pool (ListenBrainz listeners)."""
+    if not profile.artists:
+        return None
+    seeds = list(profile.artists[:_GENRE_SEED_COUNT])
+    seed_clean = {clean_library_name(s) for s, _w in seeds if clean_library_name(s)}
+    pool = _scored_rels(
+        db, discovery, seeds, ctx, mode="deeper", exclude=seed_clean | seen_clean, limit=ROW_LIMIT * 3,
+        min_picks=ROW_LIMIT, popularity=True,
+    )
+    counts = sorted(int(r["listeners"]) for r in pool if r.get("listeners") is not None)
+    if not counts:
+        return None
+    cutoff = counts[(len(counts) - 1) // 3]
+    gems = [
+        r for r in pool
+        if r.get("listeners") is not None and int(r["listeners"]) <= cutoff and float(r.get("genre_fit") or 0) > 0
+    ]
+    items = _filter_artist_candidates(db, discovery, gems, seed_clean, seen_clean, config=config)
+    if len(items) < _GEMS_MIN_ITEMS:
+        return None
+    by_clean = {clean_library_name(str(r.get("name") or "")): r for r in gems}
+    for item in items:
+        rel = by_clean.get(clean_library_name(str(item.get("artist") or "")), {})
+        genre, seed = str(rel.get("top_genre") or ""), str(rel.get("seed") or "")
+        item["reason"] = " · ".join(p for p in ("Hidden gem", genre, f"like {seed}" if seed else "") if p)
+    return {"key": "gems", "title": "Hidden gems", "kind": "artists", "items": items}
 
 
 def _attach_artist_genres(
@@ -1173,6 +1218,9 @@ def build_rows_with_meta(
     genre_memo = ctx.genre_memo
     rows.extend(_build_because_rows(db, config, discovery, user_id, seen_artists, seeds=because_seeds, ctx=ctx))
     rows.extend(_build_genre_rows(db, discovery, profile, view, seen_artists, config, ctx=ctx))
+    gems_row = _build_gems_row(db, discovery, profile, seen_artists, config, ctx)
+    if gems_row is not None:
+        rows.append(gems_row)
 
     exclude_clean = {clean_library_name(s) for s in because_seeds if clean_library_name(s)}
     exclude_clean.update(clean_library_name(str(h)) for h in (spotlight_history or []) if clean_library_name(str(h)))
