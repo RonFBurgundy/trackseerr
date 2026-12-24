@@ -65,15 +65,25 @@ def artist_genres(db: Any, name: str, mbid: Optional[str] = None, library_only: 
     return _musicbrainz_genres(db, name, mbid)
 
 
-def artist_type(db: Any, mbid: Optional[str]) -> Optional[str]:
+def artist_type(db: Any, mbid: Optional[str], cache_only: bool = False) -> Optional[str]:
     """Lowercase MusicBrainz artist type (person, group, character ...) from the cached lookup; None when unknown.
 
     Uses the same cached ``get_artist_details`` call as the genre lookup, so it adds no request for an MBID whose
-    genres were (or will be) looked up too. Never called without an MBID."""
+    genres were (or will be) looked up too. Never called without an MBID. ``cache_only`` reads only the cached details (no request) and returns None on a miss."""
     if not mbid:
         return None
     try:
-        details = get_shared_enricher(db).get_artist_details(mbid)
+        enricher = get_shared_enricher(db)
+        if cache_only:
+            clean = str(mbid).strip()
+            store = getattr(enricher, "_store", None)
+            if store is not None:
+                clean = store.resolve_redirect(clean)
+            hit, details = enricher._lookup(f"artist_details:v4:{clean.lower()}")
+            if not hit:
+                return None
+        else:
+            details = enricher.get_artist_details(mbid)
     except (requests.RequestException, ValueError, KeyError, TypeError) as exc:
         logger.warning("MusicBrainz artist type lookup failed for '%s': %s", mbid, exc)
         return None

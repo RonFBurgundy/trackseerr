@@ -35,7 +35,8 @@ export function useGemEvents(): UseGemEventsReturn {
 
 export interface GemRowHandlers {
   onOpenItem: (item: DiscoveryItem) => void;
-  onRequestClick: (e: React.MouseEvent, item: DiscoveryItem) => void;
+  /** May return a promise that resolves true once the request succeeded; only then is `requested` reported. */
+  onRequestClick: (e: React.MouseEvent, item: DiscoveryItem) => void | Promise<boolean>;
   onOpenArtist: (discoveryId: string) => void;
   onFeedback?: CardFeedbackHandler;
 }
@@ -58,20 +59,33 @@ export function useGemRowTracking(
   const { report } = useGemEvents();
   const observer = useRef<IntersectionObserver | null>(null);
   const watched = useRef<Map<Element, string>>(new Map());
+  const nodeByKey = useRef<Map<string, Element>>(new Map());
 
   useEffect(() => {
     const seen = watched.current;
+    const nodes = nodeByKey.current;
     return () => {
       observer.current?.disconnect();
       observer.current = null;
       seen.clear();
+      nodes.clear();
     };
   }, []);
 
   const trackCard = useCallback(
     (item: DiscoveryItem) => (el: HTMLElement | null): void => {
-      if (!enabled || !el || typeof IntersectionObserver === 'undefined') return;
       const artist = feedbackArtistName(item);
+      const nodeKey = item.id;
+      if (!el) {
+        const prev = nodeByKey.current.get(nodeKey);
+        if (prev) {
+          observer.current?.unobserve(prev);
+          watched.current.delete(prev);
+          nodeByKey.current.delete(nodeKey);
+        }
+        return;
+      }
+      if (!enabled || typeof IntersectionObserver === 'undefined') return;
       if (!artist) return;
       if (!observer.current) {
         observer.current = new IntersectionObserver(
@@ -86,6 +100,7 @@ export function useGemRowTracking(
       }
       if (!watched.current.has(el)) observer.current.observe(el);
       watched.current.set(el, artist);
+      nodeByKey.current.set(nodeKey, el);
     },
     [enabled, report],
   );
@@ -100,8 +115,15 @@ export function useGemRowTracking(
         onOpenItem(item);
       },
       onRequestClick: (e, item) => {
-        report(feedbackArtistName(item), 'requested');
-        onRequestClick(e, item);
+        const outcome = onRequestClick(e, item);
+        if (outcome && typeof outcome.then === 'function') {
+          const artist = feedbackArtistName(item);
+          return outcome.then((ok) => {
+            if (ok) report(artist, 'requested');
+            return ok;
+          });
+        }
+        return outcome;
       },
       onOpenArtist: (discoveryId) => {
         const match = items.find((it) => it.artist_discovery_id === discoveryId || it.id === discoveryId);

@@ -34,12 +34,18 @@ class NeighbourArtist:
     supporters: tuple[str, ...]
 
 
-def _spaced_get(url: str, headers: dict[str, str], params: dict[str, Any] | None, state: list[float]) -> Any:
+def _spaced_get(
+    url: str,
+    headers: dict[str, str],
+    params: dict[str, Any] | None,
+    state: list[float],
+    ok_statuses: tuple[int, ...] = (200,),
+) -> Any:
     wait = REQUEST_SPACING_SECONDS - (time.monotonic() - state[0])
     if wait > 0:
         time.sleep(wait)
     try:
-        return get_json(url, params=params, headers=headers)
+        return get_json(url, params=params, headers=headers, ok_statuses=ok_statuses)
     finally:
         state[0] = time.monotonic()
 
@@ -50,7 +56,9 @@ def _top_artists(db: Any, store: MbMetadataStore, name: str, per_neighbour: int,
     if hit:
         return list(cached or [])
     url = f"{LB_API}/stats/user/{quote(name, safe='')}/artists"
-    body = _spaced_get(url, headers, {"count": per_neighbour, "range": "year"}, state)
+    body = _spaced_get(url, headers, {"count": per_neighbour, "range": "year"}, state, ok_statuses=(200, 204))
+    if body is None:
+        return []
     payload = body.get("payload") if isinstance(body, dict) else None
     raw = payload.get("artists") if isinstance(payload, dict) else None
     rows: list[dict[str, Any]] = []
@@ -131,7 +139,12 @@ def neighbour_artists(
         for name, sim in users:
             if listenbrainz_auth.cooling_down():
                 break
-            gathered.append((sim, _top_artists(db, store, name, per_neighbour, headers, state)))
+            try:
+                gathered.append((sim, _top_artists(db, store, name, per_neighbour, headers, state)))
+            except ImportListError as exc:
+                if exc.status not in (204, 404):
+                    raise
+                logger.debug("listenbrainz_neighbours: skipping neighbour (HTTP %s)", exc.status)
     except ImportListError as exc:
         logger.warning("listenbrainz_neighbours: ListenBrainz request failed: %s", exc)
         listenbrainz_auth.note_failure(exc.status)

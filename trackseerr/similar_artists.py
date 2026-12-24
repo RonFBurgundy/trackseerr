@@ -357,6 +357,18 @@ def artist_top_tracks(db: Any, discovery: Any, name: str, mbid: Optional[str] = 
     return _run_top("Deezer top tracks", _deezer_top, discovery, name, limit)[0]
 
 
+def cached_artist_picture(db: Any, mbid: str) -> tuple[bool, Optional[str]]:
+    """``(hit, cover)`` from the cached ListenBrainz top-tracks entry only (no request); ``hit`` False when not cached."""
+    hit, cached = MbMetadataStore(db).get(f"lb_top_tracks:v1:{mbid}")
+    if not hit:
+        return False, None
+    for row in cached or []:
+        cover = row.get("cover_url") if isinstance(row, dict) else None
+        if cover:
+            return True, str(cover)
+    return True, None
+
+
 def artist_picture(db: Any, discovery: Any, name: str, mbid: Optional[str] = None) -> Optional[str]:
     """Keyless artist image: the cover of the release behind their most popular recording, or None."""
     tracks = artist_top_tracks(db, discovery, name, mbid, limit=1)

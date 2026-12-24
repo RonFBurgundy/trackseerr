@@ -183,6 +183,7 @@ def test_gem_event_store_prunes_and_validates(db):
     db.add_gem_event("u1", "old", "shown")
     db.conn.execute("UPDATE user_gem_events SET created_at = datetime('now', '-200 days')")
     db.conn.commit()
+    db._gem_pruned_at.clear()  # the hourly prune throttle
     assert db.add_gem_event("u1", "new", "opened") is True
     assert db.gem_event_counts("u1") == {"new": {"opened": 1}}
     assert db.add_gem_event("u1", "  ", "shown") is False
@@ -273,7 +274,7 @@ def test_sources_interleaved(db, world):
 
 def test_opened_gem_neighbours_boosted(db, world):
     world.picks = _many(8)
-    db.add_gem_event("u1", "old fave", "played")
+    db.add_gem_event("u1", "old fave", "requested")
     db.add_gem_event("u1", "opened one", "opened")
     db.add_gem_event("u1", "shown only", "shown")
     db.add_gem_event("u1", "hid it", "hidden")
@@ -308,3 +309,27 @@ def test_requested_gem_dropped(db, world):
     db.add_gem_event("u1", clean_library_name("Gem 1"), "opened")
     names = {g["name"] for g in _build(db)}
     assert "Gem 0" not in names and "Gem 1" in names
+
+
+def test_prune_scoped_to_user(db):
+    db.upsert_user("u2", "bob", "bob@example.com", is_admin=False)
+    db.add_gem_event("u2", "old", "shown")
+    db.add_gem_event("u1", "old", "shown")
+    db.conn.execute("UPDATE user_gem_events SET created_at = datetime('now', '-200 days')")
+    db.conn.commit()
+    db._gem_pruned_at.clear()
+    db.add_gem_event("u1", "new", "opened")
+    assert db.gem_event_counts("u1") == {"new": {"opened": 1}}
+    assert db.gem_event_counts("u2") == {"old": {"shown": 1}}
+
+
+def test_prune_throttled(db):
+    db.add_gem_event("u1", "a", "shown")
+    db.conn.execute("UPDATE user_gem_events SET created_at = datetime('now', '-200 days')")
+    db.conn.commit()
+    db.add_gem_event("u1", "b", "opened")  # throttled: the first call already pruned within the hour
+    assert db.gem_event_counts("u1") == {"a": {"shown": 1}, "b": {"opened": 1}}
+
+
+def test_played_is_not_a_learned_signal():
+    assert "played" not in hg._POSITIVE_EVENTS

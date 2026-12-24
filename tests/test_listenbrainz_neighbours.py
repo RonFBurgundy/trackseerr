@@ -99,3 +99,48 @@ def test_neighbour_names_not_in_output(db):
     with _link(db), patch.object(ln, "get_json", side_effect=_fake(similar, tops)):
         out = ln.neighbour_artists(db, "u1")
     assert out and "secretuser" not in repr(out)
+
+
+def _fake_status(similar, tops, bad):
+    def fake(url, **kwargs):
+        if url.endswith("/similar-users"):
+            return {"payload": similar}
+        name = url.split("/stats/user/")[1].split("/")[0]
+        if name in bad:
+            if bad[name] == 204:
+                assert 204 in kwargs.get("ok_statuses", ())
+                return None
+            raise ImportListError("provider returned HTTP 404", status=404)
+        return {"payload": {"artists": tops[name]}}
+
+    return fake
+
+
+_SIM3 = [{"user_name": "a", "similarity": 0.9}, {"user_name": "b", "similarity": 0.8}, {"user_name": "c", "similarity": 0.7}]
+_TOPS3 = {"a": [_a("X", "mx", 10)], "b": [_a("Y", "my", 10)], "c": [_a("Z", "mz", 10)]}
+
+
+def test_neighbour_without_stats_skipped(db):
+    with _link(db), patch.object(ln, "get_json", side_effect=_fake_status(_SIM3, _TOPS3, {"a": 204})):
+        out = ln.neighbour_artists(db, "u1")
+    assert {a.mbid for a in out} == {"my", "mz"}
+
+
+def test_deleted_neighbour_skipped(db):
+    with _link(db), patch.object(ln, "get_json", side_effect=_fake_status(_SIM3, _TOPS3, {"b": 404})):
+        out = ln.neighbour_artists(db, "u1")
+    assert {a.mbid for a in out} == {"mx", "mz"}
+
+
+def test_later_neighbours_still_fetched(db):
+    calls: list[str] = []
+    inner = _fake_status(_SIM3, _TOPS3, {"a": 404, "b": 204})
+
+    def fake(url, **kw):
+        calls.append(url)
+        return inner(url, **kw)
+
+    with _link(db), patch.object(ln, "get_json", side_effect=fake):
+        out = ln.neighbour_artists(db, "u1")
+    assert any("/stats/user/c/" in c for c in calls)
+    assert [a.mbid for a in out] == ["mz"]

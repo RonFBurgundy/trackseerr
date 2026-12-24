@@ -191,23 +191,26 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     onDropOptimistic(ids);
   }, [trackDetail.isLoading, trackDetail.detail, onDropOptimistic]);
 
-  const requestWithBusy = async (item: DiscoveryItem): Promise<void> => {
+  /** Resolves true when the request went through, false when it failed (the failure is toasted). */
+  const requestWithBusy = async (item: DiscoveryItem): Promise<boolean> => {
     setRequestingId(item.id);
     try {
       await onRequest(item);
       if (route.artistId) {
         setProfileRefreshNonce((n) => n + 1);
       }
+      return true;
     } catch (err: unknown) {
       showToast(errorMessage(err, 'Request failed'), 'error');
+      return false;
     } finally {
       setRequestingId(null);
     }
   };
 
-  const handleRequestClick = async (e: React.MouseEvent, item: DiscoveryItem) => {
+  const handleRequestClick = async (e: React.MouseEvent, item: DiscoveryItem): Promise<boolean> => {
     e.stopPropagation();
-    await requestWithBusy(item);
+    return requestWithBusy(item);
   };
 
   const current = album.album;

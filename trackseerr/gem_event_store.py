@@ -6,9 +6,11 @@ Mixed into ``storage.Database`` (uses ``self._lock`` / ``self.conn``). Artists a
 from __future__ import annotations
 
 import sqlite3
+import time
 
 GEM_EVENTS = ("shown", "opened", "requested", "more", "hidden", "played")
 GEM_EVENT_RETENTION_DAYS = 180
+GEM_PRUNE_INTERVAL_SECONDS = 3600.0
 
 
 class GemEventStoreMixin:
@@ -25,15 +27,25 @@ class GemEventStoreMixin:
                     "INSERT INTO user_gem_events (user_id, artist_key, event) VALUES (?, ?, ?)",
                     (str(user_id), key, event),
                 )
-                self.conn.execute(
-                    "DELETE FROM user_gem_events WHERE created_at < datetime('now', ?)",
-                    (f"-{GEM_EVENT_RETENTION_DAYS} days",),
-                )
+                self._prune_gem_events(str(user_id))
                 self.conn.commit()
             except sqlite3.Error:
                 self.conn.rollback()
                 raise
         return True
+
+    def _prune_gem_events(self, user_id: str) -> None:
+        """Delete this user's events past retention, at most once an hour per user (caller holds the lock)."""
+        pruned_at: dict[str, float] = self.__dict__.setdefault("_gem_pruned_at", {})
+        now = time.monotonic()
+        last = pruned_at.get(user_id)
+        if last is not None and now - last < GEM_PRUNE_INTERVAL_SECONDS:
+            return
+        pruned_at[user_id] = now
+        self.conn.execute(
+            "DELETE FROM user_gem_events WHERE user_id = ? AND created_at < datetime('now', ?)",
+            (user_id, f"-{GEM_EVENT_RETENTION_DAYS} days"),
+        )
 
     def add_gem_shown(self, user_id: str, artist_key: str) -> bool:
         """Record a ``shown`` event unless one already exists for this artist in the last 24 hours. True when recorded."""
