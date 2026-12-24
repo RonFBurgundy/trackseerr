@@ -175,7 +175,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   );
 
   const handleOpenItem = (item: DiscoveryItem): void => {
-    if (item.id.startsWith('lastfm:') || item.id.startsWith('listenbrainz:')) {
+    if (item.id.startsWith('lastfm:') || item.id.startsWith('listenbrainz:') || item.id.startsWith('apple:')) {
       void openTrack(item);
       return;
     }

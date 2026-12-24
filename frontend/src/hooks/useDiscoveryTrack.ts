@@ -28,6 +28,7 @@ export function useDiscoveryTrack(): UseDiscoveryTrackReturn {
     if (
       item.id.startsWith('lastfm:') ||
       item.id.startsWith('listenbrainz:') ||
+      item.id.startsWith('apple:') ||
       item.id.startsWith('library:') ||
       item.id.startsWith('musicbrainz:')
     ) {

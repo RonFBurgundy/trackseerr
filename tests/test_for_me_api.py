@@ -1164,3 +1164,24 @@ def test_artist_and_album_detail_fetch_run_in_the_interactive_lane(app_and_clien
     assert client.get("/api/discovery/album/deezer:album:1", headers=headers).status_code == 404
     assert seen == {"artist": True, "album": True}
     assert _INTERACTIVE.get() is False
+
+
+def test_hot_row_present(app_and_client, seeded_user, test_db, test_config):
+    _, client = app_and_client
+    headers = _auth_headers(seeded_user, test_db, test_config)
+    hot = {"key": "hot", "title": "What's hot", "kind": "albums", "items": _make_items(12, "apple")}
+    snap = {"rows": [], "built_at": "2026-12-10T00:00:00Z", "stale": False}
+    with (
+        patch("trackseerr.for_me.get_or_build", return_value=snap),
+        patch("trackseerr.for_me.build_now_row", return_value=None),
+        patch("trackseerr.apple_charts.rows_for_user", return_value=[hot]),
+        patch("trackseerr.api.routes.discovery.annotate_item_statuses", side_effect=lambda items, **_kw: [dict(i) for i in items]),
+    ):
+        resp = client.get("/api/discovery/for-me", headers=headers)
+        page = client.get("/api/discovery/for-me/rows/hot?offset=10&limit=10", headers=headers)
+    assert resp.status_code == 200
+    row = next(r for r in resp.json()["rows"] if r["key"] == "hot")
+    assert row["title"] == "What's hot"
+    assert [i["id"] for i in row["items"]] == [f"apple-{i}" for i in range(10)]
+    assert row["total"] == 12
+    assert page.status_code == 200 and len(page.json()["items"]) == 2
