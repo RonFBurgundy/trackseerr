@@ -12,6 +12,7 @@ heading becomes the version and date.
 ## [Unreleased]
 
 ### Added
+- Discover Warm-up task: each user's Discover page and taste map are built ahead of time, so they open ready instead of loading for minutes on the first visit.
 - Discover and Tailored Mixes now find similar artists through ListenBrainz and MusicBrainz first, so they keep working when Deezer's public API shuts down. Last.fm is only used as a last resort, and only if you've set a Last.fm key.
 - "Make Discovery Yours" now has three steps: pick artists, pick the genres you like or want hidden, and connect ListenBrainz. You can change all three later in Account.
 - Every Discover card has a ⋯ menu: **More like {artist}**, **Not for me**, and **Hide {genre}**. Hidden artists and genres disappear from your Discover and your mixes only, and never block searching or requesting. Undo them under **Customize rows**.
@@ -25,6 +26,9 @@ heading becomes the version and date.
 - Featured artists can now go in file names as "Song (feat. B)" with the new **Add to the title** naming option.
 
 ### Fixed
+- Artist and album pages from Discover open faster: they jump ahead of background MusicBrainz work, and the MusicBrainz mirror is used at a higher rate (10 requests a second by default).
+- Taste map: zooms in further, labels are larger, lighter and follow the Text size setting, and names no longer pile on top of each other.
+- Taste map: the loading screen keeps its rotating messages, and the colour key moved to a legend at the bottom like Library's.
 - Library Self-Heal listed hundreds of albums as "edition mismatch" when only track numbers, track counts or MusicBrainz track IDs were out of date. With **Let Self-Heal fix tags** on, it now fixes those itself, and switches an album to the edition its files come from when every file agrees and AcoustID has confirmed them (same album only). What's left stays in Needs review and no longer counts toward the attention badge.
 - An artist's genres were kept in alphabetical order instead of by how many MusicBrainz voters chose them, so the "primary genre" tag option could write the wrong genre. Genres are now ranked by votes; library artists pick up the new order on their next metadata refresh, and Retag writes it to files.
 - Tapping a row to read its full text now wraps long titles onto more lines instead of running off the screen (download queue and every other list using the same rows).
