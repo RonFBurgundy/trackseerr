@@ -12,6 +12,8 @@ heading becomes the version and date.
 ## [Unreleased]
 
 ### Added
+- Discover has a Further out row: artists similar to your best picks, a step further from what you already know but still close to your genres.
+- Tailored mixes add songs picked by ListenBrainz listeners with taste like yours, artist radio adds songs people play alongside the artist's best-known tracks, and mixes include deeper cuts instead of only each artist's top five.
 - Hidden gems is now its own engine: it starts from your least-known favourite artists, favours artists that small audiences share, goes one step further through gems you might like, keeps a few slots for new artists and one wildcard from a neighbouring genre, adds artists loved by ListenBrainz listeners with taste like yours, and learns from the gems you open, request or hide. It only shows real artists you have never heard.
 - "Where to buy" is now "Listen & buy": a Listen on YouTube Music link, the real store links MusicBrainz knows for the album, searches on Bandcamp, Qobuz, Apple Music, Beatport, 7digital, Juno and Amazon, a headphones icon on stores whose pages play samples, and it also appears on single tracks.
 - Discover has a Hidden gems row: lesser-known artists that fit your genres, based on ListenBrainz listener counts.
@@ -29,6 +31,8 @@ heading becomes the version and date.
 - Featured artists can now go in file names as "Song (feat. B)" with the new **Add to the title** naming option.
 
 ### Fixed
+- "Recommended for you" is now "Picked by listeners like you" and leaves out artists and genres you hid.
+- "More like this" and "Not for me" also move similar artists, Discover rows start close to your taste and explore further as you scroll, and artists you keep scrolling past are rested for two weeks while new picks get a small boost.
 - Taste map: tapping an artist's name or a genre label selects it, lights have a bigger touch area on phones, and a faint ring shows what you are about to pick.
 - Discover genre rows fill up with closely related genres (for example nu disco next to deep house), using a genre family tree from Wikidata.
 - Soundtrack and TV-show artists no longer bring voice actors and cast into Discover.
