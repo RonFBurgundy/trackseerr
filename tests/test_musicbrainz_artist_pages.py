@@ -192,3 +192,11 @@ def test_audit_20_top_tracks_skip_details_when_listenbrainz_answers(db):
         out = artist_profile._musicbrainz_top_tracks(db, discovery, f"musicbrainz:artist:{MBID}")
     assert [t["title"] for t in out] == ["Hit"]
     discovery.get_artist_details.assert_not_called()
+
+
+def test_mb_artist_page_picture_falls_back_to_album_cover(db):
+    with patch("trackseerr.mb_metadata_store.get_shared_enricher", return_value=_enricher()), patch.object(
+        sa, "artist_picture", return_value=None
+    ):
+        out = _client(db).get_artist_details(f"musicbrainz:artist:{MBID}")
+    assert out["image_url"] == "https://coverartarchive.org/release-group/rg1/front-250"

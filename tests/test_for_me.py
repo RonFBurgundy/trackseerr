@@ -1446,3 +1446,20 @@ def test_row_ctx_memo_shared_across_rows(db: Database, config: Config, user: dic
     for_me.build_rows(db, config, MagicMock(), user)
     assert calls, "expected similar-artist lookups"
     assert len(calls) == len(set(calls))  # each seed fetched once even though several rows use it
+
+
+def test_card_picture_from_cached_discography(db: Database, monkeypatch) -> None:
+    enricher = MagicMock()
+    enricher._store = None
+    enricher._lookup.return_value = (
+        True,
+        [{"id": "rg-s", "album_type": "single"}, {"id": "rg-a", "album_type": "album"}],
+    )
+    monkeypatch.setattr("trackseerr.mb_metadata_store.get_shared_enricher", lambda _db: enricher)
+    monkeypatch.setattr(for_me, "artist_picture", lambda *a, **k: None)
+    card = for_me._candidate_card(db, MagicMock(), {"mbid": "M-1"}, "Band")
+    assert card["cover_url"] == "https://coverartarchive.org/release-group/rg-a/front-250"
+    enricher._lookup.assert_called_once_with("discography:m-1")
+    enricher.get_artist_discography.assert_not_called()
+    enricher._lookup.return_value = (False, None)
+    assert for_me._candidate_card(db, MagicMock(), {"mbid": "M-1"}, "Band")["cover_url"] is None

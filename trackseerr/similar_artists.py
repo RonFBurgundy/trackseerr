@@ -8,6 +8,7 @@ from typing import Any, Optional
 
 import requests
 
+from trackseerr import listenbrainz_auth
 from trackseerr.clients.import_lists.base import ImportListError, get_json
 from trackseerr.mb_metadata_store import MbMetadataStore, get_shared_enricher, ttl_with_jitter
 from trackseerr.storage_common import clean_library_name
@@ -28,6 +29,7 @@ _LB_TOP_FETCH = 50
 
 # What a provider call may raise: HTTP/JSON failures from get_json, network errors from the Deezer/enricher
 # clients and malformed payloads.
+_LB_FAILURE_TTL_SECONDS = 6 * 3600.0
 _PROVIDER_ERRORS = (ImportListError, requests.RequestException, ValueError, TypeError, KeyError, AttributeError)
 
 
@@ -93,8 +95,17 @@ def _numeric_deezer_id(discovery: Any, name: str) -> Optional[str]:
     return tail if tail.isdigit() else None
 
 
-def _listenbrainz_similar(mbid: str) -> list[SimilarArtist]:
-    data = get_json(LB_SIMILAR_URL, params={"artist_mbids": mbid, "algorithm": LB_ALGORITHM})
+def _listenbrainz_get(db: Any, url: str, params: Optional[dict[str, Any]] = None) -> Any:
+    """GET a ListenBrainz URL with the saved token; a 401/429 answer starts the ListenBrainz cool-down."""
+    try:
+        return get_json(url, params=params, headers=listenbrainz_auth.service_headers(db))
+    except ImportListError as exc:
+        listenbrainz_auth.note_failure(exc.status)
+        raise
+
+
+def _listenbrainz_similar(db: Any, mbid: str) -> list[SimilarArtist]:
+    data = _listenbrainz_get(db, LB_SIMILAR_URL, {"artist_mbids": mbid, "algorithm": LB_ALGORITHM})
     rows = [r for r in (data or []) if isinstance(r, dict) and r.get("name") and r.get("artist_mbid") != mbid]
     if not rows:
         return []
@@ -242,7 +253,8 @@ def similar_artists(
         any_failed = any_failed or failed
 
     if mbid:
-        _add("ListenBrainz", _listenbrainz_similar, mbid)
+        if not listenbrainz_auth.cooling_down():
+            _add("ListenBrainz", _listenbrainz_similar, db, mbid)
         _add("MusicBrainz", _musicbrainz_related, db, mbid)
     if len(_merge(batches, name, limit)) < limit:
         _add("Deezer", _deezer_related, discovery, name, _FETCH_DEPTH)
@@ -259,8 +271,8 @@ def similar_artists(
     return result[:limit]
 
 
-def _listenbrainz_top(mbid: str, limit: int) -> list[TopTrack]:
-    data = get_json(LB_TOP_RECORDINGS_URL.format(mbid=mbid))
+def _listenbrainz_top(db: Any, mbid: str, limit: int) -> list[TopTrack]:
+    data = _listenbrainz_get(db, LB_TOP_RECORDINGS_URL.format(mbid=mbid))
     out: list[TopTrack] = []
     for r in data or []:
         if not isinstance(r, dict) or not r.get("recording_name"):
@@ -285,10 +297,15 @@ def _cached_listenbrainz_top(db: Any, mbid: str, limit: int) -> list[TopTrack]:
     hit, cached = store.get(cache_key)
     if hit:
         return [TopTrack(**row) for row in (cached or [])][:limit]
-    tracks, failed = _run_top("ListenBrainz top tracks", _listenbrainz_top, mbid, _LB_TOP_FETCH)
+    if listenbrainz_auth.cooling_down():
+        return []
+    tracks, failed = _run_top("ListenBrainz top tracks", _listenbrainz_top, db, mbid, _LB_TOP_FETCH)
     if tracks:
         store.put(cache_key, "lb_top_tracks", [asdict(t) for t in tracks], ttl_with_jitter(CACHE_TTL_SECONDS))
-    elif not failed:
+    elif failed:
+        # Short negative entry so repeat page views do not refetch a failing call; a later success overwrites it.
+        store.put(cache_key, "lb_top_tracks", [], ttl_with_jitter(_LB_FAILURE_TTL_SECONDS))
+    else:
         store.put_negative(cache_key, "lb_top_tracks", [])
     return tracks[:limit]
 

@@ -6,6 +6,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from trackseerr import listenbrainz_auth
 from trackseerr import similar_artists as sa
 from trackseerr.clients.import_lists.base import ImportListError
 from trackseerr.clients.mbid_enricher import MbidEnricherClient, _reset_governors
@@ -26,8 +27,10 @@ def db(tmp_path: Path):
 def _reset():
     reset_shared_enricher()
     _reset_governors()
+    listenbrainz_auth.reset()
     yield
     reset_shared_enricher()
+    listenbrainz_auth.reset()
 
 
 def _enricher(related=None, mbid=SEED):
@@ -294,17 +297,55 @@ def test_audit_1_cache_only_never_touches_network(db):
     assert [a.name for a in out] == ["Alpha"]
 
 
-def test_audit_3_top_tracks_failure_not_negative_cached(db):
+def test_audit_3_top_tracks_failure_gets_short_negative_entry(db):
     with patch.object(sa, "get_shared_enricher", return_value=_enricher()), patch.object(
         sa, "get_json", side_effect=ImportListError("down")
     ):
         assert sa._cached_listenbrainz_top(db, SEED, 5) == []
-    hit, _p = MbMetadataStore(db).get(f"lb_top_tracks:v1:{SEED}")
-    assert not hit
-    with patch.object(sa, "get_json", return_value=[]):
-        assert sa._cached_listenbrainz_top(db, SEED, 5) == []
     hit, payload = MbMetadataStore(db).get(f"lb_top_tracks:v1:{SEED}")
-    assert hit and payload == []  # a clean empty answer is still negative-cached
+    assert hit and payload == []  # short entry so repeat views do not refetch
+    row = db.conn.execute(
+        "SELECT fetched_at, expires_at FROM mb_metadata_cache WHERE cache_key = ?", (f"lb_top_tracks:v1:{SEED}",)
+    ).fetchone()
+    from datetime import datetime
+
+    ttl = (datetime.fromisoformat(row["expires_at"]) - datetime.fromisoformat(row["fetched_at"])).total_seconds()
+    assert 6 * 3600 <= ttl <= 6 * 3600 * 1.16
+
+
+def test_top_tracks_failure_negative_cached(db):
+    http = MagicMock(side_effect=ImportListError("down"))
+    with patch.object(sa, "get_shared_enricher", return_value=_enricher()), patch.object(sa, "get_json", http):
+        sa._cached_listenbrainz_top(db, SEED, 5)
+        sa._cached_listenbrainz_top(db, SEED, 5)
+    assert http.call_count == 1
+
+
+def test_top_tracks_sends_token_header(db):
+    db.upsert_user("u1", "alice", "a@x.io", is_admin=True)
+    db.upsert_scrobble_config("u1", listenbrainz_token="tok-123")
+    http = MagicMock(return_value=[])
+    with patch.object(sa, "get_shared_enricher", return_value=_enricher()), patch.object(sa, "get_json", http):
+        sa._cached_listenbrainz_top(db, SEED, 5)
+        sa._listenbrainz_similar(db, SEED)
+    assert http.call_count == 2
+    for call in http.call_args_list:
+        assert call.kwargs["headers"] == {"Authorization": "Token tok-123"}
+
+
+def test_401_falls_back_to_deezer_once(db, caplog):
+    discovery = MagicMock()
+    discovery.search_artist.return_value = {"id": "deezer:artist:13"}
+    discovery.get_artist_top_tracks.return_value = [{"title": "Dz", "artist": "A", "album": "L"}]
+    http = MagicMock(side_effect=ImportListError("provider returned HTTP 401", status=401))
+    with patch.object(sa, "get_shared_enricher", return_value=_enricher()), patch.object(sa, "get_json", http):
+        with caplog.at_level("WARNING"):
+            first = sa.artist_top_tracks(db, discovery, "A", mbid="m1", limit=3)
+            second = sa.artist_top_tracks(db, discovery, "A", mbid="m2", limit=3)
+            third = sa.artist_top_tracks(db, discovery, "B", mbid="m3", limit=3)
+    assert first == second == third and first[0].title == "Dz"
+    assert http.call_count == 1  # cool-down skips ListenBrainz after the first 401
+    assert len([r for r in caplog.records if "pausing ListenBrainz" in r.getMessage()]) == 1
 
 
 def test_audit_20_top_tracks_cache_shared_across_limits(db):

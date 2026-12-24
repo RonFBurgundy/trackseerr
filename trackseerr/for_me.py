@@ -218,6 +218,22 @@ def _in_native_library(db: Any, rel: dict[str, Any]) -> bool:
     return bool(deezer_id and db.get_library_artist_by_foreign_id(f"deezer:artist:{deezer_id}") is not None)
 
 
+def _cached_discography_cover(db: Any, mbid: str) -> Optional[str]:
+    """Front cover (Cover Art Archive) of the first cached album release group, or None. Never calls the network."""
+    from trackseerr.mb_metadata_store import get_shared_enricher
+
+    enricher = get_shared_enricher(db)
+    store = getattr(enricher, "_store", None)
+    clean = store.resolve_redirect(mbid) if store is not None else mbid
+    hit, groups = enricher._lookup(f"discography:{clean.lower()}")
+    if not hit or not isinstance(groups, list):
+        return None
+    usable = [g for g in groups if isinstance(g, dict) and g.get("id")]
+    albums = [g for g in usable if str(g.get("album_type") or "album") not in ("single", "ep", "compilation")]
+    first = (albums or usable or [None])[0]
+    return f"https://coverartarchive.org/release-group/{first['id']}/front-250" if first else None
+
+
 def _candidate_card(
     db: Any, discovery: Any, rel: dict[str, Any], name: str, resolve: bool = True
 ) -> Optional[dict[str, Any]]:
@@ -231,6 +247,7 @@ def _candidate_card(
     mbid = str(rel.get("mbid") or "").strip()
     if mbid:
         picture = rel.get("picture") or (artist_picture(db, discovery, name, mbid) if resolve else None)
+        picture = picture or (_cached_discography_cover(db, mbid) if resolve else None)
         return _artist_card(f"musicbrainz:artist:{mbid}", name, picture, _reason_for(rel))
     if not resolve:
         return None

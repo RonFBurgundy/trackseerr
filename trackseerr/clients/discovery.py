@@ -907,6 +907,10 @@ class DiscoveryClient:
                 buckets["compilations"].append(item)
             else:
                 buckets["albums"].append(item)
+        if not image_url:
+            # No ListenBrainz picture: borrow the front cover of the first album, else the first single or EP.
+            fallback = (buckets["albums"] or buckets["singles_eps"] or [None])[0]
+            image_url = fallback["cover_url"] if fallback else None
         return {
             "id": f"musicbrainz:artist:{mbid}",
             "name": name,
