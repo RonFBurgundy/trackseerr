@@ -260,8 +260,8 @@ export const AlbumDetailModal: React.FC<AlbumDetailModalProps> = ({
             )}
             {album && buyMenuItems.length > 0 && (
               <OverflowMenu
-                label="Where to buy"
-                triggerLabel="Where to buy"
+                label="Listen & buy"
+                triggerLabel="Listen & buy"
                 triggerTone="external"
                 triggerIcon={<ShoppingBag className="h-3.5 w-3.5" />}
                 items={buyMenuItems}

@@ -2,6 +2,7 @@ import React from 'react';
 import { ShoppingBag } from 'lucide-react';
 import { ObsidianModal, OverflowMenu, PageLoader } from '@/components/ui';
 import { useStoreLinks } from '@/hooks/useStoreLinks';
+import { releaseGroupMbidFromDiscoveryId } from '@/services/storeLinksService';
 import { IssueReportButton } from '@/components/issues';
 import type { UseIssuesReturn } from '@/hooks/useIssues';
 import type { DiscoveryItem, DiscoveryStatus, DiscoveryTrackDetail } from '@/types/models';
@@ -88,7 +89,7 @@ export const DiscoveryTrackModal: React.FC<DiscoveryTrackModalProps> = ({
   const canReport = isOwnedStatus(status) || status === 'partial';
 
   const { links: storeLinks, loading: storeLinksLoading } = useStoreLinks(
-    { releaseGroupMbid: null, artist, album: albumTitle ?? null },
+    { releaseGroupMbid: releaseGroupMbidFromDiscoveryId(albumId), artist, album: albumTitle ?? null },
     artist !== ''
   );
   const buyItems = storeLinkMenuItems(storeLinks, storeLinksLoading);
@@ -134,8 +135,8 @@ export const DiscoveryTrackModal: React.FC<DiscoveryTrackModalProps> = ({
       footer={
         <div className="flex w-full flex-col items-stretch justify-end gap-2 sm:flex-row sm:items-center">
           <OverflowMenu
-            label="Where to buy"
-            triggerLabel="Where to buy"
+            label="Listen & buy"
+            triggerLabel="Listen & buy"
             triggerTone="external"
             triggerIcon={<ShoppingBag className="h-3.5 w-3.5" />}
             items={buyItems}

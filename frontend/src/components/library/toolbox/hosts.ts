@@ -32,7 +32,7 @@ export interface ToolboxHostBase extends ToolEnv {
 export interface AlbumToolboxHost extends ToolboxHostBase {
   /** `updated` is the fresh album when the server returned one. */
   onChanged: (updated?: AlbumItem) => void;
-  /** Opens the album window (Where to buy). */
+  /** Opens the album window (Listen & buy). */
   onOpenAlbum?: (album: AlbumItem) => void;
   /** Opens Manual Import for the album. */
   onImport?: (album: AlbumItem) => void;

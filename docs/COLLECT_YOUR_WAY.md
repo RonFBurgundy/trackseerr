@@ -4,9 +4,9 @@ TrackSeerr can download music, but it doesn't have to be the only way music gets
 
 Where you can, buy from the artist. Bandcamp sends most of each sale to the artist or label, and many stores sell lossless files.
 
-## Where to buy
+## Listen & buy
 
-Open an album and use the pink **Where to buy** key next to **View on MusicBrainz**. Pink always means the link leaves TrackSeerr. Album previews on Discover have the same key. It lists the stores MusicBrainz knows for that album. Stores that sell direct from the artist or sell lossless files (Bandcamp, Qobuz, HDtracks, 7digital, Beatport, Juno Download, Boomkat) come first. Apple Music and Amazon come last. When MusicBrainz has no Bandcamp link, the list ends with **Search Bandcamp**.
+Open an album and use the pink **Listen & buy** key next to **View on MusicBrainz**. Pink always means the link leaves TrackSeerr. Album previews on Discover have the same key. It lists the stores MusicBrainz knows for that album. Stores that sell direct from the artist or sell lossless files (Bandcamp, Qobuz, HDtracks, 7digital, Beatport, Juno Download, Boomkat) come first. Apple Music and Amazon come last. A headphones icon marks stores that play previews. For any main store MusicBrainz has no link for (Bandcamp, Qobuz, Apple Music, Beatport, 7digital, Juno Download, Amazon Music), the list adds a **Search** link that opens that store's search for the album.
 
 An artist page's tools menu (**⋯**) has the artist's own store links, such as their Bandcamp page.
 

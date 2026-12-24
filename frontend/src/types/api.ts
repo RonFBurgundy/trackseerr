@@ -7160,7 +7160,7 @@ export interface paths {
         };
         /**
          * Get Store Links
-         * @description Where to buy this album or artist: store links from MusicBrainz, plus a Bandcamp search.
+         * @description Listen & buy for an album or artist: MusicBrainz store links, then searches at the main stores.
          */
         get: operations["get_store_links_api_store_links_get"];
         put?: never;
