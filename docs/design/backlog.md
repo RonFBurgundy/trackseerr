@@ -114,6 +114,7 @@ contributions. Priority: P1 = user-facing bug or data risk, P2 = noticeable fric
     against). Revisit when Deezer firms up the date.
 
 54. **P2 · Taste profile & discovery feedback** (Ron, 2026-12-24) — **built on dev 2026-12-24**; follow-ups: ListenBrainz love/hate from track cards, MBID artist pages (#53), popularity damping.
+55. **P2 · Recommendation engine: scored picks, hidden gems, song recommendations** (Ron, 2026-12-24). One scoring model with a genre lane gate, ListenBrainz popularity for a Hidden gems row, ListenBrainz collaborative-filtering songs in Discover and mixes, two-hop discovery, generalised feedback + close-to-further feed + freshness. Plan: `docs/design/recommendation-engine.md`.
     6. **Taste map (phase 6, planned)**: Discover Feed/Map toggle; your taste as a night city seen from orbit (amber
        lights = your music, white = to discover); stable server-side layout, one canvas, no new dependency. Every Discover row and every tailored mix's
     discovery half comes from Deezer related artists, which go away with Deezer's API (#53). Replace that source,
