@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field
+import math
+import statistics
+from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Collection, Literal, Optional, Sequence
 
 import requests
 
 from trackseerr.artist_genres import artist_type, genre_family, memo_artist_genres
+from trackseerr.artist_popularity import listener_counts
 from trackseerr.discovery_feedback import FeedbackView
 from trackseerr.similar_artists import SimilarArtist, similar_artists
 from trackseerr.storage_common import clean_library_name
@@ -23,6 +26,11 @@ _MODE_MULTIPLIERS: dict[str, tuple[float, float, float]] = {
     "balanced": (1.0, 1.0, 1.0),
     "deeper": (0.7, 1.15, 0.95),
 }
+# (novelty, popularity penalty) multipliers per mode, applied only when popularity scoring is on.
+_POPULARITY_MULTIPLIERS: dict[str, tuple[float, float]] = {"close": (0.6, 0.7), "balanced": (1.0, 1.0), "deeper": (2.0, 1.4)}
+_POPULARITY_SLOPE = 6.0
+_POPULARITY_CAP = 18.0
+_NOVELTY_SHARE = 0.5
 _MORE_SEED_SHARE = 0.2
 _CONSENSUS_STEP = 8.0
 _CONSENSUS_CAP = 28.0
@@ -45,6 +53,8 @@ class ScoreParts:
     consensus: float
     lane_penalty: float
     total: float
+    novelty: float = 0.0
+    popularity_penalty: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -57,6 +67,7 @@ class Pick:
     seeds: tuple[str, ...]
     genres: tuple[str, ...]
     parts: ScoreParts
+    listeners: Optional[int] = None
 
 
 @dataclass
@@ -231,11 +242,13 @@ def score_candidates(
     per_seed: int = 60,
     drop: Optional[Callable[[set[str]], set[str]]] = None,
     min_picks: Optional[int] = None,
+    popularity: bool = False,
 ) -> list[Pick]:
     """Rank artists similar to the seeds, gated to the listener's genre lanes.
 
     ``drop`` maps the candidates' clean names to the ones to discard (e.g. already owned) before the
     cut-off and genre lookups; ``min_picks`` is the lane-gate relax threshold (default ``limit // 2``).
+    ``popularity`` adds ListenBrainz listener counts: famous artists lose points, little-known ones gain a novelty bonus.
     """
     used = _seed_weights(_select_seeds(seeds, view, max_seeds))
     hidden = set(view.hidden_artists) if view else set()
@@ -256,7 +269,8 @@ def score_candidates(
         genre_memo if genre_memo is not None else {},
         library_only=cache_only,
     )
-    return _rank(cands, ctx, limit, limit // 2 if min_picks is None else min_picks)
+    picks = _rank(cands, ctx, limit * 3 if popularity else limit, limit // 2 if min_picks is None else min_picks)
+    return _sorted(_apply_popularity(db, picks, mode), limit) if popularity else picks
 
 
 def _rank(cands: list[_Cand], ctx: _Ctx, limit: int, min_picks: Optional[int] = None) -> list[Pick]:
@@ -275,3 +289,31 @@ def _supporting_keys(cand: _Cand, ctx: _Ctx) -> set[str]:
     for seed in cand.seeds:
         keys |= _top_keys(ctx.genres(seed))
     return keys
+
+
+def _popularity_terms(users: Optional[int], median_log: float, mode: str) -> tuple[float, float]:
+    """``(novelty, popularity_penalty)`` for a listener count; unknown counts sit at the median (no penalty)."""
+    novelty_mult, penalty_mult = _POPULARITY_MULTIPLIERS.get(mode, _POPULARITY_MULTIPLIERS["balanced"])
+    log_users = math.log10(users + 1) if users is not None else median_log
+    raw = min(_POPULARITY_CAP, max(0.0, _POPULARITY_SLOPE * (log_users - median_log)))
+    novelty = min(_POPULARITY_CAP, max(0.0, _POPULARITY_CAP - raw)) * _NOVELTY_SHARE
+    return novelty * novelty_mult, raw * penalty_mult
+
+
+def _apply_popularity(db: Any, picks: list[Pick], mode: str) -> list[Pick]:
+    """Re-score ``picks`` with their ListenBrainz listener counts (one batched lookup)."""
+    counts = listener_counts(db, [p.mbid for p in picks if p.mbid]) if picks else {}
+    logs = [math.log10(counts[p.mbid] + 1) for p in picks if p.mbid and p.mbid in counts]
+    median_log = statistics.median(logs) if logs else 0.0
+    out: list[Pick] = []
+    for pick in picks:
+        users = counts.get(pick.mbid) if pick.mbid else None
+        novelty, penalty = _popularity_terms(users, median_log, mode)
+        old = pick.parts
+        parts = ScoreParts(
+            old.similarity, old.genre_fit, old.consensus, old.lane_penalty,
+            total=old.similarity + old.genre_fit + old.consensus - old.lane_penalty + novelty - penalty,
+            novelty=novelty, popularity_penalty=penalty,
+        )
+        out.append(replace(pick, parts=parts, listeners=users))
+    return out
