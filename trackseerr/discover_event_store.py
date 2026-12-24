@@ -53,19 +53,27 @@ class DiscoverEventStoreMixin:
         )
 
     def add_discover_shown(self, user_id: str, row_key: str, artist_key: str) -> bool:
-        """Record a ``shown`` event unless one exists for this artist in the last 24 hours (any row). True when recorded."""
+        """Record a ``shown`` event unless one exists for this artist in this row in the last 24 hours. True when recorded."""
         key = str(artist_key or "").strip()
         if not key:
             return False
         with self._lock:
-            recent = self.conn.execute(
-                "SELECT 1 FROM user_discover_events WHERE user_id = ? AND artist_key = ? AND event = 'shown' "
-                "AND created_at >= datetime('now', '-24 hours') LIMIT 1",
-                (str(user_id), key),
-            ).fetchone()
-        if recent:
-            return False
-        return self.add_discover_event(user_id, row_key, key, "shown")
+            try:
+                cur = self.conn.execute(
+                    "INSERT INTO user_discover_events (user_id, row_key, artist_key, event) "
+                    "SELECT ?, ?, ?, 'shown' WHERE NOT EXISTS ("
+                    "SELECT 1 FROM user_discover_events WHERE user_id = ? AND row_key = ? AND artist_key = ? "
+                    "AND event = 'shown' AND created_at >= datetime('now', '-24 hours'))",
+                    (str(user_id), str(row_key or ""), key, str(user_id), str(row_key or ""), key),
+                )
+                recorded = cur.rowcount > 0
+                if recorded:
+                    self._prune_discover_events(str(user_id))
+                self.conn.commit()
+            except sqlite3.Error:
+                self.conn.rollback()
+                raise
+        return recorded
 
     def discover_rest_state(self, user_id: str) -> tuple[set[str], set[str]]:
         """``(rested, fresh)`` artist keys from one query over the user's non-gems events.

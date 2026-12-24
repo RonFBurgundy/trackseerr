@@ -49,7 +49,7 @@ def test_cf_recordings_cached_24h(db):
     assert [(i.artist_name, i.track_title, i.mbid) for i in second] == [("Band", "Song", "r1")]
     assert first == second
     assert len(calls) == 2  # one CF call and one metadata call, none for the second read
-    hit, _payload = listening_playlists.MbMetadataStore(db).get("lb_cf_recordings:v1:u1")
+    hit, _payload = listening_playlists.MbMetadataStore(db).get("lb_cf_recordings:v2:u1:alice")
     assert hit
 
 
@@ -95,3 +95,13 @@ def test_similar_recordings_rate_limit_starts_cooldown(db):
     with patch.object(sa, "get_json") as http:
         assert sa.similar_recordings(db, "another") == []
     http.assert_not_called()
+
+
+def test_similar_recordings_transient_failure_cached_briefly(db):
+    import requests
+
+    with patch.object(sa, "get_json", side_effect=requests.ConnectionError("down")) as http:
+        assert sa.similar_recordings(db, MBID) == []
+        assert sa.similar_recordings(db, MBID) == []
+    assert http.call_count == 1
+    assert not listenbrainz_auth.cooling_down()
