@@ -1,0 +1,233 @@
+"""One scoring model for artist recommendations: seed similarity, genre fit, consensus and a genre-lane gate."""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass, field
+from typing import Any, Collection, Literal, Optional, Sequence
+
+import requests
+
+from trackseerr.artist_genres import memo_artist_genres
+from trackseerr.discovery_feedback import FeedbackView
+from trackseerr.similar_artists import SimilarArtist, similar_artists
+from trackseerr.storage_common import clean_library_name
+from trackseerr.text_fold import genre_key
+
+logger = logging.getLogger(__name__)
+
+Mode = Literal["close", "balanced", "deeper"]
+
+_MODE_MULTIPLIERS: dict[str, tuple[float, float, float]] = {
+    "close": (1.2, 0.9, 1.1),
+    "balanced": (1.0, 1.0, 1.0),
+    "deeper": (0.7, 1.15, 0.95),
+}
+_MORE_SEED_SHARE = 0.2
+_CONSENSUS_STEP = 8.0
+_CONSENSUS_CAP = 28.0
+_FIT_PER_SEED_GENRE = 12.0
+_FIT_PER_PROFILE_GENRE = 6.0
+_FIT_CAP = 45.0
+_NO_GENRE_PENALTY = 15.0
+_OFF_LANE_PENALTY = 25.0
+_PROFILE_GENRE_COUNT = 10
+_TOP_GENRES = 3
+_SEED_ERRORS = (requests.RequestException, ValueError)
+
+
+@dataclass(frozen=True)
+class ScoreParts:
+    similarity: float
+    genre_fit: float
+    consensus: float
+    lane_penalty: float
+    total: float
+
+
+@dataclass(frozen=True)
+class Pick:
+    name: str
+    mbid: Optional[str]
+    picture: Optional[str]
+    deezer_id: Optional[str]
+    relation: Optional[str]
+    seeds: tuple[str, ...]
+    genres: tuple[str, ...]
+    parts: ScoreParts
+
+
+@dataclass
+class _Cand:
+    art: SimilarArtist
+    similarity: float = 0.0
+    seeds: dict[str, float] = field(default_factory=dict)  # seed display -> contribution
+
+    @property
+    def consensus(self) -> float:
+        return min(_CONSENSUS_CAP, (len(self.seeds) - 1) * _CONSENSUS_STEP)
+
+    @property
+    def pre_rank(self) -> float:
+        return self.similarity + self.consensus
+
+    def seed_names(self) -> tuple[str, ...]:
+        return tuple(s for s, _ in sorted(self.seeds.items(), key=lambda kv: (-kv[1], kv[0].lower())))
+
+
+def _select_seeds(seeds: Sequence[tuple[str, float]], view: Optional[FeedbackView], max_seeds: int) -> list[tuple[str, float]]:
+    hidden = view.hidden_artists if view else frozenset()
+    more = {clean_library_name(n) for n in (view.more_artists if view else ())}
+    used = [(n, w) for n, w in seeds if clean_library_name(n) and clean_library_name(n) not in hidden][:max_seeds]
+    plain = [s for s in used if clean_library_name(s[0]) not in more]
+    liked = [s for s in used if clean_library_name(s[0]) in more]
+    if plain:
+        liked = _cap_liked(plain, liked)
+    keep = {id(s) for s in plain + liked}
+    return [s for s in used if id(s) in keep]
+
+
+def _cap_liked(plain: list[tuple[str, float]], liked: list[tuple[str, float]]) -> list[tuple[str, float]]:
+    """Keep the strongest "more like this" seeds so they stay at most 20% of all seeds used."""
+    cap = int(len(plain) * _MORE_SEED_SHARE / (1 - _MORE_SEED_SHARE) + 1e-9)
+    return sorted(liked, key=lambda s: -s[1])[:cap]
+
+
+def _seed_weights(seeds: list[tuple[str, float]]) -> list[tuple[str, float]]:
+    top = max((w for _n, w in seeds), default=0.0)
+    return [(n, 0.5 + (w / top if top > 0 else 0.0)) for n, w in seeds]
+
+
+def _fetch_similar(
+    db: Any, discovery: Any, name: str, *, per_seed: int, config: Any, cache_only: bool,
+    memo: Optional[dict[str, list[SimilarArtist]]],
+) -> Optional[list[SimilarArtist]]:
+    key = clean_library_name(name)
+    if memo is not None and key in memo:
+        return memo[key]
+    try:
+        found = similar_artists(db, discovery, name, limit=per_seed, config=config, cache_only=cache_only)
+    except _SEED_ERRORS as exc:
+        logger.warning("recommend: similar artists for seed %r failed: %s", name, exc)
+        return None
+    if memo is not None:
+        memo[key] = found
+    return found
+
+
+def _gather(
+    weighted: list[tuple[str, float]], pools: dict[str, list[SimilarArtist]], blocked: Collection[str],
+) -> list[_Cand]:
+    cands: dict[str, _Cand] = {}
+    by_clean: dict[str, str] = {}
+    by_mbid: dict[str, str] = {}
+    for seed, weight in weighted:
+        for art in pools.get(seed, []):
+            clean = clean_library_name(art.name)
+            if not clean or clean in blocked:
+                continue
+            key = by_mbid.get(art.mbid or "") or by_clean.get(clean) or (art.mbid or clean)
+            cand = cands.setdefault(key, _Cand(art))
+            gain = art.score * weight * 100
+            if seed not in cand.seeds:
+                cand.similarity += gain
+                cand.seeds[seed] = gain
+            by_clean.setdefault(clean, key)
+            if art.mbid:
+                by_mbid.setdefault(art.mbid, key)
+    return list(cands.values())
+
+
+def _top_keys(genres: Sequence[str]) -> set[str]:
+    return {genre_key(g) for g in genres[:_TOP_GENRES] if genre_key(g)}
+
+
+@dataclass
+class _Ctx:
+    db: Any
+    view: Optional[FeedbackView]
+    mode: tuple[float, float, float]
+    profile_keys: set[str]
+    genre_memo: dict[str, list[str]]
+
+    def genres(self, name: str, mbid: Optional[str] = None) -> list[str]:
+        return memo_artist_genres(self.genre_memo, self.db, name, mbid)
+
+
+def _rate(cand: _Cand, genres: list[str], seed_keys: set[str], ctx: _Ctx, relax: bool) -> Optional[Pick]:
+    hidden = ctx.view.hidden_genres if ctx.view else frozenset()
+    if any(genre_key(g) in hidden for g in genres):
+        return None
+    keys = _top_keys(genres)
+    in_seed, in_profile = len(keys & seed_keys), len(keys & ctx.profile_keys)
+    penalty = 0.0
+    if not keys:
+        penalty = _NO_GENRE_PENALTY
+    elif not in_seed and not in_profile:
+        if not relax:
+            return None
+        penalty = _OFF_LANE_PENALTY
+    fit = min(_FIT_CAP, _FIT_PER_SEED_GENRE * in_seed + _FIT_PER_PROFILE_GENRE * in_profile)
+    ms, mf, mc = ctx.mode
+    parts = ScoreParts(
+        similarity=cand.similarity * ms, genre_fit=fit * mf, consensus=cand.consensus * mc, lane_penalty=penalty,
+        total=cand.similarity * ms + fit * mf + cand.consensus * mc - penalty,
+    )
+    art = cand.art
+    return Pick(art.name, art.mbid, art.picture, art.deezer_id, art.relation, cand.seed_names(), tuple(genres[:_TOP_GENRES]), parts)
+
+
+def _sorted(picks: list[Pick], limit: int) -> list[Pick]:
+    return sorted(picks, key=lambda p: (-p.parts.total, p.name.lower()))[:limit]
+
+
+def score_candidates(
+    db: Any,
+    discovery: Any,
+    seeds: Sequence[tuple[str, float]],
+    *,
+    profile_genres: Sequence[tuple[str, float]] = (),
+    view: Optional[FeedbackView] = None,
+    mode: Mode = "balanced",
+    limit: int = 20,
+    exclude: Collection[str] = (),
+    config: Any = None,
+    cache_only: bool = False,
+    genre_memo: Optional[dict[str, list[str]]] = None,
+    similar_memo: Optional[dict[str, list[SimilarArtist]]] = None,
+    max_seeds: int = 20,
+    per_seed: int = 60,
+) -> list[Pick]:
+    """Rank artists similar to the seeds, gated to the listener's genre lanes."""
+    used = _seed_weights(_select_seeds(seeds, view, max_seeds))
+    hidden = set(view.hidden_artists) if view else set()
+    blocked = {clean_library_name(n) for n, _w in used} | set(exclude) | hidden
+    pools: dict[str, list[SimilarArtist]] = {}
+    for name, _w in used:
+        found = _fetch_similar(db, discovery, name, per_seed=per_seed, config=config, cache_only=cache_only, memo=similar_memo)
+        if found is not None:
+            pools[name] = found
+    cands = sorted(_gather(used, pools, blocked), key=lambda c: (-c.pre_rank, c.art.name.lower()))
+    cands = cands[: max(limit * 3, 40)]
+    ctx = _Ctx(
+        db, view, _MODE_MULTIPLIERS.get(mode, _MODE_MULTIPLIERS["balanced"]),
+        {genre_key(g) for g, _w in profile_genres[:_PROFILE_GENRE_COUNT] if genre_key(g)},
+        genre_memo if genre_memo is not None else {},
+    )
+    return _rank(cands, ctx, limit)
+
+
+def _rank(cands: list[_Cand], ctx: _Ctx, limit: int) -> list[Pick]:
+    looked = [(c, ctx.genres(c.art.name, c.art.mbid), _supporting_keys(c, ctx)) for c in cands]
+    picks = [p for c, g, sk in looked if (p := _rate(c, g, sk, ctx, False))]
+    if len(picks) < limit // 2:
+        logger.info("recommend: lane gate left %d of %d wanted picks; relaxing it", len(picks), limit)
+        picks = [p for c, g, sk in looked if (p := _rate(c, g, sk, ctx, True))]
+    return _sorted(picks, limit)
+
+
+def _supporting_keys(cand: _Cand, ctx: _Ctx) -> set[str]:
+    keys: set[str] = set()
+    for seed in cand.seeds:
+        keys |= _top_keys(ctx.genres(seed))
+    return keys

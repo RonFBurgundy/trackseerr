@@ -1,0 +1,159 @@
+"""Tests for the recommendation scorer (similarity, genre lane gate, consensus, modes)."""
+
+from unittest.mock import MagicMock, patch
+
+import pytest
+import requests
+
+from trackseerr import recommend as rec
+from trackseerr.discovery_feedback import FeedbackView
+from trackseerr.similar_artists import SimilarArtist
+
+
+def _sim(name, score=0.5, mbid=None):
+    return SimilarArtist(name=name, mbid=mbid, score=score, source="listenbrainz")
+
+
+class _World:
+    """Fake similar-artist graph and genre table; counts genre lookups per name."""
+
+    def __init__(self, similar, genres):
+        self.similar = similar
+        self.genres = genres
+        self.genre_calls = []
+
+    def similar_artists(self, db, discovery, name, **kw):
+        found = self.similar.get(name, [])
+        if isinstance(found, Exception):
+            raise found
+        return found
+
+    def memo(self, memo, db, name, mbid=None, **kw):
+        self.genre_calls.append(name)
+        return self.genres.get(name, [])
+
+
+def _run(world, seeds, **kw):
+    with patch.object(rec, "similar_artists", side_effect=world.similar_artists), patch.object(
+        rec, "memo_artist_genres", side_effect=world.memo
+    ):
+        return rec.score_candidates(MagicMock(), MagicMock(), seeds, **kw)
+
+
+def _by_name(picks):
+    return {p.name: p for p in picks}
+
+
+def test_consensus_ranks_multi_seed_candidate_first():
+    world = _World(
+        {"A": [_sim("Shared", 0.5), _sim("Solo", 0.6)], "B": [_sim("Shared", 0.5)]},
+        {"A": ["rock"], "B": ["rock"], "Shared": ["rock"], "Solo": ["rock"]},
+    )
+    picks = _run(world, [("A", 1.0), ("B", 1.0)])
+    assert [p.name for p in picks][0] == "Shared"
+    assert set(picks[0].seeds) == {"A", "B"}
+    assert picks[0].parts.consensus == 8
+
+
+def test_seed_weight_scales_similarity():
+    world = _World(
+        {"Heavy": [_sim("X", 0.5)], "Light": [_sim("Y", 0.5)]},
+        {"Heavy": ["rock"], "Light": ["rock"], "X": ["rock"], "Y": ["rock"]},
+    )
+    picks = _by_name(_run(world, [("Heavy", 10.0), ("Light", 0.0)]))
+    assert picks["X"].parts.similarity == pytest.approx(0.5 * 1.5 * 100)
+    assert picks["Y"].parts.similarity == pytest.approx(0.5 * 0.5 * 100)
+
+
+def test_more_like_seeds_capped_at_20_percent():
+    names = [f"S{i}" for i in range(8)]
+    world = _World({n: [_sim(f"c{n}")] for n in names + ["L1", "L2", "L3"]}, {})
+    view = FeedbackView(more_artists=("L1", "L2", "L3"))
+    seeds = [("L1", 9.0), ("L2", 8.0), ("L3", 7.0)] + [(n, 1.0) for n in names]
+    picks = _run(world, seeds, view=view, limit=50)
+    used = {s for p in picks for s in p.seeds}
+    assert used == set(names) | {"L1", "L2"}
+    assert "L3" not in used
+
+
+def test_lane_gate_drops_off_genre_candidate():
+    world = _World(
+        {"A": [_sim("On"), _sim("Off")]},
+        {"A": ["rock"], "On": ["rock"], "Off": ["jazz"]},
+    )
+    picks = _run(world, [("A", 1.0)], limit=2)
+    assert [p.name for p in picks] == ["On"]
+
+
+def test_no_genre_candidate_kept_with_penalty():
+    world = _World({"A": [_sim("Mystery"), _sim("On")]}, {"A": ["rock"], "On": ["rock"]})
+    picks = _by_name(_run(world, [("A", 1.0)], limit=2))
+    assert picks["Mystery"].parts.lane_penalty == 15
+    assert picks["On"].parts.lane_penalty == 0
+
+
+def test_hidden_genre_dropped():
+    world = _World({"A": [_sim("Metal"), _sim("Folk")]}, {"A": ["rock"], "Metal": ["rock", "Heavy-Metal"], "Folk": ["rock"]})
+    view = FeedbackView(hidden_genres=frozenset({"heavy metal"}))
+    picks = _run(world, [("A", 1.0)], view=view, limit=2)
+    assert [p.name for p in picks] == ["Folk"]
+
+
+def test_hidden_and_excluded_artists_dropped():
+    world = _World(
+        {"A": [_sim("Hidden"), _sim("Owned"), _sim("Seed B"), _sim("Keep")], "Seed B": []},
+        {"A": ["rock"], "Keep": ["rock"], "Hidden": ["rock"], "Owned": ["rock"]},
+    )
+    view = FeedbackView(hidden_artists=frozenset({"hidden"}))
+    picks = _run(world, [("A", 1.0), ("Seed B", 0.5)], view=view, exclude={"owned"}, limit=4)
+    assert [p.name for p in picks] == ["Keep"]
+
+
+def test_lane_gate_relaxes_when_starved():
+    world = _World(
+        {"A": [_sim("Off1"), _sim("Off2"), _sim("Off3")]},
+        {"A": ["rock"], "Off1": ["jazz"], "Off2": ["jazz"], "Off3": ["jazz"]},
+    )
+    picks = _run(world, [("A", 1.0)], limit=4)
+    assert len(picks) == 3
+    assert all(p.parts.lane_penalty == 25 for p in picks)
+
+
+def test_modes_reorder_same_pool():
+    world = _World(
+        {"A": [_sim("Close", 0.45), _sim("Deep", 0.35)], "B": []},
+        {"A": ["rock", "indie"], "B": ["rock"], "Close": ["rock"], "Deep": ["rock", "indie"]},
+    )
+    seeds = [("A", 1.0)]
+    close = _run(world, seeds, mode="close", limit=2)
+    deeper = _run(world, seeds, mode="deeper", limit=2)
+    assert close[0].name == "Close"
+    assert deeper[0].name == "Deep"
+    assert [p.name for p in close] != [p.name for p in deeper]
+
+
+def test_genre_lookups_bounded():
+    world = _World({"A": [_sim(f"c{i:03d}", 0.9 - i / 1000) for i in range(100)]}, {"A": ["rock"]})
+    _run(world, [("A", 1.0)], limit=5)
+    cand_calls = [n for n in world.genre_calls if n.startswith("c")]
+    assert len(cand_calls) == 40
+
+
+def test_seed_failure_skipped():
+    world = _World(
+        {"Bad": requests.ConnectionError("down"), "Odd": ValueError("junk"), "Good": [_sim("Fine")]},
+        {"Good": ["rock"], "Fine": ["rock"]},
+    )
+    picks = _run(world, [("Bad", 1.0), ("Odd", 1.0), ("Good", 1.0)])
+    assert [p.name for p in picks] == ["Fine"]
+
+
+def test_parts_sum_to_total():
+    world = _World(
+        {"A": [_sim("X", 0.7), _sim("Y", 0.4)], "B": [_sim("X", 0.5)]},
+        {"A": ["rock"], "B": ["pop"], "X": ["rock", "pop"], "Y": []},
+    )
+    for mode in ("close", "balanced", "deeper"):
+        for p in _run(world, [("A", 2.0), ("B", 1.0)], mode=mode, profile_genres=[("Rock", 3.0)], limit=5):
+            parts = p.parts
+            assert parts.total == pytest.approx(parts.similarity + parts.genre_fit + parts.consensus - parts.lane_penalty)
