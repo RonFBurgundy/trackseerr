@@ -10,6 +10,7 @@ from pathlib import Path
 from cryptography.fernet import Fernet
 import pytest
 
+from trackseerr import secret_box
 from trackseerr.secret_box import migrate_key, seal, unseal
 
 
@@ -47,6 +48,18 @@ def test_wrong_key_returns_none_and_omits_token_from_logs(
     assert caplog.records
     assert token not in caplog.text
     assert "my-password" not in caplog.text
+
+
+def test_cache_invalidates_when_key_rewritten_with_same_stat(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    token = seal("my-password", data_dir=str(tmp_path))
+    key_path = tmp_path / ".server_credentials_key"
+    frozen = secret_box._stat_sig(key_path)
+    key_path.write_bytes(Fernet.generate_key())
+    monkeypatch.setattr(secret_box, "_stat_sig", lambda _path: frozen)
+
+    assert unseal(token, data_dir=str(tmp_path)) is None
 
 
 def test_missing_key_file_returns_none(tmp_path: Path) -> None:
