@@ -60,14 +60,23 @@ def pytest_configure(config):
 @pytest.fixture(autouse=True)
 def _stub_similar_artists_network(request, monkeypatch):
     """Keep background For Me rebuilds from reaching MusicBrainz/ListenBrainz in tests."""
-    if request.path.name == "test_similar_artists.py":
-        return
-    for target in (
-        "trackseerr.for_me.similar_artists",
-        "trackseerr.tailored_mixes.similar_artists",
-        "trackseerr.api.routes.account.similar_artists",
-        "trackseerr.tailored_mixes.artist_top_tracks",
-    ):
+    targets: list[str] = []
+    if request.path.name != "test_similar_artists.py":
+        targets += [
+            "trackseerr.for_me.similar_artists",
+            "trackseerr.tailored_mixes.similar_artists",
+            "trackseerr.api.routes.account.similar_artists",
+            "trackseerr.tailored_mixes.artist_top_tracks",
+        ]
+    if request.path.name != "test_artist_genres.py":
+        targets += [
+            "trackseerr.for_me.artist_genres",
+            "trackseerr.taste_profile.artist_genres",
+            "trackseerr.discovery_feedback.artist_genres",
+            "trackseerr.tailored_mixes.artist_genres",
+            "trackseerr.show_taste.artist_genres",
+        ]
+    for target in targets:
         monkeypatch.setattr(target, lambda *a, **k: [], raising=False)
 
 

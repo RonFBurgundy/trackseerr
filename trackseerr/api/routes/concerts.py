@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import re
 from datetime import date, datetime, timedelta, timezone
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 
@@ -25,6 +25,7 @@ from trackseerr.concert_store import safe_http_url
 from trackseerr.api.routes.calendar import escape_ical_text, fold_ical_line
 from trackseerr.api.schemas.concerts import ConcertShow, ConcertShowList, SavedShowResponse
 from trackseerr.config import Config
+from trackseerr.show_taste import annotate_shows
 from trackseerr.local_login import DETAIL_THROTTLED, check_rate, throttle_key
 from trackseerr.storage import Database
 from trackseerr.storage_common import clean_library_name
@@ -81,6 +82,8 @@ def _shape(event: dict[str, Any], user: dict[str, Any], saved_ids: set[str]) -> 
         "provider": event["provider"],
         "artists": artists,
         "saved": event["id"] in saved_ids,
+        "reason": event.get("reason"),
+        "support_acts": list(event.get("support_acts") or []),
     }
 
 
@@ -100,10 +103,11 @@ def _last_refresh_finished(db: Database) -> Optional[str]:
 def shows_near_me(
     days: int = Query(90, ge=1, le=365),
     limit: int = Query(60, ge=1, le=200),
+    sort: Literal["date", "for_you"] = Query("date"),
     db: Database = Depends(get_db),
     user: dict[str, Any] = Depends(require_user),
 ) -> ConcertShowList:
-    """Upcoming shows by library artists within the caller's saved radius."""
+    """Upcoming shows by library artists within the caller's saved radius; ``sort=for_you`` ranks by taste."""
     loc = db.get_concert_location(str(user["id"]))
     if not loc:
         return ConcertShowList(items=[], location_set=False, location_label=None)
@@ -117,6 +121,9 @@ def shows_near_me(
         limit=limit,
     )
     saved = _saved_ids(db, user)
+    events = annotate_shows(db, str(user["id"]), events)
+    if sort == "for_you":
+        events = sorted(events, key=lambda e: (-float(e.get("taste_score") or 0.0), e.get("local_date") or "", e.get("starts_at") or ""))
     return ConcertShowList(
         items=[_shape(e, user, saved) for e in events],
         location_set=True,
