@@ -1514,6 +1514,32 @@ def test_hidden_gems_row_skips_artists_in_earlier_rows(db: Database, monkeypatch
     assert row is not None and "Gem 1" not in [i["artist"] for i in row["items"]]
 
 
+def test_gems_absolute_cap(db: Database, monkeypatch) -> None:
+    pool = [_gem_rel(i, 1000 * i) for i in range(1, 7)]  # 6 genuinely small artists
+    pool += [_gem_rel(i, 400_000 + i) for i in range(7, 37)]  # bottom third of this pool is still huge
+    monkeypatch.setattr(for_me, "_scored_rels", MagicMock(return_value=pool))
+    ctx = for_me._RowCtx([], for_me.FeedbackView(), None)
+    row = for_me._build_gems_row(db, MagicMock(), _gems_profile(), set(), None, ctx)
+    assert row is not None
+    assert [i["artist"] for i in row["items"]] == [f"Gem {i}" for i in range(1, 7)]
+
+
+def test_gems_cap_relaxes_once(db: Database, monkeypatch) -> None:
+    pool = [_gem_rel(i, 1000 * i) for i in range(1, 5)]  # 4 under 25k
+    pool += [_gem_rel(i, 30_000 + i) for i in range(5, 11)]  # 6 between 25k and 60k
+    pool += [_gem_rel(i, 400_000 + i) for i in range(11, 37)]
+    monkeypatch.setattr(for_me, "_scored_rels", MagicMock(return_value=pool))
+    ctx = for_me._RowCtx([], for_me.FeedbackView(), None)
+    row = for_me._build_gems_row(db, MagicMock(), _gems_profile(), set(), None, ctx)
+    assert row is not None
+    names = [i["artist"] for i in row["items"]]
+    assert len(names) == 10 and all(int(n.split()[1]) <= 10 for n in names)
+    # Nothing under 60k at all: still no row (cap relaxes only once).
+    huge = [_gem_rel(i, 100_000 + i) for i in range(1, 37)]
+    monkeypatch.setattr(for_me, "_scored_rels", MagicMock(return_value=huge))
+    assert for_me._build_gems_row(db, MagicMock(), _gems_profile(), set(), None, ctx) is None
+
+
 def test_similar_row_uses_popularity(db: Database, monkeypatch) -> None:
     monkeypatch.setattr(for_me, "_similar_library_seeds", lambda _db: ["Lib One"])
     scored = MagicMock(return_value=[])

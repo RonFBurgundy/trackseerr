@@ -1107,6 +1107,8 @@ def _build_genre_rows(
 
 
 _GEMS_MIN_ITEMS = 6
+GEMS_MAX_LISTENERS = 25_000  # ListenBrainz total_user_count; Radiohead is about 461k
+GEMS_RELAXED_MAX_LISTENERS = 60_000
 
 
 def _build_gems_row(
@@ -1130,11 +1132,20 @@ def _build_gems_row(
     if not counts:
         return None
     cutoff = counts[(len(counts) - 1) // 3]
-    gems = [
-        r for r in pool
-        if r.get("listeners") is not None and int(r["listeners"]) <= cutoff and float(r.get("genre_fit") or 0) > 0
-    ]
-    items = _filter_artist_candidates(db, discovery, gems, seed_clean, seen_clean, config=config)
+    items: list[dict[str, Any]] = []
+    gems: list[dict[str, Any]] = []
+    for cap in (GEMS_MAX_LISTENERS, GEMS_RELAXED_MAX_LISTENERS):
+        gems = [
+            r for r in pool
+            if r.get("listeners") is not None
+            and int(r["listeners"]) <= min(cutoff, cap)
+            and float(r.get("genre_fit") or 0) > 0
+        ]
+        trial_seen = set(seen_clean)  # the filter records kept names; a failed attempt must not hide them
+        items = _filter_artist_candidates(db, discovery, gems, seed_clean, trial_seen, config=config)
+        if len(items) >= _GEMS_MIN_ITEMS:
+            seen_clean.update(trial_seen)
+            break
     if len(items) < _GEMS_MIN_ITEMS:
         return None
     by_clean = {clean_library_name(str(r.get("name") or "")): r for r in gems}
