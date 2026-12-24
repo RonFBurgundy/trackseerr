@@ -1,11 +1,91 @@
 import logging
+import threading
+import time
 from typing import List, Optional
 
 import deezer
+from deezer.exceptions import DeezerAPIException, DeezerErrorResponse, DeezerForbiddenError, DeezerHTTPError
 
 from ..models import Playlist, Track
 
 logger = logging.getLogger(__name__)
+
+DEEZER_UNAVAILABLE_MESSAGE = (
+    "Deezer no longer allows apps to read playlists without signing in. "
+    "This playlist can't be updated from Deezer."
+)
+# After a shutdown answer Deezer is left alone for this long so sync doesn't hammer it.
+DEEZER_BACKOFF_SECONDS = 24 * 3600
+_SHUTDOWN_HTTP_STATUSES = frozenset({401, 403, 410})
+_SHUTDOWN_ERROR_CODES = frozenset({300})  # 300 = OAuthException; 4 (quota) and 800 (no data) are NOT shutdown
+_SHUTDOWN_ERROR_TYPES = frozenset({"oauthexception"})
+_SHUTDOWN_TEXT = ("no longer available", "no longer supported", "has been shut down", "deprecated")
+
+_flag_lock = threading.Lock()
+_unavailable_until = 0.0
+
+
+class DeezerApiUnavailable(DeezerAPIException):
+    """Deezer has stopped answering unauthenticated playlist reads (the January 2027 change)."""
+
+    def __init__(self, message: str = DEEZER_UNAVAILABLE_MESSAGE) -> None:
+        super().__init__(message)
+        self.message = message
+
+
+def playlists_unavailable() -> bool:
+    """True while the 24-hour Deezer back-off from a shutdown answer is active."""
+    with _flag_lock:
+        return time.monotonic() < _unavailable_until
+
+
+def reset_unavailable() -> None:
+    global _unavailable_until
+    with _flag_lock:
+        _unavailable_until = 0.0
+
+
+def _mark_unavailable() -> None:
+    """Sets the back-off; logs the one warning only when the flag was not already set."""
+    global _unavailable_until
+    with _flag_lock:
+        already = time.monotonic() < _unavailable_until
+        _unavailable_until = time.monotonic() + DEEZER_BACKOFF_SECONDS
+    if not already:
+        logger.warning("%s Pausing Deezer playlist reads for 24 hours.", DEEZER_UNAVAILABLE_MESSAGE)
+
+
+def _is_shutdown_answer(exc: BaseException) -> bool:
+    if isinstance(exc, DeezerForbiddenError):
+        return True
+    if isinstance(exc, DeezerHTTPError):
+        return bool(exc.args) and exc.args[0] in _SHUTDOWN_HTTP_STATUSES
+    if isinstance(exc, DeezerErrorResponse):
+        body = exc.json_data.get("error") if isinstance(exc.json_data, dict) else None
+        if not isinstance(body, dict):
+            return False
+        code = body.get("code")
+        if isinstance(code, int) and code in _SHUTDOWN_ERROR_CODES:
+            return True
+        if str(body.get("type", "")).lower() in _SHUTDOWN_ERROR_TYPES:
+            return True
+        message = str(body.get("message", "")).lower()
+        return any(marker in message for marker in _SHUTDOWN_TEXT)
+    return False
+
+
+def _ensure_available() -> None:
+    if playlists_unavailable():
+        raise DeezerApiUnavailable()
+
+
+def _raise_if_shutdown(exc: BaseException) -> None:
+    """Turns a shutdown answer into DeezerApiUnavailable (and starts the back-off); other errors pass through."""
+    if isinstance(exc, DeezerApiUnavailable):
+        raise exc
+    if _is_shutdown_answer(exc):
+        _mark_unavailable()
+        raise DeezerApiUnavailable() from exc
 
 
 class DeezerClient:
@@ -17,6 +97,7 @@ class DeezerClient:
 
     def get_user_playlists(self, user_id: str, suffix: str = "") -> List[Playlist]:
         """Fetch all public playlists for a Deezer numerical user ID."""
+        _ensure_available()
         playlists = []
         logger.info("Fetching playlists for Deezer user: %s", user_id)
         try:
@@ -42,12 +123,14 @@ class DeezerClient:
                     )
             logger.info("Retrieved %d playlists for Deezer user '%s'", len(playlists), user_id)
         except Exception as e:
+            _raise_if_shutdown(e)
             logger.error("Failed to retrieve Deezer playlists for user '%s': %s", user_id, e)
 
         return playlists
 
     def get_playlist_by_id(self, playlist_id: str, suffix: str = "") -> Optional[Playlist]:
         """Fetch metadata for a single Deezer playlist by numerical ID."""
+        _ensure_available()
         try:
             pl = self.client.get_playlist(playlist_id)
             title = getattr(pl, "title", None) or (pl.as_dict().get("title") if hasattr(pl, "as_dict") else "")
@@ -64,11 +147,13 @@ class DeezerClient:
                 poster=poster or "",
             )
         except Exception as e:
+            _raise_if_shutdown(e)
             logger.error("Failed to fetch Deezer playlist with ID '%s': %s", playlist_id, e)
             return None
 
     def get_playlist_tracks(self, playlist_id: str) -> List[Track]:
         """Fetch all tracks for a Deezer playlist."""
+        _ensure_available()
         tracks = []
         try:
             pl = self.client.get_playlist(playlist_id)
@@ -117,6 +202,7 @@ class DeezerClient:
 
             logger.debug("Fetched %d tracks for Deezer playlist '%s'", len(tracks), playlist_id)
         except Exception as e:
+            _raise_if_shutdown(e)
             logger.error("Failed to fetch tracks for Deezer playlist '%s': %s", playlist_id, e)
 
         return tracks

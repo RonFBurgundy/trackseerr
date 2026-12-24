@@ -21,6 +21,7 @@ from trackseerr.clients.acquisition import get_acquisition_driver, get_indexer_d
 from trackseerr.config import MEDIA_SERVER_NONE
 from trackseerr.download_roots import allowed_roots_for_all_clients
 from trackseerr import listenbrainz_auth
+from trackseerr.clients.deezer import playlists_unavailable as deezer_playlists_unavailable
 from trackseerr.indexer_status import indexer_status
 from trackseerr.media_servers import get_media_server
 from trackseerr.models import DownloadStatus, NotificationEvent
@@ -485,6 +486,10 @@ LISTENBRAINZ_NO_TOKEN_MESSAGE = (
 LISTENBRAINZ_COOLDOWN_MESSAGE = (
     "ListenBrainz refused a request, so TrackSeerr is pausing its lookups for a few minutes and using other sources."
 )
+DEEZER_PLAYLISTS_MESSAGE = (
+    "Deezer no longer allows apps to read playlists without signing in, so TrackSeerr has paused Deezer "
+    "playlist reads for 24 hours. Deezer playlists keep their last saved tracks."
+)
 # A threshold this large keeps these probes at "warning": they never escalate to an error or send a notification.
 _NEVER_ESCALATE_MINUTES = 10 ** 9
 
@@ -519,6 +524,22 @@ def _check_listenbrainz_token(
         if state == "warning":
             warnings += 1
     return len(probes), 0, warnings
+
+
+def _check_deezer_playlists(db: Any, now: datetime, settings: dict[str, Any]) -> tuple[int, int, int]:
+    """Warn while Deezer playlist reads are paused after Deezer refused them."""
+    state = observe(
+        db,
+        key="deezer:playlists",
+        kind="deezer",
+        label="Deezer playlists",
+        ok=not deezer_playlists_unavailable(),
+        message=DEEZER_PLAYLISTS_MESSAGE,
+        threshold_minutes=_NEVER_ESCALATE_MINUTES,
+        now=now,
+        settings=settings,
+    )
+    return 1, 0, 1 if state == "warning" else 0
 
 
 def _check_stalled_downloads(
@@ -669,6 +690,11 @@ def run_health_checks(
     warnings += w
 
     c, e, w = _check_listenbrainz_token(db, now, settings)
+    checked += c
+    errors += e
+    warnings += w
+
+    c, e, w = _check_deezer_playlists(db, now, settings)
     checked += c
     errors += e
     warnings += w

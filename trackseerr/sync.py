@@ -2,7 +2,7 @@ import logging
 from dataclasses import replace
 from typing import TYPE_CHECKING, List, Optional
 
-from .clients.deezer import DeezerClient
+from .clients.deezer import DEEZER_UNAVAILABLE_MESSAGE, DeezerApiUnavailable, DeezerClient
 from .clients.plex import PlexClient
 from .media_servers import MediaServerError, PlaylistSyncOptions, as_media_server, describe_error, registry
 from .media_servers.user_logins import sync_subsonic_for_users
@@ -127,11 +127,16 @@ class SyncCoordinator:
         if self.deezer and self.config.has_deezer:
             suffix = " - Deezer" if self.config.append_service_suffix else ""
             logger.info("Syncing Deezer playlists...")
-            dz_playlists = self.deezer.fetch_all_playlists(
-                user_id=self.config.deezer_user_id,
-                playlist_ids=self.config.deezer_playlist_ids,
-                suffix=suffix,
-            )
+            try:
+                dz_playlists = self.deezer.fetch_all_playlists(
+                    user_id=self.config.deezer_user_id,
+                    playlist_ids=self.config.deezer_playlist_ids,
+                    suffix=suffix,
+                )
+            except DeezerApiUnavailable:
+                # The client already logged the one warning when it set the 24-hour back-off.
+                results.append(SyncResult("Deezer", 0, 0, 0, False, DEEZER_UNAVAILABLE_MESSAGE))
+                dz_playlists = []
 
             if dz_playlists:
                 for pl in dz_playlists:
