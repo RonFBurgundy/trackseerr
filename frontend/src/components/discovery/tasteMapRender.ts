@@ -21,7 +21,7 @@ export interface MapBounds {
 }
 
 export const MIN_ZOOM = 0.5;
-export const MAX_ZOOM = 8;
+export const MAX_ZOOM = 20;
 /** Below this zoom (relative to fit) only owned lights and the strongest {@link TOP_LIGHTS} are drawn. */
 export const DETAIL_ZOOM = 1.6;
 /** Artist names show on every light above this zoom. */
@@ -141,6 +141,8 @@ export interface DrawInput {
   fitScale: number;
   view: MapViewport;
   sprites: readonly HTMLCanvasElement[];
+  /** Text size multiplier from Account > Display (1 = 100%). */
+  textScale: number;
 }
 
 export function visibleArtists(input: DrawInput): TasteMapArtist[] {
@@ -157,7 +159,82 @@ export function visibleArtists(input: DrawInput): TasteMapArtist[] {
   return out;
 }
 
-function drawHaze(ctx: CanvasRenderingContext2D, input: DrawInput, showLabels: boolean): void {
+export interface LabelCandidate {
+  key: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  priority: number;
+}
+
+export interface LabelRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+function rectsOverlap(a: LabelRect, b: LabelRect, pad: number): boolean {
+  return (
+    a.x - pad < b.x + b.w + pad &&
+    a.x + a.w + pad > b.x - pad &&
+    a.y - pad < b.y + b.h + pad &&
+    a.y + a.h + pad > b.y - pad
+  );
+}
+
+/** Greedy label placement: highest priority first, a label stays only if its (padded) rect clears every kept one. Candidates are centred on x, top at y. */
+export function placeLabels(
+  candidates: readonly LabelCandidate[],
+  padding = 2,
+  obstacles: readonly LabelRect[] = [],
+): Set<string> {
+  const kept = new Set<string>();
+  const taken: LabelRect[] = [...obstacles];
+  const ordered = candidates
+    .map((c, i) => ({ c, i }))
+    .sort((a, b) => (a.c.priority === b.c.priority ? a.i - b.i : b.c.priority > a.c.priority ? 1 : -1));
+  for (const { c } of ordered) {
+    const rect: LabelRect = { x: c.x - c.w / 2, y: c.y, w: c.w, h: c.h };
+    if (taken.some((t) => rectsOverlap(rect, t, padding / 2))) continue;
+    taken.push(rect);
+    kept.add(c.key);
+  }
+  return kept;
+}
+
+function haloText(ctx: CanvasRenderingContext2D, text: string, x: number, y: number): void {
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = 'rgba(8, 8, 8, 0.85)';
+  ctx.strokeText(text, x, y);
+  ctx.fillText(text, x, y);
+}
+
+function drawGenreLabels(ctx: CanvasRenderingContext2D, input: DrawInput): LabelRect[] {
+  const px = Math.round(11 * input.textScale);
+  ctx.font = `600 ${px}px ${MONO}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  const items = input.genres.map((g, i) => {
+    const { sx, sy } = toScreen(input.cam, input.view, g.x, g.y);
+    const text = g.name.toUpperCase();
+    return { text, candidate: { key: String(i), x: sx, y: sy - px / 2, w: ctx.measureText(text).width, h: px, priority: g.weight } };
+  });
+  const kept = placeLabels(items.map((it) => it.candidate));
+  const rects: LabelRect[] = [];
+  ctx.fillStyle = 'rgba(200, 200, 200, 0.85)';
+  for (const it of items) {
+    if (!kept.has(it.candidate.key)) continue;
+    const c = it.candidate;
+    haloText(ctx, it.text, c.x, c.y);
+    rects.push({ x: c.x - c.w / 2, y: c.y, w: c.w, h: c.h });
+  }
+  return rects;
+}
+
+function drawHaze(ctx: CanvasRenderingContext2D, input: DrawInput, showLabels: boolean): LabelRect[] {
   for (const g of input.genres) {
     const { sx, sy } = toScreen(input.cam, input.view, g.x, g.y);
     const r = g.radius * input.cam.scale;
@@ -171,11 +248,8 @@ function drawHaze(ctx: CanvasRenderingContext2D, input: DrawInput, showLabels: b
       ctx.lineWidth = 1;
       ctx.stroke();
     }
-    if (showLabels) {
-      ctx.fillStyle = 'rgba(163, 163, 163, 0.7)';
-      ctx.fillText(g.name.toUpperCase(), sx, sy);
-    }
   }
+  return showLabels ? drawGenreLabels(ctx, input) : [];
 }
 
 function drawLinks(ctx: CanvasRenderingContext2D, input: DrawInput, shown: ReadonlyMap<string, TasteMapArtist>): void {
@@ -224,23 +298,47 @@ function drawLights(ctx: CanvasRenderingContext2D, input: DrawInput, shown: read
   }
 }
 
-function drawNames(ctx: CanvasRenderingContext2D, input: DrawInput, shown: readonly TasteMapArtist[]): void {
+function drawNames(
+  ctx: CanvasRenderingContext2D,
+  input: DrawInput,
+  shown: readonly TasteMapArtist[],
+  obstacles: readonly LabelRect[],
+): void {
   const zoom = input.cam.scale / input.fitScale;
+  const px = Math.round(12 * input.textScale);
+  ctx.font = `500 ${px}px ${MONO}`;
+  ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
+  const entries: { a: TasteMapArtist; sx: number; ty: number; picked: boolean; sy: number; r: number }[] = [];
+  const candidates: LabelCandidate[] = [];
   for (const a of shown) {
     const picked = a.key === input.selectedKey;
     if (!picked && zoom < NAMES_ZOOM) continue;
     const { sx, sy } = toScreen(input.cam, input.view, a.x, a.y);
     const r = lightRadius(a.weight, zoom);
-    if (picked) {
+    const ty = sy + r + 7;
+    entries.push({ a, sx, ty, picked, sy, r });
+    candidates.push({
+      key: a.key,
+      x: sx,
+      y: ty,
+      w: ctx.measureText(a.name).width,
+      h: px,
+      priority: picked ? Infinity : a.owned ? 2 + a.weight : a.weight,
+    });
+  }
+  const kept = placeLabels(candidates, 2, obstacles);
+  for (const e of entries) {
+    if (e.picked) {
       ctx.beginPath();
-      ctx.arc(sx, sy, r + 5, 0, Math.PI * 2);
+      ctx.arc(e.sx, e.sy, e.r + 5, 0, Math.PI * 2);
       ctx.strokeStyle = `rgba(${AMBER}, 0.9)`;
       ctx.lineWidth = 1;
       ctx.stroke();
     }
-    ctx.fillStyle = `rgba(${WHITE}, ${picked ? 0.95 : 0.7})`;
-    ctx.fillText(a.name, sx, sy + r + 7);
+    if (!e.picked && !kept.has(e.a.key)) continue;
+    ctx.fillStyle = `rgba(${WHITE}, ${e.picked ? 1 : 0.9})`;
+    haloText(ctx, e.a.name, e.sx, e.ty);
   }
 }
 
@@ -251,15 +349,15 @@ export function drawMap(ctx: CanvasRenderingContext2D, input: DrawInput): void {
   ctx.clearRect(0, 0, width, height);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = `500 10px ${MONO}`;
+  ctx.font = `500 ${Math.round(11 * input.textScale)}px ${MONO}`;
   if ('letterSpacing' in ctx) ctx.letterSpacing = '1.5px';
-  drawHaze(ctx, input, true);
+  const genreRects = drawHaze(ctx, input, true);
   const shown = visibleArtists(input);
   const byKey = new Map(shown.map((a) => [a.key, a] as const));
   drawLinks(ctx, input, byKey);
   drawLights(ctx, input, shown);
   if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
-  drawNames(ctx, input, shown);
+  drawNames(ctx, input, shown, genreRects);
 }
 
 export type MapHit =

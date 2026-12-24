@@ -15,6 +15,7 @@ import {
   type MapCamera,
   type MapViewport,
 } from './tasteMapRender';
+import { readUiScaleChoice, resolveUiScale } from '@/lib/uiScale';
 
 const TAP_SLOP_PX = 6;
 const TAP_MAX_MS = 500;
@@ -94,6 +95,7 @@ export const TasteMapCanvas: React.FC<TasteMapCanvasProps> = ({
       fitScale: fitRef.current,
       view: viewRef.current,
       sprites: spritesRef.current,
+      textScale: resolveUiScale(readUiScaleChoice()),
     };
   }, [genres, artists, links, overview, selectedKey, selectedGenre]);
   const buildRef = useRef(buildInput);
