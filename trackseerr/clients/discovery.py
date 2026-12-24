@@ -11,6 +11,7 @@ import urllib.parse
 
 import requests
 
+from trackseerr import fallback_sources
 from trackseerr.album_years import normalize_release_date
 from trackseerr.models import DiscoveryItem
 from trackseerr.track_counts import positive_int
@@ -95,7 +96,9 @@ class DiscoveryClient:
         ttl_seconds: float = 900.0,
         timeout: float = 5.0,
         store: Optional["MbMetadataStore"] = None,
+        db: Optional[Any] = None,
     ) -> None:
+        self._db = db  # read by the Deezer/iTunes fallback switches; None means "always allowed"
         self.ttl_seconds = float(ttl_seconds)
         self.timeout = float(timeout)
         self._store = store
@@ -159,6 +162,9 @@ class DiscoveryClient:
 
     def _deezer_get(self, url: str, **kwargs: Any) -> Optional[requests.Response]:
         """Paced, quota-aware GET request to Deezer API with one retry on rate limit."""
+        if not fallback_sources.deezer_enabled(self._db):
+            logger.debug("Deezer fallback is off; skipping %s", url)
+            return None
         kwargs.setdefault("timeout", self.timeout)
 
         for attempt in range(2):
@@ -770,6 +776,8 @@ class DiscoveryClient:
 
     def _get_itunes_track_details(self, num_id: str) -> Optional[dict[str, Any]]:
         """iTunes lookup by track id."""
+        if not fallback_sources.itunes_enabled(self._db):
+            return None
         if not num_id.isdigit():
             return None
         try:
@@ -984,6 +992,8 @@ class DiscoveryClient:
 
     def _fetch_itunes_top_albums(self, limit: int = 25) -> list[dict[str, Any]]:
         """Fetches top albums from iTunes RSS JSON feed."""
+        if not fallback_sources.itunes_enabled(self._db):
+            return []
         url = f"https://itunes.apple.com/us/rss/topalbums/limit={limit}/json"
         try:
             with self._lock:
@@ -1108,6 +1118,8 @@ class DiscoveryClient:
 
     def _search_itunes(self, query: str, item_type: str, limit: int = 25) -> list[dict[str, Any]]:
         """Queries iTunes search API."""
+        if not fallback_sources.itunes_enabled(self._db):
+            return []
         encoded_q = urllib.parse.quote(query)
         results: list[dict[str, Any]] = []
 
@@ -1279,6 +1291,8 @@ class DiscoveryClient:
 
     def _get_itunes_album_details(self, num_id: str) -> Optional[dict[str, Any]]:
         """Queries iTunes lookup API endpoint for album details and songs."""
+        if not fallback_sources.itunes_enabled(self._db):
+            return None
         url = f"https://itunes.apple.com/lookup?id={num_id}&entity=song"
         try:
             with self._lock:
@@ -1462,6 +1476,8 @@ class DiscoveryClient:
 
     def _get_itunes_artist_details(self, num_id: str) -> Optional[dict[str, Any]]:
         """Queries iTunes lookup API endpoint for artist and discography."""
+        if not fallback_sources.itunes_enabled(self._db):
+            return None
         url = f"https://itunes.apple.com/lookup?id={num_id}&entity=album&limit=100"
         try:
             with self._lock:

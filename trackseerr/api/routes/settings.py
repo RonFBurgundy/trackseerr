@@ -247,6 +247,10 @@ class MediaManagementSettingsModel(ApiModel):
     mb_mirror_url_from_env: bool = Field(
         False, description="True when MUSICBRAINZ_URL or MUSICBRAINZ_MIRROR_URL sets the server; the saved value is then ignored"
     )
+    deezer_fallback_enabled: bool = Field(True, description="Allow Deezer lookups when MusicBrainz and ListenBrainz have no answer")
+    deezer_fallback_enabled_from_env: bool = Field(False, description="True when DEEZER_FALLBACK sets the switch; the saved value is then ignored")
+    itunes_fallback_enabled: bool = Field(True, description="Allow iTunes lookups when MusicBrainz and ListenBrainz have no answer")
+    itunes_fallback_enabled_from_env: bool = Field(False, description="True when ITUNES_FALLBACK sets the switch; the saved value is then ignored")
     prefer_local_artwork: bool = Field(True, description="Whether to prefer local filesystem artwork over remote metadata art")
     scan_monitor_option: str = Field("existing", description="Monitor option given to artists created by a library scan")
     add_monitor_option: str = Field("existing", description="Default monitor option for artists added manually")
@@ -323,6 +327,8 @@ class MediaManagementUpdateModel(BaseModel):
     keep_compilations_together: bool | None = None
     compilation_album_artist: Literal["various", "series_label"] | None = None
     mb_mirror_url: str | None = None
+    deezer_fallback_enabled: bool | None = None
+    itunes_fallback_enabled: bool | None = None
     prefer_local_artwork: bool | None = None
     scan_monitor_option: str | None = None
     add_monitor_option: str | None = None

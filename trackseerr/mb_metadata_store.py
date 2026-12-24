@@ -267,7 +267,7 @@ def get_shared_discovery_client(db: Database) -> "DiscoveryClient":
             or _shared_discovery_db is not db
         ):
             store = MbMetadataStore(db)
-            _shared_discovery = DiscoveryClient(store=store)
+            _shared_discovery = DiscoveryClient(store=store, db=db)
             _shared_discovery_db = db
         return _shared_discovery
 

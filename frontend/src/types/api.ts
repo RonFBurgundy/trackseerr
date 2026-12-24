@@ -13548,6 +13548,18 @@ export interface components {
              */
             compilation_track_format: string;
             /**
+             * Deezer Fallback Enabled
+             * @description Allow Deezer lookups when MusicBrainz and ListenBrainz have no answer
+             * @default true
+             */
+            deezer_fallback_enabled: boolean;
+            /**
+             * Deezer Fallback Enabled From Env
+             * @description True when DEEZER_FALLBACK sets the switch; the saved value is then ignored
+             * @default false
+             */
+            deezer_fallback_enabled_from_env: boolean;
+            /**
              * Edmtrain Api Key
              * @description Edmtrain API key for concert listings (masked on read)
              */
@@ -13630,6 +13642,18 @@ export interface components {
              * @default
              */
             inbox_folder_path: string;
+            /**
+             * Itunes Fallback Enabled
+             * @description Allow iTunes lookups when MusicBrainz and ListenBrainz have no answer
+             * @default true
+             */
+            itunes_fallback_enabled: boolean;
+            /**
+             * Itunes Fallback Enabled From Env
+             * @description True when ITUNES_FALLBACK sets the switch; the saved value is then ignored
+             * @default false
+             */
+            itunes_fallback_enabled_from_env: boolean;
             /**
              * Keep Compilations Together
              * @description Keep songs from compilations together under Various Artists instead of filing each under its own artist
@@ -13844,6 +13868,8 @@ export interface components {
             compilation_artist_folder?: string | null;
             /** Compilation Track Format */
             compilation_track_format?: string | null;
+            /** Deezer Fallback Enabled */
+            deezer_fallback_enabled?: boolean | null;
             /** Delete Completed Transfers */
             delete_completed_transfers?: boolean | null;
             /** Edmtrain Api Key */
@@ -13870,6 +13896,8 @@ export interface components {
             inbox_auto_import?: boolean | null;
             /** Inbox Folder Path */
             inbox_folder_path?: string | null;
+            /** Itunes Fallback Enabled */
+            itunes_fallback_enabled?: boolean | null;
             /** Keep Compilations Together */
             keep_compilations_together?: boolean | null;
             /** Library Mode */
