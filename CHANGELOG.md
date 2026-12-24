@@ -12,6 +12,7 @@ heading becomes the version and date.
 ## [Unreleased]
 
 ### Added
+- Discover has a Hidden gems row: lesser-known artists that fit your genres, based on ListenBrainz listener counts.
 - Discover Warm-up task: each user's Discover page and taste map are built ahead of time, so they open ready instead of loading for minutes on the first visit.
 - Discover and Tailored Mixes now find similar artists through ListenBrainz and MusicBrainz first, so they keep working when Deezer's public API shuts down. Last.fm is only used as a last resort, and only if you've set a Last.fm key.
 - "Make Discovery Yours" now has three steps: pick artists, pick the genres you like or want hidden, and connect ListenBrainz. You can change all three later in Account.
@@ -26,6 +27,10 @@ heading becomes the version and date.
 - Featured artists can now go in file names as "Song (feat. B)" with the new **Add to the title** naming option.
 
 ### Fixed
+- Discover, the taste map and tailored mixes pick artists with one scoring model: artists several of your favourites point to rank higher, picks stay in your genres, and very famous names no longer crowd "Similar to your library".
+- Recommendations no longer suggest fictional characters from soundtracks (for example cartoon characters credited as artists).
+- Artwork and artist pages on Discover work again when ListenBrainz limits anonymous requests: TrackSeerr sends your saved ListenBrainz token, pauses after a refusal instead of retrying every page, and falls back to album covers for artist pictures.
+- Imported files get exactly the tags Retag would write, so new imports no longer show up in Self-Heal or Needs review. Torrent hardlinks are handled as before.
 - Taste map: artists and genres you liked glow gold, and the white points for artists to discover are brighter and larger.
 - Artist and album pages from Discover open faster: they jump ahead of background MusicBrainz work, and the MusicBrainz mirror is used at a higher rate (10 requests a second by default).
 - Taste map: zooms in further, labels are larger, lighter and follow the Text size setting, and names no longer pile on top of each other.
