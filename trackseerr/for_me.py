@@ -37,6 +37,7 @@ from trackseerr.text_fold import genre_key
 logger = logging.getLogger(__name__)
 
 ROW_LIMIT = 50
+_PICTURE_LOOKUPS_PER_ROW = ROW_LIMIT // 2
 _NOW_ROW_LIMIT = 12
 STALE_AFTER = timedelta(hours=12)
 
@@ -132,6 +133,7 @@ class _RowCtx:
     genre_memo: dict[str, list[str]] = field(default_factory=dict)
     similar_memo: dict[str, list[Any]] = field(default_factory=dict)
     cache_only: bool = False
+    pictures: dict[str, Optional[str]] = field(default_factory=dict)  # artist_picture results, shared by every row
 
 
 def _scored_rels(
@@ -241,20 +243,36 @@ def _cached_discography_cover(db: Any, mbid: str) -> Optional[str]:
     return f"https://coverartarchive.org/release-group/{first['id']}/front-250" if first else None
 
 
+def _card_picture(
+    db: Any, discovery: Any, rel: dict[str, Any], name: str, mbid: str, lookup: bool, pictures: dict[str, Optional[str]]
+) -> Optional[str]:
+    """Picture for an MBID card: the candidate's own, the cached discography cover, then (``lookup`` only) ``artist_picture``."""
+    picture = rel.get("picture") or _cached_discography_cover(db, mbid)
+    if picture or not lookup:
+        return picture
+    if mbid not in pictures:
+        pictures[mbid] = artist_picture(db, discovery, name, mbid)
+    return pictures[mbid]
+
+
 def _candidate_card(
-    db: Any, discovery: Any, rel: dict[str, Any], name: str, resolve: bool = True
+    db: Any, discovery: Any, rel: dict[str, Any], name: str, resolve: bool = True,
+    pictures: Optional[dict[str, Optional[str]]] = None, lookup_picture: bool = True,
 ) -> Optional[dict[str, Any]]:
     """Build the artist card for a kept candidate, resolving a discovery id when it has no Deezer id.
 
     ``resolve=False`` uses only data already on the candidate (no network or cache-miss work).
+    ``pictures`` memoises ``artist_picture`` across cards; ``lookup_picture=False`` never calls it (cards keep no picture).
     """
     deezer_id = str(rel.get("deezer_id") or "").strip()
     if deezer_id:
         return _artist_card(f"deezer:artist:{deezer_id}", name, rel.get("picture"), _reason_for(rel))
     mbid = str(rel.get("mbid") or "").strip()
     if mbid:
-        picture = rel.get("picture") or (artist_picture(db, discovery, name, mbid) if resolve else None)
-        picture = picture or (_cached_discography_cover(db, mbid) if resolve else None)
+        if resolve:
+            picture = _card_picture(db, discovery, rel, name, mbid, lookup_picture, {} if pictures is None else pictures)
+        else:
+            picture = rel.get("picture")
         return _artist_card(f"musicbrainz:artist:{mbid}", name, picture, _reason_for(rel))
     if not resolve:
         return None
@@ -316,7 +334,13 @@ def _filter_artist_candidates(
     config: Optional[Any] = None,
     resolve: bool = True,
     limit: int = ROW_LIMIT,
+    pictures: Optional[dict[str, Optional[str]]] = None,
 ) -> list[dict[str, Any]]:
+    """Cards for the candidates that survive the library, seen and exclusion filters.
+
+    Only the first ``ROW_LIMIT // 2`` cards of a row may trigger an ``artist_picture`` lookup (the rest keep a
+    cached cover or none); ``pictures`` is the build-wide memo of those lookups.
+    """
     clean_by_idx: list[str] = []
     candidate_cleans: set[str] = set()
     for rel in candidates:
@@ -341,7 +365,9 @@ def _filter_artist_candidates(
             continue
         if find_exclusion(db, artist=name) is not None:
             continue
-        card = _candidate_card(db, discovery, rel, name, resolve=resolve)
+        card = _candidate_card(
+            db, discovery, rel, name, resolve=resolve, pictures=pictures, lookup_picture=len(kept) < _PICTURE_LOOKUPS_PER_ROW
+        )
         if card is None:
             continue
         local_seen.add(clean)
@@ -805,7 +831,9 @@ def _related_artist_items(
         db, discovery, [(seed, 1.0)], ctx, mode=mode, exclude=seed_clean | (seen_clean or set()), limit=ROW_LIMIT * 2,
         min_picks=ROW_LIMIT // 2,
     )
-    return _filter_artist_candidates(db, discovery, related, seed_clean, seen_clean, config=ctx.config, limit=limit)
+    return _filter_artist_candidates(db, discovery, related, seed_clean, seen_clean, config=ctx.config, limit=limit,
+        pictures=ctx.pictures,
+    )
 
 
 def _build_because_rows(
@@ -1035,7 +1063,7 @@ def _build_similar_row(
         limit=ROW_LIMIT * 2, min_picks=ROW_LIMIT // 2,
         popularity=True,
     )
-    items = _filter_artist_candidates(db, discovery, ranked, seed_clean, seen_clean)
+    items = _filter_artist_candidates(db, discovery, ranked, seed_clean, seen_clean, pictures=ctx.pictures)
     if not items:
         return None
     return {"key": "similar", "title": "Similar to your library", "kind": "artists", "items": items}
@@ -1103,6 +1131,7 @@ def _build_genre_row(
     genre_memo: Optional[dict[str, list[str]]] = None,
     ctx: Optional[_RowCtx] = None,
     profile_artists: Optional[list[tuple[str, float]]] = None,
+    pictures: Optional[dict[str, Optional[str]]] = None,
 ) -> Optional[dict[str, Any]]:
     # Drop seeds, already-seen and library artists before any genre lookup.
     cleans = {clean_library_name(str(rel.get("name") or "")) for rel in pool} - {""}
@@ -1120,7 +1149,7 @@ def _build_genre_row(
             exact += more_exact
             adjacent += more_adjacent
     matching = (exact + adjacent)[:ROW_LIMIT]
-    items = _filter_artist_candidates(db, discovery, matching, seed_clean, seen_clean, config=config)
+    items = _filter_artist_candidates(db, discovery, matching, seed_clean, seen_clean, config=config, pictures=pictures)
     if len(items) < _GENRE_ROW_MIN:
         return None
     by_clean = {clean_library_name(str(r.get("name") or "")): r for r in matching}
@@ -1156,7 +1185,7 @@ def _build_genre_rows(
     for index, genre in enumerate(genres):
         row = _build_genre_row(
             db, discovery, index, genre, pool, seed_clean, seen_clean, config, ctx.genre_memo,
-            ctx=ctx, profile_artists=profile.artists,
+            ctx=ctx, profile_artists=profile.artists, pictures=ctx.pictures,
         )
         if row is not None:
             rows.append(row)
@@ -1164,6 +1193,8 @@ def _build_genre_rows(
 
 
 _GEMS_MIN_ITEMS = 6
+GEMS_MAX_LISTENERS = 25_000  # ListenBrainz total_user_count; Radiohead is about 461k
+GEMS_RELAXED_MAX_LISTENERS = 60_000
 
 
 def _build_gems_row(
@@ -1187,11 +1218,20 @@ def _build_gems_row(
     if not counts:
         return None
     cutoff = counts[(len(counts) - 1) // 3]
-    gems = [
-        r for r in pool
-        if r.get("listeners") is not None and int(r["listeners"]) <= cutoff and float(r.get("genre_fit") or 0) > 0
-    ]
-    items = _filter_artist_candidates(db, discovery, gems, seed_clean, seen_clean, config=config)
+    items: list[dict[str, Any]] = []
+    gems: list[dict[str, Any]] = []
+    for cap in (GEMS_MAX_LISTENERS, GEMS_RELAXED_MAX_LISTENERS):
+        gems = [
+            r for r in pool
+            if r.get("listeners") is not None
+            and int(r["listeners"]) <= min(cutoff, cap)
+            and float(r.get("genre_fit") or 0) > 0
+        ]
+        trial_seen = set(seen_clean)  # the filter records kept names; a failed attempt must not hide them
+        items = _filter_artist_candidates(db, discovery, gems, seed_clean, trial_seen, config=config, pictures=ctx.pictures)
+        if len(items) >= _GEMS_MIN_ITEMS:
+            seen_clean.update(trial_seen)
+            break
     if len(items) < _GEMS_MIN_ITEMS:
         return None
     by_clean = {clean_library_name(str(r.get("name") or "")): r for r in gems}

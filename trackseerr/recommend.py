@@ -13,7 +13,7 @@ import requests
 from trackseerr.artist_genres import artist_type, genre_family, genre_neighbours, memo_artist_genres
 from trackseerr.artist_popularity import listener_counts
 from trackseerr.discovery_feedback import FeedbackView
-from trackseerr.similar_artists import SimilarArtist, similar_artists
+from trackseerr.similar_artists import SimilarArtist, _cached_mbid, similar_artists
 from trackseerr.storage_common import clean_library_name
 from trackseerr.text_fold import genre_key
 
@@ -46,6 +46,12 @@ _OFF_LANE_PENALTY = 25.0
 _PROFILE_GENRE_COUNT = 10
 _TOP_GENRES = 5
 _SEED_ERRORS = (requests.RequestException, ValueError)
+# A seed that is not a person/band is usually a show, game or film; its MusicBrainz relations list cast and crew.
+_MUSICIAN_TYPES = frozenset({"person", "group", "orchestra", "choir"})
+_SOUNDTRACK_GENRES = frozenset(
+    genre_key(g)
+    for g in ("soundtrack", "film score", "television music", "video game music", "anime", "children's music", "musical theatre")
+)
 
 
 @dataclass(frozen=True)
@@ -132,6 +138,7 @@ def _fetch_similar(
 
 def _gather(
     weighted: list[tuple[str, float]], pools: dict[str, list[SimilarArtist]], blocked: Collection[str],
+    soundtrack: Collection[str] = (),
 ) -> list[_Cand]:
     cands: dict[str, _Cand] = {}
     by_clean: dict[str, str] = {}
@@ -141,6 +148,8 @@ def _gather(
             clean = clean_library_name(art.name)
             if not clean or clean in blocked:
                 continue
+            if seed in soundtrack and art.relation and art.source == "musicbrainz":
+                continue  # cast and crew of a show or game, not artists who sound like it
             key = by_mbid.get(art.mbid or "") or by_clean.get(clean) or (art.mbid or clean)
             cand = cands.setdefault(key, _Cand(art))
             gain = art.score * weight * 100
@@ -181,6 +190,26 @@ class _Ctx:
     profile_keys: set[str]
     genre_memo: dict[str, list[str]]
     library_only: bool = False
+    soundtrack_seeds: frozenset[str] = frozenset()
+
+    def is_soundtrack_seed(self, name: str) -> bool:
+        """True when the seed is a show/game/film (MusicBrainz type not person/group/orchestra/choir, or soundtrack genres).
+
+        Reads only what the similar-artist lookup already cached; unknown type and genres count as a normal artist."""
+        if self.library_only:
+            return False
+        mbid = _cached_mbid(self.db, name, None)
+        key = f"T:{mbid}" if mbid else ""
+        if mbid and key not in self.genre_memo:
+            self.genre_memo[key] = [artist_type(self.db, mbid) or ""]
+        kind = self.genre_memo[key][0] if key else ""
+        if kind and kind not in _MUSICIAN_TYPES:
+            return True
+        return bool(_top_keys(self.genres(name, mbid)) & _SOUNDTRACK_GENRES)
+
+    def no_relax(self, cand: _Cand) -> bool:
+        """True when every seed behind the candidate is soundtrack-like (the lane gate is not relaxed for it)."""
+        return bool(cand.seeds) and all(seed in self.soundtrack_seeds for seed in cand.seeds)
 
     def is_character(self, cand: _Cand) -> bool:
         """True for a fictional character credit (MusicBrainz type "Character"); needs an MBID and the network cache."""
@@ -268,17 +297,18 @@ def score_candidates(
         found = _fetch_similar(db, discovery, name, per_seed=per_seed, config=config, cache_only=cache_only, memo=similar_memo)
         if found is not None:
             pools[name] = found
-    cands = sorted(_gather(used, pools, blocked), key=lambda c: (-c.pre_rank, c.art.name.lower()))
-    if drop is not None and cands:
-        gone = drop({clean_library_name(c.art.name) for c in cands})
-        cands = [c for c in cands if clean_library_name(c.art.name) not in gone]
-    cands = cands[: min(max(limit * 3, 40), prepool or 300)]
     ctx = _Ctx(
         db, view, _MODE_MULTIPLIERS.get(mode, _MODE_MULTIPLIERS["balanced"]),
         {genre_key(g) for g, _w in profile_genres[:_PROFILE_GENRE_COUNT] if genre_key(g)},
         genre_memo if genre_memo is not None else {},
         library_only=cache_only,
     )
+    ctx.soundtrack_seeds = frozenset(name for name in pools if ctx.is_soundtrack_seed(name))
+    cands = sorted(_gather(used, pools, blocked, ctx.soundtrack_seeds), key=lambda c: (-c.pre_rank, c.art.name.lower()))
+    if drop is not None and cands:
+        gone = drop({clean_library_name(c.art.name) for c in cands})
+        cands = [c for c in cands if clean_library_name(c.art.name) not in gone]
+    cands = cands[: min(max(limit * 3, 40), prepool or 300)]
     picks = _rank(cands, ctx, limit * 3 if popularity else limit, limit // 2 if min_picks is None else min_picks)
     return _sorted(_apply_popularity(db, picks, mode), limit) if popularity else picks
 
@@ -286,11 +316,13 @@ def score_candidates(
 def _rank(cands: list[_Cand], ctx: _Ctx, limit: int, min_picks: Optional[int] = None) -> list[Pick]:
     cands = [c for c in cands if not ctx.is_character(c)]
     looked = [(c, ctx.genres(c.art.name, c.art.mbid), _supporting_keys(c, ctx)) for c in cands]
+    # Cast and crew of a show or game have no genres of their own; musicians who sound like it do.
+    looked = [t for t in looked if t[1] or not ctx.no_relax(t[0])]
     picks = [p for c, g, sk in looked if (p := _rate(c, g, sk, ctx, False))]
     wanted = limit // 2 if min_picks is None else min_picks
     if len(picks) < wanted:
         logger.info("recommend: lane gate left %d of %d wanted picks; relaxing it", len(picks), wanted)
-        picks = [p for c, g, sk in looked if (p := _rate(c, g, sk, ctx, True))]
+        picks = [p for c, g, sk in looked if (p := _rate(c, g, sk, ctx, not ctx.no_relax(c)))]
     return _sorted(picks, limit)
 
 
