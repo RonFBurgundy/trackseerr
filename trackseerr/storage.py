@@ -50,6 +50,7 @@ from trackseerr.health_store import HealthStoreMixin
 from trackseerr.exclusion_store import ExclusionStoreMixin
 from trackseerr.concert_store import ConcertStoreMixin
 from trackseerr.discovery_feedback_store import DiscoveryFeedbackStoreMixin
+from trackseerr.gem_event_store import GemEventStoreMixin
 from trackseerr.favorite_artist_store import FavoriteArtistStoreMixin
 from trackseerr.pack_index_store import PackIndexStoreMixin
 
@@ -119,6 +120,7 @@ class Database(
     ConcertStoreMixin,
     FavoriteArtistStoreMixin,
     DiscoveryFeedbackStoreMixin,
+    GemEventStoreMixin,
     PackIndexStoreMixin,
     ServerItemStoreMixin,
 ):
