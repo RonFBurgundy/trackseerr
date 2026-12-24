@@ -55,8 +55,10 @@ class _Weights:
         return [(self.names[clean], weight) for clean, weight in order]
 
 
-def _add_listens(db: Any, user_id: str, now: datetime, acc: _Weights) -> None:
-    for days, factor in _LISTEN_WINDOWS:
+def _add_listens(
+    db: Any, user_id: str, now: datetime, acc: _Weights, windows: tuple[tuple[int, float], ...] = _LISTEN_WINDOWS
+) -> None:
+    for days, factor in windows:
         since = (now - timedelta(days=days)).isoformat()
         try:
             rows = db.top_artists(user_id, since, limit=_LISTEN_LIMIT)
@@ -112,9 +114,15 @@ def _library_fallback(db: Any, acc: _Weights) -> None:
         acc.add(name, 1.0)
 
 
-def _artist_weights(db: Any, user_id: str, view: FeedbackView, now: datetime) -> _Weights:
+def _artist_weights(
+    db: Any,
+    user_id: str,
+    view: FeedbackView,
+    now: datetime,
+    windows: tuple[tuple[int, float], ...] = _LISTEN_WINDOWS,
+) -> _Weights:
     acc = _Weights()
-    _add_listens(db, user_id, now, acc)
+    _add_listens(db, user_id, now, acc, windows)
     _add_favorites(db, user_id, acc)
     _add_saved_shows(db, user_id, now, acc)
     for name in view.more_artists:
@@ -156,13 +164,20 @@ def _genre_weights(
 
 
 def build_taste_profile(
-    db: Any, user_id: str, view: Optional[FeedbackView] = None, now: Optional[datetime] = None
+    db: Any,
+    user_id: str,
+    view: Optional[FeedbackView] = None,
+    now: Optional[datetime] = None,
+    windows: Optional[tuple[tuple[int, float], ...]] = None,
 ) -> TasteProfile:
-    """Weighted artists and genres for ``user_id``; hidden artists and genres are left out."""
+    """Weighted artists and genres for ``user_id``; hidden artists and genres are left out.
+
+    ``windows`` overrides the listen windows (days, factor); None keeps the Discover default.
+    """
     user_id = str(user_id)
     view = view if view is not None else load_feedback(db, user_id)
     now = now or datetime.now(timezone.utc)
-    artists = _artist_weights(db, user_id, view, now).ranked()
+    artists = _artist_weights(db, user_id, view, now, windows or _LISTEN_WINDOWS).ranked()
     genres = _genre_weights(db, artists, _liked_genres(db, user_id), view.hidden_genres)
     return TasteProfile(
         artists=tuple((n, round(w, 3)) for n, w in artists),

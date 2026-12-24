@@ -1,0 +1,262 @@
+"""The taste map: genre islands, artist lights and similarity links for one user (Discover "Map" view).
+
+Coordinates live in a fixed 1000x1000 world with the origin at the centre. Genres sit on a golden-angle spiral
+ordered by their all-time rank, and every artist's spot inside its island comes from a hash of its name, so the
+picture stays put between visits and between time windows; only brightness (weight) changes.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timezone
+import hashlib
+import logging
+import math
+import sqlite3
+from typing import Any, Optional
+
+from trackseerr.artist_genres import artist_genres
+from trackseerr.discovery_feedback import FeedbackView, load_feedback
+from trackseerr.for_me import _library_clean_names
+from trackseerr.mb_metadata_store import MbMetadataStore
+from trackseerr.similar_artists import SimilarArtist, similar_artists
+from trackseerr.storage_common import clean_library_name
+from trackseerr.taste_profile import TasteProfile, build_taste_profile
+from trackseerr.text_fold import genre_key
+
+logger = logging.getLogger(__name__)
+
+WINDOWS: dict[str, Optional[tuple[tuple[int, float], ...]]] = {
+    "30d": ((30, 1.0),),
+    "365d": ((30, 2.0), (365, 1.0)),
+    "all": None,
+}
+CACHE_TTL_SECONDS = 6 * 3600.0
+MAX_GENRES = 24
+MAX_FAMILIAR = 250
+SEED_ARTISTS = 15
+SIMILAR_LIMIT = 60
+MAX_DISCOVER = 150
+MAX_LINKS = 600
+GENRES_PER_ARTIST = 3
+DISCOVER_FACTOR = 0.6
+_GOLDEN_ANGLE = math.radians(137.508)
+_SPIRAL_STEP = 110.0
+_MIN_RADIUS = 40.0
+_RADIUS_RANGE = 90.0
+
+
+@dataclass
+class _Island:
+    name: str
+    weight: float
+    x: float
+    y: float
+    radius: float
+
+
+def _spiral_point(index: int) -> tuple[float, float]:
+    angle = index * _GOLDEN_ANGLE
+    dist = _SPIRAL_STEP * math.sqrt(index)
+    return round(dist * math.cos(angle), 2), round(dist * math.sin(angle), 2)
+
+
+def _layout_islands(window_genres: list[tuple[str, float]], all_genres: list[tuple[str, float]]) -> dict[str, _Island]:
+    """Islands keyed by genre key, laid out by all-time rank so the spiral never moves between windows."""
+    top = window_genres[:MAX_GENRES]
+    all_rank = {genre_key(name): i for i, (name, _w) in enumerate(all_genres)}
+    ordered = sorted(
+        ((name, weight, all_rank.get(genre_key(name), len(all_rank) + i)) for i, (name, weight) in enumerate(top)),
+        key=lambda t: (t[2], t[0]),
+    )
+    max_weight = max((w for _n, w, _r in ordered), default=0.0) or 1.0
+    islands: dict[str, _Island] = {}
+    for name, weight, rank in ordered:
+        x, y = _spiral_point(rank)
+        radius = _MIN_RADIUS + _RADIUS_RANGE * math.sqrt(max(weight, 0.0) / max_weight)
+        islands[genre_key(name)] = _Island(name, weight, x, y, round(radius, 2))
+    return islands
+
+
+def _hash_fractions(clean: str) -> tuple[float, float]:
+    digest = hashlib.sha1(clean.encode("utf-8")).digest()
+    return int.from_bytes(digest[:4], "big") / 2**32, int.from_bytes(digest[4:8], "big") / 2**32
+
+
+def _place(island: _Island, clean: str, familiar: bool) -> tuple[float, float]:
+    angle_frac, dist_frac = _hash_fractions(clean)
+    if familiar:
+        dist = math.sqrt(dist_frac) * 0.75 * island.radius
+    else:
+        dist = (0.7 + 0.3 * dist_frac) * island.radius
+    angle = angle_frac * 2 * math.pi
+    return round(island.x + dist * math.cos(angle), 2), round(island.y + dist * math.sin(angle), 2)
+
+
+def _assign_island(
+    db: Any, islands: dict[str, _Island], hidden_genres: frozenset[str], name: str, mbid: Optional[str] = None
+) -> Optional[_Island]:
+    """The first of the artist's top genres that is on the map; None when it has none or one is hidden."""
+    genres = artist_genres(db, name, mbid)[:GENRES_PER_ARTIST]
+    keys = [genre_key(g) for g in genres]
+    if any(k in hidden_genres for k in keys):
+        return None
+    return next((islands[k] for k in keys if k in islands), None)
+
+
+def _library_ids(db: Any, cleans: set[str]) -> dict[str, str]:
+    """Native library artist id per clean name."""
+    names = sorted(c for c in cleans if c)
+    found: dict[str, str] = {}
+    try:
+        with db._lock:
+            for start in range(0, len(names), 500):
+                chunk = names[start : start + 500]
+                marks = ",".join("?" for _ in chunk)
+                rows = db.conn.execute(
+                    f"SELECT clean_name, id FROM library_artists WHERE clean_name IN ({marks})", chunk
+                ).fetchall()
+                found.update({str(r[0]): str(r[1]) for r in rows})
+    except sqlite3.Error as exc:
+        logger.warning("Taste map could not read library artist ids: %s", exc)
+    return found
+
+
+def _familiar_artists(
+    db: Any, profile: TasteProfile, islands: dict[str, _Island], hidden_genres: frozenset[str]
+) -> dict[str, dict[str, Any]]:
+    top = profile.artists[:MAX_FAMILIAR]
+    best = max((w for _n, w in top), default=0.0) or 1.0
+    out: dict[str, dict[str, Any]] = {}
+    for name, weight in top:
+        clean = clean_library_name(name)
+        island = _assign_island(db, islands, hidden_genres, name) if clean and clean not in out else None
+        if island is None:
+            continue
+        x, y = _place(island, clean, True)
+        out[clean] = _artist_row(clean, name, island, x, y, round(weight / best, 4))
+    return out
+
+
+def _artist_row(clean: str, name: str, island: _Island, x: float, y: float, weight: float) -> dict[str, Any]:
+    return {
+        "key": clean,
+        "name": name,
+        "genre": island.name,
+        "x": x,
+        "y": y,
+        "weight": weight,
+        "owned": False,
+        "reason": None,
+        "library_artist_id": None,
+        "discovery_id": None,
+    }
+
+
+def _collect_candidates(
+    db: Any, discovery: Any, seeds: tuple[tuple[str, float], ...], familiar: dict[str, dict[str, Any]], view: FeedbackView
+) -> tuple[dict[str, dict[str, Any]], dict[str, list[SimilarArtist]]]:
+    """Unique similar artists (best score first) and each seed's full similar list keyed by seed clean name."""
+    lists: dict[str, list[SimilarArtist]] = {}
+    cands: dict[str, dict[str, Any]] = {}
+    for seed, _w in seeds:
+        seed_clean = clean_library_name(seed)
+        lists[seed_clean] = similar_artists(db, discovery, seed, limit=SIMILAR_LIMIT)
+        for sim in lists[seed_clean]:
+            clean = clean_library_name(sim.name)
+            if not clean or clean in familiar or clean in view.hidden_artists:
+                continue
+            entry = cands.setdefault(clean, {"sim": sim, "seed": seed, "score": 0.0})
+            entry["score"] = max(entry["score"], float(sim.score))
+    return cands, lists
+
+
+def _discover_artists(
+    db: Any,
+    cands: dict[str, dict[str, Any]],
+    islands: dict[str, _Island],
+    hidden_genres: frozenset[str],
+) -> dict[str, dict[str, Any]]:
+    cleans = set(cands)
+    from_library = _library_clean_names(db, cleans)
+    ranked = sorted(((c, e) for c, e in cands.items() if c not in from_library), key=lambda kv: (-kv[1]["score"], kv[0]))
+    out: dict[str, dict[str, Any]] = {}
+    for clean, entry in ranked:
+        if len(out) >= MAX_DISCOVER:
+            break
+        sim: SimilarArtist = entry["sim"]
+        island = _assign_island(db, islands, hidden_genres, sim.name, sim.mbid)
+        if island is None:
+            continue
+        x, y = _place(island, clean, False)
+        row = _artist_row(clean, sim.name, island, x, y, round(entry["score"] * DISCOVER_FACTOR, 4))
+        row["reason"] = f"Like {entry['seed']}"
+        row["discovery_id"] = f"musicbrainz:artist:{sim.mbid}" if sim.mbid else None
+        out[clean] = row
+    return out
+
+
+def _links(lists: dict[str, list[SimilarArtist]], on_map: set[str]) -> list[dict[str, Any]]:
+    best: dict[tuple[str, str], float] = {}
+    for seed, sims in lists.items():
+        if seed not in on_map:
+            continue
+        for sim in sims:
+            other = clean_library_name(sim.name)
+            if other == seed or other not in on_map:
+                continue
+            pair = (min(seed, other), max(seed, other))
+            best[pair] = max(best.get(pair, 0.0), float(sim.score))
+    ranked = sorted(best.items(), key=lambda kv: (-kv[1], kv[0]))[:MAX_LINKS]
+    return [{"a": a, "b": b, "score": round(score, 4)} for (a, b), score in ranked]
+
+
+def _feedback_stamp(db: Any, user_id: str) -> str:
+    try:
+        data = db.list_discovery_feedback(user_id)
+    except sqlite3.Error as exc:
+        logger.warning("Taste map could not read feedback for user %s: %s", user_id, exc)
+        return "0:"
+    rows = [r for kind_rows in data.values() for r in kind_rows]
+    newest = max((str(r.get("created_at") or "") for r in rows), default="")
+    return f"{len(rows)}:{newest}"
+
+
+def _compute(db: Any, discovery: Any, user_id: str, window: str) -> dict[str, Any]:
+    view = load_feedback(db, user_id)
+    profile = build_taste_profile(db, user_id, view, windows=WINDOWS[window])
+    all_profile = profile if window == "all" else build_taste_profile(db, user_id, view, windows=WINDOWS["all"])
+    islands = _layout_islands(list(profile.genres), list(all_profile.genres))
+    familiar = _familiar_artists(db, profile, islands, view.hidden_genres)
+    cands, lists = _collect_candidates(db, discovery, profile.artists[:SEED_ARTISTS], familiar, view)
+    discover = _discover_artists(db, cands, islands, view.hidden_genres)
+    artists = {**discover, **familiar}
+    owned = _library_clean_names(db, set(familiar))
+    ids = _library_ids(db, owned)
+    for clean in owned:
+        artists[clean]["owned"] = True
+        artists[clean]["library_artist_id"] = ids.get(clean)
+    return {
+        "genres": [
+            {"name": i.name, "weight": i.weight, "x": i.x, "y": i.y, "radius": i.radius} for i in islands.values()
+        ],
+        "artists": sorted(artists.values(), key=lambda a: (-a["weight"], a["key"])),
+        "links": _links(lists, set(artists)),
+        "window": window,
+        "built_at": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+def build_taste_map(db: Any, discovery: Any, user_id: str, window: str) -> dict[str, Any]:
+    """The user's taste map for ``window`` (30d, 365d or all); cached per user until their feedback changes."""
+    if window not in WINDOWS:
+        raise ValueError(f"unknown taste map window: {window}")
+    user_id = str(user_id)
+    store = MbMetadataStore(db)
+    cache_key = f"taste_map:v1:{user_id}:{window}:{_feedback_stamp(db, user_id)}"
+    hit, cached = store.get(cache_key)
+    if hit and isinstance(cached, dict):
+        return cached
+    result = _compute(db, discovery, user_id, window)
+    store.put(cache_key, "taste_map", result, CACHE_TTL_SECONDS)
+    return result
