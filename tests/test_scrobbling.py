@@ -166,7 +166,7 @@ def test_migration_v25_tables_and_columns(db):
     assert {"state", "user_id", "forward_url", "created_at"} == cols("lastfm_auth_states")
     assert {
         "id", "user_id", "mix_type", "name", "seed_artist", "track_count", "discovery_ratio",
-        "seed_window_days", "excluded_genres_json", "auto_acquire_missing", "max_weekly_acquisitions",
+        "seed_window_days", "excluded_genres_json", "included_genres_json", "auto_acquire_missing", "max_weekly_acquisitions",
         "quality_profile_id", "enabled", "last_generated_at", "last_result_json", "created_at", "updated_at",
     } == cols("tailored_mix_configs")
     assert {"mix_id", "request_id", "created_at"} == cols("mix_acquisitions")
