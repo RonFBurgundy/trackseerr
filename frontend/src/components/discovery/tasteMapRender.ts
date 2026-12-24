@@ -516,6 +516,7 @@ export type MapHit =
 
 const NAME_PAD_PX = 4;
 const TOUCH_REACH_PX = 24;
+const GENRE_PAD_PX = 6;
 
 function insideRect(r: LabelRect, x: number, y: number, pad: number): boolean {
   return x >= r.x - pad && x <= r.x + r.w + pad && y >= r.y - pad && y <= r.y + r.h + pad;
@@ -534,6 +535,17 @@ export function hitTest(input: DrawInput, sx: number, sy: number, pointer: Point
     distByKey.set(a.key, dist);
     const reach = Math.max(baseReach, lightRadius(a.weight, zoom));
     if (dist <= reach && (!best || dist < best.dist)) best = { key: a.key, dist };
+  }
+  // Zoomed out, only genre names are drawn: a tap inside one selects the genre unless it lands directly on a light's dot.
+  if (labels && zoom < NAMES_ZOOM) {
+    const genre = labels.genres.find((l) => insideRect(l, sx, sy, GENRE_PAD_PX));
+    if (genre) {
+      const onDot = visibleArtists(input).some((a) => {
+        const p = toScreen(input.cam, input.view, a.x, a.y);
+        return Math.hypot(p.sx - sx, p.sy - sy) <= lightRadius(a.weight, zoom);
+      });
+      if (!onDot) return { kind: 'genre', name: genre.name };
+    }
   }
   // A light within reach wins over any name; a name only counts when no light is near, and the overlapping name whose light is nearest wins.
   if (best) return { kind: 'artist', key: best.key };

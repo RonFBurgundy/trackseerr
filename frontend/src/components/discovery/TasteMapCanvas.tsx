@@ -271,7 +271,7 @@ export const TasteMapCanvas: React.FC<TasteMapCanvasProps> = ({
           const input = buildRef.current();
           if (!pending || !input) return;
           const over = hitTest(input, pending.x, pending.y, 'mouse');
-          pending.canvas.style.cursor = over?.kind === 'artist' ? 'pointer' : '';
+          pending.canvas.style.cursor = over ? 'pointer' : '';
         });
       }
       return;
