@@ -33,7 +33,7 @@ def _headers(db: Database, cfg: Config, user: dict) -> dict[str, str]:
 def _patch_mix_sources(monkeypatch):
     from trackseerr import tailored_mixes
 
-    monkeypatch.setattr(tailored_mixes, "similar_artists", fake_similar)
+    monkeypatch.setattr("trackseerr.recommend.similar_artists", fake_similar)
     monkeypatch.setattr(tailored_mixes, "artist_top_tracks", fake_top)
     # PUT /favorite-artists rebuilds For Me in the background; keep that off the real providers.
     monkeypatch.setattr(for_me, "similar_artists", lambda *_a, **_kw: [])
