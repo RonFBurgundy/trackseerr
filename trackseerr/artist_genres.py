@@ -62,6 +62,22 @@ def artist_genres(db: Any, name: str, mbid: Optional[str] = None, library_only: 
     return _musicbrainz_genres(db, name, mbid)
 
 
+def artist_type(db: Any, mbid: Optional[str]) -> Optional[str]:
+    """Lowercase MusicBrainz artist type (person, group, character ...) from the cached lookup; None when unknown.
+
+    Uses the same cached ``get_artist_details`` call as the genre lookup, so it adds no request for an MBID whose
+    genres were (or will be) looked up too. Never called without an MBID."""
+    if not mbid:
+        return None
+    try:
+        details = get_shared_enricher(db).get_artist_details(mbid)
+    except (requests.RequestException, ValueError, KeyError, TypeError) as exc:
+        logger.warning("MusicBrainz artist type lookup failed for '%s': %s", mbid, exc)
+        return None
+    kind = (details or {}).get("artist_type")
+    return str(kind).strip().lower() if kind else None
+
+
 def memo_artist_genres(
     memo: Optional[dict[str, list[str]]],
     db: Any,

@@ -102,3 +102,21 @@ def test_genre_family_examples():
     }
     for genre, family in cases.items():
         assert genre_family(genre) == family, genre
+
+
+def test_artist_type_reads_cached_details_and_handles_failures():
+    from unittest.mock import MagicMock, patch
+
+    import requests
+
+    from trackseerr import artist_genres as ag
+
+    enricher = MagicMock()
+    enricher.get_artist_details.return_value = {"artist_type": "Character "}
+    with patch.object(ag, "get_shared_enricher", return_value=enricher):
+        assert ag.artist_type(MagicMock(), "m1") == "character"
+        assert ag.artist_type(MagicMock(), None) is None
+        enricher.get_artist_details.return_value = None
+        assert ag.artist_type(MagicMock(), "m1") is None
+        enricher.get_artist_details.side_effect = requests.ConnectionError("down")
+        assert ag.artist_type(MagicMock(), "m1") is None

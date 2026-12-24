@@ -8,7 +8,7 @@ from typing import Any, Callable, Collection, Literal, Optional, Sequence
 
 import requests
 
-from trackseerr.artist_genres import genre_family, memo_artist_genres
+from trackseerr.artist_genres import artist_type, genre_family, memo_artist_genres
 from trackseerr.discovery_feedback import FeedbackView
 from trackseerr.similar_artists import SimilarArtist, similar_artists
 from trackseerr.storage_common import clean_library_name
@@ -164,6 +164,16 @@ class _Ctx:
     genre_memo: dict[str, list[str]]
     library_only: bool = False
 
+    def is_character(self, cand: _Cand) -> bool:
+        """True for a fictional character credit (MusicBrainz type "Character"); needs an MBID and the network cache."""
+        mbid = cand.art.mbid
+        if self.library_only or not mbid:
+            return False
+        key = f"T:{mbid}"
+        if key not in self.genre_memo:
+            self.genre_memo[key] = [artist_type(self.db, mbid) or ""]
+        return self.genre_memo[key] == ["character"]
+
     def genres(self, name: str, mbid: Optional[str] = None) -> list[str]:
         if self.library_only:  # cache-only callers must not reach the network for genres either
             return memo_artist_genres(self.genre_memo, self.db, name, mbid, library_only=True)
@@ -250,6 +260,7 @@ def score_candidates(
 
 
 def _rank(cands: list[_Cand], ctx: _Ctx, limit: int, min_picks: Optional[int] = None) -> list[Pick]:
+    cands = [c for c in cands if not ctx.is_character(c)]
     looked = [(c, ctx.genres(c.art.name, c.art.mbid), _supporting_keys(c, ctx)) for c in cands]
     picks = [p for c, g, sk in looked if (p := _rate(c, g, sk, ctx, False))]
     wanted = limit // 2 if min_picks is None else min_picks

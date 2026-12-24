@@ -203,3 +203,41 @@ def test_min_picks_controls_relax():
     assert [p.name for p in strict] == ["Rock1"]
     relaxed = _run(world, [("A", 1.0)], limit=100)
     assert len(relaxed) == 3
+
+
+def _run_typed(world, types, seeds, **kw):
+    seen = []
+
+    def kind(db, mbid):
+        seen.append(mbid)
+        return types.get(mbid)
+
+    with patch.object(rec, "artist_type", side_effect=kind):
+        return _run(world, seeds, **kw), seen
+
+
+def test_character_candidates_dropped():
+    world = _World(
+        {"Adventure Time": [_sim("BMO", 0.9, "m-bmo"), _sim("Real Band", 0.5, "m-real"), _sim("Cake the Cat", 0.8, "m-cake")]},
+        {"Adventure Time": ["soundtrack"], "BMO": ["soundtrack"], "Real Band": ["soundtrack"], "Cake the Cat": ["soundtrack"]},
+    )
+    picks, seen = _run_typed(world, {"m-bmo": "character", "m-cake": "character", "m-real": "group"}, [("Adventure Time", 1.0)])
+    assert [p.name for p in picks] == ["Real Band"]
+    assert sorted(seen) == ["m-bmo", "m-cake", "m-real"]
+    assert "BMO" not in world.genre_calls  # characters never reach the genre lookup
+
+
+def test_unknown_type_kept():
+    world = _World(
+        {"A": [_sim("NoMbid", 0.9), _sim("Untyped", 0.8, "m-u")]},
+        {"A": ["rock"], "NoMbid": ["rock"], "Untyped": ["rock"]},
+    )
+    picks, seen = _run_typed(world, {}, [("A", 1.0)])
+    assert {p.name for p in picks} == {"NoMbid", "Untyped"}
+    assert seen == ["m-u"]  # candidates without an MBID cost no lookup
+
+
+def test_cache_only_skips_type_lookup():
+    world = _World({"A": [_sim("X", 0.9, "m-x")]}, {"A": ["rock"], "X": ["rock"]})
+    picks, seen = _run_typed(world, {"m-x": "character"}, [("A", 1.0)], cache_only=True)
+    assert [p.name for p in picks] == ["X"] and seen == []

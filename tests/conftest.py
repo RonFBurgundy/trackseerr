@@ -92,6 +92,7 @@ def _stub_similar_artists_network(request, monkeypatch):
             "trackseerr.tailored_mixes.artist_genres",
             "trackseerr.show_taste.artist_genres",
             "trackseerr.taste_map.artist_genres",
+            "trackseerr.recommend.artist_type",
         ]
     for target in targets:
         monkeypatch.setattr(target, lambda *a, **k: [], raising=False)
