@@ -1110,7 +1110,7 @@ def test_because_row_uses_similar_artists(db: Database, config: Config, user: di
     _set_similar(monkeypatch, sim)
     rows = for_me.build_rows(db, config, MagicMock(), user)
     because = next(r for r in rows if r["key"] == "because:0")
-    assert sim.call_args.args[2] == "Seed One"
+    assert sim.call_args_list[0].args[2] == "Seed One"
     assert because["items"][0]["id"] == "deezer:artist:77"
     assert because["items"][0]["cover_url"] == "https://img/77.jpg"
 
@@ -1729,3 +1729,90 @@ def test_scored_rels_feed_orders_close_then_deeper(db: Database, monkeypatch) ->
     assert fed != plain
     assert fed.index("Deep 00") < fed.index("Close 29")  # a deeper pick leaves the close tail behind
     assert all(n.startswith("Close") for n in fed[:10])
+
+
+# ---- Further out row (two-hop discovery) ----
+
+
+def _hop_pick(name: str, genre: str = "shoegaze", total: float = 50.0, seed: str = "First"):
+    from trackseerr import recommend
+
+    parts = recommend.ScoreParts(10.0, 10.0, 0.0, 0.0, total)
+    return recommend.Pick(name, f"m-{name}", None, str(abs(hash(name)) % 100000), None, (seed,), (genre,), parts)
+
+
+def _further_ctx(db: Database, first_names=("First A", "First B")):
+    ctx = for_me._RowCtx([("Shoegaze", 1.0)], for_me.FeedbackView(), None)
+    ctx.first_hop.extend(_hop_pick(n, total=60.0 - i) for i, n in enumerate(first_names))
+    return ctx
+
+
+def _further_setup(monkeypatch, second: list, seed_genres=("shoegaze",)):
+    sc = MagicMock(return_value=second)
+    monkeypatch.setattr(for_me.recommend, "score_candidates", sc)
+    monkeypatch.setattr(for_me, "memo_artist_genres", lambda *_a, **_kw: list(seed_genres))
+    monkeypatch.setattr(for_me, "_cached_mbid", lambda *_a, **_kw: None)
+    monkeypatch.setattr(for_me, "_library_clean_names", lambda _db, cleans, config=None: set())
+    return sc
+
+
+def test_further_row_built_from_first_hop(db: Database, monkeypatch) -> None:
+    second = [_hop_pick(f"Far {i}", seed="First A") for i in range(8)]
+    sc = _further_setup(monkeypatch, second)
+    ctx = _further_ctx(db)
+    row = for_me._build_further_row(db, MagicMock(), _gems_profile(), for_me.FeedbackView(), set(), None, ctx)
+    assert row is not None and row["key"] == "further" and row["title"] == "Further out" and row["kind"] == "artists"
+    assert len(row["items"]) == 8
+    assert row["items"][0]["reason"] == "Via First A · shoegaze"
+    kwargs = sc.call_args.kwargs
+    assert kwargs["mode"] == "deeper" and kwargs["prepool"] == 200 and kwargs["popularity"] is True
+    assert [n for n, _w in sc.call_args.args[2]] == ["First A", "First B"]
+
+
+def test_further_row_lane_gated_to_profile(db: Database, monkeypatch) -> None:
+    second = [_hop_pick(f"Far {i}") for i in range(7)] + [_hop_pick(f"Metal {i}", genre="death metal") for i in range(5)]
+    _further_setup(monkeypatch, second)
+    row = for_me._build_further_row(db, MagicMock(), _gems_profile(), for_me.FeedbackView(), set(), None, _further_ctx(db))
+    assert row is not None
+    names = [i["artist"] for i in row["items"]]
+    assert len(names) == 7 and all(n.startswith("Far") for n in names)
+
+
+def test_further_row_excludes_seen_and_library(db: Database, monkeypatch) -> None:
+    second = [_hop_pick(f"Far {i}") for i in range(10)]
+    sc = _further_setup(monkeypatch, second)
+    ctx = _further_ctx(db)
+    ctx.rested = frozenset({for_me.clean_library_name("Far 9")})
+    seen = {for_me.clean_library_name("Far 0")}
+    monkeypatch.setattr(
+        for_me, "_library_clean_names", lambda _db, cleans, config=None: {for_me.clean_library_name("Far 1")} & set(cleans)
+    )
+    row = for_me._build_further_row(db, MagicMock(), _gems_profile(), for_me.FeedbackView(), seen, None, ctx)
+    assert row is not None
+    names = [i["artist"] for i in row["items"]]
+    assert "Far 0" not in names and "Far 1" not in names
+    excluded = sc.call_args.kwargs["exclude"]
+    assert for_me.clean_library_name("Far 0") in excluded and for_me.clean_library_name("Far 9") in excluded
+    assert for_me.clean_library_name("Seed") in excluded  # artists already heard
+    assert for_me.clean_library_name("Far 2") in seen  # kept names are recorded as seen
+
+
+def test_further_row_skipped_when_short(db: Database, monkeypatch) -> None:
+    _further_setup(monkeypatch, [_hop_pick(f"Far {i}") for i in range(5)])
+    seen: set = set()
+    assert for_me._build_further_row(db, MagicMock(), _gems_profile(), for_me.FeedbackView(), seen, None, _further_ctx(db)) is None
+    assert seen == set()
+    assert for_me._build_further_row(db, MagicMock(), _gems_profile(), for_me.FeedbackView(), seen, None, for_me._RowCtx([], for_me.FeedbackView(), None)) is None
+
+
+def test_further_row_failure_does_not_break_discover(db: Database, config: Config, user: dict, monkeypatch) -> None:
+    import sqlite3
+
+    monkeypatch.setattr(for_me, "listenbrainz_picks", lambda *_a, **_kw: [])
+
+    def boom(*_a, **_kw):
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(for_me, "_build_further_row", boom)
+    rows = for_me.build_rows(db, config, _mock_discovery(), user)
+    assert all(r["key"] != "further" for r in rows)

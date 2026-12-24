@@ -29,7 +29,13 @@ from trackseerr.library_manager import MODE_LIDARR, build_lidarr_client, get_lib
 from trackseerr.library_monitoring import album_in_metadata_profile, normalize_secondary_types
 from trackseerr.lidarr_release import titles_match
 from trackseerr.listening_playlists import lastfm_top_tracks, listenbrainz_picks, listenbrainz_recommendations
-from trackseerr.similar_artists import artist_picture, cached_artist_picture, resolve_discovery_artist, similar_artists
+from trackseerr.similar_artists import (
+    _cached_mbid,
+    artist_picture,
+    cached_artist_picture,
+    resolve_discovery_artist,
+    similar_artists,
+)
 from trackseerr.storage_common import clean_library_name
 from trackseerr.taste_profile import TasteProfile, build_taste_profile
 from trackseerr.text_fold import genre_key
@@ -137,6 +143,7 @@ class _RowCtx:
     cf_artists: dict[str, float] = field(default_factory=dict)  # clean artist -> 0..1 from the listener's ListenBrainz picks
     rested: frozenset[str] = frozenset()  # clean names resting after being shown without interest (see discover_event_store)
     fresh: frozenset[str] = frozenset()  # clean names first shown in the last 24 hours (small scorer bonus)
+    first_hop: list[recommend.Pick] = field(default_factory=list)  # every pick scored for the because/genre/similar rows (feeds "Further out")
 
 
 def _scored_rels(
@@ -179,6 +186,7 @@ def _scored_rels(
         cf_artists=ctx.cf_artists,
         fresh_keys=ctx.fresh,
     )
+    ctx.first_hop.extend(picks)
     if feed:
         by_key = {recommend.pick_key(p): p for p in picks}
         ordered = recommend.feed_order(
@@ -1245,6 +1253,99 @@ def _build_genre_rows(
     return rows
 
 
+_FURTHER_SEEDS = 12
+_FURTHER_MIN_ITEMS = 6
+_FURTHER_FACTOR = 0.5  # second-hop totals count half, for ordering only
+_FURTHER_LANE_ARTISTS = 15
+_FURTHER_LANE_GENRES = 5
+
+
+def _first_hop_seeds(ctx: _RowCtx) -> list[recommend.Pick]:
+    """The best distinct first-hop picks scored so far this build, highest total first."""
+    best: dict[str, recommend.Pick] = {}
+    for pick in ctx.first_hop:
+        key = recommend.pick_key(pick)
+        if key not in best or pick.parts.total > best[key].parts.total:
+            best[key] = pick
+    ranked = sorted(best.values(), key=lambda p: (-p.parts.total, p.name.lower()))
+    return ranked[:_FURTHER_SEEDS]
+
+
+def _lane_genres(db: Any, profile: TasteProfile, ctx: _RowCtx) -> list[str]:
+    """Union of the top genres of the listener's own top artists; the profile's genres when none can be read."""
+    found: list[str] = []
+    for name, _w in profile.artists[:_FURTHER_LANE_ARTISTS]:
+        genres = memo_artist_genres(ctx.genre_memo, db, name, _cached_mbid(db, name, None), library_only=ctx.cache_only)
+        found.extend(genres[:_FURTHER_LANE_GENRES])
+    return list(dict.fromkeys(found)) or [g for g, _w in profile.genres[:_FURTHER_LANE_GENRES]]
+
+
+def _build_further_row(
+    db: Any,
+    discovery: Any,
+    profile: TasteProfile,
+    view: FeedbackView,
+    seen_clean: set[str],
+    config: Any,
+    ctx: _RowCtx,
+) -> Optional[dict[str, Any]]:
+    """The "Further out" row: artists similar to the artists already recommended, kept in the listener's genre lanes."""
+    first = _first_hop_seeds(ctx)
+    if not first or not profile.artists:
+        return None
+    heard = {clean_library_name(n) for n, _w in profile.artists if clean_library_name(n)}
+    exclude = heard | set(seen_clean) | set(ctx.rested)
+    picks = recommend.score_candidates(
+        db,
+        discovery,
+        [(p.name, 1.0) for p in first],
+        profile_genres=ctx.profile_genres,
+        view=view,
+        mode="deeper",
+        limit=ROW_LIMIT * 2,
+        exclude=exclude,
+        config=config,
+        cache_only=ctx.cache_only,
+        genre_memo=ctx.genre_memo,
+        similar_memo=ctx.similar_memo,
+        per_seed=_RELATED_FETCH_LIMIT,
+        drop=lambda cleans: _library_clean_names(db, cleans, config=config),
+        popularity=True,
+        prepool=200,
+        cf_artists=ctx.cf_artists,
+        fresh_keys=ctx.fresh,
+    )
+    lane = _lane_genres(db, profile, ctx)
+    picks = [
+        p for p in picks
+        if clean_library_name(p.name) not in exclude and genres_adjacent(list(p.genres), lane)
+    ]
+    picks.sort(key=lambda p: (-p.parts.total * _FURTHER_FACTOR, p.name.lower()))
+    if len(picks) < _FURTHER_MIN_ITEMS:
+        return None
+    rels = [
+        {
+            "name": p.name, "mbid": p.mbid or "", "deezer_id": p.deezer_id or "", "picture": p.picture,
+            "relation": p.relation, "seed": p.seeds[0] if p.seeds else "", "seeds": list(p.seeds[:2]),
+            "listeners": p.listeners, "genre_fit": p.parts.genre_fit, "top_genre": p.genres[0] if p.genres else "",
+            "reason": " · ".join(x for x in (f"Via {p.seeds[0]}" if p.seeds else "", p.genres[0] if p.genres else "") if x) or None,
+        }
+        for p in picks
+    ]
+    seed_clean = {clean_library_name(p.name) for p in first if clean_library_name(p.name)}
+    trial_seen = set(seen_clean)
+    items = _filter_artist_candidates(db, discovery, rels, seed_clean, trial_seen, config=config, pictures=ctx.pictures)
+    if len(items) < _FURTHER_MIN_ITEMS:
+        return None
+    seen_clean.update(trial_seen)
+    by_clean = {clean_library_name(str(r["name"])): r for r in rels}
+    for item in items:
+        reason = by_clean.get(clean_library_name(str(item.get("artist") or "")), {}).get("reason")
+        if reason:
+            item["reason"] = reason
+    return {"key": "further", "title": "Further out", "kind": "artists", "items": items}
+
+
 def _build_gems_row(
     db: Any,
     discovery: Any,
@@ -1382,6 +1483,13 @@ def build_rows_with_meta(
     ctx.rested, ctx.fresh = _load_rest_state(db, user_id)
     rows.extend(_build_because_rows(db, config, discovery, user_id, seen_artists, seeds=because_seeds, ctx=ctx))
     rows.extend(_build_genre_rows(db, discovery, profile, view, seen_artists, config, ctx=ctx))
+    try:
+        further_row = _build_further_row(db, discovery, profile, view, seen_artists, config, ctx)
+    except (sqlite3.Error, requests.RequestException, ImportListError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        logger.warning("For Me Further out row failed for %s: %s", user_id, exc)
+        further_row = None
+    if further_row is not None:
+        rows.append(further_row)
     try:
         gems_row = _build_gems_row(db, discovery, profile, seen_artists, config, ctx, user_id)
     except (sqlite3.Error, requests.RequestException, ImportListError, ValueError, KeyError, TypeError, AttributeError) as exc:
