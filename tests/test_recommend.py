@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 import requests
 
+from trackseerr import artist_fame as af
 from trackseerr import recommend as rec
 from trackseerr.discovery_feedback import FeedbackView
 from trackseerr.similar_artists import SimilarArtist
@@ -523,3 +524,17 @@ def test_feedback_sets_computed_once_per_build():
     _run(world, [("A", 1.0)], view=view, limit=4, feedback_sets=holder)
     assert [c for c in calls if c in ("Fave", "hated")] == ["Fave", "hated"]
     assert "sets" in holder
+
+
+def test_popularity_penalty_uses_fame():
+    # Few ListenBrainz users but a huge Wikipedia footprint: still penalised as famous.
+    counts = {"m-famous": 300, "m-obscure": 300, "m-mid": 300}
+    with patch.object(rec, "fame_of", return_value={
+        "m-famous": af.Fame(300, 90, af.score_of(300, 90)),
+        "m-obscure": af.Fame(300, 1, af.score_of(300, 1)),
+        "m-mid": af.Fame(300, 3, af.score_of(300, 3)),
+    }):
+        picks = _run_pop(_pop_world(), counts)
+    assert picks["Famous"].parts.popularity_penalty > 0
+    assert picks["Famous"].parts.total < picks["Obscure"].parts.total
+    assert picks["Famous"].wiki_langs == 90 and picks["Famous"].listeners == 300

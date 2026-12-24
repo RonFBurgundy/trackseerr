@@ -1921,3 +1921,29 @@ def test_cf_cache_keyed_by_username(db: Database, user: dict, monkeypatch) -> No
     cfg["listenbrainz_username"] = "Bob"
     listening_playlists.listenbrainz_recommendations(db, user["id"])
     assert fetched == ["alice", "Bob"]
+
+
+def test_further_drops_wikipedia_famous(db: Database, monkeypatch) -> None:
+    from dataclasses import replace
+
+    second = [_hop_pick(f"Far {i}") for i in range(8)]
+    second += [replace(_hop_pick("Star"), wiki_langs=40), replace(_hop_pick("Loud"), fame=0.9)]
+    _further_setup(monkeypatch, second)
+    monkeypatch.setattr(for_me, "_further_fame_ceiling", lambda _db, _profile: 0.5)
+    row = for_me._build_further_row(db, MagicMock(), _gems_profile(), for_me.FeedbackView(), set(), None, _further_ctx(db))
+    assert row is not None
+    names = [i["artist"] for i in row["items"]]
+    assert "Star" not in names and "Loud" not in names and len(names) == 8
+
+
+def test_further_fame_ceiling_is_users_60th_percentile(db: Database, monkeypatch) -> None:
+    from trackseerr.artist_fame import Fame
+    from trackseerr.taste_profile import TasteProfile
+
+    profile = TasteProfile(artists=tuple((f"A{i}", 1.0) for i in range(5)), genres=(("Shoegaze", 1.0),))
+    monkeypatch.setattr(for_me, "_cached_mbid", lambda _db, name, _x: f"mb-{name}")
+    scores = [0.1, 0.2, 0.3, 0.4, 0.9]
+    monkeypatch.setattr(for_me, "fame_of", lambda _db, mbids: {f"mb-A{i}": Fame(None, None, s) for i, s in enumerate(scores)})
+    assert for_me._further_fame_ceiling(db, profile) == 0.3
+    monkeypatch.setattr(for_me, "fame_of", lambda _db, mbids: {})
+    assert for_me._further_fame_ceiling(db, profile) is None
