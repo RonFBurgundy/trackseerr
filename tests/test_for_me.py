@@ -1568,6 +1568,20 @@ def test_picture_lookups_capped_per_row(db: Database, monkeypatch) -> None:
     assert lookup.call_count == for_me.ROW_LIMIT // 2
 
 
+def test_cached_pictures_not_capped(db: Database, monkeypatch) -> None:
+    _no_discography(monkeypatch)
+    lookup = MagicMock(return_value=None)
+    monkeypatch.setattr(for_me, "artist_picture", lookup)
+    monkeypatch.setattr(
+        for_me, "cached_artist_picture", lambda _db, mbid: (True, f"https://lb/{mbid}.jpg") if int(mbid.split("-")[1]) < 40 else (False, None)
+    )
+    cands = [{"name": f"Band {i}", "mbid": f"mbid-{i}"} for i in range(100)]
+    items = for_me._filter_artist_candidates(db, MagicMock(), cands, set(), set(), limit=100)
+    assert len(items) == 100
+    assert all(it["cover_url"] for it in items[:40])
+    assert lookup.call_count == for_me.ROW_LIMIT // 2  # only uncached ones count toward the cap
+
+
 def test_picture_memo_shared_across_rows(db: Database, monkeypatch) -> None:
     _no_discography(monkeypatch)
     lookup = MagicMock(return_value="https://lb/pic.jpg")
@@ -1636,3 +1650,16 @@ def test_similar_row_uses_popularity(db: Database, monkeypatch) -> None:
     for_me._build_similar_row(db, MagicMock(), set())
     kwargs = scored.call_args.kwargs
     assert kwargs["popularity"] is True and kwargs["mode"] == "balanced"
+
+
+def test_gems_failure_does_not_break_discover(db: Database, config: Config, user: dict, monkeypatch) -> None:
+    import sqlite3
+
+    monkeypatch.setattr(for_me, "listenbrainz_picks", lambda *_a, **_kw: [])
+
+    def boom(*_a, **_kw):
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(for_me, "_build_gems_row", boom)
+    rows = for_me.build_rows(db, config, _mock_discovery(), user)
+    assert all(r["key"] != "gems" for r in rows)

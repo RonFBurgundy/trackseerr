@@ -524,20 +524,28 @@ function insideRect(r: LabelRect, x: number, y: number, pad: number): boolean {
 /** What a tap at (sx, sy) landed on: a drawn artist name, else the nearest light within reach (larger for touch and pen), else a drawn genre label, else the island under the finger, else nothing. */
 export function hitTest(input: DrawInput, sx: number, sy: number, pointer: PointerKind = 'mouse'): MapHit {
   const labels = input.labelsOut;
-  if (labels) {
-    const name = labels.artists.find((l) => insideRect(l, sx, sy, NAME_PAD_PX));
-    if (name) return { kind: 'artist', key: name.key };
-  }
   const baseReach = pointer === 'mouse' ? HIT_RADIUS_PX : TOUCH_REACH_PX;
   let best: { key: string; dist: number } | null = null;
+  const distByKey = new Map<string, number>();
   const zoom = input.cam.scale / input.fitScale;
   for (const a of visibleArtists(input)) {
     const p = toScreen(input.cam, input.view, a.x, a.y);
     const dist = Math.hypot(p.sx - sx, p.sy - sy);
+    distByKey.set(a.key, dist);
     const reach = Math.max(baseReach, lightRadius(a.weight, zoom));
     if (dist <= reach && (!best || dist < best.dist)) best = { key: a.key, dist };
   }
+  // A light within reach wins over any name; a name only counts when no light is near, and the overlapping name whose light is nearest wins.
   if (best) return { kind: 'artist', key: best.key };
+  if (labels) {
+    let nearestName: { key: string; dist: number } | null = null;
+    for (const l of labels.artists) {
+      if (!insideRect(l, sx, sy, NAME_PAD_PX)) continue;
+      const dist = distByKey.get(l.key) ?? Number.POSITIVE_INFINITY;
+      if (!nearestName || dist < nearestName.dist) nearestName = { key: l.key, dist };
+    }
+    if (nearestName) return { kind: 'artist', key: nearestName.key };
+  }
   if (labels) {
     const genre = labels.genres.find((l) => insideRect(l, sx, sy, NAME_PAD_PX));
     if (genre) return { kind: 'genre', name: genre.name };

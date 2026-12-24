@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import datetime
 import math
+import sqlite3
 import statistics
 from dataclasses import dataclass
 from typing import Any, Optional
@@ -38,7 +39,7 @@ SHOWN_REST_AFTER = 3
 LISTEN_HISTORY_LIMIT = 500
 DISCOGRAPHY_FETCH_BUDGET = 10  # uncached discography lookups (MusicBrainz requests) one build may make
 _ENGAGED_EVENTS = ("opened", "requested", "more")
-_POSITIVE_EVENTS = ("opened", "requested", "more", "played")
+_POSITIVE_EVENTS = ("opened", "requested", "more")
 LEARNED_SEEDS = 20
 LEARNED_SEED_WEIGHT = 1.3
 DAMPEN_FACTOR = 0.6
@@ -118,7 +119,11 @@ class _QualityFloor:
         self.earliest: dict[str, str] = {}  # earliest release group date per artist key (ISO prefix)
 
     def _groups(self, mbid: str) -> list[dict[str, Any]]:
-        cached = _cached_discography(self.db, mbid)
+        try:
+            cached = _cached_discography(self.db, mbid)
+        except (sqlite3.Error, AttributeError) as exc:
+            logger.warning("hidden_gems: cached discography for %s unreadable: %s", mbid, exc)
+            cached = None
         if cached is not None:
             return cached
         if not self.allow_fetch or self.budget <= 0:
@@ -199,24 +204,6 @@ def _gem_scores(
         scored.append((score, pick))
     scored.sort(key=lambda t: (-t[0], t[1].name.lower()))
     return scored
-
-
-def _as_rel(pick: recommend.Pick) -> dict[str, Any]:
-    seed = pick.seeds[0] if pick.seeds else ""
-    genre = pick.genres[0] if pick.genres else ""
-    return {
-        "name": pick.name,
-        "mbid": pick.mbid or "",
-        "deezer_id": pick.deezer_id or "",
-        "picture": pick.picture,
-        "relation": pick.relation,
-        "seed": seed,
-        "seeds": list(pick.seeds[:2]),
-        "listeners": pick.listeners,
-        "genre_fit": pick.parts.genre_fit,
-        "top_genre": genre,
-        "reason": " · ".join(p for p in ("Hidden gem", genre, f"like {seed}" if seed else "") if p),
-    }
 
 
 @dataclass

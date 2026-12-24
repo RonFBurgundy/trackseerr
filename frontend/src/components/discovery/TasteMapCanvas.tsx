@@ -248,15 +248,31 @@ export const TasteMapCanvas: React.FC<TasteMapCanvasProps> = ({
     }
   };
 
+  const hoverRef = useRef<{ x: number; y: number; canvas: HTMLCanvasElement } | null>(null);
+  const hoverFrameRef = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (hoverFrameRef.current !== null) window.cancelAnimationFrame(hoverFrameRef.current);
+    },
+    [],
+  );
+
   const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>): void => {
     const prev = pointersRef.current.get(e.pointerId);
     const cam = camRef.current;
     if (!prev && e.pointerType === 'mouse') {
-      const input = buildRef.current();
-      if (input) {
-        const r = e.currentTarget.getBoundingClientRect();
-        const over = hitTest(input, e.clientX - r.left, e.clientY - r.top, 'mouse');
-        e.currentTarget.style.cursor = over?.kind === 'artist' ? 'pointer' : '';
+      const canvas = e.currentTarget;
+      const r = canvas.getBoundingClientRect();
+      hoverRef.current = { x: e.clientX - r.left, y: e.clientY - r.top, canvas };
+      if (hoverFrameRef.current === null) {
+        hoverFrameRef.current = window.requestAnimationFrame(() => {
+          hoverFrameRef.current = null;
+          const pending = hoverRef.current;
+          const input = buildRef.current();
+          if (!pending || !input) return;
+          const over = hitTest(input, pending.x, pending.y, 'mouse');
+          pending.canvas.style.cursor = over?.kind === 'artist' ? 'pointer' : '';
+        });
       }
       return;
     }

@@ -29,7 +29,7 @@ from trackseerr.library_manager import MODE_LIDARR, build_lidarr_client, get_lib
 from trackseerr.library_monitoring import album_in_metadata_profile, normalize_secondary_types
 from trackseerr.lidarr_release import titles_match
 from trackseerr.listening_playlists import lastfm_top_tracks, listenbrainz_picks, listenbrainz_recommendations
-from trackseerr.similar_artists import artist_picture, resolve_discovery_artist, similar_artists
+from trackseerr.similar_artists import artist_picture, cached_artist_picture, resolve_discovery_artist, similar_artists
 from trackseerr.storage_common import clean_library_name
 from trackseerr.taste_profile import TasteProfile, build_taste_profile
 from trackseerr.text_fold import genre_key
@@ -244,20 +244,36 @@ def _cached_discography_cover(db: Any, mbid: str) -> Optional[str]:
 
 
 def _card_picture(
-    db: Any, discovery: Any, rel: dict[str, Any], name: str, mbid: str, lookup: bool, pictures: dict[str, Optional[str]]
+    db: Any,
+    discovery: Any,
+    rel: dict[str, Any],
+    name: str,
+    mbid: str,
+    lookup: bool,
+    pictures: dict[str, Optional[str]],
+    spent: Optional[list[int]] = None,
 ) -> Optional[str]:
-    """Picture for an MBID card: the candidate's own, the cached discography cover, then (``lookup`` only) ``artist_picture``."""
+    """Picture for an MBID card: the candidate's own, the cached discography cover, the cached top-track cover, then
+    (``lookup`` only) a network ``artist_picture`` call. Only that last, uncached call counts toward ``spent``."""
     picture = rel.get("picture") or _cached_discography_cover(db, mbid)
-    if picture or not lookup:
+    if picture:
         return picture
     if mbid not in pictures:
-        pictures[mbid] = artist_picture(db, discovery, name, mbid)
+        hit, cover = cached_artist_picture(db, mbid)
+        if hit:
+            pictures[mbid] = cover
+        elif lookup:
+            if spent is not None:
+                spent[0] += 1
+            pictures[mbid] = artist_picture(db, discovery, name, mbid)
+        else:
+            return None
     return pictures[mbid]
 
 
 def _candidate_card(
     db: Any, discovery: Any, rel: dict[str, Any], name: str, resolve: bool = True,
-    pictures: Optional[dict[str, Optional[str]]] = None, lookup_picture: bool = True,
+    pictures: Optional[dict[str, Optional[str]]] = None, lookup_picture: bool = True, spent: Optional[list[int]] = None,
 ) -> Optional[dict[str, Any]]:
     """Build the artist card for a kept candidate, resolving a discovery id when it has no Deezer id.
 
@@ -270,7 +286,9 @@ def _candidate_card(
     mbid = str(rel.get("mbid") or "").strip()
     if mbid:
         if resolve:
-            picture = _card_picture(db, discovery, rel, name, mbid, lookup_picture, {} if pictures is None else pictures)
+            picture = _card_picture(
+                db, discovery, rel, name, mbid, lookup_picture, {} if pictures is None else pictures, spent
+            )
         else:
             picture = rel.get("picture")
         return _artist_card(f"musicbrainz:artist:{mbid}", name, picture, _reason_for(rel))
@@ -338,8 +356,7 @@ def _filter_artist_candidates(
 ) -> list[dict[str, Any]]:
     """Cards for the candidates that survive the library, seen and exclusion filters.
 
-    Only the first ``ROW_LIMIT // 2`` cards of a row may trigger an ``artist_picture`` lookup (the rest keep a
-    cached cover or none); ``pictures`` is the build-wide memo of those lookups.
+    At most ``ROW_LIMIT // 2`` uncached ``artist_picture`` network lookups are made per row; cached covers are free; ``pictures`` is the build-wide memo of those lookups.
     """
     clean_by_idx: list[str] = []
     candidate_cleans: set[str] = set()
@@ -353,6 +370,7 @@ def _filter_artist_candidates(
 
     kept: list[dict[str, Any]] = []
     local_seen: set[str] = set()
+    spent = [0]  # uncached picture lookups made so far in this row
     for rel, clean in zip(candidates, clean_by_idx):
         name = str(rel.get("name") or "").strip()
         if not name or not clean:
@@ -366,7 +384,8 @@ def _filter_artist_candidates(
         if find_exclusion(db, artist=name) is not None:
             continue
         card = _candidate_card(
-            db, discovery, rel, name, resolve=resolve, pictures=pictures, lookup_picture=len(kept) < _PICTURE_LOOKUPS_PER_ROW
+            db, discovery, rel, name, resolve=resolve, pictures=pictures,
+            lookup_picture=spent[0] < _PICTURE_LOOKUPS_PER_ROW, spent=spent,
         )
         if card is None:
             continue
@@ -1313,7 +1332,11 @@ def build_rows_with_meta(
     genre_memo = ctx.genre_memo
     rows.extend(_build_because_rows(db, config, discovery, user_id, seen_artists, seeds=because_seeds, ctx=ctx))
     rows.extend(_build_genre_rows(db, discovery, profile, view, seen_artists, config, ctx=ctx))
-    gems_row = _build_gems_row(db, discovery, profile, seen_artists, config, ctx, user_id)
+    try:
+        gems_row = _build_gems_row(db, discovery, profile, seen_artists, config, ctx, user_id)
+    except (sqlite3.Error, requests.RequestException, ImportListError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        logger.warning("For Me Hidden gems row failed for %s: %s", user_id, exc)
+        gems_row = None
     if gems_row is not None:
         rows.append(gems_row)
 

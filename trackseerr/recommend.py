@@ -201,7 +201,7 @@ class _Ctx:
         mbid = _cached_mbid(self.db, name, None)
         key = f"T:{mbid}" if mbid else ""
         if mbid and key not in self.genre_memo:
-            self.genre_memo[key] = [artist_type(self.db, mbid) or ""]
+            self.genre_memo[key] = [artist_type(self.db, mbid, cache_only=True) or ""]
         kind = self.genre_memo[key][0] if key else ""
         if kind and kind not in _MUSICIAN_TYPES:
             return True

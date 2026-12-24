@@ -162,3 +162,19 @@ def test_genre_graph_file_loads(monkeypatch):
     monkeypatch.setattr(ag, "_neighbour_cache", {})
     assert "house" in ag.genre_neighbours("deep house")
     assert "hardcore punk" in ag.genre_neighbours("metalcore")
+
+
+def test_artist_type_cache_only_never_requests():
+    from unittest.mock import MagicMock, patch
+
+    from trackseerr import artist_genres as ag
+
+    enricher = MagicMock()
+    enricher._store = None
+    enricher._lookup.return_value = (False, None)
+    with patch.object(ag, "get_shared_enricher", return_value=enricher):
+        assert ag.artist_type(MagicMock(), "m1", cache_only=True) is None
+        enricher.get_artist_details.assert_not_called()
+        enricher._lookup.return_value = (True, {"artist_type": "Group"})
+        assert ag.artist_type(MagicMock(), "m1", cache_only=True) == "group"
+    enricher.get_artist_details.assert_not_called()

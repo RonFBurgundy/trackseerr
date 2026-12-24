@@ -214,7 +214,7 @@ def test_min_picks_controls_relax():
 def _run_typed(world, types, seeds, **kw):
     seen = []
 
-    def kind(db, mbid):
+    def kind(db, mbid, cache_only=False):
         seen.append(mbid)
         return types.get(mbid)
 
@@ -239,7 +239,7 @@ def _mb_rel(name, relation="member", mbid=None):
 
 def _run_seed_type(world, seed_type, seeds, **kw):
     with patch.object(rec, "_cached_mbid", return_value="m-seed"), patch.object(
-        rec, "artist_type", side_effect=lambda db, mbid: seed_type if mbid == "m-seed" else None
+        rec, "artist_type", side_effect=lambda db, mbid, cache_only=False: seed_type if mbid == "m-seed" else None
     ):
         return _run(world, seeds, **kw)
 
@@ -377,3 +377,18 @@ def test_adjacent_scores_below_family(monkeypatch):
     assert picks["Adjacent"].parts.genre_fit == 4
     for p in picks.values():
         assert p.parts.total == pytest.approx(p.parts.similarity + p.parts.genre_fit + p.parts.consensus - p.parts.lane_penalty)
+
+
+def test_soundtrack_check_is_cache_only():
+    flags: list[bool] = []
+
+    def kind(db, mbid, cache_only=False):
+        flags.append(cache_only)
+        return None
+
+    ctx = rec._Ctx(db=object(), view=None, mode=(0.0, 0.0, 0.0), profile_keys=set(), genre_memo={})
+    with patch.object(rec, "_cached_mbid", return_value="m-seed"), patch.object(
+        rec, "artist_type", side_effect=kind
+    ), patch.object(rec._Ctx, "genres", return_value=[]):
+        assert ctx.is_soundtrack_seed("Adventure Time") is False
+    assert flags == [True]
