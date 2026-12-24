@@ -48,6 +48,8 @@ export interface ArtistProfileViewProps {
   requestedIds: ReadonlyMap<string, DiscoveryStatus>;
   refreshNonce?: number;
   onDropOptimistic?: (ids: readonly string[]) => void;
+  /** Called when the server's canonical artist id differs from the one that opened the page (so the URL can follow). */
+  onCanonicalId?: (canonicalId: string) => void;
 }
 
 type GroupKey = 'albums' | 'singles_eps' | 'compilations';
@@ -151,6 +153,7 @@ const ProfileHero: React.FC<HeroProps> = React.memo(({ profile, isAdmin, nativeM
                 In Library · {library.album_count} {library.album_count === 1 ? 'album' : 'albums'}
                 {library.monitored ? ' · monitored' : ''}
               </span>
+              </span>
             )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -198,6 +201,7 @@ export const ArtistProfileView: React.FC<ArtistProfileViewProps> = ({
   requestedIds,
   refreshNonce,
   onDropOptimistic,
+  onCanonicalId,
 }) => {
   const target = useMemo(() => ({ discoveryId }), [discoveryId]);
   const { profile, isLoading, error, notFound, refetch } = useArtistProfile(target);
@@ -224,6 +228,11 @@ export const ArtistProfileView: React.FC<ArtistProfileViewProps> = ({
         .filter((id): id is string => typeof id === 'string' && id.length > 0),
     ]);
   }, [profile, onDropOptimistic]);
+
+  const canonicalId = profile?.artist.discovery_id ?? null;
+  useEffect(() => {
+    if (onCanonicalId && canonicalId && canonicalId !== discoveryId) onCanonicalId(canonicalId);
+  }, [canonicalId, discoveryId, onCanonicalId]);
 
   const artistName = profile?.artist.name ?? '';
   const showsTarget = useMemo(() => (artistName ? { name: artistName } : null), [artistName]);
