@@ -1734,11 +1734,11 @@ def test_scored_rels_feed_orders_close_then_deeper(db: Database, monkeypatch) ->
 # ---- Further out row (two-hop discovery) ----
 
 
-def _hop_pick(name: str, genre: str = "shoegaze", total: float = 50.0, seed: str = "First"):
+def _hop_pick(name: str, genre: str = "shoegaze", total: float = 50.0, seed: str = "First", listeners=10_000):
     from trackseerr import recommend
 
     parts = recommend.ScoreParts(10.0, 10.0, 0.0, 0.0, total)
-    return recommend.Pick(name, f"m-{name}", None, str(abs(hash(name)) % 100000), None, (seed,), (genre,), parts)
+    return recommend.Pick(name, f"m-{name}", None, str(abs(hash(name)) % 100000), None, (seed,), (genre,), parts, listeners)
 
 
 def _further_ctx(db: Database, first_names=("First A", "First B")):
@@ -1753,6 +1753,7 @@ def _further_setup(monkeypatch, second: list, seed_genres=("shoegaze",)):
     monkeypatch.setattr(for_me, "memo_artist_genres", lambda *_a, **_kw: list(seed_genres))
     monkeypatch.setattr(for_me, "_cached_mbid", lambda *_a, **_kw: None)
     monkeypatch.setattr(for_me, "_library_clean_names", lambda _db, cleans, config=None: set())
+    monkeypatch.setattr(for_me, "listener_counts", lambda _db, mbids: {})
     return sc
 
 
@@ -1803,6 +1804,58 @@ def test_further_row_skipped_when_short(db: Database, monkeypatch) -> None:
     assert for_me._build_further_row(db, MagicMock(), _gems_profile(), for_me.FeedbackView(), seen, None, _further_ctx(db)) is None
     assert seen == set()
     assert for_me._build_further_row(db, MagicMock(), _gems_profile(), for_me.FeedbackView(), seen, None, for_me._RowCtx([], for_me.FeedbackView(), None)) is None
+
+
+def test_further_row_drops_famous_artists(db: Database, monkeypatch) -> None:
+    second = [_hop_pick(f"Far {i}") for i in range(7)] + [_hop_pick(f"Star {i}", listeners=5_000_000) for i in range(4)]
+    _further_setup(monkeypatch, second)
+    row = for_me._build_further_row(db, MagicMock(), _gems_profile(), for_me.FeedbackView(), set(), None, _further_ctx(db))
+    assert row is not None
+    names = [i["artist"] for i in row["items"]]
+    assert len(names) == 7 and all(n.startswith("Far") for n in names)
+
+
+def test_further_ceiling_from_user_taste_clamped(db: Database, monkeypatch) -> None:
+    from trackseerr.taste_profile import TasteProfile
+
+    profile = TasteProfile(artists=tuple((f"A{i}", 1.0) for i in range(5)), genres=(("Shoegaze", 1.0),))
+    monkeypatch.setattr(for_me, "_cached_mbid", lambda _db, name, _x: f"mb-{name}")
+    for counts, want in (
+        ([10, 20, 30, 40, 50], 5_000),
+        ([1_000, 20_000, 30_000, 40_000, 90_000], 30_000),
+        ([1_000_000] * 5, 80_000),
+    ):
+        monkeypatch.setattr(for_me, "listener_counts", lambda _db, mbids, c=counts: {f"mb-A{i}": v for i, v in enumerate(c)})
+        assert for_me._further_ceiling(db, profile) == want
+    monkeypatch.setattr(for_me, "listener_counts", lambda _db, mbids: {})
+    assert for_me._further_ceiling(db, profile) == 80_000
+
+
+def test_further_row_unknown_listeners_dropped(db: Database, monkeypatch) -> None:
+    second = [_hop_pick(f"Far {i}") for i in range(6)] + [_hop_pick("Mystery", listeners=None)]
+    _further_setup(monkeypatch, second)
+    row = for_me._build_further_row(db, MagicMock(), _gems_profile(), for_me.FeedbackView(), set(), None, _further_ctx(db))
+    assert row is not None
+    assert "Mystery" not in [i["artist"] for i in row["items"]]
+
+
+def test_further_and_gems_never_overlap(db: Database, monkeypatch) -> None:
+    from trackseerr import hidden_gems
+
+    second = [_hop_pick(f"Far {i}") for i in range(8)]
+    _further_setup(monkeypatch, second)
+    seen: set = set()
+    row = for_me._build_further_row(db, MagicMock(), _gems_profile(), for_me.FeedbackView(), seen, None, _further_ctx(db))
+    assert row is not None
+    captured: dict = {}
+
+    def fake_gems(_db, _disc, _uid, _profile, _view, _ctx, seen_clean=None):
+        captured["seen"] = set(seen_clean)
+        return []
+
+    monkeypatch.setattr(hidden_gems, "build_gems", fake_gems)
+    for_me._build_gems_row(db, MagicMock(), _gems_profile(), seen, None, _further_ctx(db), "u")
+    assert {for_me.clean_library_name(f"Far {i}") for i in range(8)} <= captured["seen"]
 
 
 def test_further_row_failure_does_not_break_discover(db: Database, config: Config, user: dict, monkeypatch) -> None:

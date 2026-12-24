@@ -20,6 +20,7 @@ from trackseerr.api.routes.discovery import _gateway_core_client
 from trackseerr.clients.discovery import DiscoveryUpstreamError
 from trackseerr.clients.import_lists.base import ImportListItem
 from trackseerr.clients.lidarr import LidarrApiError
+from trackseerr.artist_popularity import listener_counts
 from trackseerr.artist_genres import artist_genres, genres_adjacent, genres_hit, memo_artist_genres
 from trackseerr.clients.import_lists.base import ImportListError
 from trackseerr.discovery_feedback import FeedbackView, filter_rows, item_mbid, load_feedback
@@ -1262,6 +1263,9 @@ _FURTHER_SEEDS = 12
 _FURTHER_MIN_ITEMS = 6
 _FURTHER_LANE_ARTISTS = 15
 _FURTHER_LANE_GENRES = 5
+_FURTHER_TASTE_ARTISTS = 30
+_FURTHER_CEILING_MIN = 5_000
+_FURTHER_CEILING_MAX = 80_000
 
 
 def _first_hop_seeds(ctx: _RowCtx) -> list[recommend.Pick]:
@@ -1282,6 +1286,17 @@ def _lane_genres(db: Any, profile: TasteProfile, ctx: _RowCtx) -> list[str]:
         genres = memo_artist_genres(ctx.genre_memo, db, name, _cached_mbid(db, name, None), library_only=ctx.cache_only)
         found.extend(genres[:_FURTHER_LANE_GENRES])
     return list(dict.fromkeys(found)) or [g for g, _w in profile.genres[:_FURTHER_LANE_GENRES]]
+
+
+def _further_ceiling(db: Any, profile: TasteProfile) -> int:
+    """Listener ceiling for "Further out": the 60th percentile of the user's own artists, clamped."""
+    mbids = [m for m in (_cached_mbid(db, n, None) for n, _w in profile.artists[:_FURTHER_TASTE_ARTISTS]) if m]
+    found = listener_counts(db, mbids) if mbids else {}
+    counts = sorted(found.values())
+    if not counts:
+        return _FURTHER_CEILING_MAX
+    pct = counts[int(0.6 * (len(counts) - 1))]
+    return max(_FURTHER_CEILING_MIN, min(_FURTHER_CEILING_MAX, pct))
 
 
 def _build_further_row(
@@ -1324,6 +1339,8 @@ def _build_further_row(
         p for p in picks
         if clean_library_name(p.name) not in exclude and genres_adjacent(list(p.genres), lane)
     ]
+    ceiling = _further_ceiling(db, profile)
+    picks = [p for p in picks if p.listeners is not None and p.listeners <= ceiling]
     picks.sort(key=lambda p: (-p.parts.total, p.name.lower()))
     if len(picks) < _FURTHER_MIN_ITEMS:
         return None
