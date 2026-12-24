@@ -11,11 +11,18 @@ import {
 import { useDiscoverLayout, useTasteSettings } from '@/hooks';
 import type { TasteFeedbackKind } from '@/services/accountService';
 
+/** Mirrors `LETTER_FOLD` in `trackseerr/text_fold.py` (letters NFKD does not split). */
+const LETTER_FOLD: Readonly<Record<string, string>> = {
+  Ø: 'O', Æ: 'AE', Œ: 'OE', Đ: 'D', Ð: 'D', Ł: 'L', Þ: 'TH',
+  ø: 'o', æ: 'ae', œ: 'oe', đ: 'd', ð: 'd', ł: 'l', þ: 'th', ß: 'ss',
+};
+
 /** Same key the server makes for a genre name (`genre_key`): folded, lowercase, `-`/`_`/`/` as spaces. */
 export function genreFeedbackKey(name: string): string {
   return name
     .normalize('NFKD')
     .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[ØÆŒĐÐŁÞøæœđðłþß]/g, (ch) => LETTER_FOLD[ch] ?? ch)
     .toLowerCase()
     .replace(/[-_/]/g, ' ')
     .split(/\s+/)
@@ -34,12 +41,14 @@ export interface CustomizeRowsModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSaved: () => void;
+  onUndoHidden?: (kind: 'hide_artist' | 'hide_genre', name: string) => void;
 }
 
 export const CustomizeRowsModal: React.FC<CustomizeRowsModalProps> = ({
   isOpen,
   onClose,
   onSaved,
+  onUndoHidden,
 }) => {
   const { rows, isLoading, error, load, save } = useDiscoverLayout();
   const [draft, setDraft] = useState<Schema<'DiscoverLayoutRow'>[]>([]);
@@ -58,9 +67,12 @@ export const CustomizeRowsModal: React.FC<CustomizeRowsModalProps> = ({
 
   const handleUndo = useCallback(
     async (entry: UndoEntry) => {
-      if (await removeFeedback(entry.kind, entry.key)) onSaved();
+      if (await removeFeedback(entry.kind, entry.key)) {
+        if (entry.kind === 'hide_artist' || entry.kind === 'hide_genre') onUndoHidden?.(entry.kind, entry.title);
+        onSaved();
+      }
     },
-    [removeFeedback, onSaved],
+    [removeFeedback, onSaved, onUndoHidden],
   );
 
   const renderUndoRow = (entry: UndoEntry, label: string): React.ReactNode => (

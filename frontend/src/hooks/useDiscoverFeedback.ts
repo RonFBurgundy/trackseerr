@@ -54,6 +54,8 @@ export interface UseDiscoverFeedbackReturn {
   /** Lowercased genres hidden in this session; artist cards carrying one are filtered out at once. */
   hiddenGenres: ReadonlySet<string>;
   sendFeedback: (item: DiscoveryItem, kind: CardFeedbackKind, genre?: string) => Promise<void>;
+  /** Stops filtering a name the user undid in Customize rows. */
+  unhide: (kind: 'hide_artist' | 'hide_genre', name: string) => void;
 }
 
 /** One-tap "More like this" / "Not for me" on Discover cards. Hiding is optimistic and restored on failure. */
@@ -109,5 +111,16 @@ export function useDiscoverFeedback(
     [onToast],
   );
 
-  return { hiddenArtists, hiddenGenres, sendFeedback };
+  const unhide = useCallback((kind: 'hide_artist' | 'hide_genre', name: string): void => {
+    const lower = name.trim().toLowerCase();
+    const setter = kind === 'hide_genre' ? setHiddenGenres : setHiddenArtists;
+    setter((prev) => {
+      if (!prev.has(lower)) return prev;
+      const next = new Set(prev);
+      next.delete(lower);
+      return next;
+    });
+  }, []);
+
+  return { hiddenArtists, hiddenGenres, sendFeedback, unhide };
 }

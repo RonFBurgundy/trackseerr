@@ -204,7 +204,11 @@ export const TasteMapCanvas: React.FC<TasteMapCanvasProps> = ({
   };
 
   const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>): void => {
-    e.currentTarget.setPointerCapture(e.pointerId);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // The pointer is already gone (touch lifted); the move and up handlers still work without capture.
+    }
     const p = local(e);
     pointersRef.current.set(e.pointerId, p);
     if (tweenRef.current !== null) window.cancelAnimationFrame(tweenRef.current);
@@ -276,6 +280,7 @@ export const TasteMapCanvas: React.FC<TasteMapCanvasProps> = ({
         onPointerMove={onPointerMove}
         onPointerUp={(e) => endPointer(e, false)}
         onPointerCancel={(e) => endPointer(e, true)}
+        onLostPointerCapture={(e) => endPointer(e, true)}
       />
       <div
         aria-hidden="true"

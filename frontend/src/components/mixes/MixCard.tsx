@@ -84,6 +84,24 @@ export const MixCard: React.FC<MixCardProps> = ({
   }, [onUpdate, mix.id, included, excluded]);
   const commitRef = useRef(commitGenres);
   commitRef.current = commitGenres;
+  const dirtyRef = useRef<boolean>(false);
+  dirtyRef.current = genresDirty;
+  // Leaving the page inside the debounce window must not drop the edit.
+  useEffect(
+    () => () => {
+      if (dirtyRef.current) commitRef.current();
+    },
+    [],
+  );
+  // The server may cap or normalize the lists; follow it while there is nothing unsaved.
+  const includedProp = mix.included_genres.join('\u0000');
+  const excludedProp = mix.excluded_genres.join('\u0000');
+  useEffect(() => {
+    if (dirtyRef.current) return;
+    setIncluded(new Set(mix.included_genres));
+    setExcluded(new Set(mix.excluded_genres));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [includedProp, excludedProp]);
   // Save shortly after the last tap, or right away when the section is folded.
   useEffect(() => {
     if (!genresDirty) return;

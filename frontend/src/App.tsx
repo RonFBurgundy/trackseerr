@@ -591,6 +591,7 @@ const MainApp: React.FC = () => {
             <Suspense fallback={<PageLoader />}>
               {activeRoute.tab === 'discover' && (
                 <DiscoverView
+                  key={auth.user?.id ?? 'anon'}
                   discovery={discovery}
                   route={activeRoute}
                   onNavigate={handleNavigate}

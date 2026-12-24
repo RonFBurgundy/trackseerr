@@ -100,7 +100,7 @@ export const TasteMapPanel: React.FC<TasteMapPanelProps> = ({
         </p>
       </div>
       <div className="relative min-h-[320px] flex-1 overflow-hidden rounded-[4px] border border-[#222222] bg-[var(--bg-canvas)]">
-        {data !== null && !isEmpty && (
+        {data !== null && !isBuilding && !isEmpty && (
           <>
             <TasteMapCanvas
               genres={genres}
@@ -154,7 +154,7 @@ export const TasteMapPanel: React.FC<TasteMapPanelProps> = ({
                         Open in library
                       </TapeDeckButton>
                     )}
-                    {showArtist.discovery_id && (!showArtist.owned || !isAdmin || !showArtist.library_artist_id) && (
+                    {showArtist.discovery_id && (
                       <TapeDeckButton size="sm" variant="amber" onClick={() => onOpenArtist(String(showArtist.discovery_id))}>
                         Open artist
                       </TapeDeckButton>

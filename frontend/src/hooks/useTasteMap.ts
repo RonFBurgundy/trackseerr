@@ -7,6 +7,7 @@ import { errorMessage } from '@/services/apiClient';
 export type DiscoverViewMode = 'feed' | 'map';
 
 const BUILD_POLL_MS = 10_000;
+const MAX_BUILD_POLLS = 12;
 const VIEW_MODE_PREFIX = 'trackseerr.discover.view.';
 
 function readViewMode(userId: string | undefined): DiscoverViewMode {
@@ -80,6 +81,7 @@ export function useTasteMap(
   const [selection, setSelection] = useState<TasteMapSelection | null>(null);
   const [reloadNonce, setReloadNonce] = useState<number>(0);
   const cacheRef = useRef<Map<TasteMapWindow, TasteMap>>(new Map());
+  const buildPollsRef = useRef<number>(0);
 
   useEffect(() => {
     if (!enabled) return;
@@ -98,10 +100,18 @@ export function useTasteMap(
       .then((map) => {
         if (cancelled) return;
         if (map.status === 'building') {
+          buildPollsRef.current += 1;
+          if (buildPollsRef.current >= MAX_BUILD_POLLS) {
+            buildPollsRef.current = 0;
+            setData(null);
+            setError('Your map is taking too long to draw');
+            return;
+          }
           setData(map);
           pollTimer = globalThis.setTimeout(() => setReloadNonce((n) => n + 1), BUILD_POLL_MS);
           return;
         }
+        buildPollsRef.current = 0;
         cacheRef.current.set(window, map);
         setData(map);
       })
@@ -120,6 +130,7 @@ export function useTasteMap(
   const setWindow = useCallback((next: TasteMapWindow): void => setWindowState(next), []);
   const reload = useCallback((): void => {
     cacheRef.current.delete(window);
+    buildPollsRef.current = 0;
     setReloadNonce((n) => n + 1);
   }, [window]);
 

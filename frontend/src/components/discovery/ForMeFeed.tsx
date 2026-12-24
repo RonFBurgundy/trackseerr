@@ -60,6 +60,8 @@ export interface ForMeFeedProps {
   isAdmin?: boolean;
   /** Scopes the remembered ListenBrainz nudge dismissal to this user. */
   currentUserId?: string;
+  /** Called after the user undoes a hide in Customize rows, so the card stops being filtered out. */
+  onUndoHidden?: (kind: 'hide_artist' | 'hide_genre', name: string) => void;
 }
 
 const LB_PROMPT_DISMISSED_KEY = 'trackseerr.discover.lbPromptDismissed';
@@ -198,16 +200,23 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
   onOpenTasks,
   isAdmin = false,
   currentUserId,
+  onUndoHidden,
 }) => {
   const [isCustomizeOpen, setIsCustomizeOpen] = useState(false);
-  const [lbPromptDismissed, setLbPromptDismissed] = useState<boolean>(() => {
+  const readLbDismissed = (userId: string | undefined): boolean => {
     try {
-      return window.localStorage.getItem(lbPromptKey(currentUserId)) === '1';
+      return window.localStorage.getItem(lbPromptKey(userId)) === '1';
     } catch (err) {
       console.warn('Could not read the ListenBrainz prompt dismissal', err);
       return false;
     }
-  });
+  };
+  const [lbPromptDismissed, setLbPromptDismissed] = useState<boolean>(() => readLbDismissed(currentUserId));
+  const [lbPromptUser, setLbPromptUser] = useState<string | undefined>(currentUserId);
+  if (lbPromptUser !== currentUserId) {
+    setLbPromptUser(currentUserId);
+    setLbPromptDismissed(readLbDismissed(currentUserId));
+  }
   const dismissLbPrompt = useCallback(() => {
     setLbPromptDismissed(true);
     try {
@@ -326,6 +335,7 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
         isOpen={isCustomizeOpen}
         onClose={() => setIsCustomizeOpen(false)}
         onSaved={() => onReload?.()}
+        onUndoHidden={onUndoHidden}
       />
 
       {isLoading && (

@@ -105,7 +105,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
       setDismissingPicks(false);
     }
   }, [skipFavorites, showToast, favorites.error]);
-  const { hiddenArtists, hiddenGenres, sendFeedback } = useDiscoverFeedback(showToast);
+  const { hiddenArtists, hiddenGenres, sendFeedback, unhide } = useDiscoverFeedback(showToast);
   const viewMode = useDiscoverViewMode(currentUserId);
   const showMap = viewMode.mode === 'map';
   const taste = useTasteMap(showMap && discovery.category === 'feed' && !route.artistId && !route.forMeRow, showToast);
@@ -416,6 +416,10 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             hiddenGenres={hiddenGenres}
             isAdmin={isAdmin}
             currentUserId={currentUserId}
+            onUndoHidden={(kind, name) => {
+              unhide(kind, name);
+              taste.clearCache();
+            }}
           />
         )
       ) : (

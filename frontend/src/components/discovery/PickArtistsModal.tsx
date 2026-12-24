@@ -259,9 +259,10 @@ export const PickArtistsModal: React.FC<PickArtistsModalProps> = ({
   }, [picks, savedArtists, share, savedShare]);
 
   const handleNext = async (): Promise<void> => {
-    if (picks.length > 0 && picksChanged) {
+    if (picksChanged && (mode === 'edit' || picks.length > 0)) {
       const ok = await save(picks, showShare ? share : null);
       if (!ok) return;
+      void taste.reload();
     }
     setStep('genres');
   };
