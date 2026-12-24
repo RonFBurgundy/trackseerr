@@ -21,3 +21,11 @@ export async function getStoreLinks(params: GetStoreLinksParams): Promise<StoreL
   );
   return res?.links ?? [];
 }
+
+const RELEASE_GROUP_ID = /^musicbrainz:release-group:([0-9a-f-]{36})$/i;
+
+/** The MusicBrainz release-group id inside a discovery album id (`musicbrainz:release-group:<uuid>`), else null. */
+export function releaseGroupMbidFromDiscoveryId(discoveryId: string | null | undefined): string | null {
+  const match = discoveryId ? RELEASE_GROUP_ID.exec(discoveryId) : null;
+  return match ? match[1] : null;
+}

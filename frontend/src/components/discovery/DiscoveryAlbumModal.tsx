@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ExternalLink, ShoppingBag } from 'lucide-react';
 import { CassetteLoader, ExternalLinkKey, MonitorLed, ObsidianModal, OverflowMenu, type OverflowMenuItem } from '@/components/ui';
 import { useStoreLinks } from '@/hooks/useStoreLinks';
+import { releaseGroupMbidFromDiscoveryId } from '@/services/storeLinksService';
 import { useServerLinks } from '@/hooks/useServerLinks';
 import { formatCalendarDate } from '@/components/lists';
 import { IssueReportButton } from '@/components/issues';
@@ -29,7 +30,7 @@ export interface DiscoveryAlbumModalProps {
   onOpenTrack: (item: DiscoveryItem) => void;
   /** Open the album artist's profile (only offered when the album carries `artist_discovery_id`). */
   onOpenArtist: (discoveryId: string) => void;
-  /** Admin in native mode: offer the "Getting it myself" toggle in the Where to buy menu. */
+  /** Admin in native mode: offer the "Getting it myself" toggle in the Listen & buy menu. */
   canCollect?: boolean;
   /** A collecting change is in flight. */
   collectingBusy?: boolean;
@@ -68,7 +69,7 @@ export const DiscoveryAlbumModal: React.FC<DiscoveryAlbumModalProps> = ({
     collectingOverride === null ? serverStatus : collectingOverride ? 'collecting' : serverStatus === 'collecting' ? 'monitored' : serverStatus;
   const isCollecting = albumStatus === 'collecting';
   const { links: storeLinks, loading: storeLinksLoading } = useStoreLinks(
-    { releaseGroupMbid: null, artist: album.artist, album: album.title },
+    { releaseGroupMbid: releaseGroupMbidFromDiscoveryId(album.id), artist: album.artist, album: album.title },
     true
   );
 
@@ -138,8 +139,8 @@ export const DiscoveryAlbumModal: React.FC<DiscoveryAlbumModalProps> = ({
               />
             )}
             <OverflowMenu
-              label="Where to buy"
-              triggerLabel="Where to buy"
+              label="Listen & buy"
+              triggerLabel="Listen & buy"
               triggerTone="external"
               triggerIcon={<ShoppingBag className="h-3.5 w-3.5" />}
               items={buyItems}

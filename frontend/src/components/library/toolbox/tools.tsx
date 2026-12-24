@@ -551,7 +551,7 @@ export const ARTIST_TOOLS: readonly ArtistToolDef[] = [
     id: 'where-to-buy',
     entity: 'artist',
     section: 'collect',
-    label: 'Where to buy',
+    label: 'Listen & buy',
     icon: <ShoppingBag className={ICON} />,
     adminOnly: false,
     destructive: false,

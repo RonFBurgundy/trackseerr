@@ -2,7 +2,7 @@ import { ExternalLink, Headphones } from 'lucide-react';
 import type { OverflowMenuItem } from '@/components/ui';
 import type { StoreLinkItem } from '@/types/models';
 
-/** Where to buy menu rows: a loading placeholder, else one row per store (headphones when it has previews). */
+/** Listen & buy menu rows: a loading placeholder, else one row per store (headphones when it has previews). */
 export function storeLinkMenuItems(links: StoreLinkItem[], loading: boolean): OverflowMenuItem[] {
   if (loading) {
     return [{ key: 'loading-stores', label: 'Loading stores…', disabled: true, onSelect: () => {} }];

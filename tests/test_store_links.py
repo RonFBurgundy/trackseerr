@@ -68,8 +68,10 @@ def test_build_store_links_ranks_and_dedupes() -> None:
         "https://bleep.com/release/1",
     ]
     links = build_store_links(urls, artist="Artist", album="One")
-    assert [link.store for link in links] == ["youtube_music", "bandcamp", "qobuz", "bleep.com", "amazon"]
-    assert all(link.kind == "direct" for link in links[1:])
+    direct = [link for link in links if link.kind == "direct"]
+    assert [link.store for link in direct] == ["bandcamp", "qobuz", "bleep.com", "amazon"]
+    assert links[0].store == "youtube_music"
+    assert [link.store for link in links[1:5]] == ["bandcamp", "qobuz", "bleep.com", "amazon"]
 
 
 def test_build_store_links_adds_bandcamp_search_when_missing() -> None:
@@ -78,11 +80,9 @@ def test_build_store_links_adds_bandcamp_search_when_missing() -> None:
         artist="Röyksopp",
         album="Melody A.M.",
     )
-    assert len(links) == 3
     assert links[0].store == "youtube_music"
     assert links[1].store == "qobuz"
-    search = links[-1]
-    assert search.store == "bandcamp"
+    search = next(link for link in links if link.store == "bandcamp")
     assert search.kind == "search"
     assert search.label == "Search Bandcamp"
     assert "q=R%C3%B6yksopp+Melody+A.M." in search.url
@@ -127,7 +127,7 @@ def test_youtube_music_search_link_always_added() -> None:
     assert yt[0].url == "https://music.youtube.com/search?q=R%C3%B6yksopp+Melody+A.M."
     artist_only = build_store_links([], artist="Röyksopp", album=None)
     assert artist_only[0].url == "https://music.youtube.com/search?q=R%C3%B6yksopp"
-    assert [link.store for link in artist_only] == ["youtube_music", "bandcamp"]
+    assert [link.store for link in artist_only][:2] == ["youtube_music", "bandcamp"]
 
 
 def test_youtube_music_link_not_counted_in_cap() -> None:
@@ -136,7 +136,7 @@ def test_youtube_music_link_not_counted_in_cap() -> None:
     direct = [link for link in links if link.kind == "direct"]
     assert len(direct) == 8
     assert sum(1 for link in links if link.store == "youtube_music") == 1
-    assert len(links) == 8 + 2  # + YouTube Music + Bandcamp search
+    assert len(links) == 10  # visible cap: YouTube Music + 8 direct + the first search
 
 
 def test_release_group_store_urls_parses_purchase_relations(db: Database) -> None:
@@ -331,10 +331,20 @@ def test_store_links_route_album(db: Database, config: Config) -> None:
     )
     assert res.status_code == 200
     data = res.json()
-    assert [item["store"] for item in data["links"]] == ["youtube_music", "qobuz", "amazon", "bandcamp"]
-    assert [item["listen"] for item in data["links"]] == [True, True, False, True]
-    assert data["links"][-1]["kind"] == "search"
-    assert "item_type=a" in data["links"][-1]["url"]
+    assert [item["store"] for item in data["links"]] == [
+        "youtube_music",
+        "qobuz",
+        "amazon",
+        "bandcamp",
+        "apple",
+        "beatport",
+        "7digital",
+        "juno",
+    ]
+    assert [item["listen"] for item in data["links"]] == [True, True, False, True, True, True, True, True]
+    bandcamp = data["links"][3]
+    assert bandcamp["kind"] == "search"
+    assert "item_type=a" in bandcamp["url"]
 
 
 def test_store_links_route_invalid_mbid(db: Database, config: Config) -> None:
@@ -377,3 +387,125 @@ def test_classify_store_matches_registered_domain_on_any_subdomain() -> None:
     assert classify_store("https://geo.music.apple.com/us/album/x/1") == ("apple", "Apple Music")
     # A different domain that merely ends with the same letters is not the store.
     assert classify_store("https://notqobuz.com/x") == ("notqobuz.com", "notqobuz.com")
+
+
+_RG = "55555555-5555-5555-5555-555555555555"
+_ARTIST_MB = "66666666-6666-6666-6666-666666666666"
+
+
+def test_search_fallbacks_for_missing_stores() -> None:
+    links = build_store_links([], artist="Röyksopp", album="Melody A.M.")
+    assert [link.store for link in links] == [
+        "youtube_music",
+        "bandcamp",
+        "qobuz",
+        "apple",
+        "beatport",
+        "7digital",
+        "juno",
+        "amazon",
+    ]
+    by_store = {link.store: link for link in links}
+    q = "R%C3%B6yksopp+Melody+A.M."
+    assert by_store["qobuz"].url == f"https://www.qobuz.com/us-en/search?q={q}"
+    assert by_store["apple"].url == f"https://music.apple.com/us/search?term={q}"
+    assert by_store["beatport"].url == f"https://www.beatport.com/search?q={q}"
+    assert by_store["7digital"].url == f"https://us.7digital.com/search?q={q}"
+    assert by_store["juno"].url == f"https://www.junodownload.com/search/?q%5Ball%5D%5B%5D={q}"
+    assert by_store["amazon"].url == f"https://www.amazon.com/s?i=digital-music&k={q}"
+    assert all(link.kind == "search" for link in links)
+    assert by_store["qobuz"].label == "Search Qobuz"
+    assert by_store["apple"].label == "Search Apple Music"
+
+
+def test_direct_link_replaces_search_for_that_store() -> None:
+    links = build_store_links(
+        ["https://www.qobuz.com/us-en/album/x/1", "https://music.apple.com/us/album/x/1"], artist="A", album="X"
+    )
+    stores = [link.store for link in links]
+    assert stores.count("qobuz") == 1
+    assert stores.count("apple") == 1
+    assert next(link for link in links if link.store == "qobuz").kind == "direct"
+    assert next(link for link in links if link.store == "apple").kind == "direct"
+    assert "beatport" in stores
+
+
+def test_amazon_not_listen() -> None:
+    links = build_store_links([], artist="A", album="X")
+    by_store = {link.store: link for link in links}
+    assert by_store["amazon"].listen is False
+    assert all(link.listen for store, link in by_store.items() if store != "amazon")
+
+
+class _SearchEnricher:
+    """Fake enricher with one release-group search result and recorded store lookups."""
+
+    def __init__(self, hits: list[dict[str, object]], rg_urls: list[str], artist_urls: list[str]) -> None:
+        self.hits = hits
+        self.rg_urls = rg_urls
+        self.artist_urls = artist_urls
+        self.rg_calls: list[str] = []
+        self.artist_calls: list[str] = []
+
+    def search_release_groups(self, artist: str | None, title: str, limit: int = 10) -> list[dict[str, object]]:
+        return self.hits
+
+    def get_release_group_store_urls(self, rg_mbid: str, force: bool = False) -> list[str]:
+        self.rg_calls.append(rg_mbid)
+        return self.rg_urls
+
+    def get_artist_store_urls(self, artist_mbid: str, force: bool = False) -> list[str]:
+        self.artist_calls.append(artist_mbid)
+        return self.artist_urls
+
+
+def _get_links(db: Database, config: Config, enricher: _SearchEnricher, **params: str) -> list[dict[str, object]]:
+    app = create_app(db=db, config=config)
+    app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[get_config] = lambda: config
+    app.dependency_overrides[get_mbid_enricher] = lambda: enricher
+    res = TestClient(app).get("/api/store-links", params=params, headers=_auth_headers(db, config))
+    assert res.status_code == 200
+    return res.json()["links"]
+
+
+def test_route_resolves_release_group_from_names(db: Database, config: Config) -> None:
+    enricher = _SearchEnricher(
+        [
+            {"id": "77777777-7777-7777-7777-777777777777", "title": "Other Album", "artist_credit": "Röyksopp"},
+            {"id": _RG, "title": "Melody A.M.", "artist_credit": "Röyksopp", "artist_ids": [_ARTIST_MB]},
+        ],
+        rg_urls=["https://www.qobuz.com/us-en/album/melody/1"],
+        artist_urls=[],
+    )
+    links = _get_links(db, config, enricher, artist="Röyksopp", album="Melody A.M.")
+    assert enricher.rg_calls == [_RG]
+    qobuz = next(item for item in links if item["store"] == "qobuz")
+    assert qobuz["kind"] == "direct"
+
+
+def test_route_falls_back_to_artist_urls_when_release_group_has_none(db: Database, config: Config) -> None:
+    enricher = _SearchEnricher(
+        [{"id": _RG, "title": "Melody A.M.", "artist_credit": "Röyksopp", "artist_ids": [_ARTIST_MB]}],
+        rg_urls=[],
+        artist_urls=["https://royksopp.bandcamp.com"],
+    )
+    links = _get_links(db, config, enricher, artist="Röyksopp", album="Melody A.M.")
+    assert enricher.artist_calls == [_ARTIST_MB]
+    bandcamp = next(item for item in links if item["store"] == "bandcamp")
+    assert bandcamp["kind"] == "direct"
+
+
+def test_route_rejects_unconfident_match(db: Database, config: Config) -> None:
+    enricher = _SearchEnricher(
+        [
+            {"id": _RG, "title": "Melody A.M. (Deluxe Remixes)", "artist_credit": "Röyksopp", "artist_ids": [_ARTIST_MB]},
+            {"id": "77777777-7777-7777-7777-777777777777", "title": "Melody A.M.", "artist_credit": "Someone Else"},
+        ],
+        rg_urls=["https://www.qobuz.com/us-en/album/wrong/1"],
+        artist_urls=["https://wrong.bandcamp.com"],
+    )
+    links = _get_links(db, config, enricher, artist="Röyksopp", album="Melody A.M.")
+    assert enricher.rg_calls == []
+    assert enricher.artist_calls == []
+    assert all(item["kind"] == "search" for item in links)
