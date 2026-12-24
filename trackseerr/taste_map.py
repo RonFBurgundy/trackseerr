@@ -175,6 +175,7 @@ def _artist_row(clean: str, name: str, island: _Island, x: float, y: float, weig
         "y": y,
         "weight": weight,
         "owned": False,
+        "liked": False,
         "reason": None,
         "library_artist_id": None,
         "discovery_id": None,
@@ -268,6 +269,22 @@ def _feedback_stamp(db: Any, user_id: str) -> str:
     return hashlib.sha1(repr((fed, favs)).encode("utf-8")).hexdigest()[:12]
 
 
+def _liked_keys(db: Any, user_id: str, view: FeedbackView) -> tuple[set[str], set[str]]:
+    """(liked artist clean keys, liked genre keys): more-like-this and favourite artists, liked genres."""
+    artists = {clean_library_name(n) for n in view.more_artists}
+    try:
+        data = db.list_discovery_feedback(user_id)
+        favorites = db.list_favorite_artists(user_id)
+    except sqlite3.Error as exc:
+        logger.warning("Taste map could not read liked artists for user %s: %s", user_id, exc)
+        return set(), set()
+    genres = {str(r.get("key") or "") for r in data.get("like_genre", [])}
+    artists |= {clean_library_name(str(a.get("name") or "")) for a in favorites if int(a.get("rating") or 0) > 0}
+    artists.discard("")
+    genres.discard("")
+    return artists, genres
+
+
 def _compute(db: Any, discovery: Any, user_id: str, window: str, config: Optional[Any] = None) -> dict[str, Any]:
     view = load_feedback(db, user_id)
     profile = build_taste_profile(db, user_id, view, windows=WINDOWS[window])
@@ -283,9 +300,20 @@ def _compute(db: Any, discovery: Any, user_id: str, window: str, config: Optiona
     for clean in owned:
         artists[clean]["owned"] = True
         artists[clean]["library_artist_id"], artists[clean]["discovery_id"] = ids.get(clean, (None, None))
+    liked_artists, liked_genres = _liked_keys(db, user_id, view)
+    for clean, row in artists.items():
+        row["liked"] = clean in liked_artists
     return {
         "genres": [
-            {"name": i.name, "weight": i.weight, "x": i.x, "y": i.y, "radius": i.radius} for i in islands.values()
+            {
+                "name": i.name,
+                "weight": i.weight,
+                "x": i.x,
+                "y": i.y,
+                "radius": i.radius,
+                "liked": key in liked_genres,
+            }
+            for key, i in islands.items()
         ],
         "artists": sorted(artists.values(), key=lambda a: (-a["weight"], a["key"])),
         "links": _links(lists, set(artists)),
@@ -297,7 +325,7 @@ def _compute(db: Any, discovery: Any, user_id: str, window: str, config: Optiona
 
 
 def _cache_key(db: Any, user_id: str, window: str) -> str:
-    return f"taste_map:v1:{user_id}:{window}:{_feedback_stamp(db, user_id)}"
+    return f"taste_map:v2:{user_id}:{window}:{_feedback_stamp(db, user_id)}"
 
 
 def _build_and_store(

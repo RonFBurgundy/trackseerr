@@ -13,6 +13,7 @@ class TasteMapGenre(ApiModel):
     x: float
     y: float
     radius: float
+    liked: bool = False
 
 
 class TasteMapArtist(ApiModel):
@@ -23,6 +24,7 @@ class TasteMapArtist(ApiModel):
     y: float
     weight: float
     owned: bool
+    liked: bool = False
     reason: Optional[str] = None
     library_artist_id: Optional[str] = None
     discovery_id: Optional[str] = None

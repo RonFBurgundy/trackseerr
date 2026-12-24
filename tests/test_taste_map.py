@@ -426,3 +426,45 @@ def test_feedback_rebuild_warms_map_for_new_stamp(db: Database, monkeypatch) -> 
     assert computed == [1]
     hit, cached = taste_map.MbMetadataStore(db).get(taste_map._cache_key(db, uid, "365d"))
     assert hit and isinstance(cached, dict)
+
+
+def test_more_like_artist_marked_liked(db: Database) -> None:
+    uid = _user(db, "u1")
+    _seed(db, uid)
+    db.add_discovery_feedback(uid, "more_artist", "New Rock")
+    by = _by_key(taste_map.build_taste_map(db, MagicMock(), uid, "all"))
+    assert by["new rock"]["liked"] is True
+    assert by["alpha"]["liked"] is False
+
+
+def test_favourite_artist_marked_liked(db: Database) -> None:
+    uid = _user(db, "u1")
+    _seed(db, uid)
+    db.replace_favorite_artists(uid, [{"name": "Alpha", "rating": 4}])
+    by = _by_key(taste_map.build_taste_map(db, MagicMock(), uid, "all"))
+    assert by["alpha"]["liked"] is True
+    assert by["beta"]["liked"] is False
+
+
+def test_liked_genre_island_marked(db: Database) -> None:
+    uid = _user(db, "u1")
+    _seed(db, uid)
+    db.add_discovery_feedback(uid, "like_genre", "Rock")
+    genres = {g["name"]: g for g in taste_map.build_taste_map(db, MagicMock(), uid, "all")["genres"]}
+    assert genres["Rock"]["liked"] is True
+    assert genres["Jazz"]["liked"] is False
+
+
+def test_feedback_read_error_marks_nothing(db: Database) -> None:
+    import sqlite3
+
+    uid = _user(db, "u1")
+    _seed(db, uid)
+    db.add_discovery_feedback(uid, "like_genre", "Rock")
+    view = taste_map.load_feedback(db, uid)
+    with patch.object(db, "list_discovery_feedback", side_effect=sqlite3.Error("boom")):
+        assert taste_map._liked_keys(db, uid, view) == (set(), set())
+
+
+def test_cache_key_v2(db: Database) -> None:
+    assert taste_map._cache_key(db, "u1", "all").startswith("taste_map:v2:")

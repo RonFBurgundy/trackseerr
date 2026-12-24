@@ -17616,6 +17616,11 @@ export interface components {
             key: string;
             /** Library Artist Id */
             library_artist_id?: string | null;
+            /**
+             * Liked
+             * @default false
+             */
+            liked: boolean;
             /** Name */
             name: string;
             /** Owned */
@@ -17631,6 +17636,11 @@ export interface components {
         };
         /** TasteMapGenre */
         TasteMapGenre: {
+            /**
+             * Liked
+             * @default false
+             */
+            liked: boolean;
             /** Name */
             name: string;
             /** Radius */
