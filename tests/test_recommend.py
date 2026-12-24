@@ -392,3 +392,21 @@ def test_soundtrack_check_is_cache_only():
     ), patch.object(rec._Ctx, "genres", return_value=[]):
         assert ctx.is_soundtrack_seed("Adventure Time") is False
     assert flags == [True]
+
+
+def test_cf_bonus_in_parts():
+    world = _World(
+        {"A": [_sim("Liked", 0.5), _sim("Plain", 0.5)]},
+        {"A": ["rock"], "Liked": ["rock"], "Plain": ["rock"]},
+    )
+    strengths = rec.cf_artist_strengths(["Liked", "Liked", "Elsewhere"])
+    assert strengths == {"liked": 1.0, "elsewhere": 0.5}
+    picks = _by_name(_run(world, [("A", 1.0)], limit=2, cf_artists=strengths))
+    assert picks["Liked"].parts.cf == pytest.approx(15.0)
+    assert picks["Plain"].parts.cf == 0.0
+    for p in picks.values():
+        parts = p.parts
+        assert parts.total == pytest.approx(
+            parts.similarity + parts.genre_fit + parts.consensus - parts.lane_penalty + parts.cf
+        )
+    assert [p.name for p in _run(world, [("A", 1.0)], limit=2, cf_artists=strengths)][0] == "Liked"

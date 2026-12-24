@@ -1112,3 +1112,94 @@ class TestScorerGatedDiscovery:
             tracks = tailored_mixes._discovery_by_seed(db, FakeDiscovery(), "Seed", include_seed=True, mbids=mbids)
         assert {t.artist for t in tracks} == {"Seed", "Near"}
         assert mbids == {"near": "mb-near"}
+
+
+class TestSongLevelSources:
+    @staticmethod
+    def _cf(*pairs):
+        from trackseerr.clients.import_lists.base import ImportListItem
+
+        return [
+            ImportListItem(kind="track", external_key=f"k{i}", artist_name=a, track_title=t, mbid=f"k{i}")
+            for i, (a, t) in enumerate(pairs)
+        ]
+
+    def test_mix_uses_cf_when_username(self, db, users):
+        from trackseerr import tailored_mixes
+
+        uid = users["alice"]["id"]
+        seed_history(db, uid, n_artists=1, tracks=2)
+        cf = self._cf(*[(f"CfBand{i}", f"CfSong{i}") for i in range(10)], ("Seed0", "Fav0-0"))
+        mix = make_mix(db, uid, track_count=10, discovery_ratio=1.0)
+        with patch.object(tailored_mixes, "listenbrainz_recommendations", return_value=cf):
+            tracks = compile_user_mix(db, FakeDiscovery(related_count=3, tracks_per=8), mix)
+        cf_tracks = [t for t in tracks if t.artist.startswith("CfBand")]
+        assert len(cf_tracks) == 4  # 40% of the 10 discovery slots
+        assert len(tracks) == 10
+        assert all(t.origin == "discovery" for t in cf_tracks)
+        assert not any((t.artist, t.title) == ("Seed0", "Fav0-0") for t in tracks)  # heard tracks are dropped
+
+    def test_cf_honours_hidden_artists_and_owned(self, db, users):
+        from trackseerr import tailored_mixes
+
+        uid = users["alice"]["id"]
+        seed_history(db, uid, n_artists=1, tracks=2)
+        db.add_discovery_feedback(uid, "hide_artist", "Nope")
+        cf = self._cf(("Nope", "A"), ("Owned", "B"), ("Fine", "C"))
+        mix = make_mix(db, uid, track_count=10, discovery_ratio=1.0)
+        with patch.object(tailored_mixes, "listenbrainz_recommendations", return_value=cf), patch.object(
+            tailored_mixes,
+            "get_item_availability",
+            side_effect=lambda _db, artist_name="", track_title="", **_kw: {"in_library": artist_name == "Owned"},
+        ):
+            tracks = compile_user_mix(db, FakeDiscovery(related_count=3, tracks_per=8), mix)
+        names = {t.artist for t in tracks}
+        assert "Fine" in names and "Nope" not in names and "Owned" not in names
+
+    def test_mix_without_username_unchanged(self, db, users):
+        uid = users["alice"]["id"]
+        seed_history(db, uid, n_artists=1, tracks=2)
+        mix = make_mix(db, uid, track_count=10, discovery_ratio=1.0)
+        with patch("trackseerr.listening_playlists.get_json") as http:
+            tracks = compile_user_mix(db, FakeDiscovery(related_count=3, tracks_per=8), mix)
+        http.assert_not_called()
+        assert tracks and all(t.artist.startswith("Rel") for t in tracks)
+
+    def test_radio_adds_similar_recordings(self, db, users):
+        from trackseerr import tailored_mixes
+        from trackseerr.similar_artists import TopTrack
+
+        uid = users["alice"]["id"]
+        mix = make_mix(db, uid, mix_type="artist_radio", name="R", seed_artist="Seed0", track_count=10, discovery_ratio=1.0)
+        top = MagicMock(
+            side_effect=lambda _db, _d, name, mbid=None, limit=5: [
+                TopTrack(title=f"{name} hit{i}", artist=name, recording_mbid=f"rec{i}") for i in range(limit)
+            ]
+        )
+        sim = MagicMock(side_effect=lambda _db, mbid, limit=20: [TopTrack(title=f"Sim of {mbid}", artist="Elsewhere")])
+        with patch("trackseerr.recommend.similar_artists", MagicMock(return_value=[])), patch.object(
+            tailored_mixes, "artist_top_tracks", top
+        ), patch.object(tailored_mixes, "similar_recordings", sim):
+            tracks = compile_user_mix(db, MagicMock(), mix)
+        assert [c.args[1] for c in sim.call_args_list] == ["rec0", "rec1", "rec2"]
+        assert {t.title for t in tracks if t.artist == "Elsewhere"} == {"Sim of rec0", "Sim of rec1", "Sim of rec2"}
+
+    def test_deeper_cuts_mix(self, db, users):
+        uid = users["alice"]["id"]
+        add_listens(db, uid, "Seed0", ["Fav"])
+        mix = make_mix(db, uid, track_count=20, discovery_ratio=1.0)
+        disc = FakeDiscovery(related_count=1, tracks_per=25)
+        first = compile_user_mix(db, disc, mix)
+        again = compile_user_mix(db, disc, mix)
+        assert [t.key for t in first] == [t.key for t in again]  # deterministic for the same mix and day
+        ranks = sorted(int(t.title.rsplit("-", 1)[1]) for t in first if t.origin == "discovery")
+        assert len(ranks) == 5
+        assert sum(r < 5 for r in ranks) == 2
+        assert sum(5 <= r < 25 for r in ranks) == 3
+
+    def test_deeper_cuts_fallback_when_short(self, db, users):
+        uid = users["alice"]["id"]
+        add_listens(db, uid, "Seed0", ["Fav"])
+        mix = make_mix(db, uid, track_count=20, discovery_ratio=1.0)
+        tracks = compile_user_mix(db, FakeDiscovery(related_count=1, tracks_per=7), mix)
+        assert sorted(int(t.title.rsplit("-", 1)[1]) for t in tracks if t.origin == "discovery") == [0, 1, 2, 3, 4]

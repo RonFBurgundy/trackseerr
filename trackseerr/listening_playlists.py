@@ -8,11 +8,14 @@ else's. Its missing tracks are listed only; automatic requests are a per-playlis
 import hashlib
 import logging
 import re
+from dataclasses import asdict
 from typing import Any, Optional
 
+from trackseerr import listenbrainz_auth
 from trackseerr.clients.import_lists import lastfm, listenbrainz
 from trackseerr.clients.import_lists.base import ImportListError, ImportListItem, get_json
 from trackseerr.item_history import TRIGGER_PLAYLIST, GrabTrigger
+from trackseerr.mb_metadata_store import MbMetadataStore, ttl_with_jitter
 from trackseerr.models import Track
 from trackseerr.playlist_policy import LISTENING_SERVICES, user_may_auto_request
 from trackseerr.request_submission import RequestRejected, submit_track_request
@@ -306,12 +309,35 @@ def listenbrainz_picks(db: Any, user_id: str) -> list[ImportListItem]:
         return []
 
 
+CF_CACHE_TTL_SECONDS = 24 * 3600.0
+CF_FAILURE_TTL_SECONDS = 20 * 60.0
+
+
 def listenbrainz_recommendations(db: Any, user_id: str, limit: int = 100) -> list[ImportListItem]:
-    """Fetches a user's ListenBrainz recording recommendations, resolving metadata in chunks of 50."""
+    """A user's ListenBrainz recording recommendations, cached 24 h per user (a failure is remembered for 20 min)."""
     cfg = _scrobble_config(db, str(user_id))
-    username = _lb_username(cfg)
-    if not username:
+    if not _lb_username(cfg):
         return []
+    store = MbMetadataStore(db)
+    cache_key = f"lb_cf_recordings:v1:{user_id}"
+    hit, cached = store.get(cache_key)
+    if hit:
+        return [ImportListItem(**row) for row in (cached or [])][:limit]
+    if listenbrainz_auth.cooling_down():
+        return []
+    items, failed = _fetch_listenbrainz_recommendations(cfg, str(user_id), limit)
+    if failed:
+        store.put(cache_key, "lb_cf_recordings", [], CF_FAILURE_TTL_SECONDS)
+    elif items:
+        store.put(cache_key, "lb_cf_recordings", [asdict(i) for i in items], ttl_with_jitter(CF_CACHE_TTL_SECONDS))
+    else:
+        store.put_negative(cache_key, "lb_cf_recordings", [])
+    return items
+
+
+def _fetch_listenbrainz_recommendations(cfg: Any, user_id: str, limit: int) -> tuple[list[ImportListItem], bool]:
+    """``(items, failed)`` from ListenBrainz, resolving metadata in chunks of 50."""
+    username = _lb_username(cfg)
     headers = listenbrainz._headers(_lb_config(cfg))
     try:
         data = get_json(
@@ -322,11 +348,11 @@ def listenbrainz_recommendations(db: Any, user_id: str, limit: int = 100) -> lis
         )
         mbids = [
             str(entry["recording_mbid"]).strip()
-            for entry in (data.get("payload") or {}).get("mbids") or []
+            for entry in ((data or {}).get("payload") or {}).get("mbids") or []
             if entry.get("recording_mbid")
         ]
         if not mbids:
-            return []
+            return [], False
         meta: dict[str, Any] = {}
         for idx in range(0, len(mbids), 50):
             chunk = mbids[idx : idx + 50]
@@ -339,7 +365,9 @@ def listenbrainz_recommendations(db: Any, user_id: str, limit: int = 100) -> lis
                 meta.update(chunk_data)
     except ImportListError as exc:
         logger.warning("ListenBrainz recommendations failed for user %s: %s", user_id, exc)
-        return []
+        if exc.status == 429:
+            listenbrainz_auth.note_failure(exc.status)
+        return [], True
 
     items: list[ImportListItem] = []
     for mbid in mbids:
@@ -361,7 +389,7 @@ def listenbrainz_recommendations(db: Any, user_id: str, limit: int = 100) -> lis
                 mbid=mbid,
             )
         )
-    return items
+    return items, False
 
 
 def request_missing_tracks(db: Any, config: Any, playlist: dict[str, Any], owner: dict[str, Any]) -> dict[str, int]:

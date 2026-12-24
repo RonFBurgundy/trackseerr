@@ -2,6 +2,7 @@
 
 import json
 import logging
+import random
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Optional
@@ -10,7 +11,8 @@ from trackseerr.artist_genres import artist_genres, genres_hit
 from trackseerr.discovery_feedback import FeedbackView, load_feedback
 from trackseerr.library_availability import get_item_availability
 from trackseerr.recommend import score_candidates
-from trackseerr.similar_artists import artist_top_tracks
+from trackseerr.listening_playlists import listenbrainz_recommendations
+from trackseerr.similar_artists import TopTrack, artist_top_tracks, similar_recordings
 from trackseerr.storage_common import clean_library_name
 from trackseerr.tag_options import clean_genres
 from trackseerr.text_fold import genre_key
@@ -33,6 +35,12 @@ QUOTA_WINDOW_DAYS = 7
 FAMILIAR_POOL_SIZE = 200
 RELATED_PER_SEED = 4
 TRACKS_PER_RELATED = 5
+DEEP_TRACKS_FETCH = 25  # ranks 1-25 of an artist's top list are considered; ranks 6-25 are the "deeper cuts"
+HEAD_PICKS = 2
+DEEP_PICKS = 3
+MIN_TRACKS_FOR_DEEP = 8
+CF_SHARE = 0.4  # at most this share of a mix's discovery half comes from ListenBrainz recording picks
+RADIO_SEED_RECORDINGS = 3
 RELATED_FETCH_LIMIT = 10
 DAILY_BLEND_MAX_WINDOW_DAYS = 3
 MIX_SUFFIX = "TrackSeerr"
@@ -174,6 +182,17 @@ def _memo_genre_lookup(db: Any, mbids: dict[str, str]) -> Callable[[str], list[s
     return genre_for
 
 
+def _pick_tracks(tracks: list[TopTrack], rng: random.Random) -> list[TopTrack]:
+    """2 of an artist's top 5 plus 3 from ranks 6-25; the plain top 5 when fewer than 8 tracks are known."""
+    if len(tracks) < MIN_TRACKS_FOR_DEEP:
+        return tracks[:TRACKS_PER_RELATED]
+    head = tracks[:TRACKS_PER_RELATED]
+    deep = tracks[TRACKS_PER_RELATED:DEEP_TRACKS_FETCH]
+    picks = [head[i] for i in sorted(rng.sample(range(len(head)), min(HEAD_PICKS, len(head))))]
+    picks += [deep[i] for i in sorted(rng.sample(range(len(deep)), min(DEEP_PICKS, len(deep))))]
+    return picks
+
+
 def _discovery_by_seed(
     db: Any,
     discovery: Any,
@@ -182,8 +201,11 @@ def _discovery_by_seed(
     mbids: Optional[dict[str, str]] = None,
     app_config: Optional[Any] = None,
     view: Optional[FeedbackView] = None,
+    rng_seed: str = "",
 ) -> list[MixTrack]:
     """Candidate discovery tracks for one seed: similar artists' top tracks (plus the seed's own for radio).
+
+    Each artist contributes two of its top five and three deeper cuts (ranks 6-25), chosen deterministically from ``rng_seed``.
 
     ``mbids`` (when given) is filled with ``clean artist name -> mbid`` for the sources that carry one."""
     similar = score_candidates(
@@ -199,10 +221,66 @@ def _discovery_by_seed(
     for name, mbid in sources:
         if mbids is not None and mbid:
             mbids.setdefault(clean_library_name(name), mbid)
-        for t in artist_top_tracks(db, discovery, name, mbid=mbid, limit=TRACKS_PER_RELATED):
+        top = artist_top_tracks(db, discovery, name, mbid=mbid, limit=DEEP_TRACKS_FETCH)
+        for t in _pick_tracks(top, random.Random(f"{rng_seed}|{clean_library_name(name)}")):
             if t.title and t.artist:
                 candidates.append(MixTrack(artist=t.artist, title=t.title, album=t.album, origin="discovery"))
     return candidates
+
+
+def _recording_candidates(
+    db: Any,
+    discovery: Any,
+    user_id: str,
+    radio_seeds: list[str],
+    mbids: dict[str, str],
+    view: FeedbackView,
+) -> list[MixTrack]:
+    """Song-level discovery candidates: the owner's ListenBrainz picks, plus recordings that sessions of a radio seed's
+    top three songs lead to. Empty when the owner has no ListenBrainz username and the mix is not a radio."""
+    out: list[MixTrack] = []
+    for item in listenbrainz_recommendations(db, user_id):
+        if item.artist_name and item.track_title:
+            out.append(MixTrack(item.artist_name, item.track_title, item.album_title or None, origin="discovery"))
+    for seed in radio_seeds:
+        tops = artist_top_tracks(db, discovery, seed, mbid=mbids.get(clean_library_name(seed)), limit=RADIO_SEED_RECORDINGS)
+        for top in tops[:RADIO_SEED_RECORDINGS]:
+            if not top.recording_mbid:
+                continue
+            for t in similar_recordings(db, top.recording_mbid):
+                out.append(MixTrack(t.artist, t.title, t.album, origin="discovery"))
+    return out
+
+
+def _blend_recordings(
+    db: Any,
+    discovery: Any,
+    pool: list[MixTrack],
+    seen: set[tuple[str, str]],
+    candidates: list[MixTrack],
+    *,
+    n_new: int,
+    filters: Callable[[list[MixTrack]], list[MixTrack]],
+    heard: Any,
+) -> list[MixTrack]:
+    """Spread up to ``CF_SHARE`` of the discovery half's slots over song-level candidates, interleaved with ``pool``."""
+    cap = int(n_new * CF_SHARE)
+    if not candidates or cap <= 0:
+        return pool
+    picks: list[MixTrack] = []
+    for cand in filters(candidates):
+        if len(picks) >= cap:
+            break
+        if cand.key in heard or cand.key in seen:
+            continue
+        if get_item_availability(db, artist_name=cand.artist, track_title=cand.title).get("in_library"):
+            continue
+        seen.add(cand.key)
+        picks.append(cand)
+    if not picks:
+        return pool
+    head = pool[: max(0, n_new - len(picks))]
+    return _interleave(head, picks) + pool[len(head):]
 
 
 def _history_seeds(db: Any, user_id: str, since_iso: str, view: FeedbackView) -> list[str]:
@@ -272,7 +350,10 @@ def compile_user_mix(  # noqa: C901
     per_seed: list[list[MixTrack]] = []
     related_names: set[str] = set()
     for seed in seeds:
-        candidates = _discovery_by_seed(db, discovery, seed, include_seed=is_radio, mbids=artist_mbids, app_config=app_config, view=view)
+        candidates = _discovery_by_seed(
+            db, discovery, seed, include_seed=is_radio, mbids=artist_mbids, app_config=app_config, view=view,
+            rng_seed=f"{config.get('id')}|{now.date().isoformat()}",
+        )
         candidates = _drop_excluded(candidates, excluded, genre_for, keep=seed_keys if is_radio else None)
         candidates = _drop_hidden_artists(candidates, hidden)
         candidates = _focus_tracks(candidates, included, genre_for, keep=seed_keys if is_radio else None)
@@ -299,6 +380,17 @@ def compile_user_mix(  # noqa: C901
                 discovery_pool.append(cand)
                 progressed = True
                 break
+
+    discovery_pool = _blend_recordings(
+        db, discovery, discovery_pool, seen,
+        _recording_candidates(db, discovery, user_id, seeds if is_radio else [], artist_mbids, view),
+        n_new=_round_half_up(track_count * ratio),
+        filters=lambda ts: _focus_tracks(
+            _drop_hidden_artists(_drop_excluded(ts, excluded, genre_for, keep=seed_keys if is_radio else None), hidden),
+            included, genre_for, keep=seed_keys if is_radio else None,
+        ),
+        heard=heard,
+    )
 
     # Familiar pool
     familiar_pool: list[MixTrack] = []

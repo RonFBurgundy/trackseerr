@@ -18,6 +18,8 @@ logger = logging.getLogger(__name__)
 LB_SIMILAR_URL = "https://labs.api.listenbrainz.org/similar-artists/json"
 LB_ALGORITHM = "session_based_days_7500_session_300_contribution_5_threshold_10_limit_100_filter_True_skip_30"
 LB_TOP_RECORDINGS_URL = "https://api.listenbrainz.org/1/popularity/top-recordings-for-artist/{mbid}"
+LB_SIMILAR_RECORDINGS_URL = "https://labs.api.listenbrainz.org/similar-recordings/json"
+LB_RECORDINGS_ALGORITHM = "session_based_days_9000_session_300_contribution_5_threshold_15_limit_50_skip_30"
 LASTFM_URL = "https://ws.audioscrobbler.com/2.0/"
 CACHE_TTL_SECONDS = 7 * 86400.0
 
@@ -402,3 +404,47 @@ def resolve_discovery_artist(discovery: Any, name: str) -> Optional[dict[str, Op
     except _PROVIDER_ERRORS as exc:
         logger.warning("similar_artists: iTunes artist search for %r failed: %s", name, exc)
         return None
+
+
+def _listenbrainz_similar_recordings(db: Any, mbid: str) -> list[TopTrack]:
+    data = _listenbrainz_get(
+        db, LB_SIMILAR_RECORDINGS_URL, {"recording_mbids": mbid, "algorithm": LB_RECORDINGS_ALGORITHM}
+    )
+    out: list[TopTrack] = []
+    for r in data or []:
+        if not isinstance(r, dict) or not r.get("recording_name") or not r.get("artist_credit_name"):
+            continue
+        if r.get("recording_mbid") == mbid:
+            continue
+        release, caa_id = r.get("caa_release_mbid"), r.get("caa_id")
+        cover = f"https://coverartarchive.org/release/{release}/{caa_id}-250.jpg" if release and caa_id else None
+        out.append(
+            TopTrack(
+                str(r["recording_name"]), str(r["artist_credit_name"]), r.get("release_name") or None,
+                r.get("recording_mbid") or None, cover,
+            )
+        )
+    return out
+
+
+def similar_recordings(db: Any, mbid: str, limit: int = 20) -> list[TopTrack]:
+    """Recordings listeners play in the same sessions as ``mbid`` (ListenBrainz), cached 7 days; [] when unavailable."""
+    store = MbMetadataStore(db)
+    cache_key = f"lb_similar_recordings:v1:{mbid}"
+    hit, cached = store.get(cache_key)
+    if hit:
+        return [TopTrack(**row) for row in (cached or [])][:limit]
+    if listenbrainz_auth.cooling_down():
+        return []
+    try:
+        tracks = _listenbrainz_similar_recordings(db, mbid)
+    except _PROVIDER_ERRORS as exc:
+        logger.warning("similar_artists: ListenBrainz similar recordings failed: %s", exc)
+        if isinstance(exc, ImportListError) and exc.status in (401, 429):
+            store.put(cache_key, "lb_similar_recordings", [], _LB_COOLDOWN_NEGATIVE_SECONDS)
+        return []
+    if tracks:
+        store.put(cache_key, "lb_similar_recordings", [asdict(t) for t in tracks], ttl_with_jitter(CACHE_TTL_SECONDS))
+    else:
+        store.put_negative(cache_key, "lb_similar_recordings", [])
+    return tracks[:limit]
