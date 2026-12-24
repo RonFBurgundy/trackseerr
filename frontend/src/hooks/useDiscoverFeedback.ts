@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import type { DiscoveryItem, ForMeRow } from '@/types/models';
-import { addTasteFeedback } from '@/services/accountService';
+import { addTasteFeedback, type TasteFeedbackEffect } from '@/services/accountService';
 import { errorMessage } from '@/services/apiClient';
 
 export type CardFeedbackKind = 'more_artist' | 'hide_artist' | 'hide_genre';
@@ -48,6 +48,25 @@ export function withoutHiddenArtists(
   });
 }
 
+function plural(n: number, noun: string): string {
+  return `${n} ${noun}${n === 1 ? '' : 's'}`;
+}
+
+/** The toast text for an artist tap, built from what the server says it changed (parts are skipped when zero or false). */
+export function feedbackToastMessage(kind: 'more_artist' | 'hide_artist', name: string, effect: TasteFeedbackEffect): string {
+  if (kind === 'hide_artist') {
+    const parts = [`Not for me: ${name}`];
+    if (effect.hidden > 0) parts.push(`${plural(effect.hidden, 'similar artist')} lowered`);
+    parts.push('Undo in Customize rows');
+    return parts.join(' · ');
+  }
+  const parts = [`More like ${name}`];
+  if (effect.lifted > 0) parts.push(`${plural(effect.lifted, 'similar artist')} lifted`);
+  if (effect.favourite_added) parts.push('added to favourites');
+  if (effect.rating_sent_to.length > 0) parts.push(`rated in ${effect.rating_sent_to.join(', ')}`);
+  return parts.join(' · ');
+}
+
 export interface UseDiscoverFeedbackReturn {
   /** Lowercased names of artists hidden in this session; their cards are filtered out at once. */
   hiddenArtists: ReadonlySet<string>;
@@ -92,11 +111,8 @@ export function useDiscoverFeedback(
         setHiddenArtists((prev) => new Set(prev).add(lower));
       }
       try {
-        await addTasteFeedback(kind, name);
-        onToast(
-          kind === 'hide_artist' ? `Hidden ${name}. Undo in Customize rows.` : `Discover will lean toward ${name}`,
-          'ok',
-        );
+        const result = await addTasteFeedback(kind, name);
+        onToast(feedbackToastMessage(kind, name, result.effect), 'ok');
       } catch (err: unknown) {
         if (kind === 'hide_artist') {
           setHiddenArtists((prev) => {
