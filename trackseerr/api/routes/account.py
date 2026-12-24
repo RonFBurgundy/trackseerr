@@ -31,6 +31,8 @@ from trackseerr.api.schemas.account import (
     FavoriteArtistsResponse,
     FavoriteArtistsUpdate,
     FavoriteRatingStatus,
+    GemEventCreate,
+    GemEventResponse,
     MfaSetupResponse,
     PlaceSearchResponse,
     RecoveryCodesResponse,
@@ -590,6 +592,21 @@ def post_taste_feedback(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Not a known genre or artist name")
     background_tasks.add_task(_rebuild_for_me, db, config, discovery, current_user)
     return _taste_payload(db, current_user["id"])
+
+
+@router.post("/discovery/gem-events", response_model=GemEventResponse)
+def post_gem_event(
+    body: GemEventCreate,
+    db: Database = Depends(get_db),
+    current_user: dict[str, Any] = Depends(account_user_or_acting_key),
+) -> dict[str, Any]:
+    """Records one Hidden gems view or tap; ``shown`` is deduplicated to one per artist per 24 hours."""
+    key = clean_library_name(body.artist)
+    if body.event == "shown":
+        db.add_gem_shown(current_user["id"], key)
+    else:
+        db.add_gem_event(current_user["id"], key, body.event)
+    return {"ok": True}
 
 
 @router.delete("/taste/feedback/{kind}/{key}", response_model=TasteSettings)

@@ -21,7 +21,7 @@ from trackseerr.artist_genres import genre_neighbours, genres_adjacent, memo_art
 from trackseerr.artist_popularity import listener_counts
 from trackseerr.discovery_feedback import FeedbackView
 from trackseerr.for_me import _RELATED_FETCH_LIMIT, _RowCtx, _library_clean_names
-from trackseerr.similar_artists import _cached_mbid
+from trackseerr.similar_artists import _cached_mbid, similar_artists
 from trackseerr.listenbrainz_neighbours import neighbour_artists
 from trackseerr.storage_common import clean_library_name
 from trackseerr.taste_profile import TasteProfile
@@ -38,6 +38,11 @@ SHOWN_REST_AFTER = 3
 LISTEN_HISTORY_LIMIT = 500
 DISCOGRAPHY_FETCH_BUDGET = 10  # uncached discography lookups (MusicBrainz requests) one build may make
 _ENGAGED_EVENTS = ("opened", "requested", "more")
+_POSITIVE_EVENTS = ("opened", "requested", "more", "played")
+LEARNED_SEEDS = 20
+LEARNED_SEED_WEIGHT = 1.3
+DAMPEN_FACTOR = 0.6
+DAMPEN_NEIGHBOURS = 20
 _FLOOR_RELEASE_TYPES = frozenset({"album", "ep"})
 _FALLBACK_LISTENERS = 1000
 FIRST_HOP_SEEDS = 8  # top first-hop gems whose own similar artists make the second hop
@@ -168,8 +173,18 @@ def _rested(events: dict[str, int]) -> bool:
     return events.get("shown", 0) >= SHOWN_REST_AFTER and not any(events.get(e, 0) for e in _ENGAGED_EVENTS)
 
 
+def _dampened_names(db: Any, discovery: Any, hidden: list[str], ctx: _RowCtx) -> set[str]:
+    """Clean names of the cached similar artists of every artist the user hid; no network."""
+    out: set[str] = set()
+    for key in hidden:
+        for sim in similar_artists(db, discovery, key, limit=DAMPEN_NEIGHBOURS, config=ctx.config, cache_only=True):
+            out.add(clean_library_name(sim.name))
+    out.discard("")
+    return out
+
+
 def _gem_scores(
-    picks: list[recommend.Pick], seed_users: dict[str, int]
+    picks: list[recommend.Pick], seed_users: dict[str, int], dampened: frozenset[str] | set[str] = frozenset()
 ) -> list[tuple[float, recommend.Pick]]:
     """Rare-overlap re-score: pick total weighted by how small the artist and the seeds linking to it are."""
     known = [p.listeners for p in picks if p.listeners is not None] + list(seed_users.values())
@@ -178,7 +193,10 @@ def _gem_scores(
     for pick in picks:
         cand_idf = _idf(pick.listeners if pick.listeners is not None else median)
         seed_idfs = [_idf(seed_users.get(clean_library_name(s), median)) for s in pick.seeds] or [_idf(median)]
-        scored.append((pick.parts.total * cand_idf * (sum(seed_idfs) / len(seed_idfs)), pick))
+        score = pick.parts.total * cand_idf * (sum(seed_idfs) / len(seed_idfs))
+        if clean_library_name(pick.name) in dampened:
+            score *= DAMPEN_FACTOR
+        scored.append((score, pick))
     scored.sort(key=lambda t: (-t[0], t[1].name.lower()))
     return scored
 
@@ -392,23 +410,28 @@ def build_gems(
 ) -> list[dict[str, Any]]:
     """Up to ``limit`` hidden-gem candidates (first hop, gem-of-gem, new-and-small, wildcard, listeners like you).
 
-    Records a ``shown`` event (at most one per artist per day) for each when there are enough to show."""
+    Learns from the user's gem events: artists they opened, requested, asked for more of or played become extra seeds,
+    neighbours of artists they hid are scored down, and gems they requested leave the row. Views are reported by the
+    frontend, not recorded here."""
     if not profile.artists:
         return []
     own = _own_artists(db, user_id, profile)
     seeds, seed_users = niche_seeds(db, own, profile)
     seed_clean = {clean_library_name(s) for s, _w in seeds if clean_library_name(s)}
     heard = _heard_of(db, user_id, view, seen_clean)
+    counts = db.gem_event_counts(user_id)
+    learned = [(k, LEARNED_SEED_WEIGHT) for k in db.recent_gem_artists(user_id, _POSITIVE_EVENTS, LEARNED_SEEDS)]
+    dampened = _dampened_names(db, discovery, [k for k, ev in counts.items() if ev.get("hidden")], ctx)
     picks = recommend.score_candidates(
-        db, discovery, seeds,
+        db, discovery, [*seeds, *learned],
         profile_genres=ctx.profile_genres, view=view, mode="deeper", limit=limit * 4,
         exclude=seed_clean | heard, config=ctx.config, cache_only=ctx.cache_only,
         genre_memo=ctx.genre_memo, similar_memo=ctx.similar_memo, per_seed=_RELATED_FETCH_LIMIT,
         drop=lambda cleans: _library_clean_names(db, cleans, config=ctx.config),
         popularity=True, prepool=300,
     )
-    rested = {k for k, ev in db.gem_event_counts(user_id).items() if _rested(ev) or ev.get("hidden")} | heard
-    scored = [(s, p) for s, p in _gem_scores(picks, seed_users) if clean_library_name(p.name) not in rested]
+    rested = {k for k, ev in counts.items() if _rested(ev) or ev.get("hidden") or ev.get("requested")} | heard
+    scored = [(s, p) for s, p in _gem_scores(picks, seed_users, dampened) if clean_library_name(p.name) not in rested]
     floor = _QualityFloor(db, allow_fetch=not ctx.cache_only)
     chosen, cap = _select(scored, floor, (GEMS_MAX_LISTENERS, GEMS_RELAXED_MAX_LISTENERS), limit * 2)
     first = [_Gem(p, s, "first", _reason(p)) for s, p in chosen]
@@ -424,7 +447,4 @@ def build_gems(
     for gem in pool:
         gem.new = floor.is_new(gem.pick, today)
     row = _assemble(pool, _wildcard(pool, [g for g, _w in ctx.profile_genres]), limit)
-    if len(row) >= GEMS_MIN_ITEMS:
-        for gem in row:
-            db.add_gem_shown(user_id, clean_library_name(gem.pick.name))
     return [_as_rel(g) for g in row]

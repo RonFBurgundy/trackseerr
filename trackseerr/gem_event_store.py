@@ -61,3 +61,17 @@ class GemEventStoreMixin:
         for key, event, count in rows:
             out.setdefault(str(key), {})[str(event)] = int(count)
         return out
+
+    def recent_gem_artists(self, user_id: str, events: tuple[str, ...], limit: int) -> list[str]:
+        """Artist keys with any of ``events``, most recently active first (at most ``limit``)."""
+        wanted = [e for e in events if e in GEM_EVENTS]
+        if not wanted:
+            return []
+        marks = ",".join("?" for _ in wanted)
+        with self._lock:
+            rows = self.conn.execute(
+                f"SELECT artist_key FROM user_gem_events WHERE user_id = ? AND event IN ({marks}) "
+                "GROUP BY artist_key ORDER BY MAX(created_at) DESC, MAX(rowid) DESC LIMIT ?",
+                (str(user_id), *wanted, int(limit)),
+            ).fetchall()
+        return [str(r[0]) for r in rows]

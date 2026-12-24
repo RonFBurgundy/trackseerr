@@ -11,6 +11,7 @@ from trackseerr import recommend as rec
 from trackseerr.discovery_feedback import FeedbackView
 from trackseerr.for_me import _RowCtx
 from trackseerr.listenbrainz_neighbours import NeighbourArtist
+from trackseerr.similar_artists import SimilarArtist
 from trackseerr.storage import Database
 from trackseerr.storage_common import clean_library_name
 from trackseerr.taste_profile import TasteProfile
@@ -156,12 +157,11 @@ def test_shown_three_times_untouched_is_rested(db, world):
     assert "Tired" not in names and {"Engaged", "Twice"} <= names
 
 
-def test_shown_events_recorded(db, world):
+def test_build_no_longer_records_shown(db, world):
     world.picks = _many(8)
     gems = _build(db)
-    counts = db.gem_event_counts("u1")
     assert len(gems) == 8
-    assert all(counts[clean_library_name(g["name"])] == {"shown": 1} for g in gems)
+    assert db.gem_event_counts("u1") == {}
     assert gems[0]["reason"].startswith("Hidden gem · shoegaze · like S0")
 
 
@@ -194,18 +194,13 @@ def _nbr(name, score=5.0, n=3):
     return NeighbourArtist(name, f"mbid-{name}", score, ("neighbour",) * n)
 
 
-def test_shown_recorded_once_per_day(db, world):
-    world.picks = _many(8)
-    _build(db)
-    world.calls.clear()
-    _build(db)
-    key = clean_library_name("Gem 0")
-    assert db.gem_event_counts("u1")[key] == {"shown": 1}
+def test_shown_recorded_once_per_day(db):
+    assert db.add_gem_shown("u1", "k") is True
+    assert db.add_gem_shown("u1", "k") is False
     db.conn.execute("UPDATE user_gem_events SET created_at = datetime('now', '-25 hours')")
     db.conn.commit()
-    world.calls.clear()
-    _build(db)
-    assert db.gem_event_counts("u1")[key] == {"shown": 2}
+    assert db.add_gem_shown("u1", "k") is True
+    assert db.gem_event_counts("u1")["k"] == {"shown": 2}
 
 
 def test_gem_of_gem_lane_gated_to_original_seeds(db, world):
@@ -274,3 +269,42 @@ def test_sources_interleaved(db, world):
     assert kinds.count("n") == 5
     for i in range(8 - 2):
         assert len(set(kinds[i : i + 3])) > 1
+
+
+def test_opened_gem_neighbours_boosted(db, world):
+    world.picks = _many(8)
+    db.add_gem_event("u1", "old fave", "played")
+    db.add_gem_event("u1", "opened one", "opened")
+    db.add_gem_event("u1", "shown only", "shown")
+    db.add_gem_event("u1", "hid it", "hidden")
+    _build(db)
+    seeds = dict(world.calls[0]["seeds"])
+    assert seeds["opened one"] == hg.LEARNED_SEED_WEIGHT and seeds["old fave"] == hg.LEARNED_SEED_WEIGHT
+    assert "shown only" not in seeds and "hid it" not in seeds
+    assert "opened one" not in world.calls[0]["exclude"]  # opened gems stay eligible
+
+
+def test_hidden_gem_neighbours_dampened(db, world, monkeypatch):
+    world.picks = [_pick("Near Hidden", total=60.0), _pick("Far Away", total=55.0)] + _many(6, total=10.0)
+    base = [g["name"] for g in _build(db)]
+    assert base[0] == "Near Hidden"
+    db.add_gem_event("u1", "hated", "hidden")
+    seen: list = []
+
+    def fake_similar(db_, disc, name, mbid=None, limit=20, config=None, cache_only=False):
+        seen.append((name, cache_only))
+        return [SimilarArtist(name="Near Hidden", mbid="x", score=1.0, source="lb")]
+
+    monkeypatch.setattr(hg, "similar_artists", fake_similar)
+    world.calls.clear()
+    after = [g["name"] for g in _build(db)]
+    assert seen == [("hated", True)]
+    assert after.index("Near Hidden") > base.index("Near Hidden")
+
+
+def test_requested_gem_dropped(db, world):
+    world.picks = _many(8)
+    db.add_gem_event("u1", clean_library_name("Gem 0"), "requested")
+    db.add_gem_event("u1", clean_library_name("Gem 1"), "opened")
+    names = {g["name"] for g in _build(db)}
+    assert "Gem 0" not in names and "Gem 1" in names
