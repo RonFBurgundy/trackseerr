@@ -233,6 +233,55 @@ def test_character_candidates_dropped():
     assert "BMO" not in world.genre_calls  # characters never reach the genre lookup
 
 
+def _mb_rel(name, relation="member", mbid=None):
+    return SimilarArtist(name=name, mbid=mbid, score=0.6, source="musicbrainz", relation=relation)
+
+
+def _run_seed_type(world, seed_type, seeds, **kw):
+    with patch.object(rec, "_cached_mbid", return_value="m-seed"), patch.object(
+        rec, "artist_type", side_effect=lambda db, mbid: seed_type if mbid == "m-seed" else None
+    ):
+        return _run(world, seeds, **kw)
+
+
+def test_soundtrack_seed_drops_relation_candidates():
+    similar = {"Adventure Time": [_mb_rel("Olivia Olson"), _mb_rel("Pendleton Ward", "collaboration"), _sim("Jack Stauber", 0.5)]}
+    genres = {"Adventure Time": ["indie pop"], "Olivia Olson": ["indie pop"], "Pendleton Ward": ["indie pop"], "Jack Stauber": ["indie pop"]}
+    other = _run_seed_type(_World(similar, genres), "other", [("Adventure Time", 1.0)])
+    assert [p.name for p in other] == ["Jack Stauber"]
+    # A seed with soundtrack genres (and an unknown type) is treated the same way.
+    genres["Adventure Time"] = ["Television Music", "indie pop"]
+    by_genre = _run_seed_type(_World(similar, genres), None, [("Adventure Time", 1.0)])
+    assert [p.name for p in by_genre] == ["Jack Stauber"]
+
+
+def test_soundtrack_seed_drops_genreless_listenbrainz_cast():
+    similar = {"Adventure Time": [_sim("Voice Actor", 0.9), _sim("Real Band", 0.5)]}
+    genres = {"Adventure Time": ["soundtrack"], "Real Band": ["soundtrack", "indie pop"]}
+    picks = _run_seed_type(_World(similar, genres), "other", [("Adventure Time", 1.0)])
+    assert [p.name for p in picks] == ["Real Band"]
+    # For an ordinary seed a genreless candidate is only penalised, not dropped.
+    genres["Adventure Time"] = ["rock"]
+    kept = _run_seed_type(_World(similar, genres), "group", [("Adventure Time", 1.0)])
+    assert "Voice Actor" in {p.name for p in kept}
+
+
+def test_soundtrack_seed_does_not_relax_lane_gate():
+    similar = {"Adventure Time": [_sim("Off Lane", 0.9)]}
+    genres = {"Adventure Time": ["soundtrack"], "Off Lane": ["jazz"]}
+    assert _run_seed_type(_World(similar, genres), "other", [("Adventure Time", 1.0)], limit=20) == []
+    # A normal seed with the same data still relaxes the gate.
+    genres["Adventure Time"] = ["rock"]
+    assert [p.name for p in _run_seed_type(_World(similar, genres), "group", [("Adventure Time", 1.0)], limit=20)] == ["Off Lane"]
+
+
+def test_person_seed_keeps_relation_candidates():
+    similar = {"Singer": [_mb_rel("Bandmate"), _sim("Other", 0.5)]}
+    genres = {"Singer": ["rock"], "Bandmate": ["rock"], "Other": ["rock"]}
+    picks = _run_seed_type(_World(similar, genres), "person", [("Singer", 1.0)])
+    assert {p.name for p in picks} == {"Bandmate", "Other"}
+
+
 def test_unknown_type_kept():
     world = _World(
         {"A": [_sim("NoMbid", 0.9), _sim("Untyped", 0.8, "m-u")]},
