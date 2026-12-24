@@ -1840,22 +1840,35 @@ def test_further_row_unknown_listeners_dropped(db: Database, monkeypatch) -> Non
 
 
 def test_further_and_gems_never_overlap(db: Database, monkeypatch) -> None:
-    from trackseerr import hidden_gems
-
-    second = [_hop_pick(f"Far {i}") for i in range(8)]
+    second = [_hop_pick(f"Far {i}") for i in range(14)]
     _further_setup(monkeypatch, second)
+    gems = [dict(_gem_rel(i), name=f"Far {i}") for i in range(8)]
+    build = _patch_gems(monkeypatch, gems)
     seen: set = set()
+    gems_row = for_me._build_gems_row(db, MagicMock(), _gems_profile(), seen, None, _further_ctx(db), "u")  # gems first
+    assert gems_row is not None and build.called
     row = for_me._build_further_row(db, MagicMock(), _gems_profile(), for_me.FeedbackView(), seen, None, _further_ctx(db))
     assert row is not None
-    captured: dict = {}
+    gem_names = {i["artist"] for i in gems_row["items"]}
+    further_names = {i["artist"] for i in row["items"]}
+    assert gem_names and further_names and not (gem_names & further_names)
 
-    def fake_gems(_db, _disc, _uid, _profile, _view, _ctx, seen_clean=None):
-        captured["seen"] = set(seen_clean)
-        return []
 
-    monkeypatch.setattr(hidden_gems, "build_gems", fake_gems)
-    for_me._build_gems_row(db, MagicMock(), _gems_profile(), seen, None, _further_ctx(db), "u")
-    assert {for_me.clean_library_name(f"Far {i}") for i in range(8)} <= captured["seen"]
+def test_row_display_order_further_before_gems(db: Database, config: Config, user: dict, monkeypatch) -> None:
+    calls: list[str] = []
+    monkeypatch.setattr(for_me, "listenbrainz_picks", lambda *_a, **_kw: [])
+    monkeypatch.setattr(
+        for_me, "_build_gems_row",
+        lambda *_a, **_kw: (calls.append("gems"), {"key": "gems", "title": "Hidden gems", "kind": "artists", "items": []})[1],
+    )
+    monkeypatch.setattr(
+        for_me, "_build_further_row",
+        lambda *_a, **_kw: (calls.append("further"), {"key": "further", "title": "Further out", "kind": "artists", "items": []})[1],
+    )
+    rows = for_me.build_rows(db, config, _mock_discovery(), user)
+    keys = [r["key"] for r in rows]
+    assert calls == ["gems", "further"]
+    assert keys.index("further") < keys.index("gems")
 
 
 def test_further_row_failure_does_not_break_discover(db: Database, config: Config, user: dict, monkeypatch) -> None:

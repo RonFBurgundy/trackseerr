@@ -1504,6 +1504,11 @@ def build_rows_with_meta(
     ctx.rested, ctx.fresh = _load_rest_state(db, user_id)
     rows.extend(_build_because_rows(db, config, discovery, user_id, seen_artists, seeds=because_seeds, ctx=ctx))
     rows.extend(_build_genre_rows(db, discovery, profile, view, seen_artists, config, ctx=ctx))
+    try:  # gems first so their artists land in seen_artists and Further out skips them; display order is further, gems
+        gems_row = _build_gems_row(db, discovery, profile, seen_artists, config, ctx, user_id)
+    except (sqlite3.Error, requests.RequestException, ImportListError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        logger.warning("For Me Hidden gems row failed for %s: %s", user_id, exc)
+        gems_row = None
     try:
         further_row = _build_further_row(db, discovery, profile, view, seen_artists, config, ctx)
     except (sqlite3.Error, requests.RequestException, ImportListError, ValueError, KeyError, TypeError, AttributeError) as exc:
@@ -1511,11 +1516,6 @@ def build_rows_with_meta(
         further_row = None
     if further_row is not None:
         rows.append(further_row)
-    try:
-        gems_row = _build_gems_row(db, discovery, profile, seen_artists, config, ctx, user_id)
-    except (sqlite3.Error, requests.RequestException, ImportListError, ValueError, KeyError, TypeError, AttributeError) as exc:
-        logger.warning("For Me Hidden gems row failed for %s: %s", user_id, exc)
-        gems_row = None
     if gems_row is not None:
         rows.append(gems_row)
 
