@@ -29,6 +29,7 @@ from trackseerr.storage_common import (
     _LEGACY_LIDARR_OVERRIDE_COLUMNS,
 )
 from trackseerr.clients.mbid_enricher import strip_ws2_suffix
+from trackseerr.fallback_sources import FALLBACK_ENV as _FALLBACK_ENV, env_fallback_override, reset_cache as reset_fallback_cache
 from trackseerr.tag_options import (
     ID3_VERSIONS,
     TAG_DATE_SOURCES,
@@ -203,6 +204,10 @@ class SettingsStoreMixin:
             res["tag_genre"] = tg if tg in TAG_GENRE_MODES else TAG_OPTION_DEFAULTS["tag_genre"]
             res["tag_sort_names"] = bool(res.get("tag_sort_names", 0))
             res["self_heal_retag"] = bool(res.get("self_heal_retag", 1))
+            for _key, _env in (("deezer_fallback_enabled", "DEEZER_FALLBACK"), ("itunes_fallback_enabled", "ITUNES_FALLBACK")):
+                _forced = env_fallback_override(_env)
+                res[_key] = bool(res.get(_key, 1)) if _forced is None else _forced
+                res[_key + "_from_env"] = _forced is not None
             tfa = str(res.get("tag_featured_artists") or TAG_OPTION_DEFAULTS["tag_featured_artists"])
             res["tag_featured_artists"] = (
                 tfa if tfa in TAG_FEATURED_ARTIST_MODES else TAG_OPTION_DEFAULTS["tag_featured_artists"]
@@ -266,6 +271,8 @@ class SettingsStoreMixin:
             "tag_sort_names",
             "tag_featured_artists",
             "self_heal_retag",
+            "deezer_fallback_enabled",
+            "itunes_fallback_enabled",
         }
         if settings.get("recycle_bin_cleanup_days") is not None and int(settings["recycle_bin_cleanup_days"]) < 0:
             raise ValueError("recycle_bin_cleanup_days must be 0 or greater")
@@ -323,8 +330,13 @@ class SettingsStoreMixin:
                     "inbox_auto_import",
                     "tag_sort_names",
                     "self_heal_retag",
+                    "deezer_fallback_enabled",
+                    "itunes_fallback_enabled",
                 ):
-                    if v is not None:
+                    env_name = _FALLBACK_ENV.get(k)
+                    if env_name and env_fallback_override(env_name) is not None:
+                        logger.info("Ignoring %s change: set by %s", k, env_name)
+                    elif v is not None:
                         updates[k] = 1 if bool(v) else 0
                 elif k == "import_fingerprint":
                     if v in IMPORT_FINGERPRINT_MODES:
@@ -380,6 +392,7 @@ class SettingsStoreMixin:
                 self.conn.execute(query, values)
                 self.conn.commit()
 
+        reset_fallback_cache()
         return self.get_media_management_settings()
 
     # -------------------------------------------------------------------------

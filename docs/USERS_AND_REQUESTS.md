@@ -105,6 +105,16 @@ Follow requests in **Requests**. Each request moves through these states:
 | Available | In the library and on the media server. |
 | Rejected | Turned down by an admin. |
 
+## Connect ListenBrainz
+
+[ListenBrainz](https://listenbrainz.org) is a free, open service that keeps your listening history. Connecting it is the single biggest thing you can do to make TrackSeerr's recommendations better.
+
+**What you get from your own token.** "Picked by listeners like you", hidden gems from listeners with taste like yours, ListenBrainz's own picks and recommendations for you, and scrobbling of what you play.
+
+**What one saved token does for everyone.** TrackSeerr looks up similar artists, top tracks and how popular an artist is from ListenBrainz. ListenBrainz limits anonymous requests and can refuse them. When any user has saved a token, TrackSeerr uses one (an admin's first) to make those shared, public lookups reliable for every user. It only identifies TrackSeerr for those lookups. It never reads or writes anyone's listens. Your scrobbles and personal picks always use your own token, and nobody sees anyone else's listening. If no token is saved at all, admins see a warning in **Settings > System > Status**.
+
+**How to get a token.** Sign in at listenbrainz.org, open **Settings**, and copy your **User token**. Paste it in **Account > ListenBrainz**, or in the step that appears when you tap **Make Discover yours**.
+
 ## Approving requests
 
 Admins, and users with **Manage requests**, see pending requests in **Requests > Pending**. Approve or reject each one. In the two-container setup this only works on the core. When you approve a request, TrackSeerr sends it to the library manager: its own downloader, or Lidarr.

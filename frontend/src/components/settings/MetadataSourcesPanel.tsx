@@ -22,6 +22,11 @@ export interface MetadataSourcesPanelProps {
 
 type ConcertKeyField = 'ticketmaster_api_key' | 'seatgeek_client_id' | 'edmtrain_api_key';
 
+const FALLBACK_SWITCHES = [
+  { key: 'deezer_fallback_enabled', fromEnvKey: 'deezer_fallback_enabled_from_env', label: 'Deezer fallback', env: 'DEEZER_FALLBACK' },
+  { key: 'itunes_fallback_enabled', fromEnvKey: 'itunes_fallback_enabled_from_env', label: 'iTunes fallback', env: 'ITUNES_FALLBACK' },
+] as const;
+
 export const MetadataSourcesPanel: React.FC<MetadataSourcesPanelProps> = ({
   settings,
   onChange,
@@ -373,6 +378,38 @@ export const MetadataSourcesPanel: React.FC<MetadataSourcesPanelProps> = ({
               </SettingHelp>
             </div>
           </div>
+        </div>
+
+        <div className="col-span-full pt-3 border-t border-[#1f1f1f] space-y-4">
+          <div>
+            <h5 className="text-xs font-bold uppercase font-mono text-white">Fallback sources</h5>
+            <p className="text-tiny text-neutral-400 font-mono mt-0.5">
+              Used only when MusicBrainz and ListenBrainz have no answer. Deezer&apos;s open API ends in January 2027.
+            </p>
+          </div>
+          {FALLBACK_SWITCHES.map(({ key, fromEnvKey, label, env }) => {
+            const fromEnv = settings?.[fromEnvKey] ?? false;
+            return (
+              <div key={key}>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-xs font-mono text-neutral-300">{label}</span>
+                  <TactileSwitch
+                    checked={settings?.[key] ?? true}
+                    onChange={(val) => onChange((prev) => (prev ? { ...prev, [key]: val } : null))}
+                    ariaLabel={label}
+                    name={key}
+                    disabled={fromEnv}
+                    title={fromEnv ? `Set by the ${env} environment variable` : undefined}
+                  />
+                </div>
+                <SettingHelp>
+                  {fromEnv
+                    ? `Set by the ${env} environment variable.`
+                    : 'Used only when MusicBrainz and ListenBrainz have no answer. Deezer\u2019s open API ends in January 2027.'}
+                </SettingHelp>
+              </div>
+            );
+          })}
         </div>
 
         <div className="col-span-full pt-3 border-t border-[#1f1f1f] space-y-4">

@@ -38,6 +38,7 @@ export const ListenBrainzStep: React.FC<ListenBrainzStepProps> = ({ onConnectedC
 
   return (
     <div className="space-y-3">
+      <p className="text-sm text-neutral-300">Connecting ListenBrainz makes your recommendations much better.</p>
       {s.notice?.kind === 'error' && <StatusMessage variant="error">{s.notice.message}</StatusMessage>}
       {connected ? (
         <p className="flex items-center gap-2 text-sm text-white">

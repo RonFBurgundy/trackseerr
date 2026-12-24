@@ -623,3 +623,48 @@ def test_stall_alert_names_client(test_db, test_config):
         assert args[0] == NotificationEvent.DOWNLOAD_STALLED
         assert args[1]["client"] == "Deluge Downloader"
 
+
+
+def _lb_check(db, key):
+    return next((c for c in db.list_health_checks() if c["check_key"] == key), None)
+
+
+def test_listenbrainz_token_alert_when_none(test_db, test_config):
+    from trackseerr import listenbrainz_auth
+
+    listenbrainz_auth.reset()
+    with patch("trackseerr.system_health.notification_dispatcher.dispatch") as mock_dispatch:
+        run_health_checks(test_db, test_config)
+    row = _lb_check(test_db, "listenbrainz:token")
+    assert row is not None and row["state"] == "warning"
+    assert "No ListenBrainz token is saved" in row["message"]
+    assert "Account → ListenBrainz" in row["message"]
+    assert not [c for c in mock_dispatch.call_args_list if c.args[1].get("kind") == "listenbrainz"]
+    assert _lb_check(test_db, "listenbrainz:cooldown")["state"] == "ok"
+
+
+def test_listenbrainz_token_alert_clears(test_db, test_config):
+    from trackseerr import listenbrainz_auth
+
+    listenbrainz_auth.reset()
+    run_health_checks(test_db, test_config)
+    assert _lb_check(test_db, "listenbrainz:token")["state"] == "warning"
+    test_db.upsert_user("u1", "bob", "b@x.io", is_admin=False)
+    test_db.upsert_scrobble_config("u1", listenbrainz_token="tok")
+    run_health_checks(test_db, test_config)
+    assert _lb_check(test_db, "listenbrainz:token")["state"] == "ok"
+
+
+def test_listenbrainz_cooldown_noted_then_clears(test_db, test_config):
+    from trackseerr import listenbrainz_auth
+
+    listenbrainz_auth.reset()
+    try:
+        listenbrainz_auth.note_failure(429)
+        run_health_checks(test_db, test_config)
+        assert _lb_check(test_db, "listenbrainz:cooldown")["state"] == "warning"
+        listenbrainz_auth.reset()
+        run_health_checks(test_db, test_config)
+        assert _lb_check(test_db, "listenbrainz:cooldown")["state"] == "ok"
+    finally:
+        listenbrainz_auth.reset()

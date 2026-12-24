@@ -129,6 +129,7 @@ class MigrationsMixin:
                 (138, self._migration_v138),
                 (139, self._migration_v139),
                 (140, self._migration_v140),
+                (141, self._migration_v141),
             ]
 
             applied = 0
@@ -1002,6 +1003,14 @@ class MigrationsMixin:
         for col_name, col_def in additions:
             if col_name not in cols:
                 cur.execute(f"ALTER TABLE media_management_settings ADD COLUMN {col_name} {col_def}")
+
+    def _migration_v141(self, cur: sqlite3.Cursor) -> None:
+        """v141: Deezer and iTunes fallback switches in the Metadata Sources settings (both on); safe to run twice."""
+        cur.execute("PRAGMA table_info(media_management_settings)")
+        cols = {r[1] for r in cur.fetchall()}
+        for col in ("deezer_fallback_enabled", "itunes_fallback_enabled"):
+            if col not in cols:
+                cur.execute(f"ALTER TABLE media_management_settings ADD COLUMN {col} INTEGER NOT NULL DEFAULT 1")
 
     def _migration_v140(self, cur: sqlite3.Cursor) -> None:
         """v140: per-user Discover event log for every artist row (shown/opened/requested/more/hidden); safe to run twice."""
