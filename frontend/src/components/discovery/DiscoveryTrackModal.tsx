@@ -1,5 +1,7 @@
 import React from 'react';
-import { ObsidianModal, PageLoader } from '@/components/ui';
+import { ShoppingBag } from 'lucide-react';
+import { ObsidianModal, OverflowMenu, PageLoader } from '@/components/ui';
+import { useStoreLinks } from '@/hooks/useStoreLinks';
 import { IssueReportButton } from '@/components/issues';
 import type { UseIssuesReturn } from '@/hooks/useIssues';
 import type { DiscoveryItem, DiscoveryStatus, DiscoveryTrackDetail } from '@/types/models';
@@ -7,6 +9,7 @@ import { MEDIA_ISSUE_TYPES } from '@/types/models';
 import { ArtistNameLink } from './ArtistNameLink';
 import { ProfileRequestButton } from './ProfileRequestButton';
 import { ProfileStatusBadge } from './ProfileStatusBadge';
+import { storeLinkMenuItems } from './storeLinkMenuItems';
 import { effectiveStatus, isActiveStatus, isOwnedStatus } from './profileItems';
 
 export interface DiscoveryTrackModalProps {
@@ -84,6 +87,12 @@ export const DiscoveryTrackModal: React.FC<DiscoveryTrackModalProps> = ({
   // Reports are about media we have, so only for tracks that are in the library.
   const canReport = isOwnedStatus(status) || status === 'partial';
 
+  const { links: storeLinks, loading: storeLinksLoading } = useStoreLinks(
+    { releaseGroupMbid: null, artist, album: albumTitle ?? null },
+    artist !== ''
+  );
+  const buyItems = storeLinkMenuItems(storeLinks, storeLinksLoading);
+
   const trackItem: DiscoveryItem = {
     id: track.id,
     title,
@@ -124,6 +133,14 @@ export const DiscoveryTrackModal: React.FC<DiscoveryTrackModalProps> = ({
       subtitle={title}
       footer={
         <div className="flex w-full flex-col items-stretch justify-end gap-2 sm:flex-row sm:items-center">
+          <OverflowMenu
+            label="Where to buy"
+            triggerLabel="Where to buy"
+            triggerTone="external"
+            triggerIcon={<ShoppingBag className="h-3.5 w-3.5" />}
+            items={buyItems}
+            className="w-full sm:w-auto"
+          />
           {albumItem && (
             <ProfileRequestButton
               size="md"

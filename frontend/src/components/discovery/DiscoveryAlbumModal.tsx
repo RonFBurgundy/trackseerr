@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ExternalLink, Headphones, ShoppingBag } from 'lucide-react';
+import { ExternalLink, ShoppingBag } from 'lucide-react';
 import { CassetteLoader, ExternalLinkKey, MonitorLed, ObsidianModal, OverflowMenu, type OverflowMenuItem } from '@/components/ui';
 import { useStoreLinks } from '@/hooks/useStoreLinks';
 import { useServerLinks } from '@/hooks/useServerLinks';
@@ -12,6 +12,7 @@ import { MEDIA_ISSUE_TYPES } from '@/types/models';
 import { ArtistNameLink } from './ArtistNameLink';
 import { ProfileRequestButton } from './ProfileRequestButton';
 import { ProfileStatusBadge } from './ProfileStatusBadge';
+import { storeLinkMenuItems } from './storeLinkMenuItems';
 import { effectiveStatus, isActiveStatus, isLiveRequest, isOwnedStatus, libraryAlbumIdOf } from './profileItems';
 
 export interface DiscoveryAlbumModalProps {
@@ -91,25 +92,7 @@ export const DiscoveryAlbumModal: React.FC<DiscoveryAlbumModalProps> = ({
       },
     });
   }
-  if (storeLinksLoading) {
-    buyItems.push({ key: 'loading-stores', label: 'Loading stores…', disabled: true, onSelect: () => {} });
-  } else {
-    for (const link of storeLinks) {
-      buyItems.push({
-        key: `store-${link.store}-${link.url}`,
-        label: link.label,
-        icon: link.listen ? (
-          <Headphones className="h-3.5 w-3.5 text-[#e599cf]" />
-        ) : (
-          <ExternalLink className="h-3.5 w-3.5 text-[#e599cf]" />
-        ),
-        title: link.listen ? 'Has previews' : undefined,
-        onSelect: () => {
-          window.open(link.url, '_blank', 'noopener,noreferrer');
-        },
-      });
-    }
-  }
+  buyItems.push(...storeLinkMenuItems(storeLinks, storeLinksLoading));
   const isInLibrary = isOwnedStatus(albumStatus);
   const { links: serverLinks } = useServerLinks('album', isInLibrary ? libraryAlbumId : null, isInLibrary && libraryAlbumId !== null);
   const openInItems: OverflowMenuItem[] = serverLinks.map((link) => ({
