@@ -157,3 +157,23 @@ def test_parts_sum_to_total():
         for p in _run(world, [("A", 2.0), ("B", 1.0)], mode=mode, profile_genres=[("Rock", 3.0)], limit=5):
             parts = p.parts
             assert parts.total == pytest.approx(parts.similarity + parts.genre_fit + parts.consensus - parts.lane_penalty)
+
+
+def test_family_overlap_passes_lane_gate():
+    world = _World(
+        {"A": [_sim("BadRel"), _sim("Jazzer")]},
+        {"A": ["pop punk"], "BadRel": ["hardcore punk"], "Jazzer": ["jazz"]},
+    )
+    picks = _run(world, [("A", 1.0)], limit=2)
+    assert [p.name for p in picks] == ["BadRel"]
+    assert picks[0].parts.lane_penalty == 0
+
+
+def test_family_only_scores_less_than_exact():
+    world = _World(
+        {"A": [_sim("Exact", 0.5), _sim("Family", 0.5)]},
+        {"A": ["pop punk"], "Exact": ["pop punk"], "Family": ["hardcore punk"]},
+    )
+    picks = _by_name(_run(world, [("A", 1.0)], limit=2))
+    assert picks["Exact"].parts.genre_fit == 12
+    assert picks["Family"].parts.genre_fit == 6

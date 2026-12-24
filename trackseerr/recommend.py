@@ -8,7 +8,7 @@ from typing import Any, Collection, Literal, Optional, Sequence
 
 import requests
 
-from trackseerr.artist_genres import memo_artist_genres
+from trackseerr.artist_genres import genre_family, memo_artist_genres
 from trackseerr.discovery_feedback import FeedbackView
 from trackseerr.similar_artists import SimilarArtist, similar_artists
 from trackseerr.storage_common import clean_library_name
@@ -28,11 +28,13 @@ _CONSENSUS_STEP = 8.0
 _CONSENSUS_CAP = 28.0
 _FIT_PER_SEED_GENRE = 12.0
 _FIT_PER_PROFILE_GENRE = 6.0
+_FIT_PER_SEED_FAMILY = 6.0
+_FIT_PER_PROFILE_FAMILY = 3.0
 _FIT_CAP = 45.0
 _NO_GENRE_PENALTY = 15.0
 _OFF_LANE_PENALTY = 25.0
 _PROFILE_GENRE_COUNT = 10
-_TOP_GENRES = 3
+_TOP_GENRES = 5
 _SEED_ERRORS = (requests.RequestException, ValueError)
 
 
@@ -142,6 +144,17 @@ def _top_keys(genres: Sequence[str]) -> set[str]:
     return {genre_key(g) for g in genres[:_TOP_GENRES] if genre_key(g)}
 
 
+def _families(keys: Collection[str]) -> set[str]:
+    return {f for k in keys if (f := genre_family(k))}
+
+
+def _overlap(keys: set[str], other: set[str]) -> tuple[int, int]:
+    """(exact shared genres, shared families not already covered by an exact match)."""
+    exact = keys & other
+    family_only = (_families(keys) & _families(other)) - _families(exact)
+    return len(exact), len(family_only)
+
+
 @dataclass
 class _Ctx:
     db: Any
@@ -159,7 +172,9 @@ def _rate(cand: _Cand, genres: list[str], seed_keys: set[str], ctx: _Ctx, relax:
     if any(genre_key(g) in hidden for g in genres):
         return None
     keys = _top_keys(genres)
-    in_seed, in_profile = len(keys & seed_keys), len(keys & ctx.profile_keys)
+    seed_exact, seed_fam = _overlap(keys, seed_keys)
+    prof_exact, prof_fam = _overlap(keys, ctx.profile_keys)
+    in_seed, in_profile = seed_exact + seed_fam, prof_exact + prof_fam
     penalty = 0.0
     if not keys:
         penalty = _NO_GENRE_PENALTY
@@ -167,7 +182,11 @@ def _rate(cand: _Cand, genres: list[str], seed_keys: set[str], ctx: _Ctx, relax:
         if not relax:
             return None
         penalty = _OFF_LANE_PENALTY
-    fit = min(_FIT_CAP, _FIT_PER_SEED_GENRE * in_seed + _FIT_PER_PROFILE_GENRE * in_profile)
+    fit = min(
+        _FIT_CAP,
+        _FIT_PER_SEED_GENRE * seed_exact + _FIT_PER_SEED_FAMILY * seed_fam
+        + _FIT_PER_PROFILE_GENRE * prof_exact + _FIT_PER_PROFILE_FAMILY * prof_fam,
+    )
     ms, mf, mc = ctx.mode
     parts = ScoreParts(
         similarity=cand.similarity * ms, genre_fit=fit * mf, consensus=cand.consensus * mc, lane_penalty=penalty,

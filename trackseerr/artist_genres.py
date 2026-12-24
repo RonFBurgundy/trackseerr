@@ -87,3 +87,42 @@ def memo_artist_genres(
 def genres_hit(genres: list[str], wanted: set[str], top_n: int = 3) -> bool:
     """True when any of the artist's first ``top_n`` genres is in ``wanted`` (a set of ``genre_key`` names)."""
     return any(genre_key(g) in wanted for g in genres[:top_n])
+
+
+_FAMILY_TERMS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("punk", ("punk", "hardcore", "emo", "screamo", "oi")),
+    ("metal", ("metal", "metalcore", "deathcore", "djent", "grindcore")),
+    ("hip hop", ("hip hop", "rap", "trap", "drill", "grime", "boom bap")),
+    ("soul", ("r&b", "rnb", "soul", "funk", "neo soul", "motown")),
+    (
+        "electronic",
+        (
+            "house", "techno", "trance", "dubstep", "drum and bass", "drum & bass", "jungle", "breakbeat",
+            "garage", "electro", "electronic", "edm", "idm", "ambient", "synthwave", "disco", "big beat", "drumstep",
+        ),
+    ),
+    ("jazz", ("jazz", "swing", "bebop")),
+    ("blues", ("blues",)),
+    ("folk", ("folk", "singer songwriter")),
+    ("country", ("country", "americana", "bluegrass")),
+    ("reggae", ("reggae", "ska", "dub", "dancehall")),
+    ("latin", ("latin", "reggaeton", "salsa", "cumbia")),
+    ("classical", ("classical", "baroque", "opera", "orchestral")),
+    ("rock", ("rock", "grunge", "shoegaze")),
+    ("pop", ("pop",)),
+    ("indie", ("indie",)),
+)
+_FAMILIES: tuple[tuple[str, tuple[str, ...]], ...] = tuple(
+    (family, tuple(f" {genre_key(t)} " for t in terms)) for family, terms in _FAMILY_TERMS
+)
+
+
+def genre_family(genre: str) -> Optional[str]:
+    """The broad family a genre belongs to ("pop punk" -> "punk"), or None when it matches no family term."""
+    padded = f" {genre_key(genre)} "
+    if not padded.strip():
+        return None
+    for family, terms in _FAMILIES:
+        if any(term in padded for term in terms):
+            return family
+    return None

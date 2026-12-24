@@ -89,3 +89,16 @@ def test_genres_hit_top3_only():
     assert genres_hit(["pop", "rock", "Metal"], wanted)
     assert not genres_hit(["pop", "rock", "disco", "metal"], wanted)
     assert not genres_hit([], wanted)
+
+
+def test_genre_family_examples():
+    from trackseerr.artist_genres import genre_family
+
+    cases = {
+        "pop punk": "punk", "hardcore punk": "punk", "punk rock": "punk", "dance-pop": "pop",
+        "east coast hip hop": "hip hop", "metalcore": "metal", "deep house": "electronic",
+        "nu disco": "electronic", "art rock": "rock", "chamber pop": "pop", "R&B": "soul",
+        "Drum and Bass": "electronic", "unknown thing": None, "": None,
+    }
+    for genre, family in cases.items():
+        assert genre_family(genre) == family, genre
