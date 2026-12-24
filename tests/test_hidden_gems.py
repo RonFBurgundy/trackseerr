@@ -1,5 +1,6 @@
 """Hidden gems engine: niche seeds, rare-overlap weighting, quality floor, never-heard filter, event log."""
 
+import dataclasses
 import datetime
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -333,3 +334,12 @@ def test_prune_throttled(db):
 
 def test_played_is_not_a_learned_signal():
     assert "played" not in hg._POSITIVE_EVENTS
+
+
+def test_famous_by_wikipedia_never_a_gem(db, world):
+    famous = _pick("Famous Rapper", listeners=3_000)
+    famous = dataclasses.replace(famous, wiki_langs=30)
+    quiet = _many(8, listeners=1000)
+    world.picks = quiet + [famous]
+    names = {g["name"] for g in _build(db)}
+    assert "Famous Rapper" not in names and len(names) == 8

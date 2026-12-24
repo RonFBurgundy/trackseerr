@@ -59,6 +59,16 @@ def pytest_configure(config):
 
 
 @pytest.fixture(autouse=True)
+def _stub_wikipedia_reach(request, monkeypatch):
+    """Keep fame lookups off MusicBrainz and Wikidata; test_artist_fame exercises the real ones."""
+    if request.module.__name__.endswith("test_artist_fame"):
+        return
+    from trackseerr import artist_fame
+
+    monkeypatch.setattr(artist_fame, "_wiki_langs", lambda db, mbids: {})
+
+
+@pytest.fixture(autouse=True)
 def _drain_background_builds():
     """Let For Me / taste map background builds finish so their threads never outlive the test
     (leaked threads would call patched global clocks like time.monotonic in later tests)."""

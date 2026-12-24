@@ -19,6 +19,7 @@ import requests
 
 from trackseerr import recommend
 from trackseerr.artist_genres import genre_neighbours, genres_adjacent, memo_artist_genres
+from trackseerr.artist_fame import fame as fame_of
 from trackseerr.artist_popularity import listener_counts
 from trackseerr.discovery_feedback import FeedbackView
 from trackseerr.for_me import _RELATED_FETCH_LIMIT, _RowCtx, _library_clean_names
@@ -33,6 +34,7 @@ logger = logging.getLogger(__name__)
 GEMS_MAX_LISTENERS = 25_000  # ListenBrainz total_user_count; Radiohead is about 461k
 GEMS_RELAXED_MAX_LISTENERS = 60_000
 GEMS_MIN_ITEMS = 6
+GEMS_MAX_WIKI_LANGS = 15  # an artist with an article in this many Wikipedia languages is never a hidden gem
 MAX_NICHE_SEEDS = 15
 MIN_NICHE_SEEDS = 4
 SHOWN_REST_AFTER = 3
@@ -234,6 +236,8 @@ def _select(
         for score, pick in scored:
             if pick.listeners is None or pick.listeners > cap or pick.parts.genre_fit <= 0:
                 continue
+            if pick.wiki_langs is not None and pick.wiki_langs >= GEMS_MAX_WIKI_LANGS:
+                continue
             if lane is not None and not lane(pick):
                 continue
             if floor.passes(pick):
@@ -290,6 +294,7 @@ def _neighbour_gems(
     if not found:
         return []
     counts = listener_counts(db, [a.mbid for a in found])
+    fames = fame_of(db, [a.mbid for a in found], users=counts)
     profile_genres = [g for g, _w in ctx.profile_genres[:PROFILE_GENRE_TOP]]
     top = max(a.score for a in found) or 1.0
     low, high = score_range
@@ -297,6 +302,9 @@ def _neighbour_gems(
     for art in found:
         listeners = counts.get(art.mbid)
         if listeners is None or listeners > cap:
+            continue
+        info = fames.get(art.mbid)
+        if info is not None and info.wiki_langs is not None and info.wiki_langs >= GEMS_MAX_WIKI_LANGS:
             continue
         genres = memo_artist_genres(ctx.genre_memo, db, art.name, art.mbid, library_only=ctx.cache_only)
         if not genres or not genres_adjacent(genres, profile_genres):

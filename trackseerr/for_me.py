@@ -20,6 +20,7 @@ from trackseerr.api.routes.discovery import _gateway_core_client
 from trackseerr.clients.discovery import DiscoveryUpstreamError
 from trackseerr.clients.import_lists.base import ImportListItem
 from trackseerr.clients.lidarr import LidarrApiError
+from trackseerr.artist_fame import fame as fame_of
 from trackseerr.artist_popularity import listener_counts
 from trackseerr.artist_genres import artist_genres, genres_adjacent, genres_hit, memo_artist_genres
 from trackseerr.clients.import_lists.base import ImportListError
@@ -1266,6 +1267,7 @@ _FURTHER_LANE_GENRES = 5
 _FURTHER_TASTE_ARTISTS = 30
 _FURTHER_CEILING_MIN = 5_000
 _FURTHER_CEILING_MAX = 80_000
+_FURTHER_ALWAYS_DROP_WIKI_LANGS = 25  # this many Wikipedia languages: never "further out"
 
 
 def _first_hop_seeds(ctx: _RowCtx) -> list[recommend.Pick]:
@@ -1297,6 +1299,13 @@ def _further_ceiling(db: Any, profile: TasteProfile) -> int:
         return _FURTHER_CEILING_MAX
     pct = counts[int(0.6 * (len(counts) - 1))]
     return max(_FURTHER_CEILING_MIN, min(_FURTHER_CEILING_MAX, pct))
+
+
+def _further_fame_ceiling(db: Any, profile: TasteProfile) -> Optional[float]:
+    """Fame ceiling for "Further out": the 60th percentile fame score of the user's own artists; None when unknown."""
+    mbids = [m for m in (_cached_mbid(db, n, None) for n, _w in profile.artists[:_FURTHER_TASTE_ARTISTS]) if m]
+    scores = sorted(f.score for f in fame_of(db, mbids).values()) if mbids else []
+    return scores[int(0.6 * (len(scores) - 1))] if scores else None
 
 
 def _build_further_row(
@@ -1341,6 +1350,12 @@ def _build_further_row(
     ]
     ceiling = _further_ceiling(db, profile)
     picks = [p for p in picks if p.listeners is not None and p.listeners <= ceiling]
+    fame_ceiling = _further_fame_ceiling(db, profile)
+    picks = [
+        p for p in picks
+        if not (p.wiki_langs is not None and p.wiki_langs >= _FURTHER_ALWAYS_DROP_WIKI_LANGS)
+        and not (fame_ceiling is not None and p.fame is not None and p.fame > fame_ceiling)
+    ]
     picks.sort(key=lambda p: (-p.parts.total, p.name.lower()))
     if len(picks) < _FURTHER_MIN_ITEMS:
         return None

@@ -11,6 +11,7 @@ from typing import Any, Callable, Collection, Literal, Optional, Sequence
 import requests
 
 from trackseerr.artist_genres import artist_type, genre_family, genre_neighbours, memo_artist_genres
+from trackseerr.artist_fame import USERS_REF, fame as fame_of
 from trackseerr.artist_popularity import listener_counts
 from trackseerr.discovery_feedback import FeedbackView
 from trackseerr.similar_artists import SimilarArtist, _cached_mbid, similar_artists
@@ -91,6 +92,8 @@ class Pick:
     genres: tuple[str, ...]
     parts: ScoreParts
     listeners: Optional[int] = None
+    fame: Optional[float] = None  # artist_fame score 0..1 (users + Wikipedia reach)
+    wiki_langs: Optional[int] = None
 
 
 @dataclass
@@ -419,31 +422,40 @@ def _supporting_keys(cand: _Cand, ctx: _Ctx) -> set[str]:
     return keys
 
 
-def _popularity_terms(users: Optional[int], median_log: float, mode: str) -> tuple[float, float]:
-    """``(novelty, popularity_penalty)`` for a listener count; unknown counts sit at the median (no penalty)."""
+_FAME_LOG_SCALE = math.log10(USERS_REF + 1)  # a fame score of 1.0 sits where USERS_REF listeners would
+
+
+def _popularity_terms(log_users: Optional[float], median_log: float, mode: str) -> tuple[float, float]:
+    """``(novelty, popularity_penalty)`` for a log10-listener-scale fame; unknown sits at the median (no penalty)."""
     novelty_mult, penalty_mult = _POPULARITY_MULTIPLIERS.get(mode, _POPULARITY_MULTIPLIERS["balanced"])
-    log_users = math.log10(users + 1) if users is not None else median_log
+    log_users = log_users if log_users is not None else median_log
     raw = min(_POPULARITY_CAP, max(0.0, _POPULARITY_SLOPE * (log_users - median_log)))
     novelty = min(_POPULARITY_CAP, max(0.0, _POPULARITY_CAP - raw)) * _NOVELTY_SHARE
     return novelty * novelty_mult, raw * penalty_mult
 
 
 def _apply_popularity(db: Any, picks: list[Pick], mode: str) -> list[Pick]:
-    """Re-score ``picks`` with their ListenBrainz listener counts (one batched lookup)."""
-    counts = listener_counts(db, [p.mbid for p in picks if p.mbid]) if picks else {}
-    logs = [math.log10(counts[p.mbid] + 1) for p in picks if p.mbid and p.mbid in counts]
+    """Re-score ``picks`` by fame (ListenBrainz listeners and Wikipedia reach; one batched lookup of each)."""
+    mbids = [p.mbid for p in picks if p.mbid]
+    counts = listener_counts(db, mbids) if picks else {}
+    fames = fame_of(db, mbids, users=counts) if mbids else {}
+    logs = [fames[m].score * _FAME_LOG_SCALE for m in mbids if m in fames]
     median_log = statistics.median(logs) if logs else 0.0
     out: list[Pick] = []
     for pick in picks:
         users = counts.get(pick.mbid) if pick.mbid else None
-        novelty, penalty = _popularity_terms(users, median_log, mode)
+        info = fames.get(pick.mbid) if pick.mbid else None
+        novelty, penalty = _popularity_terms(info.score * _FAME_LOG_SCALE if info else None, median_log, mode)
         old = pick.parts
         parts = replace(
             old,
             total=old.similarity + old.genre_fit + old.consensus - old.lane_penalty + novelty - penalty + old.cf + old.feedback + old.fresh,
             novelty=novelty, popularity_penalty=penalty,
         )
-        out.append(replace(pick, parts=parts, listeners=users))
+        out.append(replace(
+            pick, parts=parts, listeners=users,
+            fame=info.score if info else None, wiki_langs=info.wiki_langs if info else None,
+        ))
     return out
 
 
