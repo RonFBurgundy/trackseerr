@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import re
+import sqlite3
 import threading
 from typing import Any, Literal, Optional
 
@@ -28,6 +29,7 @@ CACHE_TTL_SECONDS = 6 * 3600
 NEGATIVE_TTL_SECONDS = 20 * 60
 REQUEST_TIMEOUT = 10.0
 MB_LOOKUP_BUDGET = 40
+MB_FAILURE_SHARE = 0.2  # more failed lookups than this means MusicBrainz was down: cache the chart briefly
 FEED_LIMIT_MAX = 100
 _COUNTRY_RE = re.compile(r"^[a-z]{2}$")
 _CAA_RG_COVER = "https://coverartarchive.org/release-group/{}/front-250"
@@ -87,7 +89,8 @@ def _artist_matches(credit: Any, artist: str) -> bool:
     return bool(target) and clean_library_name(str(credit or "")) == target
 
 
-def _search(enricher: Any, kind: str, artist: str, title: str) -> list[dict[str, Any]]:
+def _search(enricher: Any, kind: str, artist: str, title: str) -> Optional[list[dict[str, Any]]]:
+    """MusicBrainz hits, ``[]`` for no hit, or None when the lookup itself failed (outage, rate limit)."""
     try:
         if kind == "albums":
             found = enricher.search_release_groups(artist, title, limit=5)
@@ -95,15 +98,31 @@ def _search(enricher: Any, kind: str, artist: str, title: str) -> list[dict[str,
             found = enricher.search_recordings(artist, title, limit=5)
     except (requests.RequestException, ValueError) as exc:
         logger.warning("Apple chart MusicBrainz lookup failed for '%s - %s': %s", artist, title, exc)
-        return []
-    return [r for r in (found or []) if isinstance(r, dict) and r.get("id")]
+        return None
+    if found is None:
+        return None
+    return [r for r in found if isinstance(r, dict) and r.get("id")]
 
 
 def _confident_hit(hits: list[dict[str, Any]], artist: str, title: str) -> Optional[dict[str, Any]]:
-    for hit in hits:
-        if _artist_matches(hit.get("artist_credit"), artist) and titles_match(hit.get("title"), title):
+    matches = [
+        h for h in hits if _artist_matches(h.get("artist_credit"), artist) and titles_match(h.get("title"), title)
+    ]
+    for hit in matches:
+        if hit.get("primary_type") == "Album":
             return hit
-    return None
+    return matches[0] if matches else None
+
+
+def _simplified_title(kind: str, title: str) -> Optional[str]:
+    """``title`` cut before its first edition/version tail (" (", " [", and " - " for songs), or None if it has none."""
+    cuts = [i for i in (title.find(" ("), title.find(" [")) if i > 0]
+    if kind == "songs" and title.find(" - ") > 0:
+        cuts.append(title.find(" - "))
+    if not cuts:
+        return None
+    short = title[: min(cuts)].strip()
+    return short or None
 
 
 def _card(kind: Kind, entry: dict[str, Any], hit: Optional[dict[str, Any]]) -> dict[str, Any]:
@@ -138,22 +157,45 @@ def _card(kind: Kind, entry: dict[str, Any], hit: Optional[dict[str, Any]]) -> d
     return card
 
 
-def _build_cards(db: Any, kind: Kind, entries: list[dict[str, Any]], enricher: Any) -> list[dict[str, Any]]:
+def _lookup(enricher: Any, kind: Kind, artist: str, title: str, budget: int) -> tuple[Optional[dict[str, Any]], int, int]:
+    """(hit, searches used, searches that failed): one search, plus one retry without an edition tail on no hit."""
+    used = failed = 0
+    attempts = [title]
+    short = _simplified_title(kind, title)
+    if short and short != title:
+        attempts.append(short)
+    for attempt in attempts:
+        if used >= budget:
+            break
+        used += 1
+        hits = _search(enricher, kind, artist, attempt)
+        if hits is None:
+            failed += 1
+            break
+        hit = _confident_hit(hits, artist, attempt)
+        if hit is not None:
+            return hit, used, failed
+    return None, used, failed
+
+
+def _build_cards(
+    db: Any, kind: Kind, entries: list[dict[str, Any]], enricher: Any
+) -> tuple[list[dict[str, Any]], float]:
+    """Cards plus the share of MusicBrainz lookups that failed outright (0.0 when none were made)."""
     cards: list[dict[str, Any]] = []
     seen: set[str] = set()
-    lookups = 0
+    lookups = failures = 0
     for entry in entries:
         artist, title = str(entry["artistName"]).strip(), str(entry["name"]).strip()
-        hit: Optional[dict[str, Any]] = None
-        if lookups < MB_LOOKUP_BUDGET:
-            lookups += 1
-            hit = _confident_hit(_search(enricher, kind, artist, title), artist, title)
+        hit, used, failed = _lookup(enricher, kind, artist, title, MB_LOOKUP_BUDGET - lookups)
+        lookups += used
+        failures += failed
         card = _card(kind, entry, hit)
         if card["id"] in seen:
             continue
         seen.add(card["id"])
         cards.append(card)
-    return cards
+    return cards, (failures / lookups if lookups else 0.0)
 
 
 def cached_chart(db: Any, country: str, kind: Kind) -> Optional[list[dict[str, Any]]]:
@@ -179,16 +221,18 @@ def chart(
     if not entries:
         store.put(key, _CACHE_KIND, [], NEGATIVE_TTL_SECONDS)
         return []
-    cards = _build_cards(db, kind, entries[:limit], enricher or get_shared_enricher(db))
-    store.put(key, _CACHE_KIND, cards, CACHE_TTL_SECONDS)
+    cards, failed_share = _build_cards(db, kind, entries[:limit], enricher or get_shared_enricher(db))
+    outage = failed_share > MB_FAILURE_SHARE
+    store.put(key, _CACHE_KIND, cards, NEGATIVE_TTL_SECONDS if outage else CACHE_TTL_SECONDS)
     return cards
 
 
 def _run_build(db: Any, country: str, kind: Kind) -> None:
     try:
         chart(db, country, kind)
-    except (requests.RequestException, ValueError, KeyError, TypeError) as exc:
+    except (requests.RequestException, ValueError, KeyError, TypeError, sqlite3.Error, AttributeError, OSError) as exc:
         logger.warning("Apple chart %s/%s build failed: %s", country, kind, exc)
+        MbMetadataStore(db).put(_cache_key(country, kind), _CACHE_KIND, [], NEGATIVE_TTL_SECONDS)
     finally:
         with _building_lock:
             _building.discard((country, kind))

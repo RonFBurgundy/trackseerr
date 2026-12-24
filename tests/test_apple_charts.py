@@ -141,3 +141,85 @@ def test_rows_for_user_cache_only(db):
     rows = apple_charts.rows_for_user(db, user["id"])
     assert [r["key"] for r in rows] == ["hot", "hot_songs"]
     assert rows[0]["title"] == "What's hot"
+
+
+def _entry(artist, name):
+    return {"artistName": artist, "name": name, "id": "1", "artworkUrl100": "https://i/100x100bb.jpg"}
+
+
+def _tail_enricher(known: dict, calls: list):
+    """Matches only exact titles in ``known`` ({title: primary_type}); records every searched title."""
+    enricher = MagicMock()
+
+    def search(artist, title, limit=5):
+        calls.append(title)
+        if title in known:
+            return [{"id": "rg-" + title, "title": title, "artist_credit": artist, "artist_ids": ["a"],
+                     "is_various": False, "primary_type": known[title]}]
+        return []
+
+    enricher.search_release_groups.side_effect = search
+    return enricher
+
+
+def test_apple_album_matches_after_dropping_edition_tail():
+    titles = [
+        "Wish (Deluxe 10th Anniversary Edition)",
+        "Rudolph (Snowman Deluxe Edition)",
+        "A Charlie Brown Christmas (Original 1965 TV Soundtrack) [2022 Mix]",
+        "Plain Album",
+    ]
+    base = ["Wish", "Rudolph", "A Charlie Brown Christmas", "Plain Album"]
+    calls: list = []
+    enricher = _tail_enricher({t: "Album" for t in base}, calls)
+    entries = [_entry("Artist", t) for t in titles]
+    cards, failed = apple_charts._build_cards(None, "albums", entries, enricher)
+    assert all(c["id"].startswith("musicbrainz:release-group:") for c in cards)
+    assert len(cards) == 4 and failed == 0.0
+
+
+def test_apple_song_matches_after_dropping_dash_tail():
+    enricher = MagicMock()
+    enricher.search_recordings.side_effect = lambda a, t, limit=5: (
+        [{"id": "r1", "title": "Song", "artist_credit": a, "release_groups": []}] if t == "Song" else []
+    )
+    cards, _ = apple_charts._build_cards(None, "songs", [_entry("Artist", "Song - Single Version")], enricher)
+    assert cards[0]["id"] == "musicbrainz:recording:r1"
+
+
+def test_apple_retry_still_requires_artist_match():
+    enricher = MagicMock()
+    enricher.search_release_groups.return_value = [
+        {"id": "x", "title": "Wish", "artist_credit": "Someone Else", "artist_ids": [], "is_various": False}
+    ]
+    cards, _ = apple_charts._build_cards(None, "albums", [_entry("Artist", "Wish (Deluxe Edition)")], enricher)
+    assert cards[0]["id"].startswith("apple:album:")
+    assert enricher.search_release_groups.call_count == 2
+
+
+def test_apple_retry_counts_against_budget():
+    calls: list = []
+    enricher = _tail_enricher({}, calls)
+    entries = [_entry("Artist", f"Title {i} (Deluxe)") for i in range(30)]
+    apple_charts._build_cards(None, "albums", entries, enricher)
+    assert len(calls) == apple_charts.MB_LOOKUP_BUDGET
+
+
+def test_mb_outage_caches_chart_briefly(db):
+    enricher = MagicMock()
+    enricher.search_release_groups.return_value = None
+    with patch("trackseerr.apple_charts.requests.get", return_value=_resp(_feed(5))):
+        apple_charts.chart(db, "us", "albums", enricher=enricher)
+    row = db.conn.execute("SELECT fetched_at, expires_at FROM mb_metadata_cache WHERE cache_key LIKE 'apple_chart%'").fetchone()
+    from datetime import datetime
+    ttl = (datetime.fromisoformat(row["expires_at"]) - datetime.fromisoformat(row["fetched_at"])).total_seconds()
+    assert ttl <= apple_charts.NEGATIVE_TTL_SECONDS + 5
+
+
+def test_build_failure_negative_cached(db):
+    import sqlite3
+    with patch("trackseerr.apple_charts.chart", side_effect=sqlite3.OperationalError("locked")):
+        apple_charts._building.add(("us", "albums"))
+        apple_charts._run_build(db, "us", "albums")
+    assert apple_charts.cached_chart(db, "us", "albums") == []
+    assert ("us", "albums") not in apple_charts._building

@@ -59,7 +59,9 @@ def _enabled(db: Optional[Any], key: str, env_name: str) -> bool:
     try:
         value = bool(db.get_media_management_settings().get(key, True))
     except Exception as exc:  # noqa: BLE001 - a settings read must never take discovery down; fail open and say why
-        logger.warning("Could not read %s, leaving the fallback on: %s", key, exc)
+        logger.warning("Could not read %s, leaving the fallback on (retrying in %ds): %s", key, int(CACHE_SECONDS), exc)
+        with _lock:
+            _cache.setdefault(db, {})[key] = (now, True)
         return True
     with _lock:
         _cache.setdefault(db, {})[key] = (now, value)

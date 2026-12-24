@@ -51,7 +51,7 @@ def _owned_names(db: Any, user_id: Optional[str]) -> set[str]:
     except sqlite3.Error as exc:
         logger.warning("chart_personal: could not read library or favourites: %s", exc)
     names.discard("")
-    return names
+    return names - _VARIOUS  # the compilations pseudo-artist is never an artist the user owns or follows
 
 
 def _top_genres(db: Any, user_id: Optional[str]) -> list[str]:
@@ -94,7 +94,8 @@ class _Ctx:
         self.memo: dict[str, list[str]] = {}
 
     def is_owned(self, item: dict[str, Any]) -> bool:
-        return clean_library_name(str(item.get("artist") or "")) in self.owned
+        name = clean_library_name(str(item.get("artist") or ""))
+        return name not in _VARIOUS and name in self.owned
 
     def fame_of(self, item: dict[str, Any]) -> float:
         mbid = _artist_mbid(item)
@@ -200,16 +201,27 @@ def shape_chart(
 
 
 def fill_covers(discovery: Any, items: list[dict[str, Any]], budget: int = COVER_BUDGET) -> list[dict[str, Any]]:
-    """Fill in a Deezer cover for up to ``budget`` items that have no Cover Art Archive image (Deezer on only)."""
-    resolver = getattr(discovery, "deezer_cover", None)
-    if resolver is None:
+    """Fill in cached Deezer covers (Deezer on only); uncached ones are queued for a background warmer.
+
+    Request-path safe: reads the persistent cache only and never calls Deezer itself, so a miss shows
+    its placeholder this time and the cover on the next feed load.
+    """
+    reader = getattr(discovery, "cached_deezer_cover", None)
+    if reader is None:
         return items
     out: list[dict[str, Any]] = []
+    misses: list[tuple[str, str]] = []
     for it in items:
-        if budget > 0 and (not it.get("cover_url") or it.get("_lb_nocover")) and it.get("artist"):
-            budget -= 1
-            cover = resolver(str(it.get("artist")), str(it.get("album") or it.get("title") or ""))
+        if (not it.get("cover_url") or it.get("_lb_nocover")) and it.get("artist"):
+            artist, title = str(it["artist"]), str(it.get("album") or it.get("title") or "")
+            res = reader(artist, title)
+            known, cover = res if isinstance(res, tuple) and len(res) == 2 else (True, None)
             if isinstance(cover, str) and cover:
                 it = {**it, "cover_url": cover}
+            elif not known and len(misses) < budget:
+                misses.append((artist, title))
         out.append(it)
+    warm = getattr(discovery, "warm_deezer_covers", None)
+    if misses and warm is not None:
+        warm(misses, budget)
     return out

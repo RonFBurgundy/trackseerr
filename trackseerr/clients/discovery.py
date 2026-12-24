@@ -4,6 +4,7 @@ from collections import deque
 import concurrent.futures
 import copy
 import logging
+import sqlite3
 import threading
 import time
 from typing import TYPE_CHECKING, Any, Optional
@@ -44,6 +45,12 @@ def _caa_cover(entry: dict[str, Any]) -> Optional[str]:
     if isinstance(caa_id, int) and not isinstance(caa_id, bool):
         return f"{_CAA_RELEASE_URL}/{release_mbid}/{caa_id}-250.jpg"
     return f"{_CAA_RELEASE_URL}/{release_mbid}/front-250"
+
+
+def _lb_nocover(entry: dict[str, Any]) -> bool:
+    """True when the row has no usable ``caa_id`` (a ``front-250`` URL may 404, so a cover fallback may fill it)."""
+    caa_id = entry.get("caa_id")
+    return not isinstance(caa_id, int) or isinstance(caa_id, bool)
 
 
 def _lb_artist_ref(entry: dict[str, Any]) -> Optional[str]:
@@ -422,7 +429,7 @@ class DiscoveryClient:
             if not mbid or not title:
                 continue
             album = str(entry.get("release_name") or "").strip() or None
-            tracks.append(
+            card = (
                 DiscoveryItem(
                     id=f"musicbrainz:recording:{mbid}",
                     item_type="track",
@@ -433,13 +440,15 @@ class DiscoveryClient:
                     artist_discovery_id=_lb_artist_ref(entry),
                 ).to_dict()
             )
+            card["_lb_nocover"] = _lb_nocover(entry)
+            tracks.append(card)
         albums: list[dict[str, Any]] = []
         for entry in self._lb_sitewide("release_groups"):
             mbid = str(entry.get("release_group_mbid") or "").strip()
             title = str(entry.get("release_group_name") or "").strip()
             if not mbid or not title:
                 continue
-            albums.append(
+            card = (
                 DiscoveryItem(
                     id=f"musicbrainz:release-group:{mbid}",
                     item_type="album",
@@ -450,6 +459,8 @@ class DiscoveryClient:
                     artist_discovery_id=_lb_artist_ref(entry),
                 ).to_dict()
             )
+            card["_lb_nocover"] = _lb_nocover(entry)
+            albums.append(card)
         items: list[dict[str, Any]] = []
         for idx in range(max(len(tracks), len(albums))):
             if idx < len(tracks):
@@ -499,7 +510,7 @@ class DiscoveryClient:
             # Private ranking hints for chart_personal (stripped before the card leaves the API).
             tags = row.get("release_tags")
             card["_lb_listens"] = _lb_listens(row)
-            card["_lb_nocover"] = not isinstance(row.get("caa_id"), int) or isinstance(row.get("caa_id"), bool)
+            card["_lb_nocover"] = _lb_nocover(row)
             card["_lb_type"] = str(row.get("release_group_primary_type") or "")
             secondary = row.get("release_group_secondary_type")
             if isinstance(secondary, str):
@@ -510,22 +521,72 @@ class DiscoveryClient:
         self._lb_store_put(_LB_NEW_RELEASES_KEY, "lb_new_releases", items)
         return items
 
+    @staticmethod
+    def _cover_key(artist: str, title: str) -> str:
+        return f"deezer_cover:v1:{artist.casefold()}:{title.casefold()}"
+
+    def cached_deezer_cover(self, artist: str, title: str) -> tuple[bool, Optional[str]]:
+        """Cache-only Deezer cover read for request paths: ``(known, cover)``; never makes a network call."""
+        if not fallback_sources.deezer_enabled(self._db):
+            return True, None
+        key = self._cover_key(artist, title)
+        if self._store is not None:
+            hit, data = self._store.get(key)
+            if hit and isinstance(data, str):
+                return True, data or None
+            return False, None
+        cached = self._get_cached(key)
+        return (True, cached or None) if cached is not None else (False, None)
+
+    def warm_deezer_covers(self, pairs: list[tuple[str, str]], limit: int = 10) -> bool:
+        """Start one background thread that resolves up to ``limit`` covers; False if one is already running."""
+        todo = pairs[:limit]
+        if not todo or not fallback_sources.deezer_enabled(self._db):
+            return False
+        with self._lock:
+            if getattr(self, "_cover_warming", False):
+                return False
+            self._cover_warming = True
+
+        def run() -> None:
+            try:
+                for artist, title in todo:
+                    try:
+                        self.deezer_cover(artist, title)
+                    except (requests.RequestException, ValueError, sqlite3.Error) as exc:
+                        logger.warning("Deezer cover warm failed for '%s - %s': %s", artist, title, exc)
+            finally:
+                with self._lock:
+                    self._cover_warming = False
+
+        try:
+            threading.Thread(target=run, name="deezer-cover-warm", daemon=True).start()
+        except RuntimeError as exc:
+            logger.warning("Failed to start Deezer cover warmer: %s", exc)
+            with self._lock:
+                self._cover_warming = False
+            return False
+        return True
+
     def deezer_cover(self, artist: str, title: str) -> Optional[str]:
-        """Album cover from a Deezer album search for ``artist`` + ``title`` (cached); None while Deezer is off."""
+        """Album cover from a Deezer album search (network on a miss; cached 7 days, misses 1 day). Not for request paths."""
         from trackseerr.lidarr_release import titles_match
 
         if not fallback_sources.deezer_enabled(self._db):
             return None
-        cache_key = f"deezer_cover:{artist.casefold()}:{title.casefold()}"
-        cached = self._get_cached(cache_key)
-        if cached is not None:
-            return cached or None
+        known, cached = self.cached_deezer_cover(artist, title)
+        if known:
+            return cached
+        key = self._cover_key(artist, title)
         cover = ""
         for hit in self._search_deezer(f"{artist} {title}", "album", limit=5):
             if hit.get("cover_url") and titles_match(hit.get("title"), title):
                 cover = str(hit["cover_url"])
                 break
-        self._set_cached(cache_key, cover)
+        if self._store is not None:
+            self._store.put(key, "deezer_cover", cover, 7 * 86400 if cover else 86400)
+        else:
+            self._set_cached(key, cover)
         return cover or None
 
     def search(self, query: str, item_type: str = "all", limit: int = 25) -> list[dict[str, Any]]:

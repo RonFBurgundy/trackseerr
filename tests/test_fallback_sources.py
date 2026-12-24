@@ -113,3 +113,13 @@ def test_playlist_import_not_gated(db: Database, monkeypatch: pytest.MonkeyPatch
         got = DeezerClient().get_playlist_by_id("7")
     client_cls.return_value.get_playlist.assert_called_once_with("7")
     assert got is not None and got.id == "7"
+
+
+def test_settings_read_failure_is_cached_for_a_window(caplog) -> None:
+    db = MagicMock()
+    db.get_media_management_settings.side_effect = RuntimeError("db locked")
+    fallback_sources.reset_cache()
+    assert fallback_sources.deezer_enabled(db) is True
+    assert fallback_sources.deezer_enabled(db) is True
+    assert db.get_media_management_settings.call_count == 1
+    assert sum("Could not read" in r.message for r in caplog.records) == 1

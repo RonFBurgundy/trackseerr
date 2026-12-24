@@ -1,5 +1,6 @@
 """Trending and new releases come from ListenBrainz; Deezer/iTunes only fill in when it returns nothing."""
 
+import time
 from unittest.mock import MagicMock
 
 import pytest
@@ -217,30 +218,76 @@ def test_new_releases_relax_when_short(db):
     assert [i["artist"] for i in out][0] == "A19"  # most listened first
 
 
+def _store_client(db, **kw):
+    return DiscoveryClient(db=db, store=MbMetadataStore(db), **kw)
+
+
 def test_cover_fallback_only_when_deezer_enabled(db):
-    client = DiscoveryClient(db=db)
+    client = _store_client(db)
     client._search_deezer = MagicMock(  # type: ignore[method-assign]
         return_value=[{"title": "T1", "cover_url": "https://dz/c.jpg"}]
     )
+    assert client.deezer_cover("Band", "T1") == "https://dz/c.jpg"
     items = [_card(1, "Band", nocover=True, cover=None)]
-    out = chart_personal.fill_covers(client, items)
-    assert out[0]["cover_url"] == "https://dz/c.jpg"
+    assert chart_personal.fill_covers(client, items)[0]["cover_url"] == "https://dz/c.jpg"  # now cached
     db.update_media_management_settings({"deezer_fallback_enabled": False})
-    client2 = DiscoveryClient(db=db)
+    client2 = _store_client(db)
     client2._search_deezer = MagicMock(return_value=[{"title": "T1", "cover_url": "https://dz/c.jpg"}])  # type: ignore[method-assign]
     out2 = chart_personal.fill_covers(client2, [_card(1, "Band", nocover=True, cover=None)])
     assert out2[0]["cover_url"] is None
     client2._search_deezer.assert_not_called()
 
 
-def test_cover_fallback_budget(db):
-    client = DiscoveryClient(db=db)
+def test_fill_covers_request_path_makes_no_network_call(db):
+    client = _store_client(db)
+    client._search_deezer = MagicMock(return_value=[])  # type: ignore[method-assign]
+    client.warm_deezer_covers = MagicMock(return_value=True)  # type: ignore[method-assign]
+    items = [_card(i, "Band", nocover=True, cover=None) for i in range(15)]
+    out = chart_personal.fill_covers(client, items)
+    client._search_deezer.assert_not_called()
+    assert all(i["cover_url"] is None for i in out)
+    queued = client.warm_deezer_covers.call_args.args[0]
+    assert len(queued) == chart_personal.COVER_BUDGET
+
+
+def test_cover_warmer_fills_cache_for_next_load(db):
+    client = _store_client(db)
     client._search_deezer = MagicMock(  # type: ignore[method-assign]
         side_effect=lambda q, kind, limit=25: [{"title": q.split(" ", 1)[1], "cover_url": "https://dz/c.jpg"}]
     )
-    items = [_card(i, "Band", nocover=True, cover=None) for i in range(15)]
+    items = [_card(i, "Band", nocover=True, cover=None) for i in range(3)]
+    chart_personal.fill_covers(client, items)
+    for _ in range(100):
+        if not getattr(client, "_cover_warming", False):
+            break
+        time.sleep(0.05)
     out = chart_personal.fill_covers(client, items)
-    assert sum(1 for i in out if i["cover_url"]) == chart_personal.COVER_BUDGET
+    assert [i["cover_url"] for i in out] == ["https://dz/c.jpg"] * 3
+
+
+def test_various_artists_in_library_not_owned_for_charts(db):
+    _add_library_artist(db, "Various Artists")
+    good, _ = _filler_set()
+    comp = _card(300, "Various Artists", listens=500, nocover=True)
+    out = chart_personal.shape_chart(db, MagicMock(spec=[]), "new_releases", good + [comp], "u1", personal=True)
+    assert "Various Artists" not in {i["artist"] for i in out}
+    ctx = chart_personal._Ctx(db, "u1", [comp])
+    assert ctx.is_owned(comp) is False
+
+
+def test_trending_coverless_marked():
+    client = DiscoveryClient()
+    client._lb_sitewide = MagicMock(  # type: ignore[method-assign]
+        side_effect=lambda kind: [
+            {"recording_mbid": "r1", "track_name": "T", "artist_name": "A", "caa_release_mbid": "rel", "caa_id": None}
+            if kind == "recordings"
+            else {"release_group_mbid": "g1", "release_group_name": "G", "artist_name": "A", "caa_release_mbid": "rel", "caa_id": 5}
+        ]
+    )
+    items = client._listenbrainz_trending()
+    by_id = {i["id"]: i for i in items}
+    assert by_id["musicbrainz:recording:r1"]["_lb_nocover"] is True
+    assert by_id["musicbrainz:release-group:g1"]["_lb_nocover"] is False
 
 
 def _genre_card(n, artist, tag, listens=5):
