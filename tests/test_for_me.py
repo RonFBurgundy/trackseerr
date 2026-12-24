@@ -484,6 +484,86 @@ def test_release_rows_skip_non_matching_album(db: Database, config: Config, user
     assert item["artist_discovery_id"] == "deezer:artist:27"
 
 
+def _one_calendar_album(db: Database, title: str = "Discovery", **album_extra: Any) -> None:
+    today = datetime.now(timezone.utc).date()
+    art = db.upsert_library_artist({"id": "art-mb", "name": "Daft Punk", "mbid": "artist-mbid-1"})
+    db.upsert_library_album(
+        {
+            "id": "alb-mb",
+            "artist_id": art["id"],
+            "title": title,
+            "release_date": (today + timedelta(days=5)).isoformat(),
+            "total_tracks": 1,
+            **album_extra,
+        }
+    )
+
+
+def test_release_row_uses_catalog_release_group(db: Database, config: Config, user: dict, monkeypatch) -> None:
+    monkeypatch.setattr(for_me, "lastfm_top_tracks", lambda *_a, **_kw: [])
+    monkeypatch.setattr(for_me, "listenbrainz_picks", lambda *_a, **_kw: [])
+    _one_calendar_album(db, mb_release_group_id="rg-cat")
+    searched: list[tuple[str, str]] = []
+    monkeypatch.setattr(for_me, "_mb_search_release_group", lambda _db, a, t: searched.append((a, t)))
+
+    discovery = _mock_discovery()
+    rows = for_me.build_rows(db, config, discovery, user)
+    item = next(r for r in rows if r["key"] == "soon")["items"][0]
+    assert item["id"] == "musicbrainz:release-group:rg-cat"
+    assert item["album_discovery_id"] == "musicbrainz:release-group:rg-cat"
+    assert item["artist_discovery_id"] == "musicbrainz:artist:artist-mbid-1"
+    assert item["cover_url"] == "https://coverartarchive.org/release-group/rg-cat/front-250"
+    assert "library_artist_id" not in item
+    assert searched == []
+    discovery.search.assert_not_called()
+
+
+def test_release_row_mb_search_confident_only(db: Database, config: Config, user: dict, lb_live, monkeypatch) -> None:
+    monkeypatch.setattr(for_me, "lastfm_top_tracks", lambda *_a, **_kw: [])
+    monkeypatch.setattr(for_me, "listenbrainz_picks", lambda *_a, **_kw: [])
+    _one_calendar_album(db)
+    enricher = MagicMock()
+    enricher.search_release_groups.return_value = [
+        {"id": "rg-wrong-artist", "title": "Discovery", "artist_credit": "Someone Else", "artist_ids": ["x"]},
+        {"id": "rg-wrong-title", "title": "Homework", "artist_credit": "Daft Punk", "artist_ids": ["y"]},
+        {"id": "rg-good", "title": "Discovery", "artist_credit": "Daft Punk", "artist_ids": ["a-dp"], "is_various": False},
+    ]
+    from trackseerr import mb_metadata_store
+
+    monkeypatch.setattr(mb_metadata_store, "get_shared_enricher", lambda _db: enricher)
+
+    discovery = _mock_discovery()
+    rows = for_me.build_rows(db, config, discovery, user)
+    item = next(r for r in rows if r["key"] == "soon")["items"][0]
+    assert item["id"] == "musicbrainz:release-group:rg-good"
+    assert item["artist_discovery_id"] == "musicbrainz:artist:a-dp"
+    discovery.search.assert_not_called()
+
+    # No confident hit: the old Deezer search takes over.
+    enricher.search_release_groups.return_value = [
+        {"id": "rg-wrong-artist", "title": "Discovery", "artist_credit": "Someone Else", "artist_ids": ["x"]}
+    ]
+    assert for_me._mb_search_release_group(db, "Daft Punk", "Discovery") is None
+    enricher.search_release_groups.return_value = None  # transient MusicBrainz failure
+    assert for_me._mb_search_release_group(db, "Daft Punk", "Discovery") is None
+
+
+def test_release_row_deezer_fallback(db: Database, config: Config, user: dict, monkeypatch) -> None:
+    monkeypatch.setattr(for_me, "lastfm_top_tracks", lambda *_a, **_kw: [])
+    monkeypatch.setattr(for_me, "listenbrainz_picks", lambda *_a, **_kw: [])
+    _one_calendar_album(db)
+    monkeypatch.setattr(for_me, "_mb_search_release_group", lambda _db, _a, _t: None)
+    discovery = _mock_discovery()
+    discovery.search.side_effect = None
+    discovery.search.return_value = [
+        {"id": "deezer:album:9", "artist": "Daft Punk", "title": "Discovery", "artist_discovery_id": "deezer:artist:27"}
+    ]
+    rows = for_me.build_rows(db, config, discovery, user)
+    item = next(r for r in rows if r["key"] == "soon")["items"][0]
+    assert item["id"] == "deezer:album:9"
+    assert item["artist_discovery_id"] == "deezer:artist:27"
+
+
 def test_search_artist_cached_per_artist_per_build(db: Database) -> None:
     raw_items = [
         ImportListItem(kind="track", external_key="1", artist_name="Repeat Artist", track_title="Track A"),

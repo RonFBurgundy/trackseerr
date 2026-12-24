@@ -68,6 +68,27 @@ def _stub_wikipedia_reach(request, monkeypatch):
     monkeypatch.setattr(artist_fame, "_wiki_langs", lambda db, mbids, *a, **kw: {})
 
 
+@pytest.fixture
+def lb_live():
+    """Request this fixture to keep the real ListenBrainz/MusicBrainz discovery lookups (see the autouse stub)."""
+    return True
+
+
+@pytest.fixture(autouse=True)
+def _stub_listenbrainz_discovery_network(request, monkeypatch):
+    """Keep Discover charts, fresh releases and release-row MusicBrainz searches off the network in tests.
+
+    Tests that exercise the real lookups request the ``lb_live`` fixture."""
+    if "lb_live" in request.fixturenames:
+        return
+    from trackseerr import for_me
+    from trackseerr.clients.discovery import DiscoveryClient
+
+    monkeypatch.setattr(DiscoveryClient, "_lb_sitewide", lambda self, kind: [])
+    monkeypatch.setattr(DiscoveryClient, "_lb_fresh_releases", lambda self: [])
+    monkeypatch.setattr(for_me, "_mb_search_release_group", lambda db, artist, title: None)
+
+
 @pytest.fixture(autouse=True)
 def _drain_background_builds():
     """Let For Me / taste map background builds finish so their threads never outlive the test

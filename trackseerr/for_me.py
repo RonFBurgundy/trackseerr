@@ -544,18 +544,97 @@ def resolve_album_discovery_id(discovery: Any, artist: str, title: str) -> Optio
     return str(matched["id"]) if matched is not None else None
 
 
+_CAA_RELEASE_GROUP_COVER = "https://coverartarchive.org/release-group/{}/front-250"
+
+
+def _catalog_release_groups(db: Any, entries: list[dict[str, Any]]) -> dict[str, tuple[str, Optional[str]]]:
+    """``{library album id: (release group MBID, artist MBID)}`` for calendar entries the native catalog already links.
+
+    Lidarr-mode ids are not catalog ids, so this is empty there.
+    """
+    if get_library_mode(db) == MODE_LIDARR:
+        return {}
+    prefix = "library:album:"
+    ids = sorted({str(e["id"])[len(prefix):] for e in entries if str(e.get("id") or "").startswith(prefix)})
+    found: dict[str, tuple[str, Optional[str]]] = {}
+    try:
+        with db._lock:
+            for start in range(0, len(ids), 500):
+                chunk = ids[start : start + 500]
+                marks = ",".join("?" for _ in chunk)
+                rows = db.conn.execute(
+                    "SELECT al.id, al.mb_release_group_id, ar.mbid FROM library_albums al "
+                    f"LEFT JOIN library_artists ar ON ar.id = al.artist_id WHERE al.id IN ({marks})",
+                    chunk,
+                ).fetchall()
+                for row in rows:
+                    rg = str(row[1] or "").strip()
+                    if rg:
+                        found[str(row[0])] = (rg, str(row[2] or "").strip() or None)
+    except sqlite3.Error as exc:
+        logger.warning("Could not read catalog release groups for For Me release rows: %s", exc)
+    return found
+
+
+def _mb_search_release_group(db: Any, artist: str, title: str) -> Optional[dict[str, Any]]:
+    """The MusicBrainz release group that confidently matches ``artist`` and ``title`` (same folded artist name and
+    matching title), or None. The enricher caches both hits and misses."""
+    from trackseerr.mb_metadata_store import get_shared_enricher
+
+    if not artist.strip() or not title.strip():
+        return None
+    try:
+        results = get_shared_enricher(db).search_release_groups(artist, title, limit=5)
+    except (requests.RequestException, ValueError) as exc:
+        logger.warning("For Me MusicBrainz release group search failed for '%s - %s': %s", artist, title, exc)
+        return None
+    target = clean_library_name(artist)
+    for res in results or []:
+        if not isinstance(res, dict) or not res.get("id"):
+            continue
+        if clean_library_name(str(res.get("artist_credit") or "")) == target and titles_match(res.get("title"), title):
+            return res
+    return None
+
+
+def _attach_musicbrainz_album(entry: dict[str, Any], rg_id: str, artist_mbid: Optional[str]) -> None:
+    ref = f"musicbrainz:release-group:{rg_id}"
+    entry["id"] = ref
+    entry["album_discovery_id"] = ref
+    if not entry.get("cover_url"):
+        entry["cover_url"] = _CAA_RELEASE_GROUP_COVER.format(rg_id)
+    if artist_mbid:
+        entry["artist_discovery_id"] = f"musicbrainz:artist:{artist_mbid}"
+    entry.pop("library_artist_id", None)
+
+
 def _attach_album_discovery_ids(
     entries: list[dict[str, Any]],
     discovery: Any,
     artist_cache: Optional[dict[str, Optional[str]]] = None,
+    db: Any = None,
 ) -> list[dict[str, Any]]:
+    """Give each calendar entry an album discovery id: the catalog's stored MusicBrainz release group, else a
+    confident MusicBrainz search hit, and only then a Deezer/iTunes album search (``db`` None skips MusicBrainz)."""
+    catalog = _catalog_release_groups(db, entries) if db is not None else {}
     for entry in entries:
         artist = str(entry.get("artist") or "")
-        matched = resolve_album_discovery(
-            discovery,
-            artist,
-            str(entry.get("title") or ""),
-        )
+        title = str(entry.get("title") or "")
+        if db is not None:
+            linked = catalog.get(str(entry.get("id") or "")[len("library:album:"):])
+            if linked is not None:
+                _attach_musicbrainz_album(entry, linked[0], linked[1])
+                continue
+            hit = _mb_search_release_group(db, artist, title)
+            if hit is not None:
+                artist_ids = hit.get("artist_ids") or []
+                _attach_musicbrainz_album(
+                    entry,
+                    str(hit["id"]),
+                    str(artist_ids[0]) if artist_ids and not hit.get("is_various") else None,
+                )
+                continue
+        matched = resolve_album_discovery(discovery, artist, title)
         if matched is not None:
             matched_id = str(matched["id"])
             entry["id"] = matched_id
@@ -620,7 +699,7 @@ def _build_release_rows(db: Any, config: Any, discovery: Any) -> list[dict[str, 
                 "title": "Out soon from your artists",
                 "kind": "albums",
                 "items": _attach_album_discovery_ids(
-                    [entry for _, entry in soon_entries[:ROW_LIMIT]], discovery, artist_cache
+                    [entry for _, entry in soon_entries[:ROW_LIMIT]], discovery, artist_cache, db
                 ),
             }
         )
@@ -631,7 +710,7 @@ def _build_release_rows(db: Any, config: Any, discovery: Any) -> list[dict[str, 
                 "title": "New from your artists",
                 "kind": "albums",
                 "items": _attach_album_discovery_ids(
-                    [entry for _, entry in new_entries[:ROW_LIMIT]], discovery, artist_cache
+                    [entry for _, entry in new_entries[:ROW_LIMIT]], discovery, artist_cache, db
                 ),
             }
         )
