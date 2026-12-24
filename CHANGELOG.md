@@ -26,6 +26,7 @@ heading becomes the version and date.
 - Featured artists can now go in file names as "Song (feat. B)" with the new **Add to the title** naming option.
 
 ### Fixed
+- Taste map: artists and genres you liked glow gold, and the white points for artists to discover are brighter and larger.
 - Artist and album pages from Discover open faster: they jump ahead of background MusicBrainz work, and the MusicBrainz mirror is used at a higher rate (10 requests a second by default).
 - Taste map: zooms in further, labels are larger, lighter and follow the Text size setting, and names no longer pile on top of each other.
 - Taste map: the loading screen keeps its rotating messages, and the colour key moved to a legend at the bottom like Library's.
