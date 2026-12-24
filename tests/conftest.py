@@ -58,6 +58,20 @@ def pytest_configure(config):
 
 
 @pytest.fixture(autouse=True)
+def _stub_similar_artists_network(request, monkeypatch):
+    """Keep background For Me rebuilds from reaching MusicBrainz/ListenBrainz in tests."""
+    if request.path.name == "test_similar_artists.py":
+        return
+    for target in (
+        "trackseerr.for_me.similar_artists",
+        "trackseerr.tailored_mixes.similar_artists",
+        "trackseerr.api.routes.account.similar_artists",
+        "trackseerr.tailored_mixes.artist_top_tracks",
+    ):
+        monkeypatch.setattr(target, lambda *a, **k: [], raising=False)
+
+
+@pytest.fixture(autouse=True)
 def _gateway_session_status_allows_by_default(request, monkeypatch):
     """Gateway tests have no real core: let session-status say "valid" unless a test overrides it.
 

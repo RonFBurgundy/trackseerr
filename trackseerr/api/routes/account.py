@@ -38,6 +38,7 @@ from trackseerr.api.schemas.account import (
 from trackseerr.api.sessions import start_session
 from trackseerr.clients.discovery import DiscoveryClient
 from trackseerr.config import Config
+from trackseerr.similar_artists import SimilarArtist, resolve_discovery_artist, similar_artists
 from trackseerr.local_login import (
     DETAIL_INVALID_CODE,
     DETAIL_THROTTLED,
@@ -499,20 +500,27 @@ def _search_suggestions(discovery: DiscoveryClient, q: str) -> list[dict[str, st
     return [_suggestion(a["name"], a.get("id"), a.get("image_url")) for a in found if a.get("name")]
 
 
-def _related_for_seed(discovery: DiscoveryClient, name: str, deezer_id: str) -> list[dict[str, Any]]:
-    if not deezer_id:
-        hit = discovery.search_artist(name)
-        deezer_id = str((hit or {}).get("id") or "")
-    if not deezer_id:
-        return []
-    return discovery.get_related_artists(deezer_id, limit=_SUGGEST_RELATED_FETCH) or []
+def _related_for_seed(db: Database, discovery: DiscoveryClient, name: str, deezer_id: str) -> list[SimilarArtist]:
+    return similar_artists(db, discovery, name, limit=_SUGGEST_RELATED_FETCH)
+
+
+def _suggestion_for_similar(discovery: DiscoveryClient, art: SimilarArtist) -> dict[str, str]:
+    """Suggestion row for a similar artist; resolves a discovery id when the provider gave no Deezer id."""
+    if art.deezer_id:
+        return _suggestion(art.name, art.deezer_id, art.picture)
+    resolved = resolve_discovery_artist(discovery, art.name)
+    if not resolved:
+        return _suggestion(art.name, "", "")
+    raw_id = str(resolved.get("id") or "")
+    deezer_id = raw_id.rsplit(":", 1)[-1] if raw_id.startswith("deezer:artist:") else ""
+    return _suggestion(art.name, deezer_id, resolved.get("picture") or art.picture)
 
 
 def _related_suggestions(
-    discovery: DiscoveryClient, seeds: list[dict[str, str]]
+    db: Database, discovery: DiscoveryClient, seeds: list[dict[str, str]]
 ) -> list[dict[str, str]]:
     picked = {clean_library_name(s["name"]) for s in seeds}
-    lists = [_related_for_seed(discovery, s["name"], s.get("deezer_id", "")) for s in seeds[:_SUGGEST_SEED_CAP]]
+    lists = [_related_for_seed(db, discovery, s["name"], s.get("deezer_id", "")) for s in seeds[:_SUGGEST_SEED_CAP]]
     out: list[dict[str, str]] = []
     seen: set[str] = set()
     for rank in range(max((len(rel) for rel in lists), default=0)):
@@ -520,11 +528,11 @@ def _related_suggestions(
             if rank >= len(rel):
                 continue
             art = rel[rank]
-            clean = clean_library_name(str(art.get("name") or ""))
+            clean = clean_library_name(art.name)
             if not clean or clean in picked or clean in seen:
                 continue
             seen.add(clean)
-            out.append(_suggestion(str(art["name"]), art.get("id"), art.get("picture")))
+            out.append(_suggestion_for_similar(discovery, art))
             if len(out) >= _SUGGEST_RESULT_CAP:
                 return out
     return out
@@ -564,7 +572,7 @@ def favorite_artist_suggestions(
             seeds = [{"name": a["name"], "deezer_id": a["deezer_id"]} for a in db.list_favorite_artists(current_user["id"])]
         if not seeds:
             return _trending_suggestions(discovery)
-        return _related_suggestions(discovery, seeds)
+        return _related_suggestions(db, discovery, seeds)
     except (requests.RequestException, ValueError, KeyError) as exc:
         logger.warning("Favourite artist suggestions failed: %s", exc)
         return []

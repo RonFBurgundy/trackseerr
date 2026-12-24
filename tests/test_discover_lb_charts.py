@@ -343,9 +343,9 @@ def test_artist_row_not_capped(monkeypatch):
     monkeypatch.setattr(discover_charts, "fetch_sitewide", fake_fetch)
     discovery = MagicMock()
     discovery.search_artist.side_effect = [
-        {"id": "art-1", "name": "Artist 1"},
-        {"id": "art-1", "name": "Artist 1"},
-        {"id": "art-2", "name": "Artist 2"},
+        {"id": "deezer:artist:art-1", "name": "Artist 1"},
+        {"id": "deezer:artist:art-1", "name": "Artist 1"},
+        {"id": "deezer:artist:art-2", "name": "Artist 2"},
     ]
 
     items = discover_charts._build_row_items(discovery, "lb_artists", "artists")

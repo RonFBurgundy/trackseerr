@@ -116,13 +116,7 @@ def _resolve_artist(discovery: Any, entry: dict[str, Any]) -> Optional[dict[str,
     if not isinstance(found, dict) or not found.get("id"):
         return None
     picture = found.get("picture") or found.get("cover_url") or found.get("image_url") or found.get("image")
-    return for_me._artist_card(
-        {
-            "id": found["id"],
-            "name": found.get("name") or name,
-            "picture": picture,
-        }
-    )
+    return for_me._artist_card(str(found["id"]), found.get("name") or name, picture)
 
 
 def _build_row_items(discovery: Any, row_key: str, lb_kind: str) -> list[dict[str, Any]]:

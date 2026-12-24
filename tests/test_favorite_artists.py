@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 import requests
@@ -14,9 +14,10 @@ from trackseerr.api.app import create_app
 from trackseerr.api.dependencies import get_config, get_db, get_discovery_client, get_plex_client
 from trackseerr.auth import create_session_token, get_or_create_secret_key
 from trackseerr.config import Config
+from trackseerr.similar_artists import SimilarArtist
 from trackseerr.storage import SCHEMA_VERSION, Database
 from trackseerr.tailored_mixes import InsufficientHistoryError, compile_user_mix
-from tests.test_tailored_mixes import FakeDiscovery, make_mix
+from tests.test_tailored_mixes import FakeDiscovery, fake_similar, fake_top, make_mix
 
 
 def _headers(db: Database, cfg: Config, user: dict) -> dict[str, str]:
@@ -28,6 +29,16 @@ def _headers(db: Database, cfg: Config, user: dict) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
+@pytest.fixture(autouse=True)
+def _patch_mix_sources(monkeypatch):
+    from trackseerr import tailored_mixes
+
+    monkeypatch.setattr(tailored_mixes, "similar_artists", fake_similar)
+    monkeypatch.setattr(tailored_mixes, "artist_top_tracks", fake_top)
+    # PUT /favorite-artists rebuilds For Me in the background; keep that off the real providers.
+    monkeypatch.setattr(for_me, "similar_artists", lambda *_a, **_kw: [])
+
+
 @pytest.fixture
 def env(tmp_path):
     db = Database(":memory:")
@@ -35,7 +46,6 @@ def env(tmp_path):
     discovery = MagicMock()
     discovery.search_artists.return_value = []
     discovery.search_artist.return_value = None
-    discovery.get_related_artists.return_value = []
     app = create_app(db=db, config=cfg)
     app.dependency_overrides[get_db] = lambda: db
     app.dependency_overrides[get_config] = lambda: cfg
@@ -137,23 +147,46 @@ def test_suggestions_query_uses_search(env) -> None:
     env.discovery.search_artists.assert_called_with("radio", 12)
 
 
+ACCOUNT_SIMILAR = "trackseerr.api.routes.account.similar_artists"
+ACCOUNT_RESOLVE = "trackseerr.api.routes.account.resolve_discovery_artist"
+
+
+def _sa(name, deezer_id=None, picture=None):
+    return SimilarArtist(name=name, mbid=None, score=1.0, source="deezer", picture=picture, deezer_id=deezer_id)
+
+
 def test_suggestions_related_interleaved_and_filtered(env) -> None:
     _put(env, env.alice, ["A", "B"], deezer_id="")
     related = {
-        "1": [{"id": "10", "name": "A1"}, {"id": "11", "name": "A2"}, {"id": "12", "name": "B"}],
-        "2": [{"id": "20", "name": "B1"}, {"id": "10", "name": "A1"}, {"id": "21", "name": "B2"}],
+        "A": [_sa("A1", "10"), _sa("A2", "11"), _sa("B", "12")],
+        "B": [_sa("B1", "20"), _sa("A1", "10"), _sa("B2", "21")],
     }
-    env.discovery.search_artist.side_effect = lambda n: {"id": "deezer:artist:1" if n == "A" else "deezer:artist:2"}
-    env.discovery.get_related_artists.side_effect = lambda i, limit=20: related[i.split(":")[-1]]
-    r = env.tc.get("/api/account/favorite-artists/suggestions", headers=env.alice)
+    with patch(ACCOUNT_SIMILAR, side_effect=lambda db, disc, name, limit=20: related[name]):
+        r = env.tc.get("/api/account/favorite-artists/suggestions", headers=env.alice)
     assert [a["name"] for a in r.json()] == ["A1", "B1", "A2", "B2"]
 
 
-def test_suggestions_seed_param_for_unsaved_picks(env) -> None:
-    env.discovery.search_artist.return_value = {"id": "deezer:artist:5"}
-    env.discovery.get_related_artists.return_value = [{"id": "9", "name": "Rel", "picture": "p"}]
-    r = env.tc.get("/api/account/favorite-artists/suggestions", params={"seed": ["Zed"]}, headers=env.alice)
+def test_suggestions_from_similar_artists(env) -> None:
+    with patch(ACCOUNT_SIMILAR, return_value=[_sa("Rel", "9", "p")]) as sim:
+        r = env.tc.get("/api/account/favorite-artists/suggestions", params={"seed": ["Zed"]}, headers=env.alice)
     assert r.json() == [{"name": "Rel", "deezer_id": "9", "image_url": "p"}]
+    assert sim.call_args.args[2] == "Zed"
+
+
+def test_suggestion_itunes_resolution_blank_deezer_id(env) -> None:
+    with patch(ACCOUNT_SIMILAR, return_value=[_sa("Itunes Act"), _sa("Deezer Act"), _sa("Nowhere")]), patch(
+        ACCOUNT_RESOLVE,
+        side_effect=lambda disc, name: {
+            "Itunes Act": {"id": "itunes:artist:5", "picture": None},
+            "Deezer Act": {"id": "deezer:artist:8", "picture": "dp"},
+        }.get(name),
+    ):
+        r = env.tc.get("/api/account/favorite-artists/suggestions", params={"seed": ["Zed"]}, headers=env.alice)
+    assert r.json() == [
+        {"name": "Itunes Act", "deezer_id": "", "image_url": ""},
+        {"name": "Deezer Act", "deezer_id": "8", "image_url": "dp"},
+        {"name": "Nowhere", "deezer_id": "", "image_url": ""},
+    ]
 
 
 def test_suggestions_trending_when_no_picks(env) -> None:
@@ -167,14 +200,12 @@ def test_suggestions_trending_when_no_picks(env) -> None:
         {"name": "Chart B", "deezer_id": "2", "image_url": "p2"},
     ]
     env.discovery.get_chart_artists.assert_called_once_with(10)
-    env.discovery.get_related_artists.assert_not_called()
 
 
 def test_suggestions_with_picks_skip_trending(env) -> None:
     _put(env, env.alice, ["A"], deezer_id="")
-    env.discovery.search_artist.return_value = {"id": "deezer:artist:1"}
-    env.discovery.get_related_artists.return_value = [{"id": "10", "name": "A1", "picture": "p"}]
-    r = env.tc.get("/api/account/favorite-artists/suggestions", headers=env.alice)
+    with patch(ACCOUNT_SIMILAR, return_value=[_sa("A1", "10", "p")]):
+        r = env.tc.get("/api/account/favorite-artists/suggestions", headers=env.alice)
     assert [a["name"] for a in r.json()] == ["A1"]
     env.discovery.get_chart_artists.assert_not_called()
 

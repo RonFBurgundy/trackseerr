@@ -25,6 +25,7 @@ from trackseerr.library_manager import MODE_LIDARR, build_lidarr_client, get_lib
 from trackseerr.library_monitoring import album_in_metadata_profile, normalize_secondary_types
 from trackseerr.lidarr_release import titles_match
 from trackseerr.listening_playlists import lastfm_top_tracks, listenbrainz_picks, listenbrainz_recommendations
+from trackseerr.similar_artists import resolve_discovery_artist, similar_artists
 from trackseerr.storage_common import clean_library_name
 
 logger = logging.getLogger(__name__)
@@ -95,27 +96,43 @@ def artist_discovery_id(
     return result
 
 
-def _deezer_id(discovery: Any, artist_name: str) -> Optional[str]:
-    found = discovery.search_artist(artist_name)
-    if not found:
-        return None
-    raw = str(found.get("id") or "")
-    num = raw.rsplit(":", 1)[-1]
-    return num if num.isdigit() else None
+def _similar_rels(db: Any, discovery: Any, seed: str, config: Optional[Any]) -> list[dict[str, Any]]:
+    """Similar artists for ``seed`` from the shared provider chain, as plain candidate dicts."""
+    found = similar_artists(db, discovery, seed, limit=_RELATED_FETCH_LIMIT, config=config)
+    return [
+        {"name": a.name, "mbid": a.mbid or "", "deezer_id": a.deezer_id or "", "picture": a.picture}
+        for a in found
+    ]
 
 
-def _artist_card(rel: dict[str, Any]) -> dict[str, Any]:
-    rel_id = str(rel["id"])
-    name = str(rel["name"])
-    deezer_id = rel_id if rel_id.startswith("deezer:artist:") else f"deezer:artist:{rel_id}"
+def _artist_card(card_id: str, name: str, picture: Optional[str]) -> dict[str, Any]:
     return {
-        "id": deezer_id,
+        "id": card_id,
         "item_type": "artist",
         "title": name,
         "artist": name,
-        "cover_url": rel.get("picture"),
-        "artist_discovery_id": deezer_id,
+        "cover_url": picture,
+        "artist_discovery_id": card_id,
     }
+
+
+def _in_native_library(db: Any, rel: dict[str, Any]) -> bool:
+    mbid = str(rel.get("mbid") or "").strip()
+    deezer_id = str(rel.get("deezer_id") or "").strip()
+    if mbid and db.get_library_artist_by_foreign_id(f"musicbrainz:artist:{mbid}") is not None:
+        return True
+    return bool(deezer_id and db.get_library_artist_by_foreign_id(f"deezer:artist:{deezer_id}") is not None)
+
+
+def _candidate_card(discovery: Any, rel: dict[str, Any], name: str) -> Optional[dict[str, Any]]:
+    """Build the artist card for a kept candidate, resolving a discovery id when it has no Deezer id."""
+    deezer_id = str(rel.get("deezer_id") or "").strip()
+    if deezer_id:
+        return _artist_card(f"deezer:artist:{deezer_id}", name, rel.get("picture"))
+    resolved = resolve_discovery_artist(discovery, name)
+    if not resolved or not resolved.get("id"):
+        return None
+    return _artist_card(str(resolved["id"]), name, resolved.get("picture") or rel.get("picture"))
 
 
 def _lidarr_snapshot_rows(db: Any, kind: str, config: Optional[Any] = None) -> list[Any]:
@@ -163,6 +180,7 @@ def _library_clean_names(db: Any, clean_names: set[str], config: Optional[Any] =
 
 def _filter_artist_candidates(
     db: Any,
+    discovery: Any,
     candidates: list[dict[str, Any]],
     seed_clean: set[str],
     seen_clean: Optional[set[str]],
@@ -181,23 +199,24 @@ def _filter_artist_candidates(
     kept: list[dict[str, Any]] = []
     local_seen: set[str] = set()
     for rel, clean in zip(candidates, clean_by_idx):
-        rel_id = str(rel.get("id") or "").strip()
         name = str(rel.get("name") or "").strip()
-        if not rel_id or not name or not clean:
+        if not name or not clean:
             continue
         if clean in seed_clean or clean in lib_cleans or clean in local_seen:
             continue
         if seen_clean is not None and clean in seen_clean:
             continue
-        foreign_id = rel_id if rel_id.startswith("deezer:artist:") else f"deezer:artist:{rel_id}"
-        if not is_lidarr and db.get_library_artist_by_foreign_id(foreign_id) is not None:
+        if not is_lidarr and _in_native_library(db, rel):
             continue
         if find_exclusion(db, artist=name) is not None:
+            continue
+        card = _candidate_card(discovery, rel, name)
+        if card is None:
             continue
         local_seen.add(clean)
         if seen_clean is not None:
             seen_clean.add(clean)
-        kept.append(_artist_card({"id": rel_id, "name": name, "picture": rel.get("picture")}))
+        kept.append(card)
         if len(kept) >= ROW_LIMIT:
             break
     return kept
@@ -636,12 +655,11 @@ def _related_artist_items(
 ) -> list[dict[str, Any]]:
     """Fetch and filter related artist cards for a seed artist."""
     try:
-        deezer_id = _deezer_id(discovery, seed)
-        related = discovery.get_related_artists(deezer_id, limit=_RELATED_FETCH_LIMIT) if deezer_id else []
+        related = _similar_rels(db, discovery, seed, config)
     except (requests.RequestException, ValueError) as exc:
         logger.warning("For Me row '%s' failed for seed '%s': %s", row_key, seed, exc)
         return []
-    return _filter_artist_candidates(db, related, seed_clean, seen_clean, config=config)
+    return _filter_artist_candidates(db, discovery, related, seed_clean, seen_clean, config=config)
 
 
 def _build_because_rows(
@@ -863,8 +881,7 @@ def _build_similar_row(db: Any, discovery: Any, seen_clean: set[str]) -> Optiona
     by_clean: dict[str, dict[str, Any]] = {}
     for seed in seeds:
         try:
-            deezer_id = _deezer_id(discovery, seed)
-            related = discovery.get_related_artists(deezer_id, limit=_RELATED_FETCH_LIMIT) if deezer_id else []
+            related = _similar_rels(db, discovery, seed, None)
         except (requests.RequestException, ValueError) as exc:
             logger.warning("For Me row 'similar' failed for seed '%s': %s", seed, exc)
             continue
@@ -880,7 +897,7 @@ def _build_similar_row(db: Any, discovery: Any, seen_clean: set[str]) -> Optiona
         key=lambda rel: (-scores[clean_library_name(str(rel.get("name") or ""))], str(rel.get("name") or "").lower()),
     )
     seed_clean = {clean_library_name(s) for s in seeds if clean_library_name(s)}
-    items = _filter_artist_candidates(db, ranked, seed_clean, seen_clean)
+    items = _filter_artist_candidates(db, discovery, ranked, seed_clean, seen_clean)
     if not items:
         return None
     return {"key": "similar", "title": "Similar to your library", "kind": "artists", "items": items}
@@ -1009,13 +1026,14 @@ def build_now_row(
         return None
 
     try:
-        deezer_id = _deezer_id(discovery, artist)
-        related = discovery.get_related_artists(deezer_id, limit=_RELATED_FETCH_LIMIT) if deezer_id else []
+        related = _similar_rels(db, discovery, artist, config)
     except (requests.RequestException, ValueError) as exc:
         logger.warning("For Me row 'now' failed for '%s': %s", artist, exc)
         return None
 
-    items = _filter_artist_candidates(db, related, {clean_library_name(artist)}, seen_clean=None, config=config)
+    items = _filter_artist_candidates(
+        db, discovery, related, {clean_library_name(artist)}, seen_clean=None, config=config
+    )
     if not items:
         return None
     return {"key": "now", "title": f"Because you're playing {artist}", "kind": "artists", "items": items}
