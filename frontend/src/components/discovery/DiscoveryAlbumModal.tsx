@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ExternalLink, Pause, Play, ShoppingBag } from 'lucide-react';
+import { ExternalLink, Headphones, Pause, Play, ShoppingBag } from 'lucide-react';
 import { CassetteLoader, ExternalLinkKey, MonitorLed, ObsidianModal, OverflowMenu, TapeDeckButton, type OverflowMenuItem } from '@/components/ui';
 import { useStoreLinks } from '@/hooks/useStoreLinks';
 import { useServerLinks } from '@/hooks/useServerLinks';
@@ -104,7 +104,12 @@ export const DiscoveryAlbumModal: React.FC<DiscoveryAlbumModalProps> = ({
       buyItems.push({
         key: `store-${link.store}-${link.url}`,
         label: link.label,
-        icon: <ExternalLink className="h-3.5 w-3.5 text-[#e599cf]" />,
+        icon: link.listen ? (
+          <Headphones className="h-3.5 w-3.5 text-[#e599cf]" />
+        ) : (
+          <ExternalLink className="h-3.5 w-3.5 text-[#e599cf]" />
+        ),
+        title: link.listen ? 'Has previews' : undefined,
         onSelect: () => {
           window.open(link.url, '_blank', 'noopener,noreferrer');
         },

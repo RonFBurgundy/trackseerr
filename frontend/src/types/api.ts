@@ -17221,6 +17221,11 @@ export interface components {
             kind: "direct" | "search";
             /** Label */
             label: string;
+            /**
+             * Listen
+             * @default false
+             */
+            listen: boolean;
             /** Store */
             store: string;
             /** Url */

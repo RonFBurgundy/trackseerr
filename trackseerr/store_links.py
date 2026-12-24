@@ -30,6 +30,11 @@ _HOST_MAP: dict[str, tuple[str, str]] = {
     "itunes.apple.com": ("apple", "Apple Music"),
 }
 
+# Stores whose pages play audio samples, so the "Where to buy" menu can mark them.
+_LISTEN_STORES: frozenset[str] = frozenset(
+    {"bandcamp", "qobuz", "7digital", "beatport", "juno", "boomkat", "apple", "hdtracks", "youtube_music"}
+)
+
 _MAX_LINKS_PER_STORE = 1
 _MAX_TOTAL_LINKS = 8
 
@@ -42,14 +47,16 @@ class StoreLink:
     label: str
     url: str
     kind: str  # "direct" | "search"
+    listen: bool = False
 
-    def to_dict(self) -> dict[str, str]:
+    def to_dict(self) -> dict[str, str | bool]:
         """Serialize this store link to a JSON-friendly dictionary."""
         return {
             "store": self.store,
             "label": self.label,
             "url": self.url,
             "kind": self.kind,
+            "listen": self.listen,
         }
 
 
@@ -97,7 +104,7 @@ def build_store_links(
     artist: Optional[str],
     album: Optional[str],
 ) -> list[StoreLink]:
-    """Classify, deduplicate, rank, and cap store URLs, appending a Bandcamp search if absent."""
+    """Classify, deduplicate, rank, and cap store URLs, adding a Bandcamp search if absent and a YouTube Music search first."""
     seen_urls: set[str] = set()
     store_counts: dict[str, int] = {}
     links: list[StoreLink] = []
@@ -116,7 +123,15 @@ def build_store_links(
             continue
         seen_urls.add(clean_url)
         store_counts[store_key] = store_counts.get(store_key, 0) + 1
-        links.append(StoreLink(store=store_key, label=label, url=clean_url, kind="direct"))
+        links.append(
+            StoreLink(
+                store=store_key,
+                label=label,
+                url=clean_url,
+                kind="direct",
+                listen=store_key in _LISTEN_STORES,
+            )
+        )
 
     links = sorted(links, key=_rank_key)[:_MAX_TOTAL_LINKS]
 
@@ -132,7 +147,21 @@ def build_store_links(
                 label="Search Bandcamp",
                 url=search_url,
                 kind="search",
+                listen=True,
             )
+        )
+
+    if artist_clean:
+        yt_query = f"{artist_clean} {album_clean}" if album_clean else artist_clean
+        links.insert(
+            0,
+            StoreLink(
+                store="youtube_music",
+                label="Listen on YouTube Music",
+                url=f"https://music.youtube.com/search?q={quote_plus(yt_query)}",
+                kind="search",
+                listen=True,
+            ),
         )
 
     return links

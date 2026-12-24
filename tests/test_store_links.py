@@ -68,8 +68,8 @@ def test_build_store_links_ranks_and_dedupes() -> None:
         "https://bleep.com/release/1",
     ]
     links = build_store_links(urls, artist="Artist", album="One")
-    assert [link.store for link in links] == ["bandcamp", "qobuz", "bleep.com", "amazon"]
-    assert all(link.kind == "direct" for link in links)
+    assert [link.store for link in links] == ["youtube_music", "bandcamp", "qobuz", "bleep.com", "amazon"]
+    assert all(link.kind == "direct" for link in links[1:])
 
 
 def test_build_store_links_adds_bandcamp_search_when_missing() -> None:
@@ -78,14 +78,65 @@ def test_build_store_links_adds_bandcamp_search_when_missing() -> None:
         artist="Röyksopp",
         album="Melody A.M.",
     )
-    assert len(links) == 2
-    assert links[0].store == "qobuz"
+    assert len(links) == 3
+    assert links[0].store == "youtube_music"
+    assert links[1].store == "qobuz"
     search = links[-1]
     assert search.store == "bandcamp"
     assert search.kind == "search"
     assert search.label == "Search Bandcamp"
     assert "q=R%C3%B6yksopp+Melody+A.M." in search.url
     assert "item_type=a" in search.url
+
+
+def test_listen_flag_per_store() -> None:
+    links = build_store_links(
+        [
+            "https://artist.bandcamp.com/album/one",
+            "https://www.qobuz.com/us-en/album/one/1",
+            "https://www.7digital.com/artist/a/release/one",
+            "https://www.beatport.com/release/one/1",
+            "https://www.junodownload.com/products/one/1/",
+            "https://boomkat.com/products/one",
+            "https://music.apple.com/us/album/one/1",
+            "https://www.hdtracks.com/#/album/one",
+        ],
+        artist="Artist",
+        album="One",
+    )
+    links += build_store_links(
+        ["https://www.amazon.com/dp/B001", "https://bleep.com/release/1"], artist="Artist", album="One"
+    )
+    by_store = {link.store: link for link in links}
+    for store in ("bandcamp", "qobuz", "7digital", "beatport", "juno", "boomkat", "apple", "hdtracks", "youtube_music"):
+        assert by_store[store].listen is True, store
+        assert by_store[store].to_dict()["listen"] is True
+    assert by_store["amazon"].listen is False
+    assert by_store["bleep.com"].listen is False
+    assert by_store["amazon"].to_dict()["listen"] is False
+
+
+def test_youtube_music_search_link_always_added() -> None:
+    links = build_store_links(["https://artist.bandcamp.com/album/one"], artist="Röyksopp", album="Melody A.M.")
+    yt = [link for link in links if link.store == "youtube_music"]
+    assert len(yt) == 1
+    assert links[0] is yt[0]
+    assert yt[0].label == "Listen on YouTube Music"
+    assert yt[0].kind == "search"
+    assert yt[0].listen is True
+    assert yt[0].url == "https://music.youtube.com/search?q=R%C3%B6yksopp+Melody+A.M."
+    artist_only = build_store_links([], artist="Röyksopp", album=None)
+    assert artist_only[0].url == "https://music.youtube.com/search?q=R%C3%B6yksopp"
+    assert [link.store for link in artist_only] == ["youtube_music", "bandcamp"]
+
+
+def test_youtube_music_link_not_counted_in_cap() -> None:
+    urls = [f"https://shop{i}.example.com/album/{i}" for i in range(12)]
+    links = build_store_links(urls, artist="A", album="One")
+    direct = [link for link in links if link.kind == "direct"]
+    assert len(direct) == 8
+    assert sum(1 for link in links if link.store == "youtube_music") == 1
+    assert len(links) == 8 + 2  # + YouTube Music + Bandcamp search
 
 
 def test_release_group_store_urls_parses_purchase_relations(db: Database) -> None:
@@ -280,7 +331,8 @@ def test_store_links_route_album(db: Database, config: Config) -> None:
     )
     assert res.status_code == 200
     data = res.json()
-    assert [item["store"] for item in data["links"]] == ["qobuz", "amazon", "bandcamp"]
+    assert [item["store"] for item in data["links"]] == ["youtube_music", "qobuz", "amazon", "bandcamp"]
+    assert [item["listen"] for item in data["links"]] == [True, True, False, True]
     assert data["links"][-1]["kind"] == "search"
     assert "item_type=a" in data["links"][-1]["url"]
 
