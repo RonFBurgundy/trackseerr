@@ -12,6 +12,7 @@ heading becomes the version and date.
 ## [Unreleased]
 
 ### Added
+- Artist pages and cards use real artist photos from Wikimedia Commons where available, with album covers as the fallback.
 - Discover has What's hot and Hot songs rows from Apple Music's charts for the country of the city you set for concerts (United States if none).
 - Settings → Metadata Sources has switches for the Deezer and iTunes fallbacks, and the system status page warns when no ListenBrainz token is saved. The user guide explains what a ListenBrainz token unlocks.
 - Discover has a Further out row: artists similar to your best picks, a step further from what you already know but still close to your genres.
@@ -33,6 +34,9 @@ heading becomes the version and date.
 - Featured artists can now go in file names as "Song (feat. B)" with the new **Add to the title** naming option.
 
 ### Fixed
+- Discover rebuilds for everyone after an update, so new rows show up right away instead of after 12 hours.
+- The Top songs, albums and artists on ListenBrainz rows show at most two picks per artist and put your library and genres first.
+- Deezer playlist import says plainly when Deezer no longer allows it, and a single private playlist no longer pauses Deezer playlist syncing.
 - Trending (now "Top on ListenBrainz") and New releases come from ListenBrainz, ranked for your library and genres, with at most two picks per artist and no compilation filler; the New and Soon release rows no longer wait on Deezer.
 - Artist pages are the same wherever you open them (Discover, the map, the library), and top tracks show the songs you already own instead of offering to request them.
 - The "In Library · N albums" badge on artist pages stays on one line with three-digit album counts.
