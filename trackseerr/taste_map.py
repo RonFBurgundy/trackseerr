@@ -339,6 +339,72 @@ def _empty_map(window: str) -> dict[str, Any]:
     }
 
 
+_BUILD_ERRORS = (
+    requests.RequestException,
+    httpx.HTTPError,
+    ImportListError,
+    OSError,
+    sqlite3.Error,
+    ValueError,
+    KeyError,
+    TypeError,
+)
+
+
+def start_taste_map_build(
+    db: Any, discovery: Any, user_id: str, window: str, config: Optional[Any] = None
+) -> bool:
+    """Starts one single-flight background build; False when one is already running or the map is cached."""
+    if window not in WINDOWS:
+        raise ValueError(f"unknown taste map window: {window}")
+    user_id = str(user_id)
+    cache_key = _cache_key(db, user_id, window)
+    hit, cached = MbMetadataStore(db).get(cache_key)
+    if hit and isinstance(cached, dict):
+        return False
+    flight = (user_id, window)
+    with _BUILDING_LOCK:
+        if flight in _BUILDING:
+            return False
+        _BUILDING.add(flight)
+
+    def _run() -> None:
+        try:
+            _build_and_store(db, discovery, user_id, window, cache_key, config)
+        except _BUILD_ERRORS as exc:
+            logger.warning("Taste map build failed for user %s (%s): %s", user_id, window, exc)
+        finally:
+            with _BUILDING_LOCK:
+                _BUILDING.discard(flight)
+
+    threading.Thread(target=_run, name=f"taste-map-{user_id}-{window}", daemon=True).start()
+    return True
+
+
+def warm_taste_map(
+    db: Any, discovery: Any, user_id: str, window: str = "365d", config: Optional[Any] = None
+) -> bool:
+    """Builds the map now (blocking) when it is not cached and no build is running; True if it built."""
+    if window not in WINDOWS:
+        raise ValueError(f"unknown taste map window: {window}")
+    user_id = str(user_id)
+    cache_key = _cache_key(db, user_id, window)
+    hit, cached = MbMetadataStore(db).get(cache_key)
+    if hit and isinstance(cached, dict):
+        return False
+    flight = (user_id, window)
+    with _BUILDING_LOCK:
+        if flight in _BUILDING:
+            return False
+        _BUILDING.add(flight)
+    try:
+        _build_and_store(db, discovery, user_id, window, cache_key, config)
+    finally:
+        with _BUILDING_LOCK:
+            _BUILDING.discard(flight)
+    return True
+
+
 def get_taste_map(
     db: Any, discovery: Any, user_id: str, window: str, config: Optional[Any] = None
 ) -> dict[str, Any]:
@@ -350,30 +416,5 @@ def get_taste_map(
     hit, cached = MbMetadataStore(db).get(cache_key)
     if hit and isinstance(cached, dict):
         return {**cached, "status": "ready"}
-    flight = (user_id, window)
-    with _BUILDING_LOCK:
-        start = flight not in _BUILDING
-        if start:
-            _BUILDING.add(flight)
-    if start:
-
-        def _run() -> None:
-            try:
-                _build_and_store(db, discovery, user_id, window, cache_key, config)
-            except (
-                requests.RequestException,
-                httpx.HTTPError,
-                ImportListError,
-                OSError,
-                sqlite3.Error,
-                ValueError,
-                KeyError,
-                TypeError,
-            ) as exc:
-                logger.warning("Taste map build failed for user %s (%s): %s", user_id, window, exc)
-            finally:
-                with _BUILDING_LOCK:
-                    _BUILDING.discard(flight)
-
-        threading.Thread(target=_run, name=f"taste-map-{user_id}-{window}", daemon=True).start()
+    start_taste_map_build(db, discovery, user_id, window, config)
     return _empty_map(window)

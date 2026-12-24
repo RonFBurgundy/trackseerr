@@ -87,6 +87,8 @@ Users see what they have left in **Settings > Account**.
 2. Open the album or artist page. Play previews if you want.
 3. Click request on a track, an album, or the whole discography.
 
+Discover and the taste map are built ahead of time, so they open ready instead of making you wait. The **Discover Warm-up** task does this every 6 hours and again after you tap "more like" or "not for me". An admin can run it from the Tasks page. Opening an artist or album page always goes to the front of the line, even while TrackSeerr is busy in the background.
+
 Follow requests in **Requests**. Each request moves through these states:
 
 | State | Meaning |

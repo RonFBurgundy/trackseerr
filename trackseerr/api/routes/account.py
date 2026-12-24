@@ -455,7 +455,7 @@ def _apply_feedback_to_snapshot(db: Database, user: dict[str, Any]) -> None:
 
 def _rebuild_for_me(db: Database, config: Config, discovery: DiscoveryClient, user: dict[str, Any]) -> None:
     """Rebuild For Me after a taste change; taps while one is running collapse into one more run."""
-    from trackseerr import for_me
+    from trackseerr import for_me, taste_map
 
     user_id = str(user["id"])
     _apply_feedback_to_snapshot(db, user)
@@ -483,6 +483,19 @@ def _rebuild_for_me(db: Database, config: Config, discovery: DiscoveryClient, us
                 if user_id not in _REBUILD_AGAIN:
                     break
                 _REBUILD_AGAIN.discard(user_id)
+        try:
+            taste_map.warm_taste_map(db, discovery, user_id, "365d", config)
+        except (
+            requests.RequestException,
+            httpx.HTTPError,
+            ImportListError,
+            OSError,
+            sqlite3.Error,
+            ValueError,
+            KeyError,
+            TypeError,
+        ) as exc:
+            logger.warning("Taste map warm-up after taste change failed for %s: %s", user_id, exc)
     finally:
         with _REBUILD_LOCK:
             _REBUILD_RUNNING.discard(user_id)

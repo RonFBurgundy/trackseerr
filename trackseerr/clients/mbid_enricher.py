@@ -1,6 +1,8 @@
 """MusicBrainz (MBID) and BrainzMash metadata enrichment client with in-memory TTL caching."""
 
 import collections
+import contextlib
+import contextvars
 import datetime
 from email.utils import parsedate_to_datetime
 import logging
@@ -379,33 +381,46 @@ def _is_breaker_failure(resp: Optional[requests.Response]) -> bool:
 def _get_mirror_rps() -> float:
     raw = os.getenv("MUSICBRAINZ_MIRROR_RPS")
     if raw is None or not raw.strip():
-        return 3.0
+        return 10.0
     try:
         val = float(raw)
     except ValueError as exc:
         logger.warning(
-            "Invalid MUSICBRAINZ_MIRROR_RPS '%s', falling back to default 3.0: %s",
+            "Invalid MUSICBRAINZ_MIRROR_RPS '%s', falling back to default 10.0: %s",
             raw,
             exc,
         )
-        return 3.0
+        return 10.0
     return max(0.5, min(20.0, val))
 
 
 def _get_mirror_concurrency() -> int:
     raw = os.getenv("MUSICBRAINZ_MIRROR_CONCURRENCY")
     if raw is None or not raw.strip():
-        return 2
+        return 4
     try:
         val = int(raw)
     except ValueError as exc:
         logger.warning(
-            "Invalid MUSICBRAINZ_MIRROR_CONCURRENCY '%s', falling back to default 2: %s",
+            "Invalid MUSICBRAINZ_MIRROR_CONCURRENCY '%s', falling back to default 4: %s",
             raw,
             exc,
         )
-        return 2
+        return 4
     return max(1, min(8, val))
+
+
+_INTERACTIVE: contextvars.ContextVar[bool] = contextvars.ContextVar("mb_interactive", default=False)
+
+
+@contextlib.contextmanager
+def interactive_mb():
+    """Marks MusicBrainz calls made inside the block as user-facing so they jump ahead of background work."""
+    token = _INTERACTIVE.set(True)
+    try:
+        yield
+    finally:
+        _INTERACTIVE.reset(token)
 
 
 class _HostGovernor:
@@ -431,11 +446,53 @@ class _HostGovernor:
         self._pause_until: float = 0.0
         self._request_timestamps: collections.deque[float] = collections.deque(maxlen=100_000)
         self._lock = threading.Lock()
+        self._interactive_waiting = 0
 
-    def acquire_slot(self) -> None:
-        """Blocks until the next pacing slot is available according to rate_limit_rps."""
+    def begin_wait(self, interactive: bool) -> None:
+        """Registers an interactive caller as waiting so background callers step aside."""
+        if interactive:
+            with self._lock:
+                self._interactive_waiting += 1
+
+    def end_wait(self, interactive: bool) -> None:
+        """Unregisters an interactive caller once it holds its permit (or gave up)."""
+        if interactive:
+            with self._lock:
+                self._interactive_waiting = max(0, self._interactive_waiting - 1)
+
+    def _interactive_pending(self) -> bool:
+        with self._lock:
+            return self._interactive_waiting > 0
+
+    def _yield_to_interactive(self) -> None:
+        while self._interactive_pending():
+            time.sleep(0.01)
+
+    def acquire_permit(self, interactive: bool) -> None:
+        """Takes a concurrency permit; background callers never take one while an interactive caller waits."""
+        if interactive:
+            self.semaphore.acquire()
+            return
+        while True:
+            self._yield_to_interactive()
+            if self.semaphore.acquire(timeout=0.02):
+                if self._interactive_pending():
+                    self.semaphore.release()
+                    continue
+                return
+
+    def acquire_slot(self, interactive: Optional[bool] = None) -> None:
+        """Blocks until the next pacing slot is available according to rate_limit_rps.
+
+        Background callers wait first while any interactive caller is waiting; the pacing
+        interval itself is still shared, so the host rate is never exceeded.
+        """
         if self.min_interval <= 0:
             return
+        if interactive is None:
+            interactive = _INTERACTIVE.get()
+        if not interactive:
+            self._yield_to_interactive()
         with self._lock:
             now = time.monotonic()
             scheduled_time = max(now, self._last_request_time + self.min_interval)
@@ -672,13 +729,21 @@ class MbidEnricherClient:
         host = _extract_host(url)
         gov = _governor(host)
         for attempt in range(max_retries + 1):
-            if self._min_interval > 0:
-                gov.acquire_slot()
+            interactive = _INTERACTIVE.get()
+            gov.begin_wait(interactive)
             try:
-                with gov.semaphore:
+                if self._min_interval > 0:
+                    gov.acquire_slot(interactive)
+                gov.acquire_permit(interactive)
+            finally:
+                gov.end_wait(interactive)
+            try:
+                try:
                     with self._lock:
                         self._network_requests += 1
                     resp = self._session.get(url, params=params, timeout=self.timeout)
+                finally:
+                    gov.semaphore.release()
             except requests.RequestException as exc:
                 gov.record_request()
                 logger.warning(

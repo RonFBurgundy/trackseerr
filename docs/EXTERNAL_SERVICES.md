@@ -40,8 +40,8 @@ These limits apply to the whole install. User actions, imports and background ta
 
 | | Mirror | musicbrainz.org |
 |---|---|---|
-| Requests per second | 3 at most. Change it with `MUSICBRAINZ_MIRROR_RPS` (0.5 to 20). | 1 at most |
-| Requests at the same time | 2 at most. Change it with `MUSICBRAINZ_MIRROR_CONCURRENCY` (1 to 8). | 1 |
+| Requests per second | 10 at most. Change it with `MUSICBRAINZ_MIRROR_RPS` (0.5 to 20). | 1 at most |
+| Requests at the same time | 4 at most. Change it with `MUSICBRAINZ_MIRROR_CONCURRENCY` (1 to 8). | 1 |
 | If the server answers 429 or 503 | TrackSeerr stops asking for as long as the `Retry-After` header says (30 seconds if there is none, 10 minutes at most). It does not retry the mirror. Requests go to musicbrainz.org until the pause ends. | Same pause, plus one retry after at most 30 seconds. |
 | If the server keeps failing | After 5 failures in a row (no answer, 429 or a 5xx error), TrackSeerr stops asking for 5 minutes, then tries a single request to see if it is back. A 403 (refused) from the mirror counts as a failure too, so a mirror that blocks TrackSeerr stops getting requests. | Same, except 403. |
 

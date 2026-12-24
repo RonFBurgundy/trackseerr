@@ -189,6 +189,16 @@ TASKS: dict[str, TaskSpec] = {
             _presets(6 * _HOUR),
             group=GROUP_METADATA,
         ),
+        # Builds every user's Discover page and taste map through MusicBrainz: not more often than hourly.
+        TaskSpec(
+            "discover_warm",
+            "Discover Warm-up",
+            "Builds each user's Discover page and taste map ahead of time so they open ready.",
+            KIND_INTERVAL,
+            6 * _HOUR,
+            _presets(_HOUR),
+            group=GROUP_METADATA,
+        ),
         # One cheap PUT to slskd per client; imports and renames also trigger it (debounced), so daily is a safety net.
         TaskSpec(
             "slskd_share_rescan",
@@ -472,6 +482,8 @@ WORKER_THREAD_TASKS: dict[str, str] = {
     "InboxImport": "inbox_import",
     "ConcertRefreshWorkerThread": "concert_refresh",
     "ManualConcertRefreshTask": "concert_refresh",
+    "DiscoverWarmWorkerThread": "discover_warm",
+    "ManualDiscoverWarmTask": "discover_warm",
     "SlskdShareRescanWorkerThread": "slskd_share_rescan",
     "ManualSlskdShareRescanTask": "slskd_share_rescan",
     "ArtStartupBackfill": "art_thumbnail_backfill",

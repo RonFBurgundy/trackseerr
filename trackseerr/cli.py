@@ -563,6 +563,11 @@ def _start_local_workers(db: Database, config: Config) -> None:
     logger.info("Starting ConcertRefreshWorker (daily concert listings refresh)")
     concert_refresh_worker.start(db=db, config=config, interval_fn=interval_fn(db, config, "concert_refresh"))
 
+    from .discover_warm import discover_warm_worker
+
+    logger.info("Starting DiscoverWarmWorker (builds Discover and the taste map ahead of time)")
+    discover_warm_worker.start(db=db, config=config, interval_fn=interval_fn(db, config, "discover_warm"))
+
     from .slskd_share_rescan import slskd_share_rescan_worker
 
     logger.info("Starting SlskdShareRescanWorker (daily Soulseek share rescan; imports trigger it sooner)")
@@ -964,6 +969,7 @@ def _serve(
                 ("RecycleBinWorker", "recycle_bin", "recycle_bin_worker"),
                 ("InboxWorker", "inbox", "inbox_worker"),
                 ("ConcertRefreshWorker", "concert_refresh", "concert_refresh_worker"),
+                ("DiscoverWarmWorker", "discover_warm", "discover_warm_worker"),
                 ("SlskdShareRescanWorker", "slskd_share_rescan", "slskd_share_rescan_worker"),
                 ("LibrarySelfHealWorker", "library_self_heal", "library_self_heal_worker"),
             ):

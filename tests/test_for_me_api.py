@@ -1139,3 +1139,28 @@ def test_audit_15_bare_key_refused_on_for_me(app_and_client, seeded_user, seeded
     named = {**bare, "X-Api-User": seeded_user["id"]}
     assert client.get("/api/discovery/for-me/layout", headers=named).status_code == 200
     assert client.get("/api/concerts/saved", headers=named).status_code == 200
+
+
+def test_artist_and_album_detail_fetch_run_in_the_interactive_lane(app_and_client, seeded_user, test_db, test_config):
+    from trackseerr.clients.mbid_enricher import _INTERACTIVE
+
+    app, client = app_and_client
+    headers = _auth_headers(seeded_user, test_db, test_config)
+    seen: dict[str, bool] = {}
+    mock_discovery = MagicMock()
+
+    def _artist(_id):
+        seen["artist"] = _INTERACTIVE.get()
+        return None
+
+    def _album(_id):
+        seen["album"] = _INTERACTIVE.get()
+        return None
+
+    mock_discovery.get_artist_details.side_effect = _artist
+    mock_discovery.get_album_details.side_effect = _album
+    app.dependency_overrides[get_discovery_client] = lambda: mock_discovery
+    assert client.get("/api/discovery/artist/deezer:artist:1", headers=headers).status_code == 404
+    assert client.get("/api/discovery/album/deezer:album:1", headers=headers).status_code == 404
+    assert seen == {"artist": True, "album": True}
+    assert _INTERACTIVE.get() is False

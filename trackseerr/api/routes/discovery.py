@@ -42,6 +42,7 @@ from trackseerr.api.routes.library._shared import _versioned_art_url
 from trackseerr.library_manager import MODE_LIDARR, build_lidarr_client, get_library_mode
 from trackseerr.clients.core_client import CoreClient
 from trackseerr.clients.discovery import DiscoveryClient, DiscoveryUpstreamError
+from trackseerr.clients.mbid_enricher import interactive_mb
 from trackseerr.clients.plex import PlexClient
 from trackseerr.media_servers import as_media_server
 from trackseerr.config import Config
@@ -1271,7 +1272,8 @@ def get_album(
     if album_id.startswith("library:album:"):
         return _library_album_detail(album_id, discovery, db, plex_client, config, _user)
 
-    album_data = discovery.get_album_details(album_id)
+    with interactive_mb():
+        album_data = discovery.get_album_details(album_id)
     if not album_data:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -1355,7 +1357,8 @@ def get_artist(
     _user: dict[str, Any] = Depends(require_user),
 ) -> dict[str, Any]:
     """Retrieves artist details and discography grouped into albums, singles_eps, and compilations."""
-    artist_data = discovery.get_artist_details(artist_id)
+    with interactive_mb():
+        artist_data = discovery.get_artist_details(artist_id)
     if not artist_data:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

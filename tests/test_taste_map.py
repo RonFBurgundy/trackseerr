@@ -384,3 +384,45 @@ def test_audit_9_genres_shared_across_one_build(db: Database) -> None:
     with patch.object(taste_map, "artist_genres", genres):
         taste_map._compute(db, MagicMock(), uid, "all")
     assert len(calls) == len(set(calls))
+
+
+def test_start_build_false_when_cached_or_running(db: Database) -> None:
+    uid = _user(db, "u1")
+    _seed(db, uid)
+    _FakeThread.started = []
+    with patch.object(taste_map.threading, "Thread", _FakeThread):
+        assert taste_map.start_taste_map_build(db, MagicMock(), uid, "all") is True
+        assert taste_map.start_taste_map_build(db, MagicMock(), uid, "all") is False  # single flight
+        _FakeThread.started[0]()
+        assert taste_map.start_taste_map_build(db, MagicMock(), uid, "all") is False  # cached
+
+
+def test_warm_builds_once_and_skips_when_cached_or_building(db: Database) -> None:
+    uid = _user(db, "u1")
+    _seed(db, uid)
+    assert taste_map.warm_taste_map(db, MagicMock(), uid, "all") is True
+    assert taste_map.warm_taste_map(db, MagicMock(), uid, "all") is False  # cached
+    uid2 = _user(db, "u2")
+    _seed(db, uid2)
+    taste_map._BUILDING.add((uid2, "all"))
+    try:
+        assert taste_map.warm_taste_map(db, MagicMock(), uid2, "all") is False
+    finally:
+        taste_map._BUILDING.discard((uid2, "all"))
+    assert taste_map._BUILDING == set()
+
+
+def test_feedback_rebuild_warms_map_for_new_stamp(db: Database, monkeypatch) -> None:
+    from trackseerr import for_me
+    from trackseerr.api.routes import account
+
+    uid = _user(db, "u1")
+    _seed(db, uid)
+    monkeypatch.setattr(for_me, "get_or_build", lambda *a, **k: None)
+    computed: list[int] = []
+    monkeypatch.setattr(taste_map, "_compute", lambda *a, **k: computed.append(1) or taste_map._empty_map("365d"))
+    db.add_discovery_feedback(uid, "hide_artist", "New Rock")
+    account._rebuild_for_me(db, MagicMock(), MagicMock(), {"id": uid})
+    assert computed == [1]
+    hit, cached = taste_map.MbMetadataStore(db).get(taste_map._cache_key(db, uid, "365d"))
+    assert hit and isinstance(cached, dict)
