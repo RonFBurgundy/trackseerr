@@ -24,7 +24,7 @@ from trackseerr.api.dependencies import (
     verify_feed_access,
 )
 from trackseerr.api.schemas.sync import SyncStatusResponse, SyncTriggerResponse, SyncWebhookResponse
-from trackseerr.clients.deezer import DeezerClient
+from trackseerr.clients.deezer import DeezerApiUnavailable, DeezerClient
 from trackseerr.clients.plex import PlexClient
 from trackseerr.media_servers import MediaServerError, PlaylistSyncOptions, as_media_server, describe_error, registry
 from trackseerr.media_servers.plex import read_playlist_items, refresh_mix_snapshots
@@ -748,6 +748,10 @@ class SyncState:
         except SmartCollectionError as e:
             logger.info("Smart collection '%s' skipped: %s", pl["name"], e)
             db.record_sync_result(pl_id, status="error")
+            return
+        except DeezerApiUnavailable:
+            logger.debug("Deezer playlist reads are paused; marking '%s' failed", pl["name"])
+            db.record_sync_result(pl_id, status="failed")
             return
         except Exception as e:
             logger.error("Failed to fetch tracks for playlist '%s' (%s): %s", pl["name"], pl_id, safe_exc(e))

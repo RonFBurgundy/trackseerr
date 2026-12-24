@@ -103,6 +103,8 @@ Admins see every missing and below-quality item in **Wanted**. Missing playlist 
 | RSS | `/api/missing/rss` |
 | Plain text, one `Artist - Title` per line | `/api/missing/text` |
 
+Deezer plans to stop letting apps read playlists without signing in in January 2027. When that happens, adding a Deezer playlist shows "Deezer no longer allows apps to read playlists without signing in", existing Deezer playlists keep their last saved tracks and show a failed sync, and Settings > Health lists a "Deezer playlists" warning. TrackSeerr then leaves Deezer alone for 24 hours at a time. Spotify and YouTube Music playlists are not affected.
+
 Add `?playlist_id=<id>` to limit the RSS feed to one playlist. If `FEED_TOKEN` is set, add `?token=<FEED_TOKEN>` to each address.
 
 ## Syncing
