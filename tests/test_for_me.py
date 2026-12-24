@@ -1466,6 +1466,52 @@ def test_card_picture_from_cached_discography(db: Database, monkeypatch) -> None
     assert for_me._candidate_card(db, MagicMock(), {"mbid": "M-1"}, "Band")["cover_url"] is None
 
 
+def _no_discography(monkeypatch) -> None:
+    enricher = MagicMock()
+    enricher._store = None
+    enricher._lookup.return_value = (False, None)
+    monkeypatch.setattr("trackseerr.mb_metadata_store.get_shared_enricher", lambda _db: enricher)
+
+
+def test_card_picture_prefers_cached_cover(db: Database, monkeypatch) -> None:
+    enricher = MagicMock()
+    enricher._store = None
+    enricher._lookup.return_value = (True, [{"id": "rg-a", "album_type": "album"}])
+    monkeypatch.setattr("trackseerr.mb_metadata_store.get_shared_enricher", lambda _db: enricher)
+    lookup = MagicMock(return_value="https://lb/pic.jpg")
+    monkeypatch.setattr(for_me, "artist_picture", lookup)
+    card = for_me._candidate_card(db, MagicMock(), {"mbid": "M-1"}, "Band")
+    assert card["cover_url"].endswith("rg-a/front-250")
+    own = for_me._candidate_card(db, MagicMock(), {"mbid": "M-2", "picture": "https://x/p.jpg"}, "Other")
+    assert own["cover_url"] == "https://x/p.jpg"
+    lookup.assert_not_called()
+    enricher._lookup.return_value = (False, None)  # nothing cached: only now the lookup runs
+    assert for_me._candidate_card(db, MagicMock(), {"mbid": "M-3"}, "Third")["cover_url"] == "https://lb/pic.jpg"
+    lookup.assert_called_once()
+
+
+def test_picture_lookups_capped_per_row(db: Database, monkeypatch) -> None:
+    _no_discography(monkeypatch)
+    lookup = MagicMock(return_value=None)
+    monkeypatch.setattr(for_me, "artist_picture", lookup)
+    cands = [{"name": f"Band {i}", "mbid": f"mbid-{i}"} for i in range(40)]
+    items = for_me._filter_artist_candidates(db, MagicMock(), cands, set(), set())
+    assert len(items) == 40
+    assert lookup.call_count == for_me.ROW_LIMIT // 2
+
+
+def test_picture_memo_shared_across_rows(db: Database, monkeypatch) -> None:
+    _no_discography(monkeypatch)
+    lookup = MagicMock(return_value="https://lb/pic.jpg")
+    monkeypatch.setattr(for_me, "artist_picture", lookup)
+    memo: dict = {}
+    cands = [{"name": "Band", "mbid": "mbid-1"}]
+    first = for_me._filter_artist_candidates(db, MagicMock(), cands, set(), set(), pictures=memo)
+    second = for_me._filter_artist_candidates(db, MagicMock(), cands, set(), set(), pictures=memo)
+    assert first[0]["cover_url"] == second[0]["cover_url"] == "https://lb/pic.jpg"
+    lookup.assert_called_once()
+
+
 # ---- Hidden gems row and popularity in the similar row ----
 
 
