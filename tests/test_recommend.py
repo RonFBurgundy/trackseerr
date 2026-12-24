@@ -392,3 +392,89 @@ def test_soundtrack_check_is_cache_only():
     ), patch.object(rec._Ctx, "genres", return_value=[]):
         assert ctx.is_soundtrack_seed("Adventure Time") is False
     assert flags == [True]
+
+
+def _base_world():
+    return _World(
+        {"A": [_sim("Near", 0.5), _sim("Far", 0.5)], "Fave": [_sim("Near")], "hated": [_sim("Near")]},
+        {"A": ["rock"], "Near": ["rock"], "Far": ["rock"], "Fave": ["rock"], "hated": ["rock"]},
+    )
+
+
+def test_more_like_lifts_similar_artists():
+    world = _base_world()
+    plain = _by_name(_run(world, [("A", 1.0)], limit=4))
+    view = FeedbackView(more_artists=("Fave",))
+    lifted = _by_name(_run(world, [("A", 1.0)], view=view, limit=4))
+    assert plain["Near"].parts.feedback == 0
+    assert lifted["Near"].parts.feedback == 8 and lifted["Far"].parts.feedback == 0
+    assert lifted["Near"].parts.total == plain["Near"].parts.total + 8
+    # genre route: two liked artists sharing the candidate's genre add 4
+    world.genres["Fave2"] = ["rock"]
+    both = _by_name(_run(world, [("A", 1.0)], view=FeedbackView(more_artists=("Fave", "Fave2")), limit=4))
+    assert both["Far"].parts.feedback == 4
+
+
+def test_hidden_lowers_similar_artists():
+    world = _base_world()
+    view = FeedbackView(hidden_artists=frozenset({"hated"}))
+    picks = _by_name(_run(world, [("A", 1.0)], view=view, limit=4))
+    assert picks["Near"].parts.feedback == -10 and picks["Far"].parts.feedback == 0
+    assert picks["Near"].parts.total < picks["Far"].parts.total
+    world.genres["fave"] = ["rock"]
+    both = _by_name(_run(world, [("A", 1.0)], view=FeedbackView(hidden_artists=frozenset({"hated", "fave"})), limit=4))
+    assert both["Far"].parts.feedback == -5
+
+
+def test_feedback_cache_only():
+    world = _base_world()
+    calls = []
+    real = world.similar_artists
+
+    def spy(db, discovery, name, **kw):
+        calls.append((name, discovery, kw.get("cache_only")))
+        return real(db, discovery, name, **kw)
+
+    world.similar_artists = spy
+    _run(world, [("A", 1.0)], view=FeedbackView(more_artists=("Fave",), hidden_artists=frozenset({"hated"})), limit=4)
+    feedback_calls = [c for c in calls if c[0] in ("Fave", "hated")]
+    assert len(feedback_calls) == 2
+    assert all(discovery is None and cache_only is True for _n, discovery, cache_only in feedback_calls)
+
+
+def _fpick(name, close, deeper_total=None):
+    parts = rec.ScoreParts(similarity=close, genre_fit=0.0, consensus=0.0, lane_penalty=0.0, total=close)
+    return rec.Pick(name, f"m-{name}", None, None, None, (), (), parts)
+
+
+def _both(n, close, deeper):
+    closes = [_fpick(f"P{i:02d}", close(i)) for i in range(n)]
+    deepers = [_fpick(f"P{i:02d}", deeper(i)) for i in range(n)]
+    return closes, deepers
+
+
+def test_feed_order_starts_close():
+    closes, deepers = _both(40, lambda i: 100 - i, lambda i: i)
+    out = rec.feed_order(closes, deepers)
+    assert [p.name for p in out[:10]] == [f"P{i:02d}" for i in range(10)]
+    assert len(out) == 40
+
+
+def test_feed_order_drifts_deeper():
+    closes, deepers = _both(60, lambda i: 100 - i, lambda i: i)
+    out = [int(p.name[1:]) for p in rec.feed_order(closes, deepers)]
+    first_deep = next(pos for pos, idx in enumerate(out, start=1) if idx >= 50)
+    assert 10 < first_deep <= 36  # the first deeper pick leaves the close favourites behind inside the blend
+    assert all(idx < 20 for idx in out[:20] if idx < 50)  # until then the close order holds
+    tail = out[36:]
+    assert min(tail[:5]) >= 45  # past 36 the deeper order leads
+
+
+def test_feed_order_every_sixth_close():
+    closes, deepers = _both(60, lambda i: 100 - i, lambda i: i)
+    out = [int(p.name[1:]) for p in rec.feed_order(closes, deepers)]
+    remaining = set(range(60))
+    for pos, idx in enumerate(out, start=1):
+        if pos >= 12 and (pos - 12) % 6 == 0:
+            assert idx == min(remaining)  # best remaining close pick
+        remaining.discard(idx)

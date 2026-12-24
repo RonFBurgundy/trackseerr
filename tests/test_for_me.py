@@ -1663,3 +1663,25 @@ def test_gems_failure_does_not_break_discover(db: Database, config: Config, user
     monkeypatch.setattr(for_me, "_build_gems_row", boom)
     rows = for_me.build_rows(db, config, _mock_discovery(), user)
     assert all(r["key"] != "gems" for r in rows)
+
+
+def _scored_pick(name: str, similarity: float, fit: float):
+    from trackseerr import recommend
+
+    parts = recommend.ScoreParts(similarity, fit, 0.0, 0.0, similarity + fit)
+    return recommend.Pick(name, f"m-{name}", None, None, None, ("S",), ("rock",), parts)
+
+
+def test_scored_rels_feed_orders_close_then_deeper(db: Database, monkeypatch) -> None:
+    """Artist rows start with the close-mode order; later positions blend toward deeper mode (genre fit counts for more there)."""
+    picks = [_scored_pick(f"Close {i:02d}", 60.0 - i * 0.5, 0.0) for i in range(30)]
+    picks += [_scored_pick(f"Deep {i:02d}", 10.0, 45.0) for i in range(30)]
+    monkeypatch.setattr(for_me.recommend, "score_candidates", lambda *_a, **_kw: list(picks))
+    ctx = for_me._RowCtx([], for_me.FeedbackView(), None)
+    plain = [r["name"] for r in for_me._scored_rels(db, MagicMock(), [("S", 1.0)], ctx, mode="balanced", exclude=set(), limit=50)]
+    fed = [r["name"] for r in for_me._scored_rels(db, MagicMock(), [("S", 1.0)], ctx, mode="balanced", exclude=set(), limit=50, feed=True)]
+    assert sorted(fed) == sorted(plain) and len(fed) == 60
+    assert fed[0] == "Close 00"
+    assert fed != plain
+    assert fed.index("Deep 00") < fed.index("Close 29")  # a deeper pick leaves the close tail behind
+    assert all(n.startswith("Close") for n in fed[:10])

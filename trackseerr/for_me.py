@@ -148,8 +148,13 @@ def _scored_rels(
     min_picks: Optional[int] = None,
     popularity: bool = False,
     prepool: Optional[int] = None,
+    feed: bool = False,
 ) -> list[dict[str, Any]]:
-    """Recommendation-scorer picks for ``seeds`` as the plain candidate dicts the row filters expect."""
+    """Recommendation-scorer picks for ``seeds`` as the plain candidate dicts the row filters expect.
+
+    ``feed=True`` orders the picks close first,
+    drifting further as the list goes on (``recommend.feed_order``).
+    """
     picks = recommend.score_candidates(
         db,
         discovery,
@@ -169,6 +174,12 @@ def _scored_rels(
         popularity=popularity,
         prepool=prepool,
     )
+    if feed:
+        by_key = {recommend.pick_key(p): p for p in picks}
+        ordered = recommend.feed_order(
+            [recommend.reweight(p, mode, "close") for p in picks], [recommend.reweight(p, mode, "deeper") for p in picks]
+        )
+        picks = [by_key[recommend.pick_key(p)] for p in ordered]
     return [
         {
             "name": pick.name,
@@ -848,7 +859,7 @@ def _related_artist_items(
     """Score and filter related artist cards for a seed artist."""
     related = _scored_rels(
         db, discovery, [(seed, 1.0)], ctx, mode=mode, exclude=seed_clean | (seen_clean or set()), limit=ROW_LIMIT * 2,
-        min_picks=ROW_LIMIT // 2,
+        min_picks=ROW_LIMIT // 2, feed=True,
     )
     return _filter_artist_candidates(db, discovery, related, seed_clean, seen_clean, config=ctx.config, limit=limit,
         pictures=ctx.pictures,
@@ -1080,7 +1091,7 @@ def _build_similar_row(
     ranked = _scored_rels(
         db, discovery, [(s, 1.0) for s in seeds], ctx, mode="balanced", exclude=seed_clean | seen_clean,
         limit=ROW_LIMIT * 2, min_picks=ROW_LIMIT // 2,
-        popularity=True,
+        popularity=True, feed=True,
     )
     items = _filter_artist_candidates(db, discovery, ranked, seed_clean, seen_clean, pictures=ctx.pictures)
     if not items:
@@ -1199,7 +1210,7 @@ def _build_genre_rows(
     seeds = list(profile.artists[:_GENRE_SEED_COUNT])
     seed_clean = {clean_library_name(s) for s, _w in seeds if clean_library_name(s)}
     pool = _scored_rels(db, discovery, seeds, ctx, mode="balanced", exclude=seed_clean, limit=_GENRE_POOL_LIMIT,
-                        min_picks=ROW_LIMIT)
+                        min_picks=ROW_LIMIT, feed=True)
     rows: list[dict[str, Any]] = []
     for index, genre in enumerate(genres):
         row = _build_genre_row(

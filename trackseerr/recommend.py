@@ -45,6 +45,16 @@ _NO_GENRE_PENALTY = 15.0
 _OFF_LANE_PENALTY = 25.0
 _PROFILE_GENRE_COUNT = 10
 _TOP_GENRES = 5
+_FEEDBACK_SIMILAR = 8.0
+_FEEDBACK_GENRE = 4.0
+_FEEDBACK_HIDDEN_SIMILAR = -10.0
+_FEEDBACK_HIDDEN_GENRE = -5.0
+_FEEDBACK_GENRE_MIN_ARTISTS = 2
+_FEED_CLOSE_COUNT = 10
+_FEED_DEEPER_AT = 36
+_FEED_PULLBACK_EVERY = 6
+_FEED_PULLBACK_FROM = 12
+_FEEDBACK_FETCH = 60
 _SEED_ERRORS = (requests.RequestException, ValueError)
 # A seed that is not a person/band is usually a show, game or film; its MusicBrainz relations list cast and crew.
 _MUSICIAN_TYPES = frozenset({"person", "group", "orchestra", "choir"})
@@ -63,6 +73,7 @@ class ScoreParts:
     total: float
     novelty: float = 0.0
     popularity_penalty: float = 0.0
+    feedback: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -191,6 +202,45 @@ class _Ctx:
     genre_memo: dict[str, list[str]]
     library_only: bool = False
     soundtrack_seeds: frozenset[str] = frozenset()
+    similar_memo: Optional[dict[str, list[SimilarArtist]]] = None
+    _fb: Optional[tuple[list[tuple[set[str], set[str]]], list[tuple[set[str], set[str]]]]] = None
+
+    def _feedback_sets(self) -> tuple[list[tuple[set[str], set[str]]], list[tuple[set[str], set[str]]]]:
+        """``(liked, hidden)``: per feedback artist, ``(cached similar clean names, genre keys)``; built once, no network."""
+        if self._fb is None:
+            more = list(self.view.more_artists) if self.view else []
+            hidden = sorted(self.view.hidden_artists) if self.view else []
+            self._fb = ([self._feedback_entry(n) for n in more], [self._feedback_entry(n) for n in hidden])
+        return self._fb
+
+    def _feedback_entry(self, name: str) -> tuple[set[str], set[str]]:
+        memo = self.similar_memo
+        key = clean_library_name(name)
+        found = memo.get(key) if memo is not None else None
+        if found is None:
+            try:
+                found = similar_artists(self.db, None, name, limit=_FEEDBACK_FETCH, cache_only=True)
+            except _SEED_ERRORS as exc:
+                logger.warning("recommend: cached similar artists for feedback artist %r failed: %s", name, exc)
+                found = []
+        similar = {clean_library_name(a.name) for a in found} - {""}
+        genres = memo_artist_genres(self.genre_memo, self.db, name, None, library_only=True)
+        return similar, {genre_key(g) for g in genres} - {""}
+
+    def feedback_score(self, name: str, genres: list[str]) -> float:
+        """Spread of "more like this" / "not for me" artists to their cached similar artists and shared genres."""
+        liked, hidden = self._feedback_sets()
+        if not liked and not hidden:
+            return 0.0
+        clean = clean_library_name(name)
+        keys = _top_keys(genres)
+        total = 0.0
+        for group, sim_w, genre_w in ((liked, _FEEDBACK_SIMILAR, _FEEDBACK_GENRE), (hidden, _FEEDBACK_HIDDEN_SIMILAR, _FEEDBACK_HIDDEN_GENRE)):
+            if any(clean in similar for similar, _g in group):
+                total += sim_w
+            if sum(1 for _s, g in group if sum(_overlap(keys, g)[:2])) >= _FEEDBACK_GENRE_MIN_ARTISTS:
+                total += genre_w
+        return total
 
     def is_soundtrack_seed(self, name: str) -> bool:
         """True when the seed is a show/game/film (MusicBrainz type not person/group/orchestra/choir, or soundtrack genres).
@@ -249,9 +299,11 @@ def _rate(cand: _Cand, genres: list[str], seed_keys: set[str], ctx: _Ctx, relax:
         + _FIT_PER_SEED_ADJACENT * seed_adj + _FIT_PER_PROFILE_ADJACENT * prof_adj,
     )
     ms, mf, mc = ctx.mode
+    feedback = ctx.feedback_score(cand.art.name, genres)
     parts = ScoreParts(
         similarity=cand.similarity * ms, genre_fit=fit * mf, consensus=cand.consensus * mc, lane_penalty=penalty,
-        total=cand.similarity * ms + fit * mf + cand.consensus * mc - penalty,
+        total=cand.similarity * ms + fit * mf + cand.consensus * mc - penalty + feedback,
+        feedback=feedback,
     )
     art = cand.art
     return Pick(art.name, art.mbid, art.picture, art.deezer_id, art.relation, cand.seed_names(), tuple(genres[:_TOP_GENRES]), parts)
@@ -302,6 +354,7 @@ def score_candidates(
         {genre_key(g) for g, _w in profile_genres[:_PROFILE_GENRE_COUNT] if genre_key(g)},
         genre_memo if genre_memo is not None else {},
         library_only=cache_only,
+        similar_memo=similar_memo,
     )
     ctx.soundtrack_seeds = frozenset(name for name in pools if ctx.is_soundtrack_seed(name))
     cands = sorted(_gather(used, pools, blocked, ctx.soundtrack_seeds), key=lambda c: (-c.pre_rank, c.art.name.lower()))
@@ -352,10 +405,57 @@ def _apply_popularity(db: Any, picks: list[Pick], mode: str) -> list[Pick]:
         users = counts.get(pick.mbid) if pick.mbid else None
         novelty, penalty = _popularity_terms(users, median_log, mode)
         old = pick.parts
-        parts = ScoreParts(
-            old.similarity, old.genre_fit, old.consensus, old.lane_penalty,
-            total=old.similarity + old.genre_fit + old.consensus - old.lane_penalty + novelty - penalty,
+        parts = replace(
+            old,
+            total=old.similarity + old.genre_fit + old.consensus - old.lane_penalty + novelty - penalty + old.feedback,
             novelty=novelty, popularity_penalty=penalty,
         )
         out.append(replace(pick, parts=parts, listeners=users))
+    return out
+
+
+def reweight(pick: Pick, source: str, target: str) -> Pick:
+    """``pick`` re-scored for mode ``target`` from the parts it was scored with under ``source`` (no lookups)."""
+    old = pick.parts
+    src = _MODE_MULTIPLIERS.get(source, _MODE_MULTIPLIERS["balanced"])
+    dst = _MODE_MULTIPLIERS.get(target, _MODE_MULTIPLIERS["balanced"])
+    psrc = _POPULARITY_MULTIPLIERS.get(source, _POPULARITY_MULTIPLIERS["balanced"])
+    pdst = _POPULARITY_MULTIPLIERS.get(target, _POPULARITY_MULTIPLIERS["balanced"])
+    similarity, fit, consensus = (v * d / s for v, s, d in zip((old.similarity, old.genre_fit, old.consensus), src, dst))
+    novelty = old.novelty * pdst[0] / psrc[0]
+    penalty = old.popularity_penalty * pdst[1] / psrc[1]
+    parts = replace(
+        old, similarity=similarity, genre_fit=fit, consensus=consensus, novelty=novelty, popularity_penalty=penalty,
+        total=similarity + fit + consensus - old.lane_penalty + novelty - penalty + old.feedback,
+    )
+    return replace(pick, parts=parts)
+
+
+def pick_key(pick: Pick) -> str:
+    return pick.mbid or clean_library_name(pick.name)
+
+
+def feed_order(picks_close: Sequence[Pick], picks_deeper: Sequence[Pick]) -> list[Pick]:
+    """Order a feed so it starts close and explores further: the same picks scored in close mode and in deeper mode.
+
+    Positions 1-10 follow the close total, 11-36 blend linearly toward the deeper total, later ones follow deeper;
+    every 6th position from 12 on is pulled back to the best remaining close pick. Output uses the close-mode picks.
+    """
+    deeper = {pick_key(p): p.parts.total for p in picks_deeper}
+    remaining = list(picks_close)
+    out: list[Pick] = []
+    while remaining:
+        pos = len(out) + 1
+        if pos >= _FEED_PULLBACK_FROM and (pos - _FEED_PULLBACK_FROM) % _FEED_PULLBACK_EVERY == 0:
+            weight = 0.0
+        else:
+            weight = min(1.0, max(0.0, (pos - _FEED_CLOSE_COUNT) / (_FEED_DEEPER_AT - _FEED_CLOSE_COUNT)))
+
+        def blended(p: Pick) -> tuple[float, str]:
+            close = p.parts.total
+            return (-((1 - weight) * close + weight * deeper.get(pick_key(p), close)), p.name.lower())
+
+        best = min(remaining, key=blended)
+        remaining.remove(best)
+        out.append(best)
     return out
