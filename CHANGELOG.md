@@ -13,7 +13,7 @@ heading becomes the version and date.
 
 ### Added
 - Hidden gems is now its own engine: it starts from your least-known favourite artists, favours artists that small audiences share, goes one step further through gems you might like, keeps a few slots for new artists and one wildcard from a neighbouring genre, adds artists loved by ListenBrainz listeners with taste like yours, and learns from the gems you open, request or hide. It only shows real artists you have never heard.
-- "Where to buy" now has a Listen on YouTube Music link, marks stores whose pages play samples with a headphones icon, and also appears on single tracks.
+- "Where to buy" is now "Listen & buy": a Listen on YouTube Music link, the real store links MusicBrainz knows for the album, searches on Bandcamp, Qobuz, Apple Music, Beatport, 7digital, Juno and Amazon, a headphones icon on stores whose pages play samples, and it also appears on single tracks.
 - Discover has a Hidden gems row: lesser-known artists that fit your genres, based on ListenBrainz listener counts.
 - Discover Warm-up task: each user's Discover page and taste map are built ahead of time, so they open ready instead of loading for minutes on the first visit.
 - Discover and Tailored Mixes now find similar artists through ListenBrainz and MusicBrainz first, so they keep working when Deezer's public API shuts down. Last.fm is only used as a last resort, and only if you've set a Last.fm key.
@@ -52,7 +52,7 @@ heading becomes the version and date.
 - Seeding items in the download queue show a compact "Seeding" percentage badge instead of a long ratio-and-time line, with the full details behind the chevron.
 
 ### Removed
-- In-app song previews (they depended on iTunes and Deezer, which are unreliable or shutting down). Use Listen on YouTube Music or a store with a headphones icon in Where to buy.
+- In-app song previews (they depended on iTunes and Deezer, which are unreliable or shutting down). Use Listen on YouTube Music or a store with a headphones icon in Listen & buy.
 
 ## [0.12.0] - 2026-12-19
 
