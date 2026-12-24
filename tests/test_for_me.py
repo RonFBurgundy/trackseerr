@@ -59,9 +59,15 @@ def _fake_similar(db, discovery, name, mbid=None, limit=20, config=None, cache_o
     ]
 
 
+def _set_similar(monkeypatch, fn) -> None:
+    """Route similar-artist lookups to ``fn`` for both the scorer and for_me's own helper."""
+    monkeypatch.setattr(for_me, "similar_artists", fn)
+    monkeypatch.setattr("trackseerr.recommend.similar_artists", fn)
+
+
 @pytest.fixture(autouse=True)
 def _patch_similar(monkeypatch):
-    monkeypatch.setattr(for_me, "similar_artists", _fake_similar)
+    _set_similar(monkeypatch, _fake_similar)
     monkeypatch.setattr(
         for_me, "resolve_discovery_artist",
         lambda discovery, name: None,
@@ -585,7 +591,7 @@ def test_upstream_failure_gives_empty_row_not_error(
 
     db.insert_listen(user["id"], "Radiohead", "Creep", played_at=datetime.now(timezone.utc) - timedelta(hours=1))
     disc = MagicMock()
-    monkeypatch.setattr(for_me, "similar_artists", MagicMock(side_effect=requests.RequestException("Deezer 503")))
+    _set_similar(monkeypatch, MagicMock(side_effect=requests.RequestException("Deezer 503")))
 
     rows = for_me.build_rows(db, config, disc, user)
     assert rows == []
@@ -1100,7 +1106,7 @@ def test_because_row_uses_similar_artists(db: Database, config: Config, user: di
     _no_lists(monkeypatch)
     _seed_listens(db, user)
     sim = MagicMock(return_value=[_sim("Neighbour", deezer_id="77", picture="https://img/77.jpg")])
-    monkeypatch.setattr(for_me, "similar_artists", sim)
+    _set_similar(monkeypatch, sim)
     rows = for_me.build_rows(db, config, MagicMock(), user)
     because = next(r for r in rows if r["key"] == "because:0")
     assert sim.call_args.args[2] == "Seed One"
@@ -1111,7 +1117,7 @@ def test_because_row_uses_similar_artists(db: Database, config: Config, user: di
 def test_candidate_without_deezer_id_resolves_itunes(db: Database, config: Config, user: dict, monkeypatch) -> None:
     _no_lists(monkeypatch)
     _seed_listens(db, user)
-    monkeypatch.setattr(for_me, "similar_artists", MagicMock(return_value=[_sim("Itunes Only")]))
+    _set_similar(monkeypatch, MagicMock(return_value=[_sim("Itunes Only")]))
     resolve = MagicMock(return_value={"id": "itunes:artist:555", "picture": None})
     monkeypatch.setattr(for_me, "resolve_discovery_artist", resolve)
     rows = for_me.build_rows(db, config, MagicMock(), user)
@@ -1124,7 +1130,7 @@ def test_candidate_without_deezer_id_resolves_itunes(db: Database, config: Confi
 def test_card_uses_musicbrainz_id_without_search(db: Database, config: Config, user: dict, monkeypatch) -> None:
     _no_lists(monkeypatch)
     _seed_listens(db, user)
-    monkeypatch.setattr(for_me, "similar_artists", MagicMock(return_value=[_sim("Mb Only", mbid="m-9")]))
+    _set_similar(monkeypatch, MagicMock(return_value=[_sim("Mb Only", mbid="m-9")]))
     resolve = MagicMock()
     monkeypatch.setattr(for_me, "resolve_discovery_artist", resolve)
     monkeypatch.setattr(for_me, "artist_picture", MagicMock(return_value="https://img/mb.jpg"))
@@ -1139,7 +1145,7 @@ def test_card_uses_musicbrainz_id_without_search(db: Database, config: Config, u
 def test_card_without_mbid_still_resolves(db: Database, config: Config, user: dict, monkeypatch) -> None:
     _no_lists(monkeypatch)
     _seed_listens(db, user)
-    monkeypatch.setattr(for_me, "similar_artists", MagicMock(return_value=[_sim("No Ids")]))
+    _set_similar(monkeypatch, MagicMock(return_value=[_sim("No Ids")]))
     resolve = MagicMock(return_value={"id": "itunes:artist:7", "picture": None})
     monkeypatch.setattr(for_me, "resolve_discovery_artist", resolve)
     rows = for_me.build_rows(db, config, MagicMock(), user)
@@ -1150,9 +1156,7 @@ def test_card_without_mbid_still_resolves(db: Database, config: Config, user: di
 def test_unresolvable_candidate_skipped(db: Database, config: Config, user: dict, monkeypatch) -> None:
     _no_lists(monkeypatch)
     _seed_listens(db, user)
-    monkeypatch.setattr(
-        for_me, "similar_artists", MagicMock(return_value=[_sim("Ghost"), _sim("Real", deezer_id="9")])
-    )
+    _set_similar(monkeypatch, MagicMock(return_value=[_sim("Ghost"), _sim("Real", deezer_id="9")]))
     monkeypatch.setattr(for_me, "resolve_discovery_artist", MagicMock(return_value=None))
     rows = for_me.build_rows(db, config, MagicMock(), user)
     items = next(r for r in rows if r["key"] == "because:0")["items"]
@@ -1163,9 +1167,8 @@ def test_library_artist_by_mbid_filtered(db: Database, config: Config, user: dic
     _no_lists(monkeypatch)
     _seed_listens(db, user)
     db.upsert_library_artist({"id": "lib-mb", "name": "Totally Different Name", "foreign_artist_id": "musicbrainz:artist:mb-owned"})
-    monkeypatch.setattr(
-        for_me,
-        "similar_artists",
+    _set_similar(
+        monkeypatch,
         MagicMock(return_value=[_sim("Owned Alias", deezer_id="1", mbid="mb-owned"), _sim("Fresh", deezer_id="2")]),
     )
     rows = for_me.build_rows(db, config, MagicMock(), user)
@@ -1178,9 +1181,8 @@ def test_resolution_only_for_kept_candidates(db: Database, config: Config, user:
     _seed_listens(db, user)
     db.upsert_library_artist({"id": "lib-1", "name": "Owned Artist"})
     db.add_exclusion("artist", "Blocked Artist")
-    monkeypatch.setattr(
-        for_me,
-        "similar_artists",
+    _set_similar(
+        monkeypatch,
         MagicMock(return_value=[_sim("Owned Artist"), _sim("Blocked Artist"), _sim("Keeper")]),
     )
     resolve = MagicMock(return_value={"id": "itunes:artist:1", "picture": None})
@@ -1199,7 +1201,7 @@ def _because_items(db, config, user, monkeypatch, similar, seeds=("Seed One",), 
     now = datetime.now(timezone.utc)
     for n, seed in enumerate(seeds):
         db.insert_listen(user["id"], seed, "T1", played_at=now - timedelta(minutes=30 + n))
-    monkeypatch.setattr(for_me, "similar_artists", similar)
+    _set_similar(monkeypatch, similar)
     return for_me.build_rows(db, config, MagicMock(), user)
 
 
@@ -1230,7 +1232,7 @@ def test_reason_member_relation(db: Database, config: Config, user: dict, monkey
 
 def test_similar_row_reason_two_seeds(db: Database, monkeypatch) -> None:
     monkeypatch.setattr(for_me, "_similar_library_seeds", lambda _db: ["Lib One", "Lib Two"])
-    monkeypatch.setattr(for_me, "similar_artists", MagicMock(return_value=[_sim("Shared", deezer_id="5")]))
+    _set_similar(monkeypatch, MagicMock(return_value=[_sim("Shared", deezer_id="5")]))
     row = for_me._build_similar_row(db, MagicMock(), set())
     assert row is not None
     assert row["items"][0]["reason"] == "Like Lib One and Lib Two"
@@ -1244,6 +1246,7 @@ def test_artist_cards_get_top3_genres(db: Database, config: Config, user: dict, 
         return ["Rock", "Pop", "Jazz", "Folk"]
 
     monkeypatch.setattr(for_me, "artist_genres", genres)
+    monkeypatch.setattr("trackseerr.artist_genres.artist_genres", genres)
     monkeypatch.setattr("trackseerr.taste_profile.artist_genres", lambda *_a, **_k: [])
     sim = MagicMock(return_value=[_sim("Neighbour", deezer_id="77")])
     rows = _because_items(db, config, user, monkeypatch, sim)
@@ -1262,14 +1265,15 @@ def _genre_setup(db, user, monkeypatch, per_seed):
     table.update({f"Seed {n}": ["Trip Hop"] for n in range(1, 5)})
     lookup = lambda _db, name, mbid=None: list(table.get(name, []))  # noqa: E731
     monkeypatch.setattr(for_me, "artist_genres", lookup)
+    monkeypatch.setattr("trackseerr.artist_genres.artist_genres", lookup)
     monkeypatch.setattr("trackseerr.taste_profile.artist_genres", lookup)
     monkeypatch.setattr("trackseerr.discovery_feedback.artist_genres", lookup)
     ids = {"Rocker": "1", "Trippy": "2", "Owned Trip": "3"}
 
-    def fake(_db, _disc, name, mbid=None, limit=20, config=None):
+    def fake(_db, _disc, name, mbid=None, limit=20, config=None, cache_only=False):
         return [_sim(n, deezer_id=ids[n]) for n in per_seed.get(name, [])]
 
-    monkeypatch.setattr(for_me, "similar_artists", fake)
+    _set_similar(monkeypatch, fake)
 
 
 def test_genre_rows_built_for_top_genres(db: Database, config: Config, user: dict, monkeypatch) -> None:
@@ -1312,10 +1316,10 @@ def test_now_row_makes_no_resolution_calls(db: Database, user: dict, monkeypatch
         SimilarArtist(name="Has Mbid", mbid="mbid-2", score=1.0, source="x", picture=None, deezer_id=None),
         SimilarArtist(name="Nothing", mbid=None, score=1.0, source="x", picture=None, deezer_id=None),
     ] + [
-        SimilarArtist(name=f"Extra {i}", mbid=None, score=1.0, source="x", picture="p", deezer_id=str(100 + i))
+        SimilarArtist(name=f"Extra {i}", mbid=None, score=0.5, source="x", picture="p", deezer_id=str(100 + i))
         for i in range(30)
     ]
-    monkeypatch.setattr(for_me, "similar_artists", lambda *a, **k: rels)
+    _set_similar(monkeypatch, lambda *a, **k: rels)
     calls: list[str] = []
     monkeypatch.setattr(for_me, "artist_picture", lambda *a, **k: calls.append("picture"))
     monkeypatch.setattr(for_me, "resolve_discovery_artist", lambda *a, **k: calls.append("resolve"))
@@ -1341,7 +1345,7 @@ def test_audit_1_now_row_no_network(db: Database, user: dict, monkeypatch) -> No
         seen["genre_calls"].append(library_only)
         return ["Rock"]
 
-    monkeypatch.setattr(for_me, "similar_artists", fake_similar)
+    _set_similar(monkeypatch, fake_similar)
     monkeypatch.setattr(for_me, "artist_genres", fake_genres)
     monkeypatch.setattr("trackseerr.discovery_feedback.artist_genres", fake_genres)
     row = for_me.build_now_row(db, MagicMock(), user, now=now)
@@ -1371,3 +1375,52 @@ def test_audit_9_genre_row_prefilters_and_shares_memo(db: Database, monkeypatch)
     before = len(lookups)
     for_me._build_genre_row(db, MagicMock(), 1, "Trippy", pool, {"seed artist"}, {"seen artist"}, None, genre_memo=memo)
     assert len(lookups) == before  # second row reuses the build's memo
+
+
+# ---- recommendation scorer wiring ----
+
+
+def test_because_row_drops_off_lane_candidate(db: Database, config: Config, user: dict, monkeypatch) -> None:
+    on_lane = [_sim(f"Fit {i:02d}", deezer_id=str(200 + i)) for i in range(60)]
+    table = {"Seed One": ["Punk"], "Offbeat": ["Jazz"]}
+    table.update({a.name: ["Punk"] for a in on_lane})
+    lookup = lambda _db, name, mbid=None, library_only=False: list(table.get(name, []))  # noqa: E731
+    monkeypatch.setattr("trackseerr.artist_genres.artist_genres", lookup)
+    monkeypatch.setattr(for_me, "artist_genres", lookup)
+    sim = MagicMock(return_value=[_sim("Offbeat", deezer_id="9"), *on_lane])
+    rows = _because_items(db, config, user, monkeypatch, sim)
+    names = [i["artist"] for i in next(r for r in rows if r["key"] == "because:0")["items"]]
+    assert "Offbeat" not in names
+    assert len(names) == 50
+
+
+def test_genre_rows_use_scored_pool_order(db: Database, user: dict, monkeypatch) -> None:
+    from trackseerr.taste_profile import TasteProfile
+
+    pool = [
+        {"name": "Second Pick", "mbid": "", "deezer_id": "2", "picture": None, "relation": None, "seed": "S", "seeds": ["S"]},
+        {"name": "First Pick", "mbid": "", "deezer_id": "1", "picture": None, "relation": None, "seed": "S", "seeds": ["S"]},
+    ]
+    scored = MagicMock(return_value=pool)
+    monkeypatch.setattr(for_me, "_scored_rels", scored)
+    monkeypatch.setattr(for_me, "artist_genres", lambda _db, name, mbid=None, library_only=False: ["Trip Hop"])
+    profile = TasteProfile(artists=(("S", 1.0),), genres=(("Trip Hop", 1.0),))
+    view = for_me.FeedbackView()
+    rows = for_me._build_genre_rows(db, MagicMock(), profile, view, set(), None)
+    assert [i["artist"] for i in rows[0]["items"]] == ["Second Pick", "First Pick"]
+    kwargs = scored.call_args.kwargs
+    assert kwargs["mode"] == "balanced" and kwargs["limit"] == 150
+
+
+def test_row_ctx_memo_shared_across_rows(db: Database, config: Config, user: dict, monkeypatch) -> None:
+    _genre_setup(db, user, monkeypatch, {})
+    calls: list[str] = []
+
+    def counting(_db, _disc, name, mbid=None, limit=20, config=None, cache_only=False):
+        calls.append(name)
+        return [_sim("Trippy", deezer_id="2")]
+
+    _set_similar(monkeypatch, counting)
+    for_me.build_rows(db, config, MagicMock(), user)
+    assert calls, "expected similar-artist lookups"
+    assert len(calls) == len(set(calls))  # each seed fetched once even though several rows use it

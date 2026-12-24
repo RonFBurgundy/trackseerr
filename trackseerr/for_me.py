@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 import json
 import logging
@@ -13,7 +14,7 @@ from typing import Any, Optional
 import httpx
 import requests
 
-from trackseerr import lidarr_library
+from trackseerr import lidarr_library, recommend
 from trackseerr.api.routes.calendar import _collect_calendar_items
 from trackseerr.api.routes.discovery import _gateway_core_client
 from trackseerr.clients.discovery import DiscoveryUpstreamError
@@ -118,6 +119,58 @@ def _similar_rels(
             "seed": seed,
         }
         for a in found
+    ]
+
+
+@dataclass
+class _RowCtx:
+    """Shared state for one build of the artist rows: taste, feedback and the lookup memos."""
+
+    profile_genres: list[tuple[str, float]]
+    view: FeedbackView
+    config: Any
+    genre_memo: dict[str, list[str]] = field(default_factory=dict)
+    similar_memo: dict[str, list[Any]] = field(default_factory=dict)
+    cache_only: bool = False
+
+
+def _scored_rels(
+    db: Any,
+    discovery: Any,
+    seeds: list[tuple[str, float]],
+    ctx: _RowCtx,
+    *,
+    mode: recommend.Mode,
+    exclude: set[str],
+    limit: int,
+) -> list[dict[str, Any]]:
+    """Recommendation-scorer picks for ``seeds`` as the plain candidate dicts the row filters expect."""
+    picks = recommend.score_candidates(
+        db,
+        discovery,
+        seeds,
+        profile_genres=ctx.profile_genres,
+        view=ctx.view,
+        mode=mode,
+        limit=limit,
+        exclude=exclude,
+        config=ctx.config,
+        cache_only=ctx.cache_only,
+        genre_memo=ctx.genre_memo,
+        similar_memo=ctx.similar_memo,
+        per_seed=_RELATED_FETCH_LIMIT,
+    )
+    return [
+        {
+            "name": pick.name,
+            "mbid": pick.mbid or "",
+            "deezer_id": pick.deezer_id or "",
+            "picture": pick.picture,
+            "relation": pick.relation,
+            "seed": pick.seeds[0] if pick.seeds else "",
+            "seeds": list(pick.seeds[:2]),
+        }
+        for pick in picks
     ]
 
 
@@ -716,16 +769,15 @@ def _related_artist_items(
     seed: str,
     seed_clean: set[str],
     seen_clean: Optional[set[str]],
-    row_key: str,
-    config: Optional[Any] = None,
+    ctx: _RowCtx,
+    mode: recommend.Mode = "close",
+    limit: int = ROW_LIMIT,
 ) -> list[dict[str, Any]]:
-    """Fetch and filter related artist cards for a seed artist."""
-    try:
-        related = _similar_rels(db, discovery, seed, config)
-    except (requests.RequestException, ValueError) as exc:
-        logger.warning("For Me row '%s' failed for seed '%s': %s", row_key, seed, exc)
-        return []
-    return _filter_artist_candidates(db, discovery, related, seed_clean, seen_clean, config=config)
+    """Score and filter related artist cards for a seed artist."""
+    related = _scored_rels(
+        db, discovery, [(seed, 1.0)], ctx, mode=mode, exclude=seed_clean | (seen_clean or set()), limit=limit * 2
+    )
+    return _filter_artist_candidates(db, discovery, related, seed_clean, seen_clean, config=ctx.config, limit=limit)
 
 
 def _build_because_rows(
@@ -735,13 +787,15 @@ def _build_because_rows(
     user_id: str,
     seen_clean: set[str],
     seeds: Optional[list[str]] = None,
+    ctx: Optional[_RowCtx] = None,
 ) -> list[dict[str, Any]]:
     resolved_seeds = _because_seeds(db, config, user_id) if seeds is None else seeds
+    ctx = ctx or _RowCtx([], load_feedback(db, user_id), config)
     seed_clean = {clean_library_name(s) for s in resolved_seeds if clean_library_name(s)}
     rows: list[dict[str, Any]] = []
     for idx, seed in enumerate(resolved_seeds[:_BECAUSE_LIMIT]):
         row_key = f"because:{idx}"
-        items = _related_artist_items(db, discovery, seed, seed_clean, seen_clean, row_key, config=config)
+        items = _related_artist_items(db, discovery, seed, seed_clean, seen_clean, ctx)
         if items:
             rows.append({"key": row_key, "title": f"Because you listen to {seed}", "kind": "artists", "items": items})
     return rows
@@ -871,8 +925,10 @@ def _build_spotlight_rows(
     seen_clean: set[str],
     rng: random.Random,
     config: Optional[Any] = None,
+    ctx: Optional[_RowCtx] = None,
 ) -> tuple[list[dict[str, Any]], list[str]]:
     """Build up to ``SPOTLIGHT_ROWS`` rotating spotlight rows and return ``(rows, used_clean_seeds)``."""
+    ctx = ctx or _RowCtx([], load_feedback(db, str(user["id"])), config)
     remaining = _spotlight_candidates(db, user, exclude_clean, config=config)
     rows: list[dict[str, Any]] = []
     used_seeds_clean: list[str] = []
@@ -888,7 +944,7 @@ def _build_spotlight_rows(
             seed_clean_val = clean_library_name(seed)
             remaining = [(name, weight) for name, weight in remaining if clean_library_name(name) != seed_clean_val]
             row_key = f"spotlight:{len(rows)}"
-            items = _related_artist_items(db, discovery, seed, {seed_clean_val}, seen_clean, row_key, config=config)
+            items = _related_artist_items(db, discovery, seed, {seed_clean_val}, seen_clean, ctx)
             if items:
                 rows.append(
                     {
@@ -936,38 +992,20 @@ def _similar_library_seeds(db: Any, limit: int = _SIMILAR_SEED_LIMIT) -> list[st
     return [str(r[0]) for r in rows if r[0]]
 
 
-def _build_similar_row(db: Any, discovery: Any, seen_clean: set[str]) -> Optional[dict[str, Any]]:
+def _build_similar_row(
+    db: Any, discovery: Any, seen_clean: set[str], ctx: Optional[_RowCtx] = None
+) -> Optional[dict[str, Any]]:
     if get_library_mode(db) == MODE_LIDARR:
         return None
     seeds = _similar_library_seeds(db)
     if not seeds:
         return None
-
-    scores: dict[str, int] = {}
-    by_clean: dict[str, dict[str, Any]] = {}
-    seeds_by_clean: dict[str, list[str]] = {}
-    for seed in seeds:
-        try:
-            related = _similar_rels(db, discovery, seed, None)
-        except (requests.RequestException, ValueError) as exc:
-            logger.warning("For Me row 'similar' failed for seed '%s': %s", seed, exc)
-            continue
-        for rel in related:
-            clean = clean_library_name(str(rel.get("name") or ""))
-            if not clean:
-                continue
-            scores[clean] = scores.get(clean, 0) + 1
-            by_clean.setdefault(clean, rel)
-            seeds_by_clean.setdefault(clean, []).append(seed)
-
-    ranked = sorted(
-        (
-            {**rel, "seeds": seeds_by_clean[clean][:2]}
-            for clean, rel in by_clean.items()
-        ),
-        key=lambda rel: (-scores[clean_library_name(str(rel.get("name") or ""))], str(rel.get("name") or "").lower()),
-    )
+    ctx = ctx or _RowCtx([], FeedbackView(), None)
     seed_clean = {clean_library_name(s) for s in seeds if clean_library_name(s)}
+    ranked = _scored_rels(
+        db, discovery, [(s, 1.0) for s in seeds], ctx, mode="balanced", exclude=seed_clean | seen_clean,
+        limit=ROW_LIMIT * 2,
+    )
     items = _filter_artist_candidates(db, discovery, ranked, seed_clean, seen_clean)
     if not items:
         return None
@@ -976,29 +1014,7 @@ def _build_similar_row(db: Any, discovery: Any, seen_clean: set[str]) -> Optiona
 
 _GENRE_ROW_COUNT = 2
 _GENRE_SEED_COUNT = 20
-
-
-def _genre_candidates(
-    db: Any, discovery: Any, profile: TasteProfile, config: Any, memo: dict[str, list[dict[str, Any]]]
-) -> tuple[list[dict[str, Any]], set[str]]:
-    """Similar artists of the profile's top artists, pooled and deduped; also the seeds' clean names."""
-    pool: list[dict[str, Any]] = []
-    pooled: set[str] = set()
-    seed_clean: set[str] = set()
-    for seed, _weight in profile.artists[:_GENRE_SEED_COUNT]:
-        seed_clean.add(clean_library_name(seed))
-        if seed not in memo:
-            try:
-                memo[seed] = _similar_rels(db, discovery, seed, config)
-            except (requests.RequestException, ValueError) as exc:
-                logger.warning("For Me genre rows failed for seed '%s': %s", seed, exc)
-                memo[seed] = []
-        for rel in memo[seed]:
-            clean = clean_library_name(str(rel.get("name") or ""))
-            if clean and clean not in pooled:
-                pooled.add(clean)
-                pool.append(rel)
-    return pool, seed_clean
+_GENRE_POOL_LIMIT = 150
 
 
 def _build_genre_row(
@@ -1044,17 +1060,19 @@ def _build_genre_rows(
     view: FeedbackView,
     seen_clean: set[str],
     config: Any,
-    memo: Optional[dict[str, list[dict[str, Any]]]] = None,
-    genre_memo: Optional[dict[str, list[str]]] = None,
+    ctx: Optional[_RowCtx] = None,
 ) -> list[dict[str, Any]]:
-    """Rows for the user's top two genres: artists similar to their favourites that share the genre."""
+    """Rows for the user's top two genres: scored artists similar to their favourites that share the genre."""
     genres = [g for g, _w in profile.genres if genre_key(g) not in view.hidden_genres][:_GENRE_ROW_COUNT]
     if not genres or not profile.artists:
         return []
-    pool, seed_clean = _genre_candidates(db, discovery, profile, config, memo if memo is not None else {})
+    ctx = ctx or _RowCtx(list(profile.genres), view, config)
+    seeds = list(profile.artists[:_GENRE_SEED_COUNT])
+    seed_clean = {clean_library_name(s) for s, _w in seeds if clean_library_name(s)}
+    pool = _scored_rels(db, discovery, seeds, ctx, mode="balanced", exclude=seed_clean, limit=_GENRE_POOL_LIMIT)
     rows: list[dict[str, Any]] = []
     for index, genre in enumerate(genres):
-        row = _build_genre_row(db, discovery, index, genre, pool, seed_clean, seen_clean, config, genre_memo)
+        row = _build_genre_row(db, discovery, index, genre, pool, seed_clean, seen_clean, config, ctx.genre_memo)
         if row is not None:
             rows.append(row)
     return rows
@@ -1145,10 +1163,11 @@ def build_rows_with_meta(
 
     seen_artists: set[str] = set()
     because_seeds = _because_seeds(db, config, user_id, view)
-    rows.extend(_build_because_rows(db, config, discovery, user_id, seen_artists, seeds=because_seeds))
     profile = build_taste_profile(db, user_id, view)
-    genre_memo: dict[str, list[str]] = {}
-    rows.extend(_build_genre_rows(db, discovery, profile, view, seen_artists, config, genre_memo=genre_memo))
+    ctx = _RowCtx(list(profile.genres), view, config)
+    genre_memo = ctx.genre_memo
+    rows.extend(_build_because_rows(db, config, discovery, user_id, seen_artists, seeds=because_seeds, ctx=ctx))
+    rows.extend(_build_genre_rows(db, discovery, profile, view, seen_artists, config, ctx=ctx))
 
     exclude_clean = {clean_library_name(s) for s in because_seeds if clean_library_name(s)}
     exclude_clean.update(clean_library_name(str(h)) for h in (spotlight_history or []) if clean_library_name(str(h)))
@@ -1160,11 +1179,12 @@ def build_rows_with_meta(
         seen_artists,
         rng or random.Random(),
         config=config,
+        ctx=ctx,
     )
     rows.extend(spotlight_rows)
 
     if not is_gateway:
-        similar_row = _build_similar_row(db, discovery, seen_artists)
+        similar_row = _build_similar_row(db, discovery, seen_artists, ctx)
         if similar_row is not None:
             rows.append(similar_row)
 
@@ -1212,17 +1232,16 @@ def build_now_row(
     if ref - played_at > _NOW_WINDOW:
         return None
 
-    try:
-        related = _similar_rels(db, discovery, artist, config, cache_only=True)
-    except (requests.RequestException, ValueError) as exc:
-        logger.warning("For Me row 'now' failed for '%s': %s", artist, exc)
-        return None
-
+    ctx = _RowCtx([], view, config, cache_only=True)
+    seed_clean = {clean_library_name(artist)}
+    related = _scored_rels(
+        db, discovery, [(artist, 1.0)], ctx, mode="close", exclude=seed_clean, limit=_NOW_ROW_LIMIT * 2
+    )
     items = _filter_artist_candidates(
         db,
         discovery,
         related,
-        {clean_library_name(artist)},
+        seed_clean,
         seen_clean=None,
         config=config,
         resolve=False,

@@ -97,7 +97,7 @@ def test_now_row_hidden_artist_none(db, monkeypatch):
     now = datetime.now(timezone.utc)
     db.insert_listen("u1", artist="Bad Band", title="t", album="a", played_at=now - timedelta(minutes=1), source="x")
     sim = MagicMock(return_value=[])
-    monkeypatch.setattr(for_me, "_similar_rels", sim)
+    monkeypatch.setattr("trackseerr.recommend.similar_artists", sim)
     db.add_discovery_feedback("u1", "hide_artist", "Bad Band")
     user = {"id": "u1"}
     assert for_me.build_now_row(db, MagicMock(), user, now=now) is None

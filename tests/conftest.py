@@ -77,6 +77,7 @@ def _stub_similar_artists_network(request, monkeypatch):
     if request.path.name != "test_similar_artists.py":
         targets += [
             "trackseerr.for_me.similar_artists",
+            "trackseerr.recommend.similar_artists",
             "trackseerr.tailored_mixes.similar_artists",
             "trackseerr.api.routes.account.similar_artists",
             "trackseerr.taste_map.similar_artists",
@@ -85,6 +86,7 @@ def _stub_similar_artists_network(request, monkeypatch):
     if request.path.name != "test_artist_genres.py":
         targets += [
             "trackseerr.for_me.artist_genres",
+            "trackseerr.artist_genres.artist_genres",
             "trackseerr.taste_profile.artist_genres",
             "trackseerr.discovery_feedback.artist_genres",
             "trackseerr.tailored_mixes.artist_genres",

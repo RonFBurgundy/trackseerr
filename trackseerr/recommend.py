@@ -162,8 +162,11 @@ class _Ctx:
     mode: tuple[float, float, float]
     profile_keys: set[str]
     genre_memo: dict[str, list[str]]
+    library_only: bool = False
 
     def genres(self, name: str, mbid: Optional[str] = None) -> list[str]:
+        if self.library_only:  # cache-only callers must not reach the network for genres either
+            return memo_artist_genres(self.genre_memo, self.db, name, mbid, library_only=True)
         return memo_artist_genres(self.genre_memo, self.db, name, mbid)
 
 
@@ -232,6 +235,7 @@ def score_candidates(
         db, view, _MODE_MULTIPLIERS.get(mode, _MODE_MULTIPLIERS["balanced"]),
         {genre_key(g) for g, _w in profile_genres[:_PROFILE_GENRE_COUNT] if genre_key(g)},
         genre_memo if genre_memo is not None else {},
+        library_only=cache_only,
     )
     return _rank(cands, ctx, limit)
 
