@@ -79,7 +79,7 @@ def test_fetch_sitewide_parses_each_kind(monkeypatch):
     assert len(rgs) == 1 and rgs[0]["release_group_name"] == "Dummy"
     assert len(arts) == 1 and arts[0]["artist_name"] == "Massive Attack"
     assert [url.rsplit("/", 1)[-1] for url, _ in calls] == ["recordings", "release-groups", "artists"]
-    assert all(p == {"range": "week", "count": 50} for _, p in calls)
+    assert all(p == {"range": "week", "count": 100} for _, p in calls)
 
 
 def test_fetch_error_returns_empty(monkeypatch):

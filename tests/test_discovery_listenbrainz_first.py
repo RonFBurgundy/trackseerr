@@ -290,3 +290,23 @@ def test_new_releases_keep_library_compilation(db):
     comp = _card(101, "Some Act", listens=0) | {"_lb_secondary": ["Compilation"]}
     out = chart_personal.shape_chart(db, MagicMock(spec=[]), "new_releases", good + [comp], personal=False)
     assert "Some Act" in {i["artist"] for i in out}
+
+
+def test_trending_pool_deeper_than_row(db):
+    from trackseerr import chart_personal
+
+    client = DiscoveryClient()
+    recs = [
+        {"recording_mbid": f"rec-{i}", "track_name": f"Song {i}", "artist_name": "Hog" if i < 60 else f"Band {i}"}
+        for i in range(100)
+    ]
+    rgs = [
+        {"release_group_mbid": f"rg-{i}", "release_group_name": f"LP {i}", "artist_name": "Hog" if i < 60 else f"Act {i}"}
+        for i in range(100)
+    ]
+    client._lb_sitewide = lambda kind: recs if kind == "recordings" else rgs  # type: ignore[method-assign]
+    pool = client.get_trending(limit=10)
+    assert len(pool) > 10
+    row = chart_personal.shape_chart(db, MagicMock(spec=[]), "trending", pool, personal=False, limit=10)
+    assert len(row) == 10
+    assert sum(1 for i in row if i["artist"] == "Hog") <= chart_personal.MAX_PER_ARTIST

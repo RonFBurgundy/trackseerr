@@ -29,7 +29,8 @@ _DEEZER_WINDOW_SECONDS = 5.0
 
 _LB_FRESH_URL = "https://api.listenbrainz.org/1/explore/fresh-releases/"
 _LB_CACHE_TTL_SECONDS = 3 * 3600.0
-_LB_TRENDING_KEY = "lb:trending:v1"
+_LB_TRENDING_KEY = "lb:trending:v2"
+_LB_TRENDING_POOL = 200
 _LB_NEW_RELEASES_KEY = "lb:new_releases:v1"
 _CAA_RELEASE_URL = "https://coverartarchive.org/release"
 
@@ -238,10 +239,11 @@ class DiscoveryClient:
             return cached
 
         items = self._listenbrainz_trending()
-        if not items:
-            items = self._fallback_trending(limit)
-
-        deduped = self._deduplicate_items(items, limit=limit)
+        if items:
+            # Deep pool regardless of the row size: chart_personal caps per artist, re-ranks and cuts to size.
+            deduped = self._deduplicate_items(items, limit=_LB_TRENDING_POOL)
+        else:
+            deduped = self._deduplicate_items(self._fallback_trending(limit), limit=limit)
         self._set_cached(cache_key, deduped)
         return deduped
 

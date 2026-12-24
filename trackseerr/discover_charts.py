@@ -16,7 +16,7 @@ from trackseerr.storage_common import clean_library_name
 logger = logging.getLogger(__name__)
 
 CACHE_TTL_SECONDS = 6 * 3600
-SITEWIDE_COUNT = 50
+SITEWIDE_COUNT = 100
 _CAA_BASE_URL = "https://coverartarchive.org/release"
 
 ROWS: tuple[tuple[str, str, str, str], ...] = (
