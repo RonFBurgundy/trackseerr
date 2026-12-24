@@ -1272,7 +1272,7 @@ class MbidEnricherClient:
         if self._store is not None:
             clean_mbid = self._store.resolve_redirect(clean_mbid)
 
-        cache_key = f"artist_details:v2:{clean_mbid.lower()}"
+        cache_key = f"artist_details:v3:{clean_mbid.lower()}"
         hit, cached_data = self._lookup(cache_key, force=force)
         if hit:
             return cached_data
@@ -1343,6 +1343,8 @@ class MbidEnricherClient:
                                 if member_id and str(member_id).strip():
                                     current_members.add(str(member_id).strip())
 
+            related_artists = self._collect_related_artists(relations)
+
             raw_type = data.get("type")
             artist_type = str(raw_type).strip().lower() if raw_type and str(raw_type).strip() else None
 
@@ -1369,9 +1371,10 @@ class MbidEnricherClient:
                 "member_count": member_count,
                 "begin_year": begin_year,
                 "end_year": end_year,
+                "related_artists": related_artists,
             }
             if resp_id and str(resp_id).lower() != clean_mbid.lower():
-                self._remember(f"artist_details:v2:{str(resp_id).lower()}", "artist_details", result)
+                self._remember(f"artist_details:v3:{str(resp_id).lower()}", "artist_details", result)
             self._remember(cache_key, "artist_details", result)
             return result
 
@@ -1381,6 +1384,37 @@ class MbidEnricherClient:
                 clean_mbid,
                 exc,
             )
+
+    @staticmethod
+    def _collect_related_artists(relations: Any) -> list[dict[str, str]]:
+        """Artist-to-artist MusicBrainz relations as ``[{mbid, name, relation}]``, deduped by mbid."""
+        out: list[dict[str, str]] = []
+        if not isinstance(relations, list):
+            return out
+        seen: set[str] = set()
+        for rel in relations:
+            if not isinstance(rel, dict):
+                continue
+            rel_type = str(rel.get("type") or "").strip().lower()
+            if rel_type == "member of band":
+                direction = str(rel.get("direction") or "").strip().lower()
+                label = "member" if direction == "backward" else "band"
+            elif rel_type in ("subgroup", "collaboration"):
+                label = rel_type
+            elif rel_type == "is person":
+                label = "alias"
+            else:
+                continue
+            artist = rel.get("artist")
+            if not isinstance(artist, dict):
+                continue
+            mbid = str(artist.get("id") or "").strip()
+            name = str(artist.get("name") or "").strip()
+            if not mbid or not name or mbid in seen:
+                continue
+            seen.add(mbid)
+            out.append({"mbid": mbid, "name": name, "relation": label})
+        return out
 
     _RELEASE_STORE_REL_TYPES: frozenset[str] = frozenset(
         {"purchase for download", "download for free", "purchase for mail-order"}

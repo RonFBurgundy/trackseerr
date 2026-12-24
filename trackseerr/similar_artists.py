@@ -1,0 +1,306 @@
+"""Similar artists and artist top tracks from keyless sources first, Deezer second, Last.fm last."""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import asdict, dataclass
+from typing import Any, Optional
+
+import requests
+
+from trackseerr.clients.import_lists.base import ImportListError, get_json
+from trackseerr.mb_metadata_store import MbMetadataStore, get_shared_enricher, ttl_with_jitter
+from trackseerr.storage_common import clean_library_name
+
+logger = logging.getLogger(__name__)
+
+LB_SIMILAR_URL = "https://labs.api.listenbrainz.org/similar-artists/json"
+LB_ALGORITHM = "session_based_days_7500_session_300_contribution_5_threshold_10_limit_100_filter_True_skip_30"
+LB_TOP_RECORDINGS_URL = "https://api.listenbrainz.org/1/popularity/top-recordings-for-artist/{mbid}"
+LASTFM_URL = "https://ws.audioscrobbler.com/2.0/"
+CACHE_TTL_SECONDS = 7 * 86400.0
+
+_MB_RELATION_SCORES = {"member": 0.6, "band": 0.6, "subgroup": 0.6, "collaboration": 0.4}
+_DEEZER_SCORE_FACTOR = 0.9
+_EXTRA_PROVIDER_BOOST = 0.1
+
+# What a provider call may raise: HTTP/JSON failures from get_json, network errors from the Deezer/enricher
+# clients and malformed payloads.
+_PROVIDER_ERRORS = (ImportListError, requests.RequestException, ValueError, TypeError, KeyError, AttributeError)
+
+
+@dataclass(frozen=True)
+class SimilarArtist:
+    name: str
+    mbid: Optional[str]
+    score: float
+    source: str
+    relation: Optional[str] = None
+    picture: Optional[str] = None
+    deezer_id: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class TopTrack:
+    title: str
+    artist: str
+    album: Optional[str] = None
+    recording_mbid: Optional[str] = None
+    cover_url: Optional[str] = None
+
+
+def _resolve_mbid(db: Any, name: str, mbid: Optional[str]) -> Optional[str]:
+    clean = (mbid or "").strip()
+    if clean:
+        return clean
+    try:
+        _ok, resolved = get_shared_enricher(db).resolve_artist_mbid(name)
+    except _PROVIDER_ERRORS as exc:
+        logger.warning("similar_artists: MBID lookup for %r failed: %s", name, exc)
+        return None
+    return (resolved or "").strip() or None
+
+
+def _numeric_deezer_id(discovery: Any, name: str) -> Optional[str]:
+    try:
+        hit = discovery.search_artist(name)
+    except _PROVIDER_ERRORS as exc:
+        logger.warning("similar_artists: Deezer artist search for %r failed: %s", name, exc)
+        return None
+    if not isinstance(hit, dict):
+        return None
+    tail = str(hit.get("id") or "").rsplit(":", 1)[-1].strip()
+    return tail if tail.isdigit() else None
+
+
+def _listenbrainz_similar(mbid: str) -> list[SimilarArtist]:
+    data = get_json(LB_SIMILAR_URL, params={"artist_mbids": mbid, "algorithm": LB_ALGORITHM})
+    rows = [r for r in (data or []) if isinstance(r, dict) and r.get("name") and r.get("artist_mbid") != mbid]
+    if not rows:
+        return []
+    top = max(float(r.get("score") or 0.0) for r in rows)
+    out: list[SimilarArtist] = []
+    for r in rows:
+        score = float(r.get("score") or 0.0) / top if top > 0 else 0.0
+        out.append(SimilarArtist(str(r["name"]), r.get("artist_mbid") or None, min(1.0, score), "listenbrainz"))
+    return out
+
+
+def _musicbrainz_related(db: Any, mbid: str) -> list[SimilarArtist]:
+    details = get_shared_enricher(db).get_artist_details(mbid)
+    out: list[SimilarArtist] = []
+    for rel in (details or {}).get("related_artists") or []:
+        score = _MB_RELATION_SCORES.get(str(rel.get("relation")))
+        if score is None or not rel.get("name"):
+            continue
+        out.append(SimilarArtist(str(rel["name"]), rel.get("mbid") or None, score, "musicbrainz", relation=rel["relation"]))
+    return out
+
+
+def _deezer_related(discovery: Any, name: str, limit: int) -> list[SimilarArtist]:
+    num_id = _numeric_deezer_id(discovery, name)
+    if not num_id:
+        return []
+    rows = [r for r in (discovery.get_related_artists(num_id, limit=limit) or []) if r.get("name")]
+    out: list[SimilarArtist] = []
+    for rank, r in enumerate(rows):
+        score = (1.0 - rank / len(rows)) * _DEEZER_SCORE_FACTOR
+        rid = str(r.get("id") or "").rsplit(":", 1)[-1].strip()
+        out.append(
+            SimilarArtist(str(r["name"]), None, score, "deezer", picture=r.get("picture") or None, deezer_id=rid or None)
+        )
+    return out
+
+
+def _lastfm_similar(db: Any, config: Optional[Any], name: str, limit: int) -> list[SimilarArtist]:
+    from trackseerr.scrobbling import get_lastfm_credentials  # heavy client stack; only needed here
+
+    key = (get_lastfm_credentials(db, config)[0] or "").strip()
+    if not key:
+        return []
+    data = get_json(
+        LASTFM_URL,
+        params={"method": "artist.getsimilar", "artist": name, "api_key": key, "format": "json", "limit": limit},
+    )
+    rows = ((data or {}).get("similarartists") or {}).get("artist") or []
+    out: list[SimilarArtist] = []
+    for r in rows:
+        if isinstance(r, dict) and r.get("name"):
+            out.append(
+                SimilarArtist(str(r["name"]), (r.get("mbid") or "").strip() or None, float(r.get("match") or 0.0), "lastfm")
+            )
+    return out
+
+
+def _run_provider(label: str, fn: Any, *args: Any) -> list[SimilarArtist]:
+    try:
+        return fn(*args)
+    except _PROVIDER_ERRORS as exc:
+        logger.warning("similar_artists: %s failed: %s", label, exc)
+        return []
+
+
+def _merge(batches: list[list[SimilarArtist]], seed_name: str, limit: int) -> list[SimilarArtist]:
+    seed_clean = clean_library_name(seed_name)
+    merged: dict[str, dict[str, Any]] = {}
+    by_clean: dict[str, str] = {}
+    by_mbid: dict[str, str] = {}
+    for batch in batches:
+        seen_here: set[str] = set()
+        for art in batch:
+            clean = clean_library_name(art.name)
+            if not clean or clean == seed_clean:
+                continue
+            key = by_mbid.get(art.mbid or "") or by_clean.get(clean) or (art.mbid or clean)
+            if key in seen_here:
+                continue
+            seen_here.add(key)
+            _fold_into(merged, key, art)
+            by_clean.setdefault(clean, key)
+            if art.mbid:
+                by_mbid.setdefault(art.mbid, key)
+    ranked = [_finish(e) for e in merged.values()]
+    ranked.sort(key=lambda a: (-a.score, a.name.lower()))
+    return ranked[:limit]
+
+
+def _fold_into(merged: dict[str, dict[str, Any]], key: str, art: SimilarArtist) -> None:
+    entry = merged.get(key)
+    if entry is None:
+        merged[key] = {"art": art, "best": art.score, "extra": 0}
+        return
+    entry["best"] = max(entry["best"], art.score)
+    entry["extra"] += 1
+    cur: SimilarArtist = entry["art"]
+    entry["art"] = SimilarArtist(
+        cur.name,
+        cur.mbid or art.mbid,
+        cur.score,
+        cur.source,
+        relation=cur.relation or art.relation,
+        picture=cur.picture or art.picture,
+        deezer_id=cur.deezer_id or art.deezer_id,
+    )
+
+
+def _finish(entry: dict[str, Any]) -> SimilarArtist:
+    art: SimilarArtist = entry["art"]
+    score = min(1.0, entry["best"] + _EXTRA_PROVIDER_BOOST * entry["extra"])
+    return SimilarArtist(art.name, art.mbid, score, art.source, art.relation, art.picture, art.deezer_id)
+
+
+def similar_artists(
+    db: Any, discovery: Any, name: str, mbid: Optional[str] = None, limit: int = 20, config: Optional[Any] = None
+) -> list[SimilarArtist]:
+    """Similar artists for ``name``: ListenBrainz and MusicBrainz relations, Deezer if short, Last.fm last."""
+    mbid = _resolve_mbid(db, name, mbid)
+    cache_key = f"similar_artists:v1:{mbid or clean_library_name(name)}:{limit}"
+    store = MbMetadataStore(db)
+    hit, cached = store.get(cache_key)
+    if hit:
+        return [SimilarArtist(**row) for row in (cached or [])]
+
+    batches: list[list[SimilarArtist]] = []
+    if mbid:
+        batches.append(_run_provider("ListenBrainz", _listenbrainz_similar, mbid))
+        batches.append(_run_provider("MusicBrainz", _musicbrainz_related, db, mbid))
+    if len(_merge(batches, name, limit)) < limit:
+        batches.append(_run_provider("Deezer", _deezer_related, discovery, name, limit))
+    if len(_merge(batches, name, limit)) < min(limit, 5):
+        batches.append(_run_provider("Last.fm", _lastfm_similar, db, config, name, limit))
+
+    result = _merge(batches, name, limit)
+    if result:
+        store.put(cache_key, "similar_artists", [asdict(a) for a in result], ttl_with_jitter(CACHE_TTL_SECONDS))
+    else:
+        store.put_negative(cache_key, "similar_artists", [])
+    return result
+
+
+def _listenbrainz_top(mbid: str, limit: int) -> list[TopTrack]:
+    data = get_json(LB_TOP_RECORDINGS_URL.format(mbid=mbid))
+    out: list[TopTrack] = []
+    for r in data or []:
+        if not isinstance(r, dict) or not r.get("recording_name"):
+            continue
+        release, caa_id = r.get("caa_release_mbid"), r.get("caa_id")
+        cover = f"https://coverartarchive.org/release/{release}/{caa_id}-250.jpg" if release and caa_id else None
+        out.append(
+            TopTrack(
+                str(r["recording_name"]),
+                str(r.get("artist_name") or ""),
+                r.get("release_name") or None,
+                r.get("recording_mbid") or None,
+                cover,
+            )
+        )
+    return out[:limit]
+
+
+def _cached_listenbrainz_top(db: Any, mbid: str, limit: int) -> list[TopTrack]:
+    store = MbMetadataStore(db)
+    cache_key = f"lb_top_tracks:v1:{mbid}:{limit}"
+    hit, cached = store.get(cache_key)
+    if hit:
+        return [TopTrack(**row) for row in (cached or [])]
+    tracks = _run_top("ListenBrainz top tracks", _listenbrainz_top, mbid, limit)
+    if tracks:
+        store.put(cache_key, "lb_top_tracks", [asdict(t) for t in tracks], ttl_with_jitter(CACHE_TTL_SECONDS))
+    else:
+        store.put_negative(cache_key, "lb_top_tracks", [])
+    return tracks
+
+
+def _run_top(label: str, fn: Any, *args: Any) -> list[TopTrack]:
+    try:
+        return fn(*args)
+    except _PROVIDER_ERRORS as exc:
+        logger.warning("similar_artists: %s failed: %s", label, exc)
+        return []
+
+
+def _deezer_top(discovery: Any, name: str, limit: int) -> list[TopTrack]:
+    num_id = _numeric_deezer_id(discovery, name)
+    if not num_id:
+        return []
+    rows = discovery.get_artist_top_tracks(num_id, limit=limit) or []
+    return [
+        TopTrack(str(r["title"]), str(r.get("artist") or name), r.get("album") or None)
+        for r in rows
+        if isinstance(r, dict) and r.get("title")
+    ][:limit]
+
+
+def artist_top_tracks(db: Any, discovery: Any, name: str, mbid: Optional[str] = None, limit: int = 5) -> list[TopTrack]:
+    """An artist's top tracks: ListenBrainz popularity first, Deezer when that gives nothing."""
+    mbid = _resolve_mbid(db, name, mbid)
+    tracks = _cached_listenbrainz_top(db, mbid, limit) if mbid else []
+    if tracks:
+        return tracks
+    return _run_top("Deezer top tracks", _deezer_top, discovery, name, limit)
+
+
+def _itunes_artist(discovery: Any, name: str) -> Optional[dict[str, Optional[str]]]:
+    # _search_itunes has no artist entity; album results carry the artist name and artist_discovery_id.
+    want = clean_library_name(name)
+    for item in discovery._search_itunes(name, "album", limit=5) or []:
+        artist_id = item.get("artist_discovery_id")
+        if artist_id and clean_library_name(item.get("artist") or "") == want:
+            return {"id": str(artist_id), "picture": None}
+    return None
+
+
+def resolve_discovery_artist(discovery: Any, name: str) -> Optional[dict[str, Optional[str]]]:
+    """Resolve ``name`` to a ``deezer:artist:<n>`` or ``itunes:artist:<n>`` discovery id (plus picture), or None."""
+    try:
+        hit = discovery.search_artist(name)
+    except _PROVIDER_ERRORS as exc:
+        logger.warning("similar_artists: Deezer artist search for %r failed: %s", name, exc)
+        hit = None
+    if isinstance(hit, dict) and hit.get("id"):
+        return {"id": str(hit["id"]), "picture": hit.get("image_url") or None}
+    try:
+        return _itunes_artist(discovery, name)
+    except _PROVIDER_ERRORS as exc:
+        logger.warning("similar_artists: iTunes artist search for %r failed: %s", name, exc)
+        return None

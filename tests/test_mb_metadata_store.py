@@ -282,7 +282,7 @@ def test_force_bypasses_cache_and_overwrites(test_db: Database) -> None:
 
     # Verify L2 updated
     row = test_db.conn.execute(
-        "SELECT payload_json FROM mb_metadata_cache WHERE cache_key = 'artist_details:v2:art-force'"
+        "SELECT payload_json FROM mb_metadata_cache WHERE cache_key = 'artist_details:v3:art-force'"
     ).fetchone()
     assert json.loads(row["payload_json"])["name"] == "Updated Name"
 

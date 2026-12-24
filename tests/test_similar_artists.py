@@ -1,0 +1,236 @@
+"""Tests for the similar-artist sources module (ListenBrainz, MusicBrainz, Deezer, Last.fm)."""
+
+import json
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+from trackseerr import similar_artists as sa
+from trackseerr.clients.import_lists.base import ImportListError
+from trackseerr.clients.mbid_enricher import MbidEnricherClient, _reset_governors
+from trackseerr.mb_metadata_store import MbMetadataStore, reset_shared_enricher
+from trackseerr.storage import Database
+
+SEED = "seed-mbid"
+
+
+@pytest.fixture
+def db(tmp_path: Path):
+    database = Database(str(tmp_path / "similar.db"))
+    yield database
+    database.close()
+
+
+@pytest.fixture(autouse=True)
+def _reset():
+    reset_shared_enricher()
+    _reset_governors()
+    yield
+    reset_shared_enricher()
+
+
+def _enricher(related=None, mbid=SEED):
+    enricher = MagicMock()
+    enricher.resolve_artist_mbid.return_value = (True, mbid)
+    enricher.get_artist_details.return_value = {"related_artists": related or []}
+    return enricher
+
+
+def _lb(rows):
+    return lambda url, **kw: rows if "similar-artists" in url else []
+
+
+def _run(db, discovery=None, enricher=None, http=None, **kw):
+    discovery = discovery or MagicMock()
+    if not isinstance(discovery.get_related_artists.return_value, list):
+        discovery.get_related_artists.return_value = []
+    with patch.object(sa, "get_shared_enricher", return_value=enricher or _enricher()), patch.object(
+        sa, "get_json", side_effect=http or _lb([])
+    ):
+        return sa.similar_artists(db, discovery, "Seed Band", **kw)
+
+
+def test_listenbrainz_scores_normalized_and_seed_dropped(db):
+    rows = [
+        {"artist_mbid": SEED, "name": "Seed Band", "score": 900},
+        {"artist_mbid": "a", "name": "Alpha", "score": 200},
+        {"artist_mbid": "b", "name": "Beta", "score": 100},
+    ]
+    out = _run(db, mbid=SEED, http=_lb(rows))
+    assert [(a.name, a.score, a.source) for a in out] == [("Alpha", 1.0, "listenbrainz"), ("Beta", 0.5, "listenbrainz")]
+
+
+def test_musicbrainz_relations_added_alias_skipped(db):
+    related = [
+        {"mbid": "m1", "name": "Member One", "relation": "member"},
+        {"mbid": "c1", "name": "Collab", "relation": "collaboration"},
+        {"mbid": "al", "name": "Alias", "relation": "alias"},
+    ]
+    out = _run(db, mbid=SEED, enricher=_enricher(related))
+    assert {a.name: (a.score, a.relation) for a in out} == {"Member One": (0.6, "member"), "Collab": (0.4, "collaboration")}
+
+
+def test_deezer_only_called_when_short(db):
+    rows = [{"artist_mbid": f"x{i}", "name": f"Art {i}", "score": 10 - i} for i in range(3)]
+    discovery = MagicMock()
+    _run(db, discovery=discovery, mbid=SEED, http=_lb(rows), limit=3)
+    discovery.get_related_artists.assert_not_called()
+
+
+def test_deezer_fills_picture_and_id(db):
+    discovery = MagicMock()
+    discovery.search_artist.return_value = {"id": "deezer:artist:13"}
+    discovery.get_related_artists.return_value = [
+        {"id": "7", "name": "Dz One", "picture": "http://img/1"},
+        {"id": "8", "name": "Dz Two", "picture": "http://img/2"},
+    ]
+    out = _run(db, discovery=discovery, mbid=SEED)
+    discovery.get_related_artists.assert_called_once_with("13", limit=20)
+    assert out[0].name == "Dz One" and out[0].picture == "http://img/1" and out[0].deezer_id == "7"
+    assert out[0].score == pytest.approx(0.9) and out[1].score == pytest.approx(0.45)
+
+
+def test_lastfm_never_called_without_key(db):
+    calls = []
+
+    def http(url, **kw):
+        calls.append(url)
+        return []
+
+    with patch("trackseerr.scrobbling.get_lastfm_credentials", return_value=("", "", False)):
+        out = _run(db, mbid=SEED, http=http)
+    assert out == []
+    assert not any("audioscrobbler" in u for u in calls)
+
+
+def test_lastfm_last_resort_with_key(db):
+    def http(url, **kw):
+        if "audioscrobbler" in url:
+            assert kw["params"]["api_key"] == "KEY" and kw["params"]["artist"] == "Seed Band"
+            return {"similarartists": {"artist": [{"name": "Fm One", "mbid": "", "match": "0.8"}]}}
+        return []
+
+    with patch("trackseerr.scrobbling.get_lastfm_credentials", return_value=("KEY", "S", False)):
+        out = _run(db, mbid=SEED, http=http)
+    assert [(a.name, a.mbid, a.score, a.source) for a in out] == [("Fm One", None, 0.8, "lastfm")]
+
+
+def test_merge_by_mbid_and_clean_name_boosts_score(db):
+    rows = [{"artist_mbid": "a", "name": "Alpha", "score": 10}, {"artist_mbid": "b", "name": "Beta", "score": 5}]
+    related = [{"mbid": "a", "name": "Alpha", "relation": "member"}]
+    discovery = MagicMock()
+    discovery.search_artist.return_value = {"id": "deezer:artist:1"}
+    discovery.get_related_artists.return_value = [{"id": "9", "name": "beta", "picture": "http://p"}]
+    out = _run(db, discovery=discovery, mbid=SEED, http=_lb(rows), enricher=_enricher(related))
+    by = {a.name: a for a in out}
+    assert by["Alpha"].score == 1.0 and by["Alpha"].relation == "member"
+    assert by["Beta"].score == 1.0 and by["Beta"].picture == "http://p" and by["Beta"].mbid == "b"
+    assert len(out) == 2
+
+
+def test_provider_failure_does_not_empty_result(db):
+    def http(url, **kw):
+        raise ImportListError("boom")
+
+    related = [{"mbid": "m1", "name": "Member One", "relation": "band"}]
+    out = _run(db, mbid=SEED, http=http, enricher=_enricher(related))
+    assert [a.name for a in out] == ["Member One"]
+
+
+def test_no_mbid_skips_lb_and_mb(db):
+    enricher = _enricher(mbid=None)
+    http = MagicMock(return_value=[])
+    out = _run(db, enricher=enricher, http=http)
+    assert out == []
+    http.assert_not_called()
+    enricher.get_artist_details.assert_not_called()
+
+
+def test_cache_hit_skips_http(db):
+    rows = [{"artist_mbid": "a", "name": "Alpha", "score": 10}]
+    first = _run(db, mbid=SEED, http=_lb(rows))
+    http = MagicMock()
+    with patch.object(sa, "get_shared_enricher", return_value=_enricher()), patch.object(sa, "get_json", http):
+        second = sa.similar_artists(db, MagicMock(), "Seed Band", mbid=SEED)
+    http.assert_not_called()
+    assert second == first and first[0].name == "Alpha"
+
+
+def test_empty_result_cached_negative(db):
+    assert _run(db, mbid=SEED) == []
+    hit, payload = MbMetadataStore(db).get(f"similar_artists:v1:{SEED}:20")
+    assert hit and payload == []
+
+
+def test_top_tracks_from_listenbrainz_with_cover(db):
+    rows = [
+        {"recording_name": "Song", "artist_name": "Seed Band", "release_name": "LP", "recording_mbid": "r1",
+         "caa_release_mbid": "rel", "caa_id": 55},
+        {"recording_name": "Bare", "artist_name": "Seed Band"},
+    ]
+    with patch.object(sa, "get_shared_enricher", return_value=_enricher()), patch.object(sa, "get_json", return_value=rows):
+        out = sa.artist_top_tracks(db, MagicMock(), "Seed Band", mbid=SEED, limit=5)
+    assert out[0] == sa.TopTrack("Song", "Seed Band", "LP", "r1", "https://coverartarchive.org/release/rel/55-250.jpg")
+    assert out[1].cover_url is None
+
+
+def test_top_tracks_falls_back_to_deezer(db):
+    discovery = MagicMock()
+    discovery.search_artist.return_value = {"id": "deezer:artist:13"}
+    discovery.get_artist_top_tracks.return_value = [{"title": "Dz Song", "artist": "Seed Band", "album": "Dz LP"}]
+    with patch.object(sa, "get_shared_enricher", return_value=_enricher()), patch.object(
+        sa, "get_json", side_effect=ImportListError("down")
+    ):
+        out = sa.artist_top_tracks(db, discovery, "Seed Band", mbid=SEED, limit=3)
+    discovery.get_artist_top_tracks.assert_called_once_with("13", limit=3)
+    assert out == [sa.TopTrack("Dz Song", "Seed Band", "Dz LP")]
+
+
+def test_resolve_discovery_artist_deezer_then_itunes():
+    discovery = MagicMock()
+    discovery.search_artist.return_value = {"id": "deezer:artist:13", "image_url": "http://img"}
+    assert sa.resolve_discovery_artist(discovery, "Seed Band") == {"id": "deezer:artist:13", "picture": "http://img"}
+
+    discovery.search_artist.return_value = None
+    discovery._search_itunes.return_value = [
+        {"artist": "Other Act", "artist_discovery_id": "itunes:artist:1"},
+        {"artist": "Seed Band", "artist_discovery_id": "itunes:artist:42"},
+    ]
+    assert sa.resolve_discovery_artist(discovery, "Seed Band") == {"id": "itunes:artist:42", "picture": None}
+
+    discovery._search_itunes.return_value = []
+    assert sa.resolve_discovery_artist(discovery, "Seed Band") is None
+
+
+def test_artist_details_returns_related_artists(db):
+    store = MbMetadataStore(db)
+    client = MbidEnricherClient(base_url="https://api.brainzmash.cc", store=store)
+    payload = {
+        "id": "band-1",
+        "name": "The Band",
+        "type": "Group",
+        "relations": [
+            {"type": "member of band", "direction": "backward", "ended": True, "artist": {"id": "p1", "name": "Pete"}},
+            {"type": "member of band", "direction": "forward", "artist": {"id": "b2", "name": "Big Band"}},
+            {"type": "subgroup", "direction": "forward", "artist": {"id": "s1", "name": "Sub"}},
+            {"type": "collaboration", "artist": {"id": "c1", "name": "Collab"}},
+            {"type": "is person", "artist": {"id": "al1", "name": "Alias"}},
+            {"type": "member of band", "direction": "backward", "artist": {"id": "p1", "name": "Pete"}},
+            {"type": "collaboration", "artist": {"name": "No Id"}},
+            {"type": "producer", "artist": {"id": "x", "name": "Skip"}},
+        ],
+    }
+    resp = MagicMock(status_code=200)
+    resp.json.return_value = payload
+    with patch.object(client._session, "get", return_value=resp):
+        details = client.get_artist_details("band-1")
+    assert details["related_artists"] == [
+        {"mbid": "p1", "name": "Pete", "relation": "member"},
+        {"mbid": "b2", "name": "Big Band", "relation": "band"},
+        {"mbid": "s1", "name": "Sub", "relation": "subgroup"},
+        {"mbid": "c1", "name": "Collab", "relation": "collaboration"},
+        {"mbid": "al1", "name": "Alias", "relation": "alias"},
+    ]
+    row = db.conn.execute("SELECT payload_json FROM mb_metadata_cache WHERE cache_key = 'artist_details:v3:band-1'").fetchone()
+    assert json.loads(row["payload_json"])["related_artists"][0]["mbid"] == "p1"
