@@ -93,7 +93,8 @@ def test_new_releases_from_fresh_releases():
     assert items[0]["cover_url"] == "https://coverartarchive.org/release/rel-1/front-250"
     assert items[1]["cover_url"] == "https://coverartarchive.org/release/rel-1/777-250.jpg"
     assert items[0]["release_date"] == "2026-12-20"
-    assert len(client.get_new_releases(limit=2)) == 2
+    # the client hands back the whole fresh pool; chart_personal cuts it to the row size
+    assert len(client.get_new_releases(limit=2)) == 4
 
 
 def test_new_releases_cached(db):
@@ -240,3 +241,52 @@ def test_cover_fallback_budget(db):
     items = [_card(i, "Band", nocover=True, cover=None) for i in range(15)]
     out = chart_personal.fill_covers(client, items)
     assert sum(1 for i in out if i["cover_url"]) == chart_personal.COVER_BUDGET
+
+
+def _genre_card(n, artist, tag, listens=5):
+    return _card(n, artist, listens=listens) | {"_lb_tags": [tag]}
+
+
+def test_chart_caps_two_per_artist(db):
+    items = [_card(i, "BTS", listens=100 - i) for i in range(6)] + [_card(10 + i, f"Other {i}") for i in range(3)]
+    for key, personal in (("trending", True), ("trending", False)):
+        out = chart_personal.shape_chart(db, MagicMock(spec=[]), key, items, "u1", personal=personal)
+        assert [i["artist"] for i in out].count("BTS") == 2
+        assert len(out) == 5
+
+
+def test_rest_tier_keeps_source_order_not_fame(db):
+    items = [_card(i, f"Act {i}", mbid=f"mb{i}") for i in range(5)]
+    famous = chart_personal._Ctx.fame_of
+    try:
+        chart_personal._Ctx.fame_of = lambda self, it: 1.0 if it["artist"] == "Act 4" else 0.0  # type: ignore[method-assign]
+        out = chart_personal.shape_chart(db, MagicMock(spec=[]), "trending", items, "u1")
+    finally:
+        chart_personal._Ctx.fame_of = famous  # type: ignore[method-assign]
+    assert [i["artist"] for i in out] == [f"Act {i}" for i in range(5)]
+
+
+def test_new_releases_rank_over_full_pool(db):
+    # 80 items: the library artist sits at position 70, past any 50-item cut made before ranking.
+    _add_library_artist(db, "Owned Band")
+    items = [_card(i, f"Good {i}", listens=50) for i in range(80)]
+    items[70] = _card(70, "Owned Band", listens=50)
+    out = chart_personal.shape_chart(db, MagicMock(spec=[]), "new_releases", items, "u1")
+    assert out[0]["artist"] == "Owned Band"
+    assert len(out) == chart_personal.ROW_SIZE
+
+
+def test_new_releases_drop_various_artists_compilations(db):
+    good = [_card(i, f"Good {i}", listens=50) for i in range(12)]
+    va = _card(100, "Various Artists", listens=500)
+    comp = _card(101, "Some Act", listens=500) | {"_lb_secondary": ["Compilation"]}
+    out = chart_personal.shape_chart(db, MagicMock(spec=[]), "new_releases", good + [va, comp], personal=False)
+    assert {i["artist"] for i in out} == {f"Good {i}" for i in range(12)}
+
+
+def test_new_releases_keep_library_compilation(db):
+    _add_library_artist(db, "Some Act")
+    good = [_card(i, f"Good {i}", listens=50) for i in range(12)]
+    comp = _card(101, "Some Act", listens=0) | {"_lb_secondary": ["Compilation"]}
+    out = chart_personal.shape_chart(db, MagicMock(spec=[]), "new_releases", good + [comp], personal=False)
+    assert "Some Act" in {i["artist"] for i in out}

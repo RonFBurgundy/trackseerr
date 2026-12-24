@@ -4,9 +4,10 @@ ListenBrainz charts skew toward European/electronic/indie listeners and fresh re
 filler records. Everything here reads caches and the local library, so it is safe in request paths.
 
 * Personal order: artists in the library or the user's favourites first, then items whose genres sit next to the
-  user's top taste genres, then the rest by fame score.
+  user's top taste genres, then the rest in source order (ListenBrainz rank / listen count), never by fame.
+* Per-artist cap: at most ``MAX_PER_ARTIST`` items per artist in a shaped row (the community skews to a few acts).
 * New releases filter: drop coverless and obscure zero-listen filler unless it is by an owned artist or matches the
-  user's genres; relax to the most listened releases if fewer than ``MIN_ROWS`` survive.
+  user's genres, plus "Various Artists" and other compilations unless owned; relax to the most listened releases if fewer than ``MIN_ROWS`` survive.
 * Cover fallback: Deezer album cover for items without a Cover Art Archive image, only while Deezer is on.
 """
 
@@ -27,9 +28,12 @@ logger = logging.getLogger(__name__)
 MIN_ROWS = 12
 FAME_FLOOR = 0.25
 COVER_BUDGET = 10
+MAX_PER_ARTIST = 2
+ROW_SIZE = 50
 _TOP_GENRES = 5
 _PRIVATE_PREFIX = "_lb_"
 _ARTIST_REF = "musicbrainz:artist:"
+_VARIOUS = {clean_library_name("Various Artists"), clean_library_name("Various")} - {""}
 
 
 def _artist_mbid(item: dict[str, Any]) -> Optional[str]:
@@ -121,10 +125,17 @@ def _rank(items: list[dict[str, Any]], ctx: _Ctx, *, release_type_first: bool) -
         else:
             tier = 2
         kind = 0 if (not release_type_first or it.get("_lb_type") in ("Album", "EP")) else 1
-        # Tiers 0-1 keep the ListenBrainz order; the rest is ordered by fame (stable on ties).
-        return (tier, kind, -ctx.fame_of(it) if tier == 2 else 0.0, idx)
+        # Every tier keeps the source order; fame is only used as the new-release filter floor.
+        return (tier, kind, idx)
 
     return [it for _i, it in sorted(enumerate(items), key=key)]
+
+
+def _is_compilation(item: dict[str, Any]) -> bool:
+    if clean_library_name(str(item.get("artist") or "")) in _VARIOUS:
+        return True
+    secondary = item.get("_lb_secondary") or []
+    return any(str(t).casefold() == "compilation" for t in secondary)
 
 
 def _keep_release(item: dict[str, Any], ctx: _Ctx) -> bool:
@@ -132,6 +143,8 @@ def _keep_release(item: dict[str, Any], ctx: _Ctx) -> bool:
         return True  # not a ListenBrainz card (Deezer/iTunes fallback): nothing to judge it by
     if ctx.is_owned(item):
         return True
+    if _is_compilation(item):
+        return False
     if item.get("_lb_nocover"):
         return False
     if int(item.get("_lb_listens") or 0) == 0 and ctx.fame_of(item) < FAME_FLOOR:
@@ -144,9 +157,23 @@ def _filter_releases(items: list[dict[str, Any]], ctx: _Ctx) -> list[dict[str, A
     if len(kept) >= MIN_ROWS:
         return kept
     kept_ids = {id(it) for it in kept}
-    dropped = [it for it in items if id(it) not in kept_ids]
+    dropped = [it for it in items if id(it) not in kept_ids and not _is_compilation(it)]
     dropped.sort(key=lambda it: -int(it.get("_lb_listens") or 0))
     return kept + dropped[: MIN_ROWS - len(kept)]
+
+
+def _cap_per_artist(items: list[dict[str, Any]], cap: int = MAX_PER_ARTIST) -> list[dict[str, Any]]:
+    """Keep at most ``cap`` items per clean artist name, preserving order."""
+    seen: dict[str, int] = {}
+    out: list[dict[str, Any]] = []
+    for it in items:
+        name = clean_library_name(str(it.get("artist") or ""))
+        if name:
+            if seen.get(name, 0) >= cap:
+                continue
+            seen[name] = seen.get(name, 0) + 1
+        out.append(it)
+    return out
 
 
 def shape_chart(
@@ -157,6 +184,7 @@ def shape_chart(
     user_id: Optional[str] = None,
     *,
     personal: bool = True,
+    limit: int = ROW_SIZE,
 ) -> list[dict[str, Any]]:
     """Filter (new releases), re-rank (when ``personal``) and cover-fill a chart; private hints are removed."""
     if not items:
@@ -167,6 +195,7 @@ def shape_chart(
         shaped = _filter_releases(shaped, ctx)
     if personal and user_id:
         shaped = _rank(shaped, ctx, release_type_first=key == "new_releases")
+    shaped = _cap_per_artist(shaped)[:limit]
     return _strip(fill_covers(discovery, shaped))
 
 

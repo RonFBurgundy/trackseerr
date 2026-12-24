@@ -305,7 +305,7 @@ class DiscoveryClient:
         return items
 
     def get_new_releases(self, limit: int = 25) -> list[dict[str, Any]]:
-        """Albums released in the last 14 days from ListenBrainz, most listened first; iTunes then Deezer as fallbacks."""
+        """Albums released in the last 14 days from ListenBrainz (the whole pool, most listened first); iTunes then Deezer as fallbacks."""
         cache_key = f"new_releases:{limit}"
         cached = self._get_cached(cache_key)
         if cached is not None:
@@ -313,9 +313,9 @@ class DiscoveryClient:
 
         items = self._listenbrainz_new_releases()
         if items:
-            result = items[:limit]
-            self._set_cached(cache_key, result)
-            return result
+            # The whole fresh pool: chart_personal filters and ranks it, then cuts it to the row size.
+            self._set_cached(cache_key, items)
+            return items
 
         # Fallback 1: iTunes Top Albums / New Releases RSS
         items = self._fetch_itunes_top_albums(limit=limit)
@@ -499,6 +499,10 @@ class DiscoveryClient:
             card["_lb_listens"] = _lb_listens(row)
             card["_lb_nocover"] = not isinstance(row.get("caa_id"), int) or isinstance(row.get("caa_id"), bool)
             card["_lb_type"] = str(row.get("release_group_primary_type") or "")
+            secondary = row.get("release_group_secondary_type")
+            if isinstance(secondary, str):
+                secondary = [secondary]
+            card["_lb_secondary"] = [str(t) for t in secondary] if isinstance(secondary, list) else []
             card["_lb_tags"] = [str(t) for t in tags if str(t).strip()] if isinstance(tags, list) else []
             items.append(card)
         self._lb_store_put(_LB_NEW_RELEASES_KEY, "lb_new_releases", items)

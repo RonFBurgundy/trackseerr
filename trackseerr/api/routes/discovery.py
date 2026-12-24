@@ -706,7 +706,7 @@ def get_trending(
     """Retrieves trending music tracks and albums annotated with library & request status."""
     from trackseerr import chart_personal
 
-    raw_items = chart_personal.shape_chart(db, discovery, "trending", discovery.get_trending(limit=limit), personal=False)
+    raw_items = chart_personal.shape_chart(db, discovery, "trending", discovery.get_trending(limit=limit), personal=False, limit=limit)
     annotated = annotate_item_statuses(raw_items, db=db, plex_client=plex_client, config=config, user=_user)
     return {"items": annotated, "count": len(annotated)}
 
@@ -724,7 +724,8 @@ def get_new_releases(
     from trackseerr import chart_personal
 
     raw_items = chart_personal.shape_chart(
-        db, discovery, "new_releases", discovery.get_new_releases(limit=limit), personal=False
+        db, discovery, "new_releases", discovery.get_new_releases(limit=limit), personal=False,
+        limit=limit,
     )
     annotated = annotate_item_statuses(raw_items, db=db, plex_client=plex_client, config=config, user=_user)
     return {"items": annotated, "count": len(annotated)}

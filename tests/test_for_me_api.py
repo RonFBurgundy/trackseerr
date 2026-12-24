@@ -772,13 +772,13 @@ def test_for_me_loads_requests_once_preserves_statuses_and_preslices_charts(
     )
 
     mixed_items = [
-        {"id": "deezer:album:owned", "item_type": "album", "title": "Owned Album", "artist": "Mix Artist"},
-        {"id": "deezer:album:partial", "item_type": "album", "title": "Partial Album", "artist": "Mix Artist"},
-        {"id": "deezer:album:monitored", "item_type": "album", "title": "Monitored Album", "artist": "Mix Artist"},
-        {"id": "deezer:album:pending", "item_type": "album", "title": "Pending Album", "artist": "Mix Artist"},
-        {"id": "deezer:album:processing", "item_type": "album", "title": "Processing Album", "artist": "Mix Artist"},
-        {"id": "deezer:album:rejected", "item_type": "album", "title": "Rejected Album", "artist": "Mix Artist"},
-        {"id": "deezer:album:none", "item_type": "album", "title": "Unowned Album", "artist": "Mix Artist"},
+        {"id": "deezer:album:owned", "item_type": "album", "title": "Owned Album", "artist": "Mix Artist 1"},
+        {"id": "deezer:album:partial", "item_type": "album", "title": "Partial Album", "artist": "Mix Artist 2"},
+        {"id": "deezer:album:monitored", "item_type": "album", "title": "Monitored Album", "artist": "Mix Artist 3"},
+        {"id": "deezer:album:pending", "item_type": "album", "title": "Pending Album", "artist": "Mix Artist 4"},
+        {"id": "deezer:album:processing", "item_type": "album", "title": "Processing Album", "artist": "Mix Artist 5"},
+        {"id": "deezer:album:rejected", "item_type": "album", "title": "Rejected Album", "artist": "Mix Artist 6"},
+        {"id": "deezer:album:none", "item_type": "album", "title": "Unowned Album", "artist": "Mix Artist 7"},
     ]
     # Baseline statuses computed without shared context
     baseline_statuses = {
