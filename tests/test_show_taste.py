@@ -140,3 +140,19 @@ def test_annotation_is_per_user(db):
     mine = TasteProfile(artists=(("Radiohead", 5.0),), genres=())
     assert _annotate(db, [_event()], mine, user="u1")[0]["reason"] is not None
     assert _annotate(db, [_event()], None, user="u2")[0]["reason"] is None
+
+
+def test_show_annotation_makes_no_enricher_calls(db):
+    profile = TasteProfile(artists=(("Radiohead", 1.0),), genres=(("rock", 1.0),))
+    calls: list[bool] = []
+
+    def _profile(_db, _uid, view=None, **kw):
+        calls.append(kw.get("library_genres_only", False))
+        return profile
+
+    with patch("trackseerr.artist_genres.get_shared_enricher", side_effect=AssertionError("no enricher")), patch(
+        "trackseerr.show_taste.build_taste_profile", side_effect=_profile
+    ):
+        out = annotate_shows(db, "u1", [_event(headliner="Unknown Band")])
+    assert len(out) == 1
+    assert calls == [True]

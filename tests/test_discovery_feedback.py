@@ -213,3 +213,36 @@ def test_api_write_schedules_rebuild(env, monkeypatch) -> None:
     env.tc.post("/api/account/taste/feedback", json={"kind": "hide_artist", "name": "Abba"}, headers=env.alice)
     env.tc.delete("/api/account/taste/feedback/hide_artist/abba", headers=env.alice)
     assert calls == ["u1", "u1", "u1"]
+
+
+def test_rebuilds_coalesce(db, monkeypatch) -> None:
+    from trackseerr.api.routes import account
+
+    calls: list[int] = []
+
+    def _build(*_a, **_kw):
+        calls.append(1)
+        if len(calls) == 1:  # taps arriving while the first build runs
+            account._rebuild_for_me(db, MagicMock(), MagicMock(), {"id": "u1"})
+            account._rebuild_for_me(db, MagicMock(), MagicMock(), {"id": "u1"})
+
+    monkeypatch.setattr(for_me, "get_or_build", _build)
+    account._rebuild_for_me(db, MagicMock(), MagicMock(), {"id": "u1"})
+    assert len(calls) == 2  # the running build plus exactly one more
+    assert account._REBUILD_RUNNING == set() and account._REBUILD_AGAIN == set()
+
+
+def test_feedback_filters_snapshot_immediately(db, monkeypatch) -> None:
+    from trackseerr.api.routes import account
+
+    rows = [{"key": "r", "title": "R", "kind": "artists", "items": [
+        {"id": "deezer:artist:1", "title": "Abba", "artist": "Abba", "type": "artist"},
+        {"id": "deezer:artist:2", "title": "Keep", "artist": "Keep", "type": "artist"},
+    ]}]
+    for_me.save_snapshot(db, "u1", rows, meta={"spotlight_history": ["x"]})
+    db.add_discovery_feedback("u1", "hide_artist", "Abba")
+    monkeypatch.setattr(for_me, "get_or_build", lambda *a, **k: None)
+    account._rebuild_for_me(db, MagicMock(), MagicMock(), {"id": "u1"})
+    snap = for_me.load_snapshot(db, "u1")
+    assert [i["title"] for i in snap["rows"][0]["items"]] == ["Keep"]
+    assert snap["meta"] == {"spotlight_history": ["x"]}

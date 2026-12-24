@@ -17597,6 +17597,12 @@ export interface components {
             genres: components["schemas"]["TasteMapGenre"][];
             /** Links */
             links: components["schemas"]["TasteMapLink"][];
+            /**
+             * Status
+             * @default ready
+             * @enum {string}
+             */
+            status: "ready" | "building";
             /** Window */
             window: string;
         };

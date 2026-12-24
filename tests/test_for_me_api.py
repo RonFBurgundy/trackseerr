@@ -1063,3 +1063,32 @@ def test_setup_listenbrainz_connected(app_and_client, seeded_user, test_db, test
     setup = _get_setup(client, headers)
     assert setup["listenbrainz_connected"] is True
     assert "lb-secret" not in str(setup)
+
+
+def test_cold_feed_returns_immediately_and_builds_in_background(app_and_client, seeded_user, test_db, test_config):
+    _, client = app_and_client
+    headers = _auth_headers(seeded_user, test_db, test_config)
+    started: list[object] = []
+
+    class _FakeThread:
+        def __init__(self, target, **_kw):
+            self.target = target
+
+        def start(self):
+            started.append(self.target)
+
+    with (
+        patch("trackseerr.for_me.threading.Thread", _FakeThread),
+        patch("trackseerr.for_me.build_rows_with_meta", side_effect=AssertionError("must not build inline")),
+        patch("trackseerr.for_me.build_now_row", return_value=None),
+    ):
+        resp = client.get("/api/discovery/for-me", headers=headers)
+        again = client.get("/api/discovery/for-me", headers=headers)
+
+    assert resp.status_code == 200
+    assert resp.json()["stale"] is True
+    assert again.status_code == 200
+    assert len(started) == 1  # single flight per user
+    from trackseerr import for_me
+
+    for_me._BUILDING.clear()

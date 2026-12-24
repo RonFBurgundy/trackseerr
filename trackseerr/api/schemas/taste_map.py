@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import Literal, Optional
 
 from trackseerr.api.response_models import ApiModel
 
@@ -40,3 +40,4 @@ class TasteMap(ApiModel):
     links: list[TasteMapLink]
     window: str
     built_at: str
+    status: Literal["ready", "building"] = "ready"

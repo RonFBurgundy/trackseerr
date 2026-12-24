@@ -991,8 +991,8 @@ def get_for_me(
     """Returns the personalized For Me discovery feed for the signed-in user."""
     from trackseerr import for_me
 
-    snap = for_me.get_or_build(db, config, discovery, user)
-    if snap.get("stale"):
+    snap = for_me.get_or_build(db, config, discovery, user, blocking=False)
+    if snap.get("stale") and snap.get("built_at"):
         background_tasks.add_task(for_me.get_or_build, db, config, discovery, user, force=True)
     return _build_for_me_feed(snap, discovery, db, plex_client, config, user)
 

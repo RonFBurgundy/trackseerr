@@ -13,11 +13,14 @@ import hashlib
 import logging
 import math
 import sqlite3
+import threading
 from typing import Any, Optional
+
+import httpx
+import requests
 
 from trackseerr.artist_genres import artist_genres
 from trackseerr.discovery_feedback import FeedbackView, load_feedback
-from trackseerr.for_me import _library_clean_names
 from trackseerr.mb_metadata_store import MbMetadataStore
 from trackseerr.similar_artists import SimilarArtist, similar_artists
 from trackseerr.storage_common import clean_library_name
@@ -32,6 +35,7 @@ WINDOWS: dict[str, Optional[tuple[tuple[int, float], ...]]] = {
     "all": None,
 }
 CACHE_TTL_SECONDS = 6 * 3600.0
+DEGRADED_TTL_SECONDS = 15 * 60.0
 MAX_GENRES = 24
 MAX_FAMILIAR = 250
 SEED_ARTISTS = 15
@@ -171,6 +175,13 @@ def _collect_candidates(
     return cands, lists
 
 
+def _library_clean_names(db: Any, cleans: set[str]) -> set[str]:
+    # Imported on use: for_me imports the API package, which imports this module.
+    from trackseerr.for_me import _library_clean_names as lookup
+
+    return lookup(db, cleans)
+
+
 def _discover_artists(
     db: Any,
     cands: dict[str, dict[str, Any]],
@@ -244,7 +255,21 @@ def _compute(db: Any, discovery: Any, user_id: str, window: str) -> dict[str, An
         "links": _links(lists, set(artists)),
         "window": window,
         "built_at": datetime.now(timezone.utc).isoformat(),
+        "status": "ready",
+        "_degraded": any(not sims for sims in lists.values()),
     }
+
+
+def _cache_key(db: Any, user_id: str, window: str) -> str:
+    return f"taste_map:v1:{user_id}:{window}:{_feedback_stamp(db, user_id)}"
+
+
+def _build_and_store(db: Any, discovery: Any, user_id: str, window: str, cache_key: str) -> dict[str, Any]:
+    result = _compute(db, discovery, user_id, window)
+    degraded = bool(result.pop("_degraded", False))
+    ttl = DEGRADED_TTL_SECONDS if degraded else CACHE_TTL_SECONDS
+    MbMetadataStore(db).put(cache_key, "taste_map", result, ttl)
+    return result
 
 
 def build_taste_map(db: Any, discovery: Any, user_id: str, window: str) -> dict[str, Any]:
@@ -252,11 +277,52 @@ def build_taste_map(db: Any, discovery: Any, user_id: str, window: str) -> dict[
     if window not in WINDOWS:
         raise ValueError(f"unknown taste map window: {window}")
     user_id = str(user_id)
-    store = MbMetadataStore(db)
-    cache_key = f"taste_map:v1:{user_id}:{window}:{_feedback_stamp(db, user_id)}"
-    hit, cached = store.get(cache_key)
+    cache_key = _cache_key(db, user_id, window)
+    hit, cached = MbMetadataStore(db).get(cache_key)
     if hit and isinstance(cached, dict):
         return cached
-    result = _compute(db, discovery, user_id, window)
-    store.put(cache_key, "taste_map", result, CACHE_TTL_SECONDS)
-    return result
+    return _build_and_store(db, discovery, user_id, window, cache_key)
+
+
+_BUILDING: set[tuple[str, str]] = set()
+_BUILDING_LOCK = threading.Lock()
+
+
+def _empty_map(window: str) -> dict[str, Any]:
+    return {
+        "genres": [],
+        "artists": [],
+        "links": [],
+        "window": window,
+        "built_at": datetime.now(timezone.utc).isoformat(),
+        "status": "building",
+    }
+
+
+def get_taste_map(db: Any, discovery: Any, user_id: str, window: str) -> dict[str, Any]:
+    """Cached map when there is one; otherwise starts one single-flight background build and says ``building``."""
+    if window not in WINDOWS:
+        raise ValueError(f"unknown taste map window: {window}")
+    user_id = str(user_id)
+    cache_key = _cache_key(db, user_id, window)
+    hit, cached = MbMetadataStore(db).get(cache_key)
+    if hit and isinstance(cached, dict):
+        return {**cached, "status": "ready"}
+    flight = (user_id, window)
+    with _BUILDING_LOCK:
+        start = flight not in _BUILDING
+        if start:
+            _BUILDING.add(flight)
+    if start:
+
+        def _run() -> None:
+            try:
+                _build_and_store(db, discovery, user_id, window, cache_key)
+            except (requests.RequestException, httpx.HTTPError, sqlite3.Error, ValueError, KeyError, TypeError) as exc:
+                logger.warning("Taste map build failed for user %s (%s): %s", user_id, window, exc)
+            finally:
+                with _BUILDING_LOCK:
+                    _BUILDING.discard(flight)
+
+        threading.Thread(target=_run, name=f"taste-map-{user_id}-{window}", daemon=True).start()
+    return _empty_map(window)

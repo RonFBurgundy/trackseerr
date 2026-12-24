@@ -1300,3 +1300,27 @@ def test_genre_rows_respect_library_and_seen(db: Database, config: Config, user:
     assert because_names == ["Trippy"]  # shown once, in the because row
     assert not any(r["key"].startswith("genre:") for r in rows)
     assert not any(i["artist"] == "Owned Trip" for r in rows for i in r["items"])
+
+
+def test_now_row_makes_no_resolution_calls(db: Database, user: dict, monkeypatch) -> None:
+    """The live row runs in the request path: it uses only ids/pictures already on the candidates."""
+    now = datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc)
+    db.insert_listen(user["id"], "Current Artist", "Track", played_at=now - timedelta(minutes=5))
+    rels = [
+        SimilarArtist(name="Has Deezer", mbid=None, score=1.0, source="x", picture="p1", deezer_id="11"),
+        SimilarArtist(name="Has Mbid", mbid="mbid-2", score=1.0, source="x", picture=None, deezer_id=None),
+        SimilarArtist(name="Nothing", mbid=None, score=1.0, source="x", picture=None, deezer_id=None),
+    ] + [
+        SimilarArtist(name=f"Extra {i}", mbid=None, score=1.0, source="x", picture="p", deezer_id=str(100 + i))
+        for i in range(30)
+    ]
+    monkeypatch.setattr(for_me, "similar_artists", lambda *a, **k: rels)
+    calls: list[str] = []
+    monkeypatch.setattr(for_me, "artist_picture", lambda *a, **k: calls.append("picture"))
+    monkeypatch.setattr(for_me, "resolve_discovery_artist", lambda *a, **k: calls.append("resolve"))
+    row = for_me.build_now_row(db, MagicMock(), user, now=now)
+    assert calls == []
+    assert row is not None
+    names = [i["artist"] for i in row["items"]]
+    assert "Has Deezer" in names and "Has Mbid" in names and "Nothing" not in names
+    assert len(names) == 12

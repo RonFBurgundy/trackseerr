@@ -144,12 +144,18 @@ def _liked_genres(db: Any, user_id: str) -> list[tuple[str, str]]:
 
 
 def _genre_weights(
-    db: Any, artists: list[tuple[str, float]], liked: list[tuple[str, str]], hidden: frozenset[str]
+    db: Any,
+    artists: list[tuple[str, float]],
+    liked: list[tuple[str, str]],
+    hidden: frozenset[str],
+    library_only: bool = False,
 ) -> list[tuple[str, float]]:
     totals: dict[str, float] = {}
     names: dict[str, str] = {}
     for name, weight in artists[:_GENRE_ARTISTS]:
-        for genre, factor in zip(artist_genres(db, name)[: len(_GENRE_POSITION_FACTORS)], _GENRE_POSITION_FACTORS):
+        found = artist_genres(db, name, library_only=True) if library_only else artist_genres(db, name)
+        genres = found[: len(_GENRE_POSITION_FACTORS)]
+        for genre, factor in zip(genres, _GENRE_POSITION_FACTORS):
             key = genre_key(genre)
             if not key:
                 continue
@@ -169,16 +175,18 @@ def build_taste_profile(
     view: Optional[FeedbackView] = None,
     now: Optional[datetime] = None,
     windows: Optional[tuple[tuple[int, float], ...]] = None,
+    library_genres_only: bool = False,
 ) -> TasteProfile:
     """Weighted artists and genres for ``user_id``; hidden artists and genres are left out.
 
     ``windows`` overrides the listen windows (days, factor); None keeps the Discover default.
+    ``library_genres_only`` reads genres from the library only (no MusicBrainz calls).
     """
     user_id = str(user_id)
     view = view if view is not None else load_feedback(db, user_id)
     now = now or datetime.now(timezone.utc)
     artists = _artist_weights(db, user_id, view, now, windows or _LISTEN_WINDOWS).ranked()
-    genres = _genre_weights(db, artists, _liked_genres(db, user_id), view.hidden_genres)
+    genres = _genre_weights(db, artists, _liked_genres(db, user_id), view.hidden_genres, library_genres_only)
     return TasteProfile(
         artists=tuple((n, round(w, 3)) for n, w in artists),
         genres=tuple(genres),

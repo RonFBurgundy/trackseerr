@@ -69,14 +69,17 @@ export const TasteMapPanel: React.FC<TasteMapPanelProps> = ({
 
   const showArtist = selectedArtist && artists.some((a) => a.key === selectedArtist.key) ? selectedArtist : null;
   const showGenre = selectedGenre && genres.some((g) => g.name === selectedGenre.name) ? selectedGenre : null;
-  const isEmpty = data !== null && genres.length === 0;
+  const isBuilding = taste.isBuilding;
+  const isEmpty = data !== null && !isBuilding && genres.length === 0;
 
   const hideArtist = (artist: TasteMapArtist): void => {
     onFeedback(artistItem(artist), 'hide_artist');
+    taste.clearCache();
     setSelection(null);
   };
   const hideGenre = (name: string): void => {
     onFeedback({ id: `genre:${name}`, title: name, type: 'artist' }, 'hide_genre', name);
+    taste.clearCache();
     setSelection(null);
   };
 
@@ -110,7 +113,7 @@ export const TasteMapPanel: React.FC<TasteMapPanelProps> = ({
             <span className="sr-only">The feed lists the same recommendations.</span>
           </>
         )}
-        {data === null && taste.isLoading && (
+        {(isBuilding || (data === null && taste.isLoading)) && (
           <div className="flex h-full items-center justify-center">
             <CassetteLoader size="md" message="Drawing your map…" />
           </div>

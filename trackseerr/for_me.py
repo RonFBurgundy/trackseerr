@@ -35,6 +35,7 @@ from trackseerr.text_fold import genre_key
 logger = logging.getLogger(__name__)
 
 ROW_LIMIT = 50
+_NOW_ROW_LIMIT = 12
 STALE_AFTER = timedelta(hours=12)
 
 _BECAUSE_LIMIT = 3
@@ -157,15 +158,22 @@ def _in_native_library(db: Any, rel: dict[str, Any]) -> bool:
     return bool(deezer_id and db.get_library_artist_by_foreign_id(f"deezer:artist:{deezer_id}") is not None)
 
 
-def _candidate_card(db: Any, discovery: Any, rel: dict[str, Any], name: str) -> Optional[dict[str, Any]]:
-    """Build the artist card for a kept candidate, resolving a discovery id when it has no Deezer id."""
+def _candidate_card(
+    db: Any, discovery: Any, rel: dict[str, Any], name: str, resolve: bool = True
+) -> Optional[dict[str, Any]]:
+    """Build the artist card for a kept candidate, resolving a discovery id when it has no Deezer id.
+
+    ``resolve=False`` uses only data already on the candidate (no network or cache-miss work).
+    """
     deezer_id = str(rel.get("deezer_id") or "").strip()
     if deezer_id:
         return _artist_card(f"deezer:artist:{deezer_id}", name, rel.get("picture"), _reason_for(rel))
     mbid = str(rel.get("mbid") or "").strip()
     if mbid:
-        picture = rel.get("picture") or artist_picture(db, discovery, name, mbid)
+        picture = rel.get("picture") or (artist_picture(db, discovery, name, mbid) if resolve else None)
         return _artist_card(f"musicbrainz:artist:{mbid}", name, picture, _reason_for(rel))
+    if not resolve:
+        return None
     resolved = resolve_discovery_artist(discovery, name)
     if not resolved or not resolved.get("id"):
         return None
@@ -222,6 +230,8 @@ def _filter_artist_candidates(
     seed_clean: set[str],
     seen_clean: Optional[set[str]],
     config: Optional[Any] = None,
+    resolve: bool = True,
+    limit: int = ROW_LIMIT,
 ) -> list[dict[str, Any]]:
     clean_by_idx: list[str] = []
     candidate_cleans: set[str] = set()
@@ -247,14 +257,14 @@ def _filter_artist_candidates(
             continue
         if find_exclusion(db, artist=name) is not None:
             continue
-        card = _candidate_card(db, discovery, rel, name)
+        card = _candidate_card(db, discovery, rel, name, resolve=resolve)
         if card is None:
             continue
         local_seen.add(clean)
         if seen_clean is not None:
             seen_clean.add(clean)
         kept.append(card)
-        if len(kept) >= ROW_LIMIT:
+        if len(kept) >= limit:
             break
     return kept
 
@@ -1183,7 +1193,14 @@ def build_now_row(
         return None
 
     items = _filter_artist_candidates(
-        db, discovery, related, {clean_library_name(artist)}, seen_clean=None, config=config
+        db,
+        discovery,
+        related,
+        {clean_library_name(artist)},
+        seen_clean=None,
+        config=config,
+        resolve=False,
+        limit=_NOW_ROW_LIMIT,
     )
     if not items:
         return None
@@ -1261,6 +1278,31 @@ def is_stale(snapshot: Optional[dict[str, Any]], now: Optional[datetime] = None)
     return (ref - built_at) >= STALE_AFTER
 
 
+_BUILDING: set[str] = set()
+_BUILDING_LOCK = threading.Lock()
+
+
+def _start_background_build(db: Any, config: Any, discovery: Any, user: dict[str, Any]) -> bool:
+    """Starts a single-flight background snapshot build for the user; False when one is already running."""
+    user_id = str(user["id"])
+    with _BUILDING_LOCK:
+        if user_id in _BUILDING:
+            return False
+        _BUILDING.add(user_id)
+
+    def _run() -> None:
+        try:
+            get_or_build(db, config, discovery, user)
+        except (requests.RequestException, httpx.HTTPError, sqlite3.Error, ValueError, KeyError, TypeError) as exc:
+            logger.warning("Background For Me build failed for user %s: %s", user_id, exc)
+        finally:
+            with _BUILDING_LOCK:
+                _BUILDING.discard(user_id)
+
+    threading.Thread(target=_run, name=f"for-me-build-{user_id}", daemon=True).start()
+    return True
+
+
 def get_or_build(
     db: Any,
     config: Any,
@@ -1268,13 +1310,21 @@ def get_or_build(
     user: dict[str, Any],
     *,
     force: bool = False,
+    blocking: bool = True,
 ) -> dict[str, Any]:
-    """Returns the user's cached snapshot (with ``stale`` flag) or builds and saves a fresh one."""
+    """Returns the user's cached snapshot (with ``stale`` flag) or builds and saves a fresh one.
+
+    With ``blocking=False`` and no snapshot yet, the build starts in a background thread (one per user) and
+    an empty stale snapshot comes back at once.
+    """
     user_id = str(user["id"])
     if not force:
         snap = load_snapshot(db, user_id)
         if snap is not None:
             return {"rows": snap["rows"], "built_at": snap["built_at"], "stale": is_stale(snap)}
+        if not blocking:
+            _start_background_build(db, config, discovery, user)
+            return {"rows": [], "built_at": None, "stale": True}
 
     with _user_lock(user_id):
         prev_snap = load_snapshot(db, user_id)

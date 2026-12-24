@@ -6,6 +6,7 @@ import { errorMessage } from '@/services/apiClient';
 
 export type DiscoverViewMode = 'feed' | 'map';
 
+const BUILD_POLL_MS = 10_000;
 const VIEW_MODE_PREFIX = 'trackseerr.discover.view.';
 
 function readViewMode(userId: string | undefined): DiscoverViewMode {
@@ -56,6 +57,10 @@ export interface UseTasteMapReturn {
   isLoading: boolean;
   error: string | null;
   reload: () => void;
+  /** True while the server is still drawing this window's map (it is polled every 10s until ready). */
+  isBuilding: boolean;
+  /** Forget the saved maps, so the next visit to a window fetches a fresh one. */
+  clearCache: () => void;
   selection: TasteMapSelection | null;
   setSelection: (selection: TasteMapSelection | null) => void;
   selectedArtist: TasteMapArtist | null;
@@ -86,11 +91,17 @@ export function useTasteMap(
       return;
     }
     let cancelled = false;
+    let pollTimer: ReturnType<typeof setTimeout> | null = null;
     setIsLoading(true);
     setError(null);
     getTasteMap(window)
       .then((map) => {
         if (cancelled) return;
+        if (map.status === 'building') {
+          setData(map);
+          pollTimer = globalThis.setTimeout(() => setReloadNonce((n) => n + 1), BUILD_POLL_MS);
+          return;
+        }
         cacheRef.current.set(window, map);
         setData(map);
       })
@@ -102,6 +113,7 @@ export function useTasteMap(
       });
     return () => {
       cancelled = true;
+      if (pollTimer !== null) globalThis.clearTimeout(pollTimer);
     };
   }, [enabled, window, reloadNonce]);
 
@@ -110,6 +122,9 @@ export function useTasteMap(
     cacheRef.current.delete(window);
     setReloadNonce((n) => n + 1);
   }, [window]);
+
+  const clearCache = useCallback((): void => cacheRef.current.clear(), []);
+  const isBuilding = data?.status === 'building' && data.window === window;
 
   const selectedArtist = useMemo<TasteMapArtist | null>(() => {
     if (selection?.kind !== 'artist' || !data) return null;
@@ -124,6 +139,7 @@ export function useTasteMap(
     async (name: string): Promise<void> => {
       try {
         await addTasteFeedback('like_genre', name);
+        cacheRef.current.clear();
         onToast(`Discover will lean toward ${name}`, 'ok');
       } catch (err: unknown) {
         onToast(errorMessage(err, 'Could not save that'), 'error');
@@ -139,6 +155,8 @@ export function useTasteMap(
     isLoading,
     error,
     reload,
+    isBuilding,
+    clearCache,
     selection,
     setSelection,
     selectedArtist,

@@ -427,13 +427,54 @@ def _send_ratings(db: Database, config: Config, user_id: str) -> None:
         logger.warning("Handing favourite artists to media servers failed for %s: %s", user_id, exc)
 
 
+_REBUILD_LOCK = threading.Lock()
+_REBUILD_RUNNING: set[str] = set()
+_REBUILD_AGAIN: set[str] = set()
+
+
+def _apply_feedback_to_snapshot(db: Database, user: dict[str, Any]) -> None:
+    """Filter the stored snapshot by the user's current feedback now, so a tap shows before the rebuild ends."""
+    from trackseerr import for_me
+    from trackseerr.discovery_feedback import filter_rows, load_feedback
+
+    user_id = str(user["id"])
+    try:
+        snap = for_me.load_snapshot(db, user_id)
+        if not snap or not snap.get("rows"):
+            return
+        rows = filter_rows(db, load_feedback(db, user_id), list(snap["rows"]))
+        for_me.save_snapshot(
+            db, user_id, rows, now=for_me._parse_iso_dt(snap.get("built_at")), meta=snap.get("meta") or {}
+        )
+    except (requests.RequestException, sqlite3.Error, ValueError, KeyError, TypeError) as exc:
+        logger.warning("Could not apply feedback to the For Me snapshot for %s: %s", user_id, exc)
+
+
 def _rebuild_for_me(db: Database, config: Config, discovery: DiscoveryClient, user: dict[str, Any]) -> None:
+    """Rebuild For Me after a taste change; taps while one is running collapse into one more run."""
     from trackseerr import for_me
 
+    user_id = str(user["id"])
+    _apply_feedback_to_snapshot(db, user)
+    with _REBUILD_LOCK:
+        if user_id in _REBUILD_RUNNING:
+            _REBUILD_AGAIN.add(user_id)
+            return
+        _REBUILD_RUNNING.add(user_id)
     try:
-        for_me.get_or_build(db, config, discovery, user, force=True)
-    except (requests.RequestException, sqlite3.Error, ValueError) as exc:
-        logger.warning("For Me rebuild after favourite artists failed for %s: %s", user.get("id"), exc)
+        while True:
+            try:
+                for_me.get_or_build(db, config, discovery, user, force=True)
+            except (requests.RequestException, sqlite3.Error, ValueError, KeyError, TypeError) as exc:
+                logger.warning("For Me rebuild after taste change failed for %s: %s", user_id, exc)
+            with _REBUILD_LOCK:
+                if user_id not in _REBUILD_AGAIN:
+                    break
+                _REBUILD_AGAIN.discard(user_id)
+    finally:
+        with _REBUILD_LOCK:
+            _REBUILD_RUNNING.discard(user_id)
+            _REBUILD_AGAIN.discard(user_id)
 
 
 @router.get("/favorite-artists", response_model=FavoriteArtistsResponse, response_model_exclude_unset=True)

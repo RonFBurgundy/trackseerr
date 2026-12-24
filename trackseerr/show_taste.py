@@ -28,7 +28,7 @@ class _Context:
         self.db = db
         view = load_feedback(db, user_id)
         self.hidden = view.hidden_artists
-        profile: TasteProfile = build_taste_profile(db, user_id, view)
+        profile: TasteProfile = build_taste_profile(db, user_id, view, library_genres_only=True)
         self.artist_weight = {clean_library_name(n): w for n, w in profile.artists}
         self.top_artists = {clean_library_name(n) for n, _ in profile.artists[:_TOP_ARTISTS]}
         self.genre_weight = {genre_key(g): (g, w) for g, w in profile.genres}
@@ -43,7 +43,7 @@ class _Context:
     def genres(self, name: str) -> list[str]:
         clean = clean_library_name(name)
         if clean not in self._genres:
-            self._genres[clean] = artist_genres(self.db, name)[:_EVENT_GENRES]
+            self._genres[clean] = artist_genres(self.db, name, library_only=True)[:_EVENT_GENRES]
         return self._genres[clean]
 
 

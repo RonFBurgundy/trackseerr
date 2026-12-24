@@ -243,3 +243,63 @@ def test_route_requires_user_and_validates_window(db: Database, tmp_path: Path) 
     body = ok.json()
     assert body["window"] == "30d" and {"genres", "artists", "links", "built_at"} <= set(body)
     assert client.get("/api/discovery/map", headers=headers).json()["window"] == "365d"
+
+
+class _FakeThread:
+    started: list = []
+
+    def __init__(self, target, **_kw):
+        self.target = target
+
+    def start(self):
+        type(self).started.append(self.target)
+
+
+def test_cold_map_returns_building_then_ready(db: Database) -> None:
+    uid = _user(db, "u1")
+    _seed(db, uid)
+    _FakeThread.started = []
+    with patch.object(taste_map.threading, "Thread", _FakeThread):
+        first = taste_map.get_taste_map(db, MagicMock(), uid, "all")
+        assert first["status"] == "building" and first["artists"] == [] and first["genres"] == []
+        assert len(_FakeThread.started) == 1
+        _FakeThread.started[0]()  # the background build finishes
+        ready = taste_map.get_taste_map(db, MagicMock(), uid, "all")
+    assert ready["status"] == "ready" and ready["genres"]
+
+
+def test_map_single_flight(db: Database) -> None:
+    uid = _user(db, "u1")
+    _seed(db, uid)
+    _FakeThread.started = []
+    with patch.object(taste_map.threading, "Thread", _FakeThread):
+        taste_map.get_taste_map(db, MagicMock(), uid, "all")
+        taste_map.get_taste_map(db, MagicMock(), uid, "all")
+        taste_map.get_taste_map(db, MagicMock(), uid, "30d")
+        assert len(_FakeThread.started) == 2  # one per (user, window)
+        for target in _FakeThread.started:
+            target()
+    assert taste_map._BUILDING == set()
+
+
+def test_degraded_map_cached_for_fifteen_minutes(db: Database) -> None:
+    uid = _user(db, "u1")
+    _seed(db, uid)
+    with patch.object(taste_map, "similar_artists", lambda *a, **k: []), patch.object(
+        taste_map.MbMetadataStore, "put"
+    ) as put:
+        taste_map.build_taste_map(db, MagicMock(), uid, "all")
+    assert put.call_args.args[3] == taste_map.DEGRADED_TTL_SECONDS
+
+
+def test_map_refuses_bare_api_key(db: Database, tmp_path: Path) -> None:
+    from trackseerr.api.dependencies import get_current_user_or_api_key
+
+    config = Config(plex_url="http://127.0.0.1:32400", plex_token="t", data_dir=str(tmp_path))
+    app = create_app(db=db, config=config)
+    app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[get_config] = lambda: config
+    app.dependency_overrides[get_discovery_client] = lambda: MagicMock()
+    app.dependency_overrides[get_current_user_or_api_key] = lambda: {"id": "admin1", "via_api_key": True}
+    client = TestClient(app)
+    assert client.get("/api/discovery/map").status_code == 403

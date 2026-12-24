@@ -51,9 +51,15 @@ def _musicbrainz_genres(db: Any, name: str, mbid: Optional[str]) -> list[str]:
         return []
 
 
-def artist_genres(db: Any, name: str, mbid: Optional[str] = None) -> list[str]:
-    """Official genre names for an artist, best first: the library row, else MusicBrainz, else ``[]``."""
-    return _library_genres(db, name, mbid) or _musicbrainz_genres(db, name, mbid)
+def artist_genres(db: Any, name: str, mbid: Optional[str] = None, library_only: bool = False) -> list[str]:
+    """Official genre names for an artist, best first: the library row, else MusicBrainz, else ``[]``.
+
+    ``library_only`` skips the MusicBrainz fallback, for request paths that must not make network calls.
+    """
+    found = _library_genres(db, name, mbid)
+    if found or library_only:
+        return found
+    return _musicbrainz_genres(db, name, mbid)
 
 
 def genres_hit(genres: list[str], wanted: set[str], top_n: int = 3) -> bool:
