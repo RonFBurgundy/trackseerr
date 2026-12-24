@@ -34,7 +34,7 @@ export interface RequestableItem {
   collecting?: boolean;
 }
 
-const LOCAL_ID_PREFIXES = ['library:', 'lastfm:', 'listenbrainz:'] as const;
+const LOCAL_ID_PREFIXES = ['library:', 'lastfm:', 'listenbrainz:', 'apple:'] as const;
 
 /** Strips local/non-provider IDs so they are not sent as `foreign_id` to the backend. */
 export function toRequestForeignId(id: string | null | undefined): string | undefined {

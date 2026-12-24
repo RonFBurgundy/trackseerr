@@ -93,6 +93,8 @@ Discover and the taste map are built ahead of time, so they open ready instead o
 
 On the taste map, amber lights are artists you listen to, white points are artists to discover, and gold lights are artists and genres you liked. Artists you mark "not for me" leave the map. Pinch or scroll to zoom in; names appear as the lights spread apart. Map labels follow the **Text size** setting in Account.
 
+What's hot (and Hot songs) comes from Apple Music's public charts for the country of the city you set for concerts, or the United States if you haven't set one. The charts load in the background the first time, so the rows can take a minute to appear.
+
 Tapping "more like this" on an artist also adds them to your favourite artists in Account, so likes and favourites are one list. If you share your ratings, the artist is rated on your media server too (stars on Plex and Navidrome, a favourite on Jellyfin), so the server can use it for its own picks. A toast tells you how many similar artists moved up. Tapping "not for me" takes the artist off your favourites. Removing a favourite in Account also removes its "more like this". A rating already sent to your media server is never cleared.
 
 Follow requests in **Requests**. Each request moves through these states:

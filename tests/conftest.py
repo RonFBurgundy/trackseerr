@@ -90,6 +90,16 @@ def _stub_listenbrainz_discovery_network(request, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _stub_apple_charts_network(request, monkeypatch):
+    """Keep the What's hot background build (Apple feed + MusicBrainz) off the network in tests."""
+    if request.path.name == "test_apple_charts.py":
+        return
+    from trackseerr import apple_charts
+
+    monkeypatch.setattr(apple_charts, "_warm", lambda db, country, kind: None)
+
+
+@pytest.fixture(autouse=True)
 def _drain_background_builds():
     """Let For Me / taste map background builds finish so their threads never outlive the test
     (leaked threads would call patched global clocks like time.monotonic in later tests)."""

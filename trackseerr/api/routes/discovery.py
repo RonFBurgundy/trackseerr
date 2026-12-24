@@ -914,6 +914,33 @@ def _lb_chart_rows(
     return annotated_rows, warming
 
 
+def _apple_chart_rows(
+    db: Database,
+    plex_client: Optional[Any],
+    config: Config,
+    user: dict[str, Any],
+    context: Optional[AnnotationContext],
+    *,
+    only_key: Optional[str] = None,
+    slice_offset: int = 0,
+    slice_limit: Optional[int] = 10,
+) -> list[dict[str, Any]]:
+    """Annotated What's hot rows (Apple Music charts for the user's country) in Apple's own order."""
+    from trackseerr import apple_charts
+
+    out: list[dict[str, Any]] = []
+    for raw in apple_charts.rows_for_user(db, str(user["id"])):
+        if only_key is not None and raw["key"] != only_key:
+            continue
+        kept = _filter_chart_rows(db, user, [raw])
+        items = list(kept[0]["items"]) if kept else []
+        window = items[slice_offset : slice_offset + slice_limit] if slice_limit is not None else items
+        annotated = _annotate_chart_items(window, db, plex_client, config, user, context=context)
+        if annotated:
+            out.append({**raw, "items": annotated, "total": len(items)})
+    return out
+
+
 def _for_me_setup(db: Database, user: dict[str, Any]) -> dict[str, bool]:
     """Which taste inputs the user has set up (cheap reads), so the UI can point at the missing ones."""
     from datetime import timedelta
@@ -962,6 +989,8 @@ def _build_for_me_feed(
     chart_rows = _chart_rows(discovery, db, plex_client, config, user, context=ctx, slice_limit=10)
     lb_rows, lb_warming = _lb_chart_rows(discovery, db, plex_client, config, user, context=ctx, slice_limit=10)
     chart_rows, lb_rows = _filter_chart_rows(db, user, chart_rows), _filter_chart_rows(db, user, lb_rows)
+    for hot_row in _apple_chart_rows(db, plex_client, config, user, ctx, slice_limit=10):
+        rows.append(_shape_chart_row(hot_row))
     trending_rows = [r for r in chart_rows if r["key"] == "trending"]
     other_chart_rows = [r for r in chart_rows if r["key"] != "trending"]
     for chart_row in trending_rows + lb_rows + other_chart_rows:
@@ -1040,6 +1069,12 @@ def get_for_me_row(
         kept = _filter_chart_rows(db, user, [row])
         page_items = kept[0]["items"] if kept else []
         total = row.get("total", len(page_items))
+    elif key in ("hot", "hot_songs"):
+        hot = _apple_chart_rows(db, plex_client, config, user, ctx, only_key=key, slice_offset=offset, slice_limit=limit)
+        if not hot:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No such row")
+        row = hot[0]
+        page_items, total = row["items"], row["total"]
     elif key.startswith("lb_"):
         from trackseerr import discover_charts
 
