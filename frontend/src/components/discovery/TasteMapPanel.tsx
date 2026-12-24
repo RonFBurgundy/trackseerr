@@ -145,6 +145,7 @@ export const TasteMapPanel: React.FC<TasteMapPanelProps> = ({
                     <p className="break-words text-sm font-semibold text-white">{showArtist.name}</p>
                     <p className="text-xs text-[var(--text-secondary)]">
                       {capitalizeGenre(showArtist.genre)} · {showArtist.owned ? 'In your library' : 'To discover'}
+                      {showArtist.liked ? ' · Liked' : ''}
                     </p>
                     {showArtist.reason && <p className="mt-1 break-words text-xs text-[var(--text-muted)]">{showArtist.reason}</p>}
                   </div>
@@ -203,6 +204,14 @@ export const TasteMapPanel: React.FC<TasteMapPanelProps> = ({
           <span className="inline-flex items-center gap-1">
             <span aria-hidden="true" className="h-2 w-2 rounded-full" style={{ backgroundColor: 'rgb(229, 160, 13)' }} />
             your music
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span
+              aria-hidden="true"
+              className="h-2 w-2 rounded-full"
+              style={{ backgroundColor: 'rgb(255, 214, 120)', boxShadow: '0 0 4px rgb(255, 214, 120)' }}
+            />
+            liked
           </span>
           <span className="inline-flex items-center gap-1">
             <span aria-hidden="true" className="h-2 w-2 rounded-full" style={{ backgroundColor: 'rgb(244, 241, 232)' }} />

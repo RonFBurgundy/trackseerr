@@ -3,6 +3,7 @@ import type { TasteMapArtist, TasteMapGenre, TasteMapLink } from '@/types/models
 import type { TasteMapSelection } from '@/hooks/useTasteMap';
 import {
   buildGlowSprites,
+  buildHotGlowSprites,
   clampCamera,
   drawMap,
   fitCamera,
@@ -62,6 +63,7 @@ export const TasteMapCanvas: React.FC<TasteMapCanvasProps> = ({
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const spritesRef = useRef<HTMLCanvasElement[]>([]);
+  const hotSpritesRef = useRef<HTMLCanvasElement[]>([]);
   const viewRef = useRef<MapViewport>({ width: 0, height: 0, dpr: 1 });
   const camRef = useRef<MapCamera | null>(null);
   const fitRef = useRef<number>(1);
@@ -95,6 +97,7 @@ export const TasteMapCanvas: React.FC<TasteMapCanvasProps> = ({
       fitScale: fitRef.current,
       view: viewRef.current,
       sprites: spritesRef.current,
+      hotSprites: hotSpritesRef.current,
       textScale: resolveUiScale(readUiScaleChoice()),
     };
   }, [genres, artists, links, overview, selectedKey, selectedGenre]);
@@ -150,6 +153,7 @@ export const TasteMapCanvas: React.FC<TasteMapCanvasProps> = ({
     const canvas = canvasRef.current;
     if (!wrap || !canvas) return;
     spritesRef.current = buildGlowSprites();
+    hotSpritesRef.current = buildHotGlowSprites();
     const measure = (): void => {
       const rect = wrap.getBoundingClientRect();
       const dpr = window.devicePixelRatio || 1;

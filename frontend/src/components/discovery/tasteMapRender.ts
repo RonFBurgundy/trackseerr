@@ -31,6 +31,8 @@ export const HIT_RADIUS_PX = 14;
 
 const AMBER = '229, 160, 13';
 const WHITE = '244, 241, 232';
+/** Hotter white-gold "sodium" light for liked artists and genres. */
+const HOT = '255, 214, 120';
 const MONO = 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
 const SPRITE_SIZES = [16, 32, 64, 128] as const;
 
@@ -107,6 +109,15 @@ export function lightRadius(weight: number, zoom: number): number {
 
 /** Pre-rendered amber glow sprites, a few sizes, built once. */
 export function buildGlowSprites(): HTMLCanvasElement[] {
+  return buildSprites(false);
+}
+
+/** The hotter variant used for liked artists. */
+export function buildHotGlowSprites(): HTMLCanvasElement[] {
+  return buildSprites(true);
+}
+
+function buildSprites(hot: boolean): HTMLCanvasElement[] {
   return SPRITE_SIZES.map((size) => {
     const c = document.createElement('canvas');
     c.width = size;
@@ -115,10 +126,17 @@ export function buildGlowSprites(): HTMLCanvasElement[] {
     if (!g) return c;
     const half = size / 2;
     const grad = g.createRadialGradient(half, half, 0, half, half, half);
-    grad.addColorStop(0, 'rgba(255, 226, 150, 1)');
-    grad.addColorStop(0.12, `rgba(${AMBER}, 0.95)`);
-    grad.addColorStop(0.4, `rgba(${AMBER}, 0.22)`);
-    grad.addColorStop(1, `rgba(${AMBER}, 0)`);
+    if (hot) {
+      grad.addColorStop(0, 'rgba(255, 246, 220, 1)');
+      grad.addColorStop(0.12, `rgba(${HOT}, 1)`);
+      grad.addColorStop(0.4, `rgba(${HOT}, 0.32)`);
+      grad.addColorStop(1, `rgba(${HOT}, 0)`);
+    } else {
+      grad.addColorStop(0, 'rgba(255, 226, 150, 1)');
+      grad.addColorStop(0.12, `rgba(${AMBER}, 0.95)`);
+      grad.addColorStop(0.4, `rgba(${AMBER}, 0.22)`);
+      grad.addColorStop(1, `rgba(${AMBER}, 0)`);
+    }
     g.fillStyle = grad;
     g.fillRect(0, 0, size, size);
     return c;
@@ -141,6 +159,8 @@ export interface DrawInput {
   fitScale: number;
   view: MapViewport;
   sprites: readonly HTMLCanvasElement[];
+  /** Hotter sprites for liked artists. */
+  hotSprites: readonly HTMLCanvasElement[];
   /** Text size multiplier from Account > Display (1 = 100%). */
   textScale: number;
 }
@@ -220,14 +240,14 @@ function drawGenreLabels(ctx: CanvasRenderingContext2D, input: DrawInput): Label
   const items = input.genres.map((g, i) => {
     const { sx, sy } = toScreen(input.cam, input.view, g.x, g.y);
     const text = g.name.toUpperCase();
-    return { text, candidate: { key: String(i), x: sx, y: sy - px / 2, w: ctx.measureText(text).width, h: px, priority: g.weight } };
+    return { text, candidate: { key: String(i), x: sx, y: sy - px / 2, w: ctx.measureText(text).width, h: px, priority: g.weight + (g.liked ? 1 : 0) }, liked: g.liked };
   });
   const kept = placeLabels(items.map((it) => it.candidate));
   const rects: LabelRect[] = [];
-  ctx.fillStyle = 'rgba(200, 200, 200, 0.85)';
   for (const it of items) {
     if (!kept.has(it.candidate.key)) continue;
     const c = it.candidate;
+    ctx.fillStyle = it.liked ? `rgba(${HOT}, 0.95)` : 'rgba(200, 200, 200, 0.85)';
     haloText(ctx, it.text, c.x, c.y);
     rects.push({ x: c.x - c.w / 2, y: c.y, w: c.w, h: c.h });
   }
@@ -241,10 +261,14 @@ function drawHaze(ctx: CanvasRenderingContext2D, input: DrawInput, showLabels: b
     const picked = g.name === input.selectedGenre;
     ctx.beginPath();
     ctx.arc(sx, sy, r, 0, Math.PI * 2);
-    ctx.fillStyle = `rgba(${AMBER}, ${picked ? 0.08 : 0.04})`;
+    if (g.liked) {
+      ctx.fillStyle = `rgba(${HOT}, ${picked ? 0.14 : 0.1})`;
+    } else {
+      ctx.fillStyle = `rgba(${AMBER}, ${picked ? 0.08 : 0.04})`;
+    }
     ctx.fill();
-    if (picked) {
-      ctx.strokeStyle = `rgba(${AMBER}, 0.25)`;
+    if (g.liked || picked) {
+      ctx.strokeStyle = g.liked ? `rgba(${HOT}, 0.35)` : `rgba(${AMBER}, 0.25)`;
       ctx.lineWidth = 1;
       ctx.stroke();
     }
@@ -280,10 +304,10 @@ function drawLights(ctx: CanvasRenderingContext2D, input: DrawInput, shown: read
   for (const a of shown) {
     if (!a.owned) continue;
     const { sx, sy } = toScreen(input.cam, input.view, a.x, a.y);
-    const diameter = lightRadius(a.weight, zoom) * 6;
-    const sprite = pickSprite(input.sprites, diameter * dpr);
+    const diameter = lightRadius(a.weight, zoom) * 6 * (a.liked ? 1.25 : 1);
+    const sprite = pickSprite(a.liked ? input.hotSprites : input.sprites, diameter * dpr);
     if (!sprite) continue;
-    ctx.globalAlpha = 0.3 + 0.7 * a.weight;
+    ctx.globalAlpha = a.liked ? 0.6 + 0.4 * a.weight : 0.3 + 0.7 * a.weight;
     ctx.drawImage(sprite, sx - diameter / 2, sy - diameter / 2, diameter, diameter);
   }
   ctx.globalAlpha = 1;
@@ -292,8 +316,8 @@ function drawLights(ctx: CanvasRenderingContext2D, input: DrawInput, shown: read
     if (a.owned) continue;
     const { sx, sy } = toScreen(input.cam, input.view, a.x, a.y);
     ctx.beginPath();
-    ctx.arc(sx, sy, 1 + a.weight * 1.2, 0, Math.PI * 2);
-    ctx.fillStyle = `rgba(${WHITE}, ${0.25 + 0.4 * a.weight})`;
+    ctx.arc(sx, sy, (1 + a.weight * 1.2) * 1.35, 0, Math.PI * 2);
+    ctx.fillStyle = a.liked ? `rgba(${HOT}, 0.95)` : `rgba(${WHITE}, ${0.55 + 0.4 * a.weight})`;
     ctx.fill();
   }
 }
@@ -324,7 +348,7 @@ function drawNames(
       y: ty,
       w: ctx.measureText(a.name).width,
       h: px,
-      priority: picked ? Infinity : a.owned ? 2 + a.weight : a.weight,
+      priority: picked ? Infinity : (a.owned ? 2 + a.weight : a.weight) + (a.liked ? 1 : 0),
     });
   }
   const kept = placeLabels(candidates, 2, obstacles);
