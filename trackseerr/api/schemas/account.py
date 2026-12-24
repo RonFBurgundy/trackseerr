@@ -165,7 +165,7 @@ class GemEventCreate(BaseModel):
     event: Literal["shown", "opened", "requested", "more", "hidden", "played"]
 
 
-class GemEventResponse(BaseModel):
+class GemEventResponse(ApiModel):
     ok: bool
 
 
