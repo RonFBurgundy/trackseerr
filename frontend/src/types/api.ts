@@ -1553,7 +1553,7 @@ export interface paths {
         };
         /**
          * Shows Near Me
-         * @description Upcoming shows by library artists within the caller's saved radius.
+         * @description Upcoming shows by library artists within the caller's saved radius; ``sort=for_you`` ranks by taste.
          */
         get: operations["shows_near_me_api_concerts_near_me_get"];
         put?: never;
@@ -9298,6 +9298,8 @@ export interface components {
             name: string;
             /** Provider */
             provider: string;
+            /** Reason */
+            reason?: string | null;
             /** Region */
             region?: string | null;
             /**
@@ -9307,6 +9309,8 @@ export interface components {
             saved: boolean;
             /** Starts At */
             starts_at?: string | null;
+            /** Support Acts */
+            support_acts?: string[];
             /** Ticket Url */
             ticket_url?: string | null;
             /** Venue Name */
@@ -9680,6 +9684,8 @@ export interface components {
             preview_url?: string | null;
             /** Quality */
             quality?: string | null;
+            /** Reason */
+            reason?: string | null;
             /** Record Type */
             record_type?: string | null;
             /** Release Date */
@@ -9715,6 +9721,8 @@ export interface components {
             disc_number?: number | null;
             /** Duration Seconds */
             duration_seconds?: number | null;
+            /** Genres */
+            genres?: string[] | null;
             /** Id */
             id: string;
             /** Item Type */
@@ -9727,6 +9735,8 @@ export interface components {
             preview_url?: string | null;
             /** Quality */
             quality?: string | null;
+            /** Reason */
+            reason?: string | null;
             /** Record Type */
             record_type?: string | null;
             /** Release Date */
@@ -9780,6 +9790,8 @@ export interface components {
             artist_discovery_id?: string | null;
             /** Cover Url */
             cover_url?: string | null;
+            /** Genres */
+            genres?: string[] | null;
             /** Id */
             id: string;
             /** Item Type */
@@ -9792,6 +9804,8 @@ export interface components {
             preview_url?: string | null;
             /** Quality */
             quality?: string | null;
+            /** Reason */
+            reason?: string | null;
             /** Record Type */
             record_type?: string | null;
             /** Release Date */
@@ -9873,6 +9887,8 @@ export interface components {
             preview_url?: string | null;
             /** Quality */
             quality?: string | null;
+            /** Reason */
+            reason?: string | null;
             /** Record Type */
             record_type?: string | null;
             /** Release Date */
@@ -14253,6 +14269,8 @@ export interface components {
             excluded_genres: string[];
             /** Id */
             id: string;
+            /** Included Genres */
+            included_genres: string[];
             /** Last Generated At */
             last_generated_at?: string | null;
             /** Max Weekly Acquisitions */
@@ -14294,6 +14312,11 @@ export interface components {
              * @default []
              */
             excluded_genres: string[];
+            /**
+             * Included Genres
+             * @default []
+             */
+            included_genres: string[];
             /**
              * Max Weekly Acquisitions
              * @default 10
@@ -14447,6 +14470,8 @@ export interface components {
             enabled?: boolean | null;
             /** Excluded Genres */
             excluded_genres?: string[] | null;
+            /** Included Genres */
+            included_genres?: string[] | null;
             /** Max Weekly Acquisitions */
             max_weekly_acquisitions?: number | null;
             /** Mix Type */
@@ -21014,6 +21039,7 @@ export interface operations {
             query?: {
                 days?: number;
                 limit?: number;
+                sort?: "date" | "for_you";
             };
             header?: never;
             path?: never;

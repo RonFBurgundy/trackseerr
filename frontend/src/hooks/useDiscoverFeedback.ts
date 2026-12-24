@@ -3,7 +3,15 @@ import type { DiscoveryItem, ForMeRow } from '@/types/models';
 import { addTasteFeedback } from '@/services/accountService';
 import { errorMessage } from '@/services/apiClient';
 
-export type CardFeedbackKind = 'more_artist' | 'hide_artist';
+export type CardFeedbackKind = 'more_artist' | 'hide_artist' | 'hide_genre';
+
+/** Handler a card calls; `genre` is only passed with `hide_genre`. */
+export type CardFeedbackHandler = (item: DiscoveryItem, kind: CardFeedbackKind, genre?: string) => void;
+
+/** Genre names for display only: first letter of each word upper-cased. The raw name is what gets sent. */
+export function capitalizeGenre(genre: string): string {
+  return genre.replace(/(^|[\s/-])(\p{L})/gu, (_m, sep: string, ch: string) => `${sep}${ch.toUpperCase()}`);
+}
 
 /** The artist a card stands for: an artist card is the artist itself, anything else uses its credited artist. */
 export function feedbackArtistName(item: DiscoveryItem): string {
@@ -11,17 +19,31 @@ export function feedbackArtistName(item: DiscoveryItem): string {
   return (name ?? '').trim();
 }
 
-/** True when the card belongs to an artist the user just hid (names compared case-insensitively). */
-export function isHiddenByFeedback(item: DiscoveryItem, hidden: ReadonlySet<string>): boolean {
-  if (hidden.size === 0) return false;
-  return hidden.has(feedbackArtistName(item).toLowerCase());
+/**
+ * True when the card belongs to an artist the user just hid, or to an artist card carrying a genre they just hid
+ * (all compared case-insensitively). Only artist cards carry genres, so albums are matched by artist alone.
+ */
+export function isHiddenByFeedback(
+  item: DiscoveryItem,
+  hidden: ReadonlySet<string>,
+  hiddenGenres?: ReadonlySet<string>,
+): boolean {
+  if (hidden.size > 0 && hidden.has(feedbackArtistName(item).toLowerCase())) return true;
+  if (hiddenGenres && hiddenGenres.size > 0 && item.genres) {
+    return item.genres.some((g) => hiddenGenres.has(g.trim().toLowerCase()));
+  }
+  return false;
 }
 
-/** Rows without the cards of hidden artists; returns the same array when nothing is hidden. */
-export function withoutHiddenArtists(rows: ForMeRow[], hidden: ReadonlySet<string>): ForMeRow[] {
-  if (hidden.size === 0) return rows;
+/** Rows without the cards of hidden artists and genres; returns the same array when nothing is hidden. */
+export function withoutHiddenArtists(
+  rows: ForMeRow[],
+  hidden: ReadonlySet<string>,
+  hiddenGenres?: ReadonlySet<string>,
+): ForMeRow[] {
+  if (hidden.size === 0 && (!hiddenGenres || hiddenGenres.size === 0)) return rows;
   return rows.map((row) => {
-    const items = row.items.filter((item) => !isHiddenByFeedback(item, hidden));
+    const items = row.items.filter((item) => !isHiddenByFeedback(item, hidden, hiddenGenres));
     return items.length === row.items.length ? row : { ...row, items };
   });
 }
@@ -29,7 +51,9 @@ export function withoutHiddenArtists(rows: ForMeRow[], hidden: ReadonlySet<strin
 export interface UseDiscoverFeedbackReturn {
   /** Lowercased names of artists hidden in this session; their cards are filtered out at once. */
   hiddenArtists: ReadonlySet<string>;
-  sendFeedback: (item: DiscoveryItem, kind: CardFeedbackKind) => Promise<void>;
+  /** Lowercased genres hidden in this session; artist cards carrying one are filtered out at once. */
+  hiddenGenres: ReadonlySet<string>;
+  sendFeedback: (item: DiscoveryItem, kind: CardFeedbackKind, genre?: string) => Promise<void>;
 }
 
 /** One-tap "More like this" / "Not for me" on Discover cards. Hiding is optimistic and restored on failure. */
@@ -37,9 +61,28 @@ export function useDiscoverFeedback(
   onToast: (message: string, tone?: 'ok' | 'error') => void,
 ): UseDiscoverFeedbackReturn {
   const [hiddenArtists, setHiddenArtists] = useState<ReadonlySet<string>>(() => new Set());
+  const [hiddenGenres, setHiddenGenres] = useState<ReadonlySet<string>>(() => new Set());
 
   const sendFeedback = useCallback(
-    async (item: DiscoveryItem, kind: CardFeedbackKind): Promise<void> => {
+    async (item: DiscoveryItem, kind: CardFeedbackKind, genre?: string): Promise<void> => {
+      if (kind === 'hide_genre') {
+        const genreName = (genre ?? '').trim();
+        if (!genreName) return;
+        const key = genreName.toLowerCase();
+        setHiddenGenres((prev) => new Set(prev).add(key));
+        try {
+          await addTasteFeedback('hide_genre', genreName);
+          onToast(`Hidden ${capitalizeGenre(genreName)}. Undo in Customize rows.`, 'ok');
+        } catch (err: unknown) {
+          setHiddenGenres((prev) => {
+            const next = new Set(prev);
+            next.delete(key);
+            return next;
+          });
+          onToast(errorMessage(err, 'Could not save that'), 'error');
+        }
+        return;
+      }
       const name = feedbackArtistName(item);
       if (!name) return;
       const lower = name.toLowerCase();
@@ -66,5 +109,5 @@ export function useDiscoverFeedback(
     [onToast],
   );
 
-  return { hiddenArtists, sendFeedback };
+  return { hiddenArtists, hiddenGenres, sendFeedback };
 }

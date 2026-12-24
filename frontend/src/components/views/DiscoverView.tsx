@@ -95,7 +95,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
       setDismissingPicks(false);
     }
   }, [skipFavorites, showToast, favorites.error]);
-  const { hiddenArtists, sendFeedback } = useDiscoverFeedback(showToast);
+  const { hiddenArtists, hiddenGenres, sendFeedback } = useDiscoverFeedback(showToast);
   const forMe = useForMe(discovery.category === 'feed' && !route.artistId && !route.forMeRow, onDropOptimistic);
 
   const { category, query, refresh: refreshDiscovery } = discovery;
@@ -324,8 +324,9 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             onRequestClick={handleRequestClick}
             onPlayTrack={onPlayTrack}
             onOpenArtist={openArtist}
-            onFeedback={(item, kind) => void sendFeedback(item, kind)}
+            onFeedback={(item, kind, genre) => void sendFeedback(item, kind, genre)}
             hiddenArtists={hiddenArtists}
+            hiddenGenres={hiddenGenres}
             onDropOptimistic={onDropOptimistic}
             refreshNonce={forMeRowRefreshNonce}
             isAdmin={isAdmin}
@@ -372,8 +373,9 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             onRequestClick={handleRequestClick}
             onPlayTrack={onPlayTrack}
             onOpenArtist={openArtist}
-            onFeedback={(item, kind) => void sendFeedback(item, kind)}
+            onFeedback={(item, kind, genre) => void sendFeedback(item, kind, genre)}
             hiddenArtists={hiddenArtists}
+            hiddenGenres={hiddenGenres}
             isAdmin={isAdmin}
           />
         )

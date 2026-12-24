@@ -2,7 +2,7 @@ import React from 'react';
 import { Play, Pause, Plus, Check, Disc, Loader2 } from 'lucide-react';
 import type { AudioPreviewTrack, DiscoveryItem, DiscoveryStatus } from '@/types/models';
 import { MachinedCard, OverflowMenu, StatusChip, TapeDeckButton } from '@/components/ui';
-import { feedbackArtistName, type CardFeedbackKind } from '@/hooks/useDiscoverFeedback';
+import { capitalizeGenre, feedbackArtistName, type CardFeedbackHandler } from '@/hooks/useDiscoverFeedback';
 import { ArtistNameLink } from './ArtistNameLink';
 import { describeStatus } from './itemStatus';
 
@@ -14,8 +14,8 @@ export interface DiscoveryCardProps {
   onRequest: (e: React.MouseEvent, item: DiscoveryItem) => void;
   onPlay: (track: AudioPreviewTrack) => void;
   onOpenArtist: (discoveryId: string) => void;
-  /** When set, the card shows a menu with "More like" and "Not for me". */
-  onFeedback?: (item: DiscoveryItem, kind: CardFeedbackKind) => void;
+  /** When set, the card shows a menu with "More like", "Not for me" and "Hide {genre}". */
+  onFeedback?: CardFeedbackHandler;
   isAdmin?: boolean;
   className?: string;
 }
@@ -40,6 +40,7 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = React.memo(({
   const isProcessing = request === 'processing';
   const displayTitle = isArtist ? (item.title || item.artist || '') : item.title;
   const feedbackName = onFeedback ? feedbackArtistName(item) : '';
+  const hideGenres = onFeedback ? (item.genres ?? []).map((g) => g.trim()).filter(Boolean).slice(0, 3) : [];
 
   return (
     <MachinedCard
@@ -109,6 +110,12 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = React.memo(({
                     title: `Hide ${feedbackName} from Discover and mixes`,
                     onSelect: () => onFeedback(item, 'hide_artist'),
                   },
+                  ...hideGenres.map((genre) => ({
+                    key: `hide_genre:${genre}`,
+                    label: `Hide ${capitalizeGenre(genre)}`,
+                    title: `Hide ${capitalizeGenre(genre)} from Discover and mixes`,
+                    onSelect: () => onFeedback(item, 'hide_genre', genre),
+                  })),
                 ]}
               />
             </div>
@@ -150,6 +157,14 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = React.memo(({
           {!isArtist && item.artist && (
             <p className="flex min-w-0 text-tiny sm:text-xs text-neutral-400">
               <ArtistNameLink name={item.artist} discoveryId={item.artist_discovery_id} onOpen={onOpenArtist} />
+            </p>
+          )}
+          {item.reason && (
+            <p
+              className="mt-0.5 line-clamp-2 min-w-0 break-words text-micro text-neutral-500 sm:text-tiny"
+              title={item.reason}
+            >
+              {item.reason}
             </p>
           )}
         </div>

@@ -101,9 +101,9 @@ function useShowList(
   return { items, locationSet, locationLabel, radiusKm, lastCheckedAt, isLoading, error, reload: load, toggleSaved };
 }
 
-/** Upcoming shows near the signed-in user's saved city. */
+/** Upcoming shows near the signed-in user's saved city, ranked for the user (Discover only). */
 export function useNearbyShows(enabled: boolean = true, onToast?: ConcertToast): ShowListState {
-  const fetcher = useCallback((signal: AbortSignal) => getNearbyShows(90, 60, signal), []);
+  const fetcher = useCallback((signal: AbortSignal) => getNearbyShows(90, 60, signal, 'for_you'), []);
   return useShowList(fetcher, enabled, onToast, false);
 }
 

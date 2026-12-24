@@ -2,7 +2,7 @@ import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { RefreshCw, SlidersHorizontal } from 'lucide-react';
 import type { AudioPreviewTrack, DiscoveryItem, DiscoveryStatus, ForMeRow, ForMeSetup } from '@/types/models';
 import { CassetteLoader, MachinedCard, TapeDeckButton } from '@/components/ui';
-import { useFocusedRow, withoutHiddenArtists, type CardFeedbackKind } from '@/hooks';
+import { useFocusedRow, withoutHiddenArtists, type CardFeedbackHandler } from '@/hooks';
 import { ShowCard, ShowsEmptyLine, SetCityLine } from '@/components/concerts';
 import type { ConcertShow } from '@/types/concerts';
 import { relativeTime } from '@/components/issues/issueFormat';
@@ -32,9 +32,10 @@ export interface ForMeFeedProps {
   onRequestClick: (e: React.MouseEvent, item: DiscoveryItem) => void;
   onPlayTrack: (track: AudioPreviewTrack) => void;
   onOpenArtist: (discoveryId: string) => void;
-  onFeedback?: (item: DiscoveryItem, kind: CardFeedbackKind) => void;
+  onFeedback?: CardFeedbackHandler;
   /** Lowercased names of artists hidden this session; their cards are removed at once. */
   hiddenArtists?: ReadonlySet<string>;
+  hiddenGenres?: ReadonlySet<string>;
   footer?: React.ReactNode;
   /** "Upcoming shows near you" row content, rendered where the layout places the `shows` row. Omit to hide it. */
   shows?: {
@@ -76,7 +77,7 @@ interface ForMeRowSectionProps {
   onRequestClick: (e: React.MouseEvent, item: DiscoveryItem) => void;
   onPlayTrack: (track: AudioPreviewTrack) => void;
   onOpenArtist: (discoveryId: string) => void;
-  onFeedback?: (item: DiscoveryItem, kind: CardFeedbackKind) => void;
+  onFeedback?: CardFeedbackHandler;
   isAdmin?: boolean;
   footer?: React.ReactNode;
 }
@@ -177,6 +178,7 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
   onOpenArtist,
   onFeedback,
   hiddenArtists,
+  hiddenGenres,
   footer,
   shows,
   onToggleShow,
@@ -224,8 +226,8 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
   }, []);
 
   const rows = useMemo(
-    () => (hiddenArtists ? withoutHiddenArtists(allRows, hiddenArtists) : allRows),
-    [allRows, hiddenArtists],
+    () => (hiddenArtists ? withoutHiddenArtists(allRows, hiddenArtists, hiddenGenres) : allRows),
+    [allRows, hiddenArtists, hiddenGenres],
   );
   const rowKeys = useMemo(() => rows.map((r) => r.key), [rows]);
   const { focusedKey, mode } = useFocusedRow(containerRef, rowRefs, rowKeys);

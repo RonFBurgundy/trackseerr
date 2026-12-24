@@ -2,7 +2,7 @@ import React from 'react';
 import { ArrowLeft } from 'lucide-react';
 import type { AudioPreviewTrack, DiscoveryItem, DiscoveryStatus } from '@/types/models';
 import { useForMeRow } from '@/hooks/useForMe';
-import { isHiddenByFeedback, type CardFeedbackKind } from '@/hooks/useDiscoverFeedback';
+import { isHiddenByFeedback, type CardFeedbackHandler } from '@/hooks/useDiscoverFeedback';
 import { CassetteLoader, TapeDeckButton } from '@/components/ui';
 import { DiscoveryCard } from './DiscoveryCard';
 import { resolveItemStatus } from './itemStatus';
@@ -18,9 +18,10 @@ export interface ForMeRowViewProps {
   onRequestClick: (e: React.MouseEvent, item: DiscoveryItem) => void;
   onPlayTrack: (track: AudioPreviewTrack) => void;
   onOpenArtist: (discoveryId: string) => void;
-  onFeedback?: (item: DiscoveryItem, kind: CardFeedbackKind) => void;
+  onFeedback?: CardFeedbackHandler;
   /** Lowercased names of artists hidden this session; their cards are not shown. */
   hiddenArtists?: ReadonlySet<string>;
+  hiddenGenres?: ReadonlySet<string>;
   onDropOptimistic?: (ids: readonly string[]) => void;
   refreshNonce?: number;
   isAdmin?: boolean;
@@ -39,12 +40,13 @@ export const ForMeRowView: React.FC<ForMeRowViewProps> = ({
   onOpenArtist,
   onFeedback,
   hiddenArtists,
+  hiddenGenres,
   onDropOptimistic,
   refreshNonce = 0,
   isAdmin = false,
 }) => {
   const { row, items: allItems, isLoading, error, hasMore, loadMore } = useForMeRow(rowKey, onDropOptimistic, refreshNonce);
-  const items = hiddenArtists ? allItems.filter((it) => !isHiddenByFeedback(it, hiddenArtists)) : allItems;
+  const items = hiddenArtists ? allItems.filter((it) => !isHiddenByFeedback(it, hiddenArtists, hiddenGenres)) : allItems;
 
   return (
     <div className="space-y-6">
