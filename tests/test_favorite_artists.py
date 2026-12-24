@@ -161,7 +161,7 @@ def test_suggestions_related_interleaved_and_filtered(env) -> None:
         "A": [_sa("A1", "10"), _sa("A2", "11"), _sa("B", "12")],
         "B": [_sa("B1", "20"), _sa("A1", "10"), _sa("B2", "21")],
     }
-    with patch(ACCOUNT_SIMILAR, side_effect=lambda db, disc, name, limit=20: related[name]):
+    with patch(ACCOUNT_SIMILAR, side_effect=lambda db, disc, name, limit=20, **_kw: related[name]):
         r = env.tc.get("/api/account/favorite-artists/suggestions", headers=env.alice)
     assert [a["name"] for a in r.json()] == ["A1", "B1", "A2", "B2"]
 

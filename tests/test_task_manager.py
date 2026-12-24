@@ -728,7 +728,12 @@ def test_process_stats_returns_nulls_without_proc(monkeypatch):
 def test_process_stats_cpu_is_a_delta_since_previous_sample(monkeypatch):
     clock = iter([100.0, 102.0])
     cpu = iter([10.0, 11.0])
-    monkeypatch.setattr(process_stats.time, "monotonic", lambda: next(clock))
+    real_monotonic = time.monotonic
+    owner = threading.get_ident()
+    # Patches the global time.monotonic: leaked background threads must see the real clock.
+    monkeypatch.setattr(
+        process_stats.time, "monotonic", lambda: next(clock) if threading.get_ident() == owner else real_monotonic()
+    )
     monkeypatch.setattr(process_stats, "_cpu_seconds", lambda: next(cpu))
     monkeypatch.setattr(process_stats, "_last_sample", (96.0, 9.0))
     assert process_stats.sample()["cpu_percent"] == 25.0  # 1 cpu-second over 4 wall-seconds

@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 import socket
+from time import monotonic as _REAL_MONOTONIC, sleep as _REAL_SLEEP  # immune to tests patching time.*
 
 # Response models reject undeclared keys under test (see api/response_models.py). Must precede any
 # trackseerr import because ApiModel reads it at import time.
@@ -55,6 +56,18 @@ def pytest_configure(config):
         "real_client_verify: opt out of the autouse download-client connection-verification stub so the real "
         "_verify_connection runs",
     )
+
+
+@pytest.fixture(autouse=True)
+def _drain_background_builds():
+    """Let For Me / taste map background builds finish so their threads never outlive the test
+    (leaked threads would call patched global clocks like time.monotonic in later tests)."""
+    yield
+    import sys
+    mods = [m for m in (sys.modules.get("trackseerr.for_me"), sys.modules.get("trackseerr.taste_map")) if m]
+    deadline = _REAL_MONOTONIC() + 3.0
+    while _REAL_MONOTONIC() < deadline and any(getattr(m, "_BUILDING", None) for m in mods):
+        _REAL_SLEEP(0.02)
 
 
 @pytest.fixture(autouse=True)
