@@ -52,6 +52,7 @@ def _fake_similar(db, discovery, name, mbid=None, limit=20, config=None):
         SimilarArtist(
             name=r["name"], mbid=r.get("mbid"), score=1.0, source="deezer",
             picture=r.get("picture"), deezer_id=str(r["id"]) if r.get("id") else None,
+            relation=r.get("relation"),
         )
         for r in rels
     ]
@@ -64,6 +65,9 @@ def _patch_similar(monkeypatch):
         for_me, "resolve_discovery_artist",
         lambda discovery, name: None,
     )
+    monkeypatch.setattr(for_me, "artist_genres", lambda db, name, mbid=None: [])
+    monkeypatch.setattr("trackseerr.taste_profile.artist_genres", lambda db, name, mbid=None: [])
+    monkeypatch.setattr("trackseerr.discovery_feedback.artist_genres", lambda db, name, mbid=None: [])
     yield
     _RELATED_BY_DISC.clear()
 
@@ -1075,8 +1079,10 @@ def test_deleted_media_request_not_globally_visible_to_other_non_admins(db: Data
 # ---- similar_artists-backed candidates ----
 
 
-def _sim(name, deezer_id=None, mbid=None, picture=None):
-    return SimilarArtist(name=name, mbid=mbid, score=1.0, source="listenbrainz", picture=picture, deezer_id=deezer_id)
+def _sim(name, deezer_id=None, mbid=None, picture=None, relation=None):
+    return SimilarArtist(
+        name=name, mbid=mbid, score=1.0, source="listenbrainz", picture=picture, deezer_id=deezer_id, relation=relation
+    )
 
 
 def _seed_listens(db: Database, user: dict, artist: str = "Seed One") -> None:
@@ -1156,3 +1162,115 @@ def test_resolution_only_for_kept_candidates(db: Database, config: Config, user:
     items = next(r for r in rows if r["key"] == "because:0")["items"]
     assert [i["artist"] for i in items] == ["Keeper"]
     assert [c.args[1] for c in resolve.call_args_list] == ["Keeper"]
+
+
+# ---- reasons, genres on cards, genre rows ----
+
+
+def _because_items(db, config, user, monkeypatch, similar, seeds=("Seed One",), extra=None):
+    _no_lists(monkeypatch)
+    now = datetime.now(timezone.utc)
+    for n, seed in enumerate(seeds):
+        db.insert_listen(user["id"], seed, "T1", played_at=now - timedelta(minutes=30 + n))
+    monkeypatch.setattr(for_me, "similar_artists", similar)
+    return for_me.build_rows(db, config, MagicMock(), user)
+
+
+def test_reason_like_seed(db: Database, config: Config, user: dict, monkeypatch) -> None:
+    sim = MagicMock(return_value=[_sim("Neighbour", deezer_id="77")])
+    rows = _because_items(db, config, user, monkeypatch, sim)
+    assert next(r for r in rows if r["key"] == "because:0")["items"][0]["reason"] == "Like Seed One"
+
+
+def test_reason_member_relation(db: Database, config: Config, user: dict, monkeypatch) -> None:
+    sim = MagicMock(
+        return_value=[
+            _sim("A", deezer_id="1", relation="member"),
+            _sim("B", deezer_id="2", relation="band"),
+            _sim("C", deezer_id="3", relation="subgroup"),
+            _sim("D", deezer_id="4", relation="collaboration"),
+        ]
+    )
+    rows = _because_items(db, config, user, monkeypatch, sim)
+    items = next(r for r in rows if r["key"] == "because:0")["items"]
+    assert [i["reason"] for i in items] == [
+        "Member of Seed One",
+        "Seed One's band",
+        "Related to Seed One",
+        "Worked with Seed One",
+    ]
+
+
+def test_similar_row_reason_two_seeds(db: Database, monkeypatch) -> None:
+    monkeypatch.setattr(for_me, "_similar_library_seeds", lambda _db: ["Lib One", "Lib Two"])
+    monkeypatch.setattr(for_me, "similar_artists", MagicMock(return_value=[_sim("Shared", deezer_id="5")]))
+    row = for_me._build_similar_row(db, MagicMock(), set())
+    assert row is not None
+    assert row["items"][0]["reason"] == "Like Lib One and Lib Two"
+
+
+def test_artist_cards_get_top3_genres(db: Database, config: Config, user: dict, monkeypatch) -> None:
+    calls: list[str] = []
+
+    def genres(_db, name, mbid=None):
+        calls.append(name)
+        return ["Rock", "Pop", "Jazz", "Folk"]
+
+    monkeypatch.setattr(for_me, "artist_genres", genres)
+    monkeypatch.setattr("trackseerr.taste_profile.artist_genres", lambda *_a, **_k: [])
+    sim = MagicMock(return_value=[_sim("Neighbour", deezer_id="77")])
+    rows = _because_items(db, config, user, monkeypatch, sim)
+    item = next(r for r in rows if r["key"] == "because:0")["items"][0]
+    assert item["genres"] == ["Rock", "Pop", "Jazz"]
+    assert calls.count("Neighbour") == 1
+
+
+def _genre_setup(db, user, monkeypatch, per_seed):
+    _no_lists(monkeypatch)
+    now = datetime.now(timezone.utc)
+    for plays, seed in ((8, "Seed 1"), (7, "Seed 2"), (6, "Seed 3"), (5, "Seed 4")):
+        for i in range(plays):
+            db.insert_listen(user["id"], seed, f"T{i}", played_at=now - timedelta(minutes=30 + i))
+    table = {"Rocker": ["Rock"], "Trippy": ["Trip Hop"], "Owned Trip": ["Trip Hop"]}
+    table.update({f"Seed {n}": ["Trip Hop"] for n in range(1, 5)})
+    lookup = lambda _db, name, mbid=None: list(table.get(name, []))  # noqa: E731
+    monkeypatch.setattr(for_me, "artist_genres", lookup)
+    monkeypatch.setattr("trackseerr.taste_profile.artist_genres", lookup)
+    monkeypatch.setattr("trackseerr.discovery_feedback.artist_genres", lookup)
+    ids = {"Rocker": "1", "Trippy": "2", "Owned Trip": "3"}
+
+    def fake(_db, _disc, name, mbid=None, limit=20, config=None):
+        return [_sim(n, deezer_id=ids[n]) for n in per_seed.get(name, [])]
+
+    monkeypatch.setattr(for_me, "similar_artists", fake)
+
+
+def test_genre_rows_built_for_top_genres(db: Database, config: Config, user: dict, monkeypatch) -> None:
+    _genre_setup(db, user, monkeypatch, {"Seed 4": ["Rocker", "Trippy", "Owned Trip"]})
+    db.upsert_library_artist({"id": "lib-o", "name": "Owned Trip"})
+    rows = for_me.build_rows(db, config, MagicMock(), user)
+    genre_rows = [r for r in rows if r["key"].startswith("genre:")]
+    assert [r["key"] for r in genre_rows] == ["genre:0"]
+    assert genre_rows[0]["title"] == "Because you listen to Trip Hop"
+    assert [i["artist"] for i in genre_rows[0]["items"]] == ["Trippy"]
+    assert genre_rows[0]["items"][0]["reason"] == "Trip Hop · like Seed 4"
+    assert genre_rows[0]["kind"] == "artists"
+    assert genre_rows[0]["items"][0]["genres"] == ["Trip Hop"]
+
+
+def test_hidden_genre_gets_no_row(db: Database, config: Config, user: dict, monkeypatch) -> None:
+    _genre_setup(db, user, monkeypatch, {"Seed 4": ["Rocker", "Trippy"]})
+    db.add_discovery_feedback(user["id"], "hide_genre", "Trip Hop")
+    rows = for_me.build_rows(db, config, MagicMock(), user)
+    assert not any(r["key"].startswith("genre:") for r in rows)
+    assert not any(i["artist"] == "Trippy" for r in rows for i in r["items"])
+
+
+def test_genre_rows_respect_library_and_seen(db: Database, config: Config, user: dict, monkeypatch) -> None:
+    _genre_setup(db, user, monkeypatch, {"Seed 1": ["Trippy"], "Seed 4": ["Trippy", "Owned Trip"]})
+    db.upsert_library_artist({"id": "lib-o", "name": "Owned Trip"})
+    rows = for_me.build_rows(db, config, MagicMock(), user)
+    because_names = [i["artist"] for r in rows if r["key"].startswith("because:") for i in r["items"]]
+    assert because_names == ["Trippy"]  # shown once, in the because row
+    assert not any(r["key"].startswith("genre:") for r in rows)
+    assert not any(i["artist"] == "Owned Trip" for r in rows for i in r["items"])

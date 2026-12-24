@@ -112,6 +112,7 @@ def test_feedback_is_per_user_in_feed(db, monkeypatch):
     monkeypatch.setattr(for_me, "_build_because_rows", lambda *a, **k: [])
     monkeypatch.setattr(for_me, "_build_spotlight_rows", lambda *a, **k: ([], set()))
     monkeypatch.setattr(for_me, "_build_similar_row", lambda *a, **k: None)
+    monkeypatch.setattr(for_me, "artist_genres", lambda *a, **k: [])
     cfg = Config(plex_url="http://p", plex_token="t", role="all-in-one")
     db.add_discovery_feedback("u1", "hide_artist", "Bad Band")
     rows_a, _ = for_me.build_rows_with_meta(db, cfg, MagicMock(), {"id": "u1"})

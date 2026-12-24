@@ -1,0 +1,170 @@
+"""A per-user taste profile: weighted artists and genres from listens, favorites, saved shows and feedback."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+import logging
+import math
+import sqlite3
+from typing import Any, Optional
+
+from trackseerr.artist_genres import artist_genres
+from trackseerr.discovery_feedback import FeedbackView, load_feedback
+from trackseerr.storage_common import clean_library_name
+from trackseerr.text_fold import genre_key
+
+logger = logging.getLogger(__name__)
+
+_LISTEN_WINDOWS: tuple[tuple[int, float], ...] = ((30, 3.0), (90, 2.0), (365, 1.0))
+_LISTEN_LIMIT = 50
+_FAVORITE_FACTOR = 1.5
+_SAVED_SHOW_BONUS = 2.0
+_MORE_LIKE_THIS_BONUS = 4.0
+_GENRE_ARTISTS = 30
+_GENRE_POSITION_FACTORS: tuple[float, ...] = (1.0, 0.6, 0.3)
+_LIKED_GENRE_FRACTION = 0.25
+
+
+@dataclass(frozen=True)
+class TasteProfile:
+    artists: tuple[tuple[str, float], ...]  # (display name, weight) best first
+    genres: tuple[tuple[str, float], ...]  # (official genre, weight) best first; hidden genres excluded
+
+
+class _Weights:
+    """Artist weights keyed by clean name, keeping the first display name seen."""
+
+    def __init__(self) -> None:
+        self.names: dict[str, str] = {}
+        self.weights: dict[str, float] = {}
+
+    def add(self, name: str, weight: float) -> None:
+        clean = clean_library_name(name)
+        if not clean or not name.strip():
+            return
+        self.names.setdefault(clean, name.strip())
+        self.weights[clean] = self.weights.get(clean, 0.0) + weight
+
+    def remove(self, clean: str) -> None:
+        self.weights.pop(clean, None)
+        self.names.pop(clean, None)
+
+    def ranked(self) -> list[tuple[str, float]]:
+        order = sorted(self.weights.items(), key=lambda kv: (-kv[1], kv[0]))
+        return [(self.names[clean], weight) for clean, weight in order]
+
+
+def _add_listens(db: Any, user_id: str, now: datetime, acc: _Weights) -> None:
+    for days, factor in _LISTEN_WINDOWS:
+        since = (now - timedelta(days=days)).isoformat()
+        try:
+            rows = db.top_artists(user_id, since, limit=_LISTEN_LIMIT)
+        except sqlite3.Error as exc:
+            logger.warning("Taste profile could not read listens for user %s: %s", user_id, exc)
+            return
+        for row in rows:
+            acc.add(str(row.get("artist") or ""), math.log1p(int(row.get("plays") or 0)) * factor)
+
+
+def _add_favorites(db: Any, user_id: str, acc: _Weights) -> None:
+    try:
+        favorites = db.list_favorite_artists(user_id)
+    except sqlite3.Error as exc:
+        logger.warning("Taste profile could not read favorites for user %s: %s", user_id, exc)
+        return
+    for fav in favorites:
+        acc.add(str(fav.get("name") or ""), float(fav.get("rating") or 0) * _FAVORITE_FACTOR)
+
+
+def _performer_name(performer: Any) -> str:
+    if isinstance(performer, dict):
+        return str(performer.get("name") or "")
+    return str(performer or "")
+
+
+def _add_saved_shows(db: Any, user_id: str, now: datetime, acc: _Weights) -> None:
+    try:
+        shows = db.list_saved_concert_shows(user_id, from_date=now.date().isoformat())
+    except sqlite3.Error as exc:
+        logger.warning("Taste profile could not read saved shows for user %s: %s", user_id, exc)
+        return
+    for show in shows:
+        names = {_performer_name(p) for p in show.get("performers") or []}
+        names.update(str(a.get("artist_name") or "") for a in show.get("artists") or [])
+        seen: set[str] = set()
+        for name in sorted(n for n in names if n.strip()):
+            clean = clean_library_name(name)
+            if clean and clean not in seen:
+                seen.add(clean)
+                acc.add(name, _SAVED_SHOW_BONUS)
+
+
+def _library_fallback(db: Any, acc: _Weights) -> None:
+    from trackseerr.for_me import _similar_library_seeds  # local import: for_me imports this module
+
+    try:
+        seeds = _similar_library_seeds(db)
+    except sqlite3.Error as exc:
+        logger.warning("Taste profile could not read library artists: %s", exc)
+        return
+    for name in seeds:
+        acc.add(name, 1.0)
+
+
+def _artist_weights(db: Any, user_id: str, view: FeedbackView, now: datetime) -> _Weights:
+    acc = _Weights()
+    _add_listens(db, user_id, now, acc)
+    _add_favorites(db, user_id, acc)
+    _add_saved_shows(db, user_id, now, acc)
+    for name in view.more_artists:
+        acc.add(name, _MORE_LIKE_THIS_BONUS)
+    if not acc.weights:
+        _library_fallback(db, acc)
+    for clean in view.hidden_artists:
+        acc.remove(clean)
+    return acc
+
+
+def _liked_genres(db: Any, user_id: str) -> list[tuple[str, str]]:
+    try:
+        data = db.list_discovery_feedback(user_id)
+    except sqlite3.Error as exc:
+        logger.warning("Taste profile could not read liked genres for user %s: %s", user_id, exc)
+        return []
+    return [(str(r["key"]), str(r["name"])) for r in data.get("like_genre", [])]
+
+
+def _genre_weights(
+    db: Any, artists: list[tuple[str, float]], liked: list[tuple[str, str]], hidden: frozenset[str]
+) -> list[tuple[str, float]]:
+    totals: dict[str, float] = {}
+    names: dict[str, str] = {}
+    for name, weight in artists[:_GENRE_ARTISTS]:
+        for genre, factor in zip(artist_genres(db, name)[: len(_GENRE_POSITION_FACTORS)], _GENRE_POSITION_FACTORS):
+            key = genre_key(genre)
+            if not key:
+                continue
+            names.setdefault(key, genre)
+            totals[key] = totals.get(key, 0.0) + weight * factor
+    top = max(totals.values(), default=0.0)
+    for key, display in liked:
+        names.setdefault(key, display)
+        totals[key] = totals.get(key, 0.0) + top * _LIKED_GENRE_FRACTION
+    ranked = sorted(((k, w) for k, w in totals.items() if k not in hidden), key=lambda kv: (-kv[1], kv[0]))
+    return [(names[k], round(w, 3)) for k, w in ranked]
+
+
+def build_taste_profile(
+    db: Any, user_id: str, view: Optional[FeedbackView] = None, now: Optional[datetime] = None
+) -> TasteProfile:
+    """Weighted artists and genres for ``user_id``; hidden artists and genres are left out."""
+    user_id = str(user_id)
+    view = view if view is not None else load_feedback(db, user_id)
+    now = now or datetime.now(timezone.utc)
+    artists = _artist_weights(db, user_id, view, now).ranked()
+    genres = _genre_weights(db, artists, _liked_genres(db, user_id), view.hidden_genres)
+    return TasteProfile(
+        artists=tuple((n, round(w, 3)) for n, w in artists),
+        genres=tuple(genres),
+    )

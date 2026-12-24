@@ -36,6 +36,8 @@ class DiscoveryItem(ApiModel):
     record_type: Optional[str] = None  # artist discography entries
     track_count: Optional[int] = None  # artist discography entries
     release_status: Optional[str] = None  # missing / partial / upcoming (set on "new" row)
+    reason: Optional[str] = None  # why a recommended artist is shown (For Me)
+    genres: Optional[list[str]] = None  # an artist card's top genres (For Me)
 
 
 class DiscoveryListResponse(ApiModel):

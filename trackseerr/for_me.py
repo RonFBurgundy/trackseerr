@@ -19,6 +19,7 @@ from trackseerr.api.routes.discovery import _gateway_core_client
 from trackseerr.clients.discovery import DiscoveryUpstreamError
 from trackseerr.clients.import_lists.base import ImportListItem
 from trackseerr.clients.lidarr import LidarrApiError
+from trackseerr.artist_genres import artist_genres, genres_hit
 from trackseerr.discovery_feedback import FeedbackView, filter_rows, load_feedback
 from trackseerr.exclusions import find_exclusion
 from trackseerr.library_availability import get_item_availability
@@ -28,6 +29,8 @@ from trackseerr.lidarr_release import titles_match
 from trackseerr.listening_playlists import lastfm_top_tracks, listenbrainz_picks, listenbrainz_recommendations
 from trackseerr.similar_artists import resolve_discovery_artist, similar_artists
 from trackseerr.storage_common import clean_library_name
+from trackseerr.taste_profile import TasteProfile, build_taste_profile
+from trackseerr.text_fold import genre_key
 
 logger = logging.getLogger(__name__)
 
@@ -101,13 +104,39 @@ def _similar_rels(db: Any, discovery: Any, seed: str, config: Optional[Any]) -> 
     """Similar artists for ``seed`` from the shared provider chain, as plain candidate dicts."""
     found = similar_artists(db, discovery, seed, limit=_RELATED_FETCH_LIMIT, config=config)
     return [
-        {"name": a.name, "mbid": a.mbid or "", "deezer_id": a.deezer_id or "", "picture": a.picture}
+        {
+            "name": a.name,
+            "mbid": a.mbid or "",
+            "deezer_id": a.deezer_id or "",
+            "picture": a.picture,
+            "relation": a.relation,
+            "seed": seed,
+        }
         for a in found
     ]
 
 
-def _artist_card(card_id: str, name: str, picture: Optional[str]) -> dict[str, Any]:
-    return {
+_RELATION_REASONS = {
+    "member": "Member of {seed}",
+    "band": "{seed}'s band",
+    "subgroup": "Related to {seed}",
+    "collaboration": "Worked with {seed}",
+}
+
+
+def _reason_for(rel: dict[str, Any]) -> Optional[str]:
+    """Why a candidate is shown: which seed artist(s) it came from and how they are related."""
+    seeds = [str(s) for s in rel.get("seeds") or [] if s]
+    if len(seeds) >= 2:
+        return f"Like {seeds[0]} and {seeds[1]}"
+    seed = str(rel.get("seed") or "").strip() or (seeds[0] if seeds else "")
+    if not seed:
+        return None
+    return _RELATION_REASONS.get(str(rel.get("relation") or ""), "Like {seed}").format(seed=seed)
+
+
+def _artist_card(card_id: str, name: str, picture: Optional[str], reason: Optional[str] = None) -> dict[str, Any]:
+    card: dict[str, Any] = {
         "id": card_id,
         "item_type": "artist",
         "title": name,
@@ -115,6 +144,9 @@ def _artist_card(card_id: str, name: str, picture: Optional[str]) -> dict[str, A
         "cover_url": picture,
         "artist_discovery_id": card_id,
     }
+    if reason:
+        card["reason"] = reason
+    return card
 
 
 def _in_native_library(db: Any, rel: dict[str, Any]) -> bool:
@@ -129,11 +161,11 @@ def _candidate_card(discovery: Any, rel: dict[str, Any], name: str) -> Optional[
     """Build the artist card for a kept candidate, resolving a discovery id when it has no Deezer id."""
     deezer_id = str(rel.get("deezer_id") or "").strip()
     if deezer_id:
-        return _artist_card(f"deezer:artist:{deezer_id}", name, rel.get("picture"))
+        return _artist_card(f"deezer:artist:{deezer_id}", name, rel.get("picture"), _reason_for(rel))
     resolved = resolve_discovery_artist(discovery, name)
     if not resolved or not resolved.get("id"):
         return None
-    return _artist_card(str(resolved["id"]), name, resolved.get("picture") or rel.get("picture"))
+    return _artist_card(str(resolved["id"]), name, resolved.get("picture") or rel.get("picture"), _reason_for(rel))
 
 
 def _lidarr_snapshot_rows(db: Any, kind: str, config: Optional[Any] = None) -> list[Any]:
@@ -895,6 +927,7 @@ def _build_similar_row(db: Any, discovery: Any, seen_clean: set[str]) -> Optiona
 
     scores: dict[str, int] = {}
     by_clean: dict[str, dict[str, Any]] = {}
+    seeds_by_clean: dict[str, list[str]] = {}
     for seed in seeds:
         try:
             related = _similar_rels(db, discovery, seed, None)
@@ -907,9 +940,13 @@ def _build_similar_row(db: Any, discovery: Any, seen_clean: set[str]) -> Optiona
                 continue
             scores[clean] = scores.get(clean, 0) + 1
             by_clean.setdefault(clean, rel)
+            seeds_by_clean.setdefault(clean, []).append(seed)
 
     ranked = sorted(
-        by_clean.values(),
+        (
+            {**rel, "seeds": seeds_by_clean[clean][:2]}
+            for clean, rel in by_clean.items()
+        ),
         key=lambda rel: (-scores[clean_library_name(str(rel.get("name") or ""))], str(rel.get("name") or "").lower()),
     )
     seed_clean = {clean_library_name(s) for s in seeds if clean_library_name(s)}
@@ -917,6 +954,92 @@ def _build_similar_row(db: Any, discovery: Any, seen_clean: set[str]) -> Optiona
     if not items:
         return None
     return {"key": "similar", "title": "Similar to your library", "kind": "artists", "items": items}
+
+
+_GENRE_ROW_COUNT = 2
+_GENRE_SEED_COUNT = 8
+
+
+def _genre_candidates(
+    db: Any, discovery: Any, profile: TasteProfile, config: Any, memo: dict[str, list[dict[str, Any]]]
+) -> tuple[list[dict[str, Any]], set[str]]:
+    """Similar artists of the profile's top artists, pooled and deduped; also the seeds' clean names."""
+    pool: list[dict[str, Any]] = []
+    pooled: set[str] = set()
+    seed_clean: set[str] = set()
+    for seed, _weight in profile.artists[:_GENRE_SEED_COUNT]:
+        seed_clean.add(clean_library_name(seed))
+        if seed not in memo:
+            try:
+                memo[seed] = _similar_rels(db, discovery, seed, config)
+            except (requests.RequestException, ValueError) as exc:
+                logger.warning("For Me genre rows failed for seed '%s': %s", seed, exc)
+                memo[seed] = []
+        for rel in memo[seed]:
+            clean = clean_library_name(str(rel.get("name") or ""))
+            if clean and clean not in pooled:
+                pooled.add(clean)
+                pool.append(rel)
+    return pool, seed_clean
+
+
+def _build_genre_row(
+    db: Any,
+    discovery: Any,
+    index: int,
+    genre: str,
+    pool: list[dict[str, Any]],
+    seed_clean: set[str],
+    seen_clean: set[str],
+    config: Any,
+) -> Optional[dict[str, Any]]:
+    wanted = {genre_key(genre)}
+    matching = [rel for rel in pool if genres_hit(artist_genres(db, str(rel.get("name") or "")), wanted)]
+    items = _filter_artist_candidates(db, discovery, matching, seed_clean, seen_clean, config=config)
+    if not items:
+        return None
+    seed_by_clean = {clean_library_name(str(r.get("name") or "")): str(r.get("seed") or "") for r in matching}
+    for item in items:
+        seed = seed_by_clean.get(clean_library_name(str(item.get("artist") or "")))
+        item["reason"] = f"{genre} · like {seed}" if seed else genre
+    title = f"Because you listen to {genre}" if index == 0 else f"More {genre} for you"
+    return {"key": f"genre:{index}", "title": title, "kind": "artists", "items": items}
+
+
+def _build_genre_rows(
+    db: Any,
+    discovery: Any,
+    profile: TasteProfile,
+    view: FeedbackView,
+    seen_clean: set[str],
+    config: Any,
+    memo: Optional[dict[str, list[dict[str, Any]]]] = None,
+) -> list[dict[str, Any]]:
+    """Rows for the user's top two genres: artists similar to their favourites that share the genre."""
+    genres = [g for g, _w in profile.genres if genre_key(g) not in view.hidden_genres][:_GENRE_ROW_COUNT]
+    if not genres or not profile.artists:
+        return []
+    pool, seed_clean = _genre_candidates(db, discovery, profile, config, memo if memo is not None else {})
+    rows: list[dict[str, Any]] = []
+    for index, genre in enumerate(genres):
+        row = _build_genre_row(db, discovery, index, genre, pool, seed_clean, seen_clean, config)
+        if row is not None:
+            rows.append(row)
+    return rows
+
+
+def _attach_artist_genres(db: Any, rows: list[dict[str, Any]]) -> None:
+    """Put each artist card's top three genres on it; one lookup per distinct artist."""
+    cache: dict[str, list[str]] = {}
+    for row in rows:
+        for item in row.get("items") or []:
+            if item.get("item_type") != "artist":
+                continue
+            name = str(item.get("artist") or "")
+            clean = clean_library_name(name)
+            if clean not in cache:
+                cache[clean] = artist_genres(db, name)[:3]
+            item["genres"] = list(cache[clean])
 
 
 def build_rows_with_meta(
@@ -984,6 +1107,8 @@ def build_rows_with_meta(
     seen_artists: set[str] = set()
     because_seeds = _because_seeds(db, config, user_id, view)
     rows.extend(_build_because_rows(db, config, discovery, user_id, seen_artists, seeds=because_seeds))
+    profile = build_taste_profile(db, user_id, view)
+    rows.extend(_build_genre_rows(db, discovery, profile, view, seen_artists, config))
 
     exclude_clean = {clean_library_name(s) for s in because_seeds if clean_library_name(s)}
     exclude_clean.update(clean_library_name(str(h)) for h in (spotlight_history or []) if clean_library_name(str(h)))
@@ -1004,7 +1129,9 @@ def build_rows_with_meta(
             rows.append(similar_row)
 
     meta = {"spotlight_history": _merge_spotlight_history(used_spotlight_clean, spotlight_history)}
-    return filter_rows(db, view, rows), meta
+    rows = filter_rows(db, view, rows)
+    _attach_artist_genres(db, rows)
+    return rows, meta
 
 
 def build_rows(
