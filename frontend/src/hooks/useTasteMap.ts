@@ -7,7 +7,7 @@ import { errorMessage } from '@/services/apiClient';
 export type DiscoverViewMode = 'feed' | 'map';
 
 const BUILD_POLL_MS = 10_000;
-const MAX_BUILD_POLLS = 12;
+const MAX_BUILD_POLLS = 60;
 const VIEW_MODE_PREFIX = 'trackseerr.discover.view.';
 
 function readViewMode(userId: string | undefined): DiscoverViewMode {

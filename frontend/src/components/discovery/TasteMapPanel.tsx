@@ -115,7 +115,7 @@ export const TasteMapPanel: React.FC<TasteMapPanelProps> = ({
         )}
         {(isBuilding || (data === null && taste.isLoading)) && (
           <div className="flex h-full items-center justify-center">
-            <CassetteLoader size="md" message="Drawing your map…" />
+            <CassetteLoader size="md" message="Drawing your map… the first one can take a few minutes." />
           </div>
         )}
         {taste.error && !taste.isLoading && (
