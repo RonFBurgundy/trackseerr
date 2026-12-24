@@ -125,6 +125,7 @@ class MigrationsMixin:
                 (134, self._migration_v134),
                 (135, self._migration_v135),
                 (136, self._migration_v136),
+                (137, self._migration_v137),
             ]
 
             applied = 0
@@ -998,6 +999,12 @@ class MigrationsMixin:
         for col_name, col_def in additions:
             if col_name not in cols:
                 cur.execute(f"ALTER TABLE media_management_settings ADD COLUMN {col_name} {col_def}")
+
+    def _migration_v137(self, cur: sqlite3.Cursor) -> None:
+        """v137: tailored mixes can focus on chosen genres (included_genres_json); safe to run twice."""
+        cols = {row[1] for row in cur.execute("PRAGMA table_info(tailored_mix_configs)").fetchall()}
+        if "included_genres_json" not in cols:
+            cur.execute("ALTER TABLE tailored_mix_configs ADD COLUMN included_genres_json TEXT NOT NULL DEFAULT '[]'")
 
     def _migration_v136(self, cur: sqlite3.Cursor) -> None:
         """v136: per-user discovery feedback (liked/hidden genres, more-like/not-for-me artists); safe to run twice."""

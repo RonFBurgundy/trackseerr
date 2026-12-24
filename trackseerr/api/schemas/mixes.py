@@ -17,6 +17,7 @@ class MixConfig(ApiModel):
     discovery_ratio: float
     seed_window_days: int
     excluded_genres: list[str]
+    included_genres: list[str]
     auto_acquire_missing: bool
     max_weekly_acquisitions: int
     quality_profile_id: Optional[str] = None

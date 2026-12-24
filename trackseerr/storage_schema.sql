@@ -551,6 +551,7 @@ CREATE TABLE tailored_mix_configs (
                 discovery_ratio REAL NOT NULL DEFAULT 0.7,
                 seed_window_days INTEGER NOT NULL DEFAULT 14,
                 excluded_genres_json TEXT NOT NULL DEFAULT '[]',
+                included_genres_json TEXT NOT NULL DEFAULT '[]',
                 auto_acquire_missing INTEGER NOT NULL DEFAULT 0,
                 max_weekly_acquisitions INTEGER NOT NULL DEFAULT 10,
                 quality_profile_id TEXT REFERENCES quality_profiles(id) ON DELETE SET NULL,

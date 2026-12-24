@@ -420,6 +420,7 @@ class ScrobbleStoreMixin:
         "discovery_ratio",
         "seed_window_days",
         "excluded_genres",
+        "included_genres",
         "auto_acquire_missing",
         "max_weekly_acquisitions",
         "quality_profile_id",
@@ -429,12 +430,13 @@ class ScrobbleStoreMixin:
     @staticmethod
     def _mix_row(row: sqlite3.Row) -> dict[str, Any]:
         d = dict(row)
-        raw = d.pop("excluded_genres_json", "[]") or "[]"
-        try:
-            genres = json.loads(raw)
-        except json.JSONDecodeError:
-            genres = []
-        d["excluded_genres"] = [str(g) for g in genres] if isinstance(genres, list) else []
+        for key in ("excluded_genres", "included_genres"):
+            raw = d.pop(f"{key}_json", "[]") or "[]"
+            try:
+                genres = json.loads(raw)
+            except json.JSONDecodeError:
+                genres = []
+            d[key] = [str(g) for g in genres] if isinstance(genres, list) else []
         d["auto_acquire_missing"] = bool(d.get("auto_acquire_missing"))
         d["enabled"] = bool(d.get("enabled"))
         d["discovery_ratio"] = float(d.get("discovery_ratio") if d.get("discovery_ratio") is not None else 0.7)
@@ -465,6 +467,7 @@ class ScrobbleStoreMixin:
         discovery_ratio: float = 0.7,
         seed_window_days: int = 14,
         excluded_genres: Optional[list[str]] = None,
+        included_genres: Optional[list[str]] = None,
         auto_acquire_missing: bool = False,
         max_weekly_acquisitions: int = 10,
         quality_profile_id: Optional[str] = None,
@@ -491,8 +494,9 @@ class ScrobbleStoreMixin:
                 """
                 INSERT INTO tailored_mix_configs
                     (id, user_id, mix_type, name, seed_artist, track_count, discovery_ratio, seed_window_days,
-                     excluded_genres_json, auto_acquire_missing, max_weekly_acquisitions, quality_profile_id, enabled)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     excluded_genres_json, included_genres_json, auto_acquire_missing, max_weekly_acquisitions,
+                     quality_profile_id, enabled)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     mix_id,
@@ -504,6 +508,7 @@ class ScrobbleStoreMixin:
                     float(discovery_ratio),
                     int(seed_window_days),
                     json.dumps(list(excluded_genres or [])),
+                    json.dumps(list(included_genres or [])),
                     1 if auto_acquire_missing else 0,
                     int(max_weekly_acquisitions),
                     quality_profile_id or None,
@@ -548,8 +553,8 @@ class ScrobbleStoreMixin:
             raise ValueError("seed_artist is required for artist_radio")
         updates: dict[str, Any] = {}
         for k, v in fields.items():
-            if k == "excluded_genres":
-                updates["excluded_genres_json"] = json.dumps(list(v or []))
+            if k in ("excluded_genres", "included_genres"):
+                updates[f"{k}_json"] = json.dumps(list(v or []))
             elif k in ("auto_acquire_missing", "enabled"):
                 updates[k] = 1 if v else 0
             elif k == "seed_artist":

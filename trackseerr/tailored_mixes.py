@@ -132,6 +132,34 @@ def _drop_excluded(
     return kept
 
 
+def _focus_genre_keys(raw: Any) -> set[str]:
+    """Compare-keys for a mix's "focus on" genres (official names only; an empty set means no focus)."""
+    return {genre_key(g) for g in clean_genres([str(g) for g in (raw or []) if str(g).strip()])}
+
+
+def _focus_tracks(
+    tracks: list[MixTrack],
+    included: set[str],
+    genre_for: Callable[[str], list[str]],
+    keep: Optional[set[str]] = None,
+) -> list[MixTrack]:
+    """Keep only tracks whose artist's top 3 genres hit a focus genre; ``keep`` artists are exempt. No focus = no change."""
+    if not included:
+        return tracks
+    return [
+        t
+        for t in tracks
+        if (keep and t.artist.strip().lower() in keep) or genres_hit(genre_for(t.artist), included)
+    ]
+
+
+def _focus_seeds(seeds: list[str], included: set[str], genre_for: Callable[[str], list[str]]) -> list[str]:
+    """Prefer seeds in the focus genres; when none qualify keep them all (the candidate filter still focuses the mix)."""
+    if not included:
+        return seeds
+    return [s for s in seeds if genres_hit(genre_for(s), included)] or seeds
+
+
 def _memo_genre_lookup(db: Any, mbids: dict[str, str]) -> Callable[[str], list[str]]:
     """Per-build artist genre lookup: each artist is resolved once, using the MBID found for it while gathering."""
     cache: dict[str, list[str]] = {}
@@ -206,6 +234,7 @@ def compile_user_mix(  # noqa: C901
 
     view = load_feedback(db, user_id)
     excluded = _excluded_genre_keys(config.get("excluded_genres")) | set(view.hidden_genres)
+    included = _focus_genre_keys(config.get("included_genres"))
     artist_mbids: dict[str, str] = {}
     genre_for = _memo_genre_lookup(db, artist_mbids)
 
@@ -221,6 +250,7 @@ def compile_user_mix(  # noqa: C901
             seeds = [s for s in seeds if not genres_hit(genre_for(s), excluded)]
         if not seeds:
             raise InsufficientHistoryError("Not enough listening history to build this mix yet")
+        seeds = _focus_seeds(seeds, included, genre_for)
     seed_keys = {s.strip().lower() for s in seeds}
     is_radio = mix_type == "artist_radio"
     # A radio's seed is an explicit ask, so it stays even when the artist was hidden from Discover.
@@ -235,6 +265,7 @@ def compile_user_mix(  # noqa: C901
         candidates = _discovery_by_seed(db, discovery, seed, include_seed=is_radio, mbids=artist_mbids)
         candidates = _drop_excluded(candidates, excluded, genre_for, keep=seed_keys if is_radio else None)
         candidates = _drop_hidden_artists(candidates, hidden)
+        candidates = _focus_tracks(candidates, included, genre_for, keep=seed_keys if is_radio else None)
         if is_radio:
             related_names.update(c.artist.strip().lower() for c in candidates)
         per_seed.append(candidates)
@@ -272,6 +303,7 @@ def compile_user_mix(  # noqa: C901
             continue
         familiar_rows.append(MixTrack(artist=artist, title=title, album=row.get("album"), origin="familiar"))
     familiar_rows = _drop_hidden_artists(familiar_rows, hidden)
+    familiar_rows = _focus_tracks(familiar_rows, included, genre_for, keep=seed_keys if is_radio else None)
     for track in _drop_excluded(familiar_rows, excluded, genre_for, keep=seed_keys if is_radio else None):
         if track.key in familiar_seen:
             continue

@@ -29,6 +29,7 @@ from trackseerr.clients.plex import PlexClient
 from trackseerr.config import Config
 from trackseerr.request_submission import effective_quota_limits
 from trackseerr.storage import Database
+from trackseerr.tag_options import clean_genres
 from trackseerr.tailored_mixes import (
     InsufficientHistoryError,
     compile_user_mix,
@@ -41,6 +42,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 MAX_MIXES_PER_USER = 10
+MAX_FOCUS_GENRES = 10
 GENERATE_COOLDOWN_SECONDS = 300
 
 _state_lock = threading.Lock()
@@ -58,6 +60,7 @@ PUBLIC_FIELDS = (
     "discovery_ratio",
     "seed_window_days",
     "excluded_genres",
+    "included_genres",
     "auto_acquire_missing",
     "max_weekly_acquisitions",
     "quality_profile_id",
@@ -74,6 +77,7 @@ class MixCreateBody(BaseModel):
     discovery_ratio: float = 0.7
     seed_window_days: int = 14
     excluded_genres: list[str] = []
+    included_genres: list[str] = []
     auto_acquire_missing: bool = False
     max_weekly_acquisitions: int = 10
     quality_profile_id: Optional[str] = None
@@ -89,6 +93,7 @@ class MixUpdateBody(BaseModel):
     discovery_ratio: Optional[float] = None
     seed_window_days: Optional[int] = None
     excluded_genres: Optional[list[str]] = None
+    included_genres: Optional[list[str]] = None
     auto_acquire_missing: Optional[bool] = None
     max_weekly_acquisitions: Optional[int] = None
     quality_profile_id: Optional[str] = None
@@ -224,6 +229,7 @@ def _create(
             discovery_ratio=body.discovery_ratio,
             seed_window_days=body.seed_window_days,
             excluded_genres=body.excluded_genres,
+            included_genres=clean_genres(body.included_genres, limit=MAX_FOCUS_GENRES),
             auto_acquire_missing=body.auto_acquire_missing,
             max_weekly_acquisitions=max_weekly,
             quality_profile_id=quality_profile_id,
@@ -247,6 +253,8 @@ def update_mix(
 ) -> dict[str, Any]:
     existing = _owned_mix(db, mix_id, current_user)
     fields = body.model_dump(exclude_unset=True)
+    if "included_genres" in fields:
+        fields["included_genres"] = clean_genres(fields["included_genres"], limit=MAX_FOCUS_GENRES)
     if not _is_admin(current_user):
         fields.pop("quality_profile_id", None)
         if fields.get("max_weekly_acquisitions") is not None:
