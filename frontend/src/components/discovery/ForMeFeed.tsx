@@ -1,6 +1,6 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { RefreshCw, SlidersHorizontal } from 'lucide-react';
-import type { AudioPreviewTrack, DiscoveryItem, DiscoveryStatus, ForMeRow, ForMeSetup } from '@/types/models';
+import type { DiscoveryItem, DiscoveryStatus, ForMeRow, ForMeSetup } from '@/types/models';
 import { CassetteLoader, MachinedCard, TapeDeckButton } from '@/components/ui';
 import { useFocusedRow, withoutHiddenArtists, type CardFeedbackHandler } from '@/hooks';
 import { ShowCard, ShowsEmptyLine, SetCityLine } from '@/components/concerts';
@@ -26,11 +26,8 @@ export interface ForMeFeedProps {
   loadingMoreByRow?: Record<string, boolean>;
   requestedIds: ReadonlyMap<string, DiscoveryStatus>;
   requestingId: string | null;
-  currentPreviewTrackId?: string;
-  isPreviewPlaying?: boolean;
   onOpenItem: (item: DiscoveryItem) => void;
   onRequestClick: (e: React.MouseEvent, item: DiscoveryItem) => void;
-  onPlayTrack: (track: AudioPreviewTrack) => void;
   onOpenArtist: (discoveryId: string) => void;
   onFeedback?: CardFeedbackHandler;
   /** Lowercased names of artists hidden this session; their cards are removed at once. */
@@ -78,11 +75,8 @@ interface ForMeRowSectionProps {
   isLoadingMore: boolean;
   requestedIds: ReadonlyMap<string, DiscoveryStatus>;
   requestingId: string | null;
-  currentPreviewTrackId?: string;
-  isPreviewPlaying: boolean;
   onOpenItem: (item: DiscoveryItem) => void;
   onRequestClick: (e: React.MouseEvent, item: DiscoveryItem) => void;
-  onPlayTrack: (track: AudioPreviewTrack) => void;
   onOpenArtist: (discoveryId: string) => void;
   onFeedback?: CardFeedbackHandler;
   isAdmin?: boolean;
@@ -98,11 +92,8 @@ const ForMeRowSection: React.FC<ForMeRowSectionProps> = React.memo(({
   isLoadingMore,
   requestedIds,
   requestingId,
-  currentPreviewTrackId,
-  isPreviewPlaying,
   onOpenItem,
   onRequestClick,
-  onPlayTrack,
   onOpenArtist,
   onFeedback,
   isAdmin = false,
@@ -125,17 +116,14 @@ const ForMeRowSection: React.FC<ForMeRowSectionProps> = React.memo(({
     >
       {row.items.map((item) => {
         const { status } = resolveItemStatus(item, requestedIds, requestingId === item.id);
-        const isPlayingThis = currentPreviewTrackId === item.id && isPreviewPlaying;
 
         return (
           <div key={item.id} className="snap-start min-w-0">
             <DiscoveryCard
               item={item}
               status={status}
-              isPlayingThis={isPlayingThis}
               onOpen={onOpenItem}
               onRequest={onRequestClick}
-              onPlay={onPlayTrack}
               onOpenArtist={onOpenArtist}
               onFeedback={onFeedback}
               isAdmin={isAdmin}
@@ -177,11 +165,8 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
   loadingMoreByRow,
   requestedIds,
   requestingId,
-  currentPreviewTrackId,
-  isPreviewPlaying = false,
   onOpenItem,
   onRequestClick,
-  onPlayTrack,
   onOpenArtist,
   onFeedback,
   hiddenArtists,
@@ -388,11 +373,8 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
               isLoadingMore={Boolean(loadingMoreByRow?.[row.key])}
               requestedIds={requestedIds}
               requestingId={requestingId}
-              currentPreviewTrackId={currentPreviewTrackId}
-              isPreviewPlaying={isPreviewPlaying}
               onOpenItem={onOpenItem}
               onRequestClick={onRequestClick}
-              onPlayTrack={onPlayTrack}
               onOpenArtist={onOpenArtist}
               onFeedback={onFeedback}
               isAdmin={isAdmin}

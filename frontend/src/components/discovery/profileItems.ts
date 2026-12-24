@@ -99,7 +99,6 @@ export function profileTrackToItem(track: ArtistProfileTrack, artist: string, co
     album: track.album ?? undefined,
     cover_url: cover,
     type: 'track',
-    preview_url: track.preview_url ?? undefined,
     status: track.status,
     request_id: track.request_id ?? undefined,
     request_status: track.request_status ?? undefined,

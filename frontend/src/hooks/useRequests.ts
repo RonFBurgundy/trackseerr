@@ -29,7 +29,6 @@ export interface RequestableItem {
   album?: string;
   cover_url?: string;
   type?: string;
-  preview_url?: string;
   release_date?: string;
   /** Admin album requests only: add as "Getting it myself" without searching. */
   collecting?: boolean;
@@ -191,7 +190,6 @@ export function useRequests(enabled: boolean = true, options?: UseRequestsOption
           cover_url: item.cover_url,
           item_type: item.type === 'track' ? 'track' : 'album',
           foreign_id: toRequestForeignId(item.id),
-          preview_url: item.preview_url,
           release_date: item.release_date,
           ...(item.collecting ? { collecting: true } : {}),
         });

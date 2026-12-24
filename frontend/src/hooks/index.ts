@@ -1,5 +1,4 @@
 export * from './useAuth';
-export * from './useAudioPlayer';
 export * from './useDiscovery';
 export * from './useForMe';
 export * from './useDiscoverLayout';
