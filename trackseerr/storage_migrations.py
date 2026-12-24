@@ -124,6 +124,7 @@ class MigrationsMixin:
                 (133, self._migration_v133),
                 (134, self._migration_v134),
                 (135, self._migration_v135),
+                (136, self._migration_v136),
             ]
 
             applied = 0
@@ -997,6 +998,21 @@ class MigrationsMixin:
         for col_name, col_def in additions:
             if col_name not in cols:
                 cur.execute(f"ALTER TABLE media_management_settings ADD COLUMN {col_name} {col_def}")
+
+    def _migration_v136(self, cur: sqlite3.Cursor) -> None:
+        """v136: per-user discovery feedback (liked/hidden genres, more-like/not-for-me artists); safe to run twice."""
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS user_discovery_feedback (
+                user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                kind TEXT NOT NULL CHECK (kind IN ('like_genre','hide_genre','more_artist','hide_artist')),
+                target_key TEXT NOT NULL,
+                display_name TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+                PRIMARY KEY (user_id, kind, target_key)
+            )
+            """
+        )
 
     def _migration_v135(self, cur: sqlite3.Cursor) -> None:
         """v135: findings accept kind 'edition_mismatch' (table rebuild) and Self-Heal retag setting (safe to run twice)."""

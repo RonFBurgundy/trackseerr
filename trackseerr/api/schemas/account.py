@@ -5,7 +5,7 @@ after password re-authentication (the pending TOTP secret and freshly generated 
 hash, confirmed TOTP secret, hashed recovery codes) is ever declared here.
 """
 
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -140,3 +140,26 @@ class ArtistSuggestion(ApiModel):
     name: str
     deezer_id: str
     image_url: str
+
+
+class TasteArtist(ApiModel):
+    key: str
+    name: str
+
+
+class TasteSettings(ApiModel):
+    liked_genres: list[str]
+    hidden_genres: list[str]
+    more_artists: list[TasteArtist]
+    hidden_artists: list[TasteArtist]
+    suggested_genres: list[str]
+
+
+class TasteGenresUpdate(BaseModel):
+    liked: list[str] = Field(default_factory=list, max_length=50)
+    hidden: list[str] = Field(default_factory=list, max_length=50)
+
+
+class TasteFeedbackCreate(BaseModel):
+    kind: Literal["like_genre", "hide_genre", "more_artist", "hide_artist"]
+    name: str = Field(min_length=1, max_length=200)

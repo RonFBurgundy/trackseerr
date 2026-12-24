@@ -34,10 +34,14 @@ from trackseerr.api.schemas.account import (
     PlaceSearchResponse,
     RecoveryCodesResponse,
     StatusResponse,
+    TasteFeedbackCreate,
+    TasteGenresUpdate,
+    TasteSettings,
 )
 from trackseerr.api.sessions import start_session
 from trackseerr.clients.discovery import DiscoveryClient
 from trackseerr.config import Config
+from trackseerr.discovery_feedback_store import FEEDBACK_KINDS, suggested_genres
 from trackseerr.similar_artists import SimilarArtist, resolve_discovery_artist, similar_artists
 from trackseerr.local_login import (
     DETAIL_INVALID_CODE,
@@ -471,6 +475,71 @@ def put_favorite_artists(
     if db.share_favorite_ratings(current_user["id"]):  # also re-sends after the picks change; idempotent
         background_tasks.add_task(_send_ratings, db, config, current_user["id"])
     return _favorites_payload(db, current_user["id"], config)
+
+
+def _taste_payload(db: Database, user_id: str) -> dict[str, Any]:
+    fb = db.list_discovery_feedback(user_id)
+    return {
+        "liked_genres": [r["name"] for r in fb["like_genre"]],
+        "hidden_genres": [r["name"] for r in fb["hide_genre"]],
+        "more_artists": [{"key": r["key"], "name": r["name"]} for r in fb["more_artist"]],
+        "hidden_artists": [{"key": r["key"], "name": r["name"]} for r in fb["hide_artist"]],
+        "suggested_genres": suggested_genres(db, user_id),
+    }
+
+
+@router.get("/taste", response_model=TasteSettings)
+def get_taste(
+    db: Database = Depends(get_db),
+    current_user: dict[str, Any] = Depends(account_user_or_acting_key),
+) -> dict[str, Any]:
+    return _taste_payload(db, current_user["id"])
+
+
+@router.put("/taste/genres", response_model=TasteSettings)
+def put_taste_genres(
+    body: TasteGenresUpdate,
+    background_tasks: BackgroundTasks,
+    db: Database = Depends(get_db),
+    config: Config = Depends(get_config),
+    discovery: DiscoveryClient = Depends(get_discovery_client),
+    current_user: dict[str, Any] = Depends(account_user_or_acting_key),
+) -> dict[str, Any]:
+    """Replaces the user's liked and hidden genres (hidden wins when a genre is in both)."""
+    db.replace_genre_prefs(current_user["id"], body.liked, body.hidden)
+    background_tasks.add_task(_rebuild_for_me, db, config, discovery, current_user)
+    return _taste_payload(db, current_user["id"])
+
+
+@router.post("/taste/feedback", response_model=TasteSettings)
+def post_taste_feedback(
+    body: TasteFeedbackCreate,
+    background_tasks: BackgroundTasks,
+    db: Database = Depends(get_db),
+    config: Config = Depends(get_config),
+    discovery: DiscoveryClient = Depends(get_discovery_client),
+    current_user: dict[str, Any] = Depends(account_user_or_acting_key),
+) -> dict[str, Any]:
+    if not db.add_discovery_feedback(current_user["id"], body.kind, body.name):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Not a known genre or artist name")
+    background_tasks.add_task(_rebuild_for_me, db, config, discovery, current_user)
+    return _taste_payload(db, current_user["id"])
+
+
+@router.delete("/taste/feedback/{kind}/{key}", response_model=TasteSettings)
+def delete_taste_feedback(
+    kind: str,
+    key: str,
+    background_tasks: BackgroundTasks,
+    db: Database = Depends(get_db),
+    config: Config = Depends(get_config),
+    discovery: DiscoveryClient = Depends(get_discovery_client),
+    current_user: dict[str, Any] = Depends(account_user_or_acting_key),
+) -> dict[str, Any]:
+    if kind not in FEEDBACK_KINDS or not db.remove_discovery_feedback(current_user["id"], kind, key):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No such feedback")
+    background_tasks.add_task(_rebuild_for_me, db, config, discovery, current_user)
+    return _taste_payload(db, current_user["id"])
 
 
 @router.post("/onboarding/skip", response_model=FavoriteArtistsResponse, response_model_exclude_unset=True)
