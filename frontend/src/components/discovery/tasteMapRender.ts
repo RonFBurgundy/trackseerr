@@ -238,30 +238,63 @@ function haloText(ctx: CanvasRenderingContext2D, text: string, x: number, y: num
   ctx.fillText(text, x, y);
 }
 
-function drawGenreLabels(ctx: CanvasRenderingContext2D, input: DrawInput): LabelRect[] {
+const ANCHOR_MARGIN = 20;
+
+/** True when a screen point is inside the view (with a small margin), so a label for it is worth drawing. */
+function anchorOnScreen(sx: number, sy: number, view: MapViewport): boolean {
+  return sx >= -ANCHOR_MARGIN && sx <= view.width + ANCHOR_MARGIN && sy >= -ANCHOR_MARGIN && sy <= view.height + ANCHOR_MARGIN;
+}
+
+interface GenreLabelItem {
+  text: string;
+  candidate: LabelCandidate;
+  liked: boolean;
+}
+
+function setGenreFont(ctx: CanvasRenderingContext2D, input: DrawInput): number {
   const px = Math.round(11 * input.textScale);
   ctx.font = `600 ${px}px ${MONO}`;
+  if ('letterSpacing' in ctx) ctx.letterSpacing = '1.5px';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
-  const items: { text: string; candidate: LabelCandidate; liked: boolean }[] = [];
+  return px;
+}
+
+function genreLabelItems(ctx: CanvasRenderingContext2D, input: DrawInput): GenreLabelItem[] {
+  const px = setGenreFont(ctx, input);
+  const items: GenreLabelItem[] = [];
   input.genres.forEach((g, i) => {
     const { sx, sy } = toScreen(input.cam, input.view, g.x, g.y);
+    if (!anchorOnScreen(sx, sy, input.view)) return;
     const text = g.name.toUpperCase();
     const w = ctx.measureText(text).width;
     const x = clampLabelX(sx, w, input.view.width);
     if (x === null) return;
     items.push({ text, candidate: { key: String(i), x, y: sy - px / 2, w, h: px, priority: g.weight + (g.liked ? 1 : 0) }, liked: g.liked });
   });
-  const kept = placeLabels(items.map((it) => it.candidate));
-  const rects: LabelRect[] = [];
+  return items;
+}
+
+function drawGenreLabels(
+  ctx: CanvasRenderingContext2D,
+  input: DrawInput,
+  items: readonly GenreLabelItem[],
+  kept: ReadonlySet<string>,
+): void {
+  setGenreFont(ctx, input);
+  const zoomedIn = input.cam.scale / input.fitScale >= NAMES_ZOOM;
+  ctx.globalAlpha = zoomedIn ? 0.8 : 1;
   for (const it of items) {
     if (!kept.has(it.candidate.key)) continue;
     const c = it.candidate;
     ctx.fillStyle = it.liked ? `rgba(${HOT}, 0.95)` : 'rgba(200, 200, 200, 0.85)';
     haloText(ctx, it.text, c.x, c.y);
-    rects.push({ x: c.x - c.w / 2, y: c.y, w: c.w, h: c.h });
   }
-  return rects;
+  ctx.globalAlpha = 1;
+}
+
+function rectOf(c: LabelCandidate): LabelRect {
+  return { x: c.x - c.w / 2, y: c.y, w: c.w, h: c.h };
 }
 
 function drawHaze(ctx: CanvasRenderingContext2D, input: DrawInput): void {
@@ -331,40 +364,66 @@ function drawLights(ctx: CanvasRenderingContext2D, input: DrawInput, shown: read
   }
 }
 
-function drawNames(
-  ctx: CanvasRenderingContext2D,
-  input: DrawInput,
-  shown: readonly TasteMapArtist[],
-  obstacles: readonly LabelRect[],
-): void {
-  const zoom = input.cam.scale / input.fitScale;
+interface NameEntry {
+  a: TasteMapArtist;
+  sx: number;
+  sy: number;
+  lx: number;
+  ty: number;
+  r: number;
+  picked: boolean;
+  first: boolean;
+  candidate: LabelCandidate;
+}
+
+function setNamesFont(ctx: CanvasRenderingContext2D, input: DrawInput): number {
   const px = Math.round(12 * input.textScale);
   ctx.font = `500 ${px}px ${MONO}`;
+  if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
-  const entries: { a: TasteMapArtist; sx: number; lx: number; ty: number; picked: boolean; sy: number; r: number }[] = [];
-  const candidates: LabelCandidate[] = [];
+  return px;
+}
+
+function nameEntries(ctx: CanvasRenderingContext2D, input: DrawInput, shown: readonly TasteMapArtist[]): NameEntry[] {
+  const zoom = input.cam.scale / input.fitScale;
+  const px = setNamesFont(ctx, input);
+  const entries: NameEntry[] = [];
   for (const a of shown) {
     const picked = a.key === input.selectedKey;
     if (!picked && zoom < NAMES_ZOOM) continue;
     const { sx, sy } = toScreen(input.cam, input.view, a.x, a.y);
+    if (!picked && !anchorOnScreen(sx, sy, input.view)) continue;
     const r = lightRadius(a.weight, zoom);
     const ty = sy + r + 7;
     const w = ctx.measureText(a.name).width;
     const lx = clampLabelX(sx, w, input.view.width);
     if (lx === null && !picked) continue;
     const labelX = lx ?? sx;
-    entries.push({ a, sx, lx: labelX, ty, picked, sy, r });
-    candidates.push({
-      key: a.key,
-      x: labelX,
-      y: ty,
-      w,
-      h: px,
-      priority: picked ? Infinity : (a.owned ? 2 + a.weight : a.weight) + (a.liked ? 1 : 0),
+    entries.push({
+      a,
+      sx,
+      sy,
+      lx: labelX,
+      ty,
+      r,
+      picked,
+      first: picked || a.owned || a.liked,
+      candidate: {
+        key: a.key,
+        x: labelX,
+        y: ty,
+        w,
+        h: px,
+        priority: picked ? Infinity : (a.owned ? 2 + a.weight : a.weight) + (a.liked ? 1 : 0),
+      },
     });
   }
-  const kept = placeLabels(candidates, 2, obstacles);
+  return entries;
+}
+
+function drawNames(ctx: CanvasRenderingContext2D, input: DrawInput, entries: readonly NameEntry[], kept: ReadonlySet<string>): void {
+  setNamesFont(ctx, input);
   for (const e of entries) {
     if (e.picked) {
       ctx.beginPath();
@@ -393,13 +452,19 @@ export function drawMap(ctx: CanvasRenderingContext2D, input: DrawInput): void {
   const byKey = new Map(shown.map((a) => [a.key, a] as const));
   drawLinks(ctx, input, byKey);
   drawLights(ctx, input, shown);
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'top';
-  const genreRects = drawGenreLabels(ctx, input);
+  const entries = nameEntries(ctx, input, shown);
+  const firstEntries = entries.filter((e) => e.first);
+  const keptFirst = placeLabels(firstEntries.map((e) => e.candidate));
+  const firstRects = firstEntries.filter((e) => keptFirst.has(e.a.key)).map((e) => rectOf(e.candidate));
+  const genreItems = genreLabelItems(ctx, input);
+  const keptGenres = placeLabels(genreItems.map((it) => it.candidate), 2, firstRects);
+  const genreRects = genreItems.filter((it) => keptGenres.has(it.candidate.key)).map((it) => rectOf(it.candidate));
+  const restEntries = entries.filter((e) => !e.first);
+  const keptRest = placeLabels(restEntries.map((e) => e.candidate), 2, [...firstRects, ...genreRects]);
+  const keptNames = new Set<string>([...keptFirst, ...keptRest]);
+  drawGenreLabels(ctx, input, genreItems, keptGenres);
+  drawNames(ctx, input, entries, keptNames);
   if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'top';
-  drawNames(ctx, input, shown, genreRects);
 }
 
 export type MapHit =
