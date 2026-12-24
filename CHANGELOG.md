@@ -17,6 +17,8 @@ heading becomes the version and date.
 - Every Discover card has a ⋯ menu: **More like {artist}**, **Not for me**, and **Hide {genre}**. Hidden artists and genres disappear from your Discover and your mixes only, and never block searching or requesting. Undo them under **Customize rows**.
 - Discover has new rows built from your genres ("Because you listen to post-punk"), and each card says why it's there, such as "Like Radiohead" or "Member of Radiohead".
 - Tailored mixes can focus on genres or leave genres out, from the new **Genres** section on each mix.
+- Discover has a **Map** view: your taste drawn as a city at night, with each genre an island, amber lights for your artists and white points for artists to discover. Switch between 30 days, this year and all time, and tap a light or an island to open it, like it or hide it.
+- Artist and album pages now open from MusicBrainz too, so Discover recommendations work without Deezer or iTunes.
 - Upcoming shows on Discover are ordered by your taste, say why each one is there, and list support acts when the listing has them.
 - New tag options under Settings > Media Management > Audio Tagging: year tag from the first release or from your edition, featured artists in the artist or the title, genre tags from MusicBrainz, sort tags (The Smiths under S), and ID3v2.3 for older iPods and car stereos. The original release date is now always saved too.
 - Library Self-Heal now fixes tags it is sure about each week, such as the original release date and the featured-artist style, on files AcoustID has confirmed. Albums whose files come from a different edition are listed in Needs review instead. Turn it off with **Let Self-Heal fix tags**.
