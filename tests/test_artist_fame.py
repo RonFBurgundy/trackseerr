@@ -106,3 +106,11 @@ def test_qids_use_cached_details_and_bound_live_lookups(db, monkeypatch):
     mbids = ["m-cached"] + [f"m{i}" for i in range(60)]
     assert af._qids_for(db, mbids) == {"m-cached": "Q7"}
     assert enricher.get_artist_details.call_count == af.MB_LOOKUP_BUDGET
+
+
+def test_users_are_discounted_against_wikipedia_reach():
+    assert af.score_of(30_561, 4) == pytest.approx(0.47, abs=0.01)  # DJ Koze: users dominate, discounted
+    assert af.score_of(4_247, 5) == pytest.approx(0.39, abs=0.01)  # Boy Harsher
+    assert af.score_of(13_460, 38) == pytest.approx(0.79, abs=0.01)  # Migos: Wikipedia reach dominates
+    assert af.score_of(13_460, 38) > af.score_of(30_561, 4) > af.score_of(4_247, 5)
+    assert af.score_of(500_000, None) == pytest.approx(0.6, abs=0.01)  # users alone never exceed 0.6

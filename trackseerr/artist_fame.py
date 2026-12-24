@@ -9,7 +9,11 @@ Score formula (0.0 obscure .. 1.0 world-famous)::
 
     users_norm = clamp(log10(users + 1) / log10(USERS_REF + 1))      # USERS_REF = 500,000 listeners
     wiki_norm  = clamp(ln(wiki_langs) / ln(WIKI_REF))                # WIKI_REF  = 100 language editions
-    score      = max(users_norm, wiki_norm)                          # either signal can mark a star
+    score      = max(USERS_WEIGHT * users_norm, wiki_norm)           # USERS_WEIGHT = 0.6
+
+ListenBrainz users are discounted to 0.6 because its community skews niche (electronic, European), so a big user
+count alone cannot rank an artist above one with broad Wikipedia reach. With no Wikipedia data the score is
+``0.6 * users_norm``; with no users data it is ``wiki_norm``.
 
 An artist unknown to both signals is left out of the result (callers treat that as "no idea").
 """
@@ -38,6 +42,7 @@ FAILURE_TTL_SECONDS = 20 * 60.0
 MB_LOOKUP_BUDGET = 40  # uncached MusicBrainz artist lookups per call; the cache covers the rest over builds
 USERS_REF = 500_000
 WIKI_REF = 100
+USERS_WEIGHT = 0.6
 # Wikidata sitelink sites that end in "wiki" but are not a Wikipedia language edition.
 _NOT_LANGUAGE_EDITIONS = frozenset(
     {"commonswiki", "specieswiki", "metawiki", "wikidatawiki", "mediawikiwiki", "foundationwiki", "incubatorwiki",
@@ -61,7 +66,7 @@ def score_of(users: Optional[int], wiki_langs: Optional[int]) -> Optional[float]
     """The fame score for the two signals, or None when both are unknown."""
     parts: list[float] = []
     if users is not None:
-        parts.append(_clamp(math.log10(users + 1) / math.log10(USERS_REF + 1)))
+        parts.append(USERS_WEIGHT * _clamp(math.log10(users + 1) / math.log10(USERS_REF + 1)))
     if wiki_langs is not None:
         parts.append(_clamp(math.log(wiki_langs) / math.log(WIKI_REF)) if wiki_langs > 0 else 0.0)
     return max(parts) if parts else None
