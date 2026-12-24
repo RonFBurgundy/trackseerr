@@ -16,7 +16,7 @@ from typing import Any, Optional
 
 import requests
 
-from trackseerr import artist_links, lidarr_library, similar_artists
+from trackseerr import artist_links, lidarr_library, mb_metadata_store, similar_artists
 from trackseerr.artist_links import ArtistLink, LibraryIndex, LidarrLibraryIndex, NativeLibraryIndex
 from trackseerr.clients.lidarr import LidarrApiError, LidarrClient, LidarrNotFound
 from trackseerr.library_manager import MODE_LIDARR, get_library_mode
@@ -283,6 +283,7 @@ def _musicbrainz_top_tracks(db: Any, discovery: Any, discovery_id: str) -> list[
         return []
     return [
         {"id": f"musicbrainz:recording:{t.recording_mbid}" if t.recording_mbid else None,
+         "recording_mbid": t.recording_mbid or None, "artist": t.artist or None,
          "title": t.title, "album": t.album, "duration": None, "preview_url": None}
         for t in tracks
     ]
@@ -302,9 +303,18 @@ def _fetch_top_tracks(db: Any, discovery: Any, discovery_id: Optional[str]) -> l
         return []
 
 
-def _shape_top_tracks(raw: list[dict[str, Any]], annotate: Any) -> list[dict[str, Any]]:
-    """Shapes and annotates raw top tracks with status."""
-    items = [{**t, "item_type": "track"} for t in (raw or [])[:TOP_TRACKS_LIMIT]]
+def _shape_top_tracks(raw: list[dict[str, Any]], annotate: Any, artist_name: str = "") -> list[dict[str, Any]]:
+    """Shapes and annotates raw top tracks with status.
+
+    ``artist_name`` (the profile artist) is stamped on every track so the library lookup can match owned songs by
+    artist + title; without an artist every top track would read as not owned.
+    """
+    items = []
+    for t in (raw or [])[:TOP_TRACKS_LIMIT]:
+        item = {**t, "item_type": "track"}
+        if artist_name:
+            item["artist"] = artist_name
+        items.append(item)
     annotated = annotate(items)
     result = []
     for t in annotated:
@@ -323,8 +333,31 @@ def _shape_top_tracks(raw: list[dict[str, Any]], annotate: Any) -> list[dict[str
     return result
 
 
-def _top_tracks(db: Any, discovery: Any, discovery_id: Optional[str], annotate: Any) -> list[dict[str, Any]]:
-    return _shape_top_tracks(_fetch_top_tracks(db, discovery, discovery_id), annotate)
+def _top_tracks(
+    db: Any, discovery: Any, discovery_id: Optional[str], annotate: Any, artist_name: str = ""
+) -> list[dict[str, Any]]:
+    return _shape_top_tracks(_fetch_top_tracks(db, discovery, discovery_id), annotate, artist_name)
+
+
+_MB_ARTIST_PREFIX = "musicbrainz:artist:"
+
+
+def _canonical_discovery_id(db: Any, link: ArtistLink, discovery_id: Optional[str], name: str) -> Optional[str]:
+    """The MusicBrainz artist id for this artist when one is known or cheaply resolvable, else None.
+
+    Every entry point (Discover card, taste map, library) lands on the same page this way: the MusicBrainz id
+    carries the discography and the ListenBrainz top tracks, while Deezer/iTunes ids are only a fallback.
+    """
+    if discovery_id and discovery_id.startswith(_MB_ARTIST_PREFIX):
+        return discovery_id
+    mbid = (link.mbid or "").strip()
+    if not mbid and name:
+        try:
+            _answered, resolved = mb_metadata_store.get_shared_enricher(db).resolve_artist_mbid(name)
+            mbid = (resolved or "").strip()
+        except (requests.RequestException, ValueError) as exc:
+            logger.warning("MBID lookup for artist page %r failed: %s", name, exc)
+    return f"{_MB_ARTIST_PREFIX}{mbid}" if mbid else None
 
 
 def _fetch_details(discovery: Any, discovery_id: str) -> Optional[dict[str, Any]]:
@@ -446,6 +479,13 @@ def build_profile(  # noqa: C901
         library_data = source.artist_and_albums(link.library_artist_id)
 
     effective_discovery_id = link.discovery_id or discovery_id
+    canonical_id = _canonical_discovery_id(
+        db, link, discovery_id, link.name or (details or {}).get("name") or ""
+    )
+    if canonical_id and canonical_id != effective_discovery_id:
+        mb_details, mb_top = _fetch_details_and_top(db, discovery, canonical_id)
+        if mb_details:
+            effective_discovery_id, details, prefetched_raw, prefetch_id = canonical_id, mb_details, mb_top, canonical_id
     if effective_discovery_id != prefetch_id:
         if effective_discovery_id:
             details, prefetched_raw = _fetch_details_and_top(db, discovery, effective_discovery_id)
@@ -489,7 +529,7 @@ def build_profile(  # noqa: C901
             if summary
             else None
         ),
-        "top_tracks": _shape_top_tracks(prefetched_raw, annotate),
+        "top_tracks": _shape_top_tracks(prefetched_raw, annotate, name),
         "discography": {**matched, "library_only": library_only},
     }
 

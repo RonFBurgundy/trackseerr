@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import type { NavigateOptions } from '@/hooks';
 import type { ArtistDiscographyAlbum, DiscoveryItem, DiscoveryStatus, RequestItemOptions } from '@/types/models';
 import {
   ArtistProfileView,
@@ -38,7 +39,7 @@ export interface DiscoverViewProps {
   discovery: UseDiscoveryReturn;
   /** Current discover route; `artistId` drills into an artist profile. */
   route: DiscoverRoute;
-  onNavigate: (route: AppRoute) => void;
+  onNavigate: (route: AppRoute, options?: NavigateOptions) => void;
   /** Step up to `parent`: history back when the previous entry is that parent, otherwise replace with it. */
   onNavigateUp: (parent: AppRoute) => void;
   /** Library links and chips on the profile render only for admins. */
@@ -151,6 +152,12 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
       onNavigate({ tab: 'discover', artistId: discoveryId });
     },
     [closeAlbum, closeTrack, onNavigate]
+  );
+
+  /** The server resolved this artist to its canonical id: swap the URL in place so back/forward see one page. */
+  const followCanonicalArtist = useCallback(
+    (canonicalId: string): void => onNavigate({ tab: 'discover', artistId: canonicalId }, { replace: true }),
+    [onNavigate]
   );
 
   const currentAlbumId = album.album?.id;
@@ -274,6 +281,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
           requestedIds={requestedIds}
           refreshNonce={profileRefreshNonce}
           onDropOptimistic={onDropOptimistic}
+          onCanonicalId={followCanonicalArtist}
         />
         {albumModal}
         {trackModal}

@@ -48,6 +48,8 @@ export interface ArtistProfileViewProps {
   requestedIds: ReadonlyMap<string, DiscoveryStatus>;
   refreshNonce?: number;
   onDropOptimistic?: (ids: readonly string[]) => void;
+  /** Called when the server's canonical artist id differs from the one that opened the page (so the URL can follow). */
+  onCanonicalId?: (canonicalId: string) => void;
 }
 
 type GroupKey = 'albums' | 'singles_eps' | 'compilations';
@@ -147,9 +149,14 @@ const ProfileHero: React.FC<HeroProps> = React.memo(({ profile, isAdmin, nativeM
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
             {showLibrary && library && (
-              <span className="inline-flex h-[22px] items-center rounded-[2px] border border-emerald-500/40 bg-emerald-950/30 px-1.5 font-mono text-tiny font-bold text-emerald-300">
-                In Library · {library.album_count} {library.album_count === 1 ? 'album' : 'albums'}
-                {library.monitored ? ' · monitored' : ''}
+              <span
+                title={`In Library · ${library.album_count} ${library.album_count === 1 ? 'album' : 'albums'}${library.monitored ? ' · monitored' : ''}`}
+                className="inline-flex h-[22px] min-w-0 max-w-full items-center whitespace-nowrap rounded-[2px] border border-emerald-500/40 bg-emerald-950/30 px-1.5 font-mono text-tiny font-bold text-emerald-300"
+              >
+                <span className="truncate">
+                  In Library · {library.album_count} {library.album_count === 1 ? 'album' : 'albums'}
+                  {library.monitored && <span className="hidden sm:inline"> · monitored</span>}
+                </span>
               </span>
             )}
           </div>
@@ -198,6 +205,7 @@ export const ArtistProfileView: React.FC<ArtistProfileViewProps> = ({
   requestedIds,
   refreshNonce,
   onDropOptimistic,
+  onCanonicalId,
 }) => {
   const target = useMemo(() => ({ discoveryId }), [discoveryId]);
   const { profile, isLoading, error, notFound, refetch } = useArtistProfile(target);
@@ -224,6 +232,11 @@ export const ArtistProfileView: React.FC<ArtistProfileViewProps> = ({
         .filter((id): id is string => typeof id === 'string' && id.length > 0),
     ]);
   }, [profile, onDropOptimistic]);
+
+  const canonicalId = profile?.artist.discovery_id ?? null;
+  useEffect(() => {
+    if (onCanonicalId && canonicalId && canonicalId !== discoveryId) onCanonicalId(canonicalId);
+  }, [canonicalId, discoveryId, onCanonicalId]);
 
   const artistName = profile?.artist.name ?? '';
   const showsTarget = useMemo(() => (artistName ? { name: artistName } : null), [artistName]);

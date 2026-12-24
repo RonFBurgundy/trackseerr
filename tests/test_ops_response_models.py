@@ -126,7 +126,10 @@ def test_discovery_detail_routes(client, discovery, admin):
     assert artist["albums"][0]["record_type"] == "album" and artist["nb_fan"] == 10
 
 
-def test_artist_profile_admin_and_non_admin(client, discovery, db, admin, alice):
+def test_artist_profile_admin_and_non_admin(client, discovery, db, admin, alice, monkeypatch):
+    enricher = MagicMock()
+    enricher.resolve_artist_mbid.return_value = (True, None)
+    monkeypatch.setattr("trackseerr.mb_metadata_store.get_shared_enricher", lambda _db: enricher)
     db.upsert_library_artist({"id": "lib-1", "name": "Radiohead", "clean_name": "radiohead", "monitored": True,
                               "foreign_artist_id": "deezer:artist:399"})
     db.upsert_library_album({"id": "lib-a1", "artist_id": "lib-1", "title": "OK Computer", "clean_title": "ok computer",

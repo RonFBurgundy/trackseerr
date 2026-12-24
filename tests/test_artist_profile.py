@@ -38,6 +38,15 @@ def db():
     database.close()
 
 
+@pytest.fixture(autouse=True)
+def _no_mb_name_lookup(monkeypatch):
+    """Artist pages resolve a MusicBrainz id by name; keep that offline (no match) unless a test overrides it."""
+    enr = MagicMock()
+    enr.resolve_artist_mbid.return_value = (True, None)
+    monkeypatch.setattr("trackseerr.mb_metadata_store.get_shared_enricher", lambda _db: enr)
+    return enr
+
+
 @pytest.fixture
 def config(tmp_path):
     return Config(plex_url="http://127.0.0.1:32400", plex_token="t", data_dir=str(tmp_path))
@@ -405,10 +414,15 @@ def test_profile_from_discovery_merges_library(api, db, monkeypatch):
     top = [{"id": "deezer:track:5", "title": "Creep", "artist": "Radiohead", "album": "Pablo Honey",
             "duration": 238, "preview_url": "http://p/5.mp3"}]
     app.dependency_overrides[get_discovery_client] = lambda: _discovery(details, top=top)
+    from trackseerr import similar_artists
+    monkeypatch.setattr(similar_artists, "_cached_listenbrainz_top", lambda _d, _m, _l: [
+        similar_artists.TopTrack("Creep", "Radiohead", "Pablo Honey", "rec-creep")])
 
     body = client.get("/api/discovery/artist-profile?discovery_id=deezer:artist:399", headers=headers).json()
 
-    assert body["artist"] == {"name": "Radiohead", "image_url": "http://img/a.jpg", "discovery_id": "deezer:artist:399",
+    # The linked MusicBrainz id is the canonical page id, whichever id opened it.
+    assert body["artist"] == {"name": "Radiohead", "image_url": "http://img/a.jpg",
+                              "discovery_id": f"musicbrainz:artist:{MBID}",
                               "library_artist_id": "a1", "mbid": MBID, "link_confidence": "mbid"}
     assert body["library"]["artist_id"] == "a1" and body["library"]["album_count"] == 2
     assert body["library"]["track_file_count"] == 4 and body["library"]["monitored"] is True
@@ -417,7 +431,7 @@ def test_profile_from_discovery_merges_library(api, db, monkeypatch):
     assert kid["status"] == "none" and "library_album_id" not in kid
     assert [a["title"] for a in body["discography"]["library_only"]] == ["Bootleg"]
     assert body["discography"]["singles_eps"] == [] and body["discography"]["compilations"] == []
-    assert body["top_tracks"][0]["title"] == "Creep" and body["top_tracks"][0]["preview_url"] == "http://p/5.mp3"
+    assert body["top_tracks"][0]["title"] == "Creep"
     assert set(body["top_tracks"][0]) >= {"id", "title", "album", "duration", "preview_url", "status"}
 
 
@@ -472,7 +486,8 @@ def test_library_artist_with_discovery_match_gets_discography(api, db, monkeypat
     disc = _discovery(_details(albums=[_dalb("2", "Kid A")]), search=search)
     app.dependency_overrides[get_discovery_client] = lambda: disc
     body = client.get("/api/discovery/artist-profile?library_artist_id=a1", headers=headers).json()
-    assert body["artist"]["discovery_id"] == "deezer:artist:399" and body["artist"]["link_confidence"] == "mbid"
+    assert body["artist"]["discovery_id"] == f"musicbrainz:artist:{MBID}"
+    assert body["artist"]["link_confidence"] == "mbid"
     assert [a["title"] for a in body["discography"]["albums"]] == ["Kid A"]
     assert len(body["discography"]["library_only"]) == 2
 
@@ -835,3 +850,118 @@ def test_non_admin_request_status_only_where_request_id(api, db, user_headers, m
     for it in body["discography"]["albums"]:
         assert ("request_status" in it) == ("request_id" in it)
     assert set(body["discography"]["library_only"][0]) == {"title", "year", "status"}
+
+
+# ------------------------------------------------------------------------------------- one page, owned top tracks
+
+
+def _mb_details(name: str = "Never Dull") -> dict[str, Any]:
+    return {"id": f"musicbrainz:artist:{MBID}", "name": name, "image_url": None,
+            "albums": [_dalb("1", "First LP")], "singles_eps": [], "compilations": []}
+
+
+def _profile_discovery(top_mb: list) -> MagicMock:
+    disc = MagicMock(spec=DiscoveryClient)
+
+    def details(artist_id: str):
+        if artist_id == f"musicbrainz:artist:{MBID}":
+            return _mb_details()
+        return {**_details("Never Dull"), "id": artist_id}
+
+    disc.get_artist_details.side_effect = details
+    disc.get_artist_top_tracks_detailed.return_value = []
+    disc._top_mb = top_mb
+    return disc
+
+
+def _build(db, disc, discovery_id, annotate=None):
+    from trackseerr.artist_profile import build_profile, make_library_source
+
+    return build_profile(db, disc, make_library_source(db, None),
+                         annotate or (lambda items: items), discovery_id=discovery_id)
+
+
+def test_profile_same_for_deezer_and_mb_ids(db, monkeypatch, _no_mb_name_lookup):
+    from trackseerr import similar_artists
+
+    top = [similar_artists.TopTrack("Hit", "Never Dull", "First LP", "rec-1")]
+    monkeypatch.setattr(similar_artists, "_cached_listenbrainz_top", lambda _d, _m, _l: top)
+    _no_mb_name_lookup.resolve_artist_mbid.return_value = (True, MBID)
+    disc = _profile_discovery(top)
+
+    via_deezer = _build(db, disc, "deezer:artist:399")
+    via_mb = _build(db, disc, f"musicbrainz:artist:{MBID}")
+
+    for part in ("name", "discovery_id", "image_url"):
+        assert via_deezer["artist"][part] == via_mb["artist"][part]
+    assert via_deezer["discography"] == via_mb["discography"]
+    assert via_deezer["top_tracks"] == via_mb["top_tracks"]
+    assert via_deezer["artist"]["discovery_id"] == f"musicbrainz:artist:{MBID}"
+    assert [t["title"] for t in via_deezer["top_tracks"]] == ["Hit"]
+
+
+def test_itunes_id_gets_top_tracks_via_mbid(db, monkeypatch, _no_mb_name_lookup):
+    from trackseerr import similar_artists
+
+    top = [similar_artists.TopTrack("Hit", "Never Dull", "First LP", "rec-1")]
+    monkeypatch.setattr(similar_artists, "_cached_listenbrainz_top", lambda _d, _m, _l: top)
+    _no_mb_name_lookup.resolve_artist_mbid.return_value = (True, MBID)
+    disc = _profile_discovery(top)
+    disc.get_artist_details.side_effect = lambda aid: (
+        _mb_details() if aid.startswith("musicbrainz:") else {**_details("Never Dull"), "id": aid}
+    )
+
+    res = _build(db, disc, "itunes:artist:777")
+
+    assert res["artist"]["discovery_id"] == f"musicbrainz:artist:{MBID}"
+    assert [t["title"] for t in res["top_tracks"]] == ["Hit"]
+
+
+def test_itunes_id_without_mbid_keeps_its_own_page(db):
+    disc = _profile_discovery([])
+    res = _build(db, disc, "itunes:artist:777")
+    assert res["artist"]["discovery_id"] == "itunes:artist:777"
+    assert res["top_tracks"] == []
+
+
+def test_top_track_gets_profile_artist_and_recording_mbid(db, monkeypatch, _no_mb_name_lookup):
+    from trackseerr import similar_artists
+
+    top = [similar_artists.TopTrack("Hit", "Someone Else", "First LP", "rec-1")]
+    monkeypatch.setattr(similar_artists, "_cached_listenbrainz_top", lambda _d, _m, _l: top)
+    seen: list[dict[str, Any]] = []
+
+    def annotate(items):
+        seen.extend(items)
+        return items
+
+    _build(db, _profile_discovery(top), f"musicbrainz:artist:{MBID}", annotate)
+    track = next(i for i in seen if i["item_type"] == "track")
+    assert track["artist"] == "Never Dull" and track["recording_mbid"] == "rec-1"
+    assert track["id"] == "musicbrainz:recording:rec-1"
+
+
+def _owned_track(db: Database, recording: Optional[str]) -> None:
+    _artist(db, "a1", "Never Dull")
+    _album(db, "L1", "a1", "Some Album", 2020, total=1)
+    db.upsert_library_track({"id": "t1", "album_id": "L1", "artist_id": "a1", "title": "Hit", "track_number": 1,
+                             "mb_recording_id": recording})
+    db.upsert_library_file({"id": "f-t1", "track_id": "t1", "file_path": "/m/t1.flac",
+                            "relative_path": "t1.flac", "codec": "flac"})
+
+
+def test_top_track_owned_by_recording_mbid(db):
+    _owned_track(db, "rec-1")
+    # The listed title differs from the library title: only the recording id can match.
+    items = [{"id": "musicbrainz:recording:rec-1", "item_type": "track", "title": "Hit (Remastered 2019)",
+              "artist": "Never Dull", "album": "Other"}]
+    assert annotate_item_statuses(items, db)[0]["status"] in ("available", "in_library")
+
+
+def test_top_track_owned_by_title_match(db):
+    _owned_track(db, None)
+    items = [{"id": "musicbrainz:recording:zzz", "item_type": "track", "title": "Hit",
+              "artist": "Never Dull", "album": "Other"}]
+    assert annotate_item_statuses(items, db)[0]["status"] in ("available", "in_library")
+    no_artist = [{**items[0], "artist": None}]
+    assert annotate_item_statuses(no_artist, db)[0]["status"] == "none"
