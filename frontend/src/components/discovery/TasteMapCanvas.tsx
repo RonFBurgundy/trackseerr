@@ -14,7 +14,9 @@ import {
   zoomAround,
   type DrawInput,
   type MapCamera,
+  type DrawnLabels,
   type MapViewport,
+  type PointerKind,
 } from './tasteMapRender';
 import { readUiScaleChoice, resolveUiScale } from '@/lib/uiScale';
 
@@ -73,6 +75,8 @@ export const TasteMapCanvas: React.FC<TasteMapCanvasProps> = ({
   const pointersRef = useRef<Map<number, PointerState>>(new Map());
   const tapRef = useRef<TapState | null>(null);
   const pinchRef = useRef<number | null>(null);
+  const labelsRef = useRef<DrawnLabels>({ artists: [], genres: [] });
+  const pressedRef = useRef<string | null>(null);
 
   const bounds = useMemo(() => genreBounds(genres), [genres]);
   const overview = useMemo(() => overviewKeys(artists), [artists]);
@@ -99,6 +103,8 @@ export const TasteMapCanvas: React.FC<TasteMapCanvasProps> = ({
       sprites: spritesRef.current,
       hotSprites: hotSpritesRef.current,
       textScale: resolveUiScale(readUiScaleChoice()),
+      pressedKey: pressedRef.current,
+      labelsOut: labelsRef.current,
     };
   }, [genres, artists, links, overview, selectedKey, selectedGenre]);
   const buildRef = useRef(buildInput);
@@ -209,6 +215,15 @@ export const TasteMapCanvas: React.FC<TasteMapCanvasProps> = ({
     return { x: e.clientX - rect.left, y: e.clientY - rect.top };
   };
 
+  const pointerKind = (e: React.PointerEvent<HTMLCanvasElement>): PointerKind =>
+    e.pointerType === 'touch' || e.pointerType === 'pen' ? e.pointerType : 'mouse';
+
+  const setPressed = (key: string | null): void => {
+    if (pressedRef.current === key) return;
+    pressedRef.current = key;
+    schedule();
+  };
+
   const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>): void => {
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -222,7 +237,11 @@ export const TasteMapCanvas: React.FC<TasteMapCanvasProps> = ({
     if (pointersRef.current.size === 1) {
       tapRef.current = { x: p.x, y: p.y, at: performance.now(), moved: false };
       pinchRef.current = null;
+      const input = buildRef.current();
+      const hit = input ? hitTest(input, p.x, p.y, pointerKind(e)) : null;
+      setPressed(hit?.kind === 'artist' ? hit.key : null);
     } else {
+      setPressed(null);
       if (tapRef.current) tapRef.current.moved = true;
       const [a, b] = [...pointersRef.current.values()];
       pinchRef.current = Math.hypot(a.x - b.x, a.y - b.y);
@@ -232,6 +251,15 @@ export const TasteMapCanvas: React.FC<TasteMapCanvasProps> = ({
   const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>): void => {
     const prev = pointersRef.current.get(e.pointerId);
     const cam = camRef.current;
+    if (!prev && e.pointerType === 'mouse') {
+      const input = buildRef.current();
+      if (input) {
+        const r = e.currentTarget.getBoundingClientRect();
+        const over = hitTest(input, e.clientX - r.left, e.clientY - r.top, 'mouse');
+        e.currentTarget.style.cursor = over?.kind === 'artist' ? 'pointer' : '';
+      }
+      return;
+    }
     if (!prev || !cam) return;
     const p = local(e);
     pointersRef.current.set(e.pointerId, p);
@@ -249,6 +277,7 @@ export const TasteMapCanvas: React.FC<TasteMapCanvasProps> = ({
     }
     if (tap && !tap.moved && Math.hypot(p.x - tap.x, p.y - tap.y) > TAP_SLOP_PX) tap.moved = true;
     if (tap?.moved) {
+      setPressed(null);
       movedRef.current = true;
       applyCamera({ ...cam, cx: cam.cx - (p.x - prev.x) / cam.scale, cy: cam.cy - (p.y - prev.y) / cam.scale });
     }
@@ -258,13 +287,14 @@ export const TasteMapCanvas: React.FC<TasteMapCanvasProps> = ({
     const p = local(e);
     pointersRef.current.delete(e.pointerId);
     pinchRef.current = null;
+    setPressed(null);
     const tap = tapRef.current;
     if (pointersRef.current.size > 0 || !tap) return;
     tapRef.current = null;
     if (cancelled || tap.moved || performance.now() - tap.at > TAP_MAX_MS) return;
     const input = buildRef.current();
     if (!input) return;
-    const hit = hitTest(input, p.x, p.y);
+    const hit = hitTest(input, p.x, p.y, pointerKind(e));
     if (hit?.kind === 'genre') {
       const island = genres.find((g) => g.name === hit.name);
       if (island) {

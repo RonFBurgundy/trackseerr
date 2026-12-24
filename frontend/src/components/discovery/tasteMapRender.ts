@@ -163,7 +163,26 @@ export interface DrawInput {
   hotSprites: readonly HTMLCanvasElement[];
   /** Text size multiplier from Account > Display (1 = 100%). */
   textScale: number;
+  /** Artist whose light or name is under a held pointer; drawn with a faint preview ring. */
+  pressedKey?: string | null;
+  /** Filled by drawMap with the label rects drawn this frame, so taps on names can be resolved. */
+  labelsOut?: DrawnLabels;
 }
+
+export interface DrawnArtistLabel extends LabelRect {
+  key: string;
+}
+
+export interface DrawnGenreLabel extends LabelRect {
+  name: string;
+}
+
+export interface DrawnLabels {
+  artists: DrawnArtistLabel[];
+  genres: DrawnGenreLabel[];
+}
+
+export type PointerKind = 'mouse' | 'touch' | 'pen';
 
 export function visibleArtists(input: DrawInput): TasteMapArtist[] {
   const zoom = input.cam.scale / input.fitScale;
@@ -438,6 +457,20 @@ function drawNames(ctx: CanvasRenderingContext2D, input: DrawInput, entries: rea
   }
 }
 
+/** Faint selection ring on the light a held pointer is about to pick. */
+function drawPressedRing(ctx: CanvasRenderingContext2D, input: DrawInput, shown: readonly TasteMapArtist[]): void {
+  if (!input.pressedKey || input.pressedKey === input.selectedKey) return;
+  const a = shown.find((x) => x.key === input.pressedKey);
+  if (!a) return;
+  const zoom = input.cam.scale / input.fitScale;
+  const { sx, sy } = toScreen(input.cam, input.view, a.x, a.y);
+  ctx.beginPath();
+  ctx.arc(sx, sy, lightRadius(a.weight, zoom) + 5, 0, Math.PI * 2);
+  ctx.strokeStyle = `rgba(${AMBER}, 0.54)`;
+  ctx.lineWidth = 1;
+  ctx.stroke();
+}
+
 /** Paint one frame. The canvas background and scan lines come from CSS, so this only draws the lights. */
 export function drawMap(ctx: CanvasRenderingContext2D, input: DrawInput): void {
   const { width, height, dpr } = input.view;
@@ -464,6 +497,15 @@ export function drawMap(ctx: CanvasRenderingContext2D, input: DrawInput): void {
   const keptNames = new Set<string>([...keptFirst, ...keptRest]);
   drawGenreLabels(ctx, input, genreItems, keptGenres);
   drawNames(ctx, input, entries, keptNames);
+  drawPressedRing(ctx, input, shown);
+  if (input.labelsOut) {
+    input.labelsOut.artists = entries
+      .filter((e) => e.picked || keptNames.has(e.a.key))
+      .map((e) => ({ key: e.a.key, ...rectOf(e.candidate) }));
+    input.labelsOut.genres = genreItems
+      .filter((it) => keptGenres.has(it.candidate.key))
+      .map((it) => ({ name: input.genres[Number(it.candidate.key)].name, ...rectOf(it.candidate) }));
+  }
   if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
 }
 
@@ -472,17 +514,34 @@ export type MapHit =
   | { kind: 'genre'; name: string }
   | null;
 
-/** What a tap at (sx, sy) landed on: the nearest light within reach, else the island under the finger, else nothing. */
-export function hitTest(input: DrawInput, sx: number, sy: number): MapHit {
+const NAME_PAD_PX = 4;
+const TOUCH_REACH_PX = 24;
+
+function insideRect(r: LabelRect, x: number, y: number, pad: number): boolean {
+  return x >= r.x - pad && x <= r.x + r.w + pad && y >= r.y - pad && y <= r.y + r.h + pad;
+}
+
+/** What a tap at (sx, sy) landed on: a drawn artist name, else the nearest light within reach (larger for touch and pen), else a drawn genre label, else the island under the finger, else nothing. */
+export function hitTest(input: DrawInput, sx: number, sy: number, pointer: PointerKind = 'mouse'): MapHit {
+  const labels = input.labelsOut;
+  if (labels) {
+    const name = labels.artists.find((l) => insideRect(l, sx, sy, NAME_PAD_PX));
+    if (name) return { kind: 'artist', key: name.key };
+  }
+  const baseReach = pointer === 'mouse' ? HIT_RADIUS_PX : TOUCH_REACH_PX;
   let best: { key: string; dist: number } | null = null;
   const zoom = input.cam.scale / input.fitScale;
   for (const a of visibleArtists(input)) {
     const p = toScreen(input.cam, input.view, a.x, a.y);
     const dist = Math.hypot(p.sx - sx, p.sy - sy);
-    const reach = Math.max(HIT_RADIUS_PX, lightRadius(a.weight, zoom));
+    const reach = Math.max(baseReach, lightRadius(a.weight, zoom));
     if (dist <= reach && (!best || dist < best.dist)) best = { key: a.key, dist };
   }
   if (best) return { kind: 'artist', key: best.key };
+  if (labels) {
+    const genre = labels.genres.find((l) => insideRect(l, sx, sy, NAME_PAD_PX));
+    if (genre) return { kind: 'genre', name: genre.name };
+  }
   let island: { name: string; ratio: number } | null = null;
   for (const g of input.genres) {
     const p = toScreen(input.cam, input.view, g.x, g.y);
