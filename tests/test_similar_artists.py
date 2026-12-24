@@ -190,7 +190,8 @@ def test_top_tracks_falls_back_to_deezer(db):
     assert out == [sa.TopTrack("Dz Song", "Seed Band", "Dz LP")]
 
 
-def test_artist_picture_from_top_recording(db):
+def test_artist_picture_from_top_recording(db, monkeypatch):
+    monkeypatch.setattr(sa, "artist_photo", lambda *a, **k: None)  # no Commons photo
     rows = [{"recording_name": "Song", "artist_name": "Seed Band", "caa_release_mbid": "rel", "caa_id": 55}]
     with patch.object(sa, "get_shared_enricher", return_value=_enricher()), patch.object(sa, "get_json", return_value=rows):
         assert sa.artist_picture(db, MagicMock(), "Seed Band", SEED) == "https://coverartarchive.org/release/rel/55-250.jpg"

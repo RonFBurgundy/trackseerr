@@ -210,6 +210,7 @@ It has since grown into its own project. It owes a lot to:
 - [MusicBrainz](https://musicbrainz.org) and the MetaBrainz Foundation, for the open music database behind every match.
 - BrainzMash, the community-run MusicBrainz mirror at `api.brainzmash.cc`, for fast metadata lookups and for letting TrackSeerr use it.
 - [Wikidata](https://www.wikidata.org) (CC0), for the genre family tree that lets TrackSeerr treat neighbouring genres like deep house and house as related.
+- [Wikimedia Commons](https://commons.wikimedia.org), for artist photos (each image keeps its own licence).
 
 A lot of what TrackSeerr does rests on libraries and services built by independent developers, often one person in their spare time. Thank you:
 

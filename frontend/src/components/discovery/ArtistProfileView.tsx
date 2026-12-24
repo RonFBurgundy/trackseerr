@@ -136,7 +136,7 @@ const ProfileHero: React.FC<HeroProps> = React.memo(({ profile, isAdmin, nativeM
       <div className="grid grid-cols-[7rem_minmax(0,1fr)] gap-x-3 p-2 sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-x-4 sm:p-4">
         <div className="relative flex h-28 w-28 items-center justify-center overflow-hidden rounded-[4px] border-2 border-[#e5a00d]/70 bg-[#1a1a1a] shadow-xl sm:h-36 sm:w-36">
           {artist.image_url ? (
-            <img src={artist.image_url} alt={artist.name} width={144} height={144} loading="lazy" decoding="async" className="absolute inset-0 h-full w-full object-cover" />
+            <img src={artist.image_url} alt={artist.name} title={artist.image_url.includes('commons.wikimedia.org') ? 'Photo: Wikimedia Commons' : undefined} width={144} height={144} loading="lazy" decoding="async" className="absolute inset-0 h-full w-full object-cover" />
           ) : (
             <User className="h-10 w-10 text-neutral-600" />
           )}
