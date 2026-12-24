@@ -8,6 +8,7 @@ import {
   ForMeFeed,
   ForMeRowView,
   PickArtistsModal,
+  TasteMapPanel,
   resolveItemStatus,
 } from '@/components/discovery';
 import type { UseDiscoveryReturn } from '@/hooks/useDiscovery';
@@ -17,6 +18,7 @@ import { useLibraryManager } from '@/hooks/useLibraryManager';
 import { useDiscoveryTrack } from '@/hooks/useDiscoveryTrack';
 import { useForMe } from '@/hooks/useForMe';
 import { useDiscoverFeedback } from '@/hooks/useDiscoverFeedback';
+import { useDiscoverViewMode, useTasteMap } from '@/hooks/useTasteMap';
 import { useFavoriteArtists } from '@/hooks/useFavoriteArtists';
 import { useNearbyShows } from '@/hooks/useConcerts';
 import { useToast } from '@/hooks/useToast';
@@ -26,6 +28,7 @@ import { errorMessage } from '@/services/apiClient';
 import {
   SearchBar,
   CassetteLoader,
+  SegmentedChoice,
   ToastBanner,
 } from '@/components/ui';
 import { PageFrame, RefreshBinding } from '@/components/layout';
@@ -53,6 +56,11 @@ export interface DiscoverViewProps {
 }
 
 const DISCOVER_HOME: DiscoverRoute = { tab: 'discover' };
+
+const VIEW_OPTIONS = [
+  { id: 'feed', label: 'Feed' },
+  { id: 'map', label: 'Map' },
+] as const;
 
 export const DiscoverView: React.FC<DiscoverViewProps> = ({
   discovery,
@@ -98,6 +106,9 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     }
   }, [skipFavorites, showToast, favorites.error]);
   const { hiddenArtists, hiddenGenres, sendFeedback } = useDiscoverFeedback(showToast);
+  const viewMode = useDiscoverViewMode(currentUserId);
+  const showMap = viewMode.mode === 'map';
+  const taste = useTasteMap(showMap && discovery.category === 'feed' && !route.artistId && !route.forMeRow, showToast);
   const forMe = useForMe(discovery.category === 'feed' && !route.artistId && !route.forMeRow, onDropOptimistic);
 
   const { category, query, refresh: refreshDiscovery } = discovery;
@@ -283,24 +294,39 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     );
   }
 
+  const mapActive = showMap && discovery.category === 'feed' && !route.forMeRow;
+
   return (
     <PageFrame
-      bodyClassName="space-y-6"
+      bodyClassName={mapActive ? 'gap-2' : 'space-y-6'}
+      scroll={!mapActive}
       ariaLabel="Discover results"
       actions={
-        <div className="max-w-lg">
-          <SearchBar
-            value={discovery.query}
-            onChange={(val) => {
-              if (!val) discovery.clearSearch();
-              else discovery.search(val);
-            }}
-            placeholder="Search albums, artists, or tracks..."
-          />
+        <div className="flex items-center gap-2">
+          <div className="min-w-0 max-w-lg flex-1">
+            <SearchBar
+              value={discovery.query}
+              onChange={(val) => {
+                if (!val) discovery.clearSearch();
+                else discovery.search(val);
+              }}
+              placeholder="Search albums, artists, or tracks..."
+            />
+          </div>
+          {discovery.category === 'feed' && !route.forMeRow && (
+            <SegmentedChoice
+              options={VIEW_OPTIONS}
+              value={viewMode.mode}
+              onChange={(id) => viewMode.setMode(id === 'map' ? 'map' : 'feed')}
+              ariaLabel="Discover view"
+              name="discover-view"
+              className="shrink-0 flex-nowrap"
+            />
+          )}
         </div>
       }
     >
-      {discovery.category === 'feed' && !route.forMeRow && <RefreshBinding onRefresh={async () => { await Promise.all([forMe.reload(), reloadShows()]); }} />}
+      {discovery.category === 'feed' && !route.forMeRow && !showMap && <RefreshBinding onRefresh={async () => { await Promise.all([forMe.reload(), reloadShows()]); }} />}
       {toastBanner}
       <PickArtistsModal
         isOpen={pickerEditOpen}
@@ -332,6 +358,16 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             onDropOptimistic={onDropOptimistic}
             refreshNonce={forMeRowRefreshNonce}
             isAdmin={isAdmin}
+          />
+        ) : showMap ? (
+          <TasteMapPanel
+            taste={taste}
+            hiddenArtists={hiddenArtists}
+            hiddenGenres={hiddenGenres}
+            isAdmin={isAdmin}
+            onOpenLibrary={(artistId) => onNavigate({ tab: 'library', sub: 'artists', detail: { artistId } })}
+            onOpenArtist={openArtist}
+            onFeedback={(item, kind, genre) => void sendFeedback(item, kind, genre)}
           />
         ) : (
           <ForMeFeed

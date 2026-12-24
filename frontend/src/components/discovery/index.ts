@@ -20,3 +20,6 @@ export * from './ListenBrainzStep';
 export * from './PickArtistsModal';
 export * from './PickArtistsBanner';
 export * from './TasteSetupLine';
+export * from './tasteMapRender';
+export * from './TasteMapCanvas';
+export * from './TasteMapPanel';

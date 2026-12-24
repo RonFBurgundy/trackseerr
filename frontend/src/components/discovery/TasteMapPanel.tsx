@@ -1,0 +1,196 @@
+import React, { useMemo } from 'react';
+import type { DiscoveryItem, TasteMapArtist, TasteMapWindow } from '@/types/models';
+import type { UseTasteMapReturn } from '@/hooks/useTasteMap';
+import type { CardFeedbackHandler } from '@/hooks/useDiscoverFeedback';
+import { capitalizeGenre } from '@/hooks/useDiscoverFeedback';
+import { CassetteLoader, MachinedCard, SegmentedChoice, TapeDeckButton } from '@/components/ui';
+import { TasteMapCanvas } from './TasteMapCanvas';
+
+const WINDOW_OPTIONS: ReadonlyArray<{ id: TasteMapWindow; label: string }> = [
+  { id: '30d', label: '30 days' },
+  { id: '365d', label: 'This year' },
+  { id: 'all', label: 'All time' },
+];
+
+function isWindow(id: string): id is TasteMapWindow {
+  return id === '30d' || id === '365d' || id === 'all';
+}
+
+/** A card-shaped stand-in for a map light, so the Discover feedback handler can treat it like any artist card. */
+function artistItem(artist: TasteMapArtist): DiscoveryItem {
+  return { id: artist.discovery_id ?? artist.key, title: artist.name, artist: artist.name, type: 'artist' };
+}
+
+export interface TasteMapPanelProps {
+  taste: UseTasteMapReturn;
+  /** Lowercased names / genres hidden this session; their lights and islands disappear at once. */
+  hiddenArtists: ReadonlySet<string>;
+  hiddenGenres: ReadonlySet<string>;
+  /** Library links render only for admins. */
+  isAdmin: boolean;
+  onOpenLibrary: (libraryArtistId: string) => void;
+  onOpenArtist: (discoveryId: string) => void;
+  onFeedback: CardFeedbackHandler;
+}
+
+/** Discover's Map view: window switch, legend, the canvas, and the card for what you tapped. */
+export const TasteMapPanel: React.FC<TasteMapPanelProps> = ({
+  taste,
+  hiddenArtists,
+  hiddenGenres,
+  isAdmin,
+  onOpenLibrary,
+  onOpenArtist,
+  onFeedback,
+}) => {
+  const { data, selection, setSelection, selectedArtist, selectedGenre } = taste;
+
+  const genres = useMemo(
+    () => (data?.genres ?? []).filter((g) => !hiddenGenres.has(g.name.trim().toLowerCase())),
+    [data, hiddenGenres],
+  );
+  const artists = useMemo(() => {
+    const shown = new Set(genres.map((g) => g.name));
+    return (data?.artists ?? []).filter(
+      (a) => shown.has(a.genre) && !hiddenArtists.has(a.name.trim().toLowerCase()),
+    );
+  }, [data, genres, hiddenArtists]);
+  const links = data?.links ?? [];
+
+  const ariaLabel = useMemo(() => {
+    const top = [...genres]
+      .sort((a, b) => b.weight - a.weight)
+      .slice(0, 3)
+      .map((g) => capitalizeGenre(g.name));
+    return top.length > 0
+      ? `Your taste map: ${top.join(', ')} are your biggest genres.`
+      : 'Your taste map is empty.';
+  }, [genres]);
+
+  const showArtist = selectedArtist && artists.some((a) => a.key === selectedArtist.key) ? selectedArtist : null;
+  const showGenre = selectedGenre && genres.some((g) => g.name === selectedGenre.name) ? selectedGenre : null;
+  const isEmpty = data !== null && genres.length === 0;
+
+  const hideArtist = (artist: TasteMapArtist): void => {
+    onFeedback(artistItem(artist), 'hide_artist');
+    setSelection(null);
+  };
+  const hideGenre = (name: string): void => {
+    onFeedback({ id: `genre:${name}`, title: name, type: 'artist' }, 'hide_genre', name);
+    setSelection(null);
+  };
+
+  return (
+    <section aria-label="Taste map" className="flex min-h-0 flex-1 flex-col gap-2">
+      <div className="flex flex-col gap-1">
+        <SegmentedChoice
+          options={WINDOW_OPTIONS}
+          value={taste.window}
+          onChange={(id) => {
+            if (isWindow(id)) taste.setWindow(id);
+          }}
+          ariaLabel="Map time window"
+          name="taste-map-window"
+        />
+        <p className="text-xs text-[var(--text-secondary)]">
+          Amber lights are your music. White points are artists to discover.
+        </p>
+      </div>
+      <div className="relative min-h-[320px] flex-1 overflow-hidden rounded-[4px] border border-[#222222] bg-[var(--bg-canvas)]">
+        {data !== null && !isEmpty && (
+          <>
+            <TasteMapCanvas
+              genres={genres}
+              artists={artists}
+              links={links}
+              selection={selection}
+              onSelect={setSelection}
+              ariaLabel={ariaLabel}
+            />
+            <span className="sr-only">The feed lists the same recommendations.</span>
+          </>
+        )}
+        {data === null && taste.isLoading && (
+          <div className="flex h-full items-center justify-center">
+            <CassetteLoader size="md" message="Drawing your map…" />
+          </div>
+        )}
+        {taste.error && !taste.isLoading && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-4 text-center">
+            <p className="font-mono text-xs text-red-300">{taste.error}</p>
+            <TapeDeckButton size="sm" onClick={taste.reload}>
+              Try again
+            </TapeDeckButton>
+          </div>
+        )}
+        {isEmpty && !taste.error && (
+          <div className="flex h-full items-center justify-center p-6 text-center font-mono text-sm text-neutral-500">
+            Play some music or pick artists in Make Discovery Yours, and your map will light up.
+          </div>
+        )}
+        {data !== null && taste.isLoading && (
+          <div className="pointer-events-none absolute right-2 top-2 font-mono text-micro uppercase tracking-wider text-[var(--text-muted)]">
+            Updating…
+          </div>
+        )}
+        {(showArtist || showGenre) && (
+          <div className="absolute inset-x-0 bottom-0 p-2 sm:right-auto sm:max-w-sm">
+            <MachinedCard className="space-y-2 p-3 shadow-[0_4px_16px_rgba(0,0,0,0.6)]">
+              {showArtist && (
+                <>
+                  <div className="min-w-0">
+                    <p className="break-words text-sm font-semibold text-white">{showArtist.name}</p>
+                    <p className="text-xs text-[var(--text-secondary)]">
+                      {capitalizeGenre(showArtist.genre)} · {showArtist.owned ? 'In your library' : 'To discover'}
+                    </p>
+                    {showArtist.reason && <p className="mt-1 break-words text-xs text-[var(--text-muted)]">{showArtist.reason}</p>}
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {showArtist.owned && isAdmin && showArtist.library_artist_id && (
+                      <TapeDeckButton size="sm" variant="amber" onClick={() => onOpenLibrary(String(showArtist.library_artist_id))}>
+                        Open in library
+                      </TapeDeckButton>
+                    )}
+                    {showArtist.discovery_id && (!showArtist.owned || !isAdmin || !showArtist.library_artist_id) && (
+                      <TapeDeckButton size="sm" variant="amber" onClick={() => onOpenArtist(String(showArtist.discovery_id))}>
+                        Open artist
+                      </TapeDeckButton>
+                    )}
+                    <TapeDeckButton size="sm" onClick={() => onFeedback(artistItem(showArtist), 'more_artist')}>
+                      More like this
+                    </TapeDeckButton>
+                    <TapeDeckButton size="sm" onClick={() => hideArtist(showArtist)}>
+                      Not for me
+                    </TapeDeckButton>
+                    <TapeDeckButton size="sm" onClick={() => setSelection(null)}>
+                      Close
+                    </TapeDeckButton>
+                  </div>
+                </>
+              )}
+              {showGenre && (
+                <>
+                  <div className="min-w-0">
+                    <p className="break-words text-sm font-semibold text-white">{capitalizeGenre(showGenre.name)}</p>
+                    <p className="text-xs text-[var(--text-secondary)]">Genre</p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <TapeDeckButton size="sm" variant="amber" onClick={() => void taste.likeGenre(showGenre.name)}>
+                      Like
+                    </TapeDeckButton>
+                    <TapeDeckButton size="sm" onClick={() => hideGenre(showGenre.name)}>
+                      Hide
+                    </TapeDeckButton>
+                    <TapeDeckButton size="sm" onClick={() => setSelection(null)}>
+                      Close
+                    </TapeDeckButton>
+                  </div>
+                </>
+              )}
+            </MachinedCard>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+};

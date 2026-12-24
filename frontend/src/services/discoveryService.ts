@@ -12,6 +12,8 @@ import type {
   ForMeFeed,
   ForMeRow,
   ForMeRowPage,
+  TasteMap,
+  TasteMapWindow,
 } from '@/types/models';
 import { isDiscoveryStatus } from '@/types/models';
 
@@ -122,4 +124,9 @@ export async function getArtistProfile(target: ArtistProfileTarget): Promise<Art
   else params.set('library_artist_id', target.libraryArtistId);
   const raw = await apiRequest<Schema<'ArtistProfileResponse'>>(`/api/discovery/artist-profile?${params.toString()}`);
   return normalizeProfile(raw);
+}
+
+/** The signed-in user's taste map (genre islands, artist lights, similarity links) for one profile window. */
+export async function getTasteMap(window: TasteMapWindow): Promise<TasteMap> {
+  return apiRequest<Schema<'TasteMap'>>(`/api/discovery/map?window=${window}`);
 }

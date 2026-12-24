@@ -1,0 +1,289 @@
+import React, { useCallback, useEffect, useMemo, useRef } from 'react';
+import type { TasteMapArtist, TasteMapGenre, TasteMapLink } from '@/types/models';
+import type { TasteMapSelection } from '@/hooks/useTasteMap';
+import {
+  buildGlowSprites,
+  clampCamera,
+  drawMap,
+  fitCamera,
+  genreBounds,
+  hitTest,
+  islandCamera,
+  overviewKeys,
+  zoomAround,
+  type DrawInput,
+  type MapCamera,
+  type MapViewport,
+} from './tasteMapRender';
+
+const TAP_SLOP_PX = 6;
+const TAP_MAX_MS = 500;
+const TWEEN_MS = 280;
+
+export interface TasteMapCanvasProps {
+  genres: readonly TasteMapGenre[];
+  artists: readonly TasteMapArtist[];
+  links: readonly TasteMapLink[];
+  selection: TasteMapSelection | null;
+  onSelect: (selection: TasteMapSelection | null) => void;
+  ariaLabel: string;
+}
+
+interface PointerState {
+  x: number;
+  y: number;
+}
+
+interface TapState {
+  x: number;
+  y: number;
+  at: number;
+  moved: boolean;
+}
+
+function prefersReducedMotion(): boolean {
+  return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+/**
+ * The night-city canvas: genre islands as faint amber haze, owned artists as additive amber lights, artists to
+ * discover as cool-white points. Pointer events drive pan, pinch and tap; frames are drawn on demand.
+ * The camera lives in a ref so switching the time window keeps your place.
+ */
+export const TasteMapCanvas: React.FC<TasteMapCanvasProps> = ({
+  genres,
+  artists,
+  links,
+  selection,
+  onSelect,
+  ariaLabel,
+}) => {
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const spritesRef = useRef<HTMLCanvasElement[]>([]);
+  const viewRef = useRef<MapViewport>({ width: 0, height: 0, dpr: 1 });
+  const camRef = useRef<MapCamera | null>(null);
+  const fitRef = useRef<number>(1);
+  const movedRef = useRef<boolean>(false);
+  const frameRef = useRef<number | null>(null);
+  const tweenRef = useRef<number | null>(null);
+  const pointersRef = useRef<Map<number, PointerState>>(new Map());
+  const tapRef = useRef<TapState | null>(null);
+  const pinchRef = useRef<number | null>(null);
+
+  const bounds = useMemo(() => genreBounds(genres), [genres]);
+  const overview = useMemo(() => overviewKeys(artists), [artists]);
+  const selectedKey = selection?.kind === 'artist' ? selection.key : null;
+  const selectedGenre = selection?.kind === 'genre' ? selection.name : null;
+
+  const fittedRef = useRef<boolean>(false);
+  const boundsRef = useRef(bounds);
+  boundsRef.current = bounds;
+
+  const buildInput = useCallback((): DrawInput | null => {
+    const cam = camRef.current;
+    if (!cam || viewRef.current.width === 0) return null;
+    return {
+      genres,
+      artists,
+      links,
+      overview,
+      selectedKey,
+      selectedGenre,
+      cam,
+      fitScale: fitRef.current,
+      view: viewRef.current,
+      sprites: spritesRef.current,
+    };
+  }, [genres, artists, links, overview, selectedKey, selectedGenre]);
+  const buildRef = useRef(buildInput);
+  buildRef.current = buildInput;
+
+  const schedule = useCallback((): void => {
+    if (frameRef.current !== null) return;
+    frameRef.current = window.requestAnimationFrame(() => {
+      frameRef.current = null;
+      const ctx = canvasRef.current?.getContext('2d');
+      const input = buildRef.current();
+      if (ctx && input) drawMap(ctx, input);
+    });
+  }, []);
+
+  const applyCamera = useCallback(
+    (next: MapCamera): void => {
+      camRef.current = clampCamera(next, fitRef.current, boundsRef.current);
+      schedule();
+    },
+    [schedule],
+  );
+
+  const tweenTo = useCallback(
+    (target: MapCamera): void => {
+      const from = camRef.current;
+      if (tweenRef.current !== null) window.cancelAnimationFrame(tweenRef.current);
+      tweenRef.current = null;
+      if (!from || prefersReducedMotion()) {
+        applyCamera(target);
+        return;
+      }
+      const start = performance.now();
+      const step = (now: number): void => {
+        const t = Math.min((now - start) / TWEEN_MS, 1);
+        const e = 1 - (1 - t) ** 3;
+        applyCamera({
+          cx: from.cx + (target.cx - from.cx) * e,
+          cy: from.cy + (target.cy - from.cy) * e,
+          scale: from.scale * (target.scale / from.scale) ** e,
+        });
+        tweenRef.current = t < 1 ? window.requestAnimationFrame(step) : null;
+      };
+      tweenRef.current = window.requestAnimationFrame(step);
+    },
+    [applyCamera],
+  );
+
+  // Size the backing store to the box (device-pixel aware) and keep the fit while the user has not moved the camera.
+  useEffect(() => {
+    const wrap = wrapRef.current;
+    const canvas = canvasRef.current;
+    if (!wrap || !canvas) return;
+    spritesRef.current = buildGlowSprites();
+    const measure = (): void => {
+      const rect = wrap.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      viewRef.current = { width: Math.max(Math.floor(rect.width), 0), height: Math.max(Math.floor(rect.height), 0), dpr };
+      canvas.width = Math.max(Math.floor(rect.width * dpr), 1);
+      canvas.height = Math.max(Math.floor(rect.height * dpr), 1);
+      const fit = fitCamera(boundsRef.current, viewRef.current);
+      fitRef.current = fit.scale;
+      if (!camRef.current || !movedRef.current) camRef.current = fit;
+      schedule();
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(wrap);
+    return () => {
+      observer.disconnect();
+      if (frameRef.current !== null) window.cancelAnimationFrame(frameRef.current);
+      if (tweenRef.current !== null) window.cancelAnimationFrame(tweenRef.current);
+      frameRef.current = null;
+      tweenRef.current = null;
+    };
+  }, [schedule]);
+
+  // Every data or selection change redraws; the first non-empty layout also fits the camera to the islands.
+  useEffect(() => {
+    if (!fittedRef.current && genres.length > 0 && viewRef.current.width > 0) {
+      const fit = fitCamera(bounds, viewRef.current);
+      fitRef.current = fit.scale;
+      camRef.current = fit;
+      fittedRef.current = true;
+    }
+    schedule();
+  }, [bounds, genres.length, buildInput, schedule]);
+
+  // Wheel zoom needs a non-passive listener so the page does not scroll under the map.
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const onWheel = (e: WheelEvent): void => {
+      e.preventDefault();
+      const cam = camRef.current;
+      if (!cam) return;
+      const rect = canvas.getBoundingClientRect();
+      movedRef.current = true;
+      applyCamera(zoomAround(cam, viewRef.current, e.clientX - rect.left, e.clientY - rect.top, Math.exp(-e.deltaY * 0.0015)));
+    };
+    canvas.addEventListener('wheel', onWheel, { passive: false });
+    return () => canvas.removeEventListener('wheel', onWheel);
+  }, [applyCamera]);
+
+  const local = (e: React.PointerEvent<HTMLCanvasElement>): PointerState => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  };
+
+  const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>): void => {
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const p = local(e);
+    pointersRef.current.set(e.pointerId, p);
+    if (tweenRef.current !== null) window.cancelAnimationFrame(tweenRef.current);
+    tweenRef.current = null;
+    if (pointersRef.current.size === 1) {
+      tapRef.current = { x: p.x, y: p.y, at: performance.now(), moved: false };
+      pinchRef.current = null;
+    } else {
+      if (tapRef.current) tapRef.current.moved = true;
+      const [a, b] = [...pointersRef.current.values()];
+      pinchRef.current = Math.hypot(a.x - b.x, a.y - b.y);
+    }
+  };
+
+  const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>): void => {
+    const prev = pointersRef.current.get(e.pointerId);
+    const cam = camRef.current;
+    if (!prev || !cam) return;
+    const p = local(e);
+    pointersRef.current.set(e.pointerId, p);
+    const tap = tapRef.current;
+    if (pointersRef.current.size >= 2) {
+      const [a, b] = [...pointersRef.current.values()];
+      const dist = Math.hypot(a.x - b.x, a.y - b.y);
+      const last = pinchRef.current;
+      pinchRef.current = dist;
+      if (last && last > 0 && dist > 0) {
+        movedRef.current = true;
+        applyCamera(zoomAround(cam, viewRef.current, (a.x + b.x) / 2, (a.y + b.y) / 2, dist / last));
+      }
+      return;
+    }
+    if (tap && !tap.moved && Math.hypot(p.x - tap.x, p.y - tap.y) > TAP_SLOP_PX) tap.moved = true;
+    if (tap?.moved) {
+      movedRef.current = true;
+      applyCamera({ ...cam, cx: cam.cx - (p.x - prev.x) / cam.scale, cy: cam.cy - (p.y - prev.y) / cam.scale });
+    }
+  };
+
+  const endPointer = (e: React.PointerEvent<HTMLCanvasElement>, cancelled: boolean): void => {
+    const p = local(e);
+    pointersRef.current.delete(e.pointerId);
+    pinchRef.current = null;
+    const tap = tapRef.current;
+    if (pointersRef.current.size > 0 || !tap) return;
+    tapRef.current = null;
+    if (cancelled || tap.moved || performance.now() - tap.at > TAP_MAX_MS) return;
+    const input = buildRef.current();
+    if (!input) return;
+    const hit = hitTest(input, p.x, p.y);
+    if (hit?.kind === 'genre') {
+      const island = genres.find((g) => g.name === hit.name);
+      if (island) {
+        movedRef.current = true;
+        tweenTo(islandCamera(island, viewRef.current, fitRef.current));
+      }
+    }
+    onSelect(hit);
+  };
+
+  return (
+    <div ref={wrapRef} className="absolute inset-0 overflow-hidden bg-[var(--bg-canvas)]">
+      <canvas
+        ref={canvasRef}
+        role="img"
+        aria-label={ariaLabel}
+        className="absolute inset-0 h-full w-full cursor-grab touch-none active:cursor-grabbing"
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={(e) => endPointer(e, false)}
+        onPointerCancel={(e) => endPointer(e, true)}
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0"
+        style={{
+          backgroundImage: 'repeating-linear-gradient(to bottom, rgba(255,255,255,0.03) 0px, rgba(255,255,255,0.03) 1px, transparent 1px, transparent 3px)',
+        }}
+      />
+    </div>
+  );
+};

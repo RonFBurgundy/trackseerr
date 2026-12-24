@@ -163,3 +163,4 @@ export * from './useConcerts';
 export * from './useFavoriteArtists';
 export * from './useTasteSettings';
 export * from './useDiscoverFeedback';
+export * from './useTasteMap';

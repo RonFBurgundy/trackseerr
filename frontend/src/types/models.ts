@@ -54,6 +54,12 @@ export type ForMeRow = Omit<Schema<'ForMeRow'>, 'items'> & { items: DiscoveryIte
 
 export type ForMeSetup = Schema<'ForMeSetup'>;
 
+export type TasteMap = Schema<'TasteMap'>;
+export type TasteMapGenre = Schema<'TasteMapGenre'>;
+export type TasteMapArtist = Schema<'TasteMapArtist'>;
+export type TasteMapLink = Schema<'TasteMapLink'>;
+export type TasteMapWindow = '30d' | '365d' | 'all';
+
 export type ForMeFeed = Omit<Schema<'ForMeFeed'>, 'rows'> & { rows: ForMeRow[] };
 
 export type ForMeRowPage = Omit<Schema<'ForMeRowPage'>, 'items'> & { items: DiscoveryItem[] };
