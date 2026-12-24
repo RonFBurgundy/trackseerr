@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from typing import Any, Collection, Literal, Optional, Sequence
+from typing import Any, Callable, Collection, Literal, Optional, Sequence
 
 import requests
 
@@ -219,8 +219,14 @@ def score_candidates(
     similar_memo: Optional[dict[str, list[SimilarArtist]]] = None,
     max_seeds: int = 20,
     per_seed: int = 60,
+    drop: Optional[Callable[[set[str]], set[str]]] = None,
+    min_picks: Optional[int] = None,
 ) -> list[Pick]:
-    """Rank artists similar to the seeds, gated to the listener's genre lanes."""
+    """Rank artists similar to the seeds, gated to the listener's genre lanes.
+
+    ``drop`` maps the candidates' clean names to the ones to discard (e.g. already owned) before the
+    cut-off and genre lookups; ``min_picks`` is the lane-gate relax threshold (default ``limit // 2``).
+    """
     used = _seed_weights(_select_seeds(seeds, view, max_seeds))
     hidden = set(view.hidden_artists) if view else set()
     blocked = {clean_library_name(n) for n, _w in used} | set(exclude) | hidden
@@ -230,6 +236,9 @@ def score_candidates(
         if found is not None:
             pools[name] = found
     cands = sorted(_gather(used, pools, blocked), key=lambda c: (-c.pre_rank, c.art.name.lower()))
+    if drop is not None and cands:
+        gone = drop({clean_library_name(c.art.name) for c in cands})
+        cands = [c for c in cands if clean_library_name(c.art.name) not in gone]
     cands = cands[: max(limit * 3, 40)]
     ctx = _Ctx(
         db, view, _MODE_MULTIPLIERS.get(mode, _MODE_MULTIPLIERS["balanced"]),
@@ -237,14 +246,15 @@ def score_candidates(
         genre_memo if genre_memo is not None else {},
         library_only=cache_only,
     )
-    return _rank(cands, ctx, limit)
+    return _rank(cands, ctx, limit, limit // 2 if min_picks is None else min_picks)
 
 
-def _rank(cands: list[_Cand], ctx: _Ctx, limit: int) -> list[Pick]:
+def _rank(cands: list[_Cand], ctx: _Ctx, limit: int, min_picks: Optional[int] = None) -> list[Pick]:
     looked = [(c, ctx.genres(c.art.name, c.art.mbid), _supporting_keys(c, ctx)) for c in cands]
     picks = [p for c, g, sk in looked if (p := _rate(c, g, sk, ctx, False))]
-    if len(picks) < limit // 2:
-        logger.info("recommend: lane gate left %d of %d wanted picks; relaxing it", len(picks), limit)
+    wanted = limit // 2 if min_picks is None else min_picks
+    if len(picks) < wanted:
+        logger.info("recommend: lane gate left %d of %d wanted picks; relaxing it", len(picks), wanted)
         picks = [p for c, g, sk in looked if (p := _rate(c, g, sk, ctx, True))]
     return _sorted(picks, limit)
 

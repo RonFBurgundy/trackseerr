@@ -1289,6 +1289,28 @@ def test_genre_rows_built_for_top_genres(db: Database, config: Config, user: dic
     assert genre_rows[0]["items"][0]["genres"] == ["Trip Hop"]
 
 
+def test_genre_rows_survive_owned_heavy_pool(db: Database, config: Config, user: dict, monkeypatch) -> None:
+    owned = [f"Owned {i}" for i in range(200)]
+    _genre_setup(db, user, monkeypatch, {"Seed 4": []})
+    table = {n: ["Rock"] for n in owned}
+    table.update({"Trippy": ["Trip Hop"], **{f"Seed {n}": ["Trip Hop"] for n in range(1, 5)}})
+    lookup = lambda _db, name, mbid=None: list(table.get(name, []))  # noqa: E731
+    monkeypatch.setattr(for_me, "artist_genres", lookup)
+    monkeypatch.setattr("trackseerr.artist_genres.artist_genres", lookup)
+    monkeypatch.setattr("trackseerr.taste_profile.artist_genres", lookup)
+    monkeypatch.setattr("trackseerr.discovery_feedback.artist_genres", lookup)
+    for i, n in enumerate(owned):
+        db.upsert_library_artist({"id": f"lib-{i}", "name": n})
+    sims = [
+        SimilarArtist(name=n, mbid=None, score=0.9, source="listenbrainz", deezer_id=str(100 + i))
+        for i, n in enumerate(owned)
+    ] + [SimilarArtist(name="Trippy", mbid=None, score=0.1, source="listenbrainz", deezer_id="2")]
+    _set_similar(monkeypatch, lambda _db, _d, name, mbid=None, limit=20, config=None, cache_only=False: sims if name == "Seed 4" else [])
+    rows = for_me.build_rows(db, config, MagicMock(), user)
+    genre_rows = [r for r in rows if r["key"].startswith("genre:")]
+    assert genre_rows and [i["artist"] for i in genre_rows[0]["items"]] == ["Trippy"]
+
+
 def test_hidden_genre_gets_no_row(db: Database, config: Config, user: dict, monkeypatch) -> None:
     _genre_setup(db, user, monkeypatch, {"Seed 4": ["Rocker", "Trippy"]})
     db.add_discovery_feedback(user["id"], "hide_genre", "Trip Hop")
@@ -1409,7 +1431,7 @@ def test_genre_rows_use_scored_pool_order(db: Database, user: dict, monkeypatch)
     rows = for_me._build_genre_rows(db, MagicMock(), profile, view, set(), None)
     assert [i["artist"] for i in rows[0]["items"]] == ["Second Pick", "First Pick"]
     kwargs = scored.call_args.kwargs
-    assert kwargs["mode"] == "balanced" and kwargs["limit"] == 150
+    assert kwargs["mode"] == "balanced" and kwargs["limit"] == 400
 
 
 def test_row_ctx_memo_shared_across_rows(db: Database, config: Config, user: dict, monkeypatch) -> None:

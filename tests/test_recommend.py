@@ -177,3 +177,29 @@ def test_family_only_scores_less_than_exact():
     picks = _by_name(_run(world, [("A", 1.0)], limit=2))
     assert picks["Exact"].parts.genre_fit == 12
     assert picks["Family"].parts.genre_fit == 6
+
+
+def test_drop_applied_before_limit():
+    names = [f"Owned{i}" for i in range(6)] + ["New1", "New2"]
+    world = _World({"A": [_sim(n, 0.9 - i * 0.01) for i, n in enumerate(names)]}, {"A": ["rock"]})
+    seen = []
+
+    def drop(cleans):
+        seen.append(set(cleans))
+        return {c for c in cleans if c.startswith("owned")}
+
+    picks = _run(world, [("A", 1.0)], limit=2, drop=drop)
+    assert sorted(p.name for p in picks) == ["New1", "New2"]
+    assert len(seen) == 1 and "new1" in seen[0]
+    assert not any(n.startswith("Owned") for n in world.genre_calls)
+
+
+def test_min_picks_controls_relax():
+    world = _World(
+        {"A": [_sim("Off1"), _sim("Off2"), _sim("Rock1")]},
+        {"A": ["rock"], "Off1": ["jazz"], "Off2": ["jazz"], "Rock1": ["rock"]},
+    )
+    strict = _run(world, [("A", 1.0)], limit=100, min_picks=1)
+    assert [p.name for p in strict] == ["Rock1"]
+    relaxed = _run(world, [("A", 1.0)], limit=100)
+    assert len(relaxed) == 3
