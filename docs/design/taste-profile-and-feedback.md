@@ -1,6 +1,6 @@
 # Taste Profile & Discovery Feedback
 
-**Status:** Backlog (#54) · **Order:** five phases, each shippable on its own · **Depends on:** #53 (Deezer shutdown prep)
+**Status:** Built on dev 2026-12-24 (all five phases; see "As built" at the end) · **Depends on:** #53 (Deezer shutdown prep)
 
 ## Why
 
@@ -215,3 +215,15 @@ line from phase 4.
 - No downloads triggered by feedback.
 - No percentage "match" scores.
 - No new Discover page or new card style.
+
+## As built (2026-12-24)
+
+Where the build differs from the plan above:
+
+- **No stored clean-genre column.** Clean genres are computed when needed (`tag_options.clean_genres`, `artist_genres.artist_genres`) from the bundled MusicBrainz genre list, so no migration rewrites library rows.
+- **Taste profile is computed, not stored.** `taste_profile.build_taste_profile` runs once per Discover build; the snapshot caches the result.
+- **Favorite artists have no MusicBrainz ID column yet.** `similar_artists` looks the ID up from the name (cached).
+- **Cards must open an artist page**, which today only accepts Deezer or iTunes ids, so recommendations that resolve to neither are dropped. Opening artist pages by MusicBrainz ID belongs with #53.
+- **ListenBrainz love/hate sync from track cards is not built.** It needs the recording ID on track cards; left for a follow-up.
+- **Shows**: TrackSeerr only stores shows for library artists, so phase 5 ranks and explains those (`show_taste.annotate_shows`, `sort=for_you`) rather than finding shows by new artists. Support acts appear only when the listing provider sends a lineup.
+- **Popularity bias**: ListenBrainz similar artists lean popular (Radiohead → The Beatles, Pink Floyd). Watch whether Discover feels generic; damping popular names is the next tuning step.

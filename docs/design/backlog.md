@@ -113,7 +113,7 @@ contributions. Priority: P1 = user-facing bug or data risk, P2 = noticeable fric
     **open decision** = drop Deezer playlist import or move to the unofficial GraphQL/ARL path (fragile, advised
     against). Revisit when Deezer firms up the date.
 
-54. **P2 · Taste profile & discovery feedback** (Ron, 2026-12-24). Every Discover row and every tailored mix's
+54. **P2 · Taste profile & discovery feedback** (Ron, 2026-12-24) — **built on dev 2026-12-24**; follow-ups: ListenBrainz love/hate from track cards, MBID artist pages (#53), popularity damping. Every Discover row and every tailored mix's
     discovery half comes from Deezer related artists, which go away with Deezer's API (#53). Replace that source,
     then make Discover steerable and explain itself. Linking ListenBrainz (already under Scrobbling) unlocks the full
     version; shared similarity data stays open to everyone. See [taste-profile-and-feedback.md](taste-profile-and-feedback.md).

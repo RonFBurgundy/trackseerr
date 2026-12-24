@@ -12,11 +12,19 @@ heading becomes the version and date.
 ## [Unreleased]
 
 ### Added
+- Discover and Tailored Mixes now find similar artists through ListenBrainz and MusicBrainz first, so they keep working when Deezer's public API shuts down. Last.fm is only used as a last resort, and only if you've set a Last.fm key.
+- "Make Discovery Yours" now has three steps: pick artists, pick the genres you like or want hidden, and connect ListenBrainz. You can change all three later in Account.
+- Every Discover card has a ⋯ menu: **More like {artist}**, **Not for me**, and **Hide {genre}**. Hidden artists and genres disappear from your Discover and your mixes only, and never block searching or requesting. Undo them under **Customize rows**.
+- Discover has new rows built from your genres ("Because you listen to post-punk"), and each card says why it's there, such as "Like Radiohead" or "Member of Radiohead".
+- Tailored mixes can focus on genres or leave genres out, from the new **Genres** section on each mix.
+- Upcoming shows on Discover are ordered by your taste, say why each one is there, and list support acts when the listing has them.
 - New tag options under Settings > Media Management > Audio Tagging: year tag from the first release or from your edition, featured artists in the artist or the title, genre tags from MusicBrainz, sort tags (The Smiths under S), and ID3v2.3 for older iPods and car stereos. The original release date is now always saved too.
 - Library Self-Heal now fixes tags it is sure about each week, such as the original release date and the featured-artist style, on files AcoustID has confirmed. Albums whose files come from a different edition are listed in Needs review instead. Turn it off with **Let Self-Heal fix tags**.
 - Featured artists can now go in file names as "Song (feat. B)" with the new **Add to the title** naming option.
 
 ### Fixed
+- Tapping a row to read its full text now wraps long titles onto more lines instead of running off the screen (download queue and every other list using the same rows).
+- The "excluded genres" setting on tailored mixes was saved but never applied; it works now.
 - With the default featured-artist setting, featured artists were left out of file names and tags, because MusicBrainz lists them in the artist credit rather than the song title. Pick **Add to the title** or **Add to the artist** to keep them.
 - Library Self-Heal no longer slows to hours when a batch of saved MusicBrainz lookups expires at once; those lookups are now kept for 90-180 days.
 - Custom format names show again next to their scores when editing a quality profile.
