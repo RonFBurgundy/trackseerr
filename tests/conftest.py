@@ -129,6 +129,17 @@ def _gateway_session_status_allows_by_default(request, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _reset_listenbrainz_auth_between_tests():
+    """The ListenBrainz admin-token memo and its 401/429 cool-down are process-global: a test that trips the
+    cool-down would make every later listenbrainz_recommendations() call return [] without fetching."""
+    from trackseerr import listenbrainz_auth
+
+    listenbrainz_auth.reset()
+    yield
+    listenbrainz_auth.reset()
+
+
+@pytest.fixture(autouse=True)
 def _reset_mb_governors_between_tests():
     """Resets module-level host governors between tests so tests don't leak pacing or pause state."""
     from trackseerr.clients.mbid_enricher import _reset_governors

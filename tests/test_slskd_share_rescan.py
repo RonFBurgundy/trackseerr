@@ -36,12 +36,31 @@ class FakeClock:
         self.now += minutes * MIN
 
 
+class _InertTimer:
+    """Stand-in for threading.Timer: records the delay but never runs, so tests drive fire_if_due() by hand."""
+
+    def __init__(self, interval, function, *a, **k) -> None:
+        self.interval = interval
+        self.function = function
+        self.daemon = True
+        self.name = ""
+
+    def start(self) -> None:
+        pass
+
+    def cancel(self) -> None:
+        pass
+
+
 @pytest.fixture
 def clock():
+    # The debouncer arms a real daemon Timer whose delay comes from the fake clock (often 0s), so a timer thread
+    # can fire fire_if_due() before the test's own call and swallow the True it asserts on. Keep timers inert.
     c = FakeClock()
-    rescan.reset_for_tests(c)
-    yield c
-    rescan.reset_for_tests()
+    with patch.object(rescan.threading, "Timer", _InertTimer):
+        rescan.reset_for_tests(c)
+        yield c
+        rescan.reset_for_tests()
 
 
 @pytest.fixture
