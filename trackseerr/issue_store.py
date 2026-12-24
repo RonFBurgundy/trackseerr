@@ -210,7 +210,9 @@ class IssueStoreMixin:
 
     def count_library_health_findings(self) -> int:
         with self.reader() as conn:
-            row = conn.execute("SELECT COUNT(*) FROM library_health_findings WHERE dismissed = 0").fetchone()
+            row = conn.execute(
+                "SELECT COUNT(*) FROM library_health_findings WHERE dismissed = 0 AND kind != 'edition_mismatch'"
+            ).fetchone()
         return int(row[0]) if row else 0
 
     def delete_library_health_finding_by_path(self, path: str, kind: Optional[str] = None) -> int:

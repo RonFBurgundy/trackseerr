@@ -1444,6 +1444,7 @@ def _note_edition_hold(
     edition_albums: dict[str, dict[str, Any]],
     res: dict[str, Any],
     reason_fields: list[str],
+    confirmed: bool = False,
 ) -> None:
     """Groups a held file under its album for the edition-mismatch finding."""
     album = res["album"]
@@ -1457,13 +1458,21 @@ def _note_edition_hold(
             "album_title": album.get("title"),
             "artist_name": artist.get("name"),
             "album_path": folder,
+            "release_group_id": album.get("mb_release_group_id"),
             "file_count": 0,
             "_fields": set(),
+            "_release_ids": set(),
+            "_all_confirmed": True,
             "sample": [],
         }
         edition_albums[str(album["id"])] = entry
     entry["file_count"] += 1
     entry["_fields"].update(reason_fields)
+    current_release = next(
+        (str(d.get("current") or "").strip() for d in res["diffs"] if d.get("field") == "musicbrainz_albumid"), ""
+    )
+    entry["_release_ids"].add(current_release or None)
+    entry["_all_confirmed"] = entry["_all_confirmed"] and confirmed
     if len(entry["sample"]) < 3:
         wanted = next((d for d in res["diffs"] if d["field"] in reason_fields), None)
         if wanted is not None:
@@ -1505,22 +1514,26 @@ def _safe_to_write(
     edition_albums: dict[str, dict[str, Any]],
 ) -> bool:
     """True when every change is safe and the song is confirmed; otherwise counts the hold (and groups edition ones)."""
-    verdict, reason_fields = classify_retag(
-        res["diffs"], confirmed=_retag_confirmed(db, f, t, res["diffs"], fp_row)
+    confirmed = _retag_confirmed(db, f, t, res["diffs"], fp_row)
+    same_release = bool(res["album"].get("mb_release_id")) and not any(
+        d.get("field") == "musicbrainz_albumid" for d in res["diffs"]
     )
+    verdict, reason_fields = classify_retag(res["diffs"], confirmed=confirmed, same_release=same_release)
     if verdict == VERDICT_SAFE:
         return True
     held[verdict] += 1
     if verdict == VERDICT_EDITION:
-        _note_edition_hold(edition_albums, res, reason_fields)
+        _note_edition_hold(edition_albums, res, reason_fields, confirmed)
     return False
 
 
 def _finalize_edition_findings(edition_albums: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for entry in edition_albums.values():
-        item = {k: v for k, v in entry.items() if k != "_fields"}
+        item = {k: v for k, v in entry.items() if not k.startswith("_")}
         item["fields"] = sorted(entry["_fields"])
+        ids = entry["_release_ids"]
+        item["relink_release_id"] = next(iter(ids)) if len(ids) == 1 and entry["_all_confirmed"] and None not in ids else None
         out.append(item)
     return out
 

@@ -23,6 +23,7 @@ heading becomes the version and date.
 - Featured artists can now go in file names as "Song (feat. B)" with the new **Add to the title** naming option.
 
 ### Fixed
+- Library Self-Heal listed hundreds of albums as "edition mismatch" when only track numbers, track counts or MusicBrainz track IDs were out of date. With **Let Self-Heal fix tags** on, it now fixes those itself, and switches an album to the edition its files come from when every file agrees and AcoustID has confirmed them (same album only). What's left stays in Needs review and no longer counts toward the attention badge.
 - An artist's genres were kept in alphabetical order instead of by how many MusicBrainz voters chose them, so the "primary genre" tag option could write the wrong genre. Genres are now ranked by votes; library artists pick up the new order on their next metadata refresh, and Retag writes it to files.
 - Tapping a row to read its full text now wraps long titles onto more lines instead of running off the screen (download queue and every other list using the same rows).
 - The "excluded genres" setting on tailored mixes was saved but never applied; it works now.

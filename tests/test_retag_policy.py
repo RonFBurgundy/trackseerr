@@ -111,3 +111,26 @@ def test_unknown_field_is_review() -> None:
 
 def test_review_even_when_unconfirmed() -> None:
     assert classify_retag([_d("artist", "A", "B")], confirmed=False)[0] == "review"
+
+
+def test_same_release_numbers_safe() -> None:
+    diffs = [_d("tracknumber", "4", "5"), _d("totaltracks", "13", "15"), _d("discnumber", "1", "2"), _d("totaldiscs", "1", "2")]
+    assert classify_retag(diffs, confirmed=True, same_release=True)[0] == "safe"
+
+
+def test_same_release_trackid_safe() -> None:
+    assert classify_retag([_d("musicbrainz_trackid", "a", "b"), _d("date", "2011", "1999")], confirmed=True, same_release=True)[0] == "safe"
+
+
+def test_different_release_still_edition() -> None:
+    assert classify_retag([_d("musicbrainz_albumid", "a", "b")], confirmed=True, same_release=True)[0] == "edition"
+    assert classify_retag([_d("tracknumber", "4", "5")], confirmed=True)[0] == "edition"
+
+
+def test_same_release_unconfirmed_stays_unconfirmed() -> None:
+    assert classify_retag([_d("tracknumber", "4", "5")], confirmed=False, same_release=True) == ("unconfirmed", [])
+
+
+def test_manual_retag_preview_unchanged() -> None:
+    # same_release defaults to False, so the unflagged call keeps the old verdicts
+    assert classify_retag([_d("tracknumber", "4", "5")], confirmed=True) == ("edition", ["tracknumber"])

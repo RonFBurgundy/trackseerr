@@ -795,3 +795,11 @@ def test_mapping_save_reloads_registry(client, db, config, music):
     finally:
         registry._reset_for_tests()
 
+
+
+def test_badge_count_excludes_edition_mismatch(db: Database) -> None:
+    rows = [{"album_id": "a1", "album_title": "T", "artist_name": "A", "album_path": "/m/a", "file_count": 2,
+             "fields": ["musicbrainz_albumid"], "sample": []}]
+    assert lh.record_edition_mismatch_findings(db, rows, "2026-01-01T00:00:00+00:00") == 1
+    assert len(db.list_library_health_findings()) == 1
+    assert db.count_library_health_findings() == 0

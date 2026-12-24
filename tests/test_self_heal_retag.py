@@ -51,11 +51,20 @@ def _read(path: Path, key: str) -> list[str]:
     return list(FLAC(path).get(key, []))
 
 
+class _FakeEnricher:
+    def __init__(self, release_ids: list[str]) -> None:
+        self.release_ids = release_ids
+
+    def get_release_group_releases(self, rg: str) -> list[dict[str, Any]]:
+        return [{"id": r} for r in self.release_ids]
+
+
 def _patch_heal(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(artist_repair, "run_repair_and_match", lambda d, run, **kw: setattr(run, "message", "repair"))
     monkeypatch.setattr(lsh, "safe_rename_file_ids", lambda d: [])
     monkeypatch.setattr(lsh, "apply_renames", lambda d, ids, srv: {"renamed_count": 0, "blocked_count": 0, "errors": []})
     monkeypatch.setattr(lsh, "get_media_server", lambda cfg: None)
+    monkeypatch.setattr(lsh, "get_shared_enricher", lambda d: _FakeEnricher([]))
 
 
 def _cfg() -> Config:
@@ -77,13 +86,13 @@ def test_verified_by_recording_id_gets_missing_originaldate(db: Database, tmp_pa
 
 def test_edition_mismatch_not_written_and_reported(db: Database, tmp_path: Path) -> None:
     path = _seed_tagged(db, tmp_path)
-    _edit(path, tracknumber="5", originaldate=None, originalyear=None)
+    _edit(path, musicbrainz_albumid="other-release", originaldate=None, originalyear=None)
 
     res = retag_library(db, safe_only=True)
 
     assert res["retagged"] == 0
     assert res["held_edition"] == 1
-    assert _read(path, "tracknumber") == ["5"]
+    assert _read(path, "musicbrainz_albumid") == ["other-release"]
     assert _read(path, "originaldate") == []
     (finding,) = res["edition_findings"]
     assert finding["album_id"] == "alb-1"
@@ -91,9 +100,9 @@ def test_edition_mismatch_not_written_and_reported(db: Database, tmp_path: Path)
     assert finding["artist_name"] == "Daft Punk"
     assert finding["album_path"] == str(path.parent)
     assert finding["file_count"] == 1
-    assert finding["fields"] == ["tracknumber"]
-    assert finding["sample"][0]["field"] == "tracknumber"
-    assert finding["sample"][0]["current"] == "5"
+    assert finding["fields"] == ["musicbrainz_albumid"]
+    assert finding["sample"][0]["field"] == "musicbrainz_albumid"
+    assert finding["sample"][0]["current"] == "other-release"
 
 
 def test_unconfirmed_file_not_written(db: Database, tmp_path: Path) -> None:
@@ -120,7 +129,7 @@ def test_review_change_not_written(db: Database, tmp_path: Path) -> None:
 
 def test_full_retag_still_writes_edition_mismatch(db: Database, tmp_path: Path) -> None:
     path = _seed_tagged(db, tmp_path)
-    _edit(path, tracknumber="5")
+    _edit(path, musicbrainz_albumid="other-release")
 
     res = retag_library(db, safe_only=False)
 
@@ -134,7 +143,7 @@ def test_self_heal_off_writes_nothing_and_keeps_findings(
 ) -> None:
     path = _seed_tagged(db, tmp_path)
     _patch_heal(monkeypatch)
-    _edit(path, tracknumber="5")
+    _edit(path, musicbrainz_albumid="other-release")
     run_self_heal(db, _cfg(), RunHandle())
     assert len(db.list_library_health_findings()) == 1
 
@@ -154,7 +163,7 @@ def test_self_heal_on_records_finding_then_clears_after_fix(
 ) -> None:
     path = _seed_tagged(db, tmp_path)
     _patch_heal(monkeypatch)
-    _edit(path, tracknumber="5")
+    _edit(path, musicbrainz_albumid="other-release")
 
     run = RunHandle()
     run_self_heal(db, _cfg(), run)
@@ -167,7 +176,7 @@ def test_self_heal_on_records_finding_then_clears_after_fix(
     assert finding["path"] == str(path.parent)
     assert finding["detail"]["album_id"] == "alb-1"
 
-    _edit(path, tracknumber="1")
+    _edit(path, musicbrainz_albumid="mbid-album-1")
     run_self_heal(db, _cfg(), RunHandle())
     assert db.list_library_health_findings() == []
 
@@ -190,7 +199,7 @@ def test_self_heal_lidarr_mode_skips_retag_stage(
 ) -> None:
     path = _seed_tagged(db, tmp_path)
     _patch_heal(monkeypatch)
-    _edit(path, tracknumber="5")
+    _edit(path, musicbrainz_albumid="other-release")
     run_self_heal(db, _cfg(), RunHandle())
     db.update_media_management_settings({"library_mode": "lidarr"})
     monkeypatch.setattr(
@@ -225,3 +234,70 @@ def test_edition_findings_param_type(db: Database) -> None:
     assert record_edition_mismatch_findings(db, rows, "2026-01-01T00:00:00+00:00") == 1
     assert record_edition_mismatch_findings(db, [], "2026-01-02T00:00:00+00:00") == 0
     assert db.list_library_health_findings() == []
+
+
+def _heal_with_group(monkeypatch: pytest.MonkeyPatch, release_ids: list[str]) -> list[tuple[str, str]]:
+    calls: list[tuple[str, str]] = []
+    monkeypatch.setattr(lsh, "get_shared_enricher", lambda d: _FakeEnricher(release_ids))
+    monkeypatch.setattr(lsh, "apply_edition", lambda d, e, album_id, release_id: calls.append((album_id, release_id)) or {})
+    return calls
+
+
+def test_selfheal_relinks_confirmed_same_group_edition(
+    db: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _seed_tagged(db, tmp_path)
+    _patch_heal(monkeypatch)
+    calls = _heal_with_group(monkeypatch, ["other-release"])
+    _edit(path, musicbrainz_albumid="other-release")
+    run = RunHandle()
+    run_self_heal(db, _cfg(), run)
+    assert calls == [("alb-1", "other-release")]
+    assert db.list_library_health_findings() == []
+    assert "relinked_editions=1" in (run.message or "")
+
+
+def test_selfheal_no_relink_across_release_groups(db: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = _seed_tagged(db, tmp_path)
+    _patch_heal(monkeypatch)
+    calls = _heal_with_group(monkeypatch, ["something-else"])
+    _edit(path, musicbrainz_albumid="other-release")
+    run_self_heal(db, _cfg(), RunHandle())
+    assert calls == []
+    assert len(db.list_library_health_findings()) == 1
+
+
+def test_selfheal_no_relink_when_files_disagree(db: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _patch_heal(monkeypatch)
+    calls = _heal_with_group(monkeypatch, ["r1", "r2"])
+    findings = [
+        {"album_id": "alb-1", "album_title": "D", "release_group_id": "rg", "relink_release_id": None}
+    ]
+    remaining, relinked = lsh._relink_confirmed_editions(db, findings)
+    assert (remaining, relinked, calls) == (findings, 0, [])
+
+
+def test_selfheal_no_relink_when_tag_switch_off(db: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = _seed_tagged(db, tmp_path)
+    _patch_heal(monkeypatch)
+    calls = _heal_with_group(monkeypatch, ["other-release"])
+    db.update_media_management_settings({"self_heal_retag": False})
+    _edit(path, musicbrainz_albumid="other-release")
+    run_self_heal(db, _cfg(), RunHandle())
+    assert calls == []
+
+
+def test_unconfirmed_edition_not_marked_for_relink(db: Database, tmp_path: Path) -> None:
+    path = _seed_tagged(db, tmp_path, recording_id=False)
+    _edit(path, musicbrainz_albumid="other-release")
+    res = retag_library(db, safe_only=True)
+    (finding,) = res["edition_findings"]
+    assert finding["relink_release_id"] is None
+
+
+def test_same_release_numbers_written_by_selfheal(db: Database, tmp_path: Path) -> None:
+    path = _seed_tagged(db, tmp_path)
+    _edit(path, tracknumber="5")
+    res = retag_library(db, safe_only=True)
+    assert res["retagged"] == 1 and res["edition_findings"] == []
+    assert _read(path, "tracknumber") == ["1"]

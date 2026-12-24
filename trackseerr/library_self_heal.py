@@ -8,8 +8,10 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 from trackseerr.api.routes.library.tagging import apply_renames, retag_library, safe_rename_file_ids
+from trackseerr.album_editions import apply_edition
 from trackseerr.library_health import record_edition_mismatch_findings, resolve_confident_weak_findings
 from trackseerr.library_manager import get_library_mode
+from trackseerr.mb_metadata_store import get_shared_enricher
 from trackseerr.media_servers import get_media_server
 from trackseerr.missing_file_cleanup import prune_missing_file_records
 from trackseerr.redaction import redact_text, safe_exc
@@ -87,6 +89,41 @@ def run_self_heal(db: Any, config: Any, run: Any) -> None:
     _run_retag_stage(db, config, run, total_stages, total_stages)
 
 
+def _relink_confirmed_editions(db: Any, findings: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int]:
+    """Pins the release the files already carry when every file agrees, all are confirmed and it is in the album's
+    release group. Returns ``(findings still needing review, relinks done)``."""
+    remaining: list[dict[str, Any]] = []
+    relinked = 0
+    enricher: Any = None
+    group_cache: dict[str, set[str]] = {}
+    for finding in findings:
+        release_id = finding.get("relink_release_id")
+        group_id = str(finding.get("release_group_id") or "")
+        if not release_id or not group_id:
+            remaining.append(finding)
+            continue
+        try:
+            if enricher is None:
+                enricher = get_shared_enricher(db)
+            if group_id not in group_cache:
+                group_cache[group_id] = {
+                    str(r.get("id") or "") for r in (enricher.get_release_group_releases(group_id) or [])
+                }
+            if release_id not in group_cache[group_id]:
+                remaining.append(finding)
+                continue
+            apply_edition(db, enricher, str(finding["album_id"]), str(release_id))
+        except (ValueError, sqlite3.Error, OSError) as exc:
+            logger.warning("LibrarySelfHeal could not relink album %s: %s", finding.get("album_id"), safe_exc(exc))
+            remaining.append(finding)
+            continue
+        relinked += 1
+        logger.info(
+            "LibrarySelfHeal relinked %r to release %s (files already carry it)", finding.get("album_title"), release_id
+        )
+    return remaining, relinked
+
+
 def _run_retag_stage(db: Any, config: Any, run: Any, stage: int, total: int) -> None:
     """Final stage: safe, confirmed retags; edition mismatches are recorded as Library Health findings."""
     run.set_stage(stage, total, "Fixing tags")
@@ -103,14 +140,16 @@ def _run_retag_stage(db: Any, config: Any, run: Any, stage: int, total: int) -> 
     if run.should_stop():
         run.message = f"{run.message or ''}; retags: stopped early (findings left unchanged)"
         return
+    findings, relinked = _relink_confirmed_editions(db, list(res.get("edition_findings") or []))
     try:
-        record_edition_mismatch_findings(db, list(res.get("edition_findings") or []), started)
+        record_edition_mismatch_findings(db, findings, started)
     except sqlite3.Error as exc:
         logger.warning("LibrarySelfHeal could not record edition findings: %s", safe_exc(exc))
     run.message = (
         f"{run.message or ''}; retags: fixed={int(res.get('retagged', 0))} "
         f"held_edition={int(res.get('held_edition', 0))} held_review={int(res.get('held_review', 0))} "
-        f"unconfirmed={int(res.get('unconfirmed', 0))} errors={int(res.get('errors', 0))}"
+        f"unconfirmed={int(res.get('unconfirmed', 0))} errors={int(res.get('errors', 0))} "
+        f"relinked_editions={relinked}"
     )
 
 

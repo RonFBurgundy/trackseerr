@@ -19,6 +19,8 @@ _EMPTY_OR_EDITION = frozenset({"tracknumber", "totaltracks", "discnumber", "tota
 _EMPTY_OR_EDITION_IDS = frozenset({"musicbrainz_trackid", "musicbrainz_albumid", "musicbrainz_releasegroupid"})
 _EMPTY_OR_REVIEW_IDS = frozenset({"musicbrainz_artistid", "musicbrainz_albumartistid"})
 
+_SAME_RELEASE_SAFE = frozenset({"tracknumber", "totaltracks", "discnumber", "totaldiscs", "musicbrainz_trackid", "date"})
+
 _SAFE = "safe"
 _EDITION = "edition"
 _REVIEW = "review"
@@ -40,9 +42,15 @@ def _year(value: str) -> str:
     return value[:4] if len(value) >= 4 and value[:4].isdigit() else ""
 
 
-def _field_class(field: str, current: str, proposed: str) -> str:
-    """Classifies one differing field as safe, edition (wrong edition suspected) or review."""
+def _field_class(field: str, current: str, proposed: str, same_release: bool = False) -> str:
+    """Classifies one differing field as safe, edition (wrong edition suspected) or review.
+
+    ``same_release`` means the file already carries the linked release id, so numbering, track-id and date
+    differences are stale tags rather than another edition.
+    """
     if field in _ALWAYS_SAFE:
+        return _SAFE
+    if same_release and field in _SAME_RELEASE_SAFE:
         return _SAFE
     if field == "artist":
         if not current or primary_artist(proposed).casefold() == primary_artist(current).casefold():
@@ -64,7 +72,9 @@ def _field_class(field: str, current: str, proposed: str) -> str:
     return _REVIEW
 
 
-def classify_retag(diffs: list[dict[str, Any]], *, confirmed: bool) -> tuple[str, list[str]]:
+def classify_retag(
+    diffs: list[dict[str, Any]], *, confirmed: bool, same_release: bool = False
+) -> tuple[str, list[str]]:
     """Returns ``(verdict, reason_fields)`` for a file's tag diffs.
 
     ``edition`` wins over ``review``; both beat ``safe``. All-safe diffs are ``safe`` only when the song is
@@ -76,7 +86,7 @@ def classify_retag(diffs: list[dict[str, Any]], *, confirmed: bool) -> tuple[str
     review: list[str] = []
     for diff in diffs:
         field = str(diff.get("field") or "")
-        cls = _field_class(field, _text(diff.get("current")), _text(diff.get("proposed")))
+        cls = _field_class(field, _text(diff.get("current")), _text(diff.get("proposed")), same_release)
         if cls == _EDITION:
             edition.append(field)
         elif cls == _REVIEW:
