@@ -329,3 +329,80 @@ def test_gems_row_event_mirrors_to_gem_events(env) -> None:
     key = clean_library_name("Cool Band")
     assert env.db.gem_event_counts("u1")[key] == {"shown": 1, "opened": 1}
     assert env.db.conn.execute("SELECT COUNT(*) FROM user_discover_events WHERE row_key = 'gems'").fetchone()[0] == 2
+
+
+# -- one "likes" system: More like this = favourite = media-server rating ------------------------------------------
+
+
+def _more(env, name="Never Dull"):
+    return env.tc.post("/api/account/taste/feedback", json={"kind": "more_artist", "name": name}, headers=env.alice)
+
+
+def test_more_like_adds_favourite(env) -> None:
+    env.db.replace_favorite_artists("u1", [{"name": "Other", "rating": 5}])
+    r = _more(env)
+    assert r.status_code == 200 and r.json()["effect"]["favourite_added"] is True
+    assert [(a["name"], a["rating"]) for a in env.db.list_favorite_artists("u1")] == [("Other", 5), ("Never Dull", 4)]
+
+
+def test_more_like_keeps_higher_rating(env) -> None:
+    env.db.replace_favorite_artists("u1", [{"name": "Never Dull", "rating": 5}])
+    r = _more(env, "never dull")
+    assert r.json()["effect"]["favourite_added"] is False
+    assert [a["rating"] for a in env.db.list_favorite_artists("u1")] == [5]
+
+
+def test_more_like_sends_rating_when_shared(env, monkeypatch) -> None:
+    from trackseerr import favorite_ratings
+
+    env.db.upsert_library_artist({"id": "nd", "name": "Never Dull"})
+    env.db.set_share_favorite_ratings("u1", True)
+    sent = MagicMock(return_value={"servers": {}, "names": {}})
+    monkeypatch.setattr(favorite_ratings, "send_favorite_rating", sent)
+    monkeypatch.setattr(favorite_ratings, "rating_servers", lambda _c: [{"name": "Plex"}])
+    r = _more(env)
+    assert r.json()["effect"]["rating_sent_to"] == ["Plex"]
+    sent.assert_called_once()
+    assert sent.call_args.args[2:] == ("u1", "Never Dull")
+
+
+def test_more_like_no_rating_when_not_shared(env, monkeypatch) -> None:
+    from trackseerr import favorite_ratings
+
+    env.db.upsert_library_artist({"id": "nd", "name": "Never Dull"})
+    sent = MagicMock()
+    monkeypatch.setattr(favorite_ratings, "send_favorite_rating", sent)
+    monkeypatch.setattr(favorite_ratings, "rating_servers", lambda _c: [{"name": "Plex"}])
+    r = _more(env)
+    assert r.json()["effect"]["rating_sent_to"] == []
+    sent.assert_not_called()
+
+
+def test_removing_favourite_clears_more_like(env) -> None:
+    _more(env)
+    _more(env, "Abba")
+    r = env.tc.put("/api/account/favorite-artists", json={"artists": [{"name": "Abba", "rating": 4}]}, headers=env.alice)
+    assert r.status_code == 200
+    fb = env.db.list_discovery_feedback("u1")
+    assert [m["name"] for m in fb["more_artist"]] == ["Abba"]
+
+
+def test_not_for_me_removes_favourite(env) -> None:
+    _more(env)
+    r = env.tc.post("/api/account/taste/feedback", json={"kind": "hide_artist", "name": "Never Dull"}, headers=env.alice)
+    assert r.status_code == 200
+    assert env.db.list_favorite_artists("u1") == []
+    assert env.db.list_discovery_feedback("u1")["more_artist"] == []
+
+
+def test_feedback_effect_counts(env, monkeypatch) -> None:
+    from trackseerr.api.routes import account
+
+    sims = [SimpleNamespace(name=f"S{i}") for i in range(14)]
+    monkeypatch.setattr(account, "similar_artists", lambda *_a, **kw: sims if kw.get("cache_only") else [])
+    up = _more(env).json()["effect"]
+    assert up["lifted"] == 14 and up["hidden"] == 0
+    down = env.tc.post("/api/account/taste/feedback", json={"kind": "hide_artist", "name": "Abba"}, headers=env.alice).json()
+    assert down["effect"]["hidden"] == 14 and down["effect"]["lifted"] == 0 and down["effect"]["favourite_added"] is False
+    genre = env.tc.post("/api/account/taste/feedback", json={"kind": "like_genre", "name": "rock"}, headers=env.alice).json()
+    assert genre["effect"]["lifted"] == 0 and genre["effect"]["hidden"] == 0

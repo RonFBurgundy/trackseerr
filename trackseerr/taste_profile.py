@@ -69,14 +69,20 @@ def _add_listens(
             acc.add(str(row.get("artist") or ""), math.log1p(int(row.get("plays") or 0)) * factor)
 
 
-def _add_favorites(db: Any, user_id: str, acc: _Weights) -> None:
+def _add_favorites(db: Any, user_id: str, acc: _Weights) -> dict[str, float]:
+    """Adds the picks and returns each one's weight by clean name (so More like this on a pick counts once)."""
     try:
         favorites = db.list_favorite_artists(user_id)
     except sqlite3.Error as exc:
         logger.warning("Taste profile could not read favorites for user %s: %s", user_id, exc)
-        return
+        return {}
+    weights: dict[str, float] = {}
     for fav in favorites:
-        acc.add(str(fav.get("name") or ""), float(fav.get("rating") or 0) * _FAVORITE_FACTOR)
+        name = str(fav.get("name") or "")
+        weight = float(fav.get("rating") or 0) * _FAVORITE_FACTOR
+        acc.add(name, weight)
+        weights[clean_library_name(name)] = weight
+    return weights
 
 
 def _performer_name(performer: Any) -> str:
@@ -123,10 +129,11 @@ def _artist_weights(
 ) -> _Weights:
     acc = _Weights()
     _add_listens(db, user_id, now, acc, windows)
-    _add_favorites(db, user_id, acc)
+    fav_weights = _add_favorites(db, user_id, acc)
     _add_saved_shows(db, user_id, now, acc)
     for name in view.more_artists:
-        acc.add(name, _MORE_LIKE_THIS_BONUS)
+        # More like this also makes a favourite; keep the larger of the two weights rather than adding both.
+        acc.add(name, max(0.0, _MORE_LIKE_THIS_BONUS - fav_weights.get(clean_library_name(name), 0.0)))
     if not acc.weights:
         _library_fallback(db, acc)
     for clean in view.hidden_artists:

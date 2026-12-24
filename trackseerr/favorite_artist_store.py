@@ -68,6 +68,60 @@ class FavoriteArtistStoreMixin:
                 raise
         return self.list_favorite_artists(user_id)
 
+    def add_favorite_artist(self, user_id: str, name: str, mbid: Optional[str] = None, rating: int = 4) -> bool:
+        """Add one pick without touching the rest of the list; True when it is new.
+
+        A pick that already exists keeps its rating unless ``rating`` is higher. ``mbid`` is accepted for callers that
+        have one but picks are stored by name, so it is not saved. A full list (50) refuses a new pick (returns False).
+        """
+        display = str(name or "").strip()
+        clean = clean_library_name(display)
+        if not clean:
+            return False
+        rating = max(1, min(5, int(rating)))
+        with self._lock:
+            try:
+                row = self.conn.execute(
+                    "SELECT rating FROM user_favorite_artists WHERE user_id = ? AND clean_name = ?", (str(user_id), clean)
+                ).fetchone()
+                if row is not None:
+                    if rating > int(row[0]):
+                        self.conn.execute(
+                            "UPDATE user_favorite_artists SET rating = ? WHERE user_id = ? AND clean_name = ?",
+                            (rating, str(user_id), clean),
+                        )
+                        self.conn.commit()
+                    return False
+                count, top = self.conn.execute(
+                    "SELECT COUNT(*), COALESCE(MAX(position), -1) FROM user_favorite_artists WHERE user_id = ?",
+                    (str(user_id),),
+                ).fetchone()
+                if int(count) >= MAX_FAVORITE_ARTISTS:
+                    return False
+                self.conn.execute(
+                    "INSERT INTO user_favorite_artists "
+                    "(user_id, artist_name, clean_name, deezer_id, image_url, position, rating) "
+                    "VALUES (?, ?, ?, '', '', ?, ?)",
+                    (str(user_id), display, clean, int(top) + 1, rating),
+                )
+                self.conn.commit()
+            except sqlite3.Error:
+                self.conn.rollback()
+                raise
+        return True
+
+    def remove_favorite_artist(self, user_id: str, name: str) -> bool:
+        """Drop one pick by name (server ratings already sent are never cleared); True when a row was removed."""
+        clean = clean_library_name(name)
+        if not clean:
+            return False
+        with self._lock:
+            cur = self.conn.execute(
+                "DELETE FROM user_favorite_artists WHERE user_id = ? AND clean_name = ?", (str(user_id), clean)
+            )
+            self.conn.commit()
+            return cur.rowcount > 0
+
     def mark_onboarding_done(self, user_id: str) -> None:
         with self._lock:
             self.conn.execute(
