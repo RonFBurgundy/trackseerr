@@ -95,8 +95,15 @@ Three weightings of the same parts, chosen per row, not a user setting at first:
   filtering change.
 - Similar-artist lists are already cached (`similar_artists:v2:*`); genre lookups are memoised per build. No new
   network calls in this part.
-- **Done when:** on the dev copy, for Ron's account, the first 20 Discover picks have ≥ 90% genre overlap with
-  their seed (count before/after), and no row loses more than a third of its items to the lane gate.
+- **Genre families (added after measuring):** exact MusicBrainz genre keys are too strict. On the dev copy only 26%
+  of Ron's current picks share an exact top-3 genre with their seed, and good picks fail (Bad Religion for The
+  Offspring: "hardcore punk" vs "pop punk"). The lane gate therefore matches on exact genre *or* genre family
+  (`artist_genres.genre_family`: punk, metal, hip hop, soul, electronic, … then broad rock/pop/indie), top 5 genres.
+- **Seed weights** come straight from the taste profile, which already weights "more like this" (+4), favourites
+  (rating × 1.5), saved shows and recent listens; the table above is expressed through those, normalised to 0.5–1.5.
+- **Done when:** on the dev copy, for Ron's account, the share of artist picks whose genres (exact or family) match
+  their seed rises clearly from the baseline (26% exact-key on 2026-12-24; script in the handoff notes), spot checks
+  of dropped picks show they were off-genre, and no row loses more than a third of its items to the lane gate.
 
 ## Part 2 — real popularity and a "Hidden gems" row
 
@@ -112,11 +119,12 @@ Three weightings of the same parts, chosen per row, not a user setting at first:
 
 ## Part 3 — song recommendations from listeners like you
 
-- ListenBrainz collaborative filtering (`/1/cf/recommendation/user/{username}/recording`) — we already call it for
-  the "ListenBrainz recommendations" playlist (`listening_playlists.listenbrainz_recommendations`, ~line 309). Reuse
-  that fetch and its metadata lookup; cache per user for 24 h.
+- ListenBrainz collaborative filtering (`/1/cf/recommendation/user/{username}/recording`) — already fetched by
+  `listening_playlists.listenbrainz_recommendations` (~line 309) and already shown as the Discover track row
+  "Recommended for you" (`for_me.build_rows_with_meta`). Part 3 adds the missing uses below; cache per user 24 h.
 - Use it in three places:
-  - a Discover track row **"Picked by listeners like you"** (drop hidden artists/genres, drop owned tracks);
+  - rename the existing "Recommended for you" row to **"Picked by listeners like you"** and make it honour hidden
+    artists/genres;
   - tailored mixes: CF recordings become a discovery source alongside similar-artist tracks, preferred when the
     user has a ListenBrainz username;
   - the scorer: artists that appear in the user's CF recordings get a CF bonus.
