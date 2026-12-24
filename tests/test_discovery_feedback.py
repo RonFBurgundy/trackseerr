@@ -245,7 +245,7 @@ def test_feedback_filters_snapshot_immediately(db, monkeypatch) -> None:
     account._rebuild_for_me(db, MagicMock(), MagicMock(), {"id": "u1"})
     snap = for_me.load_snapshot(db, "u1")
     assert [i["title"] for i in snap["rows"][0]["items"]] == ["Keep"]
-    assert snap["meta"] == {"spotlight_history": ["x"]}
+    assert snap["meta"] == {"spotlight_history": ["x"], "version": for_me.SNAPSHOT_VERSION}
 
 
 def test_audit_24_rebuild_survives_http_and_import_errors(db, monkeypatch) -> None:
