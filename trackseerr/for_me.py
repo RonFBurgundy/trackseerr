@@ -1041,7 +1041,7 @@ def _build_similar_row(
 
 _GENRE_ROW_COUNT = 2
 _GENRE_SEED_COUNT = 20
-_GENRE_POOL_LIMIT = 400
+_GENRE_POOL_LIMIT = 150
 
 
 def _build_genre_row(
@@ -1123,7 +1123,7 @@ def _build_gems_row(
     seeds = list(profile.artists[:_GENRE_SEED_COUNT])
     seed_clean = {clean_library_name(s) for s, _w in seeds if clean_library_name(s)}
     pool = _scored_rels(
-        db, discovery, seeds, ctx, mode="deeper", exclude=seed_clean | seen_clean, limit=ROW_LIMIT * 3,
+        db, discovery, seeds, ctx, mode="deeper", exclude=seed_clean | seen_clean, limit=ROW_LIMIT * 2,
         min_picks=ROW_LIMIT, popularity=True,
     )
     counts = sorted(int(r["listeners"]) for r in pool if r.get("listeners") is not None)

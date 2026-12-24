@@ -7,6 +7,7 @@ answers 401 or 429 the callers pause ListenBrainz for a while and use their othe
 from __future__ import annotations
 
 import logging
+import sqlite3
 import threading
 import time
 from typing import Any, Optional
@@ -53,7 +54,11 @@ def service_headers(db: Any) -> dict[str, str]:
         if _token_memo is not None and now - _token_memo[0] < TOKEN_MEMO_SECONDS:
             token = _token_memo[1]
             return {"Authorization": f"Token {token}"} if token else {}
-    token = _find_token(db)
+    try:
+        token = _find_token(db)
+    except sqlite3.Error as exc:
+        logger.warning("listenbrainz_auth: could not read the saved token: %s", type(exc).__name__)
+        return {}
     with _lock:
         _token_memo = (now, token)
     return {"Authorization": f"Token {token}"} if token else {}

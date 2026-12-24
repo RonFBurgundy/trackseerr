@@ -188,7 +188,7 @@ def _discovery_by_seed(
     ``mbids`` (when given) is filled with ``clean artist name -> mbid`` for the sources that carry one."""
     similar = score_candidates(
         db, discovery, [(seed, 1.0)], view=view, mode="close", limit=RELATED_PER_SEED,
-        config=app_config, per_seed=RELATED_FETCH_LIMIT,
+        config=app_config, per_seed=RELATED_FETCH_LIMIT, prepool=12,
     )
     if not similar and not include_seed:
         logger.debug("Tailored mix: no similar artists for seed '%s'", seed)

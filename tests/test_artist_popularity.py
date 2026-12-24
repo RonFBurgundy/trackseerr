@@ -107,3 +107,10 @@ def test_listener_counts_429_starts_cooldown(db):
     with patch.object(ap.requests, "post", return_value=resp):
         assert ap.listener_counts(db, ["m1"]) == {}
     assert listenbrainz_auth.cooling_down()
+
+
+def test_connection_error_stops_remaining_batches(db):
+    mbids = [f"m{i}" for i in range(250)]
+    with patch.object(ap.requests, "post", side_effect=requests.ConnectionError("down")) as post:
+        assert ap.listener_counts(db, mbids) == {}
+    assert post.call_count == 1

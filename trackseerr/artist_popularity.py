@@ -67,6 +67,8 @@ def listener_counts(db: Any, mbids: Collection[str]) -> dict[str, int]:
             response = getattr(exc, "response", None)
             listenbrainz_auth.note_failure(getattr(response, "status_code", None))
             logger.warning("artist_popularity: ListenBrainz popularity request failed: %s", exc)
+            if response is None:
+                break  # connection/parse failure: do not retry every remaining batch in this call
             continue
         for mbid in batch:
             users = found.get(mbid)

@@ -299,7 +299,7 @@ def test_audit_1_cache_only_never_touches_network(db):
 
 def test_audit_3_top_tracks_failure_gets_short_negative_entry(db):
     with patch.object(sa, "get_shared_enricher", return_value=_enricher()), patch.object(
-        sa, "get_json", side_effect=ImportListError("down")
+        sa, "get_json", side_effect=ImportListError("limited", status=429)
     ):
         assert sa._cached_listenbrainz_top(db, SEED, 5) == []
     hit, payload = MbMetadataStore(db).get(f"lb_top_tracks:v1:{SEED}")
@@ -310,11 +310,11 @@ def test_audit_3_top_tracks_failure_gets_short_negative_entry(db):
     from datetime import datetime
 
     ttl = (datetime.fromisoformat(row["expires_at"]) - datetime.fromisoformat(row["fetched_at"])).total_seconds()
-    assert 6 * 3600 <= ttl <= 6 * 3600 * 1.16
+    assert 20 * 60 - 1 <= ttl <= 20 * 60 + 1
 
 
 def test_top_tracks_failure_negative_cached(db):
-    http = MagicMock(side_effect=ImportListError("down"))
+    http = MagicMock(side_effect=ImportListError("down", status=429))
     with patch.object(sa, "get_shared_enricher", return_value=_enricher()), patch.object(sa, "get_json", http):
         sa._cached_listenbrainz_top(db, SEED, 5)
         sa._cached_listenbrainz_top(db, SEED, 5)
@@ -355,3 +355,36 @@ def test_audit_20_top_tracks_cache_shared_across_limits(db):
         assert len(sa._cached_listenbrainz_top(db, SEED, 5)) == 5
         assert len(sa._cached_listenbrainz_top(db, SEED, 10)) == 8
     assert http.call_count == 1
+
+
+def _ttl(db, key):
+    from datetime import datetime
+
+    row = db.conn.execute(
+        "SELECT fetched_at, expires_at FROM mb_metadata_cache WHERE cache_key = ?", (key,)
+    ).fetchone()
+    return (datetime.fromisoformat(row["expires_at"]) - datetime.fromisoformat(row["fetched_at"])).total_seconds()
+
+
+def test_cooldown_skip_not_cached_long(db):
+    listenbrainz_auth.note_failure(429)
+    related = [{"mbid": "rel-1", "name": "Related", "relation": "member"}]
+    # empty result while LB is paused: never a negative entry
+    assert _run(db, mbid=SEED, http=_lb([])) == []
+    hit, _p = MbMetadataStore(db).get(f"similar_artists:v2:{SEED}")
+    assert not hit
+    # non-empty partial result: cached, but only for the degraded TTL
+    enricher = _enricher(related=related)
+    out = _run(db, mbid=SEED, http=_lb([]), enricher=enricher)
+    assert [a.name for a in out] == ["Related"]
+    assert _ttl(db, f"similar_artists:v2:{SEED}") <= sa.DEGRADED_TTL * 1.16
+
+
+def test_top_tracks_transient_failure_not_cached(db):
+    for exc in (ImportListError("boom"), ImportListError("bad gateway", status=502)):
+        with patch.object(sa, "get_shared_enricher", return_value=_enricher()), patch.object(
+            sa, "get_json", side_effect=exc
+        ):
+            assert sa._cached_listenbrainz_top(db, SEED, 5) == []
+        hit, _p = MbMetadataStore(db).get(f"lb_top_tracks:v1:{SEED}")
+        assert not hit

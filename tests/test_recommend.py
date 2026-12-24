@@ -139,6 +139,12 @@ def test_genre_lookups_bounded():
     assert len(cand_calls) == 40
 
 
+def test_prepool_caps_genre_lookups():
+    world = _World({"A": [_sim(f"c{i:03d}", 0.9 - i / 1000) for i in range(100)]}, {"A": ["rock"]})
+    _run(world, [("A", 1.0)], limit=50, prepool=12)
+    assert len([n for n in world.genre_calls if n.startswith("c")]) == 12
+
+
 def test_seed_failure_skipped():
     world = _World(
         {"Bad": requests.ConnectionError("down"), "Odd": ValueError("junk"), "Good": [_sim("Fine")]},

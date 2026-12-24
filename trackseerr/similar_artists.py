@@ -30,6 +30,8 @@ _LB_TOP_FETCH = 50
 # What a provider call may raise: HTTP/JSON failures from get_json, network errors from the Deezer/enricher
 # clients and malformed payloads.
 _LB_FAILURE_TTL_SECONDS = 6 * 3600.0
+DEGRADED_TTL = 6 * 3600.0  # a partial result built while ListenBrainz was paused
+_LB_COOLDOWN_NEGATIVE_SECONDS = 20 * 60.0  # just past the ListenBrainz cool-down
 _PROVIDER_ERRORS = (ImportListError, requests.RequestException, ValueError, TypeError, KeyError, AttributeError)
 
 
@@ -252,8 +254,12 @@ def similar_artists(
         batches.append(items)
         any_failed = any_failed or failed
 
+    lb_skipped = False
     if mbid:
-        if not listenbrainz_auth.cooling_down():
+        if listenbrainz_auth.cooling_down():
+            lb_skipped = True
+            any_failed = True
+        else:
             _add("ListenBrainz", _listenbrainz_similar, db, mbid)
         _add("MusicBrainz", _musicbrainz_related, db, mbid)
     if len(_merge(batches, name, limit)) < limit:
@@ -263,7 +269,8 @@ def similar_artists(
 
     result = _merge(batches, name, _FETCH_DEPTH)
     if result:
-        store.put(cache_key, "similar_artists", [asdict(a) for a in result], ttl_with_jitter(CACHE_TTL_SECONDS))
+        ttl = DEGRADED_TTL if lb_skipped else CACHE_TTL_SECONDS
+        store.put(cache_key, "similar_artists", [asdict(a) for a in result], ttl_with_jitter(ttl))
     elif any_failed:
         logger.info("similar_artists: not caching empty result for %s (a provider failed)", name)
     else:
@@ -299,12 +306,22 @@ def _cached_listenbrainz_top(db: Any, mbid: str, limit: int) -> list[TopTrack]:
         return [TopTrack(**row) for row in (cached or [])][:limit]
     if listenbrainz_auth.cooling_down():
         return []
-    tracks, failed = _run_top("ListenBrainz top tracks", _listenbrainz_top, db, mbid, _LB_TOP_FETCH)
+    tracks: list[TopTrack] = []
+    failed = False
+    rate_limited = False
+    try:
+        tracks = _listenbrainz_top(db, mbid, _LB_TOP_FETCH)
+    except _PROVIDER_ERRORS as exc:
+        logger.warning("similar_artists: ListenBrainz top tracks failed: %s", exc)
+        failed = True
+        rate_limited = isinstance(exc, ImportListError) and exc.status in (401, 429)
     if tracks:
         store.put(cache_key, "lb_top_tracks", [asdict(t) for t in tracks], ttl_with_jitter(CACHE_TTL_SECONDS))
     elif failed:
-        # Short negative entry so repeat page views do not refetch a failing call; a later success overwrites it.
-        store.put(cache_key, "lb_top_tracks", [], ttl_with_jitter(_LB_FAILURE_TTL_SECONDS))
+        # Only a 401/429 gets a short negative entry (just past the cool-down); timeouts, connection errors and
+        # 5xx are transient and are retried on the next view.
+        if rate_limited:
+            store.put(cache_key, "lb_top_tracks", [], _LB_COOLDOWN_NEGATIVE_SECONDS)
     else:
         store.put_negative(cache_key, "lb_top_tracks", [])
     return tracks[:limit]

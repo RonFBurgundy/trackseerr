@@ -243,11 +243,13 @@ def score_candidates(
     drop: Optional[Callable[[set[str]], set[str]]] = None,
     min_picks: Optional[int] = None,
     popularity: bool = False,
+    prepool: Optional[int] = None,
 ) -> list[Pick]:
     """Rank artists similar to the seeds, gated to the listener's genre lanes.
 
     ``drop`` maps the candidates' clean names to the ones to discard (e.g. already owned) before the
     cut-off and genre lookups; ``min_picks`` is the lane-gate relax threshold (default ``limit // 2``).
+    ``prepool`` caps the candidates sent to per-artist genre lookups (default 300).
     ``popularity`` adds ListenBrainz listener counts: famous artists lose points, little-known ones gain a novelty bonus.
     """
     used = _seed_weights(_select_seeds(seeds, view, max_seeds))
@@ -262,7 +264,7 @@ def score_candidates(
     if drop is not None and cands:
         gone = drop({clean_library_name(c.art.name) for c in cands})
         cands = [c for c in cands if clean_library_name(c.art.name) not in gone]
-    cands = cands[: max(limit * 3, 40)]
+    cands = cands[: min(max(limit * 3, 40), prepool or 300)]
     ctx = _Ctx(
         db, view, _MODE_MULTIPLIERS.get(mode, _MODE_MULTIPLIERS["balanced"]),
         {genre_key(g) for g, _w in profile_genres[:_PROFILE_GENRE_COUNT] if genre_key(g)},

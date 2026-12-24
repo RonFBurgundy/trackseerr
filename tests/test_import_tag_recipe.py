@@ -171,3 +171,20 @@ def test_edition_track_count_from_linked_album(tmp_path, db):
         _run_worker(db, dl, staging, {"good.flac": {**MATCHED, "total_tracks": 99}})
     assert cap.calls[0]["totaltracks"] == 14
     assert _retag_diffs(db, "trk-2", cap.calls[0]) == []
+
+
+def test_catalog_none_keeps_fallback_values(tmp_path, db):
+    """A catalog gap (None) must not blank the request/file fallback for that tag."""
+    import trackseerr.acquisition_import as ai
+
+    real = ai._recipe_tags_for_match
+
+    def _with_gaps(*a, **kw):
+        tags = real(*a, **kw)
+        return {**tags, "date": None, "tracknumber": None, "totaltracks": None, "discnumber": None}
+
+    with patch.object(ai, "_recipe_tags_for_match", side_effect=_with_gaps):
+        written = _download_tags(tmp_path, db, **_DB_ONLY)
+    for key in ("date", "tracknumber", "totaltracks", "discnumber"):
+        assert key not in written or written[key] is not None, key
+    assert written.get("tracknumber") is not None or written.get("date") is not None

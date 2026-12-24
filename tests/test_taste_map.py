@@ -491,7 +491,7 @@ def test_map_discover_points_follow_scorer_order(db: Database) -> None:
     assert by["new jazz"]["discovery_id"] == "musicbrainz:artist:mbid-jazz"
     assert "new metal" not in by  # Metal has no island on this map
     kwargs = scorer.call_args.kwargs
-    assert kwargs["mode"] == "balanced" and kwargs["limit"] == taste_map.MAX_DISCOVER * 2
+    assert kwargs["mode"] == "balanced" and kwargs["limit"] == taste_map.MAX_DISCOVER * 3 and kwargs["prepool"] == 300
     assert {"alpha", "beta", "gamma", "delta"} <= set(kwargs["exclude"])
     assert set(kwargs["similar_memo"]) == {"alpha", "beta", "gamma", "delta"}
 

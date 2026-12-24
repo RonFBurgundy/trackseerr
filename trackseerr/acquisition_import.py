@@ -2598,7 +2598,7 @@ class ImportPipelineMixin(ImportCatalogMixin):
         )
         if recipe_tags is not None:
             # Matched to a catalog track: the same dict Retag proposes; acoustid_id (import-only) is kept.
-            tags_to_write.update(recipe_tags)
+            tags_to_write.update({k: v for k, v in recipe_tags.items() if v is not None})
         else:
             _apply_legacy_catalog_tags(
                 db, ctx, tags_to_write, target_album_for_file, matched_expected_track, album_artist_row, credited_mbid

@@ -1432,7 +1432,7 @@ def test_genre_rows_use_scored_pool_order(db: Database, user: dict, monkeypatch)
     rows = for_me._build_genre_rows(db, MagicMock(), profile, view, set(), None)
     assert [i["artist"] for i in rows[0]["items"]] == ["Second Pick", "First Pick"]
     kwargs = scored.call_args.kwargs
-    assert kwargs["mode"] == "balanced" and kwargs["limit"] == 400
+    assert kwargs["mode"] == "balanced" and kwargs["limit"] == 150
 
 
 def test_row_ctx_memo_shared_across_rows(db: Database, config: Config, user: dict, monkeypatch) -> None:
@@ -1495,7 +1495,7 @@ def test_hidden_gems_row_low_listeners_only(db: Database, monkeypatch) -> None:
     assert names == [f"Gem {i}" for i in range(1, 7)]  # bottom third of the 19 known counts, in score order
     assert row["items"][0]["reason"] == "Hidden gem · Shoegaze · like Seed"
     kwargs = scored.call_args.kwargs
-    assert kwargs["mode"] == "deeper" and kwargs["popularity"] is True and kwargs["limit"] == for_me.ROW_LIMIT * 3
+    assert kwargs["mode"] == "deeper" and kwargs["popularity"] is True and kwargs["limit"] == for_me.ROW_LIMIT * 2
 
 
 def test_hidden_gems_row_skipped_when_short(db: Database, monkeypatch) -> None:
