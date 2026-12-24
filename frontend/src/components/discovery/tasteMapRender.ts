@@ -25,7 +25,7 @@ export const MAX_ZOOM = 20;
 /** Below this zoom (relative to fit) only owned lights and the strongest {@link TOP_LIGHTS} are drawn. */
 export const DETAIL_ZOOM = 1.6;
 /** Artist names show on every light above this zoom. */
-export const NAMES_ZOOM = 3;
+export const NAMES_ZOOM = DETAIL_ZOOM;
 export const TOP_LIGHTS = 150;
 export const HIT_RADIUS_PX = 14;
 
@@ -224,6 +224,12 @@ export function placeLabels(
   return kept;
 }
 
+/** Centre x that keeps a label of width w fully inside the view (4px margin), or null when it cannot fit. */
+function clampLabelX(x: number, w: number, viewWidth: number): number | null {
+  if (w + 8 > viewWidth) return null;
+  return Math.min(Math.max(x, w / 2 + 4), viewWidth - w / 2 - 4);
+}
+
 function haloText(ctx: CanvasRenderingContext2D, text: string, x: number, y: number): void {
   ctx.lineJoin = 'round';
   ctx.lineWidth = 3;
@@ -237,10 +243,14 @@ function drawGenreLabels(ctx: CanvasRenderingContext2D, input: DrawInput): Label
   ctx.font = `600 ${px}px ${MONO}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
-  const items = input.genres.map((g, i) => {
+  const items: { text: string; candidate: LabelCandidate; liked: boolean }[] = [];
+  input.genres.forEach((g, i) => {
     const { sx, sy } = toScreen(input.cam, input.view, g.x, g.y);
     const text = g.name.toUpperCase();
-    return { text, candidate: { key: String(i), x: sx, y: sy - px / 2, w: ctx.measureText(text).width, h: px, priority: g.weight + (g.liked ? 1 : 0) }, liked: g.liked };
+    const w = ctx.measureText(text).width;
+    const x = clampLabelX(sx, w, input.view.width);
+    if (x === null) return;
+    items.push({ text, candidate: { key: String(i), x, y: sy - px / 2, w, h: px, priority: g.weight + (g.liked ? 1 : 0) }, liked: g.liked });
   });
   const kept = placeLabels(items.map((it) => it.candidate));
   const rects: LabelRect[] = [];
@@ -254,7 +264,7 @@ function drawGenreLabels(ctx: CanvasRenderingContext2D, input: DrawInput): Label
   return rects;
 }
 
-function drawHaze(ctx: CanvasRenderingContext2D, input: DrawInput, showLabels: boolean): LabelRect[] {
+function drawHaze(ctx: CanvasRenderingContext2D, input: DrawInput): void {
   for (const g of input.genres) {
     const { sx, sy } = toScreen(input.cam, input.view, g.x, g.y);
     const r = g.radius * input.cam.scale;
@@ -273,7 +283,6 @@ function drawHaze(ctx: CanvasRenderingContext2D, input: DrawInput, showLabels: b
       ctx.stroke();
     }
   }
-  return showLabels ? drawGenreLabels(ctx, input) : [];
 }
 
 function drawLinks(ctx: CanvasRenderingContext2D, input: DrawInput, shown: ReadonlyMap<string, TasteMapArtist>): void {
@@ -333,7 +342,7 @@ function drawNames(
   ctx.font = `500 ${px}px ${MONO}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
-  const entries: { a: TasteMapArtist; sx: number; ty: number; picked: boolean; sy: number; r: number }[] = [];
+  const entries: { a: TasteMapArtist; sx: number; lx: number; ty: number; picked: boolean; sy: number; r: number }[] = [];
   const candidates: LabelCandidate[] = [];
   for (const a of shown) {
     const picked = a.key === input.selectedKey;
@@ -341,12 +350,16 @@ function drawNames(
     const { sx, sy } = toScreen(input.cam, input.view, a.x, a.y);
     const r = lightRadius(a.weight, zoom);
     const ty = sy + r + 7;
-    entries.push({ a, sx, ty, picked, sy, r });
+    const w = ctx.measureText(a.name).width;
+    const lx = clampLabelX(sx, w, input.view.width);
+    if (lx === null && !picked) continue;
+    const labelX = lx ?? sx;
+    entries.push({ a, sx, lx: labelX, ty, picked, sy, r });
     candidates.push({
       key: a.key,
-      x: sx,
+      x: labelX,
       y: ty,
-      w: ctx.measureText(a.name).width,
+      w,
       h: px,
       priority: picked ? Infinity : (a.owned ? 2 + a.weight : a.weight) + (a.liked ? 1 : 0),
     });
@@ -362,7 +375,7 @@ function drawNames(
     }
     if (!e.picked && !kept.has(e.a.key)) continue;
     ctx.fillStyle = `rgba(${WHITE}, ${e.picked ? 1 : 0.9})`;
-    haloText(ctx, e.a.name, e.sx, e.ty);
+    haloText(ctx, e.a.name, e.lx, e.ty);
   }
 }
 
@@ -375,12 +388,17 @@ export function drawMap(ctx: CanvasRenderingContext2D, input: DrawInput): void {
   ctx.textBaseline = 'middle';
   ctx.font = `500 ${Math.round(11 * input.textScale)}px ${MONO}`;
   if ('letterSpacing' in ctx) ctx.letterSpacing = '1.5px';
-  const genreRects = drawHaze(ctx, input, true);
+  drawHaze(ctx, input);
   const shown = visibleArtists(input);
   const byKey = new Map(shown.map((a) => [a.key, a] as const));
   drawLinks(ctx, input, byKey);
   drawLights(ctx, input, shown);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  const genreRects = drawGenreLabels(ctx, input);
   if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
   drawNames(ctx, input, shown, genreRects);
 }
 
