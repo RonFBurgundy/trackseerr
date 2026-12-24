@@ -50,6 +50,7 @@ _FEEDBACK_GENRE = 4.0
 _FEEDBACK_HIDDEN_SIMILAR = -10.0
 _FEEDBACK_HIDDEN_GENRE = -5.0
 _FEEDBACK_GENRE_MIN_ARTISTS = 2
+_FRESH_BONUS = 3.0
 _FEED_CLOSE_COUNT = 10
 _FEED_DEEPER_AT = 36
 _FEED_PULLBACK_EVERY = 6
@@ -74,6 +75,7 @@ class ScoreParts:
     novelty: float = 0.0
     popularity_penalty: float = 0.0
     feedback: float = 0.0
+    fresh: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -202,6 +204,7 @@ class _Ctx:
     genre_memo: dict[str, list[str]]
     library_only: bool = False
     soundtrack_seeds: frozenset[str] = frozenset()
+    fresh_keys: frozenset[str] = frozenset()
     similar_memo: Optional[dict[str, list[SimilarArtist]]] = None
     _fb: Optional[tuple[list[tuple[set[str], set[str]]], list[tuple[set[str], set[str]]]]] = None
 
@@ -300,10 +303,11 @@ def _rate(cand: _Cand, genres: list[str], seed_keys: set[str], ctx: _Ctx, relax:
     )
     ms, mf, mc = ctx.mode
     feedback = ctx.feedback_score(cand.art.name, genres)
+    fresh = _FRESH_BONUS if clean_library_name(cand.art.name) in ctx.fresh_keys else 0.0
     parts = ScoreParts(
         similarity=cand.similarity * ms, genre_fit=fit * mf, consensus=cand.consensus * mc, lane_penalty=penalty,
-        total=cand.similarity * ms + fit * mf + cand.consensus * mc - penalty + feedback,
-        feedback=feedback,
+        total=cand.similarity * ms + fit * mf + cand.consensus * mc - penalty + feedback + fresh,
+        feedback=feedback, fresh=fresh,
     )
     art = cand.art
     return Pick(art.name, art.mbid, art.picture, art.deezer_id, art.relation, cand.seed_names(), tuple(genres[:_TOP_GENRES]), parts)
@@ -333,12 +337,14 @@ def score_candidates(
     min_picks: Optional[int] = None,
     popularity: bool = False,
     prepool: Optional[int] = None,
+    fresh_keys: Collection[str] = (),
 ) -> list[Pick]:
     """Rank artists similar to the seeds, gated to the listener's genre lanes.
 
     ``drop`` maps the candidates' clean names to the ones to discard (e.g. already owned) before the
     cut-off and genre lookups; ``min_picks`` is the lane-gate relax threshold (default ``limit // 2``).
     ``prepool`` caps the candidates sent to per-artist genre lookups (default 300).
+    ``fresh_keys`` are clean names that get a small freshness bonus.
     ``popularity`` adds ListenBrainz listener counts: famous artists lose points, little-known ones gain a novelty bonus.
     """
     used = _seed_weights(_select_seeds(seeds, view, max_seeds))
@@ -354,6 +360,7 @@ def score_candidates(
         {genre_key(g) for g, _w in profile_genres[:_PROFILE_GENRE_COUNT] if genre_key(g)},
         genre_memo if genre_memo is not None else {},
         library_only=cache_only,
+        fresh_keys=frozenset(fresh_keys),
         similar_memo=similar_memo,
     )
     ctx.soundtrack_seeds = frozenset(name for name in pools if ctx.is_soundtrack_seed(name))
@@ -407,7 +414,7 @@ def _apply_popularity(db: Any, picks: list[Pick], mode: str) -> list[Pick]:
         old = pick.parts
         parts = replace(
             old,
-            total=old.similarity + old.genre_fit + old.consensus - old.lane_penalty + novelty - penalty + old.feedback,
+            total=old.similarity + old.genre_fit + old.consensus - old.lane_penalty + novelty - penalty + old.feedback + old.fresh,
             novelty=novelty, popularity_penalty=penalty,
         )
         out.append(replace(pick, parts=parts, listeners=users))
@@ -426,7 +433,7 @@ def reweight(pick: Pick, source: str, target: str) -> Pick:
     penalty = old.popularity_penalty * pdst[1] / psrc[1]
     parts = replace(
         old, similarity=similarity, genre_fit=fit, consensus=consensus, novelty=novelty, popularity_penalty=penalty,
-        total=similarity + fit + consensus - old.lane_penalty + novelty - penalty + old.feedback,
+        total=similarity + fit + consensus - old.lane_penalty + novelty - penalty + old.feedback + old.fresh,
     )
     return replace(pick, parts=parts)
 

@@ -799,6 +799,9 @@ CREATE TABLE user_discovery_feedback (user_id TEXT NOT NULL REFERENCES users(id)
 CREATE TABLE user_gem_events (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, artist_key TEXT NOT NULL, event TEXT NOT NULL CHECK (event IN ('shown','opened','requested','more','hidden','played')), created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP));
 CREATE INDEX idx_user_gem_events_user_artist ON user_gem_events(user_id, artist_key);
 CREATE INDEX idx_user_gem_events_created ON user_gem_events(created_at);
+CREATE TABLE user_discover_events (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, row_key TEXT NOT NULL, artist_key TEXT NOT NULL, event TEXT NOT NULL CHECK (event IN ('shown','opened','requested','more','hidden')), created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP));
+CREATE INDEX idx_user_discover_events_user_artist ON user_discover_events(user_id, artist_key);
+CREATE INDEX idx_user_discover_events_created ON user_discover_events(created_at);
 CREATE INDEX idx_playlist_targets_user ON playlist_targets(user_id);
 CREATE INDEX idx_missing_tracks_playlist ON missing_tracks(playlist_id);
 CREATE INDEX idx_sessions_user ON sessions(user_id);

@@ -442,6 +442,15 @@ def test_feedback_cache_only():
     assert all(discovery is None and cache_only is True for _n, discovery, cache_only in feedback_calls)
 
 
+def test_fresh_bonus_first_day():
+    world = _base_world()
+    picks = _by_name(_run(world, [("A", 1.0)], fresh_keys={"near"}, limit=4))
+    assert picks["Near"].parts.fresh == 3 and picks["Far"].parts.fresh == 0
+    assert picks["Near"].parts.total == pytest.approx(
+        picks["Near"].parts.similarity + picks["Near"].parts.genre_fit + picks["Near"].parts.consensus + 3
+    )
+
+
 def _fpick(name, close, deeper_total=None):
     parts = rec.ScoreParts(similarity=close, genre_fit=0.0, consensus=0.0, lane_penalty=0.0, total=close)
     return rec.Pick(name, f"m-{name}", None, None, None, (), (), parts)

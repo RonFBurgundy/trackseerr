@@ -143,10 +143,11 @@ export async function addTasteFeedback(kind: TasteFeedbackKind, name: string): P
   return apiRequest<TasteSettings>('/api/account/taste/feedback', { method: 'POST', body: { kind, name } });
 }
 
-export type GemEventKind = Schema<'GemEventCreate'>['event'];
+export type DiscoverEventKind = Schema<'DiscoverEventCreate'>['event'];
 
-export async function postGemEvent(artist: string, event: GemEventKind): Promise<void> {
-  await apiRequest<Schema<'GemEventResponse'>>('/api/account/discovery/gem-events', { method: 'POST', body: { artist, event } });
+/** Reports a view or tap on an artist card in any Discover row (the server also feeds the Hidden gems log for the `gems` row). */
+export async function postDiscoverEvent(row: string, artist: string, event: DiscoverEventKind): Promise<void> {
+  await apiRequest<Schema<'DiscoverEventResponse'>>('/api/account/discovery/events', { method: 'POST', body: { row, artist, event } });
 }
 
 export async function removeTasteFeedback(kind: TasteFeedbackKind, key: string): Promise<TasteSettings> {

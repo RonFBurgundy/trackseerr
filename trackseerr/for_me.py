@@ -134,6 +134,8 @@ class _RowCtx:
     similar_memo: dict[str, list[Any]] = field(default_factory=dict)
     cache_only: bool = False
     pictures: dict[str, Optional[str]] = field(default_factory=dict)  # artist_picture results, shared by every row
+    rested: frozenset[str] = frozenset()  # clean names resting after being shown without interest (see discover_event_store)
+    fresh: frozenset[str] = frozenset()  # clean names first shown in the last 24 hours (small scorer bonus)
 
 
 def _scored_rels(
@@ -152,7 +154,7 @@ def _scored_rels(
 ) -> list[dict[str, Any]]:
     """Recommendation-scorer picks for ``seeds`` as the plain candidate dicts the row filters expect.
 
-    ``feed=True`` orders the picks close first,
+    Artists resting after repeated unclicked views are left out. ``feed=True`` orders the picks close first,
     drifting further as the list goes on (``recommend.feed_order``).
     """
     picks = recommend.score_candidates(
@@ -163,7 +165,7 @@ def _scored_rels(
         view=ctx.view,
         mode=mode,
         limit=limit,
-        exclude=exclude,
+        exclude=exclude | ctx.rested,
         config=ctx.config,
         cache_only=ctx.cache_only,
         genre_memo=ctx.genre_memo,
@@ -173,6 +175,7 @@ def _scored_rels(
         min_picks=min_picks,
         popularity=popularity,
         prepool=prepool,
+        fresh_keys=ctx.fresh,
     )
     if feed:
         by_key = {recommend.pick_key(p): p for p in picks}
@@ -1274,6 +1277,16 @@ def _attach_artist_genres(
             item["genres"] = list(cache[clean])
 
 
+def _load_rest_state(db: Any, user_id: str) -> tuple[frozenset[str], frozenset[str]]:
+    """``(rested, fresh)`` clean artist names from the Discover event log (one query); empty when it cannot be read."""
+    try:
+        rested, fresh = db.discover_rest_state(user_id)
+    except sqlite3.Error as exc:
+        logger.warning("Could not load Discover events for user %s: %s", user_id, exc)
+        return frozenset(), frozenset()
+    return frozenset(rested), frozenset(fresh)
+
+
 def build_rows_with_meta(
     db: Any,
     config: Any,
@@ -1340,6 +1353,7 @@ def build_rows_with_meta(
     because_seeds = _because_seeds(db, config, user_id, view)
     profile = build_taste_profile(db, user_id, view)
     ctx = _RowCtx(list(profile.genres), view, config)
+    ctx.rested, ctx.fresh = _load_rest_state(db, user_id)
     genre_memo = ctx.genre_memo
     rows.extend(_build_because_rows(db, config, discovery, user_id, seen_artists, seeds=because_seeds, ctx=ctx))
     rows.extend(_build_genre_rows(db, discovery, profile, view, seen_artists, config, ctx=ctx))

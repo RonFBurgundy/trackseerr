@@ -169,6 +169,16 @@ class GemEventResponse(ApiModel):
     ok: bool
 
 
+class DiscoverEventCreate(BaseModel):
+    row: str = Field(min_length=1, max_length=64)
+    artist: str = Field(min_length=1, max_length=200)
+    event: Literal["shown", "opened", "requested", "more", "hidden"]
+
+
+class DiscoverEventResponse(ApiModel):
+    ok: bool
+
+
 class TasteFeedbackCreate(BaseModel):
     kind: Literal["like_genre", "hide_genre", "more_artist", "hide_artist"]
     name: str = Field(min_length=1, max_length=200)

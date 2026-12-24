@@ -49,6 +49,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/account/discovery/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Discover Event
+         * @description Records one view or tap on an artist card in any Discover row; ``shown`` is deduplicated to one per artist per 24 hours.
+         *
+         *     The Hidden gems row (``row == "gems"``) is also written to the gem event log so gems keep learning.
+         */
+        post: operations["post_discover_event_api_account_discovery_events_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/account/discovery/gem-events": {
         parameters: {
             query?: never;
@@ -9666,6 +9688,23 @@ export interface components {
             /** Confirm Username */
             confirm_username: string;
         };
+        /** DiscoverEventCreate */
+        DiscoverEventCreate: {
+            /** Artist */
+            artist: string;
+            /**
+             * Event
+             * @enum {string}
+             */
+            event: "shown" | "opened" | "requested" | "more" | "hidden";
+            /** Row */
+            row: string;
+        };
+        /** DiscoverEventResponse */
+        DiscoverEventResponse: {
+            /** Ok */
+            ok: boolean;
+        };
         /** DiscoverLayout */
         DiscoverLayout: {
             /** Rows */
@@ -18503,6 +18542,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CalendarFeedStatus"];
+                };
+            };
+        };
+    };
+    post_discover_event_api_account_discovery_events_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DiscoverEventCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiscoverEventResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
