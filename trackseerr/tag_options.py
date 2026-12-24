@@ -8,6 +8,8 @@ import re
 from pathlib import Path
 from typing import Any
 
+from trackseerr.text_fold import genre_key
+
 TAG_DATE_SOURCES = ("original", "edition")
 ID3_VERSIONS = ("2.4", "2.3")
 TAG_GENRE_MODES = ("off", "primary", "top3")
@@ -59,6 +61,32 @@ def known_genres() -> frozenset[str]:
         logger.warning("Could not load MusicBrainz genre list %s: %s", _MB_GENRES_PATH, exc)
         return frozenset()
     return frozenset(line.strip().lower() for line in text.splitlines() if line.strip())
+
+
+@functools.lru_cache(maxsize=1)
+def _genre_lookup() -> dict[str, str]:
+    """Map ``genre_key(official)`` to the official lowercase genre name."""
+    return {genre_key(name): name for name in known_genres()}
+
+
+def clean_genres(raw: str | list[str] | None, limit: int | None = None) -> list[str]:
+    """Keep only official MusicBrainz genre names from comma-separated text or a list.
+
+    Names come back official, in input order, without repeats, up to ``limit``. Places and other junk are dropped;
+    when the genre list cannot be loaded the result is empty rather than passing junk through.
+    """
+    if not raw:
+        return []
+    items = raw.split(",") if isinstance(raw, str) else [str(x) for x in raw]
+    lookup = _genre_lookup()
+    out: list[str] = []
+    for item in items:
+        official = lookup.get(genre_key(item))
+        if official and official not in out:
+            out.append(official)
+            if limit is not None and len(out) >= limit:
+                break
+    return out
 
 
 def _cap_genre(genre: str) -> str:

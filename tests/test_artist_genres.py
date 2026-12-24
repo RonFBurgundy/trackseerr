@@ -1,0 +1,91 @@
+"""Clean genre names and per-artist genre lookup (library first, then MusicBrainz)."""
+
+from unittest.mock import MagicMock, patch
+
+import pytest
+import requests
+
+from trackseerr.artist_genres import artist_genres, genres_hit
+from trackseerr.storage import Database
+from trackseerr.tag_options import clean_genres
+from trackseerr.text_fold import genre_key
+
+RAW = "disco, nu disco, pop, nu-disco, odyssée, parfum thérémine, paris, vanille fraise"
+
+
+@pytest.fixture
+def db():
+    d = Database(":memory:")
+    yield d
+    d.close()
+
+
+def _add_artist(db, name, genres, mbid=None):
+    from trackseerr.storage_common import clean_library_name
+
+    with db._lock:
+        db.conn.execute(
+            "INSERT INTO library_artists (id, name, clean_name, genres, mbid) VALUES (?, ?, ?, ?, ?)",
+            (f"a-{name}", name, clean_library_name(name), genres, mbid),
+        )
+        db.conn.commit()
+
+
+def test_genre_key_folds_spelling():
+    assert genre_key("Nu-Disco") == genre_key("nu_disco") == genre_key("NU  disco") == "nu disco"
+    assert genre_key("Électro/Pop") == "electro pop"
+    assert genre_key(None) == ""
+
+
+def test_clean_genres_drops_places_and_junk():
+    assert clean_genres(RAW) == ["disco", "nu disco", "pop"]
+
+
+def test_clean_genres_accepts_list_and_limit():
+    assert clean_genres(["Rock", "rock", "paris", "Nu-Disco", "pop"]) == ["rock", "nu disco", "pop"]
+    assert clean_genres(["rock", "pop", "disco"], limit=2) == ["rock", "pop"]
+    assert clean_genres(None) == [] and clean_genres("") == []
+
+
+def test_clean_genres_empty_when_list_unavailable():
+    with patch("trackseerr.tag_options._genre_lookup", return_value={}):
+        assert clean_genres("rock, pop") == []
+
+
+def test_artist_genres_from_library_first(db):
+    _add_artist(db, "Disco Act", RAW)
+    enricher = MagicMock()
+    with patch("trackseerr.artist_genres.get_shared_enricher", return_value=enricher):
+        assert artist_genres(db, "Disco Act") == ["disco", "nu disco", "pop"]
+    enricher.get_artist_details.assert_not_called()
+    enricher.resolve_artist_mbid.assert_not_called()
+
+
+def test_artist_genres_falls_back_to_musicbrainz(db):
+    _add_artist(db, "Junk Only", "paris, vanille fraise")
+    enricher = MagicMock()
+    enricher.resolve_artist_mbid.return_value = (True, "mb-1")
+    enricher.get_artist_details.return_value = {"genres": ["Rock", "paris", "indie rock"]}
+    with patch("trackseerr.artist_genres.get_shared_enricher", return_value=enricher):
+        assert artist_genres(db, "Junk Only") == ["rock", "indie rock"]
+        assert artist_genres(db, "Unknown", mbid="mb-2") == ["rock", "indie rock"]
+    enricher.get_artist_details.assert_any_call("mb-1")
+    enricher.get_artist_details.assert_any_call("mb-2")
+
+
+def test_artist_genres_enricher_failure_returns_empty(db):
+    enricher = MagicMock()
+    enricher.resolve_artist_mbid.side_effect = requests.ConnectionError("down")
+    with patch("trackseerr.artist_genres.get_shared_enricher", return_value=enricher):
+        assert artist_genres(db, "Nobody") == []
+    enricher.resolve_artist_mbid.side_effect = None
+    enricher.resolve_artist_mbid.return_value = (False, None)
+    with patch("trackseerr.artist_genres.get_shared_enricher", return_value=enricher):
+        assert artist_genres(db, "Nobody") == []
+
+
+def test_genres_hit_top3_only():
+    wanted = {"metal"}
+    assert genres_hit(["pop", "rock", "Metal"], wanted)
+    assert not genres_hit(["pop", "rock", "disco", "metal"], wanted)
+    assert not genres_hit([], wanted)

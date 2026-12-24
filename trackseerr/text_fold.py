@@ -79,3 +79,14 @@ def fold_text(text: Any) -> str:
             kept.append(ch)
     stripped = unicodedata.normalize("NFC", "".join(kept)).translate(LETTER_FOLD)
     return _INITIALISM_RE.sub(lambda m: _INITIALISM_SEP_RE.sub("", m.group(0)), stripped)
+
+
+def genre_key(text: Any) -> str:
+    """Compare-key for a genre name: folded, lowercase, ``-``/``_``/``/`` as spaces, whitespace collapsed.
+
+    ``"Nu-Disco"``, ``"nu disco"`` and ``"nu_disco"`` all give ``"nu disco"``.
+    """
+    folded = fold_text(text).lower()
+    for ch in "-_/":
+        folded = folded.replace(ch, " ")
+    return " ".join(folded.split())

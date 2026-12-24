@@ -4,10 +4,14 @@ import json
 import logging
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta, timezone
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
+from trackseerr.artist_genres import artist_genres, genres_hit
 from trackseerr.library_availability import get_item_availability
+from trackseerr.similar_artists import artist_top_tracks, similar_artists
 from trackseerr.storage_common import clean_library_name
+from trackseerr.tag_options import clean_genres
+from trackseerr.text_fold import genre_key
 from trackseerr.models import Playlist, RequestStatus, Track
 from trackseerr.media_servers import MEDIA_SERVER_SUBSONIC, MediaServerError, PlaylistSyncOptions, as_media_server
 from trackseerr.redaction import redact_text, safe_exc  # noqa: F401 - pinned by test_exception_redaction
@@ -101,31 +105,64 @@ def _interleave(familiar: list[MixTrack], discovery: list[MixTrack]) -> list[Mix
     return out
 
 
-def _deezer_id(discovery: Any, artist_name: str) -> Optional[str]:
-    found = discovery.search_artist(artist_name)
-    if not found:
-        return None
-    raw = str(found.get("id") or "")
-    num = raw.rsplit(":", 1)[-1]
-    return num if num.isdigit() else None
+def _excluded_genre_keys(raw: Any) -> set[str]:
+    """Compare-keys for a mix's excluded genres: official names plus anything the user typed that is not one."""
+    entries = [str(g) for g in (raw or []) if str(g).strip()]
+    return {genre_key(g) for g in clean_genres(entries)} | {genre_key(g) for g in entries}
 
 
-def _discovery_by_seed(discovery: Any, seed: str, include_seed: bool) -> list[MixTrack]:
-    """Candidate discovery tracks for one seed: related artists' top tracks (plus the seed's own for radio)."""
-    artist_id = _deezer_id(discovery, seed)
-    if not artist_id:
-        logger.debug("Tailored mix: no Deezer artist match for seed '%s'", seed)
+def _drop_excluded(
+    tracks: list[MixTrack],
+    excluded: set[str],
+    genre_for: Callable[[str], list[str]],
+    keep: Optional[set[str]] = None,
+) -> list[MixTrack]:
+    """Remove tracks whose artist is dominated (top 3 genres) by an excluded genre; ``keep`` artists are exempt."""
+    if not excluded:
+        return tracks
+    kept: list[MixTrack] = []
+    for t in tracks:
+        if keep and t.artist.strip().lower() in keep:
+            kept.append(t)
+        elif genres_hit(genre_for(t.artist), excluded):
+            logger.debug("Tailored mix: dropped '%s - %s' (excluded genre)", t.artist, t.title)
+        else:
+            kept.append(t)
+    return kept
+
+
+def _memo_genre_lookup(db: Any, mbids: dict[str, str]) -> Callable[[str], list[str]]:
+    """Per-build artist genre lookup: each artist is resolved once, using the MBID found for it while gathering."""
+    cache: dict[str, list[str]] = {}
+
+    def genre_for(artist: str) -> list[str]:
+        key = clean_library_name(artist)
+        if key not in cache:
+            cache[key] = artist_genres(db, artist, mbids.get(key))
+        return cache[key]
+
+    return genre_for
+
+
+def _discovery_by_seed(
+    db: Any, discovery: Any, seed: str, include_seed: bool, mbids: Optional[dict[str, str]] = None
+) -> list[MixTrack]:
+    """Candidate discovery tracks for one seed: similar artists' top tracks (plus the seed's own for radio).
+
+    ``mbids`` (when given) is filled with ``clean artist name -> mbid`` for the sources that carry one."""
+    similar = similar_artists(db, discovery, seed, limit=RELATED_FETCH_LIMIT)
+    if not similar and not include_seed:
+        logger.debug("Tailored mix: no similar artists for seed '%s'", seed)
         return []
+    sources: list[tuple[str, Optional[str]]] = [(seed, None)] if include_seed else []
+    sources.extend((a.name, a.mbid) for a in similar[:RELATED_PER_SEED])
     candidates: list[MixTrack] = []
-    sources: list[tuple[str, str]] = [(artist_id, seed)] if include_seed else []
-    for rel in discovery.get_related_artists(artist_id, limit=RELATED_FETCH_LIMIT)[:RELATED_PER_SEED]:
-        sources.append((str(rel.get("id")), str(rel.get("name") or "")))
-    for src_id, _name in sources:
-        for t in discovery.get_artist_top_tracks(src_id, limit=TRACKS_PER_RELATED):
-            if t.get("title") and t.get("artist"):
-                candidates.append(
-                    MixTrack(artist=str(t["artist"]), title=str(t["title"]), album=t.get("album"), origin="discovery")
-                )
+    for name, mbid in sources:
+        if mbids is not None and mbid:
+            mbids.setdefault(clean_library_name(name), mbid)
+        for t in artist_top_tracks(db, discovery, name, mbid=mbid, limit=TRACKS_PER_RELATED):
+            if t.title and t.artist:
+                candidates.append(MixTrack(artist=t.artist, title=t.title, album=t.album, origin="discovery"))
     return candidates
 
 
@@ -143,8 +180,9 @@ def compile_user_mix(  # noqa: C901
         window_days = min(window_days, DAILY_BLEND_MAX_WINDOW_DAYS)
     since_iso = (now - timedelta(days=window_days)).isoformat(timespec="seconds")
 
-    if config.get("excluded_genres"):
-        logger.debug("Tailored mix %s: Deezer related/top carries no genre data; excluded_genres not applied", config.get("id"))
+    excluded = _excluded_genre_keys(config.get("excluded_genres"))
+    artist_mbids: dict[str, str] = {}
+    genre_for = _memo_genre_lookup(db, artist_mbids)
 
     # Seeds
     if mix_type == "artist_radio":
@@ -161,6 +199,8 @@ def compile_user_mix(  # noqa: C901
             if clean_library_name(name) not in have:
                 have.add(clean_library_name(name))
                 seeds.append(name)
+        if excluded:
+            seeds = [s for s in seeds if not genres_hit(genre_for(s), excluded)]
         if not seeds:
             raise InsufficientHistoryError("Not enough listening history to build this mix yet")
     seed_keys = {s.strip().lower() for s in seeds}
@@ -172,7 +212,8 @@ def compile_user_mix(  # noqa: C901
     per_seed: list[list[MixTrack]] = []
     related_names: set[str] = set()
     for seed in seeds:
-        candidates = _discovery_by_seed(discovery, seed, include_seed=is_radio)
+        candidates = _discovery_by_seed(db, discovery, seed, include_seed=is_radio, mbids=artist_mbids)
+        candidates = _drop_excluded(candidates, excluded, genre_for, keep=seed_keys if is_radio else None)
         if is_radio:
             related_names.update(c.artist.strip().lower() for c in candidates)
         per_seed.append(candidates)
@@ -201,13 +242,15 @@ def compile_user_mix(  # noqa: C901
     familiar_pool: list[MixTrack] = []
     familiar_seen: set[tuple[str, str]] = set()
     allowed_artists = seed_keys | related_names
+    familiar_rows: list[MixTrack] = []
     for row in db.top_tracks(user_id, since_iso, limit=FAMILIAR_POOL_SIZE):
         artist, title = row.get("artist"), row.get("title")
         if not artist or not title:
             continue
         if is_radio and artist.strip().lower() not in allowed_artists:
             continue
-        track = MixTrack(artist=artist, title=title, album=row.get("album"), origin="familiar")
+        familiar_rows.append(MixTrack(artist=artist, title=title, album=row.get("album"), origin="familiar"))
+    for track in _drop_excluded(familiar_rows, excluded, genre_for, keep=seed_keys if is_radio else None):
         if track.key in familiar_seen:
             continue
         familiar_seen.add(track.key)

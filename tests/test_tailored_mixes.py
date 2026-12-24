@@ -59,6 +59,35 @@ class FakeDiscovery:
         ]
 
 
+def fake_similar(db, discovery, name, mbid=None, limit=20, config=None):
+    """similar_artists stand-in over FakeDiscovery; carries each related id in ``mbid`` for the top-track lookup."""
+    from trackseerr.similar_artists import SimilarArtist
+
+    sid = discovery.search_artist(name)["id"].rsplit(":", 1)[-1]
+    return [
+        SimilarArtist(name=r["name"], mbid=r["id"], score=1.0, source="deezer", deezer_id=r["id"])
+        for r in discovery.get_related_artists(sid, limit=limit)
+    ]
+
+
+def fake_top(db, discovery, name, mbid=None, limit=5):
+    from trackseerr.similar_artists import TopTrack
+
+    aid = mbid or discovery.search_artist(name)["id"].rsplit(":", 1)[-1]
+    return [
+        TopTrack(title=t["title"], artist=t["artist"], album=t.get("album"))
+        for t in discovery.get_artist_top_tracks(aid, limit=limit)
+    ]
+
+
+@pytest.fixture(autouse=True)
+def _patch_similar_sources(monkeypatch):
+    from trackseerr import tailored_mixes
+
+    monkeypatch.setattr(tailored_mixes, "similar_artists", fake_similar)
+    monkeypatch.setattr(tailored_mixes, "artist_top_tracks", fake_top)
+
+
 @pytest.fixture
 def db():
     d = Database(":memory:")
@@ -268,6 +297,96 @@ class TestCompile:
         tracks = compile_user_mix(db, FakeDiscovery(related_count=2, tracks_per=3), mix)
         assert len(tracks) == 6
         assert all(t.origin == "discovery" for t in tracks)
+
+    def test_discovery_uses_similar_and_top_tracks(self, db, users):
+        from trackseerr import tailored_mixes
+        from trackseerr.similar_artists import SimilarArtist, TopTrack
+
+        uid = users["alice"]["id"]
+        add_listens(db, uid, "Seed0", ["Fav"])
+        sim = MagicMock(return_value=[SimilarArtist(name="Neighbour", mbid="mb-n", score=1.0, source="listenbrainz")])
+        top = MagicMock(return_value=[TopTrack(title="Song", artist="Neighbour", album="LP"), TopTrack(title="", artist="x")])
+        with patch.object(tailored_mixes, "similar_artists", sim), patch.object(tailored_mixes, "artist_top_tracks", top):
+            tracks = compile_user_mix(db, MagicMock(), make_mix(db, uid, track_count=5, discovery_ratio=1.0))
+        assert [(t.artist, t.title, t.album) for t in tracks if t.origin == "discovery"] == [("Neighbour", "Song", "LP")]
+        assert top.call_args.args[2] == "Neighbour" and top.call_args.kwargs["mbid"] == "mb-n"
+
+    def test_radio_includes_seed_top_tracks(self, db, users):
+        from trackseerr import tailored_mixes
+        from trackseerr.similar_artists import TopTrack
+
+        uid = users["alice"]["id"]
+        top = MagicMock(side_effect=lambda _db, _d, name, mbid=None, limit=5: [TopTrack(title=f"{name} hit", artist=name)])
+        mix = make_mix(db, uid, mix_type="artist_radio", name="R", seed_artist="Seed0", track_count=5, discovery_ratio=1.0)
+        with patch.object(tailored_mixes, "similar_artists", MagicMock(return_value=[])), patch.object(
+            tailored_mixes, "artist_top_tracks", top
+        ):
+            tracks = compile_user_mix(db, MagicMock(), mix)
+        assert [t.title for t in tracks] == ["Seed0 hit"]
+
+    def test_excluded_genre_drops_discovery_tracks(self, db, users):
+        from trackseerr import tailored_mixes
+
+        uid = users["alice"]["id"]
+        seed_history(db, uid, n_artists=1, tracks=2)
+        ag = MagicMock(side_effect=lambda _db, name, mbid=None: ["metal"] if name.startswith("Rel") and name.endswith("0") else ["pop"])
+        mix = make_mix(db, uid, track_count=10, discovery_ratio=1.0, excluded_genres=["Metal"])
+        with patch.object(tailored_mixes, "artist_genres", ag):
+            tracks = compile_user_mix(db, FakeDiscovery(related_count=3, tracks_per=2), mix)
+        names = {t.artist for t in tracks}
+        assert not any(n.startswith("Rel") and n.endswith("0") for n in names)
+        assert any(n.startswith("Rel") and n.endswith("1") for n in names)
+
+    def test_excluded_genre_drops_familiar_tracks(self, db, users):
+        from trackseerr import tailored_mixes
+
+        uid = users["alice"]["id"]
+        add_listens(db, uid, "Seed0", ["Keep"])
+        add_listens(db, uid, "Loud Band", ["Noise"])
+        ag = MagicMock(side_effect=lambda _db, name, mbid=None: ["heavy metal"] if name == "Loud Band" else ["pop"])
+        mix = make_mix(db, uid, track_count=10, discovery_ratio=0.0, excluded_genres=["heavy-metal"])
+        with patch.object(tailored_mixes, "artist_genres", ag):
+            tracks = compile_user_mix(db, FakeDiscovery(), mix)
+        titles = [t.title for t in tracks]
+        assert "Keep" in titles and "Noise" not in titles
+
+    def test_no_exclusions_makes_no_genre_lookups(self, db, users):
+        from trackseerr import tailored_mixes
+
+        uid = users["alice"]["id"]
+        seed_history(db, uid, n_artists=2, tracks=3)
+        ag = MagicMock(return_value=["metal"])
+        with patch.object(tailored_mixes, "artist_genres", ag):
+            tracks = compile_user_mix(db, FakeDiscovery(), make_mix(db, uid, track_count=10))
+        assert tracks
+        ag.assert_not_called()
+
+    def test_radio_seed_kept_despite_exclusion(self, db, users):
+        from trackseerr import tailored_mixes
+        from trackseerr.similar_artists import TopTrack
+
+        uid = users["alice"]["id"]
+        top = MagicMock(side_effect=lambda _db, _d, name, mbid=None, limit=5: [TopTrack(title=f"{name} hit", artist=name)])
+        ag = MagicMock(return_value=["metal"])
+        mix = make_mix(
+            db, uid, mix_type="artist_radio", name="R", seed_artist="Seed0", track_count=5, discovery_ratio=1.0,
+            excluded_genres=["metal"],
+        )
+        with patch.object(tailored_mixes, "similar_artists", MagicMock(return_value=[])), patch.object(
+            tailored_mixes, "artist_top_tracks", top
+        ), patch.object(tailored_mixes, "artist_genres", ag):
+            tracks = compile_user_mix(db, MagicMock(), mix)
+        assert [t.title for t in tracks] == ["Seed0 hit"]
+
+    def test_no_similar_artists_returns_empty(self, db):
+        from trackseerr import tailored_mixes
+
+        top = MagicMock()
+        with patch.object(tailored_mixes, "similar_artists", MagicMock(return_value=[])), patch.object(
+            tailored_mixes, "artist_top_tracks", top
+        ):
+            assert tailored_mixes._discovery_by_seed(db, MagicMock(), "Nobody", include_seed=False) == []
+        top.assert_not_called()
 
     def test_empty_history_raises(self, db, users):
         mix = make_mix(db, users["alice"]["id"])
