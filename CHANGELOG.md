@@ -12,6 +12,8 @@ heading becomes the version and date.
 ## [Unreleased]
 
 ### Added
+- Discover has What's hot and Hot songs rows from Apple Music's charts for the country of the city you set for concerts (United States if none).
+- Settings → Metadata Sources has switches for the Deezer and iTunes fallbacks, and the system status page warns when no ListenBrainz token is saved. The user guide explains what a ListenBrainz token unlocks.
 - Discover has a Further out row: artists similar to your best picks, a step further from what you already know but still close to your genres.
 - Tailored mixes add songs picked by ListenBrainz listeners with taste like yours, artist radio adds songs people play alongside the artist's best-known tracks, and mixes include deeper cuts instead of only each artist's top five.
 - Hidden gems is now its own engine: it starts from your least-known favourite artists, favours artists that small audiences share, goes one step further through gems you might like, keeps a few slots for new artists and one wildcard from a neighbouring genre, adds artists loved by ListenBrainz listeners with taste like yours, and learns from the gems you open, request or hide. It only shows real artists you have never heard.
@@ -31,6 +33,7 @@ heading becomes the version and date.
 - Featured artists can now go in file names as "Song (feat. B)" with the new **Add to the title** naming option.
 
 ### Fixed
+- Trending (now "Top on ListenBrainz") and New releases come from ListenBrainz, ranked for your library and genres, with at most two picks per artist and no compilation filler; the New and Soon release rows no longer wait on Deezer.
 - Artist pages are the same wherever you open them (Discover, the map, the library), and top tracks show the songs you already own instead of offering to request them.
 - The "In Library · N albums" badge on artist pages stays on one line with three-digit album counts.
 - Popularity now uses how many Wikipedia languages have an article about an artist as well as ListenBrainz listeners, so Hidden gems and Further out leave out famous artists in every genre.
