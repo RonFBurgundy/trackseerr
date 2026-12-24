@@ -562,9 +562,9 @@ def test_gateway_discover_uses_core_annotation(db, tmp_path):
     app.dependency_overrides[get_config] = lambda: cfg
     discovery = MagicMock()
     discovery.get_trending.return_value = [
-        {"id": "deezer:track:1", "item_type": "track", "title": "Song 1", "artist": "Band"},
-        {"id": "deezer:album:2", "item_type": "album", "title": "Album 2", "artist": "Band"},
-        {"id": "deezer:track:3", "item_type": "track", "title": "Song 3", "artist": "Band"},
+        {"id": "deezer:track:1", "item_type": "track", "title": "Song 1", "artist": "Band 1"},
+        {"id": "deezer:album:2", "item_type": "album", "title": "Album 2", "artist": "Band 2"},
+        {"id": "deezer:track:3", "item_type": "track", "title": "Song 3", "artist": "Band 3"},
     ]
     app.dependency_overrides[get_discovery_client] = lambda: discovery
     client = TestClient(app)

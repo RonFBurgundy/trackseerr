@@ -533,6 +533,8 @@ NON_TASK_THREADS: dict[str, str] = {
     "ImportFingerprintThread": "per-import queue that fingerprints newly imported files; driven by imports, not a scheduled job",
     "post-import-mb-link": "one-shot per import batch that links newly imported albums to MusicBrainz; not a scheduled job",
     "lb-discover-charts": "request-driven cache refresh of ListenBrainz discover charts, not a scheduled job",
+    "apple-charts": "on-demand, single-flight cache warmer for Apple Music chart rows, not a scheduled job",
+    "deezer-cover-warm": "on-demand, single-flight cache warmer for Deezer chart covers, not a scheduled job",
 }
 
 
