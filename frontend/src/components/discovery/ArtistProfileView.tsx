@@ -149,10 +149,14 @@ const ProfileHero: React.FC<HeroProps> = React.memo(({ profile, isAdmin, nativeM
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
             {showLibrary && library && (
-              <span className="inline-flex h-[22px] items-center rounded-[2px] border border-emerald-500/40 bg-emerald-950/30 px-1.5 font-mono text-tiny font-bold text-emerald-300">
-                In Library · {library.album_count} {library.album_count === 1 ? 'album' : 'albums'}
-                {library.monitored ? ' · monitored' : ''}
-              </span>
+              <span
+                title={`In Library · ${library.album_count} ${library.album_count === 1 ? 'album' : 'albums'}${library.monitored ? ' · monitored' : ''}`}
+                className="inline-flex h-[22px] min-w-0 max-w-full items-center whitespace-nowrap rounded-[2px] border border-emerald-500/40 bg-emerald-950/30 px-1.5 font-mono text-tiny font-bold text-emerald-300"
+              >
+                <span className="truncate">
+                  In Library · {library.album_count} {library.album_count === 1 ? 'album' : 'albums'}
+                  {library.monitored && <span className="hidden sm:inline"> · monitored</span>}
+                </span>
               </span>
             )}
           </div>
