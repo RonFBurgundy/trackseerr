@@ -19,8 +19,9 @@ from trackseerr.api.routes.discovery import _gateway_core_client
 from trackseerr.clients.discovery import DiscoveryUpstreamError
 from trackseerr.clients.import_lists.base import ImportListItem
 from trackseerr.clients.lidarr import LidarrApiError
-from trackseerr.artist_genres import artist_genres, genres_hit
-from trackseerr.discovery_feedback import FeedbackView, filter_rows, load_feedback
+from trackseerr.artist_genres import artist_genres, genres_hit, memo_artist_genres
+from trackseerr.clients.import_lists.base import ImportListError
+from trackseerr.discovery_feedback import FeedbackView, filter_rows, item_mbid, load_feedback
 from trackseerr.exclusions import find_exclusion
 from trackseerr.library_availability import get_item_availability
 from trackseerr.library_manager import MODE_LIDARR, build_lidarr_client, get_library_mode
@@ -101,9 +102,12 @@ def artist_discovery_id(
     return result
 
 
-def _similar_rels(db: Any, discovery: Any, seed: str, config: Optional[Any]) -> list[dict[str, Any]]:
+def _similar_rels(
+    db: Any, discovery: Any, seed: str, config: Optional[Any], cache_only: bool = False
+) -> list[dict[str, Any]]:
     """Similar artists for ``seed`` from the shared provider chain, as plain candidate dicts."""
-    found = similar_artists(db, discovery, seed, limit=_RELATED_FETCH_LIMIT, config=config)
+    extra = {"cache_only": True} if cache_only else {}
+    found = similar_artists(db, discovery, seed, limit=_RELATED_FETCH_LIMIT, config=config, **extra)
     return [
         {
             "name": a.name,
@@ -1006,9 +1010,22 @@ def _build_genre_row(
     seed_clean: set[str],
     seen_clean: set[str],
     config: Any,
+    genre_memo: Optional[dict[str, list[str]]] = None,
 ) -> Optional[dict[str, Any]]:
     wanted = {genre_key(genre)}
-    matching = [rel for rel in pool if genres_hit(artist_genres(db, str(rel.get("name") or "")), wanted)]
+    # Drop seeds, already-seen and library artists before any genre lookup, and stop once the row is full.
+    cleans = {clean_library_name(str(rel.get("name") or "")) for rel in pool} - {""}
+    skip = seed_clean | seen_clean | _library_clean_names(db, cleans - seed_clean - seen_clean, config=config)
+    matching: list[dict[str, Any]] = []
+    for rel in pool:
+        if clean_library_name(str(rel.get("name") or "")) in skip:
+            continue
+        mbid = str(rel.get("mbid") or "") or None
+        found = memo_artist_genres(genre_memo, db, str(rel.get("name") or ""), mbid, lookup=artist_genres)
+        if genres_hit(found, wanted):
+            matching.append(rel)
+            if len(matching) >= ROW_LIMIT:
+                break
     items = _filter_artist_candidates(db, discovery, matching, seed_clean, seen_clean, config=config)
     if not items:
         return None
@@ -1028,6 +1045,7 @@ def _build_genre_rows(
     seen_clean: set[str],
     config: Any,
     memo: Optional[dict[str, list[dict[str, Any]]]] = None,
+    genre_memo: Optional[dict[str, list[str]]] = None,
 ) -> list[dict[str, Any]]:
     """Rows for the user's top two genres: artists similar to their favourites that share the genre."""
     genres = [g for g, _w in profile.genres if genre_key(g) not in view.hidden_genres][:_GENRE_ROW_COUNT]
@@ -1036,13 +1054,18 @@ def _build_genre_rows(
     pool, seed_clean = _genre_candidates(db, discovery, profile, config, memo if memo is not None else {})
     rows: list[dict[str, Any]] = []
     for index, genre in enumerate(genres):
-        row = _build_genre_row(db, discovery, index, genre, pool, seed_clean, seen_clean, config)
+        row = _build_genre_row(db, discovery, index, genre, pool, seed_clean, seen_clean, config, genre_memo)
         if row is not None:
             rows.append(row)
     return rows
 
 
-def _attach_artist_genres(db: Any, rows: list[dict[str, Any]]) -> None:
+def _attach_artist_genres(
+    db: Any,
+    rows: list[dict[str, Any]],
+    genre_memo: Optional[dict[str, list[str]]] = None,
+    library_only: bool = False,
+) -> None:
     """Put each artist card's top three genres on it; one lookup per distinct artist."""
     cache: dict[str, list[str]] = {}
     for row in rows:
@@ -1052,7 +1075,9 @@ def _attach_artist_genres(db: Any, rows: list[dict[str, Any]]) -> None:
             name = str(item.get("artist") or "")
             clean = clean_library_name(name)
             if clean not in cache:
-                cache[clean] = artist_genres(db, name)[:3]
+                cache[clean] = memo_artist_genres(
+                    genre_memo, db, name, item_mbid(item), library_only=library_only, lookup=artist_genres
+                )[:3]
             item["genres"] = list(cache[clean])
 
 
@@ -1122,7 +1147,8 @@ def build_rows_with_meta(
     because_seeds = _because_seeds(db, config, user_id, view)
     rows.extend(_build_because_rows(db, config, discovery, user_id, seen_artists, seeds=because_seeds))
     profile = build_taste_profile(db, user_id, view)
-    rows.extend(_build_genre_rows(db, discovery, profile, view, seen_artists, config))
+    genre_memo: dict[str, list[str]] = {}
+    rows.extend(_build_genre_rows(db, discovery, profile, view, seen_artists, config, genre_memo=genre_memo))
 
     exclude_clean = {clean_library_name(s) for s in because_seeds if clean_library_name(s)}
     exclude_clean.update(clean_library_name(str(h)) for h in (spotlight_history or []) if clean_library_name(str(h)))
@@ -1143,8 +1169,8 @@ def build_rows_with_meta(
             rows.append(similar_row)
 
     meta = {"spotlight_history": _merge_spotlight_history(used_spotlight_clean, spotlight_history)}
-    rows = filter_rows(db, view, rows)
-    _attach_artist_genres(db, rows)
+    rows = filter_rows(db, view, rows, genre_memo=genre_memo)
+    _attach_artist_genres(db, rows, genre_memo)
     return rows, meta
 
 
@@ -1187,7 +1213,7 @@ def build_now_row(
         return None
 
     try:
-        related = _similar_rels(db, discovery, artist, config)
+        related = _similar_rels(db, discovery, artist, config, cache_only=True)
     except (requests.RequestException, ValueError) as exc:
         logger.warning("For Me row 'now' failed for '%s': %s", artist, exc)
         return None
@@ -1205,8 +1231,12 @@ def build_now_row(
     if not items:
         return None
     rows = filter_rows(
-        db, view, [{"key": "now", "title": f"Because you're playing {artist}", "kind": "artists", "items": items}]
+        db,
+        view,
+        [{"key": "now", "title": f"Because you're playing {artist}", "kind": "artists", "items": items}],
+        library_only=True,
     )
+    _attach_artist_genres(db, rows, library_only=True)
     return rows[0] if rows else None
 
 
@@ -1282,7 +1312,9 @@ _BUILDING: set[str] = set()
 _BUILDING_LOCK = threading.Lock()
 
 
-def _start_background_build(db: Any, config: Any, discovery: Any, user: dict[str, Any]) -> bool:
+def _start_background_build(
+    db: Any, config: Any, discovery: Any, user: dict[str, Any], *, force: bool = False
+) -> bool:
     """Starts a single-flight background snapshot build for the user; False when one is already running."""
     user_id = str(user["id"])
     with _BUILDING_LOCK:
@@ -1292,8 +1324,17 @@ def _start_background_build(db: Any, config: Any, discovery: Any, user: dict[str
 
     def _run() -> None:
         try:
-            get_or_build(db, config, discovery, user)
-        except (requests.RequestException, httpx.HTTPError, sqlite3.Error, ValueError, KeyError, TypeError) as exc:
+            get_or_build(db, config, discovery, user, force=force)
+        except (
+            requests.RequestException,
+            httpx.HTTPError,
+            ImportListError,
+            OSError,
+            sqlite3.Error,
+            ValueError,
+            KeyError,
+            TypeError,
+        ) as exc:
             logger.warning("Background For Me build failed for user %s: %s", user_id, exc)
         finally:
             with _BUILDING_LOCK:

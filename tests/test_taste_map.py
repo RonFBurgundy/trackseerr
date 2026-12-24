@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 import math
+import time
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -303,3 +304,83 @@ def test_map_refuses_bare_api_key(db: Database, tmp_path: Path) -> None:
     app.dependency_overrides[get_current_user_or_api_key] = lambda: {"id": "admin1", "via_api_key": True}
     client = TestClient(app)
     assert client.get("/api/discovery/map").status_code == 403
+
+
+def test_audit_11_discover_deezer_fallback_and_familiar_discovery_id(db: Database) -> None:
+    uid = _user(db, "u1")
+    _seed(db, uid)
+    db.upsert_library_artist({"id": "lib-alpha", "name": "Alpha", "mbid": "mb-alpha"})
+    db.upsert_library_artist({"id": "lib-beta", "name": "Beta", "foreign_artist_id": "deezer:artist:77"})
+
+    def sim(_db, _d, name, mbid=None, limit=20, config=None):
+        if name == "Alpha":
+            return [SimilarArtist("New Rock", None, 0.9, "t", deezer_id="42")]
+        return []
+
+    with patch.object(taste_map, "similar_artists", sim):
+        arts = _by_key(taste_map.build_taste_map(db, MagicMock(), uid, "all"))
+    assert arts["new rock"]["discovery_id"] == "deezer:artist:42"
+    assert arts["alpha"]["discovery_id"] == "musicbrainz:artist:mb-alpha"
+    assert arts["beta"]["discovery_id"] == "deezer:artist:77"
+
+
+def test_audit_13_build_error_types_clear_flight(db: Database) -> None:
+    import httpx
+
+    from trackseerr.clients.import_lists.base import ImportListError
+
+    uid = _user(db, "u1")
+    for exc in (httpx.ConnectError("x"), ImportListError("x"), OSError("x")):
+        with patch.object(taste_map, "_build_and_store", side_effect=exc):
+            taste_map.get_taste_map(db, MagicMock(), uid, "all")
+            for _ in range(100):
+                if not taste_map._BUILDING:
+                    break
+                time.sleep(0.02)
+        assert taste_map._BUILDING == set()
+
+
+def test_audit_17_stamp_tracks_feedback_and_favorites(db: Database) -> None:
+    uid = _user(db, "u1")
+    base = taste_map._feedback_stamp(db, uid)
+    assert len(base) == 12
+    db.add_discovery_feedback(uid, "like_genre", "Rock")
+    liked = taste_map._feedback_stamp(db, uid)
+    assert liked != base
+    db.replace_favorite_artists(uid, [{"name": "Alpha", "rating": 5}])
+    fav = taste_map._feedback_stamp(db, uid)
+    assert fav != liked
+    db.replace_favorite_artists(uid, [{"name": "Alpha", "rating": 3}])
+    assert taste_map._feedback_stamp(db, uid) != fav
+
+
+def test_audit_19_config_reaches_similar_and_library_lookup(db: Database) -> None:
+    uid = _user(db, "u1")
+    _seed(db, uid)
+    cfg = object()
+    seen: list[object] = []
+
+    def sim(_db, _d, name, mbid=None, limit=20, config=None):
+        seen.append(config)
+        return []
+
+    with patch.object(taste_map, "similar_artists", sim), patch(
+        "trackseerr.for_me._library_clean_names", return_value=set()
+    ) as lookup:
+        taste_map.build_taste_map(db, MagicMock(), uid, "all", cfg)
+    assert seen and all(c is cfg for c in seen)
+    assert all(call.kwargs.get("config") is cfg for call in lookup.call_args_list)
+
+
+def test_audit_9_genres_shared_across_one_build(db: Database) -> None:
+    uid = _user(db, "u1")
+    _seed(db, uid)
+    calls: list[str] = []
+
+    def genres(_db, name, mbid=None):
+        calls.append(name)
+        return list(GENRES.get(name, []))
+
+    with patch.object(taste_map, "artist_genres", genres):
+        taste_map._compute(db, MagicMock(), uid, "all")
+    assert len(calls) == len(set(calls))

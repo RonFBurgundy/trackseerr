@@ -20,6 +20,7 @@ import httpx
 import requests
 
 from trackseerr.artist_genres import artist_genres
+from trackseerr.clients.import_lists.base import ImportListError
 from trackseerr.discovery_feedback import FeedbackView, load_feedback
 from trackseerr.mb_metadata_store import MbMetadataStore
 from trackseerr.similar_artists import SimilarArtist, similar_artists
@@ -97,44 +98,67 @@ def _place(island: _Island, clean: str, familiar: bool) -> tuple[float, float]:
     return round(island.x + dist * math.cos(angle), 2), round(island.y + dist * math.sin(angle), 2)
 
 
+def _memo_genres(memo: Optional[dict[str, list[str]]], db: Any, name: str, mbid: Optional[str]) -> list[str]:
+    """``artist_genres`` shared across one build: the same artist is looked up once however often it appears."""
+    if memo is None:
+        return artist_genres(db, name, mbid)
+    key = mbid or clean_library_name(name)
+    if key not in memo:
+        memo[key] = artist_genres(db, name, mbid)
+    return memo[key]
+
+
 def _assign_island(
-    db: Any, islands: dict[str, _Island], hidden_genres: frozenset[str], name: str, mbid: Optional[str] = None
+    db: Any,
+    islands: dict[str, _Island],
+    hidden_genres: frozenset[str],
+    name: str,
+    mbid: Optional[str] = None,
+    memo: Optional[dict[str, list[str]]] = None,
 ) -> Optional[_Island]:
     """The first of the artist's top genres that is on the map; None when it has none or one is hidden."""
-    genres = artist_genres(db, name, mbid)[:GENRES_PER_ARTIST]
+    genres = _memo_genres(memo, db, name, mbid)[:GENRES_PER_ARTIST]
     keys = [genre_key(g) for g in genres]
     if any(k in hidden_genres for k in keys):
         return None
     return next((islands[k] for k in keys if k in islands), None)
 
 
-def _library_ids(db: Any, cleans: set[str]) -> dict[str, str]:
-    """Native library artist id per clean name."""
+def _library_ids(db: Any, cleans: set[str]) -> dict[str, tuple[str, Optional[str]]]:
+    """Native library artist ``(id, discovery id)`` per clean name; the discovery id comes from the row's MBID."""
     names = sorted(c for c in cleans if c)
-    found: dict[str, str] = {}
+    found: dict[str, tuple[str, Optional[str]]] = {}
     try:
         with db._lock:
             for start in range(0, len(names), 500):
                 chunk = names[start : start + 500]
                 marks = ",".join("?" for _ in chunk)
                 rows = db.conn.execute(
-                    f"SELECT clean_name, id FROM library_artists WHERE clean_name IN ({marks})", chunk
+                    f"SELECT clean_name, id, mbid, foreign_artist_id FROM library_artists WHERE clean_name IN ({marks})",
+                    chunk,
                 ).fetchall()
-                found.update({str(r[0]): str(r[1]) for r in rows})
+                for r in rows:
+                    mbid = str(r[2] or "").strip()
+                    foreign = str(r[3] or "").strip()
+                    found[str(r[0])] = (str(r[1]), f"musicbrainz:artist:{mbid}" if mbid else (foreign or None))
     except sqlite3.Error as exc:
         logger.warning("Taste map could not read library artist ids: %s", exc)
     return found
 
 
 def _familiar_artists(
-    db: Any, profile: TasteProfile, islands: dict[str, _Island], hidden_genres: frozenset[str]
+    db: Any,
+    profile: TasteProfile,
+    islands: dict[str, _Island],
+    hidden_genres: frozenset[str],
+    memo: Optional[dict[str, list[str]]] = None,
 ) -> dict[str, dict[str, Any]]:
     top = profile.artists[:MAX_FAMILIAR]
     best = max((w for _n, w in top), default=0.0) or 1.0
     out: dict[str, dict[str, Any]] = {}
     for name, weight in top:
         clean = clean_library_name(name)
-        island = _assign_island(db, islands, hidden_genres, name) if clean and clean not in out else None
+        island = _assign_island(db, islands, hidden_genres, name, None, memo) if clean and clean not in out else None
         if island is None:
             continue
         x, y = _place(island, clean, True)
@@ -158,14 +182,19 @@ def _artist_row(clean: str, name: str, island: _Island, x: float, y: float, weig
 
 
 def _collect_candidates(
-    db: Any, discovery: Any, seeds: tuple[tuple[str, float], ...], familiar: dict[str, dict[str, Any]], view: FeedbackView
+    db: Any,
+    discovery: Any,
+    seeds: tuple[tuple[str, float], ...],
+    familiar: dict[str, dict[str, Any]],
+    view: FeedbackView,
+    config: Optional[Any] = None,
 ) -> tuple[dict[str, dict[str, Any]], dict[str, list[SimilarArtist]]]:
     """Unique similar artists (best score first) and each seed's full similar list keyed by seed clean name."""
     lists: dict[str, list[SimilarArtist]] = {}
     cands: dict[str, dict[str, Any]] = {}
     for seed, _w in seeds:
         seed_clean = clean_library_name(seed)
-        lists[seed_clean] = similar_artists(db, discovery, seed, limit=SIMILAR_LIMIT)
+        lists[seed_clean] = similar_artists(db, discovery, seed, limit=SIMILAR_LIMIT, config=config)
         for sim in lists[seed_clean]:
             clean = clean_library_name(sim.name)
             if not clean or clean in familiar or clean in view.hidden_artists:
@@ -175,11 +204,11 @@ def _collect_candidates(
     return cands, lists
 
 
-def _library_clean_names(db: Any, cleans: set[str]) -> set[str]:
+def _library_clean_names(db: Any, cleans: set[str], config: Optional[Any] = None) -> set[str]:
     # Imported on use: for_me imports the API package, which imports this module.
     from trackseerr.for_me import _library_clean_names as lookup
 
-    return lookup(db, cleans)
+    return lookup(db, cleans, config=config)
 
 
 def _discover_artists(
@@ -187,22 +216,26 @@ def _discover_artists(
     cands: dict[str, dict[str, Any]],
     islands: dict[str, _Island],
     hidden_genres: frozenset[str],
+    config: Optional[Any] = None,
+    memo: Optional[dict[str, list[str]]] = None,
 ) -> dict[str, dict[str, Any]]:
     cleans = set(cands)
-    from_library = _library_clean_names(db, cleans)
+    from_library = _library_clean_names(db, cleans, config)
     ranked = sorted(((c, e) for c, e in cands.items() if c not in from_library), key=lambda kv: (-kv[1]["score"], kv[0]))
     out: dict[str, dict[str, Any]] = {}
     for clean, entry in ranked:
         if len(out) >= MAX_DISCOVER:
             break
         sim: SimilarArtist = entry["sim"]
-        island = _assign_island(db, islands, hidden_genres, sim.name, sim.mbid)
+        island = _assign_island(db, islands, hidden_genres, sim.name, sim.mbid, memo)
         if island is None:
             continue
         x, y = _place(island, clean, False)
         row = _artist_row(clean, sim.name, island, x, y, round(entry["score"] * DISCOVER_FACTOR, 4))
         row["reason"] = f"Like {entry['seed']}"
-        row["discovery_id"] = f"musicbrainz:artist:{sim.mbid}" if sim.mbid else None
+        row["discovery_id"] = (
+            f"musicbrainz:artist:{sim.mbid}" if sim.mbid else (f"deezer:artist:{sim.deezer_id}" if sim.deezer_id else None)
+        )
         out[clean] = row
     return out
 
@@ -223,30 +256,33 @@ def _links(lists: dict[str, list[SimilarArtist]], on_map: set[str]) -> list[dict
 
 
 def _feedback_stamp(db: Any, user_id: str) -> str:
+    """12-hex digest of the user's feedback (kind, key) and favourite artists (name, rating); changes on any edit."""
     try:
         data = db.list_discovery_feedback(user_id)
+        favorites = db.list_favorite_artists(user_id)
     except sqlite3.Error as exc:
         logger.warning("Taste map could not read feedback for user %s: %s", user_id, exc)
-        return "0:"
-    rows = [r for kind_rows in data.values() for r in kind_rows]
-    newest = max((str(r.get("created_at") or "") for r in rows), default="")
-    return f"{len(rows)}:{newest}"
+        return "0"
+    fed = sorted((str(kind), str(r.get("key") or "")) for kind, kind_rows in data.items() for r in kind_rows)
+    favs = sorted((clean_library_name(str(a.get("name") or "")), int(a.get("rating") or 0)) for a in favorites)
+    return hashlib.sha1(repr((fed, favs)).encode("utf-8")).hexdigest()[:12]
 
 
-def _compute(db: Any, discovery: Any, user_id: str, window: str) -> dict[str, Any]:
+def _compute(db: Any, discovery: Any, user_id: str, window: str, config: Optional[Any] = None) -> dict[str, Any]:
     view = load_feedback(db, user_id)
     profile = build_taste_profile(db, user_id, view, windows=WINDOWS[window])
     all_profile = profile if window == "all" else build_taste_profile(db, user_id, view, windows=WINDOWS["all"])
     islands = _layout_islands(list(profile.genres), list(all_profile.genres))
-    familiar = _familiar_artists(db, profile, islands, view.hidden_genres)
-    cands, lists = _collect_candidates(db, discovery, profile.artists[:SEED_ARTISTS], familiar, view)
-    discover = _discover_artists(db, cands, islands, view.hidden_genres)
+    genre_memo: dict[str, list[str]] = {}
+    familiar = _familiar_artists(db, profile, islands, view.hidden_genres, genre_memo)
+    cands, lists = _collect_candidates(db, discovery, profile.artists[:SEED_ARTISTS], familiar, view, config)
+    discover = _discover_artists(db, cands, islands, view.hidden_genres, config, genre_memo)
     artists = {**discover, **familiar}
-    owned = _library_clean_names(db, set(familiar))
+    owned = _library_clean_names(db, set(familiar), config)
     ids = _library_ids(db, owned)
     for clean in owned:
         artists[clean]["owned"] = True
-        artists[clean]["library_artist_id"] = ids.get(clean)
+        artists[clean]["library_artist_id"], artists[clean]["discovery_id"] = ids.get(clean, (None, None))
     return {
         "genres": [
             {"name": i.name, "weight": i.weight, "x": i.x, "y": i.y, "radius": i.radius} for i in islands.values()
@@ -264,15 +300,19 @@ def _cache_key(db: Any, user_id: str, window: str) -> str:
     return f"taste_map:v1:{user_id}:{window}:{_feedback_stamp(db, user_id)}"
 
 
-def _build_and_store(db: Any, discovery: Any, user_id: str, window: str, cache_key: str) -> dict[str, Any]:
-    result = _compute(db, discovery, user_id, window)
+def _build_and_store(
+    db: Any, discovery: Any, user_id: str, window: str, cache_key: str, config: Optional[Any] = None
+) -> dict[str, Any]:
+    result = _compute(db, discovery, user_id, window, config)
     degraded = bool(result.pop("_degraded", False))
     ttl = DEGRADED_TTL_SECONDS if degraded else CACHE_TTL_SECONDS
     MbMetadataStore(db).put(cache_key, "taste_map", result, ttl)
     return result
 
 
-def build_taste_map(db: Any, discovery: Any, user_id: str, window: str) -> dict[str, Any]:
+def build_taste_map(
+    db: Any, discovery: Any, user_id: str, window: str, config: Optional[Any] = None
+) -> dict[str, Any]:
     """The user's taste map for ``window`` (30d, 365d or all); cached per user until their feedback changes."""
     if window not in WINDOWS:
         raise ValueError(f"unknown taste map window: {window}")
@@ -281,7 +321,7 @@ def build_taste_map(db: Any, discovery: Any, user_id: str, window: str) -> dict[
     hit, cached = MbMetadataStore(db).get(cache_key)
     if hit and isinstance(cached, dict):
         return cached
-    return _build_and_store(db, discovery, user_id, window, cache_key)
+    return _build_and_store(db, discovery, user_id, window, cache_key, config)
 
 
 _BUILDING: set[tuple[str, str]] = set()
@@ -299,7 +339,9 @@ def _empty_map(window: str) -> dict[str, Any]:
     }
 
 
-def get_taste_map(db: Any, discovery: Any, user_id: str, window: str) -> dict[str, Any]:
+def get_taste_map(
+    db: Any, discovery: Any, user_id: str, window: str, config: Optional[Any] = None
+) -> dict[str, Any]:
     """Cached map when there is one; otherwise starts one single-flight background build and says ``building``."""
     if window not in WINDOWS:
         raise ValueError(f"unknown taste map window: {window}")
@@ -317,8 +359,17 @@ def get_taste_map(db: Any, discovery: Any, user_id: str, window: str) -> dict[st
 
         def _run() -> None:
             try:
-                _build_and_store(db, discovery, user_id, window, cache_key)
-            except (requests.RequestException, httpx.HTTPError, sqlite3.Error, ValueError, KeyError, TypeError) as exc:
+                _build_and_store(db, discovery, user_id, window, cache_key, config)
+            except (
+                requests.RequestException,
+                httpx.HTTPError,
+                ImportListError,
+                OSError,
+                sqlite3.Error,
+                ValueError,
+                KeyError,
+                TypeError,
+            ) as exc:
                 logger.warning("Taste map build failed for user %s (%s): %s", user_id, window, exc)
             finally:
                 with _BUILDING_LOCK:

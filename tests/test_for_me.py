@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
 import random
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -41,7 +42,7 @@ def user(db: Database) -> dict:
 _RELATED_BY_DISC: dict[int, dict[str, list[dict]]] = {}
 
 
-def _fake_similar(db, discovery, name, mbid=None, limit=20, config=None):
+def _fake_similar(db, discovery, name, mbid=None, limit=20, config=None, cache_only=False):
     """Stand-in for similar_artists: reads the related_map given to _mock_discovery, keyed by the seed's id."""
     hit = discovery.search_artist(name)
     if not hit:
@@ -65,9 +66,9 @@ def _patch_similar(monkeypatch):
         for_me, "resolve_discovery_artist",
         lambda discovery, name: None,
     )
-    monkeypatch.setattr(for_me, "artist_genres", lambda db, name, mbid=None: [])
+    monkeypatch.setattr(for_me, "artist_genres", lambda db, name, mbid=None, library_only=False: [])
     monkeypatch.setattr("trackseerr.taste_profile.artist_genres", lambda db, name, mbid=None: [])
-    monkeypatch.setattr("trackseerr.discovery_feedback.artist_genres", lambda db, name, mbid=None: [])
+    monkeypatch.setattr("trackseerr.discovery_feedback.artist_genres", lambda db, name, mbid=None, library_only=False: [])
     yield
     _RELATED_BY_DISC.clear()
 
@@ -1324,3 +1325,49 @@ def test_now_row_makes_no_resolution_calls(db: Database, user: dict, monkeypatch
     names = [i["artist"] for i in row["items"]]
     assert "Has Deezer" in names and "Has Mbid" in names and "Nothing" not in names
     assert len(names) == 12
+
+
+def test_audit_1_now_row_no_network(db: Database, user: dict, monkeypatch) -> None:
+    now = datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc)
+    db.insert_listen(user["id"], "Current Artist", "Track", played_at=now - timedelta(minutes=5))
+    db.add_discovery_feedback(user["id"], "hide_genre", "Metal")
+    seen: dict[str, Any] = {"similar": None, "genre_calls": []}
+
+    def fake_similar(*a, **k):
+        seen["similar"] = k.get("cache_only")
+        return [SimilarArtist(name="Has Deezer", mbid=None, score=1.0, source="x", picture="p", deezer_id="11")]
+
+    def fake_genres(_db, name, mbid=None, library_only=False):
+        seen["genre_calls"].append(library_only)
+        return ["Rock"]
+
+    monkeypatch.setattr(for_me, "similar_artists", fake_similar)
+    monkeypatch.setattr(for_me, "artist_genres", fake_genres)
+    monkeypatch.setattr("trackseerr.discovery_feedback.artist_genres", fake_genres)
+    row = for_me.build_now_row(db, MagicMock(), user, now=now)
+    assert seen["similar"] is True
+    assert seen["genre_calls"] and all(seen["genre_calls"])
+    assert row is not None and row["items"][0]["genres"] == ["Rock"]
+
+
+def test_audit_9_genre_row_prefilters_and_shares_memo(db: Database, monkeypatch) -> None:
+    lookups: list[str] = []
+
+    def fake_genres(_db, name, mbid=None, library_only=False):
+        lookups.append(name)
+        return ["Trippy"]
+
+    monkeypatch.setattr(for_me, "artist_genres", fake_genres)
+    pool = [{"name": "Seed Artist", "mbid": ""}, {"name": "Seen Artist", "mbid": ""}] + [
+        {"name": f"Cand {i}", "mbid": f"m{i}", "deezer_id": str(i)} for i in range(for_me.ROW_LIMIT + 20)
+    ]
+    memo: dict[str, list[str]] = {}
+    row = for_me._build_genre_row(
+        db, MagicMock(), 0, "Trippy", pool, {"seed artist"}, {"seen artist"}, None, genre_memo=memo
+    )
+    assert row is not None and len(row["items"]) == for_me.ROW_LIMIT
+    assert "Seed Artist" not in lookups and "Seen Artist" not in lookups
+    assert len(lookups) == for_me.ROW_LIMIT  # stopped at the row limit
+    before = len(lookups)
+    for_me._build_genre_row(db, MagicMock(), 1, "Trippy", pool, {"seed artist"}, {"seen artist"}, None, genre_memo=memo)
+    assert len(lookups) == before  # second row reuses the build's memo

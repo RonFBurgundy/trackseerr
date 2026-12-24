@@ -345,7 +345,7 @@ def test_relink_history_trigger_self_heal(db: Database, tmp_path: Path, monkeypa
     monkeypatch.setattr(lsh, "apply_edition", lambda d, e, a, r, **kw: seen.update(kw) or {})
     finding = {"album_id": "alb-1", "release_group_id": "rg", "relink_release_id": "other-release"}
     _, relinked = lsh._relink_confirmed_editions(db, [finding])
-    assert relinked == 1 and seen == {"trigger": "self_heal"}
+    assert relinked == 1 and seen == {"trigger": "self_heal", "monitor_added": False}
     import inspect
 
     assert inspect.signature(ae.apply_edition).parameters["trigger"].default == "manual"

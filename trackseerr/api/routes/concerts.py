@@ -21,6 +21,7 @@ from trackseerr.api.dependencies import (
     require_user,
     tier_of,
 )
+from trackseerr.api.routes.account import account_user_or_acting_key
 from trackseerr.concert_store import safe_http_url
 from trackseerr.api.routes.calendar import escape_ical_text, fold_ical_line
 from trackseerr.api.schemas.concerts import ConcertShow, ConcertShowList, SavedShowResponse
@@ -105,7 +106,7 @@ def shows_near_me(
     limit: int = Query(60, ge=1, le=200),
     sort: Literal["date", "for_you"] = Query("date"),
     db: Database = Depends(get_db),
-    user: dict[str, Any] = Depends(require_user),
+    user: dict[str, Any] = Depends(account_user_or_acting_key),
 ) -> ConcertShowList:
     """Upcoming shows by library artists within the caller's saved radius; ``sort=for_you`` ranks by taste."""
     loc = db.get_concert_location(str(user["id"]))
@@ -148,7 +149,7 @@ def shows_for_artist(
     name: Optional[str] = Query(None, max_length=200),
     artist_id: Optional[str] = Query(None),
     db: Database = Depends(get_db),
-    user: dict[str, Any] = Depends(require_user),
+    user: dict[str, Any] = Depends(account_user_or_acting_key),
 ) -> ConcertShowList:
     """Upcoming shows for one library artist, with distance from the caller when they have a location."""
     if not name and not artist_id:
@@ -175,7 +176,7 @@ def shows_for_artist(
 
 
 @router.get("/saved", response_model=ConcertShowList)
-def saved_shows(db: Database = Depends(get_db), user: dict[str, Any] = Depends(require_user)) -> ConcertShowList:
+def saved_shows(db: Database = Depends(get_db), user: dict[str, Any] = Depends(account_user_or_acting_key)) -> ConcertShowList:
     """The caller's saved upcoming shows."""
     events = db.list_saved_concert_shows(str(user["id"]), from_date=_today())
     loc = db.get_concert_location(str(user["id"]))
@@ -188,7 +189,7 @@ def saved_shows(db: Database = Depends(get_db), user: dict[str, Any] = Depends(r
 
 @router.put("/saved/{event_id}", response_model=SavedShowResponse)
 def save_show(
-    event_id: str, db: Database = Depends(get_db), user: dict[str, Any] = Depends(require_user)
+    event_id: str, db: Database = Depends(get_db), user: dict[str, Any] = Depends(account_user_or_acting_key)
 ) -> SavedShowResponse:
     """Save a show to the caller's list."""
     uid = _require_account_id(user)
@@ -199,7 +200,7 @@ def save_show(
 
 @router.delete("/saved/{event_id}", response_model=SavedShowResponse)
 def unsave_show(
-    event_id: str, db: Database = Depends(get_db), user: dict[str, Any] = Depends(require_user)
+    event_id: str, db: Database = Depends(get_db), user: dict[str, Any] = Depends(account_user_or_acting_key)
 ) -> SavedShowResponse:
     """Remove a show from the caller's list (idempotent)."""
     uid = _require_account_id(user)

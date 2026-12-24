@@ -174,3 +174,21 @@ def test_unknown_release_group_returns_none(db):
     with patch("trackseerr.mb_metadata_store.get_shared_enricher", return_value=enricher):
         assert _client(db).get_album_details(f"musicbrainz:release-group:{RG}") is None
     enricher.get_release_group_tracks.assert_not_called()
+
+
+def test_audit_8_musicbrainz_discovery_id_yields_mbid(db):
+    from trackseerr import artist_links
+
+    assert artist_links._lookup_mbid_for_discovery(db, f"musicbrainz:artist:{MBID}", None) == MBID
+    assert artist_links._lookup_mbid_for_discovery(db, "deezer:artist:abc", None) is None
+
+
+def test_audit_20_top_tracks_skip_details_when_listenbrainz_answers(db):
+    from trackseerr import artist_profile
+
+    discovery = MagicMock()
+    top = [sa.TopTrack("Hit", "Mb Band", "LP", "rec1")]
+    with patch.object(sa, "_cached_listenbrainz_top", return_value=top):
+        out = artist_profile._musicbrainz_top_tracks(db, discovery, f"musicbrainz:artist:{MBID}")
+    assert [t["title"] for t in out] == ["Hit"]
+    discovery.get_artist_details.assert_not_called()

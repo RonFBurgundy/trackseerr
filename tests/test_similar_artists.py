@@ -274,3 +274,43 @@ def test_clean_empty_is_negative_cached(db):
     assert _run(db, mbid=SEED, http=_lb([])) == []
     hit, payload = MbMetadataStore(db).get(f"similar_artists:v2:{SEED}")
     assert hit and payload == []
+
+
+def test_audit_1_cache_only_never_touches_network(db):
+    enricher = _enricher()
+    with patch.object(sa, "get_shared_enricher", return_value=enricher), patch.object(
+        sa, "get_json", side_effect=AssertionError("network")
+    ):
+        assert sa.similar_artists(db, MagicMock(), "Seed Band", mbid=SEED, cache_only=True) == []
+    enricher.resolve_artist_mbid.assert_not_called()
+    hit, _p = MbMetadataStore(db).get(f"similar_artists:v2:{SEED}")
+    assert not hit  # a cache-only miss caches nothing
+    # Once warm, cache_only returns the cached answer.
+    _run(db, mbid=SEED, http=_lb([{"artist_mbid": "a", "name": "Alpha", "score": 5}]))
+    with patch.object(sa, "get_shared_enricher", return_value=enricher), patch.object(
+        sa, "get_json", side_effect=AssertionError("network")
+    ):
+        out = sa.similar_artists(db, MagicMock(), "Seed Band", mbid=SEED, cache_only=True)
+    assert [a.name for a in out] == ["Alpha"]
+
+
+def test_audit_3_top_tracks_failure_not_negative_cached(db):
+    with patch.object(sa, "get_shared_enricher", return_value=_enricher()), patch.object(
+        sa, "get_json", side_effect=ImportListError("down")
+    ):
+        assert sa._cached_listenbrainz_top(db, SEED, 5) == []
+    hit, _p = MbMetadataStore(db).get(f"lb_top_tracks:v1:{SEED}")
+    assert not hit
+    with patch.object(sa, "get_json", return_value=[]):
+        assert sa._cached_listenbrainz_top(db, SEED, 5) == []
+    hit, payload = MbMetadataStore(db).get(f"lb_top_tracks:v1:{SEED}")
+    assert hit and payload == []  # a clean empty answer is still negative-cached
+
+
+def test_audit_20_top_tracks_cache_shared_across_limits(db):
+    rows = [{"recording_name": f"S{i}", "artist_name": "Seed Band"} for i in range(8)]
+    with patch.object(sa, "get_json", return_value=rows) as http:
+        assert len(sa._cached_listenbrainz_top(db, SEED, 1)) == 1
+        assert len(sa._cached_listenbrainz_top(db, SEED, 5)) == 5
+        assert len(sa._cached_listenbrainz_top(db, SEED, 10)) == 8
+    assert http.call_count == 1

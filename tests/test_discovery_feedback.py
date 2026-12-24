@@ -246,3 +246,43 @@ def test_feedback_filters_snapshot_immediately(db, monkeypatch) -> None:
     snap = for_me.load_snapshot(db, "u1")
     assert [i["title"] for i in snap["rows"][0]["items"]] == ["Keep"]
     assert snap["meta"] == {"spotlight_history": ["x"]}
+
+
+def test_audit_24_rebuild_survives_http_and_import_errors(db, monkeypatch) -> None:
+    import httpx
+
+    from trackseerr.api.routes import account
+    from trackseerr.clients.import_lists.base import ImportListError
+
+    calls: list[int] = []
+
+    def _build(*_a, **_kw):
+        calls.append(1)
+        if len(calls) == 1:
+            account._rebuild_for_me(db, MagicMock(), MagicMock(), {"id": "u1"})  # queues one more pass
+            raise httpx.ConnectError("down")
+        if len(calls) == 2:
+            raise ImportListError("down")
+
+    monkeypatch.setattr(for_me, "get_or_build", _build)
+    account._rebuild_for_me(db, MagicMock(), MagicMock(), {"id": "u1"})
+    assert len(calls) == 2  # the queued pass still ran after the HTTP error
+    assert account._REBUILD_RUNNING == set() and account._REBUILD_AGAIN == set()
+
+
+def test_audit_24_background_build_clears_flag_on_http_error(db, monkeypatch) -> None:
+    import httpx
+
+    def boom(*_a, **_k):
+        raise httpx.ConnectError("down")
+
+    monkeypatch.setattr(for_me, "get_or_build", boom)
+    started = for_me._start_background_build(db, MagicMock(), MagicMock(), {"id": "u1"}, force=True)
+    assert started is True
+    import time
+
+    for _ in range(100):
+        if not for_me._BUILDING:
+            break
+        time.sleep(0.02)
+    assert for_me._BUILDING == set()

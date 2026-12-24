@@ -174,12 +174,17 @@ def _memo_genre_lookup(db: Any, mbids: dict[str, str]) -> Callable[[str], list[s
 
 
 def _discovery_by_seed(
-    db: Any, discovery: Any, seed: str, include_seed: bool, mbids: Optional[dict[str, str]] = None
+    db: Any,
+    discovery: Any,
+    seed: str,
+    include_seed: bool,
+    mbids: Optional[dict[str, str]] = None,
+    app_config: Optional[Any] = None,
 ) -> list[MixTrack]:
     """Candidate discovery tracks for one seed: similar artists' top tracks (plus the seed's own for radio).
 
     ``mbids`` (when given) is filled with ``clean artist name -> mbid`` for the sources that carry one."""
-    similar = similar_artists(db, discovery, seed, limit=RELATED_FETCH_LIMIT)
+    similar = similar_artists(db, discovery, seed, limit=RELATED_FETCH_LIMIT, config=app_config)
     if not similar and not include_seed:
         logger.debug("Tailored mix: no similar artists for seed '%s'", seed)
         return []
@@ -219,7 +224,7 @@ def _drop_hidden_artists(tracks: list[MixTrack], hidden: frozenset[str]) -> list
 
 
 def compile_user_mix(  # noqa: C901
-    db: Any, discovery: Any, config: dict[str, Any], now: Optional[datetime] = None
+    db: Any, discovery: Any, config: dict[str, Any], now: Optional[datetime] = None, app_config: Optional[Any] = None
 ) -> list[MixTrack]:
     """Build the track list for a mix config row. Raises InsufficientHistoryError when there is nothing to seed from."""
     now = now or datetime.now(timezone.utc)
@@ -262,7 +267,7 @@ def compile_user_mix(  # noqa: C901
     per_seed: list[list[MixTrack]] = []
     related_names: set[str] = set()
     for seed in seeds:
-        candidates = _discovery_by_seed(db, discovery, seed, include_seed=is_radio, mbids=artist_mbids)
+        candidates = _discovery_by_seed(db, discovery, seed, include_seed=is_radio, mbids=artist_mbids, app_config=app_config)
         candidates = _drop_excluded(candidates, excluded, genre_for, keep=seed_keys if is_radio else None)
         candidates = _drop_hidden_artists(candidates, hidden)
         candidates = _focus_tracks(candidates, included, genre_for, keep=seed_keys if is_radio else None)
@@ -424,7 +429,7 @@ def generate_and_sync(
     now = datetime.now(timezone.utc)
     mix_id = config_row["id"]
     user_id = str(config_row["user_id"])
-    tracks = compile_user_mix(db, discovery, config_row, now=now)
+    tracks = compile_user_mix(db, discovery, config_row, now=now, app_config=app_config)
 
     # The owner row comes from the DB, never from the request context.
     user = db.get_user(user_id)

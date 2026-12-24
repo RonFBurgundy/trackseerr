@@ -39,6 +39,12 @@ class _Context:
             if int(f.get("rating") or 0) > 0
         }
         self._genres: dict[str, list[str]] = {}
+        self._in_library: dict[str, bool] = {}
+
+    def in_library(self, clean: str) -> bool:
+        if clean not in self._in_library:
+            self._in_library[clean] = bool(self.db.find_library_artist_id_by_clean_name(clean))
+        return self._in_library[clean]
 
     def genres(self, name: str) -> list[str]:
         clean = clean_library_name(name)
@@ -75,7 +81,7 @@ def _support_acts(ctx: _Context, event: dict[str, Any], headliners: list[str]) -
         if not clean or not name.strip() or clean in skip or clean in seen:
             continue
         seen.add(clean)
-        if ctx.db.find_library_artist_id_by_clean_name(clean):
+        if ctx.in_library(clean):
             continue
         out.append(name.strip())
         if len(out) >= _MAX_SUPPORT:

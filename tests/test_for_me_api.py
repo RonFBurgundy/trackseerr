@@ -213,6 +213,7 @@ def test_stale_snapshot_schedules_background_rebuild(app_and_client, seeded_user
 
     with (
         patch("trackseerr.for_me.get_or_build", return_value=snap) as mock_get_or_build,
+        patch("trackseerr.for_me._start_background_build") as mock_start,
         patch("trackseerr.for_me.build_now_row", return_value=None),
         patch("trackseerr.api.routes.discovery.annotate_item_statuses", side_effect=lambda items, **_kw: [dict(i) for i in items]),
     ):
@@ -220,8 +221,9 @@ def test_stale_snapshot_schedules_background_rebuild(app_and_client, seeded_user
 
     assert resp.status_code == 200
     assert resp.json()["stale"] is True
-    assert mock_get_or_build.call_count == 2
-    assert mock_get_or_build.call_args_list[1].kwargs.get("force") is True
+    assert mock_get_or_build.call_count == 1
+    assert mock_start.call_count == 1  # single-flight guard, not an uncoalesced add_task
+    assert mock_start.call_args.kwargs.get("force") is True
 
 
 def test_row_page_offset_and_limit(app_and_client, seeded_user, test_db, test_config):
@@ -1092,3 +1094,48 @@ def test_cold_feed_returns_immediately_and_builds_in_background(app_and_client, 
     from trackseerr import for_me
 
     for_me._BUILDING.clear()
+
+
+def test_audit_2_row_page_never_blocks_on_cold_snapshot(app_and_client, seeded_user, test_db, test_config):
+    _, client = app_and_client
+    headers = _auth_headers(seeded_user, test_db, test_config)
+    with patch(
+        "trackseerr.for_me.get_or_build", return_value={"rows": [], "built_at": None, "stale": True}
+    ) as mock_get:
+        resp = client.get("/api/discovery/for-me/rows/because:0", headers=headers)
+    assert resp.status_code == 404
+    assert mock_get.call_args.kwargs.get("blocking") is False
+
+
+def test_audit_14_chart_rows_respect_hidden_artists(app_and_client, seeded_user, test_db, test_config):
+    app, client = app_and_client
+    headers = _auth_headers(seeded_user, test_db, test_config)
+    mock_discovery = MagicMock()
+    mock_discovery.get_trending.return_value = _make_items(3, prefix="trend")
+    mock_discovery.get_new_releases.return_value = []
+    app.dependency_overrides[get_discovery_client] = lambda: mock_discovery
+    test_db.add_discovery_feedback(seeded_user["id"], "hide_artist", "Artist 1")
+    snap = {"rows": [], "built_at": "2026-12-10T00:00:00Z", "stale": False}
+    annotate = patch(
+        "trackseerr.api.routes.discovery.annotate_item_statuses",
+        side_effect=lambda items, **_kw: [dict(i) for i in items],
+    )
+    with patch("trackseerr.for_me.get_or_build", return_value=snap), patch(
+        "trackseerr.for_me.build_now_row", return_value=None
+    ), annotate:
+        feed = client.get("/api/discovery/for-me", headers=headers)
+        page = client.get("/api/discovery/for-me/rows/trending", headers=headers)
+    assert [i["artist"] for i in _feed_rows(feed)[0]["items"]] == ["Artist 0", "Artist 2"]
+    assert [i["artist"] for i in page.json()["items"]] == ["Artist 0", "Artist 2"]
+
+
+def test_audit_15_bare_key_refused_on_for_me(app_and_client, seeded_user, seeded_admin, test_db, test_config):
+    _, client = app_and_client
+    bare = {"X-Api-Key": test_db.get_api_key()}
+    paths = ("/api/discovery/for-me", "/api/discovery/for-me/layout", "/api/concerts/near-me", "/api/concerts/saved")
+    for path in paths:
+        assert client.get(path, headers=bare).status_code == 403, path
+    assert client.post("/api/discovery/for-me/refresh", headers=bare).status_code == 403
+    named = {**bare, "X-Api-User": seeded_user["id"]}
+    assert client.get("/api/discovery/for-me/layout", headers=named).status_code == 200
+    assert client.get("/api/concerts/saved", headers=named).status_code == 200

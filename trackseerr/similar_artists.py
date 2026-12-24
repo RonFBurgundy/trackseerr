@@ -24,6 +24,7 @@ _MB_RELATION_SCORES = {"member": 0.6, "band": 0.6, "subgroup": 0.6, "collaborati
 _DEEZER_SCORE_FACTOR = 0.9
 _EXTRA_PROVIDER_BOOST = 0.1
 _FETCH_DEPTH = 100
+_LB_TOP_FETCH = 50
 
 # What a provider call may raise: HTTP/JSON failures from get_json, network errors from the Deezer/enricher
 # clients and malformed payloads.
@@ -60,6 +61,24 @@ def _resolve_mbid(db: Any, name: str, mbid: Optional[str]) -> Optional[str]:
         logger.warning("similar_artists: MBID lookup for %r failed: %s", name, exc)
         return None
     return (resolved or "").strip() or None
+
+
+def _cached_mbid(db: Any, name: str, mbid: Optional[str]) -> Optional[str]:
+    """Like ``_resolve_mbid`` but only ever reads caches (no network)."""
+    clean = (mbid or "").strip()
+    if clean:
+        return clean
+    from trackseerr.clients.mbid_enricher import _sanitize_lucene_query
+
+    query = _sanitize_lucene_query(name)
+    if not query:
+        return None
+    try:
+        hit, data = get_shared_enricher(db)._lookup(f"artist:v2:{query.lower()}")
+    except _PROVIDER_ERRORS as exc:
+        logger.warning("similar_artists: cached MBID lookup for %r failed: %s", name, exc)
+        return None
+    return (data or "").strip() or None if hit else None
 
 
 def _numeric_deezer_id(discovery: Any, name: str) -> Optional[str]:
@@ -192,15 +211,26 @@ def _finish(entry: dict[str, Any]) -> SimilarArtist:
 
 
 def similar_artists(
-    db: Any, discovery: Any, name: str, mbid: Optional[str] = None, limit: int = 20, config: Optional[Any] = None
+    db: Any,
+    discovery: Any,
+    name: str,
+    mbid: Optional[str] = None,
+    limit: int = 20,
+    config: Optional[Any] = None,
+    cache_only: bool = False,
 ) -> list[SimilarArtist]:
-    """Similar artists for ``name``: ListenBrainz and MusicBrainz relations, Deezer if short, Last.fm last."""
-    mbid = _resolve_mbid(db, name, mbid)
+    """Similar artists for ``name``: ListenBrainz and MusicBrainz relations, Deezer if short, Last.fm last.
+
+    ``cache_only=True`` never touches the network: a cache miss returns ``[]``.
+    """
+    mbid = _cached_mbid(db, name, mbid) if cache_only else _resolve_mbid(db, name, mbid)
     cache_key = f"similar_artists:v2:{mbid or clean_library_name(name)}"
     store = MbMetadataStore(db)
     hit, cached = store.get(cache_key)
     if hit:
         return [SimilarArtist(**row) for row in (cached or [])][:limit]
+    if cache_only:
+        return []
 
     batches: list[list[SimilarArtist]] = []
     any_failed = False
@@ -251,24 +281,25 @@ def _listenbrainz_top(mbid: str, limit: int) -> list[TopTrack]:
 
 def _cached_listenbrainz_top(db: Any, mbid: str, limit: int) -> list[TopTrack]:
     store = MbMetadataStore(db)
-    cache_key = f"lb_top_tracks:v1:{mbid}:{limit}"
+    cache_key = f"lb_top_tracks:v1:{mbid}"
     hit, cached = store.get(cache_key)
     if hit:
-        return [TopTrack(**row) for row in (cached or [])]
-    tracks = _run_top("ListenBrainz top tracks", _listenbrainz_top, mbid, limit)
+        return [TopTrack(**row) for row in (cached or [])][:limit]
+    tracks, failed = _run_top("ListenBrainz top tracks", _listenbrainz_top, mbid, _LB_TOP_FETCH)
     if tracks:
         store.put(cache_key, "lb_top_tracks", [asdict(t) for t in tracks], ttl_with_jitter(CACHE_TTL_SECONDS))
-    else:
+    elif not failed:
         store.put_negative(cache_key, "lb_top_tracks", [])
-    return tracks
+    return tracks[:limit]
 
 
-def _run_top(label: str, fn: Any, *args: Any) -> list[TopTrack]:
+def _run_top(label: str, fn: Any, *args: Any) -> tuple[list[TopTrack], bool]:
+    """``(tracks, failed)``; ``failed`` is True when the provider raised, so callers skip negative caching."""
     try:
-        return fn(*args)
+        return fn(*args), False
     except _PROVIDER_ERRORS as exc:
         logger.warning("similar_artists: %s failed: %s", label, exc)
-        return []
+        return [], True
 
 
 def _deezer_top(discovery: Any, name: str, limit: int) -> list[TopTrack]:
@@ -289,7 +320,7 @@ def artist_top_tracks(db: Any, discovery: Any, name: str, mbid: Optional[str] = 
     tracks = _cached_listenbrainz_top(db, mbid, limit) if mbid else []
     if tracks:
         return tracks
-    return _run_top("Deezer top tracks", _deezer_top, discovery, name, limit)
+    return _run_top("Deezer top tracks", _deezer_top, discovery, name, limit)[0]
 
 
 def artist_picture(db: Any, discovery: Any, name: str, mbid: Optional[str] = None) -> Optional[str]:

@@ -2,7 +2,7 @@
 
 import logging
 import sqlite3
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 import requests
 
@@ -60,6 +60,28 @@ def artist_genres(db: Any, name: str, mbid: Optional[str] = None, library_only: 
     if found or library_only:
         return found
     return _musicbrainz_genres(db, name, mbid)
+
+
+def memo_artist_genres(
+    memo: Optional[dict[str, list[str]]],
+    db: Any,
+    name: str,
+    mbid: Optional[str] = None,
+    library_only: bool = False,
+    lookup: Optional[Callable[..., list[str]]] = None,
+) -> list[str]:
+    """``artist_genres`` (or ``lookup``) with a per-build memo (``None`` disables it), keyed by MBID or clean name."""
+    fetch = lookup or artist_genres
+
+    def _fetch() -> list[str]:
+        return fetch(db, name, mbid, library_only=True) if library_only else fetch(db, name, mbid)
+
+    if memo is None:
+        return _fetch()
+    key = f"{'L' if library_only else 'M'}:{mbid or clean_library_name(name)}"
+    if key not in memo:
+        memo[key] = _fetch()
+    return memo[key]
 
 
 def genres_hit(genres: list[str], wanted: set[str], top_n: int = 3) -> bool:

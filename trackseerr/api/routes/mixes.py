@@ -289,11 +289,12 @@ def preview_mix(
     mix_id: str,
     db: Database = Depends(get_db),
     discovery: DiscoveryClient = Depends(get_discovery_client),
+    config: Config = Depends(get_config),
     current_user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
     row = _owned_mix(db, mix_id, current_user)
     try:
-        tracks = compile_user_mix(db, discovery, row)
+        tracks = compile_user_mix(db, discovery, row, app_config=config)
     except InsufficientHistoryError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     except ValueError as exc:

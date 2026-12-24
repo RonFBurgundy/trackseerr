@@ -388,6 +388,15 @@ class TestCompile:
             assert tailored_mixes._discovery_by_seed(db, MagicMock(), "Nobody", include_seed=False) == []
         top.assert_not_called()
 
+    def test_audit_19_app_config_reaches_similar_artists(self, db):
+        from trackseerr import tailored_mixes
+
+        sim = MagicMock(return_value=[])
+        cfg = object()
+        with patch.object(tailored_mixes, "similar_artists", sim):
+            tailored_mixes._discovery_by_seed(db, MagicMock(), "Nobody", include_seed=False, app_config=cfg)
+        assert sim.call_args.kwargs["config"] is cfg
+
     def test_empty_history_raises(self, db, users):
         mix = make_mix(db, users["alice"]["id"])
         with pytest.raises(InsufficientHistoryError):

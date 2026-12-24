@@ -204,3 +204,45 @@ def test_feedback_never_creates_exclusion(db, monkeypatch):
 
 def test_empty_view_is_falsy():
     assert not FeedbackView()
+
+
+def test_audit_9_filter_rows_shares_genre_memo_and_mbid(db, monkeypatch):
+    db.add_discovery_feedback("u1", "hide_genre", "Metal")
+    calls: list[tuple[str, object]] = []
+
+    def lookup(_db, name, mbid=None, library_only=False):
+        calls.append((name, mbid))
+        return ["Metal"] if name == "Bad Band" else ["Pop"]
+
+    monkeypatch.setattr(discovery_feedback, "artist_genres", lookup)
+    rows = [{"key": "a", "title": "A", "kind": "artists", "items": [
+        {"id": "musicbrainz:artist:mb-1", "item_type": "artist", "artist": "Good Band"}]}]
+    memo: dict[str, list[str]] = {}
+    filter_rows(db, load_feedback(db, "u1"), rows, genre_memo=memo)
+    filter_rows(db, load_feedback(db, "u1"), rows, genre_memo=memo)
+    assert calls == [("Good Band", "mb-1")]
+
+
+def test_audit_10_feedback_snapshot_patch_locked_and_library_only(db, monkeypatch):
+    from trackseerr.api.routes import account
+
+    for_me.save_snapshot(db, "u1", _rows(), now=NOW, meta={})
+    db.add_discovery_feedback("u1", "hide_genre", "Metal")
+    seen: dict[str, object] = {}
+
+    class Recorder:
+        def __enter__(self):
+            seen["locked"] = True
+
+        def __exit__(self, *a):
+            seen["released"] = True
+
+    monkeypatch.setattr(for_me, "_user_lock", lambda uid: Recorder())
+
+    def lookup(_db, name, mbid=None, library_only=False):
+        seen["library_only"] = library_only
+        return []
+
+    monkeypatch.setattr(discovery_feedback, "artist_genres", lookup)
+    account._apply_feedback_to_snapshot(db, {"id": "u1"})
+    assert seen == {"locked": True, "released": True, "library_only": True}

@@ -12,6 +12,7 @@ import threading
 import time
 from typing import Any, Optional
 
+import httpx
 import requests
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response, status
@@ -39,6 +40,7 @@ from trackseerr.api.schemas.account import (
     TasteSettings,
 )
 from trackseerr.api.sessions import start_session
+from trackseerr.clients.import_lists.base import ImportListError
 from trackseerr.clients.discovery import DiscoveryClient
 from trackseerr.config import Config
 from trackseerr.discovery_feedback_store import FEEDBACK_KINDS, suggested_genres
@@ -439,13 +441,14 @@ def _apply_feedback_to_snapshot(db: Database, user: dict[str, Any]) -> None:
 
     user_id = str(user["id"])
     try:
-        snap = for_me.load_snapshot(db, user_id)
-        if not snap or not snap.get("rows"):
-            return
-        rows = filter_rows(db, load_feedback(db, user_id), list(snap["rows"]))
-        for_me.save_snapshot(
-            db, user_id, rows, now=for_me._parse_iso_dt(snap.get("built_at")), meta=snap.get("meta") or {}
-        )
+        with for_me._user_lock(user_id):
+            snap = for_me.load_snapshot(db, user_id)
+            if not snap or not snap.get("rows"):
+                return
+            rows = filter_rows(db, load_feedback(db, user_id), list(snap["rows"]), library_only=True)
+            for_me.save_snapshot(
+                db, user_id, rows, now=for_me._parse_iso_dt(snap.get("built_at")), meta=snap.get("meta") or {}
+            )
     except (requests.RequestException, sqlite3.Error, ValueError, KeyError, TypeError) as exc:
         logger.warning("Could not apply feedback to the For Me snapshot for %s: %s", user_id, exc)
 
@@ -465,7 +468,16 @@ def _rebuild_for_me(db: Database, config: Config, discovery: DiscoveryClient, us
         while True:
             try:
                 for_me.get_or_build(db, config, discovery, user, force=True)
-            except (requests.RequestException, sqlite3.Error, ValueError, KeyError, TypeError) as exc:
+            except (
+                requests.RequestException,
+                httpx.HTTPError,
+                ImportListError,
+                OSError,
+                sqlite3.Error,
+                ValueError,
+                KeyError,
+                TypeError,
+            ) as exc:
                 logger.warning("For Me rebuild after taste change failed for %s: %s", user_id, exc)
             with _REBUILD_LOCK:
                 if user_id not in _REBUILD_AGAIN:
@@ -610,8 +622,10 @@ def _search_suggestions(discovery: DiscoveryClient, q: str) -> list[dict[str, st
     return [_suggestion(a["name"], a.get("id"), a.get("image_url")) for a in found if a.get("name")]
 
 
-def _related_for_seed(db: Database, discovery: DiscoveryClient, name: str, deezer_id: str) -> list[SimilarArtist]:
-    return similar_artists(db, discovery, name, limit=_SUGGEST_RELATED_FETCH)
+def _related_for_seed(
+    db: Database, discovery: DiscoveryClient, name: str, deezer_id: str, config: Optional[Config] = None
+) -> list[SimilarArtist]:
+    return similar_artists(db, discovery, name, limit=_SUGGEST_RELATED_FETCH, config=config)
 
 
 def _suggestion_for_similar(discovery: DiscoveryClient, art: SimilarArtist) -> dict[str, str]:
@@ -627,10 +641,12 @@ def _suggestion_for_similar(discovery: DiscoveryClient, art: SimilarArtist) -> d
 
 
 def _related_suggestions(
-    db: Database, discovery: DiscoveryClient, seeds: list[dict[str, str]]
+    db: Database, discovery: DiscoveryClient, seeds: list[dict[str, str]], config: Optional[Config] = None
 ) -> list[dict[str, str]]:
     picked = {clean_library_name(s["name"]) for s in seeds}
-    lists = [_related_for_seed(db, discovery, s["name"], s.get("deezer_id", "")) for s in seeds[:_SUGGEST_SEED_CAP]]
+    lists = [
+        _related_for_seed(db, discovery, s["name"], s.get("deezer_id", ""), config) for s in seeds[:_SUGGEST_SEED_CAP]
+    ]
     out: list[dict[str, str]] = []
     seen: set[str] = set()
     for rank in range(max((len(rel) for rel in lists), default=0)):
@@ -666,6 +682,7 @@ def favorite_artist_suggestions(
     q: str = Query("", max_length=200),
     seed: list[str] = Query(default=[], max_length=10),
     db: Database = Depends(get_db),
+    config: Config = Depends(get_config),
     discovery: DiscoveryClient = Depends(get_discovery_client),
     current_user: dict[str, Any] = Depends(account_user_or_acting_key),
 ) -> list[dict[str, str]]:
@@ -682,7 +699,7 @@ def favorite_artist_suggestions(
             seeds = [{"name": a["name"], "deezer_id": a["deezer_id"]} for a in db.list_favorite_artists(current_user["id"])]
         if not seeds:
             return _trending_suggestions(discovery)
-        return _related_suggestions(db, discovery, seeds)
+        return _related_suggestions(db, discovery, seeds, config)
     except (requests.RequestException, ValueError, KeyError) as exc:
         logger.warning("Favourite artist suggestions failed: %s", exc)
         return []

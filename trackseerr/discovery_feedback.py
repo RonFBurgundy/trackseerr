@@ -8,9 +8,9 @@ from __future__ import annotations
 import logging
 import sqlite3
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Optional
 
-from trackseerr.artist_genres import artist_genres, genres_hit
+from trackseerr.artist_genres import artist_genres, genres_hit, memo_artist_genres
 from trackseerr.storage_common import clean_library_name
 
 logger = logging.getLogger(__name__)
@@ -40,7 +40,24 @@ def load_feedback(db: Any, user_id: str) -> FeedbackView:
     )
 
 
-def _keep_item(db: Any, view: FeedbackView, item: dict[str, Any], genre_cache: dict[str, bool]) -> bool:
+def item_mbid(item: dict[str, Any]) -> Optional[str]:
+    mbid = str(item.get("mbid") or "").strip()
+    if mbid:
+        return mbid
+    discovery_id = str(item.get("discovery_id") or item.get("id") or "")
+    if discovery_id.startswith("musicbrainz:artist:"):
+        return discovery_id.removeprefix("musicbrainz:artist:").strip() or None
+    return None
+
+
+def _keep_item(
+    db: Any,
+    view: FeedbackView,
+    item: dict[str, Any],
+    genre_cache: dict[str, bool],
+    library_only: bool,
+    genre_memo: Optional[dict[str, list[str]]],
+) -> bool:
     clean = clean_library_name(str(item.get("artist") or ""))
     if not clean:
         return True
@@ -49,18 +66,33 @@ def _keep_item(db: Any, view: FeedbackView, item: dict[str, Any], genre_cache: d
     if not view.hidden_genres:
         return True
     if clean not in genre_cache:
-        genre_cache[clean] = genres_hit(artist_genres(db, str(item.get("artist"))), set(view.hidden_genres))
+        genres = memo_artist_genres(
+            genre_memo, db, str(item.get("artist")), item_mbid(item), library_only=library_only, lookup=artist_genres
+        )
+        genre_cache[clean] = genres_hit(genres, set(view.hidden_genres))
     return not genre_cache[clean]
 
 
-def filter_rows(db: Any, view: FeedbackView, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Drop hidden artists and hidden-genre artists from every row; rows left empty are removed."""
+def filter_rows(
+    db: Any,
+    view: FeedbackView,
+    rows: list[dict[str, Any]],
+    *,
+    library_only: bool = False,
+    genre_memo: Optional[dict[str, list[str]]] = None,
+) -> list[dict[str, Any]]:
+    """Drop hidden artists and hidden-genre artists from every row; rows left empty are removed.
+
+    ``library_only`` keeps genre checks off the network (request paths); ``genre_memo`` shares lookups per build.
+    """
     if not view.hidden_artists and not view.hidden_genres:
         return rows
     genre_cache: dict[str, bool] = {}
     out: list[dict[str, Any]] = []
     for row in rows:
-        items = [it for it in row.get("items") or [] if _keep_item(db, view, it, genre_cache)]
+        items = [
+            it for it in row.get("items") or [] if _keep_item(db, view, it, genre_cache, library_only, genre_memo)
+        ]
         if items:
             out.append({**row, "items": items})
     return out

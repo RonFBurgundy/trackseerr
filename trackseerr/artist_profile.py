@@ -270,11 +270,14 @@ def match_discography(
 
 def _musicbrainz_top_tracks(db: Any, discovery: Any, discovery_id: str) -> list[dict[str, Any]]:
     mbid = discovery_id.removeprefix("musicbrainz:artist:")
-    name = ""
     try:
-        details = discovery.get_artist_details(discovery_id)
-        name = str((details or {}).get("name") or "")
-        tracks = similar_artists.artist_top_tracks(db, discovery, name, mbid, limit=TOP_TRACKS_LIMIT)
+        # ListenBrainz needs only the MBID; fetch details (for the Deezer fallback name) only when it is empty,
+        # so a cold page does not fetch the same artist details twice in parallel.
+        tracks = similar_artists._cached_listenbrainz_top(db, mbid, TOP_TRACKS_LIMIT) if mbid else []
+        if not tracks:
+            details = discovery.get_artist_details(discovery_id)
+            name = str((details or {}).get("name") or "")
+            tracks = similar_artists.artist_top_tracks(db, discovery, name, mbid, limit=TOP_TRACKS_LIMIT)
     except (requests.RequestException, ValueError) as exc:
         logger.warning("Top tracks unavailable for %s: %s", discovery_id, exc)
         return []

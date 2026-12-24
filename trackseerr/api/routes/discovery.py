@@ -35,6 +35,7 @@ from trackseerr.api.schemas.discovery import (
     ForMeFeed,
     ForMeRowPage,
 )
+from trackseerr.api.routes.account import account_user_or_acting_key
 from trackseerr.artist_links import extract_mbid, normalize_artist_name
 from trackseerr.clients.lidarr import LidarrApiError, LidarrClient, LidarrNotFound
 from trackseerr.api.routes.library._shared import _versioned_art_url
@@ -959,6 +960,7 @@ def _build_for_me_feed(
 
     chart_rows = _chart_rows(discovery, db, plex_client, config, user, context=ctx, slice_limit=10)
     lb_rows, lb_warming = _lb_chart_rows(discovery, db, plex_client, config, user, context=ctx, slice_limit=10)
+    chart_rows, lb_rows = _filter_chart_rows(db, user, chart_rows), _filter_chart_rows(db, user, lb_rows)
     trending_rows = [r for r in chart_rows if r["key"] == "trending"]
     other_chart_rows = [r for r in chart_rows if r["key"] != "trending"]
     for chart_row in trending_rows + lb_rows + other_chart_rows:
@@ -979,6 +981,13 @@ def _build_for_me_feed(
     }
 
 
+def _filter_chart_rows(db: Database, user: dict[str, Any], rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Applies the user's hidden artists/genres to chart rows, without network lookups."""
+    from trackseerr.discovery_feedback import filter_rows, load_feedback
+
+    return filter_rows(db, load_feedback(db, str(user["id"])), rows, library_only=True)
+
+
 @router.get("/for-me", response_model=ForMeFeed, response_model_exclude_unset=True)
 def get_for_me(
     background_tasks: BackgroundTasks,
@@ -986,14 +995,14 @@ def get_for_me(
     db: Database = Depends(get_db),
     plex_client: Optional[Any] = Depends(get_media_client),
     config: Config = Depends(get_config),
-    user: dict[str, Any] = Depends(require_user),
+    user: dict[str, Any] = Depends(account_user_or_acting_key),
 ) -> dict[str, Any]:
     """Returns the personalized For Me discovery feed for the signed-in user."""
     from trackseerr import for_me
 
     snap = for_me.get_or_build(db, config, discovery, user, blocking=False)
     if snap.get("stale") and snap.get("built_at"):
-        background_tasks.add_task(for_me.get_or_build, db, config, discovery, user, force=True)
+        for_me._start_background_build(db, config, discovery, user, force=True)
     return _build_for_me_feed(snap, discovery, db, plex_client, config, user)
 
 
@@ -1006,7 +1015,7 @@ def get_for_me_row(
     db: Database = Depends(get_db),
     plex_client: Optional[Any] = Depends(get_media_client),
     config: Config = Depends(get_config),
-    user: dict[str, Any] = Depends(require_user),
+    user: dict[str, Any] = Depends(account_user_or_acting_key),
 ) -> dict[str, Any]:
     """Returns a paginated slice of a single For Me discovery row."""
     from trackseerr import for_me
@@ -1027,7 +1036,8 @@ def get_for_me_row(
         )
         if row is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No such row")
-        page_items = row["items"]
+        kept = _filter_chart_rows(db, user, [row])
+        page_items = kept[0]["items"] if kept else []
         total = row.get("total", len(page_items))
     elif key.startswith("lb_"):
         from trackseerr import discover_charts
@@ -1035,7 +1045,8 @@ def get_for_me_row(
         row = discover_charts.get_row(discovery, key)
         if row is None or not row.get("items"):
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No such row")
-        raw_items = list(row["items"])
+        filtered = _filter_chart_rows(db, user, [row])
+        raw_items = list(filtered[0]["items"]) if filtered else []
         total = len(raw_items)
         page_items = _annotate_chart_items(
             raw_items[offset : offset + limit], db, plex_client, config, user, context=ctx
@@ -1044,7 +1055,7 @@ def get_for_me_row(
         if key == "now":
             row = for_me.build_now_row(db, discovery, user, config=config)
         else:
-            snap = for_me.get_or_build(db, config, discovery, user)
+            snap = for_me.get_or_build(db, config, discovery, user, blocking=False)
             row = next((r for r in (snap.get("rows") or []) if r.get("key") == key), None)
         if row is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No such row")
@@ -1069,7 +1080,7 @@ def refresh_for_me(
     db: Database = Depends(get_db),
     plex_client: Optional[Any] = Depends(get_media_client),
     config: Config = Depends(get_config),
-    user: dict[str, Any] = Depends(require_user),
+    user: dict[str, Any] = Depends(account_user_or_acting_key),
 ) -> dict[str, Any]:
     """Forces a fresh rebuild of the personalized For Me discovery feed."""
     from trackseerr import for_me
@@ -1081,7 +1092,7 @@ def refresh_for_me(
 @router.get("/for-me/layout", response_model=DiscoverLayout)
 def get_for_me_layout(
     db: Database = Depends(get_db),
-    user: dict[str, Any] = Depends(require_user),
+    user: dict[str, Any] = Depends(account_user_or_acting_key),
 ) -> dict[str, Any]:
     """Returns the signed-in user's Discover row order and visibility preferences."""
     return {"rows": discover_layout.get_layout(db, user["id"])}
@@ -1091,7 +1102,7 @@ def get_for_me_layout(
 def update_for_me_layout(
     body: DiscoverLayoutUpdate,
     db: Database = Depends(get_db),
-    user: dict[str, Any] = Depends(require_user),
+    user: dict[str, Any] = Depends(account_user_or_acting_key),
 ) -> dict[str, Any]:
     """Replaces the signed-in user's Discover row order and visibility preferences."""
     uid = actor_id(user)

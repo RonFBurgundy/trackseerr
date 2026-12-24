@@ -612,3 +612,19 @@ def test_parse_release_media_preserves_format_for_edition_row() -> None:
     )
     row = album_editions.edition_row({"id": "rel-1", "media": media})
     assert row["formats"] == ["CD", "DVD-Video"]
+
+
+def test_audit_21_relink_adds_unmonitored_tracks(db: Database) -> None:
+    _seed_album(db, release_id="rel-std", monitored=True)
+    for i in range(1, 13):
+        db.upsert_library_track(
+            LibraryTrack(
+                id=f"trk-{i}", album_id="alb-1", artist_id="art-1", title=f"Song {i}",
+                track_number=i, disc_number=1, duration_seconds=180.0, mb_recording_id=f"rec-std-{i}",
+            )
+        )
+    dlx = _make_release("rel-dlx", date="2012-10-22", country="US", discs=[_std_tracks(12), _deluxe_bonus_tracks(4)])
+    album_editions.apply_edition(db, FakeEnricher({"rg-1": [dlx]}), "alb-1", "rel-dlx", monitor_added=False)
+    bonus = [t for t in db.list_library_tracks(album_id="alb-1", limit=100) if t["disc_number"] == 2]
+    assert len(bonus) == 4
+    assert all(t["monitored"] is False for t in bonus)

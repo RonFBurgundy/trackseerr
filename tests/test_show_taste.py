@@ -156,3 +156,15 @@ def test_show_annotation_makes_no_enricher_calls(db):
         out = annotate_shows(db, "u1", [_event(headliner="Unknown Band")])
     assert len(out) == 1
     assert calls == [True]
+
+
+def test_audit_25_support_act_library_lookup_memoized(db):
+    events = [
+        _event(f"e{i}", performers=[{"name": "Radiohead", "role": "headliner"}, {"name": "Opener", "role": "support"}],
+               artists=[{"artist_name": "Radiohead", "role": "headliner"}])
+        for i in range(5)
+    ]
+    with patch.object(db, "find_library_artist_id_by_clean_name", wraps=db.find_library_artist_id_by_clean_name) as find:
+        out = _annotate(db, events)
+    assert all(e["support_acts"] == ["Opener"] for e in out)
+    assert find.call_count == 1
