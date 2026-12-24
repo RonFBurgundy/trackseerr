@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Optional
 
 from trackseerr.artist_genres import artist_genres, genres_hit
+from trackseerr.discovery_feedback import FeedbackView, load_feedback
 from trackseerr.library_availability import get_item_availability
 from trackseerr.similar_artists import artist_top_tracks, similar_artists
 from trackseerr.storage_common import clean_library_name
@@ -166,6 +167,29 @@ def _discovery_by_seed(
     return candidates
 
 
+def _history_seeds(db: Any, user_id: str, since_iso: str, view: FeedbackView) -> list[str]:
+    """Up to 10 mix seeds: "more like this" artists, then top listens, then favorites; hidden artists never seed."""
+    names = [*view.more_artists]
+    names.extend(row["artist"] for row in db.top_artists(user_id, since_iso, limit=10) if row.get("artist"))
+    names.extend(db.favorite_artist_names(user_id))
+    seeds: list[str] = []
+    have: set[str] = set()
+    for name in names:
+        clean = clean_library_name(name)
+        if len(seeds) >= 10:
+            break
+        if clean and clean not in have and clean not in view.hidden_artists:
+            have.add(clean)
+            seeds.append(name)
+    return seeds
+
+
+def _drop_hidden_artists(tracks: list[MixTrack], hidden: frozenset[str]) -> list[MixTrack]:
+    if not hidden:
+        return tracks
+    return [t for t in tracks if clean_library_name(t.artist) not in hidden]
+
+
 def compile_user_mix(  # noqa: C901
     db: Any, discovery: Any, config: dict[str, Any], now: Optional[datetime] = None
 ) -> list[MixTrack]:
@@ -180,7 +204,8 @@ def compile_user_mix(  # noqa: C901
         window_days = min(window_days, DAILY_BLEND_MAX_WINDOW_DAYS)
     since_iso = (now - timedelta(days=window_days)).isoformat(timespec="seconds")
 
-    excluded = _excluded_genre_keys(config.get("excluded_genres"))
+    view = load_feedback(db, user_id)
+    excluded = _excluded_genre_keys(config.get("excluded_genres")) | set(view.hidden_genres)
     artist_mbids: dict[str, str] = {}
     genre_for = _memo_genre_lookup(db, artist_mbids)
 
@@ -191,20 +216,15 @@ def compile_user_mix(  # noqa: C901
             raise ValueError("seed_artist is required for artist_radio")
         seeds = [seed_artist]
     else:
-        seeds = [row["artist"] for row in db.top_artists(user_id, since_iso, limit=10) if row.get("artist")]
-        have = {clean_library_name(s) for s in seeds}
-        for name in db.favorite_artist_names(user_id):
-            if len(seeds) >= 10:
-                break
-            if clean_library_name(name) not in have:
-                have.add(clean_library_name(name))
-                seeds.append(name)
+        seeds = _history_seeds(db, user_id, since_iso, view)
         if excluded:
             seeds = [s for s in seeds if not genres_hit(genre_for(s), excluded)]
         if not seeds:
             raise InsufficientHistoryError("Not enough listening history to build this mix yet")
     seed_keys = {s.strip().lower() for s in seeds}
     is_radio = mix_type == "artist_radio"
+    # A radio's seed is an explicit ask, so it stays even when the artist was hidden from Discover.
+    hidden = view.hidden_artists - {clean_library_name(s) for s in seeds} if is_radio else view.hidden_artists
 
     heard = db.heard_track_keys(user_id)
 
@@ -214,6 +234,7 @@ def compile_user_mix(  # noqa: C901
     for seed in seeds:
         candidates = _discovery_by_seed(db, discovery, seed, include_seed=is_radio, mbids=artist_mbids)
         candidates = _drop_excluded(candidates, excluded, genre_for, keep=seed_keys if is_radio else None)
+        candidates = _drop_hidden_artists(candidates, hidden)
         if is_radio:
             related_names.update(c.artist.strip().lower() for c in candidates)
         per_seed.append(candidates)
@@ -250,6 +271,7 @@ def compile_user_mix(  # noqa: C901
         if is_radio and artist.strip().lower() not in allowed_artists:
             continue
         familiar_rows.append(MixTrack(artist=artist, title=title, album=row.get("album"), origin="familiar"))
+    familiar_rows = _drop_hidden_artists(familiar_rows, hidden)
     for track in _drop_excluded(familiar_rows, excluded, genre_for, keep=seed_keys if is_radio else None):
         if track.key in familiar_seen:
             continue

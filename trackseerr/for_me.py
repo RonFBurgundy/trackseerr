@@ -19,6 +19,7 @@ from trackseerr.api.routes.discovery import _gateway_core_client
 from trackseerr.clients.discovery import DiscoveryUpstreamError
 from trackseerr.clients.import_lists.base import ImportListItem
 from trackseerr.clients.lidarr import LidarrApiError
+from trackseerr.discovery_feedback import FeedbackView, filter_rows, load_feedback
 from trackseerr.exclusions import find_exclusion
 from trackseerr.library_availability import get_item_availability
 from trackseerr.library_manager import MODE_LIDARR, build_lidarr_client, get_library_mode
@@ -617,7 +618,22 @@ def _build_track_row(
     return {"key": key, "title": title, "kind": "tracks", "items": items}
 
 
-def _because_seeds(db: Any, config: Any, user_id: str) -> list[str]:
+def _because_seeds(db: Any, config: Any, user_id: str, view: Optional[FeedbackView] = None) -> list[str]:
+    """Seeds for the "Because you like" rows: "more like this" picks first, then listens, favorites, Last.fm."""
+    if view is None or not view:
+        return _base_because_seeds(db, config, user_id)
+    hidden = view.hidden_artists
+    seeds: list[str] = []
+    seen: set[str] = set()
+    for name in [*view.more_artists, *_base_because_seeds(db, config, user_id)]:
+        clean = clean_library_name(name)
+        if clean and clean not in seen and clean not in hidden:
+            seen.add(clean)
+            seeds.append(name)
+    return seeds[:_BECAUSE_LIMIT]
+
+
+def _base_because_seeds(db: Any, config: Any, user_id: str) -> list[str]:
     since_iso = (datetime.now(timezone.utc) - timedelta(days=_LISTEN_WINDOW_DAYS)).isoformat(timespec="seconds")
     seeds = [str(r["artist"]) for r in db.top_artists(user_id, since_iso, limit=_BECAUSE_LIMIT) if r.get("artist")]
     seen = {clean_library_name(s) for s in seeds}
@@ -915,6 +931,7 @@ def build_rows_with_meta(
     user_id = str(user["id"])
     is_gateway = _gateway_core_client(config) is not None
     rows: list[dict[str, Any]] = []
+    view = load_feedback(db, user_id)
 
     if not is_gateway:
         rows.extend(_build_release_rows(db, config, discovery))
@@ -965,7 +982,7 @@ def build_rows_with_meta(
         rows.append(recommended_row)
 
     seen_artists: set[str] = set()
-    because_seeds = _because_seeds(db, config, user_id)
+    because_seeds = _because_seeds(db, config, user_id, view)
     rows.extend(_build_because_rows(db, config, discovery, user_id, seen_artists, seeds=because_seeds))
 
     exclude_clean = {clean_library_name(s) for s in because_seeds if clean_library_name(s)}
@@ -987,7 +1004,7 @@ def build_rows_with_meta(
             rows.append(similar_row)
 
     meta = {"spotlight_history": _merge_spotlight_history(used_spotlight_clean, spotlight_history)}
-    return rows, meta
+    return filter_rows(db, view, rows), meta
 
 
 def build_rows(
@@ -1021,6 +1038,9 @@ def build_now_row(
     played_at = _parse_iso_dt(latest.get("played_at"))
     if not artist or played_at is None:
         return None
+    view = load_feedback(db, user_id)
+    if clean_library_name(artist) in view.hidden_artists:
+        return None
     ref = now or datetime.now(timezone.utc)
     if ref - played_at > _NOW_WINDOW:
         return None
@@ -1036,7 +1056,10 @@ def build_now_row(
     )
     if not items:
         return None
-    return {"key": "now", "title": f"Because you're playing {artist}", "kind": "artists", "items": items}
+    rows = filter_rows(
+        db, view, [{"key": "now", "title": f"Because you're playing {artist}", "kind": "artists", "items": items}]
+    )
+    return rows[0] if rows else None
 
 
 def load_snapshot(db: Any, user_id: str) -> Optional[dict[str, Any]]:
