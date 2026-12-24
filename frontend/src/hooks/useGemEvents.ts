@@ -1,34 +1,31 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import type React from 'react';
 import type { DiscoveryItem } from '@/types/models';
-import { postGemEvent, type GemEventKind } from '@/services/accountService';
+import { postDiscoverEvent, type DiscoverEventKind } from '@/services/accountService';
 import { feedbackArtistName, type CardFeedbackHandler } from '@/hooks/useDiscoverFeedback';
-
-/** The row key the Hidden gems row arrives under. */
-export const GEMS_ROW_KEY = 'gems';
 
 const VISIBLE_RATIO = 0.5;
 
 export interface UseGemEventsReturn {
-  /** Fire-and-forget: tells the server what happened to a Hidden gems card. `shown` is sent once per artist per session. */
-  report: (artist: string, event: GemEventKind) => void;
+  /** Fire-and-forget: tells the server what happened to an artist card in this row. `shown` is sent once per artist per session. */
+  report: (artist: string, event: DiscoverEventKind) => void;
 }
 
-export function useGemEvents(): UseGemEventsReturn {
+export function useGemEvents(rowKey: string): UseGemEventsReturn {
   const shownThisSession = useRef<Set<string>>(new Set());
 
-  const report = useCallback((artist: string, event: GemEventKind): void => {
+  const report = useCallback((artist: string, event: DiscoverEventKind): void => {
     const name = artist.trim();
     if (!name) return;
     if (event === 'shown') {
-      const key = name.toLowerCase();
+      const key = `${rowKey}:${name.toLowerCase()}`;
       if (shownThisSession.current.has(key)) return;
       shownThisSession.current.add(key);
     }
-    postGemEvent(name, event).catch((err: unknown) => {
-      console.warn('Could not report a Hidden gems event', err);
+    postDiscoverEvent(rowKey, name, event).catch((err: unknown) => {
+      console.warn('Could not report a Discover event', err);
     });
-  }, []);
+  }, [rowKey]);
 
   return { report };
 }
@@ -46,17 +43,20 @@ export interface UseGemRowTrackingReturn extends GemRowHandlers {
   trackCard: (item: DiscoveryItem) => (el: HTMLElement | null) => void;
 }
 
+/** Only artist cards are reported; track and album cards in a row are ignored. */
+function isArtistCard(item: DiscoveryItem): boolean {
+  return item.type === 'artist';
+}
+
 /**
- * Wraps a row's handlers so taps on the Hidden gems row are reported, and watches its cards for views.
- * For any other row it hands the handlers back unchanged and tracks nothing.
+ * Wraps a row's handlers so views and taps on its artist cards are reported (row key included), and watches the cards for views.
  */
 export function useGemRowTracking(
   rowKey: string,
   items: readonly DiscoveryItem[],
   handlers: GemRowHandlers,
 ): UseGemRowTrackingReturn {
-  const enabled = rowKey === GEMS_ROW_KEY;
-  const { report } = useGemEvents();
+  const { report } = useGemEvents(rowKey);
   const observer = useRef<IntersectionObserver | null>(null);
   const watched = useRef<Map<Element, string>>(new Map());
   const nodeByKey = useRef<Map<string, Element>>(new Map());
@@ -85,7 +85,7 @@ export function useGemRowTracking(
         }
         return;
       }
-      if (!enabled || typeof IntersectionObserver === 'undefined') return;
+      if (typeof IntersectionObserver === 'undefined' || !isArtistCard(item)) return;
       if (!artist) return;
       if (!observer.current) {
         observer.current = new IntersectionObserver(
@@ -102,21 +102,20 @@ export function useGemRowTracking(
       watched.current.set(el, artist);
       nodeByKey.current.set(nodeKey, el);
     },
-    [enabled, report],
+    [report],
   );
 
   const { onOpenItem, onRequestClick, onOpenArtist, onFeedback } = handlers;
 
   const wrapped = useMemo<GemRowHandlers>(() => {
-    if (!enabled) return { onOpenItem, onRequestClick, onOpenArtist, onFeedback };
     return {
       onOpenItem: (item) => {
-        report(feedbackArtistName(item), 'opened');
+        if (isArtistCard(item)) report(feedbackArtistName(item), 'opened');
         onOpenItem(item);
       },
       onRequestClick: (e, item) => {
         const outcome = onRequestClick(e, item);
-        if (outcome && typeof outcome.then === 'function') {
+        if (isArtistCard(item) && outcome && typeof outcome.then === 'function') {
           const artist = feedbackArtistName(item);
           return outcome.then((ok) => {
             if (ok) report(artist, 'requested');
@@ -127,18 +126,18 @@ export function useGemRowTracking(
       },
       onOpenArtist: (discoveryId) => {
         const match = items.find((it) => it.artist_discovery_id === discoveryId || it.id === discoveryId);
-        if (match) report(feedbackArtistName(match), 'opened');
+        if (match && isArtistCard(match)) report(feedbackArtistName(match), 'opened');
         onOpenArtist(discoveryId);
       },
       onFeedback: onFeedback
         ? (item, kind, genre) => {
-            if (kind === 'more_artist') report(feedbackArtistName(item), 'more');
-            else if (kind === 'hide_artist') report(feedbackArtistName(item), 'hidden');
+            if (isArtistCard(item) && kind === 'more_artist') report(feedbackArtistName(item), 'more');
+            else if (isArtistCard(item) && kind === 'hide_artist') report(feedbackArtistName(item), 'hidden');
             onFeedback(item, kind, genre);
           }
         : undefined,
     };
-  }, [enabled, items, report, onOpenItem, onRequestClick, onOpenArtist, onFeedback]);
+  }, [items, report, onOpenItem, onRequestClick, onOpenArtist, onFeedback]);
 
   return { ...wrapped, trackCard };
 }

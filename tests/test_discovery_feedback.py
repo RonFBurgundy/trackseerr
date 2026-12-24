@@ -308,3 +308,24 @@ def test_gem_event_requires_user(env) -> None:
     env.tc.app.dependency_overrides[get_current_user_or_api_key] = lambda: {"id": "gateway_service"}
     r = env.tc.post("/api/account/discovery/gem-events", json={"artist": "Cool Band", "event": "opened"})
     assert r.status_code == 403
+
+
+def test_discover_events_route_records(env) -> None:
+    r = env.tc.post("/api/account/discovery/events", json={"row": "because:0", "artist": "Cool Band", "event": "opened"}, headers=env.alice)
+    assert r.status_code == 200 and r.json() == {"ok": True}
+    for _ in range(2):  # shown is deduplicated for 24 hours
+        env.tc.post("/api/account/discovery/events", json={"row": "because:0", "artist": "Cool Band", "event": "shown"}, headers=env.alice)
+    rows = env.db.conn.execute("SELECT row_key, artist_key, event FROM user_discover_events ORDER BY rowid").fetchall()
+    key = clean_library_name("Cool Band")
+    assert [tuple(r) for r in rows] == [("because:0", key, "opened"), ("because:0", key, "shown")]
+    assert env.db.gem_event_counts("u1") == {}  # other rows never touch the gem log
+    bad = env.tc.post("/api/account/discovery/events", json={"row": "x", "artist": "A", "event": "played"}, headers=env.alice)
+    assert bad.status_code == 422
+
+
+def test_gems_row_event_mirrors_to_gem_events(env) -> None:
+    for event in ("shown", "opened"):
+        env.tc.post("/api/account/discovery/events", json={"row": "gems", "artist": "Cool Band", "event": event}, headers=env.alice)
+    key = clean_library_name("Cool Band")
+    assert env.db.gem_event_counts("u1")[key] == {"shown": 1, "opened": 1}
+    assert env.db.conn.execute("SELECT COUNT(*) FROM user_discover_events WHERE row_key = 'gems'").fetchone()[0] == 2

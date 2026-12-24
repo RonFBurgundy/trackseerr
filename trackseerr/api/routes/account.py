@@ -31,6 +31,8 @@ from trackseerr.api.schemas.account import (
     FavoriteArtistsResponse,
     FavoriteArtistsUpdate,
     FavoriteRatingStatus,
+    DiscoverEventCreate,
+    DiscoverEventResponse,
     GemEventCreate,
     GemEventResponse,
     MfaSetupResponse,
@@ -606,6 +608,28 @@ def post_gem_event(
         db.add_gem_shown(current_user["id"], key)
     else:
         db.add_gem_event(current_user["id"], key, body.event)
+    return {"ok": True}
+
+
+@router.post("/discovery/events", response_model=DiscoverEventResponse)
+def post_discover_event(
+    body: DiscoverEventCreate,
+    db: Database = Depends(get_db),
+    current_user: dict[str, Any] = Depends(account_user_or_acting_key),
+) -> dict[str, Any]:
+    """Records one view or tap on an artist card in any Discover row; ``shown`` is deduplicated to one per artist per 24 hours.
+
+    The Hidden gems row (``row == "gems"``) is also written to the gem event log so gems keep learning.
+    """
+    key = clean_library_name(body.artist)
+    if body.event == "shown":
+        db.add_discover_shown(current_user["id"], body.row, key)
+        if body.row == "gems":
+            db.add_gem_shown(current_user["id"], key)
+    else:
+        db.add_discover_event(current_user["id"], body.row, key, body.event)
+        if body.row == "gems":
+            db.add_gem_event(current_user["id"], key, body.event)
     return {"ok": True}
 
 

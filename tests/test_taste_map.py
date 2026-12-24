@@ -36,7 +36,7 @@ SIMILAR = {
 }
 
 
-def _genres(_db, name, mbid=None):
+def _genres(_db, name, mbid=None, **_kw):
     return list(GENRES.get(name, []))
 
 

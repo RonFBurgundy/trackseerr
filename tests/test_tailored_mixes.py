@@ -63,6 +63,8 @@ def fake_similar(db, discovery, name, mbid=None, limit=20, config=None, cache_on
     """similar_artists stand-in over FakeDiscovery; carries each related id in ``mbid`` for the top-track lookup."""
     from trackseerr.similar_artists import SimilarArtist
 
+    if discovery is None:  # cache-only lookup (feedback spread): nothing cached in the fake
+        return []
     sid = discovery.search_artist(name)["id"].rsplit(":", 1)[-1]
     return [
         SimilarArtist(name=r["name"], mbid=r["id"], score=1.0, source="deezer", deezer_id=r["id"])

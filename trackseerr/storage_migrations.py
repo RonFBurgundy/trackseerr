@@ -128,6 +128,7 @@ class MigrationsMixin:
                 (137, self._migration_v137),
                 (138, self._migration_v138),
                 (139, self._migration_v139),
+                (140, self._migration_v140),
             ]
 
             applied = 0
@@ -1001,6 +1002,22 @@ class MigrationsMixin:
         for col_name, col_def in additions:
             if col_name not in cols:
                 cur.execute(f"ALTER TABLE media_management_settings ADD COLUMN {col_name} {col_def}")
+
+    def _migration_v140(self, cur: sqlite3.Cursor) -> None:
+        """v140: per-user Discover event log for every artist row (shown/opened/requested/more/hidden); safe to run twice."""
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS user_discover_events (
+                user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                row_key TEXT NOT NULL,
+                artist_key TEXT NOT NULL,
+                event TEXT NOT NULL CHECK (event IN ('shown','opened','requested','more','hidden')),
+                created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+            )
+            """
+        )
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_user_discover_events_user_artist ON user_discover_events(user_id, artist_key)")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_user_discover_events_created ON user_discover_events(created_at)")
 
     def _migration_v139(self, cur: sqlite3.Cursor) -> None:
         """v139: index on user_gem_events(created_at) for retention pruning; safe to run twice."""

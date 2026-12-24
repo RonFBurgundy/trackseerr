@@ -135,6 +135,8 @@ class _RowCtx:
     cache_only: bool = False
     pictures: dict[str, Optional[str]] = field(default_factory=dict)  # artist_picture results, shared by every row
     cf_artists: dict[str, float] = field(default_factory=dict)  # clean artist -> 0..1 from the listener's ListenBrainz picks
+    rested: frozenset[str] = frozenset()  # clean names resting after being shown without interest (see discover_event_store)
+    fresh: frozenset[str] = frozenset()  # clean names first shown in the last 24 hours (small scorer bonus)
 
 
 def _scored_rels(
@@ -149,8 +151,13 @@ def _scored_rels(
     min_picks: Optional[int] = None,
     popularity: bool = False,
     prepool: Optional[int] = None,
+    feed: bool = False,
 ) -> list[dict[str, Any]]:
-    """Recommendation-scorer picks for ``seeds`` as the plain candidate dicts the row filters expect."""
+    """Recommendation-scorer picks for ``seeds`` as the plain candidate dicts the row filters expect.
+
+    Artists resting after repeated unclicked views are left out. ``feed=True`` orders the picks close first,
+    drifting further as the list goes on (``recommend.feed_order``).
+    """
     picks = recommend.score_candidates(
         db,
         discovery,
@@ -159,7 +166,7 @@ def _scored_rels(
         view=ctx.view,
         mode=mode,
         limit=limit,
-        exclude=exclude,
+        exclude=exclude | ctx.rested,
         config=ctx.config,
         cache_only=ctx.cache_only,
         genre_memo=ctx.genre_memo,
@@ -170,7 +177,14 @@ def _scored_rels(
         popularity=popularity,
         prepool=prepool,
         cf_artists=ctx.cf_artists,
+        fresh_keys=ctx.fresh,
     )
+    if feed:
+        by_key = {recommend.pick_key(p): p for p in picks}
+        ordered = recommend.feed_order(
+            [recommend.reweight(p, mode, "close") for p in picks], [recommend.reweight(p, mode, "deeper") for p in picks]
+        )
+        picks = [by_key[recommend.pick_key(p)] for p in ordered]
     return [
         {
             "name": pick.name,
@@ -868,7 +882,7 @@ def _related_artist_items(
     """Score and filter related artist cards for a seed artist."""
     related = _scored_rels(
         db, discovery, [(seed, 1.0)], ctx, mode=mode, exclude=seed_clean | (seen_clean or set()), limit=ROW_LIMIT * 2,
-        min_picks=ROW_LIMIT // 2,
+        min_picks=ROW_LIMIT // 2, feed=True,
     )
     return _filter_artist_candidates(db, discovery, related, seed_clean, seen_clean, config=ctx.config, limit=limit,
         pictures=ctx.pictures,
@@ -1100,7 +1114,7 @@ def _build_similar_row(
     ranked = _scored_rels(
         db, discovery, [(s, 1.0) for s in seeds], ctx, mode="balanced", exclude=seed_clean | seen_clean,
         limit=ROW_LIMIT * 2, min_picks=ROW_LIMIT // 2,
-        popularity=True,
+        popularity=True, feed=True,
     )
     items = _filter_artist_candidates(db, discovery, ranked, seed_clean, seen_clean, pictures=ctx.pictures)
     if not items:
@@ -1219,7 +1233,7 @@ def _build_genre_rows(
     seeds = list(profile.artists[:_GENRE_SEED_COUNT])
     seed_clean = {clean_library_name(s) for s, _w in seeds if clean_library_name(s)}
     pool = _scored_rels(db, discovery, seeds, ctx, mode="balanced", exclude=seed_clean, limit=_GENRE_POOL_LIMIT,
-                        min_picks=ROW_LIMIT)
+                        min_picks=ROW_LIMIT, feed=True)
     rows: list[dict[str, Any]] = []
     for index, genre in enumerate(genres):
         row = _build_genre_row(
@@ -1281,6 +1295,16 @@ def _attach_artist_genres(
                     genre_memo, db, name, item_mbid(item), library_only=library_only, lookup=artist_genres
                 )[:3]
             item["genres"] = list(cache[clean])
+
+
+def _load_rest_state(db: Any, user_id: str) -> tuple[frozenset[str], frozenset[str]]:
+    """``(rested, fresh)`` clean artist names from the Discover event log (one query); empty when it cannot be read."""
+    try:
+        rested, fresh = db.discover_rest_state(user_id)
+    except sqlite3.Error as exc:
+        logger.warning("Could not load Discover events for user %s: %s", user_id, exc)
+        return frozenset(), frozenset()
+    return frozenset(rested), frozenset(fresh)
 
 
 def build_rows_with_meta(
@@ -1355,6 +1379,7 @@ def build_rows_with_meta(
         list(profile.genres), view, config, genre_memo=genre_memo,
         cf_artists=recommend.cf_artist_strengths([i.artist_name for i in cf_items]),
     )
+    ctx.rested, ctx.fresh = _load_rest_state(db, user_id)
     rows.extend(_build_because_rows(db, config, discovery, user_id, seen_artists, seeds=because_seeds, ctx=ctx))
     rows.extend(_build_genre_rows(db, discovery, profile, view, seen_artists, config, ctx=ctx))
     try:
