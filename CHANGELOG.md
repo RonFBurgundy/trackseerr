@@ -31,6 +31,7 @@ heading becomes the version and date.
 - Featured artists can now go in file names as "Song (feat. B)" with the new **Add to the title** naming option.
 
 ### Fixed
+- Taste map: when zoomed out, tapping a genre name selects the genre instead of a nearby artist light.
 - "Recommended for you" is now "Picked by listeners like you" and leaves out artists and genres you hid.
 - "More like this" and "Not for me" also move similar artists, Discover rows start close to your taste and explore further as you scroll, and artists you keep scrolling past are rested for two weeks while new picks get a small boost.
 - Taste map: tapping an artist's name or a genre label selects it, lights have a bigger touch area on phones, and a faint ring shows what you are about to pick.
