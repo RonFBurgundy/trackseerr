@@ -95,9 +95,6 @@ export const TasteMapPanel: React.FC<TasteMapPanelProps> = ({
           ariaLabel="Map time window"
           name="taste-map-window"
         />
-        <p className="text-xs text-[var(--text-secondary)]">
-          Amber lights are your music. White points are artists to discover.
-        </p>
       </div>
       <div className="relative min-h-[320px] flex-1 overflow-hidden rounded-[4px] border border-[#222222] bg-[var(--bg-canvas)]">
         {data !== null && !isBuilding && !isEmpty && (
@@ -114,8 +111,11 @@ export const TasteMapPanel: React.FC<TasteMapPanelProps> = ({
           </>
         )}
         {(isBuilding || (data === null && taste.isLoading)) && (
-          <div className="flex h-full items-center justify-center">
-            <CassetteLoader size="md" message="Drawing your map… the first one can take a few minutes." />
+          <div className="flex h-full flex-col items-center gap-3 p-3">
+            <p className="font-mono text-xs text-[var(--text-secondary)]">Your first map can take a few minutes.</p>
+            <div className="flex min-h-0 flex-1 items-center justify-center">
+              <CassetteLoader size="md" />
+            </div>
           </div>
         )}
         {taste.error && !taste.isLoading && (
@@ -194,6 +194,22 @@ export const TasteMapPanel: React.FC<TasteMapPanelProps> = ({
           </div>
         )}
       </div>
+      <footer
+        aria-label="Map legend"
+        className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 font-mono"
+      >
+        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-micro uppercase tracking-wider text-[var(--text-muted)]">
+          <span>Legend</span>
+          <span className="inline-flex items-center gap-1">
+            <span aria-hidden="true" className="h-2 w-2 rounded-full" style={{ backgroundColor: 'rgb(229, 160, 13)' }} />
+            your music
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span aria-hidden="true" className="h-2 w-2 rounded-full" style={{ backgroundColor: 'rgb(244, 241, 232)' }} />
+            to discover
+          </span>
+        </p>
+      </footer>
     </section>
   );
 };
