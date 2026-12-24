@@ -1778,6 +1778,50 @@ class MbidEnricherClient:
             self._set_cached(cache_key, None)
             return {"series": [], "labels": [], "secondary_types": [], "complete": False}
 
+    def get_release_group_summary(self, rg_id: str) -> Optional[dict[str, Any]]:
+        """Title, credited artist, first release date and primary type of a release group; None when unknown."""
+        clean_id = str(rg_id or "").strip()
+        if not clean_id:
+            return None
+        if self._store is not None:
+            clean_id = self._store.resolve_redirect(clean_id)
+        cache_key = f"rg_summary:v1:{clean_id.lower()}"
+        hit, cached = self._lookup(cache_key)
+        if hit:
+            return cached if isinstance(cached, dict) else None
+        try:
+            resp = self._request(
+                f"{self.base_url}/ws/2/release-group/{clean_id}",
+                params={"inc": "artist-credits", "fmt": "json"},
+            )
+            if resp is None or resp.status_code != 200:
+                if resp is not None and resp.status_code == 404:
+                    self._remember(cache_key, "rg_lookup", None)
+                else:
+                    self._set_cached(cache_key, None)
+                return None
+            data = resp.json()
+        except (requests.RequestException, ValueError) as exc:
+            logger.warning("MbidEnricherClient: get_release_group_summary failed for '%s': %s", clean_id, exc)
+            self._set_cached(cache_key, None)
+            return None
+        if not isinstance(data, dict) or not data.get("id") or not data.get("title"):
+            self._set_cached(cache_key, None)
+            return None
+        credit = data.get("artist-credit")
+        artist_text, _names = _credit_text(credit)
+        artist_ids = _credit_artist_ids(credit)
+        result = {
+            "id": str(data["id"]).strip(),
+            "title": str(data["title"]).strip(),
+            "artist": artist_text,
+            "artist_mbid": artist_ids[0] if artist_ids else None,
+            "first_release_date": data.get("first-release-date") or None,
+            "primary_type": str(data.get("primary-type") or "").strip().lower() or None,
+        }
+        self._remember(cache_key, "rg_lookup", result)
+        return result
+
     def resolve_release_group(self, rg_id: str) -> Optional[str]:
         """Resolves canonical release group MBID, recording redirects if updated."""
         if not rg_id or not str(rg_id).strip():

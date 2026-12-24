@@ -373,7 +373,7 @@ export const ArtistProfileView: React.FC<ArtistProfileViewProps> = ({
             <ul className="divide-y divide-[#1f1f1f] overflow-hidden rounded-[4px] border border-[#1f1f1f]">
               {topTracks.map((track, idx) => (
                 <ProfileTrackRow
-                  key={track.id}
+                  key={track.id || `top-${idx}`}
                   index={idx}
                   track={track}
                   status={effectiveStatus(track.status, track.id, requestedIds, track.request_id, track.request_status)}

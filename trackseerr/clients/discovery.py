@@ -657,6 +657,8 @@ class DiscoveryClient:
         elif clean_id.startswith("itunes:album:"):
             num_id = clean_id.removeprefix("itunes:album:")
             result = self._get_itunes_album_details(num_id)
+        elif clean_id.startswith("musicbrainz:release-group:"):
+            result = self._get_musicbrainz_album_details(clean_id.removeprefix("musicbrainz:release-group:"))
         elif clean_id.isdigit():
             result = self._get_deezer_album_details(clean_id)
             if result is None:
@@ -912,6 +914,64 @@ class DiscoveryClient:
             "nb_album": sum(len(v) for v in buckets.values()),
             "nb_fan": 0,
             **buckets,
+        }
+
+    def _get_musicbrainz_album_details(self, rg_id: str) -> Optional[dict[str, Any]]:
+        """Album page data from a MusicBrainz release group (keyless; no previews). None when unknown."""
+        rg_id = rg_id.strip()
+        if not rg_id or self._store is None:
+            return None
+        from trackseerr.mb_metadata_store import get_shared_enricher
+
+        try:
+            enricher = get_shared_enricher(self._store.db)
+            summary = enricher.get_release_group_summary(rg_id)
+            if not summary:
+                return None
+            raw_tracks = enricher.get_release_group_tracks(rg_id)
+        except (requests.RequestException, ValueError, TypeError, KeyError, AttributeError) as exc:
+            logger.warning("Error fetching MusicBrainz release group %s: %s", rg_id, exc)
+            return None
+
+        title = str(summary["title"])
+        artist = str(summary.get("artist") or "").strip() or "Unknown Artist"
+        artist_mbid = summary.get("artist_mbid")
+        rel_date = normalize_release_date(summary.get("first_release_date"))
+        album_ref = f"musicbrainz:release-group:{summary.get('id') or rg_id}"
+        tracks: list[dict[str, Any]] = []
+        for t in raw_tracks or []:
+            if not isinstance(t, dict) or not t.get("title"):
+                continue
+            rec = t.get("mb_recording_id")
+            tracks.append(
+                {
+                    "id": f"musicbrainz:recording:{rec}" if rec else f"{album_ref}:track:{len(tracks) + 1}",
+                    "item_type": "track",
+                    "title": str(t["title"]),
+                    "artist": artist,
+                    "album": title,
+                    "track_number": int(t.get("track_number") or len(tracks) + 1),
+                    "disc_number": int(t.get("disc_number") or 1),
+                    "duration_seconds": int(t.get("duration_seconds") or 0),
+                    "preview_url": None,
+                    "release_date": rel_date,
+                    "album_discovery_id": album_ref,
+                }
+            )
+        return {
+            "id": album_ref,
+            "item_type": "album",
+            "title": title,
+            "artist": artist,
+            "artist_id": f"musicbrainz:artist:{artist_mbid}" if artist_mbid else None,
+            "cover_url": f"https://coverartarchive.org/release-group/{summary.get('id') or rg_id}/front-250",
+            "release_date": rel_date,
+            "label": None,
+            "record_type": summary.get("primary_type"),
+            "genres": [],
+            "duration_seconds": sum(t["duration_seconds"] for t in tracks),
+            "track_count": len(tracks),
+            "tracks": tracks,
         }
 
     # -------------------------------------------------------------------------

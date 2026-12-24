@@ -1659,7 +1659,7 @@ export interface paths {
          * Get Artist Profile
          * @description Unified artist profile: top tracks plus the full discography merged with what the library owns.
          *
-         *     Pass exactly one of ``discovery_id`` (``deezer:artist:<n>`` / ``itunes:artist:<n>``) or ``library_artist_id``.
+         *     Pass exactly one of ``discovery_id`` (``deezer:artist:<n>`` / ``itunes:artist:<n>`` / ``musicbrainz:artist:<mbid>``) or ``library_artist_id``.
          *     Admins get the full profile; everyone else gets library-free fields only (see ``shape_for_requester``).
          *     Library data survives a Deezer or MusicBrainz failure (empty discography, ``link_confidence: "none"``).
          */
@@ -1768,6 +1768,26 @@ export interface paths {
          * @description Returns a paginated slice of a single For Me discovery row.
          */
         get: operations["get_for_me_row_api_discovery_for_me_rows__key__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/discovery/map": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Taste Map
+         * @description Genre islands, artist lights and similarity links built from this user's own taste profile.
+         */
+        get: operations["get_taste_map_api_discovery_map_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -17567,6 +17587,64 @@ export interface components {
             /** Liked */
             liked?: string[];
         };
+        /** TasteMap */
+        TasteMap: {
+            /** Artists */
+            artists: components["schemas"]["TasteMapArtist"][];
+            /** Built At */
+            built_at: string;
+            /** Genres */
+            genres: components["schemas"]["TasteMapGenre"][];
+            /** Links */
+            links: components["schemas"]["TasteMapLink"][];
+            /** Window */
+            window: string;
+        };
+        /** TasteMapArtist */
+        TasteMapArtist: {
+            /** Discovery Id */
+            discovery_id?: string | null;
+            /** Genre */
+            genre: string;
+            /** Key */
+            key: string;
+            /** Library Artist Id */
+            library_artist_id?: string | null;
+            /** Name */
+            name: string;
+            /** Owned */
+            owned: boolean;
+            /** Reason */
+            reason?: string | null;
+            /** Weight */
+            weight: number;
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+        };
+        /** TasteMapGenre */
+        TasteMapGenre: {
+            /** Name */
+            name: string;
+            /** Radius */
+            radius: number;
+            /** Weight */
+            weight: number;
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+        };
+        /** TasteMapLink */
+        TasteMapLink: {
+            /** A */
+            a: string;
+            /** B */
+            b: string;
+            /** Score */
+            score: number;
+        };
         /** TasteSettings */
         TasteSettings: {
             /** Hidden Artists */
@@ -21388,6 +21466,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ForMeRowPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_taste_map_api_discovery_map_get: {
+        parameters: {
+            query?: {
+                window?: "30d" | "365d" | "all";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TasteMap"];
                 };
             };
             /** @description Validation Error */

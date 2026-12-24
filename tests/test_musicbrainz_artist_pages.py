@@ -115,3 +115,62 @@ def test_artist_profile_accepts_musicbrainz_id(api):
     assert body["artist"]["discovery_id"] == f"musicbrainz:artist:{MBID}"
     assert [t["title"] for t in body["top_tracks"]] == ["Hit"]
     assert [a["title"] for a in body["discography"]["albums"]] == ["First LP", "Live Night"]
+
+
+RG = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+
+
+def _album_enricher():
+    enricher = MagicMock()
+    enricher.get_release_group_summary.return_value = {
+        "id": RG,
+        "title": "First LP",
+        "artist": "Mb Band",
+        "artist_mbid": MBID,
+        "first_release_date": "1999-03-01",
+        "primary_type": "album",
+    }
+    enricher.get_release_group_tracks.return_value = [
+        {"track_number": 1, "disc_number": 1, "title": "Opener", "duration_seconds": 120.5, "mb_recording_id": "rec1"},
+        {"track_number": 2, "disc_number": 1, "title": "Closer", "duration_seconds": None, "mb_recording_id": None},
+    ]
+    return enricher
+
+
+def test_musicbrainz_album_details_shape(db):
+    enricher = _album_enricher()
+    client = _client(db)
+    with patch("trackseerr.mb_metadata_store.get_shared_enricher", return_value=enricher):
+        out = client.get_album_details(f"musicbrainz:release-group:{RG}")
+        again = client.get_album_details(f"musicbrainz:release-group:{RG}")
+    assert out["id"] == f"musicbrainz:release-group:{RG}"
+    assert out["title"] == "First LP" and out["artist"] == "Mb Band"
+    assert out["artist_id"] == f"musicbrainz:artist:{MBID}"
+    assert out["cover_url"] == f"https://coverartarchive.org/release-group/{RG}/front-250"
+    assert out["release_date"] == "1999-03-01" and out["record_type"] == "album"
+    assert out["track_count"] == 2 and out["duration_seconds"] == 120
+    t0, t1 = out["tracks"]
+    assert t0["id"] == "musicbrainz:recording:rec1" and t0["preview_url"] is None
+    assert t0["album_discovery_id"] == out["id"] and t0["track_number"] == 1
+    assert t1["id"].startswith(out["id"]) and t1["duration_seconds"] == 0
+    assert again == out
+    enricher.get_release_group_summary.assert_called_once()
+
+
+def test_album_route_accepts_release_group_id(api):
+    client, headers = api
+    with patch("trackseerr.mb_metadata_store.get_shared_enricher", return_value=_album_enricher()):
+        resp = client.get(f"/api/discovery/album/musicbrainz:release-group:{RG}", headers=headers)
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["title"] == "First LP" and body["artist"] == "Mb Band"
+    assert [t["title"] for t in body["tracks"]] == ["Opener", "Closer"]
+    assert body["tracks"][0]["status"] == "none"
+
+
+def test_unknown_release_group_returns_none(db):
+    enricher = MagicMock()
+    enricher.get_release_group_summary.return_value = None
+    with patch("trackseerr.mb_metadata_store.get_shared_enricher", return_value=enricher):
+        assert _client(db).get_album_details(f"musicbrainz:release-group:{RG}") is None
+    enricher.get_release_group_tracks.assert_not_called()
