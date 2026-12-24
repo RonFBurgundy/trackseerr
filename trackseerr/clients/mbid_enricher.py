@@ -636,6 +636,16 @@ def _vote_ordered_names(genres: Any, tags: Any) -> list[str]:
     return names
 
 
+def unpack_artist_entry(data: Any) -> tuple[Optional[str], Optional[int]]:
+    """Splits a cached ``artist:v2:`` payload into ``(mbid, exact_hit_count)``.
+
+    Current rows are ``{"mbid", "hits"}``; older rows are a bare MBID string with no count (None = unknown)."""
+    if isinstance(data, dict):
+        mbid, hits = data.get("mbid"), data.get("hits")
+        return (mbid if isinstance(mbid, str) and mbid else None), (hits if isinstance(hits, int) else None)
+    return (data if isinstance(data, str) and data else None), None
+
+
 class MbidEnricherClient:
     """High-speed cached MBID resolver querying MusicBrainz REST mirrors and Cover Art Archive."""
 
@@ -1215,7 +1225,7 @@ class MbidEnricherClient:
         cache_key = f"artist:v2:{clean_name.lower()}"
         hit, cached_data = self._lookup(cache_key)
         if hit:
-            return True, cached_data
+            return True, unpack_artist_entry(cached_data)[0]
 
         try:
             url = f"{self.base_url}/ws/2/artist"
@@ -1249,11 +1259,11 @@ class MbidEnricherClient:
             if mbid is None:
                 top = artists[0].get("name") if isinstance(artists[0], dict) else None
                 logger.info("no exact MusicBrainz artist match for %r (top hit %r)", artist_name, top)
-            self._remember(cache_key, "artist_lookup", mbid)
-            self._remember(
-                f"artist_hits:v1:{clean_name.lower()}", "artist_lookup",
-                _matching_artist_count(artists, artist_name_key(artist_name)),
+            # The exact-name hit count rides inside the same entry (one row, one kind); old rows are bare strings.
+            entry = (
+                {"mbid": mbid, "hits": _matching_artist_count(artists, artist_name_key(artist_name))} if mbid else None
             )
+            self._remember(cache_key, "artist_lookup", entry)
             return True, mbid
 
         except Exception as exc:
@@ -1267,8 +1277,9 @@ class MbidEnricherClient:
         clean_name = _sanitize_lucene_query(artist_name)
         if not clean_name:
             return None
-        hit, count = self._lookup(f"artist_hits:v1:{clean_name.lower()}")
-        return count if hit and isinstance(count, int) else None
+        hit, data = self._lookup(f"artist:v2:{clean_name.lower()}")
+        count = unpack_artist_entry(data)[1] if hit else None
+        return count if isinstance(count, int) else None
 
     def lookup_album_mbids(  # noqa: C901
         self, artist_name: str, album_title: str

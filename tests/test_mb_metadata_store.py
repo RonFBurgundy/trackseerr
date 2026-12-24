@@ -752,3 +752,20 @@ def test_rg_identity_uses_90_day_constant() -> None:
     from trackseerr.mb_metadata_store import TTL_RG_LOOKUP
 
     assert TTL_RG_LOOKUP == 90 * 86400.0
+
+
+def test_artist_hit_count_lives_in_the_lookup_entry(test_db: Database) -> None:
+    """The exact-name count shares the artist_lookup row; legacy bare-string rows read as unknown."""
+    store = MbMetadataStore(test_db)
+    client = MbidEnricherClient(base_url="https://api.brainzmash.cc", store=store)
+    resp = MagicMock(status_code=200)
+    resp.json.return_value = {"artists": [{"id": "art-1", "name": "Coldplay"}]}
+    with patch.object(client._session, "get", return_value=resp):
+        assert client.lookup_artist_mbid("Coldplay") == "art-1"
+    assert client.artist_exact_hit_count("Coldplay") == 1
+    assert store.stats() == {"artist_lookup": 1}
+
+    store.put("artist:v2:old band", "artist_lookup", "old-mbid", 3600.0)
+    fresh = MbidEnricherClient(base_url="https://api.brainzmash.cc", store=store)
+    assert fresh.lookup_artist_mbid("Old Band") == "old-mbid"
+    assert fresh.artist_exact_hit_count("Old Band") is None

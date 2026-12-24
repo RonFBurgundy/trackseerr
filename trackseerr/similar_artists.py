@@ -75,7 +75,7 @@ def _cached_mbid(db: Any, name: str, mbid: Optional[str]) -> Optional[str]:
     clean = (mbid or "").strip()
     if clean:
         return clean
-    from trackseerr.clients.mbid_enricher import _sanitize_lucene_query
+    from trackseerr.clients.mbid_enricher import _sanitize_lucene_query, unpack_artist_entry
 
     query = _sanitize_lucene_query(name)
     if not query:
@@ -85,7 +85,7 @@ def _cached_mbid(db: Any, name: str, mbid: Optional[str]) -> Optional[str]:
     except _PROVIDER_ERRORS as exc:
         logger.warning("similar_artists: cached MBID lookup for %r failed: %s", name, exc)
         return None
-    return (data or "").strip() or None if hit else None
+    return (unpack_artist_entry(data)[0] or "").strip() or None if hit else None
 
 
 def _numeric_deezer_id(discovery: Any, name: str) -> Optional[str]:
