@@ -26,6 +26,37 @@ _DEEZER_REQUEST_TIMESTAMPS: deque[float] = deque()
 _DEEZER_MAX_REQUESTS_PER_WINDOW = 40
 _DEEZER_WINDOW_SECONDS = 5.0
 
+_LB_FRESH_URL = "https://api.listenbrainz.org/1/explore/fresh-releases/"
+_LB_CACHE_TTL_SECONDS = 3 * 3600.0
+_LB_TRENDING_KEY = "lb:trending:v1"
+_LB_NEW_RELEASES_KEY = "lb:new_releases:v1"
+_CAA_RELEASE_URL = "https://coverartarchive.org/release"
+
+
+def _caa_cover(entry: dict[str, Any]) -> Optional[str]:
+    """Cover Art Archive thumbnail for a ListenBrainz row's ``caa_release_mbid`` (and ``caa_id`` when present)."""
+    release_mbid = str(entry.get("caa_release_mbid") or "").strip()
+    if not release_mbid:
+        return None
+    caa_id = entry.get("caa_id")
+    if isinstance(caa_id, int) and not isinstance(caa_id, bool):
+        return f"{_CAA_RELEASE_URL}/{release_mbid}/{caa_id}-250.jpg"
+    return f"{_CAA_RELEASE_URL}/{release_mbid}/front-250"
+
+
+def _lb_artist_ref(entry: dict[str, Any]) -> Optional[str]:
+    mbids = entry.get("artist_mbids")
+    if isinstance(mbids, list) and mbids and str(mbids[0]).strip():
+        return f"musicbrainz:artist:{str(mbids[0]).strip()}"
+    return None
+
+
+def _lb_listens(entry: dict[str, Any]) -> int:
+    try:
+        return int(entry.get("listen_count") or 0)
+    except (TypeError, ValueError):
+        return 0
+
 
 def _reset_deezer_pacer() -> None:
     """Resets process-wide sliding-window pacer timestamps (for testing)."""
@@ -194,12 +225,22 @@ class DiscoveryClient:
     # -------------------------------------------------------------------------
 
     def get_trending(self, limit: int = 25) -> list[dict[str, Any]]:
-        """Retrieves top trending tracks and albums from Deezer charts with iTunes fallback."""
+        """Top trending tracks and albums from ListenBrainz sitewide charts; Deezer then iTunes only as fallbacks."""
         cache_key = f"trending:{limit}"
         cached = self._get_cached(cache_key)
         if cached is not None:
             return cached
 
+        items = self._listenbrainz_trending()
+        if not items:
+            items = self._fallback_trending(limit)
+
+        deduped = self._deduplicate_items(items, limit=limit)
+        self._set_cached(cache_key, deduped)
+        return deduped
+
+    def _fallback_trending(self, limit: int) -> list[dict[str, Any]]:
+        """Deezer charts, then the iTunes top albums RSS when Deezer returns nothing."""
         items: list[dict[str, Any]] = []
 
         # 1. Attempt Deezer Charts
@@ -255,22 +296,25 @@ class DiscoveryClient:
         # 2. Fallback to iTunes Top Albums RSS if Deezer returned empty
         if not items:
             items = self._fetch_itunes_top_albums(limit=limit)
-
-        deduped = self._deduplicate_items(items, limit=limit)
-        self._set_cached(cache_key, deduped)
-        return deduped
+        return items
 
     def get_new_releases(self, limit: int = 25) -> list[dict[str, Any]]:
-        """Retrieves new release albums from iTunes RSS feed with Deezer fallback."""
+        """Albums released in the last 14 days from ListenBrainz, most listened first; iTunes then Deezer as fallbacks."""
         cache_key = f"new_releases:{limit}"
         cached = self._get_cached(cache_key)
         if cached is not None:
             return cached
 
-        # 1. Primary: iTunes Top Albums / New Releases RSS
+        items = self._listenbrainz_new_releases()
+        if items:
+            result = items[:limit]
+            self._set_cached(cache_key, result)
+            return result
+
+        # Fallback 1: iTunes Top Albums / New Releases RSS
         items = self._fetch_itunes_top_albums(limit=limit)
 
-        # 2. Fallback: Deezer Chart Albums
+        # Fallback 2: Deezer Chart Albums
         if not items:
             try:
                 album_url = f"https://api.deezer.com/chart/0/albums?limit={limit}"
@@ -299,6 +343,153 @@ class DiscoveryClient:
         deduped = self._deduplicate_items(items, limit=limit)
         self._set_cached(cache_key, deduped)
         return deduped
+
+    # -------------------------------------------------------------------------
+    # ListenBrainz-first charts and new releases
+    # -------------------------------------------------------------------------
+
+    def _lb_sitewide(self, kind: str) -> list[dict[str, Any]]:
+        """ListenBrainz sitewide weekly chart rows (``recordings`` or ``release_groups``); [] while cooling down."""
+        from trackseerr import listenbrainz_auth
+        from trackseerr.discover_charts import fetch_sitewide
+
+        if listenbrainz_auth.cooling_down():
+            return []
+        return fetch_sitewide(kind)
+
+    def _lb_fresh_releases(self) -> list[dict[str, Any]]:
+        """Raw ListenBrainz fresh-release rows for the past 14 days; [] on any failure or while cooling down."""
+        from trackseerr import listenbrainz_auth
+
+        if listenbrainz_auth.cooling_down():
+            return []
+        headers: dict[str, str] = {}
+        db = getattr(self._store, "db", None)
+        if db is not None:
+            headers = listenbrainz_auth.service_headers(db)
+        try:
+            with self._lock:
+                self._network_requests += 1
+            resp = self.session.get(
+                _LB_FRESH_URL,
+                params={"days": 14, "sort": "release_date", "past": "true", "future": "false"},
+                headers=headers,
+                timeout=max(self.timeout, 15.0),
+            )
+        except requests.RequestException as exc:
+            logger.warning("ListenBrainz fresh releases request failed: %s", exc)
+            return []
+        if resp.status_code != 200:
+            listenbrainz_auth.note_failure(resp.status_code)
+            logger.warning("ListenBrainz fresh releases returned HTTP %s", resp.status_code)
+            return []
+        try:
+            data = resp.json()
+        except ValueError as exc:
+            logger.warning("ListenBrainz fresh releases returned invalid JSON: %s", exc)
+            return []
+        payload = data.get("payload") if isinstance(data, dict) else None
+        releases = payload.get("releases") if isinstance(payload, dict) else None
+        return [r for r in releases if isinstance(r, dict)] if isinstance(releases, list) else []
+
+    def _lb_store_get(self, key: str) -> Optional[list[dict[str, Any]]]:
+        if self._store is None:
+            return None
+        hit, data = self._store.get(key)
+        return data if hit and isinstance(data, list) and data else None
+
+    def _lb_store_put(self, key: str, kind: str, items: list[dict[str, Any]]) -> None:
+        if self._store is not None and items:
+            self._store.put(key, kind, items, _LB_CACHE_TTL_SECONDS)
+
+    def _listenbrainz_trending(self) -> list[dict[str, Any]]:
+        """Trending cards (recordings and release groups, alternating) built from the ListenBrainz sitewide charts."""
+        cached = self._lb_store_get(_LB_TRENDING_KEY)
+        if cached is not None:
+            return cached
+        tracks: list[dict[str, Any]] = []
+        for entry in self._lb_sitewide("recordings"):
+            mbid = str(entry.get("recording_mbid") or "").strip()
+            title = str(entry.get("track_name") or "").strip()
+            if not mbid or not title:
+                continue
+            album = str(entry.get("release_name") or "").strip() or None
+            tracks.append(
+                DiscoveryItem(
+                    id=f"musicbrainz:recording:{mbid}",
+                    item_type="track",
+                    title=title,
+                    artist=str(entry.get("artist_name") or "").strip() or "Unknown Artist",
+                    album=album,
+                    cover_url=_caa_cover(entry),
+                    artist_discovery_id=_lb_artist_ref(entry),
+                ).to_dict()
+            )
+        albums: list[dict[str, Any]] = []
+        for entry in self._lb_sitewide("release_groups"):
+            mbid = str(entry.get("release_group_mbid") or "").strip()
+            title = str(entry.get("release_group_name") or "").strip()
+            if not mbid or not title:
+                continue
+            albums.append(
+                DiscoveryItem(
+                    id=f"musicbrainz:release-group:{mbid}",
+                    item_type="album",
+                    title=title,
+                    artist=str(entry.get("artist_name") or "").strip() or "Unknown Artist",
+                    album=title,
+                    cover_url=_caa_cover(entry),
+                    artist_discovery_id=_lb_artist_ref(entry),
+                ).to_dict()
+            )
+        items: list[dict[str, Any]] = []
+        for idx in range(max(len(tracks), len(albums))):
+            if idx < len(tracks):
+                items.append(tracks[idx])
+            if idx < len(albums):
+                items.append(albums[idx])
+        self._lb_store_put(_LB_TRENDING_KEY, "lb_trending", items)
+        return items
+
+    def _listenbrainz_new_releases(self) -> list[dict[str, Any]]:
+        """Fresh albums and EPs first, then other releases; each group most listened first, then newest."""
+        cached = self._lb_store_get(_LB_NEW_RELEASES_KEY)
+        if cached is not None:
+            return cached
+        rows = self._lb_fresh_releases()
+        best: dict[str, dict[str, Any]] = {}
+        for row in rows:
+            mbid = str(row.get("release_group_mbid") or "").strip()
+            title = str(row.get("release_name") or "").strip()
+            if not mbid or not title:
+                continue
+            known = best.get(mbid)
+            if known is None or _lb_listens(row) > _lb_listens(known):
+                best[mbid] = row
+
+        def sort_key(row: dict[str, Any]) -> tuple[int, int]:
+            primary = str(row.get("release_group_primary_type") or "")
+            return (0 if primary in ("Album", "EP") else 1, -_lb_listens(row))
+
+        # Stable two-pass sort: newest first, then Albums/EPs first and most listened first within that.
+        by_date = sorted(best.values(), key=lambda row: str(row.get("release_date") or ""), reverse=True)
+        items: list[dict[str, Any]] = []
+        for row in sorted(by_date, key=sort_key):
+            title = str(row.get("release_name") or "").strip()
+            items.append(
+                DiscoveryItem(
+                    id=f"musicbrainz:release-group:{str(row.get('release_group_mbid')).strip()}",
+                    item_type="album",
+                    title=title,
+                    artist=str(row.get("artist_credit_name") or "").strip() or "Unknown Artist",
+                    album=title,
+                    cover_url=_caa_cover(row),
+                    release_date=normalize_release_date(row.get("release_date")),
+                    artist_discovery_id=_lb_artist_ref(row),
+                ).to_dict()
+            )
+        self._lb_store_put(_LB_NEW_RELEASES_KEY, "lb_new_releases", items)
+        return items
 
     def search(self, query: str, item_type: str = "all", limit: int = 25) -> list[dict[str, Any]]:
         """Performs multi-source search across iTunes and Deezer public APIs."""
