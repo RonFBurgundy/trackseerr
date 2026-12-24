@@ -20,7 +20,7 @@ from trackseerr.api.routes.discovery import _gateway_core_client
 from trackseerr.clients.discovery import DiscoveryUpstreamError
 from trackseerr.clients.import_lists.base import ImportListItem
 from trackseerr.clients.lidarr import LidarrApiError
-from trackseerr.artist_genres import artist_genres, genres_hit, memo_artist_genres
+from trackseerr.artist_genres import artist_genres, genres_adjacent, genres_hit, memo_artist_genres
 from trackseerr.clients.import_lists.base import ImportListError
 from trackseerr.discovery_feedback import FeedbackView, filter_rows, item_mbid, load_feedback
 from trackseerr.exclusions import find_exclusion
@@ -145,6 +145,7 @@ def _scored_rels(
     limit: int,
     min_picks: Optional[int] = None,
     popularity: bool = False,
+    prepool: Optional[int] = None,
 ) -> list[dict[str, Any]]:
     """Recommendation-scorer picks for ``seeds`` as the plain candidate dicts the row filters expect."""
     picks = recommend.score_candidates(
@@ -164,6 +165,7 @@ def _scored_rels(
         drop=lambda cleans: _library_clean_names(db, cleans, config=ctx.config),
         min_picks=min_picks,
         popularity=popularity,
+        prepool=prepool,
     )
     return [
         {
@@ -1044,6 +1046,51 @@ _GENRE_SEED_COUNT = 20
 _GENRE_POOL_LIMIT = 150
 
 
+_GENRE_ROW_MIN = 6
+_GENRE_TOPUP_LIMIT = 100
+_GENRE_TOPUP_PREPOOL = 200
+
+
+def _genre_matches(
+    pool: list[dict[str, Any]],
+    genre: str,
+    skip: set[str],
+    db: Any,
+    genre_memo: Optional[dict[str, list[str]]],
+    taken: set[str],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Split ``pool`` into (exact top-3 matches, adjacent-genre matches) for ``genre``, skipping ``skip``/``taken``."""
+    wanted = {genre_key(genre)}
+    exact: list[dict[str, Any]] = []
+    adjacent: list[dict[str, Any]] = []
+    for rel in pool:
+        clean = clean_library_name(str(rel.get("name") or ""))
+        if clean in skip or clean in taken:
+            continue
+        mbid = str(rel.get("mbid") or "") or None
+        found = memo_artist_genres(genre_memo, db, str(rel.get("name") or ""), mbid, lookup=artist_genres)
+        if genres_hit(found, wanted):
+            exact.append(rel)
+            taken.add(clean)
+            if len(exact) >= ROW_LIMIT:
+                break
+        elif genres_adjacent([genre], found[:3]):
+            adjacent.append({**rel, "near": str(found[0]) if found else ""})
+            taken.add(clean)
+    return exact, adjacent
+
+
+def _genre_topup_seeds(
+    db: Any, genre: str, profile_artists: list[tuple[str, float]], genre_memo: Optional[dict[str, list[str]]],
+) -> list[tuple[str, float]]:
+    """Profile artists whose own top genres hit ``genre``."""
+    wanted = {genre_key(genre)}
+    return [
+        (name, w) for name, w in profile_artists
+        if genres_hit(memo_artist_genres(genre_memo, db, name, None, lookup=artist_genres), wanted)
+    ]
+
+
 def _build_genre_row(
     db: Any,
     discovery: Any,
@@ -1054,28 +1101,35 @@ def _build_genre_row(
     seen_clean: set[str],
     config: Any,
     genre_memo: Optional[dict[str, list[str]]] = None,
+    ctx: Optional[_RowCtx] = None,
+    profile_artists: Optional[list[tuple[str, float]]] = None,
 ) -> Optional[dict[str, Any]]:
-    wanted = {genre_key(genre)}
-    # Drop seeds, already-seen and library artists before any genre lookup, and stop once the row is full.
+    # Drop seeds, already-seen and library artists before any genre lookup.
     cleans = {clean_library_name(str(rel.get("name") or "")) for rel in pool} - {""}
     skip = seed_clean | seen_clean | _library_clean_names(db, cleans - seed_clean - seen_clean, config=config)
-    matching: list[dict[str, Any]] = []
-    for rel in pool:
-        if clean_library_name(str(rel.get("name") or "")) in skip:
-            continue
-        mbid = str(rel.get("mbid") or "") or None
-        found = memo_artist_genres(genre_memo, db, str(rel.get("name") or ""), mbid, lookup=artist_genres)
-        if genres_hit(found, wanted):
-            matching.append(rel)
-            if len(matching) >= ROW_LIMIT:
-                break
+    taken: set[str] = set()
+    exact, adjacent = _genre_matches(pool, genre, skip, db, genre_memo, taken)
+    if len(exact) + len(adjacent) < ROW_LIMIT and ctx is not None and profile_artists:
+        topup_seeds = _genre_topup_seeds(db, genre, profile_artists, genre_memo)
+        if topup_seeds:
+            extra = _scored_rels(
+                db, discovery, topup_seeds, ctx, mode="balanced", exclude=seed_clean | seen_clean,
+                limit=_GENRE_TOPUP_LIMIT, prepool=_GENRE_TOPUP_PREPOOL,
+            )
+            more_exact, more_adjacent = _genre_matches(extra, genre, skip, db, genre_memo, taken)
+            exact += more_exact
+            adjacent += more_adjacent
+    matching = (exact + adjacent)[:ROW_LIMIT]
     items = _filter_artist_candidates(db, discovery, matching, seed_clean, seen_clean, config=config)
-    if not items:
+    if len(items) < _GENRE_ROW_MIN:
         return None
-    seed_by_clean = {clean_library_name(str(r.get("name") or "")): str(r.get("seed") or "") for r in matching}
+    by_clean = {clean_library_name(str(r.get("name") or "")): r for r in matching}
     for item in items:
-        seed = seed_by_clean.get(clean_library_name(str(item.get("artist") or "")))
-        item["reason"] = f"{genre} · like {seed}" if seed else genre
+        rel = by_clean.get(clean_library_name(str(item.get("artist") or ""))) or {}
+        seed = str(rel.get("seed") or "")
+        near = str(rel.get("near") or "")
+        label = f"{near} · near {genre}" if near else genre
+        item["reason"] = f"{label} · like {seed}" if seed else label
     title = f"Because you listen to {genre}" if index == 0 else f"More {genre} for you"
     return {"key": f"genre:{index}", "title": title, "kind": "artists", "items": items}
 
@@ -1100,7 +1154,10 @@ def _build_genre_rows(
                         min_picks=ROW_LIMIT)
     rows: list[dict[str, Any]] = []
     for index, genre in enumerate(genres):
-        row = _build_genre_row(db, discovery, index, genre, pool, seed_clean, seen_clean, config, ctx.genre_memo)
+        row = _build_genre_row(
+            db, discovery, index, genre, pool, seed_clean, seen_clean, config, ctx.genre_memo,
+            ctx=ctx, profile_artists=profile.artists,
+        )
         if row is not None:
             rows.append(row)
     return rows

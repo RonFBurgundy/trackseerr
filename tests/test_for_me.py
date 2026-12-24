@@ -1278,6 +1278,7 @@ def _genre_setup(db, user, monkeypatch, per_seed):
 
 
 def test_genre_rows_built_for_top_genres(db: Database, config: Config, user: dict, monkeypatch) -> None:
+    monkeypatch.setattr(for_me, "_GENRE_ROW_MIN", 1)
     _genre_setup(db, user, monkeypatch, {"Seed 4": ["Rocker", "Trippy", "Owned Trip"]})
     db.upsert_library_artist({"id": "lib-o", "name": "Owned Trip"})
     rows = for_me.build_rows(db, config, MagicMock(), user)
@@ -1291,6 +1292,7 @@ def test_genre_rows_built_for_top_genres(db: Database, config: Config, user: dic
 
 
 def test_genre_rows_survive_owned_heavy_pool(db: Database, config: Config, user: dict, monkeypatch) -> None:
+    monkeypatch.setattr(for_me, "_GENRE_ROW_MIN", 1)
     owned = [f"Owned {i}" for i in range(200)]
     _genre_setup(db, user, monkeypatch, {"Seed 4": []})
     table = {n: ["Rock"] for n in owned}
@@ -1310,6 +1312,71 @@ def test_genre_rows_survive_owned_heavy_pool(db: Database, config: Config, user:
     rows = for_me.build_rows(db, config, MagicMock(), user)
     genre_rows = [r for r in rows if r["key"].startswith("genre:")]
     assert genre_rows and [i["artist"] for i in genre_rows[0]["items"]] == ["Trippy"]
+
+
+def _genre_world(db, user, monkeypatch, exact: list[str], adjacent: list[str], adjacent_first: bool = False):
+    """Seeds are Trip Hop; ``exact`` artists are Trip Hop, ``adjacent`` ones carry a graph-neighbour genre."""
+    from trackseerr import artist_genres as ag
+
+    monkeypatch.setattr(ag, "_parents", None)
+    monkeypatch.setattr(ag, "_children", {})
+    monkeypatch.setattr(ag, "_neighbour_cache", {})
+    ag._set_graph({"trip hop": ["zed base"], "zed wave": ["zed base"]})
+    _no_lists(monkeypatch)
+    now = datetime.now(timezone.utc)
+    for plays, seed in ((8, "Seed 1"), (7, "Seed 2"), (6, "Seed 3"), (5, "Seed 4")):
+        for i in range(plays):
+            db.insert_listen(user["id"], seed, f"T{i}", played_at=now - timedelta(minutes=30 + i))
+    table = {n: ["Trip Hop"] for n in exact}
+    table.update({n: ["Zed Wave"] for n in adjacent})
+    table.update({f"Seed {n}": ["Trip Hop"] for n in range(1, 5)})
+    lookup = lambda _db, name, mbid=None, **_k: list(table.get(name, []))  # noqa: E731
+    monkeypatch.setattr(for_me, "artist_genres", lookup)
+    monkeypatch.setattr("trackseerr.artist_genres.artist_genres", lookup)
+    monkeypatch.setattr("trackseerr.taste_profile.artist_genres", lookup)
+    monkeypatch.setattr("trackseerr.discovery_feedback.artist_genres", lookup)
+    order = (adjacent + exact) if adjacent_first else (exact + adjacent)
+    ids = {n: str(100 + i) for i, n in enumerate(order)}
+
+    def fake(_db, _disc, name, mbid=None, limit=20, config=None, cache_only=False):
+        return [_sim(n, deezer_id=ids[n]) for n in order] if name == "Seed 4" else []
+
+    _set_similar(monkeypatch, fake)
+
+
+def _genre_row0(db, config, user):
+    rows = for_me.build_rows(db, config, MagicMock(), user)
+    return next((r for r in rows if r["key"] == "genre:0"), None)
+
+
+def test_genre_row_fills_with_adjacent_genres(db: Database, config: Config, user: dict, monkeypatch) -> None:
+    _genre_world(db, user, monkeypatch, [f"Ex{i}" for i in range(3)], [f"Ad{i}" for i in range(4)])
+    row = _genre_row0(db, config, user)
+    assert row is not None
+    assert sorted(i["artist"] for i in row["items"]) == sorted([f"Ex{i}" for i in range(3)] + [f"Ad{i}" for i in range(4)])
+
+
+def test_genre_row_exact_matches_first(db: Database, config: Config, user: dict, monkeypatch) -> None:
+    _genre_world(db, user, monkeypatch, [f"Ex{i}" for i in range(4)], [f"Ad{i}" for i in range(4)], adjacent_first=True)
+    row = _genre_row0(db, config, user)
+    assert row is not None
+    names = [i["artist"] for i in row["items"]]
+    assert all(n.startswith("Ex") for n in names[:4])
+    assert all(n.startswith("Ad") for n in names[4:])
+
+
+def test_genre_row_adjacent_reason_line(db: Database, config: Config, user: dict, monkeypatch) -> None:
+    _genre_world(db, user, monkeypatch, [f"Ex{i}" for i in range(3)], [f"Ad{i}" for i in range(3)])
+    row = _genre_row0(db, config, user)
+    assert row is not None
+    reasons = {i["artist"]: i["reason"] for i in row["items"]}
+    assert reasons["Ex0"] == "Trip Hop · like Seed 4"
+    assert reasons["Ad0"] == "Zed Wave · near Trip Hop · like Seed 4"
+
+
+def test_genre_row_skipped_under_six(db: Database, config: Config, user: dict, monkeypatch) -> None:
+    _genre_world(db, user, monkeypatch, ["Ex0", "Ex1", "Ex2"], ["Ad0", "Ad1"])
+    assert _genre_row0(db, config, user) is None
 
 
 def test_hidden_genre_gets_no_row(db: Database, config: Config, user: dict, monkeypatch) -> None:
@@ -1418,6 +1485,7 @@ def test_because_row_drops_off_lane_candidate(db: Database, config: Config, user
 
 
 def test_genre_rows_use_scored_pool_order(db: Database, user: dict, monkeypatch) -> None:
+    monkeypatch.setattr(for_me, "_GENRE_ROW_MIN", 1)
     from trackseerr.taste_profile import TasteProfile
 
     pool = [
@@ -1431,7 +1499,7 @@ def test_genre_rows_use_scored_pool_order(db: Database, user: dict, monkeypatch)
     view = for_me.FeedbackView()
     rows = for_me._build_genre_rows(db, MagicMock(), profile, view, set(), None)
     assert [i["artist"] for i in rows[0]["items"]] == ["Second Pick", "First Pick"]
-    kwargs = scored.call_args.kwargs
+    kwargs = scored.call_args_list[0].kwargs
     assert kwargs["mode"] == "balanced" and kwargs["limit"] == 150
 
 
