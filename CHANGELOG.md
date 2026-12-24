@@ -12,6 +12,8 @@ heading becomes the version and date.
 ## [Unreleased]
 
 ### Added
+- Hidden gems is now its own engine: it starts from your least-known favourite artists, favours artists that small audiences share, goes one step further through gems you might like, keeps a few slots for new artists and one wildcard from a neighbouring genre, adds artists loved by ListenBrainz listeners with taste like yours, and learns from the gems you open, request or hide. It only shows real artists you have never heard.
+- "Where to buy" now has a Listen on YouTube Music link, marks stores whose pages play samples with a headphones icon, and also appears on single tracks.
 - Discover has a Hidden gems row: lesser-known artists that fit your genres, based on ListenBrainz listener counts.
 - Discover Warm-up task: each user's Discover page and taste map are built ahead of time, so they open ready instead of loading for minutes on the first visit.
 - Discover and Tailored Mixes now find similar artists through ListenBrainz and MusicBrainz first, so they keep working when Deezer's public API shuts down. Last.fm is only used as a last resort, and only if you've set a Last.fm key.
@@ -27,6 +29,7 @@ heading becomes the version and date.
 - Featured artists can now go in file names as "Song (feat. B)" with the new **Add to the title** naming option.
 
 ### Fixed
+- Taste map: tapping an artist's name or a genre label selects it, lights have a bigger touch area on phones, and a faint ring shows what you are about to pick.
 - Discover genre rows fill up with closely related genres (for example nu disco next to deep house), using a genre family tree from Wikidata.
 - Soundtrack and TV-show artists no longer bring voice actors and cast into Discover.
 - Hidden gems only shows artists with a small ListenBrainz audience.
@@ -47,6 +50,9 @@ heading becomes the version and date.
 - Library Self-Heal no longer slows to hours when a batch of saved MusicBrainz lookups expires at once; those lookups are now kept for 90-180 days.
 - Custom format names show again next to their scores when editing a quality profile.
 - Seeding items in the download queue show a compact "Seeding" percentage badge instead of a long ratio-and-time line, with the full details behind the chevron.
+
+### Removed
+- In-app song previews (they depended on iTunes and Deezer, which are unreliable or shutting down). Use Listen on YouTube Music or a store with a headphones icon in Where to buy.
 
 ## [0.12.0] - 2026-12-19
 
