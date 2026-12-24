@@ -137,3 +137,106 @@ def test_fresh_releases_request_sends_token_and_honours_cooldown(db, lb_live, mo
     client.session.get.reset_mock()
     assert client._lb_fresh_releases() == []
     client.session.get.assert_not_called()
+
+
+# --- personal ranking, filler filter, cover fallback (chart_personal) ---------------------------------------------
+
+from trackseerr import chart_personal  # noqa: E402
+
+
+def _card(n, artist="Someone", *, listens=0, nocover=False, kind="Album", cover="https://c/x.jpg", mbid=None):
+    return {
+        "id": f"musicbrainz:release-group:rg-{n}", "item_type": "album", "title": f"T{n}", "album": f"T{n}",
+        "artist": artist, "cover_url": cover, "status": "none",
+        "artist_discovery_id": f"musicbrainz:artist:{mbid or 'm' + str(n)}",
+        "_lb_listens": listens, "_lb_nocover": nocover, "_lb_type": kind, "_lb_tags": [],
+    }
+
+
+def _add_library_artist(db, name):
+    db.upsert_library_artist({"name": name, "monitored": True})
+
+
+def test_trending_personal_rank_library_first(db):
+    _add_library_artist(db, "Owned Band")
+    items = [_card(i, f"Other {i}") for i in range(4)] + [_card(9, "Owned Band")]
+    out = chart_personal.shape_chart(db, MagicMock(spec=[]), "trending", items, "u1")
+    assert out[0]["artist"] == "Owned Band"
+    assert all(not k.startswith("_lb_") for k in out[0])
+    # global (non-personal) keeps the ListenBrainz order
+    same = chart_personal.shape_chart(db, MagicMock(spec=[]), "trending", items, "u1", personal=False)
+    assert [i["artist"] for i in same] == [i["artist"] for i in items]
+
+
+def test_trending_personal_rank_favourite_counts_as_owned(db):
+    uid = db.upsert_user("u1", "u1", "u1@x.test", is_admin=False)["id"]
+    db.add_favorite_artist(uid, "Fav Act")
+    items = [_card(1, "Other"), _card(2, "Fav Act")]
+    out = chart_personal.shape_chart(db, MagicMock(spec=[]), "trending", items, uid)
+    assert out[0]["artist"] == "Fav Act"
+
+
+def test_trending_row_title_listenbrainz(db):
+    from unittest.mock import patch
+
+    from trackseerr.api.routes import discovery as routes
+
+    discovery = MagicMock()
+    discovery.get_trending.return_value = [_card(1) | {"id": "musicbrainz:recording:r1"}]
+    with patch.object(routes, "_annotate_chart_items", side_effect=lambda items, *a, **k: items):
+        row = routes._build_chart_row(
+            "trending", "Trending", "mixed", "get_trending", discovery, db, None, MagicMock(), {"id": "u1"}
+        )
+    assert row["title"] == "Top on ListenBrainz"
+
+
+def _filler_set():
+    good = [_card(i, f"Good {i}", listens=50) for i in range(12)]
+    return good, [_card(100, "Nobody", listens=0, mbid="nobody"), _card(101, "NoArt", listens=80, nocover=True)]
+
+
+def test_new_releases_drop_coverless_filler(db):
+    good, filler = _filler_set()
+    out = chart_personal.shape_chart(db, MagicMock(spec=[]), "new_releases", good + filler, personal=False)
+    assert {i["artist"] for i in out} == {f"Good {i}" for i in range(12)}
+
+
+def test_new_releases_keep_library_artist_without_cover(db):
+    _add_library_artist(db, "Owned Band")
+    good, _ = _filler_set()
+    owned = _card(200, "Owned Band", listens=0, nocover=True)
+    out = chart_personal.shape_chart(db, MagicMock(spec=[]), "new_releases", good + [owned], personal=False)
+    assert "Owned Band" in {i["artist"] for i in out}
+
+
+def test_new_releases_relax_when_short(db):
+    items = [_card(i, f"A{i}", listens=i, nocover=True) for i in range(20)]
+    out = chart_personal.shape_chart(db, MagicMock(spec=[]), "new_releases", items, personal=False)
+    assert len(out) == chart_personal.MIN_ROWS
+    assert [i["artist"] for i in out][0] == "A19"  # most listened first
+
+
+def test_cover_fallback_only_when_deezer_enabled(db):
+    client = DiscoveryClient(db=db)
+    client._search_deezer = MagicMock(  # type: ignore[method-assign]
+        return_value=[{"title": "T1", "cover_url": "https://dz/c.jpg"}]
+    )
+    items = [_card(1, "Band", nocover=True, cover=None)]
+    out = chart_personal.fill_covers(client, items)
+    assert out[0]["cover_url"] == "https://dz/c.jpg"
+    db.update_media_management_settings({"deezer_fallback_enabled": False})
+    client2 = DiscoveryClient(db=db)
+    client2._search_deezer = MagicMock(return_value=[{"title": "T1", "cover_url": "https://dz/c.jpg"}])  # type: ignore[method-assign]
+    out2 = chart_personal.fill_covers(client2, [_card(1, "Band", nocover=True, cover=None)])
+    assert out2[0]["cover_url"] is None
+    client2._search_deezer.assert_not_called()
+
+
+def test_cover_fallback_budget(db):
+    client = DiscoveryClient(db=db)
+    client._search_deezer = MagicMock(  # type: ignore[method-assign]
+        side_effect=lambda q, kind, limit=25: [{"title": q.split(" ", 1)[1], "cover_url": "https://dz/c.jpg"}]
+    )
+    items = [_card(i, "Band", nocover=True, cover=None) for i in range(15)]
+    out = chart_personal.fill_covers(client, items)
+    assert sum(1 for i in out if i["cover_url"]) == chart_personal.COVER_BUDGET

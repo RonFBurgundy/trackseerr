@@ -482,7 +482,7 @@ class DiscoveryClient:
         items: list[dict[str, Any]] = []
         for row in sorted(by_date, key=sort_key):
             title = str(row.get("release_name") or "").strip()
-            items.append(
+            card = (
                 DiscoveryItem(
                     id=f"musicbrainz:release-group:{str(row.get('release_group_mbid')).strip()}",
                     item_type="album",
@@ -494,8 +494,33 @@ class DiscoveryClient:
                     artist_discovery_id=_lb_artist_ref(row),
                 ).to_dict()
             )
+            # Private ranking hints for chart_personal (stripped before the card leaves the API).
+            tags = row.get("release_tags")
+            card["_lb_listens"] = _lb_listens(row)
+            card["_lb_nocover"] = not isinstance(row.get("caa_id"), int) or isinstance(row.get("caa_id"), bool)
+            card["_lb_type"] = str(row.get("release_group_primary_type") or "")
+            card["_lb_tags"] = [str(t) for t in tags if str(t).strip()] if isinstance(tags, list) else []
+            items.append(card)
         self._lb_store_put(_LB_NEW_RELEASES_KEY, "lb_new_releases", items)
         return items
+
+    def deezer_cover(self, artist: str, title: str) -> Optional[str]:
+        """Album cover from a Deezer album search for ``artist`` + ``title`` (cached); None while Deezer is off."""
+        from trackseerr.lidarr_release import titles_match
+
+        if not fallback_sources.deezer_enabled(self._db):
+            return None
+        cache_key = f"deezer_cover:{artist.casefold()}:{title.casefold()}"
+        cached = self._get_cached(cache_key)
+        if cached is not None:
+            return cached or None
+        cover = ""
+        for hit in self._search_deezer(f"{artist} {title}", "album", limit=5):
+            if hit.get("cover_url") and titles_match(hit.get("title"), title):
+                cover = str(hit["cover_url"])
+                break
+        self._set_cached(cache_key, cover)
+        return cover or None
 
     def search(self, query: str, item_type: str = "all", limit: int = 25) -> list[dict[str, Any]]:
         """Performs multi-source search across iTunes and Deezer public APIs."""

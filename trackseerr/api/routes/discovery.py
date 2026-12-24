@@ -704,7 +704,9 @@ def get_trending(
     _user: dict[str, Any] = Depends(require_user),
 ) -> dict[str, Any]:
     """Retrieves trending music tracks and albums annotated with library & request status."""
-    raw_items = discovery.get_trending(limit=limit)
+    from trackseerr import chart_personal
+
+    raw_items = chart_personal.shape_chart(db, discovery, "trending", discovery.get_trending(limit=limit), personal=False)
     annotated = annotate_item_statuses(raw_items, db=db, plex_client=plex_client, config=config, user=_user)
     return {"items": annotated, "count": len(annotated)}
 
@@ -719,7 +721,11 @@ def get_new_releases(
     _user: dict[str, Any] = Depends(require_user),
 ) -> dict[str, Any]:
     """Retrieves latest album releases annotated with library & request status."""
-    raw_items = discovery.get_new_releases(limit=limit)
+    from trackseerr import chart_personal
+
+    raw_items = chart_personal.shape_chart(
+        db, discovery, "new_releases", discovery.get_new_releases(limit=limit), personal=False
+    )
     annotated = annotate_item_statuses(raw_items, db=db, plex_client=plex_client, config=config, user=_user)
     return {"items": annotated, "count": len(annotated)}
 
@@ -772,6 +778,11 @@ def _build_chart_row(
     if not isinstance(raw_items, list) or not raw_items:
         logger.warning("Skipping chart row %s because upstream returned no items", key)
         return None
+    from trackseerr import chart_personal
+
+    raw_items = chart_personal.shape_chart(db, discovery, key, raw_items, str(user["id"]))
+    if key == "trending" and str(raw_items[0].get("id") or "").startswith("musicbrainz:"):
+        title = "Top on ListenBrainz"
     total = len(raw_items)
     window = raw_items[slice_offset : slice_offset + slice_limit] if slice_limit is not None else raw_items
     annotated = _annotate_chart_items(window, db, plex_client, config, user, context=context)
