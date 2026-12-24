@@ -259,3 +259,18 @@ def test_similar_artists_single_cache_entry_sliced(db):
     assert len(small) == 10 and len(big) == 60
     assert [a.name for a in big[:10]] == [a.name for a in small]
     assert len([c for c in calls if "similar-artists" in c]) == 1
+
+
+def test_provider_failure_not_negative_cached(db):
+    def http(url, **kw):
+        raise ImportListError("boom")
+
+    assert _run(db, mbid=SEED, http=http) == []
+    hit, _payload = MbMetadataStore(db).get(f"similar_artists:v2:{SEED}")
+    assert not hit
+
+
+def test_clean_empty_is_negative_cached(db):
+    assert _run(db, mbid=SEED, http=_lb([])) == []
+    hit, payload = MbMetadataStore(db).get(f"similar_artists:v2:{SEED}")
+    assert hit and payload == []

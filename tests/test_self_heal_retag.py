@@ -239,7 +239,7 @@ def test_edition_findings_param_type(db: Database) -> None:
 def _heal_with_group(monkeypatch: pytest.MonkeyPatch, release_ids: list[str]) -> list[tuple[str, str]]:
     calls: list[tuple[str, str]] = []
     monkeypatch.setattr(lsh, "get_shared_enricher", lambda d: _FakeEnricher(release_ids))
-    monkeypatch.setattr(lsh, "apply_edition", lambda d, e, album_id, release_id: calls.append((album_id, release_id)) or {})
+    monkeypatch.setattr(lsh, "apply_edition", lambda d, e, album_id, release_id, **kw: calls.append((album_id, release_id)) or {})
     return calls
 
 
@@ -301,3 +301,51 @@ def test_same_release_numbers_written_by_selfheal(db: Database, tmp_path: Path) 
     res = retag_library(db, safe_only=True)
     assert res["retagged"] == 1 and res["edition_findings"] == []
     assert _read(path, "tracknumber") == ["1"]
+
+
+def test_relink_skips_pinned_album(db: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = _seed_tagged(db, tmp_path)
+    _patch_heal(monkeypatch)
+    calls = _heal_with_group(monkeypatch, ["other-release"])
+    db.conn.execute("UPDATE library_albums SET edition_pinned = 1 WHERE id = 'alb-1'")
+    db.conn.commit()
+    _edit(path, musicbrainz_albumid="other-release")
+    run_self_heal(db, _cfg(), RunHandle())
+    assert calls == []
+    assert len(db.list_library_health_findings()) == 1
+
+
+def test_relink_requires_all_files_in_finding() -> None:
+    from trackseerr.api.routes.library import tagging as tg
+
+    album = {"id": "alb-1", "title": "D", "mb_release_id": "A", "mb_release_group_id": "rg"}
+    artist = {"name": "X"}
+    edition_albums: dict[str, dict[str, Any]] = {}
+    album_files: dict[str, dict[str, int]] = {}
+    for _ in range(11):  # already on the linked release: no albumid diff, nothing held
+        tg._count_album_file(album_files, {"album": album, "diffs": []})
+    stray = {
+        "album": album,
+        "artist": artist,
+        "path": "/m/x/stray.flac",
+        "diffs": [{"field": "musicbrainz_albumid", "current": "B", "proposed": "A"}],
+    }
+    tg._count_album_file(album_files, stray)
+    tg._note_edition_hold(edition_albums, stray, ["musicbrainz_albumid"], True)
+    (finding,) = tg._finalize_edition_findings(edition_albums, album_files)
+    assert finding["relink_release_id"] is None
+    assert finding["file_count"] == 1
+
+
+def test_relink_history_trigger_self_heal(db: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import trackseerr.album_editions as ae
+
+    seen: dict[str, Any] = {}
+    monkeypatch.setattr(lsh, "get_shared_enricher", lambda d: _FakeEnricher(["other-release"]))
+    monkeypatch.setattr(lsh, "apply_edition", lambda d, e, a, r, **kw: seen.update(kw) or {})
+    finding = {"album_id": "alb-1", "release_group_id": "rg", "relink_release_id": "other-release"}
+    _, relinked = lsh._relink_confirmed_editions(db, [finding])
+    assert relinked == 1 and seen == {"trigger": "self_heal"}
+    import inspect
+
+    assert inspect.signature(ae.apply_edition).parameters["trigger"].default == "manual"

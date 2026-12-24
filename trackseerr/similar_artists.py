@@ -133,12 +133,13 @@ def _lastfm_similar(db: Any, config: Optional[Any], name: str, limit: int) -> li
     return out
 
 
-def _run_provider(label: str, fn: Any, *args: Any) -> list[SimilarArtist]:
+def _run_provider(label: str, fn: Any, *args: Any) -> tuple[list[SimilarArtist], bool]:
+    """Runs one provider; returns ``(items, failed)`` so callers can tell "no answer" from "nobody known"."""
     try:
-        return fn(*args)
+        return fn(*args), False
     except _PROVIDER_ERRORS as exc:
         logger.warning("similar_artists: %s failed: %s", label, exc)
-        return []
+        return [], True
 
 
 def _merge(batches: list[list[SimilarArtist]], seed_name: str, limit: int) -> list[SimilarArtist]:
@@ -202,17 +203,27 @@ def similar_artists(
         return [SimilarArtist(**row) for row in (cached or [])][:limit]
 
     batches: list[list[SimilarArtist]] = []
+    any_failed = False
+
+    def _add(label: str, fn: Any, *args: Any) -> None:
+        nonlocal any_failed
+        items, failed = _run_provider(label, fn, *args)
+        batches.append(items)
+        any_failed = any_failed or failed
+
     if mbid:
-        batches.append(_run_provider("ListenBrainz", _listenbrainz_similar, mbid))
-        batches.append(_run_provider("MusicBrainz", _musicbrainz_related, db, mbid))
+        _add("ListenBrainz", _listenbrainz_similar, mbid)
+        _add("MusicBrainz", _musicbrainz_related, db, mbid)
     if len(_merge(batches, name, limit)) < limit:
-        batches.append(_run_provider("Deezer", _deezer_related, discovery, name, _FETCH_DEPTH))
+        _add("Deezer", _deezer_related, discovery, name, _FETCH_DEPTH)
     if len(_merge(batches, name, limit)) < min(limit, 5):
-        batches.append(_run_provider("Last.fm", _lastfm_similar, db, config, name, _FETCH_DEPTH))
+        _add("Last.fm", _lastfm_similar, db, config, name, _FETCH_DEPTH)
 
     result = _merge(batches, name, _FETCH_DEPTH)
     if result:
         store.put(cache_key, "similar_artists", [asdict(a) for a in result], ttl_with_jitter(CACHE_TTL_SECONDS))
+    elif any_failed:
+        logger.info("similar_artists: not caching empty result for %s (a provider failed)", name)
     else:
         store.put_negative(cache_key, "similar_artists", [])
     return result[:limit]

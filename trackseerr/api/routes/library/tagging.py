@@ -1460,6 +1460,7 @@ def _note_edition_hold(
             "album_path": folder,
             "release_group_id": album.get("mb_release_group_id"),
             "file_count": 0,
+            "edition_pinned": bool(album.get("edition_pinned")),
             "_fields": set(),
             "_release_ids": set(),
             "_all_confirmed": True,
@@ -1527,13 +1528,37 @@ def _safe_to_write(
     return False
 
 
-def _finalize_edition_findings(edition_albums: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+def _count_album_file(album_files: dict[str, dict[str, int]], res: dict[str, Any]) -> None:
+    """Counts a scanned file per album, and those already carrying the linked release (no albumid diff)."""
+    album = res.get("album")
+    if not album:
+        return
+    counts = album_files.setdefault(str(album["id"]), {"scanned": 0, "on_linked": 0})
+    counts["scanned"] += 1
+    if album.get("mb_release_id") and not any(d.get("field") == "musicbrainz_albumid" for d in res.get("diffs") or []):
+        counts["on_linked"] += 1
+
+
+def _finalize_edition_findings(
+    edition_albums: dict[str, dict[str, Any]], album_files: dict[str, dict[str, int]]
+) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for entry in edition_albums.values():
         item = {k: v for k, v in entry.items() if not k.startswith("_")}
         item["fields"] = sorted(entry["_fields"])
         ids = entry["_release_ids"]
-        item["relink_release_id"] = next(iter(ids)) if len(ids) == 1 and entry["_all_confirmed"] and None not in ids else None
+        counts = album_files.get(str(entry["album_id"]), {})
+        scanned_all = entry["file_count"] == counts.get("scanned", -1)
+        on_linked = counts.get("on_linked", 0)
+        can_relink = (
+            len(ids) == 1
+            and entry["_all_confirmed"]
+            and None not in ids
+            and not entry["edition_pinned"]
+            and scanned_all
+            and on_linked == 0
+        )
+        item["relink_release_id"] = next(iter(ids)) if can_relink else None
         out.append(item)
     return out
 
@@ -1577,6 +1602,7 @@ def retag_library(
     errors = 0
     held = {VERDICT_EDITION: 0, VERDICT_REVIEW: 0, VERDICT_UNCONFIRMED: 0}
     edition_albums: dict[str, dict[str, Any]] = {}
+    album_files: dict[str, dict[str, int]] = {}
 
     run = _RetagRun(
         db=db,
@@ -1621,6 +1647,9 @@ def retag_library(
             skipped += 1
             continue
 
+        if safe_only:
+            _count_album_file(album_files, res)
+
         if res["skipped_reason"]:
             skipped += 1
             continue
@@ -1655,7 +1684,7 @@ def retag_library(
                 "held_edition": held[VERDICT_EDITION],
                 "held_review": held[VERDICT_REVIEW],
                 "unconfirmed": held[VERDICT_UNCONFIRMED],
-                "edition_findings": _finalize_edition_findings(edition_albums),
+                "edition_findings": _finalize_edition_findings(edition_albums, album_files),
             }
         )
     return summary

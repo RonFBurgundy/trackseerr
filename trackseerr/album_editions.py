@@ -485,6 +485,7 @@ def apply_edition(
     release_id: str,
     *,
     actor_user_id: Optional[str] = None,
+    trigger: str = "manual",
 ) -> dict[str, Any]:
     """Applies a MusicBrainz edition to an album and pins it."""
     with album_hydration_lock(album_id):
@@ -511,7 +512,7 @@ def apply_edition(
             album_id=album_id,
             artist_id=artist_id or None,
             album_title=album.get("title"),
-            trigger="manual",
+            trigger=trigger,
             actor_user_id=actor_user_id,
             message=_edition_event_message(preview["edition"], len(rel_tracks)),
             details=summary,

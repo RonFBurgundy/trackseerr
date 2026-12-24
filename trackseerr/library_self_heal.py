@@ -99,7 +99,7 @@ def _relink_confirmed_editions(db: Any, findings: list[dict[str, Any]]) -> tuple
     for finding in findings:
         release_id = finding.get("relink_release_id")
         group_id = str(finding.get("release_group_id") or "")
-        if not release_id or not group_id:
+        if not release_id or not group_id or finding.get("edition_pinned"):
             remaining.append(finding)
             continue
         try:
@@ -112,7 +112,7 @@ def _relink_confirmed_editions(db: Any, findings: list[dict[str, Any]]) -> tuple
             if release_id not in group_cache[group_id]:
                 remaining.append(finding)
                 continue
-            apply_edition(db, enricher, str(finding["album_id"]), str(release_id))
+            apply_edition(db, enricher, str(finding["album_id"]), str(release_id), trigger="self_heal")
         except (ValueError, sqlite3.Error, OSError) as exc:
             logger.warning("LibrarySelfHeal could not relink album %s: %s", finding.get("album_id"), safe_exc(exc))
             remaining.append(finding)
