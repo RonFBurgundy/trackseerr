@@ -1,5 +1,6 @@
 """Hidden gems engine: niche seeds, rare-overlap weighting, quality floor, never-heard filter, event log."""
 
+import datetime
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -9,6 +10,7 @@ from trackseerr import hidden_gems as hg
 from trackseerr import recommend as rec
 from trackseerr.discovery_feedback import FeedbackView
 from trackseerr.for_me import _RowCtx
+from trackseerr.listenbrainz_neighbours import NeighbourArtist
 from trackseerr.storage import Database
 from trackseerr.storage_common import clean_library_name
 from trackseerr.taste_profile import TasteProfile
@@ -46,29 +48,39 @@ def world(monkeypatch):
         groups: dict = {}
         library: set = set()
         score_kwargs: dict = {}
+        calls: list = []
+        second: list = []
+        neighbours: list = []
+        genres: dict = {}
 
     w = W()
+    w.calls = []
     monkeypatch.setattr(hg, "_cached_mbid", lambda db, name, mbid: f"mbid-{name}")
     monkeypatch.setattr(hg, "listener_counts", lambda db, mbids: {m: w.counts[m] for m in mbids if m in w.counts})
 
     def score(db, discovery, seeds, **kw):
-        w.score_kwargs = {"seeds": list(seeds), **kw}
-        gone = kw["drop"]({clean_library_name(p.name) for p in w.picks})
-        return [p for p in w.picks if clean_library_name(p.name) not in gone]
+        w.calls.append({"seeds": list(seeds), **kw})
+        if len(w.calls) == 1:
+            w.score_kwargs = w.calls[0]
+        source = w.picks if len(w.calls) == 1 else w.second
+        gone = kw["drop"]({clean_library_name(p.name) for p in source}) | set(kw["exclude"])
+        return [p for p in source if clean_library_name(p.name) not in gone]
 
     monkeypatch.setattr(hg.recommend, "score_candidates", score)
+    monkeypatch.setattr(hg, "memo_artist_genres", lambda memo, db, name, mbid=None, library_only=False: w.genres.get(name, ["shoegaze"]))
+    monkeypatch.setattr(hg, "neighbour_artists", lambda db, user_id: w.neighbours)
     monkeypatch.setattr(hg, "_cached_discography", lambda db, mbid: w.groups.get(mbid, GOOD_GROUPS))
     monkeypatch.setattr(hg, "_library_clean_names", lambda db, cleans, config=None: cleans & w.library)
     return w
 
 
-def _ctx():
-    return _RowCtx([("Shoegaze", 1.0)], FeedbackView(), None)
+def _ctx(genres=(("Shoegaze", 1.0),)):
+    return _RowCtx(list(genres), FeedbackView(), None)
 
 
-def _build(db, names=("S0", "S1", "S2", "S3", "S4", "S5"), view=None, seen=None, limit=30):
+def _build(db, names=("S0", "S1", "S2", "S3", "S4", "S5"), view=None, seen=None, limit=30, genres=(("Shoegaze", 1.0),)):
     return hg.build_gems(
-        db, MagicMock(), "u1", _profile(names), view or FeedbackView(), _ctx(), seen_clean=seen if seen is not None else set(), limit=limit
+        db, MagicMock(), "u1", _profile(names), view or FeedbackView(), _ctx(genres), seen_clean=seen if seen is not None else set(), limit=limit
     )
 
 
@@ -176,3 +188,89 @@ def test_gem_event_store_prunes_and_validates(db):
     assert db.add_gem_event("u1", "  ", "shown") is False
     with pytest.raises(ValueError):
         db.add_gem_event("u1", "x", "bogus")
+
+
+def _nbr(name, score=5.0, n=3):
+    return NeighbourArtist(name, f"mbid-{name}", score, ("neighbour",) * n)
+
+
+def test_shown_recorded_once_per_day(db, world):
+    world.picks = _many(8)
+    _build(db)
+    world.calls.clear()
+    _build(db)
+    key = clean_library_name("Gem 0")
+    assert db.gem_event_counts("u1")[key] == {"shown": 1}
+    db.conn.execute("UPDATE user_gem_events SET created_at = datetime('now', '-25 hours')")
+    db.conn.commit()
+    world.calls.clear()
+    _build(db)
+    assert db.gem_event_counts("u1")[key] == {"shown": 2}
+
+
+def test_gem_of_gem_lane_gated_to_original_seeds(db, world):
+    world.picks = _many(8)
+    world.second = [_pick("Deep In Lane", seeds=("Gem 0",)), _pick("Off Lane", genres=("polka",), seeds=("Gem 0",))]
+    names = {g["name"] for g in _build(db)}
+    assert "Deep In Lane" in names and "Off Lane" not in names
+    second = world.calls[1]
+    assert [n for n, _w in second["seeds"]] == [f"Gem {i}" for i in range(8)]
+    assert second["prepool"] == 150 and second["limit"] == 40 and second["mode"] == "deeper"
+
+
+def test_gem_of_gem_reason(db, world):
+    world.picks = _many(8)
+    world.second = [_pick("Deep In Lane", seeds=("Gem 3",))]
+    gems = {g["name"]: g for g in _build(db)}
+    assert gems["Deep In Lane"]["reason"] == "Via Gem 3 · shoegaze"
+
+
+def test_new_and_small_slots(db, world):
+    year = datetime.date.today().year
+    world.picks = [_pick(f"Old {i}", total=90.0 - i) for i in range(10)] + [_pick(f"Fresh {i}", total=5.0 - i * 0.1) for i in range(6)]
+    for i in range(6):
+        world.groups[f"mbid-Fresh {i}"] = [{"id": "r", "album_type": "album", "first_release_date": f"{year}-01-01"}]
+    for i in range(10):
+        world.groups[f"mbid-Old {i}"] = [{"id": "r", "album_type": "album", "first_release_date": "1999-01-01"}]
+    gems = _build(db, limit=8)
+    fresh = [g for g in gems if g["name"].startswith("Fresh")]
+    assert len(gems) == 8 and len(fresh) == 4
+    assert all(g["reason"] == "New · shoegaze · like S0" for g in fresh)
+
+
+def test_wildcard_adjacent_not_in_profile(db, world):
+    world.picks = _many(10) + [_pick("Wild", genres=("jangle pop",), seeds=("S0", "S1"), total=1.0)]
+    gems = _build(db)
+    assert gems[4]["name"] == "Wild"
+    assert gems[4]["reason"] == "Wildcard · near Shoegaze"
+    assert [g["name"] for g in gems].count("Wild") == 1
+
+
+def test_wildcard_needs_two_seeds(db, world):
+    world.picks = _many(10) + [_pick("Wild", genres=("jangle pop",), seeds=("S0",), total=1.0)]
+    gems = _build(db)
+    assert not any(g["reason"].startswith("Wildcard") for g in gems)
+    world.picks = _many(10) + [_pick("InProfile", genres=("shoegaze",), seeds=("S0", "S1"), total=1.0)]
+    assert not any(g["reason"].startswith("Wildcard") for g in _build(db))
+
+
+def test_neighbour_gems_included_without_usernames(db, world):
+    world.picks = _many(8)
+    world.neighbours = [_nbr("Nbr A", 5.0, 3), _nbr("Nbr Big", 4.0), _nbr("Nbr Offlane", 3.0)]
+    world.counts = {"mbid-Nbr A": 800, "mbid-Nbr Big": 900_000, "mbid-Nbr Offlane": 700}
+    world.genres = {"Nbr Offlane": ["polka"]}
+    gems = {g["name"]: g for g in _build(db)}
+    assert gems["Nbr A"]["reason"] == "Loved by 3 listeners like you"
+    assert "Nbr Big" not in gems and "Nbr Offlane" not in gems
+    assert "neighbour" not in " ".join(str(v) for v in gems["Nbr A"].values()).lower()
+
+
+def test_sources_interleaved(db, world):
+    world.picks = _many(12)
+    world.neighbours = [_nbr(f"Nbr {i}", 5.0 - i * 0.1) for i in range(5)]
+    world.counts = {f"mbid-Nbr {i}": 500 for i in range(5)}
+    gems = _build(db)
+    kinds = ["n" if g["reason"].startswith("Loved by") else "f" for g in gems]
+    assert kinds.count("n") == 5
+    for i in range(8 - 2):
+        assert len(set(kinds[i : i + 3])) > 1

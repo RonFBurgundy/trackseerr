@@ -35,6 +35,21 @@ class GemEventStoreMixin:
                 raise
         return True
 
+    def add_gem_shown(self, user_id: str, artist_key: str) -> bool:
+        """Record a ``shown`` event unless one already exists for this artist in the last 24 hours. True when recorded."""
+        key = str(artist_key or "").strip()
+        if not key:
+            return False
+        with self._lock:
+            recent = self.conn.execute(
+                "SELECT 1 FROM user_gem_events WHERE user_id = ? AND artist_key = ? AND event = 'shown' "
+                "AND created_at >= datetime('now', '-24 hours') LIMIT 1",
+                (str(user_id), key),
+            ).fetchone()
+        if recent:
+            return False
+        return self.add_gem_event(user_id, key, "shown")
+
     def gem_event_counts(self, user_id: str) -> dict[str, dict[str, int]]:
         """``{artist_key: {event: count}}`` for the user."""
         with self._lock:
