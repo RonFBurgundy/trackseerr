@@ -174,3 +174,30 @@ handoff, one full suite before push, changelog line at merge, user guide update 
 - **ListenBrainz CF gaps:** CF needs enough listening history and refreshes on ListenBrainz's schedule; an empty
   answer simply means the row is hidden.
 - **Taste-map cache:** scores change the map's discover points; bump the map cache key when Part 1 lands.
+
+## Hidden gems engine (Ron, 2026-12-24: build all nine)
+
+Goal: the feeling of stumbling on something you love and had never heard. Other engines optimise for broad engagement
+(popular drift) or show raw co-listening. Ours seeds from the user's rarest loves and weights rare overlap.
+
+1. **Niche seeds** — seed from the user's favourite/listened artists with the *lowest* ListenBrainz listener counts
+   (bottom half of their own taste), not their biggest artists.
+2. **Rare-overlap weighting** — a similarity edge counts more when both ends are small:
+   `weight = match × idf(seed) × idf(candidate)`, `idf = 1 / log10(users + 10)`.
+3. **Gem-of-gem** — second hop from the strongest first-hop gems, ×0.5, lane-gated (genre tree) against the original seed.
+4. **Quality floor** — at least one album or EP in MusicBrainz, at least one genre, cover art for some release.
+5. **Never heard** — drop artists in the library, in listens, in favourites, or already shown as a gem 3+ times
+   without a tap (shown history table).
+6. **New and small** — one slot band for artists whose first release is ≤ 3 years old (MusicBrainz release groups).
+7. **Wildcard** — one pick from a genre *adjacent* to the profile but not in it, backed by ≥ 2 niche seeds.
+8. **Learns** — gem events (shown, opened, requested, more-like, hidden) per user; artists similar to opened/requested
+   gems get a boost next build; hidden ones suppress their neighbours.
+9. **Listeners like you** — ListenBrainz `/1/user/{name}/similar-users` (verified: pappa-ron has a list), then each
+   neighbour's public top artists (`/1/stats/user/{name}/artists`); keep small, in-lane, never-heard artists, weighted
+   by neighbour similarity. Cached 24 h per user; token sent.
+
+Data: `user_gem_events` (migration v138, also in `storage_schema.sql`). Row: "Hidden gems", 20–30 cards, reason lines
+say why ("Loved by listeners like you", "Via <gem>", "New · deep house", "Wildcard · near <genre>").
+
+Build order: G1 core (1, 2, 4, 5 + events table + row) and G4 neighbours provider (9) in parallel → G2 (3, 6, 7) →
+G3 learning (8, with frontend event hooks) → integrate 9 into the row.
