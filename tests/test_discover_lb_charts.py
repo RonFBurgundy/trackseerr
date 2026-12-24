@@ -542,3 +542,41 @@ def test_unresolved_recording_fallback_ignores_different_title_same_artist():
     assert card is not None
     assert not card.get("cover_url")
     assert not card.get("album_discovery_id")
+
+
+def _lb_setup(monkeypatch, items):
+    from trackseerr.api.routes import discovery as disc_routes
+    from trackseerr import chart_personal
+
+    row = {"key": "lb_recordings", "title": "Top songs on ListenBrainz", "kind": "tracks", "items": items}
+    monkeypatch.setattr(discover_charts, "get_rows", lambda _d: ([row], False))
+    monkeypatch.setattr(disc_routes, "_annotate_chart_items", lambda window, *a, **k: list(window))
+    monkeypatch.setattr(chart_personal, "fill_covers", lambda _d, its, budget=0: its)
+    return disc_routes
+
+
+def _track(artist, title):
+    return {"id": f"t:{title}", "item_type": "track", "title": title, "artist": artist}
+
+
+def test_lb_chart_rows_capped_per_artist(monkeypatch):
+    from trackseerr import chart_personal
+
+    items = [_track("BTS", f"S{i}") for i in range(5)] + [_track("Bjork", "B1")]
+    disc_routes = _lb_setup(monkeypatch, items)
+    monkeypatch.setattr(chart_personal, "_owned_names", lambda *_: set())
+    monkeypatch.setattr(chart_personal, "_top_genres", lambda *_: [])
+    rows, _ = disc_routes._lb_chart_rows(MagicMock(), MagicMock(), None, MagicMock(), {"id": "u1"})
+    assert [i["title"] for i in rows[0]["items"]] == ["S0", "S1", "B1"]
+
+
+def test_lb_chart_rows_personal_order(monkeypatch):
+    from trackseerr import chart_personal
+    from trackseerr.storage_common import clean_library_name
+
+    items = [_track("BTS", "S0"), _track("Bjork", "B1"), _track("Owned", "O1")]
+    disc_routes = _lb_setup(monkeypatch, items)
+    monkeypatch.setattr(chart_personal, "_owned_names", lambda *_: {clean_library_name("Owned")})
+    monkeypatch.setattr(chart_personal, "_top_genres", lambda *_: [])
+    rows, _ = disc_routes._lb_chart_rows(MagicMock(), MagicMock(), None, MagicMock(), {"id": "u1"})
+    assert [i["title"] for i in rows[0]["items"]] == ["O1", "S0", "B1"]

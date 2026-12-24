@@ -903,12 +903,14 @@ def _lb_chart_rows(
     slice_limit: Optional[int] = 10,
 ) -> tuple[list[dict[str, Any]], bool]:
     """Return annotated ListenBrainz chart rows and whether a background build is warming."""
-    from trackseerr import discover_charts
+    from trackseerr import chart_personal, discover_charts
 
     raw_rows, warming = discover_charts.get_rows(discovery)
     annotated_rows: list[dict[str, Any]] = []
     for raw_row in raw_rows:
-        raw_items = list(raw_row.get("items") or [])
+        raw_items = chart_personal.shape_chart(
+            db, discovery, raw_row["key"], list(raw_row.get("items") or []), str(user["id"])
+        )
         if not raw_items:
             continue
         window = raw_items[:slice_limit] if slice_limit is not None else raw_items

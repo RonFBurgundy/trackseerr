@@ -129,3 +129,16 @@ def test_worker_registered_in_task_manager() -> None:
     assert task_manager.WORKER_THREAD_TASKS["DiscoverWarmWorkerThread"] == "discover_warm"
     assert task_manager.WORKER_THREAD_TASKS["ManualDiscoverWarmTask"] == "discover_warm"
     assert dw.WORKER_INITIAL_DELAY_SECONDS == 120.0 and dw.WORKER_INTERVAL_SECONDS == 6 * 3600.0
+
+
+def test_warmup_rebuilds_after_version_bump(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    _user(db, "u1")
+    for_me.save_snapshot(db, "u1", [])
+    built: list[str] = []
+    monkeypatch.setattr(for_me, "get_or_build", lambda db, cfg, disc, user, force=False, **k: built.append(user["id"]))
+    monkeypatch.setattr(taste_map, "warm_taste_map", lambda *a, **k: True)
+    dw.run_discover_warm(db, MagicMock())
+    assert built == []
+    monkeypatch.setattr(for_me, "SNAPSHOT_VERSION", for_me.SNAPSHOT_VERSION + 1)
+    dw.run_discover_warm(db, MagicMock())
+    assert built == ["u1"]

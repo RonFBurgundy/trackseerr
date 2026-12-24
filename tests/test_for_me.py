@@ -630,7 +630,7 @@ def test_snapshot_roundtrip_and_staleness(db: Database, user: dict) -> None:
     for_me.save_snapshot(db, user["id"], rows, now=t0)
 
     loaded = for_me.load_snapshot(db, user["id"])
-    assert loaded == {"rows": rows, "built_at": t0.isoformat(timespec="seconds"), "meta": {}}
+    assert loaded == {"rows": rows, "built_at": t0.isoformat(timespec="seconds"), "meta": {"version": for_me.SNAPSHOT_VERSION}}
     assert for_me.is_stale(loaded, now=t0 + timedelta(hours=6)) is False
     assert for_me.is_stale(loaded, now=t0 + timedelta(hours=13)) is True
 
@@ -2027,3 +2027,13 @@ def test_further_fame_ceiling_is_users_60th_percentile(db: Database, monkeypatch
     assert for_me._further_fame_ceiling(db, profile) == 0.3
     monkeypatch.setattr(for_me, "fame_of", lambda _db, mbids, **_kw: {})
     assert for_me._further_fame_ceiling(db, profile) is None
+
+
+def test_snapshot_from_older_version_is_stale(db: Database, user: dict) -> None:
+    t0 = datetime(2026, 12, 10, 0, 0, tzinfo=timezone.utc)
+    for_me.save_snapshot(db, user["id"], [], now=t0)
+    fresh = for_me.load_snapshot(db, user["id"])
+    assert for_me.is_stale(fresh, now=t0 + timedelta(hours=1)) is False
+    fresh["meta"]["version"] = for_me.SNAPSHOT_VERSION - 1
+    assert for_me.is_stale(fresh, now=t0 + timedelta(hours=1)) is True
+    assert for_me.is_stale({"rows": [], "built_at": t0.isoformat(), "meta": {}}, now=t0) is True

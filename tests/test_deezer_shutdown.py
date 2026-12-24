@@ -27,14 +27,25 @@ def _reset_flag():
     dz.reset_unavailable()
 
 
+_REAL_PROBE = dz._public_probe_confirms_shutdown
+
+
+@pytest.fixture(autouse=True)
+def _probe_confirms(monkeypatch):
+    """Default: the public probe is refused too, so a 401/403 counts as a shutdown (no real network)."""
+    monkeypatch.setattr(dz, "_public_probe_confirms_shutdown", lambda: True)
+
+
 def _http_error(status: int):
     request = httpx.Request("GET", "https://api.deezer.com/playlist/1")
     response = httpx.Response(status, request=request, text="nope")
     return httpx.HTTPStatusError("bad", request=request, response=response)
 
 
+@patch("trackseerr.clients.deezer.httpx.get")
 @patch("trackseerr.clients.deezer.deezer.Client")
-def test_403_raises_unavailable(mock_cls):
+def test_403_raises_unavailable(mock_cls, mock_get):
+    mock_get.return_value = httpx.Response(403, request=httpx.Request("GET", dz._PROBE_URL))
     mock_cls.return_value.get_playlist.side_effect = DeezerForbiddenError(_http_error(403))
     client = DeezerClient()
     with pytest.raises(DeezerApiUnavailable) as err:
@@ -143,3 +154,30 @@ def test_health_row_while_flag_set(tmp_path):
     after = row()
     assert after is None or after["state"] != "warning"
     db.close()
+
+
+def _probe_response(status: int, body: dict | None = None):
+    return httpx.Response(status, request=httpx.Request("GET", dz._PROBE_URL), json=body or {})
+
+
+@patch("trackseerr.clients.deezer.httpx.get")
+@patch("trackseerr.clients.deezer.deezer.Client")
+def test_private_playlist_403_does_not_pause_all(mock_cls, mock_get, monkeypatch):
+    monkeypatch.setattr(dz, "_public_probe_confirms_shutdown", _REAL_PROBE)
+    mock_cls.return_value.get_playlist.side_effect = DeezerForbiddenError(_http_error(403))
+    mock_get.return_value = _probe_response(200, {"data": []})
+    client = DeezerClient()
+    assert client.get_playlist_by_id("1") is None
+    assert not dz.playlists_unavailable()
+    mock_get.assert_called_once()
+
+
+@patch("trackseerr.clients.deezer.httpx.get")
+@patch("trackseerr.clients.deezer.deezer.Client")
+def test_403_confirmed_by_public_probe_sets_flag(mock_cls, mock_get, monkeypatch):
+    monkeypatch.setattr(dz, "_public_probe_confirms_shutdown", _REAL_PROBE)
+    mock_cls.return_value.get_playlist.side_effect = DeezerForbiddenError(_http_error(403))
+    mock_get.return_value = _probe_response(403)
+    with pytest.raises(DeezerApiUnavailable):
+        DeezerClient().get_playlist_by_id("1")
+    assert dz.playlists_unavailable()

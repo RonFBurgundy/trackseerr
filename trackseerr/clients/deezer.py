@@ -4,6 +4,7 @@ import time
 from typing import List, Optional
 
 import deezer
+import httpx
 from deezer.exceptions import DeezerAPIException, DeezerErrorResponse, DeezerForbiddenError, DeezerHTTPError
 
 from ..models import Playlist, Track
@@ -74,6 +75,36 @@ def _is_shutdown_answer(exc: BaseException) -> bool:
     return False
 
 
+_PROBE_URL = "https://api.deezer.com/chart/0/playlists?limit=1"
+PRIVATE_PLAYLIST_MESSAGE = "This Deezer playlist is private or unavailable."
+
+
+def _public_probe_confirms_shutdown() -> bool:
+    """One public request: only if it is refused too (or answers with an OAuth error) is Deezer really closed."""
+    try:
+        resp = httpx.get(_PROBE_URL, timeout=10.0)
+    except httpx.HTTPError as exc:
+        logger.warning("Deezer public probe failed (%s); not treating a 401/403 as a shutdown", exc)
+        return False
+    if resp.status_code in _SHUTDOWN_HTTP_STATUSES:
+        return True
+    try:
+        body = resp.json()
+    except ValueError:
+        return False
+    error = body.get("error") if isinstance(body, dict) else None
+    if not isinstance(error, dict):
+        return False
+    return error.get("code") in _SHUTDOWN_ERROR_CODES or str(error.get("type", "")).lower() in _SHUTDOWN_ERROR_TYPES
+
+
+def _is_auth_status_only(exc: BaseException) -> bool:
+    """A bare 401/403 (could be one private playlist), as opposed to 410 or an OAuth body."""
+    if isinstance(exc, DeezerForbiddenError):
+        return True
+    return isinstance(exc, DeezerHTTPError) and bool(exc.args) and exc.args[0] in (401, 403)
+
+
 def _ensure_available() -> None:
     if playlists_unavailable():
         raise DeezerApiUnavailable()
@@ -84,6 +115,9 @@ def _raise_if_shutdown(exc: BaseException) -> None:
     if isinstance(exc, DeezerApiUnavailable):
         raise exc
     if _is_shutdown_answer(exc):
+        if _is_auth_status_only(exc) and not _public_probe_confirms_shutdown():
+            logger.warning("%s (Deezer answered %s)", PRIVATE_PLAYLIST_MESSAGE, exc)
+            return
         _mark_unavailable()
         raise DeezerApiUnavailable() from exc
 
