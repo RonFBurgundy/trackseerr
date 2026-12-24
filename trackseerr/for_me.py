@@ -31,6 +31,7 @@ from trackseerr.library_manager import MODE_LIDARR, build_lidarr_client, get_lib
 from trackseerr.library_monitoring import album_in_metadata_profile, normalize_secondary_types
 from trackseerr.lidarr_release import titles_match
 from trackseerr.listening_playlists import lastfm_top_tracks, listenbrainz_picks, listenbrainz_recommendations
+from trackseerr.artist_photos import artist_photo
 from trackseerr.similar_artists import (
     _cached_mbid,
     artist_picture,
@@ -283,9 +284,10 @@ def _card_picture(
     pictures: dict[str, Optional[str]],
     spent: Optional[list[int]] = None,
 ) -> Optional[str]:
-    """Picture for an MBID card: the candidate's own, the cached discography cover, the cached top-track cover, then
-    (``lookup`` only) a network ``artist_picture`` call. Only that last, uncached call counts toward ``spent``."""
-    picture = rel.get("picture") or _cached_discography_cover(db, mbid)
+    """Picture for an MBID card: the candidate's own, the cached Commons photo, the cached discography cover, the
+    cached top-track cover, then (``lookup`` only) a network ``artist_picture`` call. Only that last, uncached call
+    counts toward ``spent``."""
+    picture = rel.get("picture") or artist_photo(db, mbid, allow_network=False) or _cached_discography_cover(db, mbid)
     if picture:
         return picture
     if mbid not in pictures:

@@ -9,6 +9,7 @@ from typing import Any, Optional
 import requests
 
 from trackseerr import listenbrainz_auth
+from trackseerr.artist_photos import artist_photo
 from trackseerr.clients.import_lists.base import ImportListError, get_json
 from trackseerr.mb_metadata_store import MbMetadataStore, get_shared_enricher, ttl_with_jitter
 from trackseerr.storage_common import clean_library_name
@@ -372,8 +373,16 @@ def cached_artist_picture(db: Any, mbid: str) -> tuple[bool, Optional[str]]:
     return True, None
 
 
-def artist_picture(db: Any, discovery: Any, name: str, mbid: Optional[str] = None) -> Optional[str]:
-    """Keyless artist image: the cover of the release behind their most popular recording, or None."""
+def artist_picture(
+    db: Any, discovery: Any, name: str, mbid: Optional[str] = None, *, allow_network: bool = True
+) -> Optional[str]:
+    """Keyless artist image: a Wikimedia Commons photo first (cache only when ``allow_network`` is False), then the
+    cover of the release behind their most popular recording, or None."""
+    resolved = _resolve_mbid(db, name, mbid)
+    if resolved:
+        photo = artist_photo(db, resolved, allow_network=allow_network)
+        if photo:
+            return photo
     tracks = artist_top_tracks(db, discovery, name, mbid, limit=1)
     for t in tracks:
         if t.cover_url:
