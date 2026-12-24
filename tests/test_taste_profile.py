@@ -63,7 +63,7 @@ def test_favorites_and_more_like_this_boost(db: Database) -> None:
     boosted = build_taste_profile(db, uid, FeedbackView(more_artists=("Gamma", "fav")), now=NOW)
     weights = dict(boosted.artists)
     assert weights["Gamma"] == pytest.approx(4.0)
-    assert weights["Fav"] == pytest.approx(10.0)  # case/clean-name merge keeps the first display name
+    assert weights["Fav"] == pytest.approx(6.0)  # a favourite that is also "more like this" counts once (larger weight)
 
 
 def test_hidden_artist_and_genre_removed(db: Database) -> None:
@@ -103,3 +103,13 @@ def test_profile_is_per_user(db: Database) -> None:
     with patch("trackseerr.for_me._similar_library_seeds", return_value=[]):
         assert [a for a, _ in build_taste_profile(db, one, FeedbackView(), now=NOW).artists] == ["Alpha"]
         assert [a for a, _ in build_taste_profile(db, two, FeedbackView(), now=NOW).artists] == ["Gamma"]
+
+
+def test_profile_counts_unified_like_once(db: Database) -> None:
+    uid = _user(db, "u1")
+    db.add_favorite_artist(uid, "Gamma", rating=4)  # what More like this now does
+    weights = dict(build_taste_profile(db, uid, FeedbackView(more_artists=("Gamma",)), now=NOW).artists)
+    assert weights["Gamma"] == pytest.approx(6.0)
+    db.replace_favorite_artists(uid, [{"name": "Gamma", "rating": 2}])  # favourite weaker than the bonus: bonus wins
+    weights = dict(build_taste_profile(db, uid, FeedbackView(more_artists=("Gamma",)), now=NOW).artists)
+    assert weights["Gamma"] == pytest.approx(4.0)

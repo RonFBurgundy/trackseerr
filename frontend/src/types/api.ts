@@ -17659,6 +17659,31 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** TasteFeedbackEffect */
+        TasteFeedbackEffect: {
+            /** Favourite Added */
+            favourite_added: boolean;
+            /** Hidden */
+            hidden: number;
+            /** Lifted */
+            lifted: number;
+            /** Rating Sent To */
+            rating_sent_to: string[];
+        };
+        /** TasteFeedbackResponse */
+        TasteFeedbackResponse: {
+            effect: components["schemas"]["TasteFeedbackEffect"];
+            /** Hidden Artists */
+            hidden_artists: components["schemas"]["TasteArtist"][];
+            /** Hidden Genres */
+            hidden_genres: string[];
+            /** Liked Genres */
+            liked_genres: string[];
+            /** More Artists */
+            more_artists: components["schemas"]["TasteArtist"][];
+            /** Suggested Genres */
+            suggested_genres: string[];
+        };
         /** TasteGenresUpdate */
         TasteGenresUpdate: {
             /** Hidden */
@@ -19675,7 +19700,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TasteSettings"];
+                    "application/json": components["schemas"]["TasteFeedbackResponse"];
                 };
             };
             /** @description Validation Error */

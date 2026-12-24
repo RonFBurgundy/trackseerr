@@ -155,6 +155,17 @@ class TasteSettings(ApiModel):
     suggested_genres: list[str]
 
 
+class TasteFeedbackEffect(ApiModel):
+    lifted: int
+    hidden: int
+    favourite_added: bool
+    rating_sent_to: list[str]
+
+
+class TasteFeedbackResponse(TasteSettings):
+    effect: TasteFeedbackEffect
+
+
 class TasteGenresUpdate(BaseModel):
     liked: list[str] = Field(default_factory=list, max_length=50)
     hidden: list[str] = Field(default_factory=list, max_length=50)

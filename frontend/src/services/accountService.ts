@@ -15,6 +15,8 @@ export type FavoriteArtistsUpdate = Schema<'FavoriteArtistsUpdate'>;
 export type ArtistSuggestion = Schema<'ArtistSuggestion'>;
 export type FavoriteRatingStatus = Schema<'FavoriteRatingStatus'>;
 export type TasteSettings = Schema<'TasteSettings'>;
+export type TasteFeedbackResponse = Schema<'TasteFeedbackResponse'>;
+export type TasteFeedbackEffect = Schema<'TasteFeedbackEffect'>;
 
 export async function getAccount(): Promise<AccountInfo> {
   return apiRequest<AccountInfo>('/api/account');
@@ -139,8 +141,8 @@ export async function saveTasteGenres(liked: string[], hidden: string[]): Promis
 
 export type TasteFeedbackKind = Schema<'TasteFeedbackCreate'>['kind'];
 
-export async function addTasteFeedback(kind: TasteFeedbackKind, name: string): Promise<TasteSettings> {
-  return apiRequest<TasteSettings>('/api/account/taste/feedback', { method: 'POST', body: { kind, name } });
+export async function addTasteFeedback(kind: TasteFeedbackKind, name: string): Promise<TasteFeedbackResponse> {
+  return apiRequest<TasteFeedbackResponse>('/api/account/taste/feedback', { method: 'POST', body: { kind, name } });
 }
 
 export type DiscoverEventKind = Schema<'DiscoverEventCreate'>['event'];

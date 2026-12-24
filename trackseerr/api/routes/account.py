@@ -41,6 +41,7 @@ from trackseerr.api.schemas.account import (
     StatusResponse,
     TasteFeedbackCreate,
     TasteGenresUpdate,
+    TasteFeedbackResponse,
     TasteSettings,
 )
 from trackseerr.api.sessions import start_session
@@ -433,6 +434,13 @@ def _send_ratings(db: Database, config: Config, user_id: str) -> None:
         logger.warning("Handing favourite artists to media servers failed for %s: %s", user_id, exc)
 
 
+def _send_one_rating(db: Database, config: Config, user_id: str, name: str) -> None:
+    try:
+        favorite_ratings.send_favorite_rating(db, config, user_id, name)
+    except sqlite3.Error as exc:
+        logger.warning("Handing favourite artist '%s' to media servers failed for %s: %s", name, user_id, exc)
+
+
 _REBUILD_LOCK = threading.Lock()
 _REBUILD_RUNNING: set[str] = set()
 _REBUILD_AGAIN: set[str] = set()
@@ -535,10 +543,14 @@ def put_favorite_artists(
     discovery: DiscoveryClient = Depends(get_discovery_client),
     current_user: dict[str, Any] = Depends(account_user_or_acting_key),
 ) -> dict[str, Any]:
+    before = {clean_library_name(a["name"]) for a in db.list_favorite_artists(current_user["id"])}
     try:
-        db.replace_favorite_artists(current_user["id"], [a.model_dump() for a in body.artists])
+        kept = db.replace_favorite_artists(current_user["id"], [a.model_dump() for a in body.artists])
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    # Dropping a favourite also drops its "more like this", so the two stay one system.
+    for gone in before - {clean_library_name(a["name"]) for a in kept}:
+        db.remove_discovery_feedback(current_user["id"], "more_artist", gone)
     if body.share_ratings is not None:
         db.set_share_favorite_ratings(current_user["id"], body.share_ratings)
     background_tasks.add_task(_rebuild_for_me, db, config, discovery, current_user)
@@ -581,7 +593,26 @@ def put_taste_genres(
     return _taste_payload(db, current_user["id"])
 
 
-@router.post("/taste/feedback", response_model=TasteSettings)
+def _feedback_effect(
+    db: Database, config: Config, user_id: str, kind: str, name: str, favourite_added: bool
+) -> dict[str, Any]:
+    """The instant-feedback numbers for one tap, from cached similar artists only (never the network)."""
+    similar = 0
+    if kind in ("more_artist", "hide_artist"):
+        try:
+            similar = len(similar_artists(db, None, name, limit=_SUGGEST_RELATED_FETCH * 2, config=config, cache_only=True))
+        except (sqlite3.Error, requests.RequestException, httpx.HTTPError) as exc:
+            logger.warning("Could not count similar artists for feedback on '%s': %s", name, exc)
+    rated = favorite_ratings.servers_that_will_rate(db, config, user_id, name) if kind == "more_artist" else []
+    return {
+        "lifted": similar if kind == "more_artist" else 0,
+        "hidden": similar if kind == "hide_artist" else 0,
+        "favourite_added": favourite_added,
+        "rating_sent_to": rated,
+    }
+
+
+@router.post("/taste/feedback", response_model=TasteFeedbackResponse)
 def post_taste_feedback(
     body: TasteFeedbackCreate,
     background_tasks: BackgroundTasks,
@@ -590,10 +621,19 @@ def post_taste_feedback(
     discovery: DiscoveryClient = Depends(get_discovery_client),
     current_user: dict[str, Any] = Depends(account_user_or_acting_key),
 ) -> dict[str, Any]:
-    if not db.add_discovery_feedback(current_user["id"], body.kind, body.name):
+    user_id = current_user["id"]
+    if not db.add_discovery_feedback(user_id, body.kind, body.name):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Not a known genre or artist name")
+    favourite_added = False
+    if body.kind == "more_artist":  # one system: More like this is also a favourite (and a media-server rating)
+        favourite_added = db.add_favorite_artist(user_id, body.name)
+        if db.share_favorite_ratings(user_id):
+            background_tasks.add_task(_send_one_rating, db, config, user_id, body.name)
+    elif body.kind == "hide_artist":
+        db.remove_favorite_artist(user_id, body.name)  # a rating already on the server is never cleared
     background_tasks.add_task(_rebuild_for_me, db, config, discovery, current_user)
-    return _taste_payload(db, current_user["id"])
+    effect = _feedback_effect(db, config, user_id, body.kind, body.name, favourite_added)
+    return {**_taste_payload(db, user_id), "effect": effect}
 
 
 @router.post("/discovery/gem-events", response_model=GemEventResponse)
