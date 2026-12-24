@@ -45,6 +45,7 @@ _NO_GENRE_PENALTY = 15.0
 _OFF_LANE_PENALTY = 25.0
 _PROFILE_GENRE_COUNT = 10
 _TOP_GENRES = 5
+_CF_BONUS = 15.0  # points for an artist ListenBrainz's collaborative filtering already picks for this listener
 _SEED_ERRORS = (requests.RequestException, ValueError)
 # A seed that is not a person/band is usually a show, game or film; its MusicBrainz relations list cast and crew.
 _MUSICIAN_TYPES = frozenset({"person", "group", "orchestra", "choir"})
@@ -63,6 +64,7 @@ class ScoreParts:
     total: float
     novelty: float = 0.0
     popularity_penalty: float = 0.0
+    cf: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -191,6 +193,7 @@ class _Ctx:
     genre_memo: dict[str, list[str]]
     library_only: bool = False
     soundtrack_seeds: frozenset[str] = frozenset()
+    cf_artists: dict[str, float] = field(default_factory=dict)
 
     def is_soundtrack_seed(self, name: str) -> bool:
         """True when the seed is a show/game/film (MusicBrainz type not person/group/orchestra/choir, or soundtrack genres).
@@ -249,9 +252,10 @@ def _rate(cand: _Cand, genres: list[str], seed_keys: set[str], ctx: _Ctx, relax:
         + _FIT_PER_SEED_ADJACENT * seed_adj + _FIT_PER_PROFILE_ADJACENT * prof_adj,
     )
     ms, mf, mc = ctx.mode
+    cf = _CF_BONUS * max(0.0, min(1.0, ctx.cf_artists.get(clean_library_name(cand.art.name), 0.0)))
     parts = ScoreParts(
         similarity=cand.similarity * ms, genre_fit=fit * mf, consensus=cand.consensus * mc, lane_penalty=penalty,
-        total=cand.similarity * ms + fit * mf + cand.consensus * mc - penalty,
+        total=cand.similarity * ms + fit * mf + cand.consensus * mc - penalty + cf, cf=cf,
     )
     art = cand.art
     return Pick(art.name, art.mbid, art.picture, art.deezer_id, art.relation, cand.seed_names(), tuple(genres[:_TOP_GENRES]), parts)
@@ -281,6 +285,7 @@ def score_candidates(
     min_picks: Optional[int] = None,
     popularity: bool = False,
     prepool: Optional[int] = None,
+    cf_artists: Optional[dict[str, float]] = None,
 ) -> list[Pick]:
     """Rank artists similar to the seeds, gated to the listener's genre lanes.
 
@@ -288,6 +293,7 @@ def score_candidates(
     cut-off and genre lookups; ``min_picks`` is the lane-gate relax threshold (default ``limit // 2``).
     ``prepool`` caps the candidates sent to per-artist genre lookups (default 300).
     ``popularity`` adds ListenBrainz listener counts: famous artists lose points, little-known ones gain a novelty bonus.
+    ``cf_artists`` maps clean artist names to a 0..1 strength from the listener's ListenBrainz recommendations; each earns up to 15 points.
     """
     used = _seed_weights(_select_seeds(seeds, view, max_seeds))
     hidden = set(view.hidden_artists) if view else set()
@@ -303,6 +309,7 @@ def score_candidates(
         genre_memo if genre_memo is not None else {},
         library_only=cache_only,
     )
+    ctx.cf_artists = dict(cf_artists or {})
     ctx.soundtrack_seeds = frozenset(name for name in pools if ctx.is_soundtrack_seed(name))
     cands = sorted(_gather(used, pools, blocked, ctx.soundtrack_seeds), key=lambda c: (-c.pre_rank, c.art.name.lower()))
     if drop is not None and cands:
@@ -311,6 +318,17 @@ def score_candidates(
     cands = cands[: min(max(limit * 3, 40), prepool or 300)]
     picks = _rank(cands, ctx, limit * 3 if popularity else limit, limit // 2 if min_picks is None else min_picks)
     return _sorted(_apply_popularity(db, picks, mode), limit) if popularity else picks
+
+
+def cf_artist_strengths(artist_names: Sequence[str]) -> dict[str, float]:
+    """Clean artist name -> strength 0..1 from a recommendation list: each artist's share, scaled so the most frequent is 1."""
+    counts: dict[str, int] = {}
+    for name in artist_names:
+        clean = clean_library_name(name)
+        if clean:
+            counts[clean] = counts.get(clean, 0) + 1
+    top = max(counts.values(), default=0)
+    return {clean: n / top for clean, n in counts.items()} if top else {}
 
 
 def _rank(cands: list[_Cand], ctx: _Ctx, limit: int, min_picks: Optional[int] = None) -> list[Pick]:
@@ -354,8 +372,8 @@ def _apply_popularity(db: Any, picks: list[Pick], mode: str) -> list[Pick]:
         old = pick.parts
         parts = ScoreParts(
             old.similarity, old.genre_fit, old.consensus, old.lane_penalty,
-            total=old.similarity + old.genre_fit + old.consensus - old.lane_penalty + novelty - penalty,
-            novelty=novelty, popularity_penalty=penalty,
+            total=old.similarity + old.genre_fit + old.consensus - old.lane_penalty + old.cf + novelty - penalty,
+            novelty=novelty, popularity_penalty=penalty, cf=old.cf,
         )
         out.append(replace(pick, parts=parts, listeners=users))
     return out

@@ -134,6 +134,7 @@ class _RowCtx:
     similar_memo: dict[str, list[Any]] = field(default_factory=dict)
     cache_only: bool = False
     pictures: dict[str, Optional[str]] = field(default_factory=dict)  # artist_picture results, shared by every row
+    cf_artists: dict[str, float] = field(default_factory=dict)  # clean artist -> 0..1 from the listener's ListenBrainz picks
 
 
 def _scored_rels(
@@ -168,6 +169,7 @@ def _scored_rels(
         min_picks=min_picks,
         popularity=popularity,
         prepool=prepool,
+        cf_artists=ctx.cf_artists,
     )
     return [
         {
@@ -793,6 +795,24 @@ def _build_track_row(
     return {"key": key, "title": title, "kind": "tracks", "items": items}
 
 
+def _drop_hidden_cf(
+    db: Any, view: FeedbackView, items: list[ImportListItem], genre_memo: dict[str, list[str]]
+) -> list[ImportListItem]:
+    """Drop recommended songs by hidden artists or by artists in a hidden genre."""
+    if not view.hidden_artists and not view.hidden_genres:
+        return items
+    kept: list[ImportListItem] = []
+    for item in items:
+        if clean_library_name(item.artist_name) in view.hidden_artists:
+            continue
+        if view.hidden_genres:
+            genres = memo_artist_genres(genre_memo, db, item.artist_name, item.artist_mbid, lookup=artist_genres)
+            if genres_hit(genres, view.hidden_genres):
+                continue
+        kept.append(item)
+    return kept
+
+
 def _because_seeds(db: Any, config: Any, user_id: str, view: Optional[FeedbackView] = None) -> list[str]:
     """Seeds for the "Because you like" rows: "more like this" picks first, then listens, favorites, Last.fm."""
     if view is None or not view:
@@ -1308,17 +1328,20 @@ def build_rows_with_meta(
         (clean_library_name(str(it.get("artist") or "")), clean_library_name(str(it.get("title") or "")))
         for it in (picks_row["items"] if picks_row is not None else [])
     }
+    cf_items = listenbrainz_recommendations(db, user_id)
+    genre_memo: dict[str, list[str]] = {}
     rec_items = [
         item
-        for item in listenbrainz_recommendations(db, user_id)
+        for item in cf_items
         if (clean_library_name(item.artist_name), clean_library_name(item.track_title)) not in picks_seen
     ]
+    rec_items = _drop_hidden_cf(db, view, rec_items, genre_memo)
     recommended_row = _build_track_row(
         db,
         discovery,
         rec_items,
         key="recommended",
-        title="Recommended for you",
+        title="Picked by listeners like you",
         source_prefix="listenbrainz",
         config=config,
     )
@@ -1328,8 +1351,10 @@ def build_rows_with_meta(
     seen_artists: set[str] = set()
     because_seeds = _because_seeds(db, config, user_id, view)
     profile = build_taste_profile(db, user_id, view)
-    ctx = _RowCtx(list(profile.genres), view, config)
-    genre_memo = ctx.genre_memo
+    ctx = _RowCtx(
+        list(profile.genres), view, config, genre_memo=genre_memo,
+        cf_artists=recommend.cf_artist_strengths([i.artist_name for i in cf_items]),
+    )
     rows.extend(_build_because_rows(db, config, discovery, user_id, seen_artists, seeds=because_seeds, ctx=ctx))
     rows.extend(_build_genre_rows(db, discovery, profile, view, seen_artists, config, ctx=ctx))
     try:

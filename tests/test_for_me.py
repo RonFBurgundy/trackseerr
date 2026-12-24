@@ -624,7 +624,7 @@ def test_recommended_row_built_from_lb_recommendations(
     assert len(rows) == 1
     row = rows[0]
     assert row["key"] == "recommended"
-    assert row["title"] == "Recommended for you"
+    assert row["title"] == "Picked by listeners like you"
     assert row["kind"] == "tracks"
     assert len(row["items"]) == 1
     assert row["items"][0]["artist"] == "Boards of Canada"
@@ -1663,3 +1663,47 @@ def test_gems_failure_does_not_break_discover(db: Database, config: Config, user
     monkeypatch.setattr(for_me, "_build_gems_row", boom)
     rows = for_me.build_rows(db, config, _mock_discovery(), user)
     assert all(r["key"] != "gems" for r in rows)
+
+
+def test_listeners_like_you_row_honours_hidden(db: Database, config: Config, user: dict, monkeypatch) -> None:
+    monkeypatch.setattr(for_me, "lastfm_top_tracks", lambda *_a, **_kw: [])
+    monkeypatch.setattr(for_me, "listenbrainz_picks", lambda *_a, **_kw: [])
+    monkeypatch.setattr(
+        for_me,
+        "listenbrainz_recommendations",
+        lambda *_a, **_kw: [
+            ImportListItem(kind="track", external_key=f"m{i}", artist_name=a, track_title=t, mbid=f"m{i}")
+            for i, (a, t) in enumerate(
+                [("Hidden Band", "One"), ("Metal Band", "Two"), ("Owned Band", "Three"), ("Good Band", "Four")]
+            )
+        ],
+    )
+    monkeypatch.setattr(
+        for_me, "artist_genres", lambda _db, name, mbid=None, **_kw: ["metal"] if name == "Metal Band" else ["pop"]
+    )
+    db.add_discovery_feedback(user["id"], "hide_artist", "Hidden Band")
+    db.add_discovery_feedback(user["id"], "hide_genre", "Metal")
+    monkeypatch.setattr(
+        for_me,
+        "get_item_availability",
+        lambda _db, artist_name="", track_title="", **_kw: {"in_library": artist_name == "Owned Band"},
+    )
+    rows = for_me.build_rows(db, config, _mock_discovery(), user)
+    row = next(r for r in rows if r["key"] == "recommended")
+    assert row["title"] == "Picked by listeners like you"
+    assert [i["artist"] for i in row["items"]] == ["Good Band"]
+
+
+def test_cf_artists_reach_the_scorer(db: Database, user: dict) -> None:
+    items = [
+        ImportListItem(kind="track", external_key="a", artist_name="Fave", track_title="x"),
+        ImportListItem(kind="track", external_key="b", artist_name="Fave", track_title="y"),
+        ImportListItem(kind="track", external_key="c", artist_name="Other", track_title="z"),
+    ]
+    from trackseerr import recommend
+
+    strengths = recommend.cf_artist_strengths([i.artist_name for i in items])
+    ctx = for_me._RowCtx([], for_me.load_feedback(db, user["id"]), None, cf_artists=strengths)
+    with patch.object(for_me.recommend, "score_candidates", return_value=[]) as sc:
+        for_me._scored_rels(db, MagicMock(), [("Seed", 1.0)], ctx, mode="balanced", exclude=set(), limit=5)
+    assert sc.call_args.kwargs["cf_artists"] == {"fave": 1.0, "other": 0.5}
