@@ -16,6 +16,8 @@ export interface GenreChoiceGridProps {
   liked: ReadonlySet<string>;
   hidden: ReadonlySet<string>;
   disabled?: boolean;
+  /** Spoken names for the liked and hidden states; defaults to "liked" and "hidden". */
+  labels?: { liked: string; hidden: string };
   onCycle: (genre: string) => void;
 }
 
@@ -28,6 +30,7 @@ export const GenreChoiceGrid: React.FC<GenreChoiceGridProps> = memo(function Gen
   liked,
   hidden,
   disabled = false,
+  labels,
   onCycle,
 }) {
   return (
@@ -41,7 +44,9 @@ export const GenreChoiceGrid: React.FC<GenreChoiceGridProps> = memo(function Gen
               size="sm"
               active={choice === 'liked'}
               disabled={disabled}
-              aria-label={`${genre}: ${choice === 'neutral' ? 'not chosen' : choice}`}
+              aria-label={`${genre}: ${
+                choice === 'neutral' ? 'not chosen' : choice === 'liked' ? (labels?.liked ?? 'liked') : (labels?.hidden ?? 'hidden')
+              }`}
               className={choice === 'hidden' ? 'line-through opacity-50' : ''}
               onClick={() => onCycle(genre)}
             >

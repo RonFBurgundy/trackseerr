@@ -11,11 +11,12 @@ import {
 import { useArtistSuggestions, type UseFavoriteArtistsReturn } from '@/hooks/useFavoriteArtists';
 import { useTasteSettings } from '@/hooks/useTasteSettings';
 import { GenreChoiceGrid, nextGenreChoice } from './GenreChoiceGrid';
+import { ListenBrainzStep } from './ListenBrainzStep';
 import type { ArtistSuggestion, FavoriteArtistsUpdate } from '@/services/accountService';
 
 type Pick = FavoriteArtistsUpdate['artists'][number];
 
-export type PickStep = 'artists' | 'genres';
+export type PickStep = 'artists' | 'genres' | 'listenbrainz';
 
 export const MAX_FAVORITE_ARTISTS = 50;
 const MIN_SUGGESTED_PICKS = 3;
@@ -142,6 +143,7 @@ export const PickArtistsModal: React.FC<PickArtistsModalProps> = ({
   const { data, save, skip, isSaving, error } = favorites;
   const taste = useTasteSettings(isOpen);
   const [step, setStep] = useState<PickStep>(initialStep);
+  const [lbConnected, setLbConnected] = useState<boolean>(false);
   const [likedGenres, setLikedGenres] = useState<Set<string>>(new Set());
   const [hiddenGenres, setHiddenGenres] = useState<Set<string>>(new Set());
   const [genresTouched, setGenresTouched] = useState<boolean>(false);
@@ -267,10 +269,14 @@ export const PickArtistsModal: React.FC<PickArtistsModalProps> = ({
   const handleSaveGenres = async (): Promise<void> => {
     const ok = await taste.saveGenres(Array.from(likedGenres), Array.from(hiddenGenres));
     if (ok) {
-      onToast?.('Discover will update shortly');
       onGenresSaved?.();
-      onClose();
+      setStep('listenbrainz');
     }
+  };
+
+  const handleFinish = (): void => {
+    onToast?.('Discover will update shortly');
+    onClose();
   };
 
   const handleSkip = async (): Promise<void> => {
@@ -298,6 +304,15 @@ export const PickArtistsModal: React.FC<PickArtistsModalProps> = ({
           icon={isSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : undefined}
         >
           Next
+        </TapeDeckButton>
+      </ActionBar>
+    ) : step === 'listenbrainz' ? (
+      <ActionBar align="end">
+        <TapeDeckButton type="button" size="sm" onClick={() => setStep('genres')}>
+          Back
+        </TapeDeckButton>
+        <TapeDeckButton type="button" size="sm" active={lbConnected} onClick={handleFinish}>
+          {lbConnected ? 'Done' : 'Skip'}
         </TapeDeckButton>
       </ActionBar>
     ) : (
@@ -346,16 +361,26 @@ export const PickArtistsModal: React.FC<PickArtistsModalProps> = ({
     <ObsidianModal
       isOpen={isOpen}
       onClose={onClose}
-      title={step === 'artists' ? 'Pick a few artists you love' : 'What do you listen to?'}
+      title={
+        step === 'artists'
+          ? 'Pick a few artists you love'
+          : step === 'genres'
+            ? 'What do you listen to?'
+            : 'Connect ListenBrainz'
+      }
       subtitle={
         step === 'artists'
-          ? "Step 1 of 2. We'll tailor Discover and your mixes to them. You can change this any time in Account."
-          : 'Step 2 of 2. Tap once to like, twice to hide. You can change this any time in Account.'
+          ? "Step 1 of 3. We'll tailor Discover and your mixes to them. You can change this any time in Account."
+          : step === 'genres'
+            ? 'Step 2 of 3. Tap once to like, twice to hide. You can change this any time in Account.'
+            : 'Step 3 of 3. Picks from your full listening history, and your likes teach ListenBrainz too.'
       }
       footer={footer}
       maxWidth="sm:max-w-3xl sm:!h-[min(85dvh,44rem)]"
     >
-      {step === 'genres' ? (
+      {step === 'listenbrainz' ? (
+        <ListenBrainzStep onConnectedChange={setLbConnected} />
+      ) : step === 'genres' ? (
         genreBody
       ) : (
       <div className="flex h-full min-h-0 flex-col gap-3">

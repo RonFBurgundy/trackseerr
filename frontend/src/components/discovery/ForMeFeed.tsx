@@ -10,7 +10,7 @@ import { CustomizeRowsModal } from './CustomizeRowsModal';
 import { DiscoveryCard } from './DiscoveryCard';
 import { FeedRowFrame } from './FeedRowFrame';
 import { PickArtistsBanner } from './PickArtistsBanner';
-import { tasteSetupNeeds } from './TasteSetupLine';
+import { LISTENBRAINZ_HISTORY_NUDGE, tasteSetupNeeds } from './TasteSetupLine';
 import { ViewMoreCard } from './ViewMoreCard';
 import { resolveItemStatus } from './itemStatus';
 
@@ -58,9 +58,14 @@ export interface ForMeFeedProps {
   /** Admins only: jumps to Settings, Tasks (shown in the empty shows row). */
   onOpenTasks?: () => void;
   isAdmin?: boolean;
+  /** Scopes the remembered ListenBrainz nudge dismissal to this user. */
+  currentUserId?: string;
 }
 
 const LB_PROMPT_DISMISSED_KEY = 'trackseerr.discover.lbPromptDismissed';
+
+/** Dismissal is remembered per user, so a second account on the same browser still sees the nudge. */
+const lbPromptKey = (userId: string | undefined): string => `${LB_PROMPT_DISMISSED_KEY}.${userId ?? 'anon'}`;
 
 interface ForMeRowSectionProps {
   row: ForMeRow;
@@ -192,11 +197,12 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
   onSetupListenBrainz,
   onOpenTasks,
   isAdmin = false,
+  currentUserId,
 }) => {
   const [isCustomizeOpen, setIsCustomizeOpen] = useState(false);
   const [lbPromptDismissed, setLbPromptDismissed] = useState<boolean>(() => {
     try {
-      return window.localStorage.getItem(LB_PROMPT_DISMISSED_KEY) === '1';
+      return window.localStorage.getItem(lbPromptKey(currentUserId)) === '1';
     } catch (err) {
       console.warn('Could not read the ListenBrainz prompt dismissal', err);
       return false;
@@ -205,11 +211,11 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
   const dismissLbPrompt = useCallback(() => {
     setLbPromptDismissed(true);
     try {
-      window.localStorage.setItem(LB_PROMPT_DISMISSED_KEY, '1');
+      window.localStorage.setItem(lbPromptKey(currentUserId), '1');
     } catch (err) {
       console.warn('Could not remember the ListenBrainz prompt dismissal', err);
     }
-  }, []);
+  }, [currentUserId]);
   const containerRef = useRef<HTMLElement | null>(null);
   const rowRefs = useRef<Map<string, HTMLElement>>(new Map());
 
@@ -355,6 +361,7 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
             <PickArtistsBanner
               onDismiss={dismissLbPrompt}
               artUrls={bannerArtUrls}
+              message={needs.listenbrainzHasListens ? LISTENBRAINZ_HISTORY_NUDGE : undefined}
               listenBrainz={{ connected: false, onSetup: () => onSetupListenBrainz?.() }}
             />
           )}

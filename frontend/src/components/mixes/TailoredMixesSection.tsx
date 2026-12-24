@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { useTailoredMixes } from '@/hooks/useTailoredMixes';
+import { useTasteSettings } from '@/hooks/useTasteSettings';
 import { useFavoriteArtists } from '@/hooks/useFavoriteArtists';
 import { settingsRouteFor } from '@/hooks/useAppRoute';
 import type { AppRoute } from '@/hooks/useAppRoute';
@@ -24,6 +25,8 @@ export const TailoredMixesSection: React.FC<TailoredMixesSectionProps> = ({ isAd
   const m = useTailoredMixes(isAdmin);
   const [showNew, setShowNew] = useState<boolean>(false);
   const favorites = useFavoriteArtists();
+  const taste = useTasteSettings();
+  const suggestedGenres = taste.data?.suggested_genres;
   const [pickerOpen, setPickerOpen] = useState<boolean>(false);
   const [lbConnected, setLbConnected] = useState<boolean | null>(null);
   const needsHistory = Boolean(m.error?.includes(NO_HISTORY_MESSAGE));
@@ -127,6 +130,7 @@ export const TailoredMixesSection: React.FC<TailoredMixesSectionProps> = ({ isAd
             <MixCard
               key={mix.id}
               mix={mix}
+              suggestedGenres={suggestedGenres}
               result={m.results[mix.id]}
               preview={m.previews[mix.id]}
               isBusy={m.busyIds.has(mix.id)}

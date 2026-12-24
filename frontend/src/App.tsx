@@ -596,6 +596,7 @@ const MainApp: React.FC = () => {
                   onNavigate={handleNavigate}
                   onNavigateUp={navigateUp}
                   isAdmin={auth.canUseAdminUi}
+                  currentUserId={auth.user?.id}
                   onPlayTrack={audioPlayer.play}
                   currentPreviewTrackId={audioPlayer.currentTrack?.id}
                   isPreviewPlaying={audioPlayer.isPlaying}

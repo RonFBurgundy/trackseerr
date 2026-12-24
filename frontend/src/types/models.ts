@@ -339,6 +339,7 @@ export interface MixConfigCreateBody {
   discovery_ratio?: number;
   seed_window_days?: number;
   excluded_genres?: string[];
+  included_genres?: string[];
   auto_acquire_missing?: boolean;
   max_weekly_acquisitions?: number;
   quality_profile_id?: string | null;

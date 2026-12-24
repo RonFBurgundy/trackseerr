@@ -3,12 +3,23 @@ import { Heart, Radio } from 'lucide-react';
 import { MachinedCard, TapeDeckButton } from '@/components/ui';
 import type { ForMeSetup } from '@/types/models';
 
-/** Which setup lines apply: picks and ListenBrainz are each offered only while the user has no listening history. */
-export function tasteSetupNeeds(setup: ForMeSetup | null | undefined): { picks: boolean; listenbrainz: boolean } {
-  if (!setup) return { picks: false, listenbrainz: false };
+/** Text of the ListenBrainz nudge for a user who already has listens but has not connected ListenBrainz. */
+export const LISTENBRAINZ_HISTORY_NUDGE = 'Connect ListenBrainz for picks from your full history';
+
+/**
+ * Which setup lines apply. Picks are offered only while the user has no listening history. ListenBrainz is offered
+ * whenever it is not connected; `listenbrainzHasListens` selects the "full history" wording.
+ */
+export function tasteSetupNeeds(setup: ForMeSetup | null | undefined): {
+  picks: boolean;
+  listenbrainz: boolean;
+  listenbrainzHasListens: boolean;
+} {
+  if (!setup) return { picks: false, listenbrainz: false, listenbrainzHasListens: false };
   return {
     picks: !setup.has_picks && !setup.has_listens,
-    listenbrainz: !setup.listenbrainz_connected && !setup.has_listens,
+    listenbrainz: !setup.listenbrainz_connected,
+    listenbrainzHasListens: setup.has_listens,
   };
 }
 

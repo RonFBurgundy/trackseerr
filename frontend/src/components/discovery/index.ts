@@ -16,6 +16,7 @@ export * from './ForMeRowView';
 export * from './ViewMoreCard';
 export * from './FeedRowFrame';
 export * from './GenreChoiceGrid';
+export * from './ListenBrainzStep';
 export * from './PickArtistsModal';
 export * from './PickArtistsBanner';
 export * from './TasteSetupLine';

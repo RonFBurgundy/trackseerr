@@ -40,6 +40,7 @@ export interface DiscoverViewProps {
   onNavigateUp: (parent: AppRoute) => void;
   /** Library links and chips on the profile render only for admins. */
   isAdmin: boolean;
+  currentUserId?: string;
   onPlayTrack: (track: AudioPreviewTrack) => void;
   currentPreviewTrackId?: string;
   isPreviewPlaying?: boolean;
@@ -59,6 +60,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   onNavigate,
   onNavigateUp,
   isAdmin,
+  currentUserId,
   onPlayTrack,
   currentPreviewTrackId,
   isPreviewPlaying = false,
@@ -377,6 +379,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             hiddenArtists={hiddenArtists}
             hiddenGenres={hiddenGenres}
             isAdmin={isAdmin}
+            currentUserId={currentUserId}
           />
         )
       ) : (
