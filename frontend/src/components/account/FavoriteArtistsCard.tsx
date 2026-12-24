@@ -8,8 +8,9 @@ import {
   TapeDeckButton,
   type StatusTone,
 } from '@/components/ui';
-import { PickArtistsModal } from '@/components/discovery/PickArtistsModal';
+import { PickArtistsModal, type PickStep } from '@/components/discovery/PickArtistsModal';
 import { useFavoriteArtists, useFavoriteRatingStatuses } from '@/hooks/useFavoriteArtists';
+import { useTasteSettings } from '@/hooks/useTasteSettings';
 import type { FavoriteArtistsUpdate, FavoriteRatingStatus } from '@/services/accountService';
 
 export interface FavoriteArtistsCardProps {
@@ -47,6 +48,12 @@ export const FavoriteArtistsCard: React.FC<FavoriteArtistsCardProps> = ({ onToas
   const favorites = useFavoriteArtists();
   const { data, isLoading, isSaving, error, save } = favorites;
   const [modalOpen, setModalOpen] = useState<boolean>(false);
+  const [modalStep, setModalStep] = useState<PickStep>('artists');
+  const taste = useTasteSettings();
+  const openModal = (step: PickStep): void => {
+    setModalStep(step);
+    setModalOpen(true);
+  };
 
   const servers = data?.rating_servers ?? [];
   const showStars = servers.some((s) => s.stars);
@@ -141,11 +148,20 @@ export const FavoriteArtistsCard: React.FC<FavoriteArtistsCardProps> = ({ onToas
           <TapeDeckButton
             type="button"
             size="sm"
-            onClick={() => setModalOpen(true)}
+            onClick={() => openModal('artists')}
             icon={<Plus className="h-3.5 w-3.5" />}
           >
             Add artists
           </TapeDeckButton>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-xs text-neutral-300">
+              Genres: {taste.data?.liked_genres.length ?? 0} liked · {taste.data?.hidden_genres.length ?? 0} hidden
+            </span>
+            <TapeDeckButton type="button" size="sm" onClick={() => openModal('genres')}>
+              Edit genres
+            </TapeDeckButton>
+          </div>
 
           {servers.length > 0 && (
             <div className="space-y-1">
@@ -172,6 +188,8 @@ export const FavoriteArtistsCard: React.FC<FavoriteArtistsCardProps> = ({ onToas
         favorites={favorites}
         mode="edit"
         onToast={onToast}
+        initialStep={modalStep}
+        onGenresSaved={() => void taste.reload()}
       />
     </MachinedCard>
   );

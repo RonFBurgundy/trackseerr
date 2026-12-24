@@ -603,6 +603,77 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/account/taste": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Taste */
+        get: operations["get_taste_api_account_taste_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/account/taste/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post Taste Feedback */
+        post: operations["post_taste_feedback_api_account_taste_feedback_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/account/taste/feedback/{kind}/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Taste Feedback */
+        delete: operations["delete_taste_feedback_api_account_taste_feedback__kind___key__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/account/taste/genres": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Taste Genres
+         * @description Replaces the user's liked and hidden genres (hidden wins when a genre is in both).
+         */
+        put: operations["put_taste_genres_api_account_taste_genres_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/acquisition/blocklist": {
         parameters: {
             query?: never;
@@ -17447,6 +17518,43 @@ export interface components {
             /** Interval Seconds */
             interval_seconds?: number | null;
         };
+        /** TasteArtist */
+        TasteArtist: {
+            /** Key */
+            key: string;
+            /** Name */
+            name: string;
+        };
+        /** TasteFeedbackCreate */
+        TasteFeedbackCreate: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "like_genre" | "hide_genre" | "more_artist" | "hide_artist";
+            /** Name */
+            name: string;
+        };
+        /** TasteGenresUpdate */
+        TasteGenresUpdate: {
+            /** Hidden */
+            hidden?: string[];
+            /** Liked */
+            liked?: string[];
+        };
+        /** TasteSettings */
+        TasteSettings: {
+            /** Hidden Artists */
+            hidden_artists: components["schemas"]["TasteArtist"][];
+            /** Hidden Genres */
+            hidden_genres: string[];
+            /** Liked Genres */
+            liked_genres: string[];
+            /** More Artists */
+            more_artists: components["schemas"]["TasteArtist"][];
+            /** Suggested Genres */
+            suggested_genres: string[];
+        };
         /** TestConnectionPayload */
         TestConnectionPayload: {
             /** Api Key */
@@ -19251,6 +19359,124 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChangePasswordResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_taste_api_account_taste_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TasteSettings"];
+                };
+            };
+        };
+    };
+    post_taste_feedback_api_account_taste_feedback_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TasteFeedbackCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TasteSettings"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_taste_feedback_api_account_taste_feedback__kind___key__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: string;
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TasteSettings"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_taste_genres_api_account_taste_genres_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TasteGenresUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TasteSettings"];
                 };
             };
             /** @description Validation Error */

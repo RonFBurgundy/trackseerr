@@ -9,9 +9,13 @@ import {
   TapeDeckButton,
 } from '@/components/ui';
 import { useArtistSuggestions, type UseFavoriteArtistsReturn } from '@/hooks/useFavoriteArtists';
+import { useTasteSettings } from '@/hooks/useTasteSettings';
+import { GenreChoiceGrid, nextGenreChoice } from './GenreChoiceGrid';
 import type { ArtistSuggestion, FavoriteArtistsUpdate } from '@/services/accountService';
 
 type Pick = FavoriteArtistsUpdate['artists'][number];
+
+export type PickStep = 'artists' | 'genres';
 
 export const MAX_FAVORITE_ARTISTS = 50;
 const MIN_SUGGESTED_PICKS = 3;
@@ -120,6 +124,10 @@ export interface PickArtistsModalProps {
   /** `onboarding` offers "Skip for now"; `edit` offers Cancel. */
   mode: 'onboarding' | 'edit';
   onToast?: (msg: string, tone?: 'ok' | 'error') => void;
+  /** Which step shows when the modal opens. Defaults to the artist step. */
+  initialStep?: PickStep;
+  /** Called after the genre choices were stored. */
+  onGenresSaved?: () => void;
 }
 
 export const PickArtistsModal: React.FC<PickArtistsModalProps> = ({
@@ -128,8 +136,15 @@ export const PickArtistsModal: React.FC<PickArtistsModalProps> = ({
   favorites,
   mode,
   onToast,
+  initialStep = 'artists',
+  onGenresSaved,
 }) => {
   const { data, save, skip, isSaving, error } = favorites;
+  const taste = useTasteSettings(isOpen);
+  const [step, setStep] = useState<PickStep>(initialStep);
+  const [likedGenres, setLikedGenres] = useState<Set<string>>(new Set());
+  const [hiddenGenres, setHiddenGenres] = useState<Set<string>>(new Set());
+  const [genresTouched, setGenresTouched] = useState<boolean>(false);
   const [picks, setPicks] = useState<Pick[]>([]);
   const [share, setShare] = useState<boolean>(false);
   const [query, setQuery] = useState<string>('');
@@ -140,6 +155,8 @@ export const PickArtistsModal: React.FC<PickArtistsModalProps> = ({
   const savedShare = data?.share_ratings ?? false;
   useEffect(() => {
     if (!isOpen) return;
+    setStep(initialStep);
+    setGenresTouched(false);
     setPicks((savedArtists ?? []).map((a) => ({ ...a })));
     setShare(savedShare);
     setQuery('');
@@ -149,6 +166,40 @@ export const PickArtistsModal: React.FC<PickArtistsModalProps> = ({
     // Only on open: edits to the draft must not be overwritten when the server state refreshes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
+
+  // Seed the genre draft from the server until the user touches a chip.
+  const tasteData = taste.data;
+  useEffect(() => {
+    if (!isOpen || genresTouched || !tasteData) return;
+    setLikedGenres(new Set(tasteData.liked_genres));
+    setHiddenGenres(new Set(tasteData.hidden_genres));
+  }, [isOpen, genresTouched, tasteData]);
+
+  const genreOptions = useMemo(() => {
+    if (!tasteData) return [];
+    return Array.from(new Set([...tasteData.suggested_genres, ...tasteData.liked_genres, ...tasteData.hidden_genres]));
+  }, [tasteData]);
+
+  const cycleGenre = useCallback(
+    (genre: string): void => {
+      const current = likedGenres.has(genre) ? 'liked' : hiddenGenres.has(genre) ? 'hidden' : 'neutral';
+      const next = nextGenreChoice(current);
+      setGenresTouched(true);
+      setLikedGenres((prev) => {
+        const out = new Set(prev);
+        if (next === 'liked') out.add(genre);
+        else out.delete(genre);
+        return out;
+      });
+      setHiddenGenres((prev) => {
+        const out = new Set(prev);
+        if (next === 'hidden') out.add(genre);
+        else out.delete(genre);
+        return out;
+      });
+    },
+    [likedGenres, hiddenGenres]
+  );
 
   const servers = data?.rating_servers ?? [];
   const showShare = servers.length > 0;
@@ -198,11 +249,26 @@ export const PickArtistsModal: React.FC<PickArtistsModalProps> = ({
     setPicks((prev) => prev.filter((p) => pickKey(p) !== key));
   };
 
-  const handleSave = async (): Promise<void> => {
-    if (picks.length === 0) return;
-    const ok = await save(picks, showShare ? share : null);
+  const picksChanged = useMemo(() => {
+    const saved = savedArtists ?? [];
+    if (saved.length !== picks.length) return true;
+    const byKey = new Map(saved.map((a) => [pickKey(a), a.rating]));
+    return picks.some((p) => byKey.get(pickKey(p)) !== p.rating) || share !== savedShare;
+  }, [picks, savedArtists, share, savedShare]);
+
+  const handleNext = async (): Promise<void> => {
+    if (picks.length > 0 && picksChanged) {
+      const ok = await save(picks, showShare ? share : null);
+      if (!ok) return;
+    }
+    setStep('genres');
+  };
+
+  const handleSaveGenres = async (): Promise<void> => {
+    const ok = await taste.saveGenres(Array.from(likedGenres), Array.from(hiddenGenres));
     if (ok) {
-      onToast?.('Discover will refresh with your picks in a moment');
+      onToast?.('Discover will update shortly');
+      onGenresSaved?.();
       onClose();
     }
   };
@@ -211,39 +277,87 @@ export const PickArtistsModal: React.FC<PickArtistsModalProps> = ({
     if (await skip()) onClose();
   };
 
-  const footer = (
-    <ActionBar align="end">
-      {mode === 'onboarding' ? (
-        <TapeDeckButton type="button" size="sm" disabled={isSaving} onClick={() => void handleSkip()}>
-          Skip for now
+  const footer =
+    step === 'artists' ? (
+      <ActionBar align="end">
+        {mode === 'onboarding' ? (
+          <TapeDeckButton type="button" size="sm" disabled={isSaving} onClick={() => void handleSkip()}>
+            Skip for now
+          </TapeDeckButton>
+        ) : (
+          <TapeDeckButton type="button" size="sm" disabled={isSaving} onClick={onClose}>
+            Cancel
+          </TapeDeckButton>
+        )}
+        <TapeDeckButton
+          type="button"
+          size="sm"
+          active
+          disabled={isSaving}
+          onClick={() => void handleNext()}
+          icon={isSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : undefined}
+        >
+          Next
         </TapeDeckButton>
+      </ActionBar>
+    ) : (
+      <ActionBar align="end">
+        <TapeDeckButton type="button" size="sm" disabled={taste.isSaving} onClick={() => setStep('artists')}>
+          Back
+        </TapeDeckButton>
+        <TapeDeckButton
+          type="button"
+          size="sm"
+          active
+          disabled={taste.isSaving || taste.isLoading}
+          onClick={() => void handleSaveGenres()}
+          icon={taste.isSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : undefined}
+        >
+          Save
+        </TapeDeckButton>
+      </ActionBar>
+    );
+
+  const genreBody = (
+    <div className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto">
+      {taste.error && <StatusMessage variant="error">{taste.error}</StatusMessage>}
+      {taste.isLoading && !tasteData ? (
+        <div className="flex items-center gap-2 text-xs font-mono text-[var(--text-muted)]">
+          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+          Loading
+        </div>
+      ) : genreOptions.length === 0 ? (
+        <p className="text-xs text-neutral-400">
+          Play some music or pick artists first, and genres will show up here.
+        </p>
       ) : (
-        <TapeDeckButton type="button" size="sm" disabled={isSaving} onClick={onClose}>
-          Cancel
-        </TapeDeckButton>
+        <GenreChoiceGrid
+          genres={genreOptions}
+          liked={likedGenres}
+          hidden={hiddenGenres}
+          disabled={taste.isSaving}
+          onCycle={cycleGenre}
+        />
       )}
-      <TapeDeckButton
-        type="button"
-        size="sm"
-        active
-        disabled={isSaving || picks.length === 0}
-        onClick={() => void handleSave()}
-        icon={isSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : undefined}
-      >
-        Save picks
-      </TapeDeckButton>
-    </ActionBar>
+    </div>
   );
 
   return (
     <ObsidianModal
       isOpen={isOpen}
       onClose={onClose}
-      title="Pick a few artists you love"
-      subtitle="We'll tailor Discover and your mixes to them. You can change this any time in Account."
+      title={step === 'artists' ? 'Pick a few artists you love' : 'What do you listen to?'}
+      subtitle={
+        step === 'artists'
+          ? "Step 1 of 2. We'll tailor Discover and your mixes to them. You can change this any time in Account."
+          : 'Step 2 of 2. Tap once to like, twice to hide. You can change this any time in Account.'
+      }
       footer={footer}
       maxWidth="sm:max-w-3xl sm:!h-[min(85dvh,44rem)]"
     >
+      {step === 'genres' ? (
+        genreBody
+      ) : (
       <div className="flex h-full min-h-0 flex-col gap-3">
         <SearchBar
           id="pick-artists-search"
@@ -360,6 +474,7 @@ export const PickArtistsModal: React.FC<PickArtistsModalProps> = ({
           </div>
         </section>
       </div>
+      )}
     </ObsidianModal>
   );
 };

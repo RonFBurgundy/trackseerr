@@ -161,3 +161,4 @@ export * from './useServerLinks';
 export * from './useConcertLocation';
 export * from './useConcerts';
 export * from './useFavoriteArtists';
+export * from './useTasteSettings';

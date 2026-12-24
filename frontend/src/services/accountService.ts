@@ -14,6 +14,7 @@ export type FavoriteArtistsResponse = Schema<'FavoriteArtistsResponse'>;
 export type FavoriteArtistsUpdate = Schema<'FavoriteArtistsUpdate'>;
 export type ArtistSuggestion = Schema<'ArtistSuggestion'>;
 export type FavoriteRatingStatus = Schema<'FavoriteRatingStatus'>;
+export type TasteSettings = Schema<'TasteSettings'>;
 
 export async function getAccount(): Promise<AccountInfo> {
   return apiRequest<AccountInfo>('/api/account');
@@ -126,6 +127,14 @@ export async function getFavoriteArtists(): Promise<FavoriteArtistsResponse> {
 
 export async function saveFavoriteArtists(payload: FavoriteArtistsUpdate): Promise<FavoriteArtistsResponse> {
   return apiRequest<FavoriteArtistsResponse>(FAVORITE_ARTISTS, { method: 'PUT', body: payload });
+}
+
+export async function getTasteSettings(): Promise<TasteSettings> {
+  return apiRequest<TasteSettings>('/api/account/taste');
+}
+
+export async function saveTasteGenres(liked: string[], hidden: string[]): Promise<TasteSettings> {
+  return apiRequest<TasteSettings>('/api/account/taste/genres', { method: 'PUT', body: { liked, hidden } });
 }
 
 export async function skipOnboarding(): Promise<FavoriteArtistsResponse> {
