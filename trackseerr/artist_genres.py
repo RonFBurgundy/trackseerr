@@ -1,8 +1,11 @@
 """Clean (official MusicBrainz) genres for an artist: library first, then the cached MusicBrainz lookup."""
 
+import json
 import logging
 import sqlite3
-from typing import Any, Callable, Optional
+import threading
+from pathlib import Path
+from typing import Any, Callable, Optional, Sequence
 
 import requests
 
@@ -142,3 +145,86 @@ def genre_family(genre: str) -> Optional[str]:
         if any(term in padded for term in terms):
             return family
     return None
+
+
+_GRAPH_PATH = Path(__file__).parent / "data" / "genre_graph.json"
+_BROAD_ROOT_CHILDREN = 40  # a genre with more children than this is a root ("rock"), not a sibling connector
+_graph_lock = threading.Lock()
+_parents: Optional[dict[str, frozenset[str]]] = None
+_children: dict[str, frozenset[str]] = {}
+_neighbour_cache: dict[str, frozenset[str]] = {}
+
+
+def _load_graph() -> dict[str, frozenset[str]]:
+    """The parent map from ``data/genre_graph.json`` (genre_key -> parent genre_keys), read once."""
+    global _parents
+    with _graph_lock:
+        if _parents is None:
+            try:
+                raw = json.loads(_GRAPH_PATH.read_text(encoding="utf-8")).get("parents", {})
+                _set_graph({genre_key(k): [genre_key(p) for p in v] for k, v in raw.items()})
+            except (OSError, ValueError, AttributeError) as exc:
+                logger.warning("genre graph unavailable (%s): %s", _GRAPH_PATH, exc)
+                _set_graph({})
+        return _parents or {}
+
+
+def _set_graph(parents: dict[str, list[str]]) -> None:
+    """Install a parent map and derive the child index (callers hold the lock or are tests)."""
+    global _parents, _children
+    kids: dict[str, set[str]] = {}
+    for child, ps in parents.items():
+        for parent in ps:
+            kids.setdefault(parent, set()).add(child)
+    _parents = {k: frozenset(v) for k, v in parents.items()}
+    _children = {k: frozenset(v) for k, v in kids.items()}
+    _neighbour_cache.clear()
+
+
+def _ancestors(key: str, parents: dict[str, frozenset[str]]) -> set[str]:
+    seen: set[str] = set()
+    stack = list(parents.get(key, ()))
+    while stack:
+        cur = stack.pop()
+        if cur not in seen:
+            seen.add(cur)
+            stack.extend(parents.get(cur, ()))
+    return seen
+
+
+def genre_neighbours(genre: str) -> frozenset[str]:
+    """Genre keys adjacent to ``genre``: parents, grandparents, children and siblings (same parent).
+
+    Very broad roots (more than 40 children, e.g. "rock") still count as a parent but are never a
+    sibling connector, so "everything under rock" is not adjacent. The genre itself is excluded.
+    """
+    key = genre_key(genre)
+    if not key:
+        return frozenset()
+    parents = _load_graph()
+    cached = _neighbour_cache.get(key)
+    if cached is not None:
+        return cached
+    direct = parents.get(key, frozenset())
+    found: set[str] = set(_ancestors(key, parents))
+    found |= _children.get(key, frozenset())
+    for parent in direct:
+        kids = _children.get(parent, frozenset())
+        if len(kids) <= _BROAD_ROOT_CHILDREN:
+            found |= kids
+    found.discard(key)
+    result = frozenset(found)
+    _neighbour_cache[key] = result
+    return result
+
+
+def genres_adjacent(a_genres: Sequence[str], b_genres: Sequence[str]) -> bool:
+    """True when the two genre lists share an exact genre, a family, or a graph neighbour."""
+    a_keys = {genre_key(g) for g in a_genres} - {""}
+    b_keys = {genre_key(g) for g in b_genres} - {""}
+    if a_keys & b_keys:
+        return True
+    a_fams = {f for k in a_keys if (f := genre_family(k))}
+    if a_fams & {f for k in b_keys if (f := genre_family(k))}:
+        return True
+    return any(genre_neighbours(k) & b_keys for k in a_keys)

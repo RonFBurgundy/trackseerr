@@ -120,3 +120,45 @@ def test_artist_type_reads_cached_details_and_handles_failures():
         assert ag.artist_type(MagicMock(), "m1") is None
         enricher.get_artist_details.side_effect = requests.ConnectionError("down")
         assert ag.artist_type(MagicMock(), "m1") is None
+
+
+from trackseerr import artist_genres as ag  # noqa: E402
+
+
+def _install_graph(monkeypatch, parents):
+    monkeypatch.setattr(ag, "_parents", None)
+    monkeypatch.setattr(ag, "_children", {})
+    monkeypatch.setattr(ag, "_neighbour_cache", {})
+    ag._set_graph(parents)
+
+
+def test_genre_neighbours_from_graph(monkeypatch):
+    _install_graph(monkeypatch, {
+        "alpha wave": ["base"], "beta wave": ["base"], "gamma wave": ["alpha wave"], "base": ["root"],
+    })
+    assert ag.genre_neighbours("alpha wave") == {"base", "root", "gamma wave", "beta wave"}
+    assert ag.genre_neighbours("Gamma-Wave") == {"alpha wave", "base", "root"}
+    assert "alpha wave" not in ag.genre_neighbours("alpha wave")
+    assert ag.genre_neighbours("unknown") == frozenset()
+    assert ag.genres_adjacent(["alpha wave"], ["beta wave"])
+    assert ag.genres_adjacent(["alpha wave"], ["Alpha Wave"])
+    assert not ag.genres_adjacent(["alpha wave"], ["zzz"])
+
+
+def test_broad_root_not_sibling_connector(monkeypatch):
+    graph = {f"child {i}": ["bigroot"] for i in range(41)}
+    graph["small a"] = ["tiny"]
+    graph["small b"] = ["tiny"]
+    _install_graph(monkeypatch, graph)
+    near = ag.genre_neighbours("child 0")
+    assert "bigroot" in near
+    assert "child 1" not in near
+    assert ag.genre_neighbours("small a") == {"tiny", "small b"}
+
+
+def test_genre_graph_file_loads(monkeypatch):
+    monkeypatch.setattr(ag, "_parents", None)
+    monkeypatch.setattr(ag, "_children", {})
+    monkeypatch.setattr(ag, "_neighbour_cache", {})
+    assert "house" in ag.genre_neighbours("deep house")
+    assert "hardcore punk" in ag.genre_neighbours("metalcore")

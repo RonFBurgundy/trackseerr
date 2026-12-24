@@ -293,3 +293,38 @@ def test_popularity_off_by_default_never_looks_up_listeners():
         picks = _run(_pop_world(), [("A", 1.0)])
     lookup.assert_not_called()
     assert all(p.parts.novelty == 0 and p.listeners is None for p in picks)
+
+
+def _graph(monkeypatch, parents):
+    from trackseerr import artist_genres as ag
+
+    monkeypatch.setattr(ag, "_parents", None)
+    monkeypatch.setattr(ag, "_children", {})
+    monkeypatch.setattr(ag, "_neighbour_cache", {})
+    ag._set_graph(parents)
+
+
+def test_adjacent_genre_passes_lane_gate(monkeypatch):
+    _graph(monkeypatch, {"alpha wave": ["base"], "beta wave": ["base"]})
+    world = _World(
+        {"A": [_sim("Near"), _sim("Far")]},
+        {"A": ["alpha wave"], "Near": ["beta wave"], "Far": ["zzz"]},
+    )
+    picks = _run(world, [("A", 1.0)], limit=2)
+    assert [p.name for p in picks] == ["Near"]
+    assert picks[0].parts.lane_penalty == 0
+    assert picks[0].parts.genre_fit == 4
+
+
+def test_adjacent_scores_below_family(monkeypatch):
+    _graph(monkeypatch, {"alpha wave": ["base"], "beta wave": ["base"]})
+    world = _World(
+        {"A": [_sim("Exact", 0.5), _sim("Family", 0.5), _sim("Adjacent", 0.5)], "B": []},
+        {"A": ["pop punk", "alpha wave"], "Exact": ["pop punk"], "Family": ["hardcore punk"], "Adjacent": ["beta wave"]},
+    )
+    picks = _by_name(_run(world, [("A", 1.0)], limit=3))
+    assert picks["Exact"].parts.genre_fit == 12
+    assert picks["Family"].parts.genre_fit == 6
+    assert picks["Adjacent"].parts.genre_fit == 4
+    for p in picks.values():
+        assert p.parts.total == pytest.approx(p.parts.similarity + p.parts.genre_fit + p.parts.consensus - p.parts.lane_penalty)

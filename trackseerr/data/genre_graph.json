@@ -1,0 +1,4871 @@
+{
+ "source": "Wikidata P279 + MusicBrainz genre IDs",
+ "generated": "2026-12-24",
+ "parents": {
+  "2 step": [
+   "uk garage"
+  ],
+  "2 tone": [
+   "ska"
+  ],
+  "3 step": [
+   "afro house"
+  ],
+  "aak": [
+   "korean classical"
+  ],
+  "abhang": [
+   "hindustani classical"
+  ],
+  "aboio": [
+   "work song"
+  ],
+  "abstract hip hop": [
+   "hip hop"
+  ],
+  "acholitronix": [
+   "electronic"
+  ],
+  "acid breaks": [
+   "breakbeat"
+  ],
+  "acid house": [
+   "house",
+   "rave"
+  ],
+  "acid jazz": [
+   "club",
+   "dance"
+  ],
+  "acid rock": [
+   "psychedelic rock"
+  ],
+  "acid techno": [
+   "techno"
+  ],
+  "acid trance": [
+   "trance"
+  ],
+  "acidcore": [
+   "hardcore techno"
+  ],
+  "acousmatic": [
+   "electroacoustic"
+  ],
+  "acoustic blues": [
+   "blues"
+  ],
+  "acoustic chicago blues": [
+   "blues"
+  ],
+  "acoustic rock": [
+   "rock"
+  ],
+  "acoustic texas blues": [
+   "acoustic blues",
+   "country blues",
+   "texas blues"
+  ],
+  "african blues": [
+   "blues"
+  ],
+  "afro cuban jazz": [
+   "latin jazz"
+  ],
+  "afro funk": [
+   "funk"
+  ],
+  "afro house": [
+   "house"
+  ],
+  "afro jazz": [
+   "jazz"
+  ],
+  "afro rock": [
+   "rock"
+  ],
+  "afro trap": [
+   "trap"
+  ],
+  "afro zouk": [
+   "zouk"
+  ],
+  "afrobeats": [
+   "pop"
+  ],
+  "afropiano": [
+   "afrobeats",
+   "amapiano"
+  ],
+  "afroswing": [
+   "hip hop"
+  ],
+  "aggrotech": [
+   "dark electro"
+  ],
+  "agronejo": [
+   "sertanejo universitario"
+  ],
+  "akishibu kei": [
+   "j pop",
+   "shibuya kei"
+  ],
+  "algorave": [
+   "experimental electronic"
+  ],
+  "alpenrock": [
+   "folk rock"
+  ],
+  "alte": [
+   "afrobeats"
+  ],
+  "alternative country": [
+   "country"
+  ],
+  "alternative dance": [
+   "alternative rock",
+   "club",
+   "dance"
+  ],
+  "alternative folk": [
+   "contemporary folk"
+  ],
+  "alternative hip hop": [
+   "hip hop"
+  ],
+  "alternative metal": [
+   "metal"
+  ],
+  "alternative pop": [
+   "pop"
+  ],
+  "alternative punk": [
+   "punk rock"
+  ],
+  "alternative r&b": [
+   "contemporary r&b"
+  ],
+  "alternative rock": [
+   "rock"
+  ],
+  "amapiano": [
+   "house"
+  ],
+  "ambient americana": [
+   "ambient"
+  ],
+  "ambient dub": [
+   "chillout"
+  ],
+  "ambient house": [
+   "chillout",
+   "house"
+  ],
+  "ambient plugg": [
+   "plugg"
+  ],
+  "ambient pop": [
+   "pop"
+  ],
+  "ambient techno": [
+   "deep techno"
+  ],
+  "ambient trance": [
+   "chillout"
+  ],
+  "ambrosian chant": [
+   "plainchant"
+  ],
+  "american gamelan": [
+   "gamelan",
+   "modern classical"
+  ],
+  "american primitive guitar": [
+   "contemporary folk"
+  ],
+  "amigacore": [
+   "hardcore techno"
+  ],
+  "anarcho punk": [
+   "punk rock"
+  ],
+  "andean new age": [
+   "new age"
+  ],
+  "anglican chant": [
+   "church music"
+  ],
+  "animal sounds": [
+   "nature sounds"
+  ],
+  "anti folk": [
+   "contemporary folk"
+  ],
+  "aor": [
+   "arena rock"
+  ],
+  "aquacrunk": [
+   "wonky"
+  ],
+  "arabesk rap": [
+   "hip hop"
+  ],
+  "arena rock": [
+   "rock"
+  ],
+  "arrocha": [
+   "brega"
+  ],
+  "arrocha funk": [
+   "funk brasileiro"
+  ],
+  "arrocha sertanejo": [
+   "sertanejo universitario"
+  ],
+  "arrochadeira": [
+   "arrocha"
+  ],
+  "ars antiqua": [
+   "medieval"
+  ],
+  "ars nova": [
+   "medieval"
+  ],
+  "ars subtilior": [
+   "medieval"
+  ],
+  "art pop": [
+   "pop"
+  ],
+  "art punk": [
+   "punk"
+  ],
+  "art rock": [
+   "rock"
+  ],
+  "art song": [
+   "western classical"
+  ],
+  "artcore": [
+   "edm"
+  ],
+  "ashkenazi cantorial music": [
+   "chazzanut"
+  ],
+  "asian rock": [
+   "pluggnb"
+  ],
+  "asmr": [
+   "non music"
+  ],
+  "atmospheric black metal": [
+   "black metal"
+  ],
+  "atmospheric sludge metal": [
+   "post metal",
+   "sludge metal"
+  ],
+  "autonomic": [
+   "minimal drum and bass"
+  ],
+  "avant folk": [
+   "contemporary folk"
+  ],
+  "avant garde": [
+   "classical"
+  ],
+  "avant garde jazz": [
+   "avant garde",
+   "jazz"
+  ],
+  "avant garde metal": [
+   "metal"
+  ],
+  "avant garde pop": [
+   "pop"
+  ],
+  "avant prog": [
+   "avant garde",
+   "experimental rock",
+   "progressive rock"
+  ],
+  "avtorskaya pesnya": [
+   "singer songwriter"
+  ],
+  "bacardi": [
+   "kwaito"
+  ],
+  "bachaton": [
+   "reggaeton"
+  ],
+  "bagatelle": [
+   "western classical"
+  ],
+  "baisha xiyue": [
+   "chinese classical"
+  ],
+  "bakersfield sound": [
+   "country",
+   "honky tonk"
+  ],
+  "balani show": [
+   "edm"
+  ],
+  "balearic beat": [
+   "chillout",
+   "edm"
+  ],
+  "balearic trance": [
+   "chillout",
+   "trance"
+  ],
+  "balinese gamelan": [
+   "gamelan"
+  ],
+  "ballad opera": [
+   "opera"
+  ],
+  "ballet": [
+   "western classical"
+  ],
+  "ballet de cour": [
+   "ballet",
+   "baroque"
+  ],
+  "ballroom house": [
+   "house"
+  ],
+  "baltimore club": [
+   "breakbeat",
+   "house"
+  ],
+  "banda sinaloense": [
+   "brass band",
+   "regional mexicano"
+  ],
+  "baqashot": [
+   "piyyut"
+  ],
+  "barber beats": [
+   "chillout",
+   "vaporwave"
+  ],
+  "bard rock": [
+   "avtorskaya pesnya",
+   "rock"
+  ],
+  "bardcore": [
+   "neo medieval folk"
+  ],
+  "baroque": [
+   "western classical"
+  ],
+  "baroque pop": [
+   "pop"
+  ],
+  "bashment soca": [
+   "soca"
+  ],
+  "bass house": [
+   "house"
+  ],
+  "bassline": [
+   "uk garage"
+  ],
+  "batida": [
+   "kuduro"
+  ],
+  "batidao romantico": [
+   "brega funk"
+  ],
+  "batonebi songs": [
+   "lullaby"
+  ],
+  "battle rap": [
+   "hip hop"
+  ],
+  "battle record": [
+   "sound effects"
+  ],
+  "batucada": [
+   "samba"
+  ],
+  "beach music": [
+   "r&b"
+  ],
+  "beat bolha": [
+   "funk brasileiro"
+  ],
+  "beat bruxaria": [
+   "funk mandelao"
+  ],
+  "beat fino": [
+   "funk brasileiro"
+  ],
+  "beat music": [
+   "pop rock"
+  ],
+  "beat rock": [
+   "new wave",
+   "pop rock"
+  ],
+  "beatdown hardcore": [
+   "hardcore punk"
+  ],
+  "bebop": [
+   "jazz"
+  ],
+  "bedroom pop": [
+   "indie pop"
+  ],
+  "beijing opera": [
+   "chinese opera"
+  ],
+  "belgian techno": [
+   "hardcore techno",
+   "rave",
+   "techno"
+  ],
+  "beneventan chant": [
+   "plainchant"
+  ],
+  "beni": [
+   "marching band"
+  ],
+  "berlin school": [
+   "progressive electronic"
+  ],
+  "bhojpuri pop": [
+   "indian pop"
+  ],
+  "big band": [
+   "jazz"
+  ],
+  "big beat": [
+   "breakbeat"
+  ],
+  "big room house": [
+   "house"
+  ],
+  "big room trance": [
+   "trance"
+  ],
+  "binaural beats": [
+   "electronic",
+   "sound effects"
+  ],
+  "birdsong": [
+   "animal sounds"
+  ],
+  "birmingham sound": [
+   "industrial techno"
+  ],
+  "bit music": [
+   "electronic"
+  ],
+  "bitpop": [
+   "bit music"
+  ],
+  "black 'n' roll": [
+   "black metal"
+  ],
+  "black ambient": [
+   "dark ambient"
+  ],
+  "black noise": [
+   "black metal",
+   "noise"
+  ],
+  "blackened crust": [
+   "crust punk"
+  ],
+  "blackened death metal": [
+   "black metal",
+   "death metal"
+  ],
+  "blackgaze": [
+   "atmospheric black metal"
+  ],
+  "bleep techno": [
+   "techno"
+  ],
+  "blue eyed soul": [
+   "pop",
+   "soul"
+  ],
+  "bluegrass": [
+   "country",
+   "traditional country"
+  ],
+  "bluegrass gospel": [
+   "bluegrass",
+   "gospel"
+  ],
+  "blues rock": [
+   "blues",
+   "rock"
+  ],
+  "bolero beat": [
+   "cancion melodica"
+  ],
+  "bolero son": [
+   "bolero",
+   "son cubano"
+  ],
+  "bomba": [
+   "latin"
+  ],
+  "bongo flava": [
+   "hip hop"
+  ],
+  "boogaloo": [
+   "latin",
+   "r&b"
+  ],
+  "boogie": [
+   "r&b"
+  ],
+  "boogie rock": [
+   "blues rock"
+  ],
+  "boogie woogie": [
+   "blues"
+  ],
+  "boom bap": [
+   "hip hop"
+  ],
+  "bounce": [
+   "southern hip hop"
+  ],
+  "bounce beat": [
+   "go go"
+  ],
+  "bouncy techno": [
+   "happy hardcore",
+   "rave"
+  ],
+  "boyfriend country": [
+   "contemporary country",
+   "country pop"
+  ],
+  "brazilian bass": [
+   "house"
+  ],
+  "brazilian phonk": [
+   "drift phonk",
+   "funk mandelao"
+  ],
+  "break in": [
+   "comedy"
+  ],
+  "breakbeat": [
+   "edm"
+  ],
+  "breakbeat hardcore": [
+   "breakbeat",
+   "hardcore techno",
+   "rave"
+  ],
+  "breakbeat kota": [
+   "breakbeat",
+   "funkot"
+  ],
+  "breakcore": [
+   "hardcore techno"
+  ],
+  "breaks": [
+   "edm"
+  ],
+  "breakstep": [
+   "uk garage"
+  ],
+  "brega calypso": [
+   "brega",
+   "pop"
+  ],
+  "brega funk": [
+   "funk brasileiro",
+   "tecnobrega"
+  ],
+  "briddim": [
+   "brostep"
+  ],
+  "brill building": [
+   "pop"
+  ],
+  "brit funk": [
+   "funk"
+  ],
+  "britcore": [
+   "hardcore hip hop"
+  ],
+  "british blues": [
+   "electric blues"
+  ],
+  "british brass band": [
+   "brass band"
+  ],
+  "british folk rock": [
+   "folk rock"
+  ],
+  "british rhythm & blues": [
+   "r&b",
+   "rock"
+  ],
+  "britpop": [
+   "alternative rock",
+   "pop rock"
+  ],
+  "bro country": [
+   "country pop"
+  ],
+  "broadband noise": [
+   "sound effects"
+  ],
+  "broken beat": [
+   "edm",
+   "electronica"
+  ],
+  "broken transmission": [
+   "vaporwave"
+  ],
+  "brostep": [
+   "dubstep"
+  ],
+  "brutal death metal": [
+   "death metal"
+  ],
+  "brutal prog": [
+   "experimental rock",
+   "progressive rock"
+  ],
+  "bubblegum dance": [
+   "eurodance"
+  ],
+  "bubblegum pop": [
+   "pop"
+  ],
+  "bubbling": [
+   "dancehall",
+   "edm"
+  ],
+  "bubbling house": [
+   "house"
+  ],
+  "buchiage trance": [
+   "hands up"
+  ],
+  "budget rock": [
+   "garage punk"
+  ],
+  "budots": [
+   "edm"
+  ],
+  "bullerengue": [
+   "cumbia"
+  ],
+  "burger highlife": [
+   "highlife"
+  ],
+  "burmese classical": [
+   "southeast asian classical"
+  ],
+  "burmese stereo": [
+   "pop rock"
+  ],
+  "burning spirits": [
+   "hardcore punk"
+  ],
+  "bytebeat": [
+   "bit music"
+  ],
+  "byzantine chant": [
+   "church music"
+  ],
+  "c86": [
+   "indie pop",
+   "jangle pop"
+  ],
+  "ca tru": [
+   "vietnamese classical"
+  ],
+  "cabo zouk": [
+   "zouk"
+  ],
+  "cakewalk": [
+   "ragtime"
+  ],
+  "calipso venezolano": [
+   "calypso"
+  ],
+  "campus folk": [
+   "contemporary folk"
+  ],
+  "cancion melodica": [
+   "pop"
+  ],
+  "candombe beat": [
+   "beat music",
+   "candombe",
+   "rock"
+  ],
+  "cantata": [
+   "western classical"
+  ],
+  "canterbury scene": [
+   "progressive rock"
+  ],
+  "cantonese opera": [
+   "chinese opera"
+  ],
+  "cantopop": [
+   "c pop",
+   "pop"
+  ],
+  "canzona": [
+   "western classical"
+  ],
+  "canzone d'autore": [
+   "singer songwriter"
+  ],
+  "capriccio": [
+   "western classical"
+  ],
+  "carnatic classical": [
+   "indian classical"
+  ],
+  "carnavalito": [
+   "huayno"
+  ],
+  "carranga": [
+   "rhumba",
+   "rumba"
+  ],
+  "celtic chant": [
+   "celtic"
+  ],
+  "celtic electronica": [
+   "celtic",
+   "electronica"
+  ],
+  "celtic metal": [
+   "folk metal"
+  ],
+  "celtic new age": [
+   "celtic",
+   "new age"
+  ],
+  "celtic punk": [
+   "folk punk",
+   "punk rock"
+  ],
+  "celtic rock": [
+   "folk rock"
+  ],
+  "chamame tropical": [
+   "chamame"
+  ],
+  "chamber folk": [
+   "contemporary folk"
+  ],
+  "chamber pop": [
+   "indie pop"
+  ],
+  "changa tuki": [
+   "house"
+  ],
+  "chanson a texte": [
+   "singer songwriter"
+  ],
+  "chanson quebecoise": [
+   "chanson francaise"
+  ],
+  "chanson realiste": [
+   "chanson francaise"
+  ],
+  "chaozhou xianshi": [
+   "jiangnan sizhu"
+  ],
+  "chap hop": [
+   "comedy hip hop"
+  ],
+  "character piece": [
+   "western classical"
+  ],
+  "chicago blues": [
+   "blues",
+   "electric blues"
+  ],
+  "chicago bop": [
+   "chicago drill",
+   "pop rap"
+  ],
+  "chicago drill": [
+   "drill"
+  ],
+  "chicago house": [
+   "house"
+  ],
+  "chicago polka": [
+   "polka"
+  ],
+  "chicago soul": [
+   "soul"
+  ],
+  "chicano rap": [
+   "gangsta rap"
+  ],
+  "chicha": [
+   "cumbia peruana"
+  ],
+  "chillout": [
+   "electronic"
+  ],
+  "chillstep": [
+   "dubstep"
+  ],
+  "chillsynth": [
+   "chillwave",
+   "synthwave"
+  ],
+  "chillwave": [
+   "electronic"
+  ],
+  "chimayche": [
+   "huayno"
+  ],
+  "chinese literati music": [
+   "chinese classical"
+  ],
+  "chinese opera": [
+   "chinese classical"
+  ],
+  "chinese revolutionary opera": [
+   "beijing opera"
+  ],
+  "chipmunk soul": [
+   "hip hop"
+  ],
+  "chiptune": [
+   "bit music"
+  ],
+  "chopped and screwed": [
+   "hip hop"
+  ],
+  "chopper": [
+   "hardcore hip hop"
+  ],
+  "choral symphony": [
+   "symphony"
+  ],
+  "chotis madrileno": [
+   "schottische"
+  ],
+  "christian hardcore": [
+   "hardcore punk"
+  ],
+  "christian hip hop": [
+   "hip hop"
+  ],
+  "christian metal": [
+   "christian rock",
+   "heavy metal"
+  ],
+  "christian rock": [
+   "rock"
+  ],
+  "chuscada": [
+   "huayno"
+  ],
+  "chutney soca": [
+   "chutney",
+   "soca"
+  ],
+  "cilokaq": [
+   "keroncong"
+  ],
+  "cinematic classical": [
+   "contemporary classical"
+  ],
+  "ciranda": [
+   "coco"
+  ],
+  "circus march": [
+   "march"
+  ],
+  "city pop": [
+   "pop"
+  ],
+  "classic blues": [
+   "blues",
+   "vaudeville"
+  ],
+  "classic country": [
+   "country"
+  ],
+  "classic jazz": [
+   "jazz",
+   "traditional pop"
+  ],
+  "classic ragtime": [
+   "ragtime",
+   "western classical"
+  ],
+  "classic rock": [
+   "rock"
+  ],
+  "classical period": [
+   "western classical"
+  ],
+  "close harmony": [
+   "traditional country"
+  ],
+  "cloud rap": [
+   "hip hop"
+  ],
+  "cocktail nation": [
+   "easy listening"
+  ],
+  "coke rap": [
+   "gangsta rap"
+  ],
+  "coldwave": [
+   "new wave",
+   "post punk"
+  ],
+  "colour bass": [
+   "brostep"
+  ],
+  "comedie ballet": [
+   "ballet",
+   "baroque"
+  ],
+  "comedy hip hop": [
+   "comedy",
+   "hip hop"
+  ],
+  "comedy rock": [
+   "comedy",
+   "rock"
+  ],
+  "comfy synth": [
+   "dungeon synth"
+  ],
+  "complextro": [
+   "electro house"
+  ],
+  "concert spiritual": [
+   "spirituals"
+  ],
+  "concerto for orchestra": [
+   "concerto"
+  ],
+  "concerto grosso": [
+   "concerto"
+  ],
+  "conducted improvisation": [
+   "experimental"
+  ],
+  "conscious hip hop": [
+   "hip hop",
+   "political hip hop"
+  ],
+  "contemporary classical": [
+   "modern classical"
+  ],
+  "contemporary country": [
+   "country"
+  ],
+  "contemporary folk": [
+   "folk"
+  ],
+  "contemporary gospel": [
+   "contemporary christian",
+   "gospel"
+  ],
+  "contemporary jazz": [
+   "jazz"
+  ],
+  "contemporary r&b": [
+   "pop",
+   "r&b"
+  ],
+  "contenance angloise": [
+   "medieval",
+   "renaissance"
+  ],
+  "cool jazz": [
+   "jazz"
+  ],
+  "corrido": [
+   "ballad"
+  ],
+  "corrido tumbado": [
+   "sierreno"
+  ],
+  "cosmic country": [
+   "country rock"
+  ],
+  "country and irish": [
+   "country"
+  ],
+  "country blues": [
+   "blues"
+  ],
+  "country boogie": [
+   "traditional country"
+  ],
+  "country folk": [
+   "contemporary folk",
+   "country"
+  ],
+  "country gospel": [
+   "gospel",
+   "traditional country"
+  ],
+  "country pop": [
+   "country",
+   "pop"
+  ],
+  "country rap": [
+   "hip hop"
+  ],
+  "country rock": [
+   "rock"
+  ],
+  "country soul": [
+   "soul"
+  ],
+  "country yodeling": [
+   "traditional country",
+   "yodeling"
+  ],
+  "countrypolitan": [
+   "country pop",
+   "nashville sound"
+  ],
+  "coupe decale": [
+   "edm",
+   "zouglou"
+  ],
+  "cowboy poetry": [
+   "poetry"
+  ],
+  "cowpunk": [
+   "punk"
+  ],
+  "crack rock steady": [
+   "hardcore punk",
+   "skacore"
+  ],
+  "crime jazz": [
+   "jazz"
+  ],
+  "crossbreed": [
+   "darkstep",
+   "hardcore techno"
+  ],
+  "crossover jazz": [
+   "jazz"
+  ],
+  "crossover prog": [
+   "progressive rock"
+  ],
+  "crossover thrash": [
+   "hardcore punk",
+   "thrash metal"
+  ],
+  "cruise": [
+   "edm"
+  ],
+  "crunk": [
+   "hip hop"
+  ],
+  "crunkcore": [
+   "crunk",
+   "post hardcore"
+  ],
+  "crust punk": [
+   "hardcore punk"
+  ],
+  "csardas": [
+   "hungarian folk"
+  ],
+  "cubaton": [
+   "reggaeton"
+  ],
+  "cuddlecore": [
+   "twee pop"
+  ],
+  "cumbia amazonica": [
+   "cumbia peruana"
+  ],
+  "cumbia argentina": [
+   "cumbia"
+  ],
+  "cumbia chilena": [
+   "cumbia"
+  ],
+  "cumbia colombiana": [
+   "cumbia"
+  ],
+  "cumbia mexicana": [
+   "cumbia",
+   "regional mexicano"
+  ],
+  "cumbia nortena mexicana": [
+   "cumbia mexicana"
+  ],
+  "cumbia nortena peruana": [
+   "cumbia peruana"
+  ],
+  "cumbia peruana": [
+   "cumbia"
+  ],
+  "cumbia pop": [
+   "cumbia",
+   "latin pop"
+  ],
+  "cumbia rebajada": [
+   "cumbia sonidera"
+  ],
+  "cumbia salvadorena": [
+   "cumbia"
+  ],
+  "cumbia santafesina": [
+   "cumbia"
+  ],
+  "cumbia sonidera": [
+   "cumbia mexicana"
+  ],
+  "cumbia surena peruana": [
+   "cumbia peruana"
+  ],
+  "cumbia turra": [
+   "cumbia argentina"
+  ],
+  "cumbia villera": [
+   "cumbia argentina"
+  ],
+  "cumbiaton": [
+   "reggaeton"
+  ],
+  "cyber metal": [
+   "industrial metal"
+  ],
+  "cybergrind": [
+   "grindcore"
+  ],
+  "cyberpunk": [
+   "electronic"
+  ],
+  "d beat": [
+   "hardcore punk"
+  ],
+  "dance pop": [
+   "club",
+   "dance",
+   "pop"
+  ],
+  "dance punk": [
+   "post punk"
+  ],
+  "dance punk revival": [
+   "dance punk",
+   "post punk revival"
+  ],
+  "dance rock": [
+   "club",
+   "dance",
+   "rock"
+  ],
+  "dancefloor drum and bass": [
+   "drum and bass"
+  ],
+  "dancehall": [
+   "reggae"
+  ],
+  "dangak": [
+   "korean classical"
+  ],
+  "danmono": [
+   "sokyoku"
+  ],
+  "dansband": [
+   "pop"
+  ],
+  "dansktop": [
+   "pop"
+  ],
+  "dariacore": [
+   "edm"
+  ],
+  "dark ambient": [
+   "ambient",
+   "post industrial"
+  ],
+  "dark disco": [
+   "edm"
+  ],
+  "dark electro": [
+   "ebm",
+   "electro industrial"
+  ],
+  "dark folk": [
+   "neofolk"
+  ],
+  "dark garage": [
+   "uk garage"
+  ],
+  "dark jazz": [
+   "jazz"
+  ],
+  "dark plugg": [
+   "plugg"
+  ],
+  "dark psytrance": [
+   "psytrance"
+  ],
+  "dark wave": [
+   "post punk"
+  ],
+  "darkcore": [
+   "breakbeat hardcore"
+  ],
+  "darkcore edm": [
+   "hardcore techno"
+  ],
+  "darkstep": [
+   "drum and bass"
+  ],
+  "darksynth": [
+   "synthwave"
+  ],
+  "data sonification": [
+   "experimental"
+  ],
+  "death 'n' roll": [
+   "death metal"
+  ],
+  "death doom metal": [
+   "doom metal"
+  ],
+  "death industrial": [
+   "industrial",
+   "power electronics"
+  ],
+  "deathchant hardcore": [
+   "hardcore techno"
+  ],
+  "deathcore": [
+   "death metal",
+   "metalcore"
+  ],
+  "deathgrind": [
+   "death metal",
+   "grindcore"
+  ],
+  "deathrock": [
+   "gothic rock",
+   "punk rock"
+  ],
+  "deathstep": [
+   "brostep"
+  ],
+  "dechovka": [
+   "brass band"
+  ],
+  "deejay": [
+   "reggae"
+  ],
+  "deep drum and bass": [
+   "drum and bass"
+  ],
+  "deep funk": [
+   "funk"
+  ],
+  "deep house": [
+   "house"
+  ],
+  "deep soul": [
+   "soul"
+  ],
+  "deep tech": [
+   "tech house"
+  ],
+  "deep techno": [
+   "techno"
+  ],
+  "delta blues": [
+   "blues",
+   "country blues"
+  ],
+  "dennery segment": [
+   "soca"
+  ],
+  "denpa": [
+   "j pop"
+  ],
+  "depressive black metal": [
+   "black metal"
+  ],
+  "desert blues": [
+   "blues"
+  ],
+  "desert rock": [
+   "stoner rock"
+  ],
+  "detroit techno": [
+   "techno"
+  ],
+  "dhrupad": [
+   "hindustani classical"
+  ],
+  "digicore": [
+   "hip hop"
+  ],
+  "digital cumbia": [
+   "cumbia"
+  ],
+  "digital fusion": [
+   "electronic"
+  ],
+  "digital hardcore": [
+   "hardcore techno",
+   "punk"
+  ],
+  "dirty south": [
+   "hip hop"
+  ],
+  "disco": [
+   "club",
+   "dance",
+   "r&b"
+  ],
+  "disco polo": [
+   "dance pop"
+  ],
+  "dissonant black metal": [
+   "black metal"
+  ],
+  "dissonant death metal": [
+   "technical death metal"
+  ],
+  "diva house": [
+   "house"
+  ],
+  "divertissement": [
+   "western classical"
+  ],
+  "dixieland": [
+   "jazz"
+  ],
+  "doble paso": [
+   "reggaeton"
+  ],
+  "dobrado": [
+   "march"
+  ],
+  "dongjing": [
+   "chinese classical"
+  ],
+  "donk": [
+   "hard house"
+  ],
+  "donosti sound": [
+   "indie pop",
+   "pop rock"
+  ],
+  "doo wop": [
+   "r&b"
+  ],
+  "doomcore": [
+   "hardcore techno"
+  ],
+  "doomgaze": [
+   "post metal"
+  ],
+  "doskpop": [
+   "spacesynth"
+  ],
+  "downtempo": [
+   "chillout"
+  ],
+  "downtempo deathcore": [
+   "metalcore"
+  ],
+  "dream pop": [
+   "indie rock"
+  ],
+  "dream trance": [
+   "trance"
+  ],
+  "dreampunk": [
+   "vaporwave"
+  ],
+  "dreamwave": [
+   "synthwave"
+  ],
+  "drift phonk": [
+   "electronic"
+  ],
+  "drill": [
+   "hip hop"
+  ],
+  "drill and bass": [
+   "idm"
+  ],
+  "drone": [
+   "experimental"
+  ],
+  "drone metal": [
+   "metal"
+  ],
+  "drum and bass": [
+   "edm"
+  ],
+  "drum and bugle corps": [
+   "marching band"
+  ],
+  "drumfunk": [
+   "drum and bass"
+  ],
+  "drumless hip hop": [
+   "hip hop"
+  ],
+  "drumline": [
+   "marching band"
+  ],
+  "drumstep": [
+   "brostep",
+   "drum and bass"
+  ],
+  "dub poetry": [
+   "roots reggae"
+  ],
+  "dub techno": [
+   "deep techno"
+  ],
+  "dubstyle": [
+   "hardstyle"
+  ],
+  "dubwise": [
+   "drum and bass"
+  ],
+  "dunedin sound": [
+   "indie rock"
+  ],
+  "dungeon chip": [
+   "bit music",
+   "dungeon synth"
+  ],
+  "dungeon rap": [
+   "memphis rap"
+  ],
+  "dungeon sound": [
+   "dubstep"
+  ],
+  "dungeon synth": [
+   "electronic"
+  ],
+  "duranguense": [
+   "regional mexicano"
+  ],
+  "dutch house": [
+   "electro house"
+  ],
+  "eai": [
+   "electroacoustic",
+   "free improvisation"
+  ],
+  "early hardstyle": [
+   "hardstyle"
+  ],
+  "easycore": [
+   "metalcore",
+   "pop punk"
+  ],
+  "ebm": [
+   "edm",
+   "post industrial"
+  ],
+  "eccojams": [
+   "vaporwave"
+  ],
+  "edm": [
+   "club",
+   "dance",
+   "electronic"
+  ],
+  "electric blues": [
+   "blues"
+  ],
+  "electric texas blues": [
+   "electric blues",
+   "texas blues"
+  ],
+  "electro": [
+   "edm"
+  ],
+  "electro disco": [
+   "disco",
+   "edm"
+  ],
+  "electro funk": [
+   "funk"
+  ],
+  "electro house": [
+   "house"
+  ],
+  "electro industrial": [
+   "electronic",
+   "post industrial"
+  ],
+  "electro latino": [
+   "edm"
+  ],
+  "electro swing": [
+   "edm"
+  ],
+  "electro trance": [
+   "trance"
+  ],
+  "electroacoustic": [
+   "contemporary classical",
+   "electronic",
+   "experimental"
+  ],
+  "electroclash": [
+   "edm"
+  ],
+  "electronic rock": [
+   "electronic",
+   "rock"
+  ],
+  "electronica": [
+   "electronic"
+  ],
+  "electronicore": [
+   "metalcore",
+   "post hardcore"
+  ],
+  "electropunk": [
+   "electronic rock",
+   "punk"
+  ],
+  "electrotango": [
+   "edm"
+  ],
+  "eleki": [
+   "surf rock"
+  ],
+  "eletrofunk": [
+   "funk brasileiro",
+   "house"
+  ],
+  "embolada": [
+   "coco",
+   "repente"
+  ],
+  "emo": [
+   "alternative rock",
+   "punk"
+  ],
+  "emo pop": [
+   "alternative rock",
+   "emo"
+  ],
+  "emo rap": [
+   "hip hop"
+  ],
+  "emocore": [
+   "emo",
+   "post hardcore"
+  ],
+  "emoviolence": [
+   "screamo"
+  ],
+  "english pastoral school": [
+   "western classical"
+  ],
+  "epic collage": [
+   "electronic",
+   "sound collage"
+  ],
+  "epic doom metal": [
+   "doom metal"
+  ],
+  "epic house": [
+   "progressive house"
+  ],
+  "ethereal wave": [
+   "dark wave",
+   "post punk"
+  ],
+  "ethio jazz": [
+   "jazz"
+  ],
+  "etude": [
+   "western classical"
+  ],
+  "euphoric hardstyle": [
+   "hardstyle"
+  ],
+  "euro disco": [
+   "disco"
+  ],
+  "euro house": [
+   "house"
+  ],
+  "euro trance": [
+   "trance"
+  ],
+  "eurobeat": [
+   "edm"
+  ],
+  "eurodance": [
+   "edm"
+  ],
+  "europop": [
+   "pop"
+  ],
+  "euskal kantagintza berria": [
+   "singer songwriter"
+  ],
+  "exotica": [
+   "easy listening"
+  ],
+  "experimental big band": [
+   "avant garde jazz"
+  ],
+  "experimental electronic": [
+   "electronic",
+   "experimental"
+  ],
+  "experimental hip hop": [
+   "experimental",
+   "hip hop"
+  ],
+  "experimental rock": [
+   "experimental",
+   "rock"
+  ],
+  "expressionism": [
+   "modern classical"
+  ],
+  "extratone": [
+   "speedcore"
+  ],
+  "fado de coimbra": [
+   "fado"
+  ],
+  "fantasia": [
+   "western classical"
+  ],
+  "festejo": [
+   "musica criolla"
+  ],
+  "festival progressive house": [
+   "house"
+  ],
+  "festival trap": [
+   "trap edm"
+  ],
+  "fidget house": [
+   "electro house"
+  ],
+  "field recording": [
+   "non music"
+  ],
+  "fife and drum": [
+   "marching band"
+  ],
+  "fife and drum blues": [
+   "blues"
+  ],
+  "filin": [
+   "bolero"
+  ],
+  "flamenco": [
+   "latin"
+  ],
+  "flamenco jazz": [
+   "jazz",
+   "nuevo flamenco"
+  ],
+  "flamenco pop": [
+   "flamenco",
+   "pop"
+  ],
+  "flashcore": [
+   "experimental electronic"
+  ],
+  "flex dance music": [
+   "dancehall",
+   "edm"
+  ],
+  "florida breaks": [
+   "breakbeat"
+  ],
+  "fm synthesis": [
+   "bit music"
+  ],
+  "folk metal": [
+   "metal"
+  ],
+  "folk pop": [
+   "contemporary folk",
+   "pop"
+  ],
+  "folk punk": [
+   "punk"
+  ],
+  "folk rock": [
+   "rock"
+  ],
+  "folkhop": [
+   "bhangra"
+  ],
+  "folktronica": [
+   "electronica"
+  ],
+  "fon leb": [
+   "thai classical"
+  ],
+  "footwork jungle": [
+   "drum and bass",
+   "footwork"
+  ],
+  "forest psytrance": [
+   "psytrance"
+  ],
+  "forro de favela": [
+   "forro eletronico"
+  ],
+  "forro eletronico": [
+   "forro"
+  ],
+  "forro universitario": [
+   "forro"
+  ],
+  "frapcore": [
+   "hardcore techno"
+  ],
+  "frat rap": [
+   "pop rap"
+  ],
+  "frat rock": [
+   "garage rock"
+  ],
+  "freak folk": [
+   "psychedelic folk"
+  ],
+  "freakbeat": [
+   "beat music",
+   "garage rock"
+  ],
+  "free car music": [
+   "drill"
+  ],
+  "free folk": [
+   "psychedelic folk"
+  ],
+  "free funk": [
+   "avant garde jazz",
+   "jazz funk"
+  ],
+  "free improvisation": [
+   "experimental"
+  ],
+  "free jazz": [
+   "avant garde jazz"
+  ],
+  "free tekno": [
+   "hard techno",
+   "rave"
+  ],
+  "freestyle": [
+   "dance pop",
+   "edm"
+  ],
+  "french electro": [
+   "electro house"
+  ],
+  "french house": [
+   "house"
+  ],
+  "frenchcore": [
+   "hardcore techno"
+  ],
+  "frevo cancao": [
+   "frevo"
+  ],
+  "frevo de bloco": [
+   "frevo"
+  ],
+  "frevo de rua": [
+   "frevo"
+  ],
+  "frevo eletrico": [
+   "frevo"
+  ],
+  "fugue": [
+   "western classical"
+  ],
+  "full on": [
+   "psytrance"
+  ],
+  "funeral doom metal": [
+   "doom metal"
+  ],
+  "funeral march": [
+   "march"
+  ],
+  "funk automotivo": [
+   "funk mandelao"
+  ],
+  "funk brasileiro": [
+   "club",
+   "dance"
+  ],
+  "funk carioca": [
+   "funk brasileiro"
+  ],
+  "funk consciente": [
+   "funk brasileiro"
+  ],
+  "funk de bh": [
+   "funk brasileiro"
+  ],
+  "funk mandelao": [
+   "funk brasileiro"
+  ],
+  "funk melody": [
+   "dance pop",
+   "funk brasileiro"
+  ],
+  "funk metal": [
+   "alternative metal",
+   "funk rock"
+  ],
+  "funk ostentacao": [
+   "funk carioca"
+  ],
+  "funk proibidao": [
+   "funk carioca"
+  ],
+  "funk rock": [
+   "rock"
+  ],
+  "funknejo": [
+   "funk brasileiro",
+   "sertanejo universitario"
+  ],
+  "funkot": [
+   "edm"
+  ],
+  "funktronica": [
+   "electronica"
+  ],
+  "funky breaks": [
+   "breakbeat"
+  ],
+  "funky house": [
+   "house"
+  ],
+  "future bounce": [
+   "future house"
+  ],
+  "future core": [
+   "j core",
+   "kawaii future bass",
+   "uk hardcore"
+  ],
+  "future funk": [
+   "house",
+   "vaporwave"
+  ],
+  "future garage": [
+   "uk garage"
+  ],
+  "future house": [
+   "house"
+  ],
+  "future rave": [
+   "edm"
+  ],
+  "future riddim": [
+   "riddim dubstep"
+  ],
+  "futurepop": [
+   "ebm",
+   "synth pop"
+  ],
+  "futurism": [
+   "experimental",
+   "modern classical"
+  ],
+  "g funk": [
+   "funk",
+   "gangsta rap"
+  ],
+  "g house": [
+   "house"
+  ],
+  "gabber": [
+   "hardcore techno"
+  ],
+  "gagok": [
+   "jeongak"
+  ],
+  "gallican chant": [
+   "plainchant"
+  ],
+  "gamelan": [
+   "southeast asian classical"
+  ],
+  "gamelan angklung": [
+   "balinese gamelan"
+  ],
+  "gamelan beleganjur": [
+   "balinese gamelan"
+  ],
+  "gamelan degung": [
+   "gamelan"
+  ],
+  "gamelan gender wayang": [
+   "balinese gamelan"
+  ],
+  "gamelan gong gede": [
+   "balinese gamelan"
+  ],
+  "gamelan gong kebyar": [
+   "balinese gamelan"
+  ],
+  "gamelan jegog": [
+   "balinese gamelan"
+  ],
+  "gamelan joged bumbung": [
+   "gamelan"
+  ],
+  "gamelan salendro": [
+   "gamelan"
+  ],
+  "gamelan sekaten": [
+   "gamelan"
+  ],
+  "gamelan selunding": [
+   "balinese gamelan"
+  ],
+  "gamelan semar pegulingan": [
+   "balinese gamelan"
+  ],
+  "gamelan siteran": [
+   "gamelan"
+  ],
+  "gamelan surakarta": [
+   "javanese gamelan"
+  ],
+  "gangsta rap": [
+   "hardcore hip hop"
+  ],
+  "garage house": [
+   "house"
+  ],
+  "garage psych": [
+   "garage rock",
+   "psychedelic rock"
+  ],
+  "garage punk": [
+   "garage rock",
+   "punk rock"
+  ],
+  "garage rock": [
+   "rock"
+  ],
+  "garage rock revival": [
+   "garage rock",
+   "indie rock"
+  ],
+  "geek rock": [
+   "alternative rock"
+  ],
+  "genero chico": [
+   "zarzuela"
+  ],
+  "genero grande": [
+   "zarzuela"
+  ],
+  "genge": [
+   "hip hop"
+  ],
+  "gengetone": [
+   "genge"
+  ],
+  "ghetto funk": [
+   "glitch hop edm"
+  ],
+  "ghetto house": [
+   "house"
+  ],
+  "ghettotech": [
+   "ghetto house"
+  ],
+  "glam metal": [
+   "glam",
+   "hard rock",
+   "metal"
+  ],
+  "glam punk": [
+   "glam rock",
+   "punk"
+  ],
+  "glam rock": [
+   "glam",
+   "rock"
+  ],
+  "glitch": [
+   "experimental electronic"
+  ],
+  "glitch hop": [
+   "edm",
+   "glitch",
+   "hip hop"
+  ],
+  "glitch hop edm": [
+   "edm"
+  ],
+  "glitch pop": [
+   "indietronica",
+   "pop"
+  ],
+  "go go": [
+   "funk"
+  ],
+  "goa trance": [
+   "psytrance"
+  ],
+  "gommance": [
+   "dancehall"
+  ],
+  "goregrind": [
+   "grindcore"
+  ],
+  "gorenoise": [
+   "goregrind",
+   "harsh noise",
+   "noisecore"
+  ],
+  "gospel house": [
+   "house"
+  ],
+  "gospel hymn": [
+   "gospel"
+  ],
+  "gospel reggae": [
+   "gospel",
+   "reggae"
+  ],
+  "gothic country": [
+   "alternative country",
+   "gothic"
+  ],
+  "gothic metal": [
+   "metal"
+  ],
+  "gothic rock": [
+   "alternative rock",
+   "post punk"
+  ],
+  "gqom": [
+   "house"
+  ],
+  "grand opera": [
+   "opera",
+   "romantic classical"
+  ],
+  "graphical sound": [
+   "electronic",
+   "experimental"
+  ],
+  "grebo": [
+   "alternative dance"
+  ],
+  "gregorian chant": [
+   "plainchant"
+  ],
+  "grime": [
+   "edm"
+  ],
+  "grindcore": [
+   "hardcore punk"
+  ],
+  "group sounds": [
+   "beat music",
+   "kayokyoku"
+  ],
+  "grunge": [
+   "alternative rock"
+  ],
+  "grupera": [
+   "regional mexicano"
+  ],
+  "guaguanco": [
+   "rumba cubana"
+  ],
+  "guangdong yinyue": [
+   "sizhu music"
+  ],
+  "guaracha edm": [
+   "tribal house"
+  ],
+  "gufeng": [
+   "c pop"
+  ],
+  "guggenmusik": [
+   "marching band"
+  ],
+  "guitarrada": [
+   "lambada"
+  ],
+  "gumbe": [
+   "zouk"
+  ],
+  "guoyue": [
+   "classical"
+  ],
+  "gypsy jazz": [
+   "jazz"
+  ],
+  "gypsy punk": [
+   "punk rock"
+  ],
+  "halftime": [
+   "drum and bass"
+  ],
+  "hamburger schule": [
+   "indie rock"
+  ],
+  "hands up": [
+   "euro trance"
+  ],
+  "haozi": [
+   "work song"
+  ],
+  "happy hardcore": [
+   "hardcore techno"
+  ],
+  "hard beat": [
+   "new beat"
+  ],
+  "hard bop": [
+   "bebop"
+  ],
+  "hard drum": [
+   "edm"
+  ],
+  "hard house": [
+   "house"
+  ],
+  "hard nrg": [
+   "trance"
+  ],
+  "hard renaissance": [
+   "artcore",
+   "hardcore techno"
+  ],
+  "hard rock": [
+   "rock"
+  ],
+  "hard techno": [
+   "techno"
+  ],
+  "hard trance": [
+   "trance"
+  ],
+  "hard trap": [
+   "trap edm"
+  ],
+  "hardbag": [
+   "diva house",
+   "euro house"
+  ],
+  "hardcore breaks": [
+   "breakbeat hardcore"
+  ],
+  "hardcore hip hop": [
+   "hip hop"
+  ],
+  "hardcore punk": [
+   "punk rock"
+  ],
+  "hardcore techno": [
+   "edm"
+  ],
+  "hardgroove techno": [
+   "techno"
+  ],
+  "hardstep": [
+   "drum and bass"
+  ],
+  "hardtekk": [
+   "edm"
+  ],
+  "hardvapour": [
+   "edm",
+   "vaporwave"
+  ],
+  "hardwave": [
+   "wave"
+  ],
+  "harsh noise": [
+   "noise"
+  ],
+  "harsh noise wall": [
+   "harsh noise"
+  ],
+  "hat tuong": [
+   "musical",
+   "vietnamese classical"
+  ],
+  "heartland rock": [
+   "rock"
+  ],
+  "heaven trap": [
+   "trap edm"
+  ],
+  "heavy metal": [
+   "metal"
+  ],
+  "heavy psych": [
+   "hard rock",
+   "psychedelic rock"
+  ],
+  "henan opera": [
+   "chinese opera"
+  ],
+  "hexd": [
+   "electronic"
+  ],
+  "hi nrg": [
+   "electro disco"
+  ],
+  "hi tech": [
+   "dark psytrance"
+  ],
+  "hi tech full on": [
+   "trance"
+  ],
+  "hill country blues": [
+   "country blues"
+  ],
+  "hindustani classical": [
+   "indian classical"
+  ],
+  "hip hop soul": [
+   "contemporary r&b"
+  ],
+  "hip house": [
+   "hip hop",
+   "house"
+  ],
+  "hipco": [
+   "hip hop"
+  ],
+  "hiplife": [
+   "hip hop"
+  ],
+  "holy minimalism": [
+   "minimalism"
+  ],
+  "honky tonk": [
+   "country"
+  ],
+  "honkyoku": [
+   "japanese classical"
+  ],
+  "horror punk": [
+   "punk rock"
+  ],
+  "horrorcore": [
+   "hip hop"
+  ],
+  "hot rod music": [
+   "surf"
+  ],
+  "house": [
+   "edm"
+  ],
+  "huapango": [
+   "regional mexicano"
+  ],
+  "humppa": [
+   "schlager"
+  ],
+  "hyangak": [
+   "korean classical"
+  ],
+  "hybrid trap": [
+   "trap edm"
+  ],
+  "hyper techno": [
+   "rave"
+  ],
+  "hypertechno": [
+   "edm"
+  ],
+  "hyphy": [
+   "hip hop"
+  ],
+  "hypnagogic pop": [
+   "neo psychedelia"
+  ],
+  "iavnana": [
+   "batonebi songs"
+  ],
+  "idm": [
+   "edm"
+  ],
+  "idol kayo": [
+   "kayokyoku"
+  ],
+  "illbient": [
+   "electronic"
+  ],
+  "impressionism": [
+   "modern classical"
+  ],
+  "impromptu": [
+   "western classical"
+  ],
+  "indeterminacy": [
+   "experimental"
+  ],
+  "indian classical": [
+   "classical"
+  ],
+  "indian pop": [
+   "pop"
+  ],
+  "indie folk": [
+   "contemporary folk"
+  ],
+  "indie pop": [
+   "pop"
+  ],
+  "indie rock": [
+   "alternative rock"
+  ],
+  "indie surf": [
+   "indie rock",
+   "surf"
+  ],
+  "indietronica": [
+   "electronica"
+  ],
+  "indo jazz": [
+   "jazz"
+  ],
+  "indorock": [
+   "rock and roll"
+  ],
+  "industrial": [
+   "experimental"
+  ],
+  "industrial hardcore": [
+   "hardcore techno",
+   "post industrial"
+  ],
+  "industrial hip hop": [
+   "experimental hip hop",
+   "post industrial"
+  ],
+  "industrial metal": [
+   "metal",
+   "post industrial"
+  ],
+  "industrial musical": [
+   "musical"
+  ],
+  "industrial rock": [
+   "post industrial",
+   "rock"
+  ],
+  "industrial techno": [
+   "post industrial",
+   "techno"
+  ],
+  "instrumental hip hop": [
+   "hip hop",
+   "instrumental"
+  ],
+  "instrumental jazz": [
+   "instrumental",
+   "jazz"
+  ],
+  "instrumental rock": [
+   "instrumental",
+   "rock"
+  ],
+  "integral serialism": [
+   "serialism"
+  ],
+  "interview": [
+   "spoken word"
+  ],
+  "islamic modal music": [
+   "classical"
+  ],
+  "italo dance": [
+   "eurodance"
+  ],
+  "italo disco": [
+   "electro disco"
+  ],
+  "italo house": [
+   "house"
+  ],
+  "j core": [
+   "hardcore techno"
+  ],
+  "j euro": [
+   "eurobeat",
+   "j pop"
+  ],
+  "j rock": [
+   "alternative rock"
+  ],
+  "jackin house": [
+   "house"
+  ],
+  "jam band": [
+   "rock"
+  ],
+  "jamaican ska": [
+   "ska"
+  ],
+  "jamgrass": [
+   "jam band",
+   "progressive bluegrass"
+  ],
+  "jangle pop": [
+   "alternative rock",
+   "pop rock"
+  ],
+  "javanese gamelan": [
+   "gamelan"
+  ],
+  "jawaiian": [
+   "pacific reggae"
+  ],
+  "jazz blues": [
+   "blues",
+   "jazz"
+  ],
+  "jazz funk": [
+   "funk",
+   "jazz"
+  ],
+  "jazz fusion": [
+   "jazz"
+  ],
+  "jazz house": [
+   "house"
+  ],
+  "jazz mugham": [
+   "modal jazz"
+  ],
+  "jazz poetry": [
+   "jazz"
+  ],
+  "jazz pop": [
+   "pop"
+  ],
+  "jazz rap": [
+   "hip hop"
+  ],
+  "jazz rock": [
+   "rock"
+  ],
+  "jeongak": [
+   "korean classical"
+  ],
+  "jerk": [
+   "hip hop"
+  ],
+  "jerk rap": [
+   "hyphy"
+  ],
+  "jersey club rap": [
+   "hip hop"
+  ],
+  "jersey drill": [
+   "drill"
+  ],
+  "jersey sound": [
+   "garage house"
+  ],
+  "jesus music": [
+   "contemporary christian"
+  ],
+  "jiangnan sizhu": [
+   "sizhu music"
+  ],
+  "jovem guarda": [
+   "beat music"
+  ],
+  "jubilee": [
+   "barbershop",
+   "gospel"
+  ],
+  "jug band": [
+   "blues"
+  ],
+  "juke": [
+   "ghetto house"
+  ],
+  "jump blues": [
+   "blues"
+  ],
+  "jump up": [
+   "drum and bass"
+  ],
+  "jungle": [
+   "drum and bass"
+  ],
+  "jungle dutch": [
+   "breakbeat kota"
+  ],
+  "jungle techno": [
+   "breakbeat hardcore"
+  ],
+  "kacapi suling": [
+   "southeast asian classical"
+  ],
+  "kai": [
+   "central asian throat singing"
+  ],
+  "kakawin": [
+   "southeast asian classical"
+  ],
+  "kalon'ny fahiny": [
+   "operetta"
+  ],
+  "kawaii future bass": [
+   "future bass"
+  ],
+  "kawaii metal": [
+   "metal"
+  ],
+  "kayokyoku": [
+   "pop"
+  ],
+  "keller synth": [
+   "dungeon synth"
+  ],
+  "kete": [
+   "classical"
+  ],
+  "khrueang sai": [
+   "thai classical"
+  ],
+  "khyal": [
+   "hindustani classical"
+  ],
+  "klasik": [
+   "hindustani classical"
+  ],
+  "kleinkunst": [
+   "singer songwriter"
+  ],
+  "kliningan": [
+   "jaipongan"
+  ],
+  "konnakol": [
+   "carnatic classical"
+  ],
+  "konsrock": [
+   "rock"
+  ],
+  "koplo": [
+   "dangdut"
+  ],
+  "korean ballad": [
+   "pop"
+  ],
+  "korean revolutionary opera": [
+   "beijing opera"
+  ],
+  "krautrock": [
+   "experimental rock"
+  ],
+  "kreyol djaz": [
+   "jazz"
+  ],
+  "krushclub": [
+   "edm",
+   "hexd"
+  ],
+  "kuduro": [
+   "edm"
+  ],
+  "kulintang": [
+   "southeast asian classical"
+  ],
+  "kumiuta": [
+   "sokyoku"
+  ],
+  "kunqu": [
+   "chinese opera"
+  ],
+  "kwaito": [
+   "house"
+  ],
+  "kwassa kwassa": [
+   "soukous"
+  ],
+  "kwela": [
+   "marabi"
+  ],
+  "lando": [
+   "musica criolla"
+  ],
+  "langgam jawa": [
+   "keroncong"
+  ],
+  "latin ballad": [
+   "latin pop"
+  ],
+  "latin disco": [
+   "disco",
+   "latin"
+  ],
+  "latin funk": [
+   "funk",
+   "latin"
+  ],
+  "latin house": [
+   "house",
+   "latin"
+  ],
+  "latin jazz": [
+   "jazz",
+   "latin"
+  ],
+  "latin pop": [
+   "latin",
+   "pop"
+  ],
+  "latin rock": [
+   "latin",
+   "rock"
+  ],
+  "latin soul": [
+   "latin",
+   "soul"
+  ],
+  "lecture": [
+   "spoken word"
+  ],
+  "leftfield": [
+   "electronic"
+  ],
+  "lied": [
+   "art song"
+  ],
+  "liedermacher": [
+   "singer songwriter"
+  ],
+  "liquid funk": [
+   "drum and bass"
+  ],
+  "liquid riddim": [
+   "riddim dubstep"
+  ],
+  "livetronica": [
+   "electronica",
+   "jam band"
+  ],
+  "lo fi hip hop": [
+   "chillout",
+   "hip hop"
+  ],
+  "lo fi house": [
+   "deep house",
+   "outsider house"
+  ],
+  "lolicore": [
+   "breakcore"
+  ],
+  "loner folk": [
+   "contemporary folk"
+  ],
+  "loud kei": [
+   "visual kei"
+  ],
+  "louisiana blues": [
+   "blues"
+  ],
+  "lounge": [
+   "easy listening"
+  ],
+  "lovers rock": [
+   "reggae"
+  ],
+  "lowend": [
+   "hip hop"
+  ],
+  "lowercase": [
+   "reductionism"
+  ],
+  "machine rock": [
+   "industrial rock"
+  ],
+  "mad": [
+   "plunderphonics"
+  ],
+  "madchester": [
+   "alternative rock",
+   "neo psychedelia"
+  ],
+  "madrigal": [
+   "western classical"
+  ],
+  "mafioso rap": [
+   "gangsta rap"
+  ],
+  "mahraganat": [
+   "shaabi"
+  ],
+  "mainstream rock": [
+   "rock"
+  ],
+  "makina": [
+   "hard techno"
+  ],
+  "malay gamelan": [
+   "gamelan"
+  ],
+  "mallsoft": [
+   "lounge",
+   "vaporwave"
+  ],
+  "malouf": [
+   "andalusian classical"
+  ],
+  "maloya electronique": [
+   "electronic",
+   "maloya"
+  ],
+  "maloya elektrik": [
+   "maloya"
+  ],
+  "mambo urbano": [
+   "merengue"
+  ],
+  "mandopop": [
+   "c pop"
+  ],
+  "manila sound": [
+   "pop rock"
+  ],
+  "manyao": [
+   "edm",
+   "italo dance"
+  ],
+  "mariachi": [
+   "regional mexicano"
+  ],
+  "marinera": [
+   "musica criolla"
+  ],
+  "martial industrial": [
+   "post industrial"
+  ],
+  "mashcore": [
+   "breakcore"
+  ],
+  "mass": [
+   "church music"
+  ],
+  "math pop": [
+   "indie rock",
+   "math rock"
+  ],
+  "math rock": [
+   "rock"
+  ],
+  "mathcore": [
+   "metalcore"
+  ],
+  "mbaqanga": [
+   "marabi"
+  ],
+  "medieval lyric poetry": [
+   "medieval"
+  ],
+  "medieval metal": [
+   "folk metal"
+  ],
+  "medieval rock": [
+   "folk rock"
+  ],
+  "mega funk": [
+   "brazilian bass",
+   "funk brasileiro"
+  ],
+  "meiji shinkyoku": [
+   "japanese classical"
+  ],
+  "melbourne bounce": [
+   "electro house"
+  ],
+  "melodic black metal": [
+   "black metal"
+  ],
+  "melodic death metal": [
+   "death metal"
+  ],
+  "melodic dubstep": [
+   "dubstep"
+  ],
+  "melodic hardcore": [
+   "hardcore punk"
+  ],
+  "melodic house": [
+   "house"
+  ],
+  "melodic metalcore": [
+   "metalcore"
+  ],
+  "melodic techno": [
+   "techno"
+  ],
+  "melodic trance": [
+   "trance"
+  ],
+  "melodie": [
+   "art song"
+  ],
+  "merecumbe": [
+   "cumbia",
+   "merengue"
+  ],
+  "merengue tipico": [
+   "merengue"
+  ],
+  "merenhouse": [
+   "merengue"
+  ],
+  "merseybeat": [
+   "beat music"
+  ],
+  "metal": [
+   "rock"
+  ],
+  "metalcore": [
+   "hardcore punk"
+  ],
+  "miami bass": [
+   "club",
+   "dance",
+   "hip hop"
+  ],
+  "microfunk": [
+   "minimal drum and bass"
+  ],
+  "microhouse": [
+   "house"
+  ],
+  "microsound": [
+   "experimental electronic"
+  ],
+  "microtonal classical": [
+   "western classical"
+  ],
+  "midwest emo": [
+   "emo",
+   "indie rock"
+  ],
+  "miejski folk": [
+   "rock"
+  ],
+  "military cadence": [
+   "work song"
+  ],
+  "minatory": [
+   "deathstep"
+  ],
+  "mincecore": [
+   "grindcore",
+   "hardcore punk"
+  ],
+  "minimal drum and bass": [
+   "drum and bass"
+  ],
+  "minimal synth": [
+   "minimal wave"
+  ],
+  "minimal techno": [
+   "techno"
+  ],
+  "minimalism": [
+   "modern classical"
+  ],
+  "minneapolis sound": [
+   "funk rock",
+   "synth funk"
+  ],
+  "mobb music": [
+   "hip hop"
+  ],
+  "mod": [
+   "rock"
+  ],
+  "mod revival": [
+   "mod",
+   "punk"
+  ],
+  "moda de viola": [
+   "sertanejo raiz"
+  ],
+  "modal jazz": [
+   "jazz"
+  ],
+  "modern classical": [
+   "western classical"
+  ],
+  "modern creative": [
+   "experimental"
+  ],
+  "modern hardtek": [
+   "rave"
+  ],
+  "modern laiko": [
+   "laiko"
+  ],
+  "moe song": [
+   "denpa"
+  ],
+  "monodrama": [
+   "opera"
+  ],
+  "mood kayo": [
+   "kayokyoku"
+  ],
+  "moogsploitation": [
+   "electronic"
+  ],
+  "moombahton": [
+   "edm"
+  ],
+  "mor lam sing": [
+   "mor lam"
+  ],
+  "motet": [
+   "western classical"
+  ],
+  "motown": [
+   "pop soul"
+  ],
+  "movimiento alterado": [
+   "narcocorrido"
+  ],
+  "mozarabic chant": [
+   "plainchant"
+  ],
+  "mugham": [
+   "islamic modal music"
+  ],
+  "murga uruguaya": [
+   "murga"
+  ],
+  "musica cebolla": [
+   "cancion melodica"
+  ],
+  "musica de intervencao": [
+   "singer songwriter"
+  ],
+  "musica festera": [
+   "march"
+  ],
+  "musique concrete": [
+   "electroacoustic",
+   "modern classical"
+  ],
+  "muzikat dika'on": [
+   "muzika mizrahit"
+  ],
+  "muziki wa dansi": [
+   "soukous"
+  ],
+  "nanguan": [
+   "chinese classical"
+  ],
+  "narcocorrido": [
+   "banda sinaloense",
+   "corrido",
+   "norteno"
+  ],
+  "nashville sound": [
+   "country"
+  ],
+  "native american new age": [
+   "new age"
+  ],
+  "nature sounds": [
+   "field recording"
+  ],
+  "nederbeat": [
+   "beat music",
+   "nederpop"
+  ],
+  "nederpop": [
+   "pop"
+  ],
+  "neo acoustic": [
+   "indie pop",
+   "jangle pop"
+  ],
+  "neo bop": [
+   "hard bop"
+  ],
+  "neo city pop": [
+   "city pop"
+  ],
+  "neo grime": [
+   "grime",
+   "wave"
+  ],
+  "neo kyma": [
+   "entekhno"
+  ],
+  "neo medieval folk": [
+   "folk"
+  ],
+  "neo progressive rock": [
+   "progressive rock"
+  ],
+  "neo psychedelia": [
+   "psychedelic rock"
+  ],
+  "neo rockabilly": [
+   "rockabilly"
+  ],
+  "neo soul": [
+   "soul"
+  ],
+  "neo traditional country": [
+   "contemporary country"
+  ],
+  "neoclassical dark wave": [
+   "dark wave"
+  ],
+  "neoclassical metal": [
+   "metal"
+  ],
+  "neoclassical new age": [
+   "new age"
+  ],
+  "neoclassicism": [
+   "modern classical"
+  ],
+  "neocrust": [
+   "crust punk"
+  ],
+  "neofolk": [
+   "contemporary folk"
+  ],
+  "neofolklore": [
+   "contemporary folk"
+  ],
+  "neon pop punk": [
+   "electronic rock",
+   "pop punk",
+   "pop rock"
+  ],
+  "neoperreo": [
+   "reggaeton"
+  ],
+  "neoromanticism": [
+   "contemporary classical"
+  ],
+  "nerdcore": [
+   "hip hop"
+  ],
+  "nerdcore techno": [
+   "edm"
+  ],
+  "neue deutsche harte": [
+   "alternative metal",
+   "industrial metal"
+  ],
+  "neue deutsche todeskunst": [
+   "dark wave"
+  ],
+  "neue deutsche welle": [
+   "new wave",
+   "punk rock"
+  ],
+  "neurofunk": [
+   "drum and bass"
+  ],
+  "neurohop": [
+   "glitch hop edm"
+  ],
+  "new beat": [
+   "ebm"
+  ],
+  "new jack swing": [
+   "contemporary r&b"
+  ],
+  "new jazz": [
+   "trap"
+  ],
+  "new mexico music": [
+   "latin"
+  ],
+  "new orleans blues": [
+   "louisiana blues"
+  ],
+  "new rave": [
+   "alternative dance",
+   "indie rock"
+  ],
+  "new romantic": [
+   "new wave"
+  ],
+  "new wave": [
+   "rock"
+  ],
+  "new york drill": [
+   "drill"
+  ],
+  "night full on": [
+   "full on"
+  ],
+  "nightcore": [
+   "electronic"
+  ],
+  "nintendocore": [
+   "hardcore punk"
+  ],
+  "nitzhonot": [
+   "goa trance"
+  ],
+  "no melody trap": [
+   "trap"
+  ],
+  "no wave": [
+   "experimental rock",
+   "post punk"
+  ],
+  "nocturne": [
+   "character piece",
+   "western classical"
+  ],
+  "noiadance": [
+   "dutch house",
+   "funk brasileiro"
+  ],
+  "noise": [
+   "experimental"
+  ],
+  "noise pop": [
+   "indie rock"
+  ],
+  "noise rock": [
+   "noise",
+   "rock"
+  ],
+  "noisecore": [
+   "hardcore punk"
+  ],
+  "noisegrind": [
+   "grindcore"
+  ],
+  "nortec": [
+   "edm"
+  ],
+  "norteno": [
+   "regional mexicano"
+  ],
+  "northern soul": [
+   "soul"
+  ],
+  "nota": [
+   "hungarian folk"
+  ],
+  "nouveau zydeco": [
+   "zydeco"
+  ],
+  "nova canco": [
+   "singer songwriter"
+  ],
+  "novelty piano": [
+   "ragtime"
+  ],
+  "nu disco": [
+   "disco",
+   "edm"
+  ],
+  "nu jazz": [
+   "electronica",
+   "jazz"
+  ],
+  "nu metal": [
+   "alternative metal"
+  ],
+  "nu skool breaks": [
+   "breakbeat"
+  ],
+  "nu style gabber": [
+   "gabber"
+  ],
+  "nueva cancion": [
+   "singer songwriter"
+  ],
+  "nueva cancion espanola": [
+   "nueva cancion"
+  ],
+  "nueva cumbia chilena": [
+   "cumbia"
+  ],
+  "nueva trova": [
+   "trova"
+  ],
+  "nuevo flamenco": [
+   "flamenco"
+  ],
+  "nuevo tango": [
+   "tango"
+  ],
+  "nustyle": [
+   "hardstyle"
+  ],
+  "nwobhm": [
+   "heavy metal"
+  ],
+  "nyu myujikku": [
+   "pop"
+  ],
+  "occult rock": [
+   "hard rock"
+  ],
+  "odissi classical": [
+   "indian classical"
+  ],
+  "oi": [
+   "punk rock"
+  ],
+  "old roman chant": [
+   "plainchant"
+  ],
+  "old school death metal": [
+   "death metal"
+  ],
+  "old school hip hop": [
+   "hip hop"
+  ],
+  "onkyo": [
+   "free improvisation",
+   "reductionism"
+  ],
+  "opera": [
+   "western classical"
+  ],
+  "opera ballet": [
+   "ballet",
+   "baroque",
+   "opera"
+  ],
+  "opera buffa": [
+   "opera"
+  ],
+  "opera comique": [
+   "opera"
+  ],
+  "opera seria": [
+   "opera"
+  ],
+  "operatic pop": [
+   "classical crossover"
+  ],
+  "operetta": [
+   "opera comique"
+  ],
+  "orchestral": [
+   "instrumental",
+   "western classical"
+  ],
+  "orchestral jazz": [
+   "jazz"
+  ],
+  "orchestral song": [
+   "art song",
+   "orchestral"
+  ],
+  "organic house": [
+   "house"
+  ],
+  "ori deck": [
+   "edm"
+  ],
+  "oriental ballad": [
+   "korean ballad"
+  ],
+  "orthodox pop": [
+   "pop"
+  ],
+  "outlaw country": [
+   "progressive country"
+  ],
+  "outrun": [
+   "edm",
+   "synthwave"
+  ],
+  "outsider house": [
+   "house"
+  ],
+  "overture": [
+   "instrumental",
+   "western classical"
+  ],
+  "ozgun muzik": [
+   "pop",
+   "turkish folk"
+  ],
+  "pacific reggae": [
+   "reggae"
+  ],
+  "pagan black metal": [
+   "black metal"
+  ],
+  "pagodao": [
+   "axe",
+   "pagode"
+  ],
+  "pagode": [
+   "samba"
+  ],
+  "pagode romantico": [
+   "pagode"
+  ],
+  "paisley underground": [
+   "jangle pop",
+   "neo psychedelia"
+  ],
+  "palingsound": [
+   "nederpop"
+  ],
+  "paramaribop": [
+   "jazz"
+  ],
+  "partido alto": [
+   "samba"
+  ],
+  "partyschlager": [
+   "edm",
+   "schlager"
+  ],
+  "pasodoble": [
+   "march"
+  ],
+  "passion setting": [
+   "church music",
+   "western classical"
+  ],
+  "pasztordal": [
+   "hungarian folk"
+  ],
+  "peak time techno": [
+   "techno"
+  ],
+  "pep band": [
+   "marching band"
+  ],
+  "persian classical": [
+   "islamic modal music"
+  ],
+  "philly club rap": [
+   "hip hop"
+  ],
+  "philly drill": [
+   "drill"
+  ],
+  "philly soul": [
+   "soul"
+  ],
+  "phleng phuea chiwit": [
+   "folk rock"
+  ],
+  "phonk": [
+   "trap"
+  ],
+  "phonk house": [
+   "drift phonk",
+   "house"
+  ],
+  "piano blues": [
+   "blues"
+  ],
+  "piano rock": [
+   "pop rock",
+   "rock"
+  ],
+  "picopop": [
+   "shibuya kei"
+  ],
+  "piedmont blues": [
+   "acoustic blues",
+   "country blues"
+  ],
+  "pigfuck": [
+   "noise rock",
+   "punk"
+  ],
+  "piobaireachd": [
+   "classical"
+  ],
+  "pipe band music": [
+   "marching band"
+  ],
+  "piphat": [
+   "thai classical"
+  ],
+  "plainchant": [
+   "church music"
+  ],
+  "plugg": [
+   "trap"
+  ],
+  "pluggnb": [
+   "plugg"
+  ],
+  "plunderphonics": [
+   "sound collage"
+  ],
+  "poetry": [
+   "spoken word"
+  ],
+  "polca criolla": [
+   "musica criolla",
+   "polka"
+  ],
+  "political hip hop": [
+   "hip hop"
+  ],
+  "polonaise": [
+   "western classical"
+  ],
+  "pon chak disco": [
+   "synth pop",
+   "trot"
+  ],
+  "pop ghazal": [
+   "pop"
+  ],
+  "pop metal": [
+   "metal"
+  ],
+  "pop minang": [
+   "pop"
+  ],
+  "pop punk": [
+   "pop",
+   "punk rock"
+  ],
+  "pop rai": [
+   "pop",
+   "rai"
+  ],
+  "pop rap": [
+   "hip hop"
+  ],
+  "pop rock": [
+   "pop",
+   "rock"
+  ],
+  "pop screamo": [
+   "alternative rock",
+   "emo",
+   "post hardcore"
+  ],
+  "pop soul": [
+   "pop",
+   "soul"
+  ],
+  "pop yeh yeh": [
+   "pop rock"
+  ],
+  "porn groove": [
+   "funk"
+  ],
+  "pornogrind": [
+   "goregrind"
+  ],
+  "post bop": [
+   "bebop",
+   "jazz"
+  ],
+  "post britpop": [
+   "alternative rock"
+  ],
+  "post classical": [
+   "western classical"
+  ],
+  "post dubstep": [
+   "edm"
+  ],
+  "post grunge": [
+   "alternative rock"
+  ],
+  "post hardcore": [
+   "punk"
+  ],
+  "post industrial": [
+   "industrial"
+  ],
+  "post metal": [
+   "metal"
+  ],
+  "post minimalism": [
+   "minimalism"
+  ],
+  "post punk": [
+   "punk"
+  ],
+  "post punk revival": [
+   "indie rock",
+   "post punk"
+  ],
+  "post rock": [
+   "experimental rock"
+  ],
+  "power electronics": [
+   "industrial",
+   "noise"
+  ],
+  "power metal": [
+   "metal"
+  ],
+  "power noise": [
+   "noise",
+   "post industrial"
+  ],
+  "power pop": [
+   "pop rock"
+  ],
+  "power soca": [
+   "soca"
+  ],
+  "powerstomp": [
+   "uk hardcore"
+  ],
+  "powerviolence": [
+   "hardcore punk"
+  ],
+  "praise & worship": [
+   "church music"
+  ],
+  "praise break": [
+   "gospel",
+   "praise & worship"
+  ],
+  "prelude": [
+   "western classical"
+  ],
+  "process music": [
+   "modern classical"
+  ],
+  "progressive bluegrass": [
+   "bluegrass",
+   "progressive country"
+  ],
+  "progressive breaks": [
+   "breakbeat"
+  ],
+  "progressive country": [
+   "country",
+   "progressive"
+  ],
+  "progressive electronic": [
+   "progressive"
+  ],
+  "progressive folk": [
+   "contemporary folk",
+   "progressive"
+  ],
+  "progressive house": [
+   "house"
+  ],
+  "progressive metal": [
+   "metal",
+   "progressive"
+  ],
+  "progressive metalcore": [
+   "metalcore",
+   "progressive metal"
+  ],
+  "progressive pop": [
+   "pop",
+   "progressive"
+  ],
+  "progressive post hardcore": [
+   "post hardcore"
+  ],
+  "progressive psytrance": [
+   "psytrance"
+  ],
+  "progressive rock": [
+   "progressive",
+   "rock"
+  ],
+  "progressive soul": [
+   "progressive",
+   "soul"
+  ],
+  "progressive trance": [
+   "trance"
+  ],
+  "proto punk": [
+   "punk"
+  ],
+  "psichedelia occulta italiana": [
+   "neo psychedelia"
+  ],
+  "psybient": [
+   "chillout"
+  ],
+  "psybreaks": [
+   "breakbeat"
+  ],
+  "psychedelic folk": [
+   "contemporary folk",
+   "psychedelic"
+  ],
+  "psychedelic pop": [
+   "pop",
+   "psychedelic"
+  ],
+  "psychedelic rock": [
+   "psychedelic",
+   "rock"
+  ],
+  "psychedelic soul": [
+   "psychedelic",
+   "soul"
+  ],
+  "psychobilly": [
+   "punk rock",
+   "rockabilly"
+  ],
+  "psychploitation": [
+   "psychedelic"
+  ],
+  "psycore": [
+   "dark psytrance"
+  ],
+  "psystyle": [
+   "hardstyle"
+  ],
+  "psytrance": [
+   "trance"
+  ],
+  "pub rock": [
+   "rock"
+  ],
+  "pumpcore": [
+   "modern hardtek"
+  ],
+  "punk": [
+   "rock"
+  ],
+  "punk blues": [
+   "punk"
+  ],
+  "punk poetry": [
+   "poetry",
+   "punk"
+  ],
+  "punk rap": [
+   "hip hop",
+   "punk rock"
+  ],
+  "punk rock": [
+   "punk"
+  ],
+  "purple sound": [
+   "dubstep"
+  ],
+  "qawwali": [
+   "hindustani classical"
+  ],
+  "queercore": [
+   "punk rock"
+  ],
+  "quiet storm": [
+   "contemporary r&b",
+   "jazz fusion",
+   "pop",
+   "smooth jazz",
+   "smooth soul",
+   "soft rock"
+  ],
+  "rabiz": [
+   "pop"
+  ],
+  "raga rock": [
+   "psychedelic rock"
+  ],
+  "rage": [
+   "trap"
+  ],
+  "ragga": [
+   "dancehall",
+   "reggae"
+  ],
+  "ragga hip hop": [
+   "hip hop",
+   "ragga"
+  ],
+  "ragga jungle": [
+   "jungle",
+   "ragga"
+  ],
+  "raggacore": [
+   "breakcore"
+  ],
+  "raggatek": [
+   "modern hardtek"
+  ],
+  "ragtime": [
+   "parlour music"
+  ],
+  "ragtime song": [
+   "ragtime"
+  ],
+  "ranchera": [
+   "regional mexicano"
+  ],
+  "rap metal": [
+   "alternative metal",
+   "rap rock"
+  ],
+  "rap rock": [
+   "hip hop",
+   "rock"
+  ],
+  "rapcore": [
+   "punk rock",
+   "rap rock"
+  ],
+  "rapso": [
+   "soca"
+  ],
+  "rasqueado cuiabano": [
+   "sertanejo"
+  ],
+  "rasteirinha": [
+   "funk brasileiro"
+  ],
+  "ratchet music": [
+   "hip hop"
+  ],
+  "rautalanka": [
+   "instrumental rock",
+   "surf rock"
+  ],
+  "rave": [
+   "edm"
+  ],
+  "raw punk": [
+   "d beat"
+  ],
+  "rawphoric": [
+   "rawstyle"
+  ],
+  "rawstyle": [
+   "hardstyle"
+  ],
+  "red dirt": [
+   "outlaw country",
+   "southern rock"
+  ],
+  "red disco": [
+   "electro disco"
+  ],
+  "red song": [
+   "industrial folk song"
+  ],
+  "reductionism": [
+   "experimental"
+  ],
+  "regalia": [
+   "trap"
+  ],
+  "reggae pop": [
+   "pop"
+  ],
+  "reggae rock": [
+   "rock"
+  ],
+  "renaissance": [
+   "western classical"
+  ],
+  "reparto": [
+   "cubaton"
+  ],
+  "requiem": [
+   "mass"
+  ],
+  "ricercar": [
+   "western classical"
+  ],
+  "riddim dubstep": [
+   "brostep",
+   "dubstep"
+  ],
+  "rigsar": [
+   "pop"
+  ],
+  "riot grrrl": [
+   "punk rock"
+  ],
+  "ritmada": [
+   "funk mandelao"
+  ],
+  "ritual ambient": [
+   "dark ambient"
+  ],
+  "rkt": [
+   "reggaeton"
+  ],
+  "rock and roll": [
+   "rock"
+  ],
+  "rock andaluz": [
+   "rock"
+  ],
+  "rock andino": [
+   "rock"
+  ],
+  "rock kapak": [
+   "hard rock"
+  ],
+  "rock musical": [
+   "rock"
+  ],
+  "rock opera": [
+   "musical",
+   "rock"
+  ],
+  "rock rural": [
+   "folk rock"
+  ],
+  "rock urbano mexicano": [
+   "rock urbano"
+  ],
+  "rockabilly": [
+   "rock and roll"
+  ],
+  "romanian popcorn": [
+   "dance pop",
+   "house"
+  ],
+  "romantic classical": [
+   "western classical"
+  ],
+  "romantic flow": [
+   "reggaeton"
+  ],
+  "romantische oper": [
+   "opera",
+   "romantic classical"
+  ],
+  "rominimal": [
+   "tech house"
+  ],
+  "roots reggae": [
+   "reggae"
+  ],
+  "roots rock": [
+   "rock"
+  ],
+  "rumba catalana": [
+   "rumba flamenca"
+  ],
+  "rumba flamenca": [
+   "flamenco"
+  ],
+  "salsa choke": [
+   "salsa"
+  ],
+  "salsa dura": [
+   "salsa"
+  ],
+  "salsa romantica": [
+   "salsa"
+  ],
+  "saluang klasik": [
+   "southeast asian classical"
+  ],
+  "samba cancao": [
+   "samba"
+  ],
+  "samba choro": [
+   "samba"
+  ],
+  "samba de breque": [
+   "samba"
+  ],
+  "samba de gafieira": [
+   "samba"
+  ],
+  "samba de terreiro": [
+   "samba"
+  ],
+  "samba enredo": [
+   "samba"
+  ],
+  "samba exaltacao": [
+   "samba"
+  ],
+  "samba jazz": [
+   "jazz",
+   "samba"
+  ],
+  "samba joia": [
+   "samba"
+  ],
+  "samba rap": [
+   "hip hop",
+   "samba"
+  ],
+  "samba reggae": [
+   "axe"
+  ],
+  "samba rock": [
+   "samba"
+  ],
+  "samba soul": [
+   "samba rock"
+  ],
+  "sambalanco": [
+   "samba"
+  ],
+  "sambass": [
+   "drum and bass"
+  ],
+  "sample drill": [
+   "drill"
+  ],
+  "sarum chant": [
+   "gregorian chant"
+  ],
+  "sasscore": [
+   "post hardcore"
+  ],
+  "scam rap": [
+   "gangsta rap"
+  ],
+  "schlager": [
+   "pop"
+  ],
+  "schranz": [
+   "hard techno"
+  ],
+  "screamo": [
+   "emo",
+   "post hardcore"
+  ],
+  "sea shanty": [
+   "work song"
+  ],
+  "sean nos": [
+   "irish folk"
+  ],
+  "seapunk": [
+   "electronic"
+  ],
+  "sega tambour": [
+   "traditional sega"
+  ],
+  "seggae": [
+   "reggae",
+   "sega"
+  ],
+  "seishun punk": [
+   "pop punk"
+  ],
+  "semi trot": [
+   "k pop",
+   "trot"
+  ],
+  "serenade": [
+   "western classical"
+  ],
+  "seresta": [
+   "modinha",
+   "serenade"
+  ],
+  "serialism": [
+   "modern classical"
+  ],
+  "sertanejo raiz": [
+   "sertanejo"
+  ],
+  "sertanejo romantico": [
+   "sertanejo"
+  ],
+  "sertanejo universitario": [
+   "sertanejo"
+  ],
+  "seto leelo": [
+   "runo song"
+  ],
+  "sevillanas": [
+   "seguidilla"
+  ],
+  "sexy drill": [
+   "new york drill"
+  ],
+  "shabad kirtan": [
+   "hindustani classical",
+   "kirtan"
+  ],
+  "shan'ge": [
+   "work song"
+  ],
+  "shangaan electro": [
+   "edm"
+  ],
+  "shatta": [
+   "dancehall"
+  ],
+  "shibuya kei": [
+   "pop"
+  ],
+  "shitgaze": [
+   "noise rock",
+   "slacker rock"
+  ],
+  "shoegaze": [
+   "alternative rock"
+  ],
+  "shomyo": [
+   "japanese classical"
+  ],
+  "shoor": [
+   "maddahi"
+  ],
+  "sichuan opera": [
+   "chinese opera"
+  ],
+  "sierreno": [
+   "norteno"
+  ],
+  "sigilkore": [
+   "trap"
+  ],
+  "sinfonia concertante": [
+   "concerto",
+   "symphony"
+  ],
+  "singeli": [
+   "edm"
+  ],
+  "singspiel": [
+   "opera"
+  ],
+  "sissy bounce": [
+   "bounce"
+  ],
+  "sitarsploitation": [
+   "exotica",
+   "psychedelic"
+  ],
+  "ska punk": [
+   "punk rock",
+   "third wave ska"
+  ],
+  "skacore": [
+   "hardcore punk",
+   "ska punk"
+  ],
+  "skate punk": [
+   "punk rock"
+  ],
+  "skiffle": [
+   "contemporary folk"
+  ],
+  "skiladiko": [
+   "laiko"
+  ],
+  "skinhead reggae": [
+   "reggae"
+  ],
+  "skullstep": [
+   "darkstep"
+  ],
+  "skweee": [
+   "edm"
+  ],
+  "slacker rock": [
+   "indie rock"
+  ],
+  "slam death metal": [
+   "brutal death metal"
+  ],
+  "slam poetry": [
+   "poetry"
+  ],
+  "slap house": [
+   "brazilian bass",
+   "future house"
+  ],
+  "sleaze rock": [
+   "glam metal"
+  ],
+  "slimepunk": [
+   "edm"
+  ],
+  "slow waltz": [
+   "waltz"
+  ],
+  "slowcore": [
+   "indie rock"
+  ],
+  "slushwave": [
+   "vaporwave"
+  ],
+  "smooth jazz": [
+   "jazz"
+  ],
+  "smooth soul": [
+   "soul"
+  ],
+  "snap": [
+   "hip hop"
+  ],
+  "soft rock": [
+   "pop rock"
+  ],
+  "soft visual": [
+   "visual kei"
+  ],
+  "sokyoku": [
+   "japanese classical"
+  ],
+  "son de pascua": [
+   "christmas music"
+  ],
+  "son montuno": [
+   "son cubano"
+  ],
+  "sonata": [
+   "instrumental",
+   "western classical"
+  ],
+  "sophisti pop": [
+   "pop"
+  ],
+  "soukous": [
+   "congolese rumba"
+  ],
+  "soul": [
+   "r&b"
+  ],
+  "soul blues": [
+   "blues"
+  ],
+  "soul jazz": [
+   "jazz",
+   "soul"
+  ],
+  "sound art": [
+   "experimental"
+  ],
+  "sound collage": [
+   "tape music"
+  ],
+  "sound effects": [
+   "non music"
+  ],
+  "southeast asian classical": [
+   "classical"
+  ],
+  "southern gospel": [
+   "gospel"
+  ],
+  "southern metal": [
+   "metal"
+  ],
+  "southern rock": [
+   "rock"
+  ],
+  "southern soul": [
+   "soul"
+  ],
+  "sovietwave": [
+   "synthwave"
+  ],
+  "space age pop": [
+   "easy listening",
+   "pop"
+  ],
+  "space ambient": [
+   "ambient"
+  ],
+  "space disco": [
+   "electro disco"
+  ],
+  "space rock": [
+   "psychedelic rock"
+  ],
+  "space rock revival": [
+   "neo psychedelia",
+   "space rock"
+  ],
+  "spacesynth": [
+   "edm"
+  ],
+  "spamwave": [
+   "sound collage"
+  ],
+  "speech": [
+   "spoken word"
+  ],
+  "speed garage": [
+   "house",
+   "uk garage"
+  ],
+  "speed house": [
+   "bass house"
+  ],
+  "speed metal": [
+   "heavy metal"
+  ],
+  "speedcore": [
+   "hardcore techno"
+  ],
+  "spiritual art song": [
+   "art song",
+   "concert spiritual"
+  ],
+  "spiritual jazz": [
+   "jazz"
+  ],
+  "splittercore": [
+   "speedcore"
+  ],
+  "spoken word": [
+   "non music"
+  ],
+  "spouge": [
+   "calypso",
+   "ska"
+  ],
+  "stenchcore": [
+   "crust punk",
+   "metal"
+  ],
+  "stomp and holler": [
+   "folk pop",
+   "indie folk"
+  ],
+  "stoner metal": [
+   "metal"
+  ],
+  "stoner rap": [
+   "hip hop"
+  ],
+  "stoner rock": [
+   "hard rock",
+   "heavy metal",
+   "psychedelic rock"
+  ],
+  "street punk": [
+   "hardcore punk"
+  ],
+  "stride": [
+   "jazz",
+   "ragtime"
+  ],
+  "stutter house": [
+   "house"
+  ],
+  "sufi rock": [
+   "rock"
+  ],
+  "sufiana kalam": [
+   "islamic modal music"
+  ],
+  "sundanese pop": [
+   "pop"
+  ],
+  "sunshine pop": [
+   "pop"
+  ],
+  "suomisaundi": [
+   "psytrance"
+  ],
+  "surf": [
+   "rock"
+  ],
+  "surf punk": [
+   "punk rock",
+   "surf"
+  ],
+  "surf rock": [
+   "surf"
+  ],
+  "swamp blues": [
+   "electric blues",
+   "louisiana blues"
+  ],
+  "swamp rock": [
+   "roots rock"
+  ],
+  "swancore": [
+   "progressive post hardcore"
+  ],
+  "sweet jazz": [
+   "jazz"
+  ],
+  "swing": [
+   "jazz"
+  ],
+  "swing revival": [
+   "swing"
+  ],
+  "symphonic black metal": [
+   "black metal",
+   "symphonic metal"
+  ],
+  "symphonic metal": [
+   "metal"
+  ],
+  "symphonic mugham": [
+   "mugham",
+   "orchestral"
+  ],
+  "symphonic poem": [
+   "orchestral"
+  ],
+  "symphonic prog": [
+   "progressive rock"
+  ],
+  "symphonic rock": [
+   "rock"
+  ],
+  "synth funk": [
+   "funk"
+  ],
+  "synthwave": [
+   "electronic"
+  ],
+  "talempong goyang": [
+   "pop minang"
+  ],
+  "tamborzao": [
+   "funk brasileiro",
+   "miami bass"
+  ],
+  "tammurriata": [
+   "tarantella"
+  ],
+  "tango": [
+   "latin"
+  ],
+  "tape music": [
+   "experimental"
+  ],
+  "tappa": [
+   "hindustani classical"
+  ],
+  "tarana": [
+   "hindustani classical"
+  ],
+  "tarraxinha": [
+   "kizomba"
+  ],
+  "tbm": [
+   "ebm",
+   "techno"
+  ],
+  "tearout": [
+   "dubstep"
+  ],
+  "tearout brostep": [
+   "brostep"
+  ],
+  "tech house": [
+   "house"
+  ],
+  "tech trance": [
+   "trance"
+  ],
+  "technical death metal": [
+   "death metal"
+  ],
+  "technical thrash metal": [
+   "thrash metal"
+  ],
+  "techno": [
+   "edm"
+  ],
+  "techno bass": [
+   "electro",
+   "miami bass"
+  ],
+  "techno kayo": [
+   "kayokyoku"
+  ],
+  "technobanda": [
+   "banda sinaloense"
+  ],
+  "technoid": [
+   "drum and bass"
+  ],
+  "techstep": [
+   "drum and bass"
+  ],
+  "tecnobrega": [
+   "brega",
+   "electronic"
+  ],
+  "tecnofunk": [
+   "funk brasileiro",
+   "tecnobrega"
+  ],
+  "tecnomerengue": [
+   "merengue"
+  ],
+  "tecnorumba": [
+   "dance pop",
+   "edm"
+  ],
+  "teen pop": [
+   "pop"
+  ],
+  "tejano": [
+   "regional mexicano"
+  ],
+  "tembang cianjuran": [
+   "southeast asian classical"
+  ],
+  "terror plugg": [
+   "plugg"
+  ],
+  "terrorcore": [
+   "hardcore techno"
+  ],
+  "tex mex": [
+   "roots rock"
+  ],
+  "texas blues": [
+   "blues"
+  ],
+  "texas country": [
+   "country"
+  ],
+  "thai classical": [
+   "southeast asian classical"
+  ],
+  "thall": [
+   "djent",
+   "progressive metal"
+  ],
+  "theme and variations": [
+   "western classical"
+  ],
+  "third stream": [
+   "jazz"
+  ],
+  "third wave ska": [
+   "ska"
+  ],
+  "thrashcore": [
+   "hardcore punk",
+   "thrash metal"
+  ],
+  "thumri": [
+   "hindustani classical"
+  ],
+  "tibetan buddhist chant": [
+   "mantra"
+  ],
+  "timba": [
+   "salsa"
+  ],
+  "tin pan alley": [
+   "traditional pop"
+  ],
+  "toccata": [
+   "western classical"
+  ],
+  "tondero": [
+   "musica criolla"
+  ],
+  "tontipop": [
+   "indie pop"
+  ],
+  "totalism": [
+   "post minimalism"
+  ],
+  "tough guy hardcore": [
+   "hardcore punk"
+  ],
+  "township bubblegum": [
+   "dance pop"
+  ],
+  "toytown pop": [
+   "pop"
+  ],
+  "toytown techno": [
+   "edm"
+  ],
+  "traditional bluegrass": [
+   "bluegrass",
+   "traditional country"
+  ],
+  "traditional country": [
+   "country"
+  ],
+  "traditional doom metal": [
+   "doom metal"
+  ],
+  "traditional pop": [
+   "pop"
+  ],
+  "traditional sega": [
+   "sega"
+  ],
+  "tragedie en musique": [
+   "opera"
+  ],
+  "trallalero": [
+   "folk"
+  ],
+  "trampska hudba": [
+   "country"
+  ],
+  "trance": [
+   "edm"
+  ],
+  "trance 2.0": [
+   "trance"
+  ],
+  "trance metal": [
+   "metal"
+  ],
+  "trancestep": [
+   "drum and bass"
+  ],
+  "trap": [
+   "hip hop"
+  ],
+  "trap dancehall": [
+   "dancehall"
+  ],
+  "trap latino": [
+   "trap"
+  ],
+  "trap metal": [
+   "hardcore hip hop",
+   "trap"
+  ],
+  "trap shaabi": [
+   "trap"
+  ],
+  "trap soul": [
+   "contemporary r&b",
+   "trap"
+  ],
+  "trapfunk": [
+   "funk brasileiro"
+  ],
+  "tread": [
+   "trap"
+  ],
+  "tribal ambient": [
+   "ambient"
+  ],
+  "tribal guarachero": [
+   "edm"
+  ],
+  "tribal house": [
+   "house"
+  ],
+  "trip hop": [
+   "downtempo"
+  ],
+  "tropical house": [
+   "house"
+  ],
+  "tropical rock": [
+   "pop rock"
+  ],
+  "tropicalia": [
+   "mpb"
+  ],
+  "tropipop": [
+   "latin pop"
+  ],
+  "truck driving country": [
+   "country"
+  ],
+  "turkish classical": [
+   "islamic modal music"
+  ],
+  "turkish pop": [
+   "pop"
+  ],
+  "turntablism": [
+   "experimental",
+   "hip hop"
+  ],
+  "twee pop": [
+   "indie pop",
+   "indie rock",
+   "pop rock"
+  ],
+  "twerk": [
+   "trap edm"
+  ],
+  "udigrudi": [
+   "psychedelic folk"
+  ],
+  "uk drill": [
+   "drill"
+  ],
+  "uk funky": [
+   "edm"
+  ],
+  "uk garage": [
+   "edm"
+  ],
+  "uk hardcore": [
+   "happy hardcore"
+  ],
+  "uk jackin": [
+   "house"
+  ],
+  "uk street soul": [
+   "contemporary r&b"
+  ],
+  "uk82": [
+   "street punk"
+  ],
+  "underground hip hop": [
+   "hip hop"
+  ],
+  "unyago": [
+   "ngoma"
+  ],
+  "uptempo hardcore": [
+   "hardcore techno"
+  ],
+  "urban contemporary gospel": [
+   "contemporary christian",
+   "gospel"
+  ],
+  "urban cowboy": [
+   "country pop"
+  ],
+  "us power metal": [
+   "heavy metal"
+  ],
+  "utopian virtual": [
+   "vaporwave"
+  ],
+  "uyghur muqam": [
+   "islamic modal music"
+  ],
+  "uzun hava": [
+   "turkish folk"
+  ],
+  "v pop": [
+   "pop"
+  ],
+  "valaam chant": [
+   "russian orthodox liturgical music"
+  ],
+  "vals criollo": [
+   "musica criolla"
+  ],
+  "vals venezolano": [
+   "waltz"
+  ],
+  "valsa brasileira": [
+   "waltz"
+  ],
+  "vapornoise": [
+   "vaporwave"
+  ],
+  "vaportrap": [
+   "vaporwave"
+  ],
+  "vaudeville blues": [
+   "blues",
+   "vaudeville"
+  ],
+  "verbunkos": [
+   "hungarian folk"
+  ],
+  "verismo": [
+   "opera"
+  ],
+  "viking metal": [
+   "black metal",
+   "folk metal"
+  ],
+  "viking rock": [
+   "oi"
+  ],
+  "vinahouse": [
+   "house"
+  ],
+  "vocal house": [
+   "house"
+  ],
+  "vocal jazz": [
+   "jazz"
+  ],
+  "vocal surf": [
+   "pop rock",
+   "surf"
+  ],
+  "vocal trance": [
+   "trance"
+  ],
+  "vocalese": [
+   "vocal jazz"
+  ],
+  "volkstumliche musik": [
+   "schlager"
+  ],
+  "wa euro": [
+   "club",
+   "dance",
+   "j pop"
+  ],
+  "war metal": [
+   "black metal"
+  ],
+  "waulking song": [
+   "work song"
+  ],
+  "wave": [
+   "electronic"
+  ],
+  "weightless": [
+   "grime"
+  ],
+  "west coast breaks": [
+   "breakbeat"
+  ],
+  "western": [
+   "country"
+  ],
+  "western classical": [
+   "classical"
+  ],
+  "western swing": [
+   "country"
+  ],
+  "whale song": [
+   "animal sounds"
+  ],
+  "winter synth": [
+   "dungeon synth"
+  ],
+  "witch house": [
+   "electronic"
+  ],
+  "wong shadow": [
+   "surf rock"
+  ],
+  "wonky": [
+   "edm"
+  ],
+  "wonky techno": [
+   "techno"
+  ],
+  "world fusion": [
+   "jazz"
+  ],
+  "wyrd folk": [
+   "psychedelic folk"
+  ],
+  "xian psych": [
+   "christian rock",
+   "psychedelic rock"
+  ],
+  "xtra raw": [
+   "rawstyle"
+  ],
+  "yacht rock": [
+   "soft rock"
+  ],
+  "yakousei": [
+   "j rock"
+  ],
+  "yangzhou opera": [
+   "chinese opera"
+  ],
+  "yanyue": [
+   "chinese classical"
+  ],
+  "yayue": [
+   "chinese classical"
+  ],
+  "ye ye": [
+   "pop"
+  ],
+  "ytpmv": [
+   "plunderphonics"
+  ],
+  "yue opera": [
+   "chinese opera"
+  ],
+  "zamrock": [
+   "rock"
+  ],
+  "zarzuela": [
+   "opera"
+  ],
+  "zarzuela barroca": [
+   "baroque",
+   "zarzuela"
+  ],
+  "zeitoper": [
+   "opera"
+  ],
+  "zemirot": [
+   "piyyut"
+  ],
+  "zenonesque": [
+   "progressive psytrance"
+  ],
+  "zess": [
+   "dancehall"
+  ],
+  "zeuhl": [
+   "avant prog"
+  ],
+  "zeybek": [
+   "turkish folk"
+  ],
+  "zhongguo feng": [
+   "c pop"
+  ],
+  "zolo": [
+   "rock"
+  ],
+  "zouk love": [
+   "zouk"
+  ]
+ }
+}

@@ -10,7 +10,7 @@ from typing import Any, Callable, Collection, Literal, Optional, Sequence
 
 import requests
 
-from trackseerr.artist_genres import artist_type, genre_family, memo_artist_genres
+from trackseerr.artist_genres import artist_type, genre_family, genre_neighbours, memo_artist_genres
 from trackseerr.artist_popularity import listener_counts
 from trackseerr.discovery_feedback import FeedbackView
 from trackseerr.similar_artists import SimilarArtist, similar_artists
@@ -38,6 +38,8 @@ _FIT_PER_SEED_GENRE = 12.0
 _FIT_PER_PROFILE_GENRE = 6.0
 _FIT_PER_SEED_FAMILY = 6.0
 _FIT_PER_PROFILE_FAMILY = 3.0
+_FIT_PER_SEED_ADJACENT = 4.0
+_FIT_PER_PROFILE_ADJACENT = 2.0
 _FIT_CAP = 45.0
 _NO_GENRE_PENALTY = 15.0
 _OFF_LANE_PENALTY = 25.0
@@ -159,11 +161,16 @@ def _families(keys: Collection[str]) -> set[str]:
     return {f for k in keys if (f := genre_family(k))}
 
 
-def _overlap(keys: set[str], other: set[str]) -> tuple[int, int]:
-    """(exact shared genres, shared families not already covered by an exact match)."""
+def _overlap(keys: set[str], other: set[str]) -> tuple[int, int, int]:
+    """(exact shared genres, shared families not covered by an exact match, graph-adjacent genres not covered by either)."""
     exact = keys & other
-    family_only = (_families(keys) & _families(other)) - _families(exact)
-    return len(exact), len(family_only)
+    shared_fams = _families(keys) & _families(other)
+    family_only = shared_fams - _families(exact)
+    adjacent_only = {
+        k for k in keys - exact
+        if genre_family(k) not in shared_fams and genre_neighbours(k) & other
+    }
+    return len(exact), len(family_only), len(adjacent_only)
 
 
 @dataclass
@@ -196,9 +203,9 @@ def _rate(cand: _Cand, genres: list[str], seed_keys: set[str], ctx: _Ctx, relax:
     if any(genre_key(g) in hidden for g in genres):
         return None
     keys = _top_keys(genres)
-    seed_exact, seed_fam = _overlap(keys, seed_keys)
-    prof_exact, prof_fam = _overlap(keys, ctx.profile_keys)
-    in_seed, in_profile = seed_exact + seed_fam, prof_exact + prof_fam
+    seed_exact, seed_fam, seed_adj = _overlap(keys, seed_keys)
+    prof_exact, prof_fam, prof_adj = _overlap(keys, ctx.profile_keys)
+    in_seed, in_profile = seed_exact + seed_fam + seed_adj, prof_exact + prof_fam + prof_adj
     penalty = 0.0
     if not keys:
         penalty = _NO_GENRE_PENALTY
@@ -209,7 +216,8 @@ def _rate(cand: _Cand, genres: list[str], seed_keys: set[str], ctx: _Ctx, relax:
     fit = min(
         _FIT_CAP,
         _FIT_PER_SEED_GENRE * seed_exact + _FIT_PER_SEED_FAMILY * seed_fam
-        + _FIT_PER_PROFILE_GENRE * prof_exact + _FIT_PER_PROFILE_FAMILY * prof_fam,
+        + _FIT_PER_PROFILE_GENRE * prof_exact + _FIT_PER_PROFILE_FAMILY * prof_fam
+        + _FIT_PER_SEED_ADJACENT * seed_adj + _FIT_PER_PROFILE_ADJACENT * prof_adj,
     )
     ms, mf, mc = ctx.mode
     parts = ScoreParts(
