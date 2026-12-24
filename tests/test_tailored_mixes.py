@@ -59,7 +59,7 @@ class FakeDiscovery:
         ]
 
 
-def fake_similar(db, discovery, name, mbid=None, limit=20, config=None):
+def fake_similar(db, discovery, name, mbid=None, limit=20, config=None, cache_only=False):
     """similar_artists stand-in over FakeDiscovery; carries each related id in ``mbid`` for the top-track lookup."""
     from trackseerr.similar_artists import SimilarArtist
 
@@ -84,7 +84,7 @@ def fake_top(db, discovery, name, mbid=None, limit=5):
 def _patch_similar_sources(monkeypatch):
     from trackseerr import tailored_mixes
 
-    monkeypatch.setattr(tailored_mixes, "similar_artists", fake_similar)
+    monkeypatch.setattr("trackseerr.recommend.similar_artists", fake_similar)
     monkeypatch.setattr(tailored_mixes, "artist_top_tracks", fake_top)
 
 
@@ -306,7 +306,7 @@ class TestCompile:
         add_listens(db, uid, "Seed0", ["Fav"])
         sim = MagicMock(return_value=[SimilarArtist(name="Neighbour", mbid="mb-n", score=1.0, source="listenbrainz")])
         top = MagicMock(return_value=[TopTrack(title="Song", artist="Neighbour", album="LP"), TopTrack(title="", artist="x")])
-        with patch.object(tailored_mixes, "similar_artists", sim), patch.object(tailored_mixes, "artist_top_tracks", top):
+        with patch("trackseerr.recommend.similar_artists", sim), patch.object(tailored_mixes, "artist_top_tracks", top):
             tracks = compile_user_mix(db, MagicMock(), make_mix(db, uid, track_count=5, discovery_ratio=1.0))
         assert [(t.artist, t.title, t.album) for t in tracks if t.origin == "discovery"] == [("Neighbour", "Song", "LP")]
         assert top.call_args.args[2] == "Neighbour" and top.call_args.kwargs["mbid"] == "mb-n"
@@ -318,7 +318,7 @@ class TestCompile:
         uid = users["alice"]["id"]
         top = MagicMock(side_effect=lambda _db, _d, name, mbid=None, limit=5: [TopTrack(title=f"{name} hit", artist=name)])
         mix = make_mix(db, uid, mix_type="artist_radio", name="R", seed_artist="Seed0", track_count=5, discovery_ratio=1.0)
-        with patch.object(tailored_mixes, "similar_artists", MagicMock(return_value=[])), patch.object(
+        with patch("trackseerr.recommend.similar_artists", MagicMock(return_value=[])), patch.object(
             tailored_mixes, "artist_top_tracks", top
         ):
             tracks = compile_user_mix(db, MagicMock(), mix)
@@ -372,7 +372,7 @@ class TestCompile:
             db, uid, mix_type="artist_radio", name="R", seed_artist="Seed0", track_count=5, discovery_ratio=1.0,
             excluded_genres=["metal"],
         )
-        with patch.object(tailored_mixes, "similar_artists", MagicMock(return_value=[])), patch.object(
+        with patch("trackseerr.recommend.similar_artists", MagicMock(return_value=[])), patch.object(
             tailored_mixes, "artist_top_tracks", top
         ), patch.object(tailored_mixes, "artist_genres", ag):
             tracks = compile_user_mix(db, MagicMock(), mix)
@@ -382,7 +382,7 @@ class TestCompile:
         from trackseerr import tailored_mixes
 
         top = MagicMock()
-        with patch.object(tailored_mixes, "similar_artists", MagicMock(return_value=[])), patch.object(
+        with patch("trackseerr.recommend.similar_artists", MagicMock(return_value=[])), patch.object(
             tailored_mixes, "artist_top_tracks", top
         ):
             assert tailored_mixes._discovery_by_seed(db, MagicMock(), "Nobody", include_seed=False) == []
@@ -393,7 +393,7 @@ class TestCompile:
 
         sim = MagicMock(return_value=[])
         cfg = object()
-        with patch.object(tailored_mixes, "similar_artists", sim):
+        with patch("trackseerr.recommend.similar_artists", sim):
             tailored_mixes._discovery_by_seed(db, MagicMock(), "Nobody", include_seed=False, app_config=cfg)
         assert sim.call_args.kwargs["config"] is cfg
 
@@ -1075,3 +1075,40 @@ class TestMixFanout:
         assert res.synced is True
         assert res.sync_error is None
         assert plex.sync_playlist_to_users.called
+
+
+def _top_by_name(db, discovery, name, mbid=None, limit=5):
+    from trackseerr.similar_artists import TopTrack
+
+    return [TopTrack(title=f"{name} hit", artist=name)]
+
+
+class TestScorerGatedDiscovery:
+    def test_mix_discovery_drops_off_lane_artist(self, db):
+        from trackseerr import tailored_mixes
+        from trackseerr.similar_artists import SimilarArtist
+
+        table = {"Seed": ["jazz"], "OnLane": ["jazz"], "OnLane2": ["jazz"], "OffLane": ["metal"]}
+        sim = MagicMock(
+            return_value=[
+                SimilarArtist(name="OffLane", mbid=None, score=1.0, source="x"),
+                SimilarArtist(name="OnLane", mbid=None, score=0.8, source="x"),
+                SimilarArtist(name="OnLane2", mbid=None, score=0.7, source="x"),
+            ]
+        )
+        with patch("trackseerr.recommend.similar_artists", sim), patch(
+            "trackseerr.artist_genres.artist_genres", lambda _db, name, mbid=None, library_only=False: table.get(name, [])
+        ), patch.object(tailored_mixes, "artist_top_tracks", _top_by_name):
+            tracks = tailored_mixes._discovery_by_seed(db, FakeDiscovery(), "Seed", include_seed=False)
+        assert {t.artist for t in tracks} == {"OnLane", "OnLane2"}
+
+    def test_radio_keeps_seed_tracks(self, db):
+        from trackseerr import tailored_mixes
+        from trackseerr.similar_artists import SimilarArtist
+
+        sim = MagicMock(return_value=[SimilarArtist(name="Near", mbid="mb-near", score=1.0, source="x")])
+        mbids: dict[str, str] = {}
+        with patch("trackseerr.recommend.similar_artists", sim), patch.object(tailored_mixes, "artist_top_tracks", _top_by_name):
+            tracks = tailored_mixes._discovery_by_seed(db, FakeDiscovery(), "Seed", include_seed=True, mbids=mbids)
+        assert {t.artist for t in tracks} == {"Seed", "Near"}
+        assert mbids == {"near": "mb-near"}

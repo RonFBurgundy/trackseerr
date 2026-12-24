@@ -37,7 +37,7 @@ def uid(db):
 
 @pytest.fixture(autouse=True)
 def _sources(monkeypatch):
-    monkeypatch.setattr(tailored_mixes, "similar_artists", fake_similar)
+    monkeypatch.setattr("trackseerr.recommend.similar_artists", fake_similar)
     monkeypatch.setattr(tailored_mixes, "artist_top_tracks", fake_top)
 
 
@@ -114,7 +114,7 @@ def test_focus_prefers_matching_seeds(db, uid) -> None:
         return orig(db_, disc, name, **kw)
 
     mix = make_mix(db, uid, track_count=10, included_genres=["jazz"])
-    with patch.object(tailored_mixes, "artist_genres", ag), patch.object(tailored_mixes, "similar_artists", spy):
+    with patch.object(tailored_mixes, "artist_genres", ag), patch("trackseerr.recommend.similar_artists", spy):
         compile_user_mix(db, FakeDiscovery(), mix)
     assert seen == ["Seed0"]
 
@@ -131,7 +131,7 @@ def test_focus_falls_back_to_all_seeds(db, uid) -> None:
         return orig(db_, disc, name, **kw)
 
     mix = make_mix(db, uid, track_count=10, included_genres=["jazz"])
-    with patch.object(tailored_mixes, "artist_genres", ag), patch.object(tailored_mixes, "similar_artists", spy):
+    with patch.object(tailored_mixes, "artist_genres", ag), patch("trackseerr.recommend.similar_artists", spy):
         tracks = compile_user_mix(db, FakeDiscovery(), mix)
     assert sorted(seen) == ["Seed0", "Seed1"]
     # Candidate filter still focuses the mix: only the jazz related artists survive, never the pop seeds' own tracks.
@@ -175,7 +175,7 @@ def test_radio_seed_tracks_kept_under_focus(db, uid) -> None:
         db, uid, mix_type="artist_radio", name="R", seed_artist="Seed0", track_count=10, discovery_ratio=1.0,
         included_genres=["Jazz"],
     )
-    with patch.object(tailored_mixes, "similar_artists", sim), patch.object(
+    with patch("trackseerr.recommend.similar_artists", sim), patch.object(
         tailored_mixes, "artist_top_tracks", top
     ), patch.object(tailored_mixes, "artist_genres", ag):
         tracks = compile_user_mix(db, MagicMock(), mix)

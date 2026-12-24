@@ -9,7 +9,8 @@ from typing import Any, Callable, Optional
 from trackseerr.artist_genres import artist_genres, genres_hit
 from trackseerr.discovery_feedback import FeedbackView, load_feedback
 from trackseerr.library_availability import get_item_availability
-from trackseerr.similar_artists import artist_top_tracks, similar_artists
+from trackseerr.recommend import score_candidates
+from trackseerr.similar_artists import artist_top_tracks
 from trackseerr.storage_common import clean_library_name
 from trackseerr.tag_options import clean_genres
 from trackseerr.text_fold import genre_key
@@ -180,16 +181,20 @@ def _discovery_by_seed(
     include_seed: bool,
     mbids: Optional[dict[str, str]] = None,
     app_config: Optional[Any] = None,
+    view: Optional[FeedbackView] = None,
 ) -> list[MixTrack]:
     """Candidate discovery tracks for one seed: similar artists' top tracks (plus the seed's own for radio).
 
     ``mbids`` (when given) is filled with ``clean artist name -> mbid`` for the sources that carry one."""
-    similar = similar_artists(db, discovery, seed, limit=RELATED_FETCH_LIMIT, config=app_config)
+    similar = score_candidates(
+        db, discovery, [(seed, 1.0)], view=view, mode="close", limit=RELATED_PER_SEED,
+        config=app_config, per_seed=RELATED_FETCH_LIMIT,
+    )
     if not similar and not include_seed:
         logger.debug("Tailored mix: no similar artists for seed '%s'", seed)
         return []
     sources: list[tuple[str, Optional[str]]] = [(seed, None)] if include_seed else []
-    sources.extend((a.name, a.mbid) for a in similar[:RELATED_PER_SEED])
+    sources.extend((a.name, a.mbid) for a in similar)
     candidates: list[MixTrack] = []
     for name, mbid in sources:
         if mbids is not None and mbid:
@@ -267,7 +272,7 @@ def compile_user_mix(  # noqa: C901
     per_seed: list[list[MixTrack]] = []
     related_names: set[str] = set()
     for seed in seeds:
-        candidates = _discovery_by_seed(db, discovery, seed, include_seed=is_radio, mbids=artist_mbids, app_config=app_config)
+        candidates = _discovery_by_seed(db, discovery, seed, include_seed=is_radio, mbids=artist_mbids, app_config=app_config, view=view)
         candidates = _drop_excluded(candidates, excluded, genre_for, keep=seed_keys if is_radio else None)
         candidates = _drop_hidden_artists(candidates, hidden)
         candidates = _focus_tracks(candidates, included, genre_for, keep=seed_keys if is_radio else None)

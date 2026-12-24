@@ -128,13 +128,13 @@ def test_feedback_is_per_user_in_feed(db, monkeypatch):
 
 @pytest.fixture
 def mix_env(monkeypatch):
-    def fake_similar(db, discovery, name, mbid=None, limit=20, config=None):
+    def fake_similar(db, discovery, name, mbid=None, limit=20, config=None, cache_only=False):
         return [SimilarArtist(name=f"Rel of {name}", mbid=None, score=1.0, source="x")]
 
     def fake_top(db, discovery, name, mbid=None, limit=5):
         return [TopTrack(title=f"{name} song {i}", artist=name, album="Alb") for i in range(3)]
 
-    monkeypatch.setattr(tailored_mixes, "similar_artists", fake_similar)
+    monkeypatch.setattr("trackseerr.recommend.similar_artists", fake_similar)
     monkeypatch.setattr(tailored_mixes, "artist_top_tracks", fake_top)
     monkeypatch.setattr(tailored_mixes, "artist_genres", lambda *_a, **_k: [])
 

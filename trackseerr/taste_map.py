@@ -23,6 +23,7 @@ from trackseerr.artist_genres import artist_genres
 from trackseerr.clients.import_lists.base import ImportListError
 from trackseerr.discovery_feedback import FeedbackView, load_feedback
 from trackseerr.mb_metadata_store import MbMetadataStore
+from trackseerr.recommend import score_candidates
 from trackseerr.similar_artists import SimilarArtist, similar_artists
 from trackseerr.storage_common import clean_library_name
 from trackseerr.taste_profile import TasteProfile, build_taste_profile
@@ -182,27 +183,14 @@ def _artist_row(clean: str, name: str, island: _Island, x: float, y: float, weig
     }
 
 
-def _collect_candidates(
-    db: Any,
-    discovery: Any,
-    seeds: tuple[tuple[str, float], ...],
-    familiar: dict[str, dict[str, Any]],
-    view: FeedbackView,
-    config: Optional[Any] = None,
-) -> tuple[dict[str, dict[str, Any]], dict[str, list[SimilarArtist]]]:
-    """Unique similar artists (best score first) and each seed's full similar list keyed by seed clean name."""
-    lists: dict[str, list[SimilarArtist]] = {}
-    cands: dict[str, dict[str, Any]] = {}
-    for seed, _w in seeds:
-        seed_clean = clean_library_name(seed)
-        lists[seed_clean] = similar_artists(db, discovery, seed, limit=SIMILAR_LIMIT, config=config)
-        for sim in lists[seed_clean]:
-            clean = clean_library_name(sim.name)
-            if not clean or clean in familiar or clean in view.hidden_artists:
-                continue
-            entry = cands.setdefault(clean, {"sim": sim, "seed": seed, "score": 0.0})
-            entry["score"] = max(entry["score"], float(sim.score))
-    return cands, lists
+def _collect_similar(
+    db: Any, discovery: Any, seeds: tuple[tuple[str, float], ...], config: Optional[Any] = None
+) -> dict[str, list[SimilarArtist]]:
+    """Each seed's full similar list keyed by seed clean name (drives the links and feeds the scorer)."""
+    return {
+        clean_library_name(seed): similar_artists(db, discovery, seed, limit=SIMILAR_LIMIT, config=config)
+        for seed, _w in seeds
+    }
 
 
 def _library_clean_names(db: Any, cleans: set[str], config: Optional[Any] = None) -> set[str]:
@@ -212,30 +200,52 @@ def _library_clean_names(db: Any, cleans: set[str], config: Optional[Any] = None
     return lookup(db, cleans, config=config)
 
 
+def _reason(seeds: tuple[str, ...]) -> str:
+    return f"Like {seeds[0]} and {seeds[1]}" if len(seeds) >= 2 else f"Like {seeds[0]}" if seeds else "Similar to your taste"
+
+
 def _discover_artists(
     db: Any,
-    cands: dict[str, dict[str, Any]],
+    discovery: Any,
+    seeds: tuple[tuple[str, float], ...],
+    lists: dict[str, list[SimilarArtist]],
+    familiar: dict[str, dict[str, Any]],
+    profile: TasteProfile,
+    view: FeedbackView,
     islands: dict[str, _Island],
-    hidden_genres: frozenset[str],
     config: Optional[Any] = None,
     memo: Optional[dict[str, list[str]]] = None,
 ) -> dict[str, dict[str, Any]]:
-    cleans = set(cands)
-    from_library = _library_clean_names(db, cleans, config)
-    ranked = sorted(((c, e) for c, e in cands.items() if c not in from_library), key=lambda kv: (-kv[1]["score"], kv[0]))
+    """Discovery artists in the recommendation scorer's order, each placed on the island of its first mapped genre."""
+    picks = score_candidates(
+        db,
+        discovery,
+        seeds,
+        profile_genres=profile.genres,
+        view=view,
+        mode="balanced",
+        limit=MAX_DISCOVER * 2,
+        exclude=set(familiar),
+        config=config,
+        genre_memo=memo,
+        similar_memo=dict(lists),
+        drop=lambda cleans: _library_clean_names(db, cleans, config),
+    )
+    best = max((p.parts.total for p in picks), default=0.0)
     out: dict[str, dict[str, Any]] = {}
-    for clean, entry in ranked:
+    for pick in picks:
         if len(out) >= MAX_DISCOVER:
             break
-        sim: SimilarArtist = entry["sim"]
-        island = _assign_island(db, islands, hidden_genres, sim.name, sim.mbid, memo)
-        if island is None:
+        clean = clean_library_name(pick.name)
+        island = _assign_island(db, islands, view.hidden_genres, pick.name, pick.mbid, memo)
+        if clean in out or island is None:
             continue
         x, y = _place(island, clean, False)
-        row = _artist_row(clean, sim.name, island, x, y, round(entry["score"] * DISCOVER_FACTOR, 4))
-        row["reason"] = f"Like {entry['seed']}"
+        weight = round(max(pick.parts.total, 0.0) / best * DISCOVER_FACTOR, 4) if best > 0 else 0.0
+        row = _artist_row(clean, pick.name, island, x, y, weight)
+        row["reason"] = _reason(pick.seeds)
         row["discovery_id"] = (
-            f"musicbrainz:artist:{sim.mbid}" if sim.mbid else (f"deezer:artist:{sim.deezer_id}" if sim.deezer_id else None)
+            f"musicbrainz:artist:{pick.mbid}" if pick.mbid else (f"deezer:artist:{pick.deezer_id}" if pick.deezer_id else None)
         )
         out[clean] = row
     return out
@@ -292,8 +302,9 @@ def _compute(db: Any, discovery: Any, user_id: str, window: str, config: Optiona
     islands = _layout_islands(list(profile.genres), list(all_profile.genres))
     genre_memo: dict[str, list[str]] = {}
     familiar = _familiar_artists(db, profile, islands, view.hidden_genres, genre_memo)
-    cands, lists = _collect_candidates(db, discovery, profile.artists[:SEED_ARTISTS], familiar, view, config)
-    discover = _discover_artists(db, cands, islands, view.hidden_genres, config, genre_memo)
+    seeds = tuple(profile.artists[:SEED_ARTISTS])
+    lists = _collect_similar(db, discovery, seeds, config)
+    discover = _discover_artists(db, discovery, seeds, lists, familiar, profile, view, islands, config, genre_memo)
     artists = {**discover, **familiar}
     owned = _library_clean_names(db, set(familiar), config)
     ids = _library_ids(db, owned)
@@ -325,7 +336,7 @@ def _compute(db: Any, discovery: Any, user_id: str, window: str, config: Optiona
 
 
 def _cache_key(db: Any, user_id: str, window: str) -> str:
-    return f"taste_map:v2:{user_id}:{window}:{_feedback_stamp(db, user_id)}"
+    return f"taste_map:v3:{user_id}:{window}:{_feedback_stamp(db, user_id)}"
 
 
 def _build_and_store(

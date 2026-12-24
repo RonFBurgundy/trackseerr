@@ -50,6 +50,7 @@ def _patched():
         patch.object(taste_map, "artist_genres", _genres),
         patch.object(taste_profile, "artist_genres", _genres),
         patch.object(taste_map, "similar_artists", _similar),
+        patch("trackseerr.artist_genres.artist_genres", _genres),
     ):
         yield
 
@@ -466,5 +467,40 @@ def test_feedback_read_error_marks_nothing(db: Database) -> None:
         assert taste_map._liked_keys(db, uid, view) == (set(), set())
 
 
-def test_cache_key_v2(db: Database) -> None:
-    assert taste_map._cache_key(db, "u1", "all").startswith("taste_map:v2:")
+def test_map_cache_key_v3(db: Database) -> None:
+    assert taste_map._cache_key(db, "u1", "all").startswith("taste_map:v3:")
+
+
+def _pick(name: str, total: float, seeds: tuple[str, ...]):
+    from trackseerr.recommend import Pick, ScoreParts
+
+    return Pick(name, f"mbid-{name.split()[-1].lower()}", None, None, None, seeds, (), ScoreParts(0.0, 0.0, 0.0, 0.0, total))
+
+
+def test_map_discover_points_follow_scorer_order(db: Database) -> None:
+    uid = _user(db, "u1")
+    _seed(db, uid)
+    picks = [_pick("New Jazz", 90.0, ("Alpha", "Gamma")), _pick("New Rock", 45.0, ("Alpha",)), _pick("New Metal", 30.0, ("Alpha",))]
+    with patch.object(taste_map, "score_candidates", return_value=picks) as scorer:
+        result = taste_map.build_taste_map(db, MagicMock(), uid, "all")
+    by = _by_key(result)
+    assert by["new jazz"]["weight"] == pytest.approx(taste_map.DISCOVER_FACTOR)
+    assert by["new rock"]["weight"] == pytest.approx(0.5 * taste_map.DISCOVER_FACTOR)
+    assert by["new jazz"]["reason"] == "Like Alpha and Gamma"
+    assert by["new rock"]["reason"] == "Like Alpha"
+    assert by["new jazz"]["discovery_id"] == "musicbrainz:artist:mbid-jazz"
+    assert "new metal" not in by  # Metal has no island on this map
+    kwargs = scorer.call_args.kwargs
+    assert kwargs["mode"] == "balanced" and kwargs["limit"] == taste_map.MAX_DISCOVER * 2
+    assert {"alpha", "beta", "gamma", "delta"} <= set(kwargs["exclude"])
+    assert set(kwargs["similar_memo"]) == {"alpha", "beta", "gamma", "delta"}
+
+
+def test_map_real_scorer_keeps_owned_and_familiar_out(db: Database) -> None:
+    uid = _user(db, "u1")
+    _seed(db, uid)
+    _library(db, "L1", "New Rock")
+    by = _by_key(taste_map.build_taste_map(db, MagicMock(), uid, "all"))
+    assert "new rock" not in by or by["new rock"]["owned"] is False
+    assert "new jazz" in by and by["new jazz"]["reason"].startswith("Like ")
+    assert by["alpha"]["reason"] is None
