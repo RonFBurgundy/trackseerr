@@ -27,6 +27,10 @@ heading becomes the version and date.
 - Featured artists can now go in file names as "Song (feat. B)" with the new **Add to the title** naming option.
 
 ### Fixed
+- Discover genre rows fill up with closely related genres (for example nu disco next to deep house), using a genre family tree from Wikidata.
+- Soundtrack and TV-show artists no longer bring voice actors and cast into Discover.
+- Hidden gems only shows artists with a small ListenBrainz audience.
+- Discover builds fetch fewer artist pictures when a cached album cover will do.
 - Discover, the taste map and tailored mixes pick artists with one scoring model: artists several of your favourites point to rank higher, picks stay in your genres, and very famous names no longer crowd "Similar to your library".
 - Recommendations no longer suggest fictional characters from soundtracks (for example cartoon characters credited as artists).
 - Artwork and artist pages on Discover work again when ListenBrainz limits anonymous requests: TrackSeerr sends your saved ListenBrainz token, pauses after a refusal instead of retrying every page, and falls back to album covers for artist pictures.
