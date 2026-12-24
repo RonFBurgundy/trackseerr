@@ -209,14 +209,19 @@ class _Ctx:
     cf_artists: dict[str, float] = field(default_factory=dict)
     fresh_keys: frozenset[str] = frozenset()
     similar_memo: Optional[dict[str, list[SimilarArtist]]] = None
+    feedback_holder: Optional[dict[str, Any]] = None  # shared across score_candidates calls in one build
     _fb: Optional[tuple[list[tuple[set[str], set[str]]], list[tuple[set[str], set[str]]]]] = None
 
     def _feedback_sets(self) -> tuple[list[tuple[set[str], set[str]]], list[tuple[set[str], set[str]]]]:
         """``(liked, hidden)``: per feedback artist, ``(cached similar clean names, genre keys)``; built once, no network."""
+        if self._fb is None and self.feedback_holder is not None:
+            self._fb = self.feedback_holder.get("sets")
         if self._fb is None:
             more = list(self.view.more_artists) if self.view else []
             hidden = sorted(self.view.hidden_artists) if self.view else []
             self._fb = ([self._feedback_entry(n) for n in more], [self._feedback_entry(n) for n in hidden])
+            if self.feedback_holder is not None:
+                self.feedback_holder["sets"] = self._fb
         return self._fb
 
     def _feedback_entry(self, name: str) -> tuple[set[str], set[str]]:
@@ -343,6 +348,7 @@ def score_candidates(
     prepool: Optional[int] = None,
     cf_artists: Optional[dict[str, float]] = None,
     fresh_keys: Collection[str] = (),
+    feedback_sets: Optional[dict[str, Any]] = None,
 ) -> list[Pick]:
     """Rank artists similar to the seeds, gated to the listener's genre lanes.
 
@@ -350,6 +356,7 @@ def score_candidates(
     cut-off and genre lookups; ``min_picks`` is the lane-gate relax threshold (default ``limit // 2``).
     ``prepool`` caps the candidates sent to per-artist genre lookups (default 300).
     ``fresh_keys`` are clean names that get a small freshness bonus.
+    ``feedback_sets`` is an optional shared dict that caches the feedback-artist sets across calls in one build.
     ``popularity`` adds ListenBrainz listener counts: famous artists lose points, little-known ones gain a novelty bonus.
     ``cf_artists`` maps clean artist names to a 0..1 strength from the listener's ListenBrainz recommendations; each earns up to 15 points.
     """
@@ -368,6 +375,7 @@ def score_candidates(
         library_only=cache_only,
         fresh_keys=frozenset(fresh_keys),
         similar_memo=similar_memo,
+        feedback_holder=feedback_sets,
     )
     ctx.cf_artists = dict(cf_artists or {})
     ctx.soundtrack_seeds = frozenset(name for name in pools if ctx.is_soundtrack_seed(name))

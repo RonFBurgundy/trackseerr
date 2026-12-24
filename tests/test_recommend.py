@@ -505,3 +505,21 @@ def test_feed_order_every_sixth_close():
         if pos >= 12 and (pos - 12) % 6 == 0:
             assert idx == min(remaining)  # best remaining close pick
         remaining.discard(idx)
+
+
+def test_feedback_sets_computed_once_per_build():
+    world = _base_world()
+    calls = []
+    real = world.similar_artists
+
+    def spy(db, discovery, name, **kw):
+        calls.append(name)
+        return real(db, discovery, name, **kw)
+
+    world.similar_artists = spy
+    holder: dict = {}
+    view = FeedbackView(more_artists=("Fave",), hidden_artists=frozenset({"hated"}))
+    _run(world, [("A", 1.0)], view=view, limit=4, feedback_sets=holder)
+    _run(world, [("A", 1.0)], view=view, limit=4, feedback_sets=holder)
+    assert [c for c in calls if c in ("Fave", "hated")] == ["Fave", "hated"]
+    assert "sets" in holder

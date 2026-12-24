@@ -143,6 +143,7 @@ class _RowCtx:
     cf_artists: dict[str, float] = field(default_factory=dict)  # clean artist -> 0..1 from the listener's ListenBrainz picks
     rested: frozenset[str] = frozenset()  # clean names resting after being shown without interest (see discover_event_store)
     fresh: frozenset[str] = frozenset()  # clean names first shown in the last 24 hours (small scorer bonus)
+    feedback_sets: dict[str, Any] = field(default_factory=dict)  # lazily filled once per build by recommend's scorer
     first_hop: list[recommend.Pick] = field(default_factory=list)  # every pick scored for the because/genre/similar rows (feeds "Further out")
 
 
@@ -185,6 +186,7 @@ def _scored_rels(
         prepool=prepool,
         cf_artists=ctx.cf_artists,
         fresh_keys=ctx.fresh,
+        feedback_sets=ctx.feedback_sets,
     )
     ctx.first_hop.extend(picks)
     if feed:
@@ -828,7 +830,10 @@ def _drop_hidden_cf(
         if clean_library_name(item.artist_name) in view.hidden_artists:
             continue
         if view.hidden_genres:
-            genres = memo_artist_genres(genre_memo, db, item.artist_name, item.artist_mbid, lookup=artist_genres)
+            memoised = f"M:{item.artist_mbid or clean_library_name(item.artist_name)}" in genre_memo
+            genres = memo_artist_genres(
+                genre_memo, db, item.artist_name, item.artist_mbid, library_only=not memoised, lookup=artist_genres
+            )
             if genres_hit(genres, view.hidden_genres):
                 continue
         kept.append(item)
@@ -1255,7 +1260,6 @@ def _build_genre_rows(
 
 _FURTHER_SEEDS = 12
 _FURTHER_MIN_ITEMS = 6
-_FURTHER_FACTOR = 0.5  # second-hop totals count half, for ordering only
 _FURTHER_LANE_ARTISTS = 15
 _FURTHER_LANE_GENRES = 5
 
@@ -1320,7 +1324,7 @@ def _build_further_row(
         p for p in picks
         if clean_library_name(p.name) not in exclude and genres_adjacent(list(p.genres), lane)
     ]
-    picks.sort(key=lambda p: (-p.parts.total * _FURTHER_FACTOR, p.name.lower()))
+    picks.sort(key=lambda p: (-p.parts.total, p.name.lower()))
     if len(picks) < _FURTHER_MIN_ITEMS:
         return None
     rels = [

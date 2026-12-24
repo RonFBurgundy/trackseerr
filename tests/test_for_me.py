@@ -1816,3 +1816,42 @@ def test_further_row_failure_does_not_break_discover(db: Database, config: Confi
     monkeypatch.setattr(for_me, "_build_further_row", boom)
     rows = for_me.build_rows(db, config, _mock_discovery(), user)
     assert all(r["key"] != "further" for r in rows)
+
+
+def test_hidden_cf_filter_makes_no_network_lookups(db: Database, monkeypatch) -> None:
+    from trackseerr.discovery_feedback import FeedbackView
+
+    calls: list[bool] = []
+
+    def fake_genres(_db, name, mbid=None, library_only=False, **_kw):
+        calls.append(library_only)
+        return ["metal"] if name == "Metal Band" else []
+
+    monkeypatch.setattr(for_me, "artist_genres", fake_genres)
+    items = [
+        ImportListItem(kind="track", external_key=f"k{i}", artist_name=n, track_title="t")
+        for i, n in enumerate(["Metal Band", "Unknown Band"])
+    ]
+    kept = for_me._drop_hidden_cf(db, FeedbackView(hidden_genres=frozenset({"metal"})), items, {})
+    assert [i.artist_name for i in kept] == ["Unknown Band"]
+    assert calls and all(calls)
+
+
+def test_cf_cache_keyed_by_username(db: Database, user: dict, monkeypatch) -> None:
+    from trackseerr import listening_playlists
+
+    cfg = {"listenbrainz_username": "alice", "listenbrainz_token": "tok"}
+    monkeypatch.setattr(listening_playlists, "_scrobble_config", lambda *_a, **_kw: cfg)
+    fetched: list[str] = []
+
+    def fake_fetch(c, _uid, _limit):
+        fetched.append(c["listenbrainz_username"])
+        return [ImportListItem(kind="track", external_key="x", artist_name="A", track_title="T")], False
+
+    monkeypatch.setattr(listening_playlists, "_fetch_listenbrainz_recommendations", fake_fetch)
+    listening_playlists.listenbrainz_recommendations(db, user["id"])
+    listening_playlists.listenbrainz_recommendations(db, user["id"])
+    assert fetched == ["alice"]
+    cfg["listenbrainz_username"] = "Bob"
+    listening_playlists.listenbrainz_recommendations(db, user["id"])
+    assert fetched == ["alice", "Bob"]

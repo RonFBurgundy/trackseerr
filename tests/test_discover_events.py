@@ -59,7 +59,7 @@ def test_discover_event_store_validates_prunes_and_dedups_shown(db: Database) ->
     assert db.add_discover_event("u1", "r", "new", "opened") is True
     assert [r[0] for r in db.conn.execute("SELECT artist_key FROM user_discover_events").fetchall()] == ["new"]
     assert db.add_discover_shown("u1", "r", "k") is True
-    assert db.add_discover_shown("u1", "r2", "k") is False  # one per artist per 24 h, whichever row
+    assert db.add_discover_shown("u1", "r", "k") is False  # one per artist per row per 24 h
 
 
 def test_rested_after_three_days_untouched(db: Database) -> None:
@@ -126,3 +126,11 @@ def test_load_rest_state_survives_db_error(monkeypatch) -> None:
     broken = MagicMock()
     broken.discover_rest_state.side_effect = sqlite3.OperationalError("locked")
     assert for_me._load_rest_state(broken, "u1") == (frozenset(), frozenset())
+
+
+def test_shown_dedupe_is_per_row(db: Database) -> None:
+    assert db.add_discover_shown("u1", "gems", "k") is True
+    assert db.add_discover_shown("u1", "because:0", "k") is True
+    assert db.add_discover_shown("u1", "gems", "k") is False
+    assert db.add_discover_shown("u1", "because:0", "k") is False
+    assert db.conn.execute("SELECT COUNT(*) FROM user_discover_events").fetchone()[0] == 2

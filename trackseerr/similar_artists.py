@@ -34,6 +34,7 @@ _LB_TOP_FETCH = 50
 _LB_FAILURE_TTL_SECONDS = 6 * 3600.0
 DEGRADED_TTL = 6 * 3600.0  # a partial result built while ListenBrainz was paused
 _LB_COOLDOWN_NEGATIVE_SECONDS = 20 * 60.0  # just past the ListenBrainz cool-down
+_LB_TRANSIENT_FAILURE_SECONDS = 20 * 60.0  # timeouts, 5xx and connection errors are remembered briefly
 _PROVIDER_ERRORS = (ImportListError, requests.RequestException, ValueError, TypeError, KeyError, AttributeError)
 
 
@@ -442,6 +443,8 @@ def similar_recordings(db: Any, mbid: str, limit: int = 20) -> list[TopTrack]:
         logger.warning("similar_artists: ListenBrainz similar recordings failed: %s", exc)
         if isinstance(exc, ImportListError) and exc.status in (401, 429):
             store.put(cache_key, "lb_similar_recordings", [], _LB_COOLDOWN_NEGATIVE_SECONDS)
+        else:
+            store.put(cache_key, "lb_similar_recordings", [], _LB_TRANSIENT_FAILURE_SECONDS)
         return []
     if tracks:
         store.put(cache_key, "lb_similar_recordings", [asdict(t) for t in tracks], ttl_with_jitter(CACHE_TTL_SECONDS))

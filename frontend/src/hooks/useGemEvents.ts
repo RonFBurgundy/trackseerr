@@ -72,7 +72,9 @@ export function useGemRowTracking(
     };
   }, []);
 
-  const trackCard = useCallback(
+  const cardRefs = useRef<Map<string, (el: HTMLElement | null) => void>>(new Map());
+
+  const makeCardRef = useCallback(
     (item: DiscoveryItem) => (el: HTMLElement | null): void => {
       const artist = feedbackArtistName(item);
       const nodeKey = item.id;
@@ -103,6 +105,19 @@ export function useGemRowTracking(
       nodeByKey.current.set(nodeKey, el);
     },
     [report],
+  );
+
+  /** One stable ref callback per card, so a re-render does not unobserve and re-observe every card. */
+  const trackCard = useCallback(
+    (item: DiscoveryItem): ((el: HTMLElement | null) => void) => {
+      let cb = cardRefs.current.get(item.id);
+      if (!cb) {
+        cb = makeCardRef(item);
+        cardRefs.current.set(item.id, cb);
+      }
+      return cb;
+    },
+    [makeCardRef],
   );
 
   const { onOpenItem, onRequestClick, onOpenArtist, onFeedback } = handlers;

@@ -319,10 +319,16 @@ def listenbrainz_recommendations(db: Any, user_id: str, limit: int = 100) -> lis
     if not _lb_username(cfg):
         return []
     store = MbMetadataStore(db)
-    cache_key = f"lb_cf_recordings:v1:{user_id}"
+    cache_key = f"lb_cf_recordings:v2:{user_id}:{str(_lb_username(cfg)).lower()}"
     hit, cached = store.get(cache_key)
     if hit:
-        return [ImportListItem(**row) for row in (cached or [])][:limit]
+        cached_items: list[ImportListItem] = []
+        for row in cached or []:
+            try:
+                cached_items.append(ImportListItem(**row))
+            except (TypeError, ValueError) as exc:
+                logger.debug("listening_playlists: skipping malformed cached CF row %r: %s", row, exc)
+        return cached_items[:limit]
     if listenbrainz_auth.cooling_down():
         return []
     items, failed = _fetch_listenbrainz_recommendations(cfg, str(user_id), limit)
