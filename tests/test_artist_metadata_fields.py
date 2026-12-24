@@ -368,3 +368,68 @@ def test_artist_record_exposes_new_fields(test_db: Database) -> None:
     assert rec_empty.begin_year is None
     assert rec_empty.end_year is None
     assert rec_empty.popularity is None
+
+
+def test_artist_details_genres_ordered_by_votes(test_db: Database) -> None:
+    """Genres come back by MusicBrainz vote count (not alphabetically), then tags by count, without repeats."""
+    client = MbidEnricherClient(base_url="https://api.brainzmash.cc", store=MbMetadataStore(test_db))
+    resp = MagicMock(status_code=200)
+    resp.json.return_value = {
+        "id": "a9",
+        "name": "Pop Act",
+        "genres": [
+            {"name": "afro house", "count": 1},
+            {"name": "pop", "count": 12},
+            {"name": "contemporary r&b", "count": 5},
+            {"name": "dance-pop", "count": 5},
+        ],
+        "tags": [
+            {"name": "pop", "count": 40},
+            {"name": "american", "count": 9},
+            {"name": "seen live", "count": 2},
+        ],
+    }
+    with patch.object(client._session, "get", return_value=resp):
+        res = client.get_artist_details("a9")
+    assert res is not None
+    assert res["genres"] == ["pop", "contemporary r&b", "dance-pop", "afro house", "american", "seen live"]
+
+
+def _refresh_state(db: Database, stored_genres, fetched):
+    from trackseerr.artist_refresh import _RefreshState
+
+    enricher = MagicMock()
+    enricher.get_artist_details.return_value = {"genres": fetched}
+    enricher.source_available.return_value = True
+    return _RefreshState(
+        artist_id="art-1",
+        db=db,
+        enricher=enricher,
+        discovery_client=MagicMock(),
+        force=False,
+        artist={"genres": stored_genres},
+        artist_name="Pop Act",
+        metadata_profile=None,
+        foreign_artist_id=None,
+        mbid="a9",
+    )
+
+
+def test_artist_refresh_reorders_changed_genres() -> None:
+    from trackseerr.artist_refresh import _apply_mb_artist_details
+
+    db = MagicMock()
+    st = _refresh_state(db, "afro house, amapiano, pop", ["pop", "amapiano", "afro house"])
+    _apply_mb_artist_details(st)
+    assert st.artist["genres"] == "pop, amapiano, afro house"
+    sql, params = db.conn.execute.call_args[0]
+    assert "genres = ?" in sql and "pop, amapiano, afro house" in params
+
+
+def test_artist_refresh_keeps_identical_genres() -> None:
+    from trackseerr.artist_refresh import _apply_mb_artist_details
+
+    db = MagicMock()
+    st = _refresh_state(db, "pop, amapiano", ["pop", "amapiano"])
+    _apply_mb_artist_details(st)
+    db.conn.execute.assert_not_called()

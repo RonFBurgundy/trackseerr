@@ -23,6 +23,7 @@ CACHE_TTL_SECONDS = 7 * 86400.0
 _MB_RELATION_SCORES = {"member": 0.6, "band": 0.6, "subgroup": 0.6, "collaboration": 0.4}
 _DEEZER_SCORE_FACTOR = 0.9
 _EXTRA_PROVIDER_BOOST = 0.1
+_FETCH_DEPTH = 100
 
 # What a provider call may raise: HTTP/JSON failures from get_json, network errors from the Deezer/enricher
 # clients and malformed payloads.
@@ -194,27 +195,27 @@ def similar_artists(
 ) -> list[SimilarArtist]:
     """Similar artists for ``name``: ListenBrainz and MusicBrainz relations, Deezer if short, Last.fm last."""
     mbid = _resolve_mbid(db, name, mbid)
-    cache_key = f"similar_artists:v1:{mbid or clean_library_name(name)}:{limit}"
+    cache_key = f"similar_artists:v2:{mbid or clean_library_name(name)}"
     store = MbMetadataStore(db)
     hit, cached = store.get(cache_key)
     if hit:
-        return [SimilarArtist(**row) for row in (cached or [])]
+        return [SimilarArtist(**row) for row in (cached or [])][:limit]
 
     batches: list[list[SimilarArtist]] = []
     if mbid:
         batches.append(_run_provider("ListenBrainz", _listenbrainz_similar, mbid))
         batches.append(_run_provider("MusicBrainz", _musicbrainz_related, db, mbid))
     if len(_merge(batches, name, limit)) < limit:
-        batches.append(_run_provider("Deezer", _deezer_related, discovery, name, limit))
+        batches.append(_run_provider("Deezer", _deezer_related, discovery, name, _FETCH_DEPTH))
     if len(_merge(batches, name, limit)) < min(limit, 5):
-        batches.append(_run_provider("Last.fm", _lastfm_similar, db, config, name, limit))
+        batches.append(_run_provider("Last.fm", _lastfm_similar, db, config, name, _FETCH_DEPTH))
 
-    result = _merge(batches, name, limit)
+    result = _merge(batches, name, _FETCH_DEPTH)
     if result:
         store.put(cache_key, "similar_artists", [asdict(a) for a in result], ttl_with_jitter(CACHE_TTL_SECONDS))
     else:
         store.put_negative(cache_key, "similar_artists", [])
-    return result
+    return result[:limit]
 
 
 def _listenbrainz_top(mbid: str, limit: int) -> list[TopTrack]:

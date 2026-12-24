@@ -42,7 +42,7 @@ _LISTEN_WINDOW_DAYS = 30
 _NOW_WINDOW = timedelta(minutes=30)
 _NEW_PAST_DAYS = 14
 _SOON_FUTURE_DAYS = 90
-_RELATED_FETCH_LIMIT = 25
+_RELATED_FETCH_LIMIT = 60
 _SIMILAR_SEED_LIMIT = 15
 SPOTLIGHT_ROWS = 2
 _SPOTLIGHT_HISTORY = 10
@@ -957,7 +957,7 @@ def _build_similar_row(db: Any, discovery: Any, seen_clean: set[str]) -> Optiona
 
 
 _GENRE_ROW_COUNT = 2
-_GENRE_SEED_COUNT = 8
+_GENRE_SEED_COUNT = 20
 
 
 def _genre_candidates(

@@ -86,7 +86,7 @@ def test_deezer_fills_picture_and_id(db):
         {"id": "8", "name": "Dz Two", "picture": "http://img/2"},
     ]
     out = _run(db, discovery=discovery, mbid=SEED)
-    discovery.get_related_artists.assert_called_once_with("13", limit=20)
+    discovery.get_related_artists.assert_called_once_with("13", limit=100)
     assert out[0].name == "Dz One" and out[0].picture == "http://img/1" and out[0].deezer_id == "7"
     assert out[0].score == pytest.approx(0.9) and out[1].score == pytest.approx(0.45)
 
@@ -159,7 +159,7 @@ def test_cache_hit_skips_http(db):
 
 def test_empty_result_cached_negative(db):
     assert _run(db, mbid=SEED) == []
-    hit, payload = MbMetadataStore(db).get(f"similar_artists:v1:{SEED}:20")
+    hit, payload = MbMetadataStore(db).get(f"similar_artists:v2:{SEED}")
     assert hit and payload == []
 
 
@@ -232,5 +232,20 @@ def test_artist_details_returns_related_artists(db):
         {"mbid": "c1", "name": "Collab", "relation": "collaboration"},
         {"mbid": "al1", "name": "Alias", "relation": "alias"},
     ]
-    row = db.conn.execute("SELECT payload_json FROM mb_metadata_cache WHERE cache_key = 'artist_details:v3:band-1'").fetchone()
+    row = db.conn.execute("SELECT payload_json FROM mb_metadata_cache WHERE cache_key = 'artist_details:v4:band-1'").fetchone()
     assert json.loads(row["payload_json"])["related_artists"][0]["mbid"] == "p1"
+
+
+def test_similar_artists_single_cache_entry_sliced(db):
+    rows = [{"artist_mbid": f"x{i}", "name": f"Art {i}", "score": 100 - i} for i in range(80)]
+    calls = []
+
+    def http(url, **kw):
+        calls.append(url)
+        return rows if "similar-artists" in url else []
+
+    small = _run(db, mbid=SEED, http=http, limit=10)
+    big = _run(db, mbid=SEED, http=http, limit=60)
+    assert len(small) == 10 and len(big) == 60
+    assert [a.name for a in big[:10]] == [a.name for a in small]
+    assert len([c for c in calls if "similar-artists" in c]) == 1

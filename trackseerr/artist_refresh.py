@@ -298,7 +298,7 @@ def _apply_mb_artist_details(st: _RefreshState) -> None:
             art_params.append(country)
             st.artist["country"] = country
 
-        if genres_str and not st.artist.get("genres"):
+        if genres_str and genres_str != st.artist.get("genres"):
             art_updates.append("genres = ?")
             art_params.append(genres_str)
             st.artist["genres"] = genres_str

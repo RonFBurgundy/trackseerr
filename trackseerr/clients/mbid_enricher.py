@@ -550,6 +550,30 @@ def _handle_429_503(
     return False
 
 
+def _vote_ordered_names(genres: Any, tags: Any) -> list[str]:
+    """Genre names by MusicBrainz vote count (desc, ties by name), then tag names the same way, no repeats."""
+
+    def ranked(rows: Any) -> list[str]:
+        scored: list[tuple[int, str]] = []
+        for row in rows or []:
+            if isinstance(row, dict) and row.get("name"):
+                try:
+                    count = int(row.get("count") or 0)
+                except (TypeError, ValueError):
+                    count = 0
+                scored.append((count, str(row["name"])))
+            elif isinstance(row, str) and row:
+                scored.append((0, row))
+        scored.sort(key=lambda c: (-c[0], c[1]))
+        return [name for _count, name in scored]
+
+    names = ranked(genres)
+    for name in ranked(tags):
+        if name not in names:
+            names.append(name)
+    return names
+
+
 class MbidEnricherClient:
     """High-speed cached MBID resolver querying MusicBrainz REST mirrors and Cover Art Archive."""
 
@@ -1272,7 +1296,7 @@ class MbidEnricherClient:
         if self._store is not None:
             clean_mbid = self._store.resolve_redirect(clean_mbid)
 
-        cache_key = f"artist_details:v3:{clean_mbid.lower()}"
+        cache_key = f"artist_details:v4:{clean_mbid.lower()}"
         hit, cached_data = self._lookup(cache_key, force=force)
         if hit:
             return cached_data
@@ -1307,20 +1331,7 @@ class MbidEnricherClient:
             if resp_id and str(resp_id).lower() != clean_mbid.lower() and self._store is not None:
                 self._store.record_redirect(clean_mbid, str(resp_id), "artist")
 
-            genre_names: list[str] = []
-            for g in (data.get("genres") or []):
-                if isinstance(g, dict) and g.get("name"):
-                    genre_names.append(str(g["name"]))
-                elif isinstance(g, str):
-                    genre_names.append(g)
-
-            for t in (data.get("tags") or []):
-                if isinstance(t, dict) and t.get("name"):
-                    tname = str(t["name"])
-                    if tname not in genre_names:
-                        genre_names.append(tname)
-                elif isinstance(t, str) and t not in genre_names:
-                    genre_names.append(t)
+            genre_names = _vote_ordered_names(data.get("genres"), data.get("tags"))
 
             urls: dict[str, str] = {}
             current_members: set[str] = set()
@@ -1374,7 +1385,7 @@ class MbidEnricherClient:
                 "related_artists": related_artists,
             }
             if resp_id and str(resp_id).lower() != clean_mbid.lower():
-                self._remember(f"artist_details:v3:{str(resp_id).lower()}", "artist_details", result)
+                self._remember(f"artist_details:v4:{str(resp_id).lower()}", "artist_details", result)
             self._remember(cache_key, "artist_details", result)
             return result
 

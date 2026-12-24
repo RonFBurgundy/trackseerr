@@ -23,6 +23,7 @@ heading becomes the version and date.
 - Featured artists can now go in file names as "Song (feat. B)" with the new **Add to the title** naming option.
 
 ### Fixed
+- An artist's genres were kept in alphabetical order instead of by how many MusicBrainz voters chose them, so the "primary genre" tag option could write the wrong genre. Genres are now ranked by votes; library artists pick up the new order on their next metadata refresh, and Retag writes it to files.
 - Tapping a row to read its full text now wraps long titles onto more lines instead of running off the screen (download queue and every other list using the same rows).
 - The "excluded genres" setting on tailored mixes was saved but never applied; it works now.
 - With the default featured-artist setting, featured artists were left out of file names and tags, because MusicBrainz lists them in the artist credit rather than the song title. Pick **Add to the title** or **Add to the artist** to keep them.
