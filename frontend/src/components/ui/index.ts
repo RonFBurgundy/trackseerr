@@ -33,3 +33,4 @@ export * from './statusLed';
 export * from './FoldAway';
 export * from './useFoldOnScroll';
 export * from './EjectIcon';
+export * from './openText';

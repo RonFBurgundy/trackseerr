@@ -2,7 +2,7 @@ import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { RefreshCw, SlidersHorizontal } from 'lucide-react';
 import type { AudioPreviewTrack, DiscoveryItem, DiscoveryStatus, ForMeRow, ForMeSetup } from '@/types/models';
 import { CassetteLoader, MachinedCard, TapeDeckButton } from '@/components/ui';
-import { useFocusedRow } from '@/hooks';
+import { useFocusedRow, withoutHiddenArtists, type CardFeedbackKind } from '@/hooks';
 import { ShowCard, ShowsEmptyLine, SetCityLine } from '@/components/concerts';
 import type { ConcertShow } from '@/types/concerts';
 import { relativeTime } from '@/components/issues/issueFormat';
@@ -32,6 +32,9 @@ export interface ForMeFeedProps {
   onRequestClick: (e: React.MouseEvent, item: DiscoveryItem) => void;
   onPlayTrack: (track: AudioPreviewTrack) => void;
   onOpenArtist: (discoveryId: string) => void;
+  onFeedback?: (item: DiscoveryItem, kind: CardFeedbackKind) => void;
+  /** Lowercased names of artists hidden this session; their cards are removed at once. */
+  hiddenArtists?: ReadonlySet<string>;
   footer?: React.ReactNode;
   /** "Upcoming shows near you" row content, rendered where the layout places the `shows` row. Omit to hide it. */
   shows?: {
@@ -73,6 +76,7 @@ interface ForMeRowSectionProps {
   onRequestClick: (e: React.MouseEvent, item: DiscoveryItem) => void;
   onPlayTrack: (track: AudioPreviewTrack) => void;
   onOpenArtist: (discoveryId: string) => void;
+  onFeedback?: (item: DiscoveryItem, kind: CardFeedbackKind) => void;
   isAdmin?: boolean;
   footer?: React.ReactNode;
 }
@@ -92,6 +96,7 @@ const ForMeRowSection: React.FC<ForMeRowSectionProps> = React.memo(({
   onRequestClick,
   onPlayTrack,
   onOpenArtist,
+  onFeedback,
   isAdmin = false,
 }) => {
   const hasMore = row.total > row.items.length;
@@ -124,6 +129,7 @@ const ForMeRowSection: React.FC<ForMeRowSectionProps> = React.memo(({
               onRequest={onRequestClick}
               onPlay={onPlayTrack}
               onOpenArtist={onOpenArtist}
+              onFeedback={onFeedback}
               isAdmin={isAdmin}
               className="h-full"
             />
@@ -152,7 +158,7 @@ const ForMeRowSection: React.FC<ForMeRowSectionProps> = React.memo(({
 ForMeRowSection.displayName = 'ForMeRowSection';
 
 export const ForMeFeed: React.FC<ForMeFeedProps> = ({
-  rows,
+  rows: allRows,
   isLoading,
   error,
   builtAt,
@@ -169,6 +175,8 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
   onRequestClick,
   onPlayTrack,
   onOpenArtist,
+  onFeedback,
+  hiddenArtists,
   footer,
   shows,
   onToggleShow,
@@ -215,6 +223,10 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
     }
   }, []);
 
+  const rows = useMemo(
+    () => (hiddenArtists ? withoutHiddenArtists(allRows, hiddenArtists) : allRows),
+    [allRows, hiddenArtists],
+  );
   const rowKeys = useMemo(() => rows.map((r) => r.key), [rows]);
   const { focusedKey, mode } = useFocusedRow(containerRef, rowRefs, rowKeys);
 
@@ -363,6 +375,7 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
               onRequestClick={onRequestClick}
               onPlayTrack={onPlayTrack}
               onOpenArtist={onOpenArtist}
+              onFeedback={onFeedback}
               isAdmin={isAdmin}
             />
           ))}

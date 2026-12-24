@@ -137,6 +137,16 @@ export async function saveTasteGenres(liked: string[], hidden: string[]): Promis
   return apiRequest<TasteSettings>('/api/account/taste/genres', { method: 'PUT', body: { liked, hidden } });
 }
 
+export type TasteFeedbackKind = Schema<'TasteFeedbackCreate'>['kind'];
+
+export async function addTasteFeedback(kind: TasteFeedbackKind, name: string): Promise<TasteSettings> {
+  return apiRequest<TasteSettings>('/api/account/taste/feedback', { method: 'POST', body: { kind, name } });
+}
+
+export async function removeTasteFeedback(kind: TasteFeedbackKind, key: string): Promise<TasteSettings> {
+  return apiRequest<TasteSettings>(`/api/account/taste/feedback/${kind}/${encodeURIComponent(key)}`, { method: 'DELETE' });
+}
+
 export async function skipOnboarding(): Promise<FavoriteArtistsResponse> {
   return apiRequest<FavoriteArtistsResponse>('/api/account/onboarding/skip', { method: 'POST' });
 }

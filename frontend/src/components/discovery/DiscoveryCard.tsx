@@ -1,7 +1,8 @@
 import React from 'react';
 import { Play, Pause, Plus, Check, Disc, Loader2 } from 'lucide-react';
 import type { AudioPreviewTrack, DiscoveryItem, DiscoveryStatus } from '@/types/models';
-import { MachinedCard, StatusChip, TapeDeckButton } from '@/components/ui';
+import { MachinedCard, OverflowMenu, StatusChip, TapeDeckButton } from '@/components/ui';
+import { feedbackArtistName, type CardFeedbackKind } from '@/hooks/useDiscoverFeedback';
 import { ArtistNameLink } from './ArtistNameLink';
 import { describeStatus } from './itemStatus';
 
@@ -13,6 +14,8 @@ export interface DiscoveryCardProps {
   onRequest: (e: React.MouseEvent, item: DiscoveryItem) => void;
   onPlay: (track: AudioPreviewTrack) => void;
   onOpenArtist: (discoveryId: string) => void;
+  /** When set, the card shows a menu with "More like" and "Not for me". */
+  onFeedback?: (item: DiscoveryItem, kind: CardFeedbackKind) => void;
   isAdmin?: boolean;
   className?: string;
 }
@@ -25,6 +28,7 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = React.memo(({
   onRequest,
   onPlay,
   onOpenArtist,
+  onFeedback,
   isAdmin = false,
   className = '',
 }) => {
@@ -35,6 +39,7 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = React.memo(({
   const isRequested = request === 'requested' || isMonitored;
   const isProcessing = request === 'processing';
   const displayTitle = isArtist ? (item.title || item.artist || '') : item.title;
+  const feedbackName = onFeedback ? feedbackArtistName(item) : '';
 
   return (
     <MachinedCard
@@ -85,6 +90,29 @@ export const DiscoveryCard: React.FC<DiscoveryCardProps> = React.memo(({
               <span className="w-1.5 h-1.5 rounded-full bg-white animate-ping" /> Processing
             </span>
           ) : null}
+
+          {/* Feedback menu (top-right); clicks must not open the card */}
+          {onFeedback && feedbackName && (
+            <div
+              className="absolute top-1.5 right-1.5 z-10"
+              onClick={(e) => e.stopPropagation()}
+              onKeyDown={(e) => e.stopPropagation()}
+            >
+              <OverflowMenu
+                compact
+                label={`More actions for ${displayTitle}`}
+                items={[
+                  { key: 'more_artist', label: `More like ${feedbackName}`, onSelect: () => onFeedback(item, 'more_artist') },
+                  {
+                    key: 'hide_artist',
+                    label: 'Not for me',
+                    title: `Hide ${feedbackName} from Discover and mixes`,
+                    onSelect: () => onFeedback(item, 'hide_artist'),
+                  },
+                ]}
+              />
+            </div>
+          )}
 
           {/* 30s Preview Key Overlay */}
           {!isArtist && item.preview_url && (

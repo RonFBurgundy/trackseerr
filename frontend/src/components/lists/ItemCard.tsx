@@ -1,6 +1,6 @@
 import React, { useId, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
-import { OverflowMenu, SelectionCheckbox, type OverflowMenuItem } from '@/components/ui';
+import { OPEN_TEXT_CLASS, OverflowMenu, SelectionCheckbox, type OverflowMenuItem } from '@/components/ui';
 import type { FlatListColumn, MobileCardLayout, RowTone } from './FlatList';
 import { TONE_CLASS } from './FlatList';
 
@@ -123,7 +123,7 @@ function ItemCardInner<T>({
             role={clippable ? 'button' : undefined}
             tabIndex={clippable ? 0 : undefined}
             aria-expanded={clippable ? textOpen : undefined}
-            className={`min-w-0 flex-1 cursor-pointer ${clippable ? 'focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d] rounded-[2px]' : ''}`}
+            className={`min-w-0 flex-1 cursor-pointer ${textOpen ? OPEN_TEXT_CLASS : ''} ${clippable ? 'focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d] rounded-[2px]' : ''}`}
             onClick={handleTextClick}
             onKeyDown={clippable ? handleTextKeyDown : undefined}
           >

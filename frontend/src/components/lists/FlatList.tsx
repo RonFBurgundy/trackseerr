@@ -6,7 +6,7 @@ import type { ListKey, VirtualPagedList } from '@/hooks/useVirtualPagedList';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useStickyFits } from '@/hooks/useStickyFits';
 import { useFillViewportHeight } from '@/hooks/useFillViewportHeight';
-import { SelectionCheckbox, TapeDeckButton, type OverflowMenuItem } from '@/components/ui';
+import { OPEN_TEXT_CLASS, SelectionCheckbox, TapeDeckButton, type OverflowMenuItem } from '@/components/ui';
 import { ListViewportContext, type ListViewport } from './ListViewportContext';
 import { ListErrorBar, ListStates } from './ListStates';
 import { cancelJumpsOnUserScroll, createScrollJumper } from './scrollJump';
@@ -252,7 +252,7 @@ function CardInner<T>({
         role={clippable ? 'button' : 'cell'}
         tabIndex={clippable ? 0 : undefined}
         aria-expanded={clippable ? textOpen : undefined}
-        className={`min-w-0 flex-1 py-2 font-mono cursor-pointer ${clippable ? 'focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d] rounded-[2px]' : ''}`}
+        className={`min-w-0 flex-1 py-2 font-mono cursor-pointer ${textOpen ? OPEN_TEXT_CLASS : ''} ${clippable ? 'focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d] rounded-[2px]' : ''}`}
         onClick={handleTextClick}
         onKeyDown={clippable ? handleTextKeyDown : undefined}
       >

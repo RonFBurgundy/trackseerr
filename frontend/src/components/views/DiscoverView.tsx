@@ -16,6 +16,7 @@ import { useDiscoveryAlbum } from '@/hooks/useDiscoveryAlbum';
 import { useLibraryManager } from '@/hooks/useLibraryManager';
 import { useDiscoveryTrack } from '@/hooks/useDiscoveryTrack';
 import { useForMe } from '@/hooks/useForMe';
+import { useDiscoverFeedback } from '@/hooks/useDiscoverFeedback';
 import { useFavoriteArtists } from '@/hooks/useFavoriteArtists';
 import { useNearbyShows } from '@/hooks/useConcerts';
 import { useToast } from '@/hooks/useToast';
@@ -94,6 +95,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
       setDismissingPicks(false);
     }
   }, [skipFavorites, showToast, favorites.error]);
+  const { hiddenArtists, sendFeedback } = useDiscoverFeedback(showToast);
   const forMe = useForMe(discovery.category === 'feed' && !route.artistId && !route.forMeRow, onDropOptimistic);
 
   const { category, query, refresh: refreshDiscovery } = discovery;
@@ -322,6 +324,8 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             onRequestClick={handleRequestClick}
             onPlayTrack={onPlayTrack}
             onOpenArtist={openArtist}
+            onFeedback={(item, kind) => void sendFeedback(item, kind)}
+            hiddenArtists={hiddenArtists}
             onDropOptimistic={onDropOptimistic}
             refreshNonce={forMeRowRefreshNonce}
             isAdmin={isAdmin}
@@ -368,6 +372,8 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             onRequestClick={handleRequestClick}
             onPlayTrack={onPlayTrack}
             onOpenArtist={openArtist}
+            onFeedback={(item, kind) => void sendFeedback(item, kind)}
+            hiddenArtists={hiddenArtists}
             isAdmin={isAdmin}
           />
         )

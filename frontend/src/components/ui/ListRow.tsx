@@ -1,6 +1,7 @@
 import React, { useId, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { MonitorLed, type MonitorLedState } from './MonitorLed';
+import { OPEN_TEXT_CLASS } from './openText';
 import { OverflowMenu, type OverflowMenuItem } from './OverflowMenu';
 import { TactileSwitch } from './TactileSwitch';
 import { TapeDeckButton } from './TapeDeckButton';
@@ -174,7 +175,7 @@ export const ListRow: React.FC<ListRowProps> = React.memo(({
         role={clippable ? 'button' : undefined}
         tabIndex={clippable ? 0 : undefined}
         aria-expanded={clippable ? textOpen : undefined}
-        className={`min-w-0 flex-1 cursor-pointer ${clippable ? 'focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d] rounded-[2px]' : ''}`}
+        className={`min-w-0 flex-1 cursor-pointer ${textOpen ? OPEN_TEXT_CLASS : ''} ${clippable ? 'focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d] rounded-[2px]' : ''}`}
         onClick={handleTextClick}
         onKeyDown={clippable ? handleTextKeyDown : undefined}
       >
