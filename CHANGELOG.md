@@ -31,6 +31,10 @@ heading becomes the version and date.
 - Featured artists can now go in file names as "Song (feat. B)" with the new **Add to the title** naming option.
 
 ### Fixed
+- Artist pages are the same wherever you open them (Discover, the map, the library), and top tracks show the songs you already own instead of offering to request them.
+- The "In Library · N albums" badge on artist pages stays on one line with three-digit album counts.
+- Popularity now uses how many Wikipedia languages have an article about an artist as well as ListenBrainz listeners, so Hidden gems and Further out leave out famous artists in every genre.
+- "More like this" adds the artist to your favourites and, if you share ratings, rates them on your media server; "Not for me" removes the favourite. A short message after each tap says how your picks were tuned.
 - Taste map: when zoomed out, tapping a genre name selects the genre instead of a nearby artist light.
 - "Recommended for you" is now "Picked by listeners like you" and leaves out artists and genres you hid.
 - "More like this" and "Not for me" also move similar artists, Discover rows start close to your taste and explore further as you scroll, and artists you keep scrolling past are rested for two weeks while new picks get a small boost.
