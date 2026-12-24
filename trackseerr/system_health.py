@@ -20,6 +20,7 @@ import httpx
 from trackseerr.clients.acquisition import get_acquisition_driver, get_indexer_driver
 from trackseerr.config import MEDIA_SERVER_NONE
 from trackseerr.download_roots import allowed_roots_for_all_clients
+from trackseerr import listenbrainz_auth
 from trackseerr.indexer_status import indexer_status
 from trackseerr.media_servers import get_media_server
 from trackseerr.models import DownloadStatus, NotificationEvent
@@ -477,6 +478,49 @@ def _check_disks(
     return checked, errors, warnings
 
 
+LISTENBRAINZ_NO_TOKEN_MESSAGE = (
+    "No ListenBrainz token is saved. TrackSeerr's similar-artist, top-track and popularity lookups are "
+    "anonymous and may be refused. Add a token in Account → ListenBrainz."
+)
+LISTENBRAINZ_COOLDOWN_MESSAGE = (
+    "ListenBrainz refused a request, so TrackSeerr is pausing its lookups for a few minutes and using other sources."
+)
+# A threshold this large keeps these probes at "warning": they never escalate to an error or send a notification.
+_NEVER_ESCALATE_MINUTES = 10 ** 9
+
+
+def _check_listenbrainz_token(
+    db: Any, now: datetime, settings: dict[str, Any]
+) -> tuple[int, int, int]:
+    """Warn while no user has saved a ListenBrainz token; note when the ListenBrainz cool-down is active."""
+    try:
+        has_token = any(str(c.get("listenbrainz_token") or "").strip() for c in db.list_scrobble_configs())
+    except sqlite3.Error as exc:
+        logger.warning("Failed to read ListenBrainz tokens for health check: %s", safe_exc(exc))
+        return 0, 0, 0
+
+    warnings = 0
+    probes = (
+        ("listenbrainz:token", "ListenBrainz token", has_token, LISTENBRAINZ_NO_TOKEN_MESSAGE),
+        ("listenbrainz:cooldown", "ListenBrainz lookups", not listenbrainz_auth.cooling_down(), LISTENBRAINZ_COOLDOWN_MESSAGE),
+    )
+    for key, label, ok, message in probes:
+        state = observe(
+            db,
+            key=key,
+            kind="listenbrainz",
+            label=label,
+            ok=ok,
+            message=message,
+            threshold_minutes=_NEVER_ESCALATE_MINUTES,
+            now=now,
+            settings=settings,
+        )
+        if state == "warning":
+            warnings += 1
+    return len(probes), 0, warnings
+
+
 def _check_stalled_downloads(
     db: Any, now: datetime, settings: dict[str, Any]
 ) -> int:
@@ -620,6 +664,11 @@ def run_health_checks(
     warnings += w
 
     c, e, w = _check_disks(db, now, settings)
+    checked += c
+    errors += e
+    warnings += w
+
+    c, e, w = _check_listenbrainz_token(db, now, settings)
     checked += c
     errors += e
     warnings += w
