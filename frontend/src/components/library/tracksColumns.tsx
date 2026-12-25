@@ -1,7 +1,6 @@
 import React from 'react';
 import type { TrackItem } from '@/types/models';
 import { formatBytes, formatDateTime, orDash, type FlatListColumn } from '@/components/lists';
-import { formatDuration } from '@/components/system/formatters';
 import { StatusChip } from '@/components/ui';
 import { CoverImage } from './CoverImage';
 import { sizedArtUrl } from './artSrc';
@@ -76,11 +75,30 @@ function formatSample(file: TrackItem['file']): string {
   return parts.length > 0 ? parts.join(' / ') : '—';
 }
 
+function formatTrackTime(seconds: number | null | undefined): string {
+  if (seconds == null || seconds <= 0 || !Number.isFinite(seconds)) return '—';
+  const total = Math.round(seconds);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  if (h > 0) {
+    return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  }
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+function formatAddedDate(iso: string | null | undefined): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
 export const TRACK_COLUMN_DEFS: ReadonlyArray<TrackColumnDef> = [
   {
     key: 'art',
     label: '',
-    width: '32px',
+    width: '28px',
     render: (t) => (
       <CoverImage
         src={t.album_cover_url ? sizedArtUrl(t.album_cover_url, 250) : null}
@@ -97,7 +115,7 @@ export const TRACK_COLUMN_DEFS: ReadonlyArray<TrackColumnDef> = [
   {
     key: 'track',
     label: '#',
-    width: '44px',
+    width: '40px',
     align: 'right',
     render: (t) => <span className="tabular-nums text-neutral-500">{formatTrackNumber(t)}</span>,
   },
@@ -105,52 +123,48 @@ export const TRACK_COLUMN_DEFS: ReadonlyArray<TrackColumnDef> = [
     key: 'title',
     label: 'Title',
     sortKey: 'title',
-    width: 'minmax(0,1.4fr)',
+    width: 'minmax(180px,2.4fr)',
     render: (t, deps) => linkCell(t.title, t.album_id, 'album', deps.onOpenAlbum, 'text-white font-semibold'),
   },
   {
     key: 'time',
     label: 'Time',
     sortKey: 'duration',
-    width: '64px',
+    width: '52px',
     align: 'right',
-    render: (t) => (
-      <span className="tabular-nums text-neutral-400">
-        {t.duration_seconds != null && t.duration_seconds > 0 ? formatDuration(t.duration_seconds * 1000) : '—'}
-      </span>
-    ),
+    render: (t) => <span className="tabular-nums text-neutral-400">{formatTrackTime(t.duration_seconds)}</span>,
   },
   {
     key: 'artist',
     label: 'Artist',
     sortKey: 'artist',
-    width: 'minmax(0,1fr)',
+    width: 'minmax(110px,1.3fr)',
     render: (t, deps) => linkCell(t.artist_name, t.artist_id, 'artist', deps.onOpenArtist, 'text-neutral-400'),
   },
   {
     key: 'album',
     label: 'Album',
     sortKey: 'album',
-    width: 'minmax(0,1fr)',
+    width: 'minmax(120px,1.5fr)',
     render: (t, deps) => linkCell(t.album_title, t.album_id, 'album', deps.onOpenAlbum, 'text-neutral-400'),
   },
   {
     key: 'year',
     label: 'Year',
     sortKey: 'year',
-    width: '64px',
+    width: '48px',
     render: (t) => <span className="tabular-nums text-neutral-400">{t.year || '—'}</span>,
   },
   {
     key: 'genre',
     label: 'Genre',
-    width: '120px',
+    width: 'minmax(80px,0.8fr)',
     render: (t) => <span className="text-neutral-400">{t.genre || '—'}</span>,
   },
   {
     key: 'format',
     label: 'Format',
-    width: '130px',
+    width: '96px',
     render: (t) => {
       const badge = getQualityBadge(t, undefined, t.album_collecting === true);
       return (
@@ -163,21 +177,21 @@ export const TRACK_COLUMN_DEFS: ReadonlyArray<TrackColumnDef> = [
   {
     key: 'bitrate',
     label: 'Bitrate',
-    width: '90px',
+    width: '84px',
     align: 'right',
     render: (t) => <span className="tabular-nums text-neutral-400">{formatBitrate(t.file)}</span>,
   },
   {
     key: 'sample',
     label: 'Sample',
-    width: '110px',
+    width: '104px',
     render: (t) => <span className="tabular-nums text-neutral-400">{formatSample(t.file)}</span>,
   },
   {
     key: 'size',
     label: 'Size',
     sortKey: 'size_bytes',
-    width: '90px',
+    width: '76px',
     align: 'right',
     render: (t) => (
       <span className="tabular-nums text-neutral-400">
@@ -189,7 +203,7 @@ export const TRACK_COLUMN_DEFS: ReadonlyArray<TrackColumnDef> = [
     key: 'popularity',
     label: 'Popularity',
     sortKey: 'popularity',
-    width: '90px',
+    width: '72px',
     align: 'right',
     render: () => <span className="tabular-nums text-neutral-500">—</span>,
   },
@@ -197,9 +211,11 @@ export const TRACK_COLUMN_DEFS: ReadonlyArray<TrackColumnDef> = [
     key: 'added',
     label: 'Added',
     sortKey: 'added_at',
-    width: '150px',
+    width: '104px',
     render: (t) => (
-      <span className="tabular-nums text-neutral-400">{t.created_at ? formatDateTime(t.created_at) : '—'}</span>
+      <span className="tabular-nums text-neutral-400" title={t.created_at ? formatDateTime(t.created_at) : undefined}>
+        {formatAddedDate(t.created_at)}
+      </span>
     ),
   },
 ];

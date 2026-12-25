@@ -361,6 +361,7 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
             item={t}
             context="tracks-tab"
             host={tableHost}
+            compact
             label={`Tools for ${t.title ?? 'song'}`}
           />
         </div>
@@ -499,7 +500,7 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
         onSelectedKeysChange={canBulkEdit && selecting ? selectKeys : undefined}
         rowActions={rowActions}
         actionsLabel="Monitoring"
-        actionsWidth="200px"
+        actionsWidth="124px"
         layout={isDesktop ? 'table' : 'card'}
         mobileLayout="compact"
         density={isDesktop ? 'compact' : undefined}
