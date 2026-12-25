@@ -24,6 +24,7 @@ const getArtistKey = (a: ArtistItem): string | number => a.id;
 export interface TracksArtistOutlineProps {
   query: string;
   monitoredOnly: boolean;
+  ownedOnly: boolean;
   status: LibraryStatus | null;
   statusFilter: LibraryStatus | null;
   facets?: Readonly<Record<string, string | readonly string[]>>;
@@ -40,6 +41,7 @@ export interface TracksArtistOutlineProps {
 
 interface AlbumSongsBlockProps {
   albumId: string;
+  owned: boolean;
   tracksCacheRef: React.MutableRefObject<Map<string, TrackItem[]>>;
   songColumns: ReadonlyArray<FlatListColumn<TrackItem>>;
   songGridVars: React.CSSProperties;
@@ -51,6 +53,7 @@ interface AlbumSongsBlockProps {
 const AlbumSongsBlock: React.FC<AlbumSongsBlockProps> = React.memo(
   ({
     albumId,
+    owned,
     tracksCacheRef,
     songColumns,
     songGridVars,
@@ -58,12 +61,13 @@ const AlbumSongsBlock: React.FC<AlbumSongsBlockProps> = React.memo(
     resolveTrackMonitored,
     isTrackActive,
   }) => {
-    const cached = tracksCacheRef.current.get(albumId);
+    const cacheKey = `${albumId}:${owned ? '1' : '0'}`;
+    const cached = tracksCacheRef.current.get(cacheKey);
     const [tracks, setTracks] = useState<TrackItem[] | null>(() => cached ?? null);
     const [error, setError] = useState<string | null>(null);
 
     useEffect(() => {
-      const hit = tracksCacheRef.current.get(albumId);
+      const hit = tracksCacheRef.current.get(cacheKey);
       if (hit) {
         setTracks(hit);
         setError(null);
@@ -73,12 +77,18 @@ const AlbumSongsBlock: React.FC<AlbumSongsBlockProps> = React.memo(
       setTracks(null);
       setError(null);
       void getTracksPaged(
-        { page: 1, pageSize: 200, sortKey: 'album', sortDir: 'asc', filters: { album_id: albumId } },
+        {
+          page: 1,
+          pageSize: 200,
+          sortKey: 'album',
+          sortDir: 'asc',
+          filters: { album_id: albumId, ...(owned ? { has_file: 'true' } : {}) },
+        },
         controller.signal
       )
         .then((res) => {
           if (controller.signal.aborted) return;
-          tracksCacheRef.current.set(albumId, res.records);
+          tracksCacheRef.current.set(cacheKey, res.records);
           setTracks(res.records);
         })
         .catch((err: unknown) => {
@@ -86,7 +96,7 @@ const AlbumSongsBlock: React.FC<AlbumSongsBlockProps> = React.memo(
           setError(errorMessage(err, 'Failed to load songs'));
         });
       return () => controller.abort();
-    }, [albumId, tracksCacheRef]);
+    }, [albumId, owned, cacheKey, tracksCacheRef]);
 
     if (error) {
       return (
@@ -195,6 +205,7 @@ AlbumSongsBlock.displayName = 'AlbumSongsBlock';
 
 interface ArtistAlbumsBlockProps {
   artistId: string;
+  owned: boolean;
   albumsCacheRef: React.MutableRefObject<Map<string, AlbumItem[]>>;
   tracksCacheRef: React.MutableRefObject<Map<string, TrackItem[]>>;
   expandedAlbums: ReadonlySet<string>;
@@ -210,6 +221,7 @@ interface ArtistAlbumsBlockProps {
 const ArtistAlbumsBlock: React.FC<ArtistAlbumsBlockProps> = React.memo(
   ({
     artistId,
+    owned,
     albumsCacheRef,
     tracksCacheRef,
     expandedAlbums,
@@ -221,12 +233,13 @@ const ArtistAlbumsBlock: React.FC<ArtistAlbumsBlockProps> = React.memo(
     resolveTrackMonitored,
     isTrackActive,
   }) => {
-    const cached = albumsCacheRef.current.get(artistId);
+    const cacheKey = `${artistId}:${owned ? '1' : '0'}`;
+    const cached = albumsCacheRef.current.get(cacheKey);
     const [albums, setAlbums] = useState<AlbumItem[] | null>(() => cached ?? null);
     const [error, setError] = useState<string | null>(null);
 
     useEffect(() => {
-      const hit = albumsCacheRef.current.get(artistId);
+      const hit = albumsCacheRef.current.get(cacheKey);
       if (hit) {
         setAlbums(hit);
         setError(null);
@@ -236,12 +249,18 @@ const ArtistAlbumsBlock: React.FC<ArtistAlbumsBlockProps> = React.memo(
       setAlbums(null);
       setError(null);
       void getAlbumsPaged(
-        { page: 1, pageSize: 200, sortKey: 'release_date', sortDir: 'asc', filters: { artist_id: artistId } },
+        {
+          page: 1,
+          pageSize: 200,
+          sortKey: 'release_date',
+          sortDir: 'asc',
+          filters: { artist_id: artistId, ...(owned ? { has_file: 'true' } : {}) },
+        },
         controller.signal
       )
         .then((res) => {
           if (controller.signal.aborted) return;
-          albumsCacheRef.current.set(artistId, res.records);
+          albumsCacheRef.current.set(cacheKey, res.records);
           setAlbums(res.records);
         })
         .catch((err: unknown) => {
@@ -249,7 +268,7 @@ const ArtistAlbumsBlock: React.FC<ArtistAlbumsBlockProps> = React.memo(
           setError(errorMessage(err, 'Failed to load albums'));
         });
       return () => controller.abort();
-    }, [artistId, albumsCacheRef]);
+    }, [artistId, owned, cacheKey, albumsCacheRef]);
 
     if (error) {
       return (
@@ -355,6 +374,7 @@ const ArtistAlbumsBlock: React.FC<ArtistAlbumsBlockProps> = React.memo(
               {isAlbumExpanded && (
                 <AlbumSongsBlock
                   albumId={albumId}
+                  owned={owned}
                   tracksCacheRef={tracksCacheRef}
                   songColumns={songColumns}
                   songGridVars={songGridVars}
@@ -376,6 +396,7 @@ ArtistAlbumsBlock.displayName = 'ArtistAlbumsBlock';
 export const TracksArtistOutline: React.FC<TracksArtistOutlineProps> = ({
   query,
   monitoredOnly,
+  ownedOnly,
   status,
   statusFilter,
   facets,
@@ -412,8 +433,9 @@ export const TracksArtistOutline: React.FC<TracksArtistOutlineProps> = ({
   const albumsCacheRef = useRef<Map<string, AlbumItem[]>>(new Map());
   const tracksCacheRef = useRef<Map<string, TrackItem[]>>(new Map());
 
+  const owned = ownedOnly && !statusFilter && !monitoredOnly;
   const hasActiveFacets = Boolean(facets && Object.keys(facets).length > 0);
-  const filtersKey = JSON.stringify([query, monitoredOnly, statusFilter, facets ?? {}]);
+  const filtersKey = JSON.stringify([query, monitoredOnly, owned, statusFilter, facets ?? {}]);
 
   useEffect(() => {
     setExpandedArtists(new Set());
@@ -452,11 +474,14 @@ export const TracksArtistOutline: React.FC<TracksArtistOutlineProps> = ({
 
   const songColumns = useMemo(
     () =>
-      buildTrackColumns(columnKeys, {
-        art: false,
-        onOpenArtist,
-        onOpenAlbum,
-      }),
+      buildTrackColumns(
+        columnKeys.filter((c) => c !== 'artist' && c !== 'album'),
+        {
+          art: false,
+          onOpenArtist,
+          onOpenAlbum,
+        }
+      ),
     [columnKeys, onOpenArtist, onOpenAlbum]
   );
 
@@ -545,6 +570,7 @@ export const TracksArtistOutline: React.FC<TracksArtistOutlineProps> = ({
       return (
         <ArtistAlbumsBlock
           artistId={artistId}
+          owned={owned}
           albumsCacheRef={albumsCacheRef}
           tracksCacheRef={tracksCacheRef}
           expandedAlbums={expandedAlbums}
