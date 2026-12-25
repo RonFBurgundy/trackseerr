@@ -212,11 +212,20 @@ LIBRARY_LISTS: dict[str, LibraryListSpec] = {
         tiebreak="t.id",
         sorts={
             "title": SortDef("t.sort_title", "name"),
-            "artist": SortDef("t.artist_sort", "name"),
-            "album": SortDef("t.album_sort", "name"),
+            "artist": SortDef(
+                "t.artist_sort",
+                "name",
+                then=("t.album_date", "t.album_sort", "t.album_id", "t.disc_number", "t.track_number"),
+            ),
+            "album": SortDef("t.album_sort", "name", then=("t.album_id", "t.disc_number", "t.track_number")),
             "added_at": SortDef("t.created_at", "event"),
             "size_bytes": SortDef("t.max_size_bytes", "size"),
-            "year": SortDef("t.album_date", "date"),
+            "year": SortDef(
+                "t.album_date",
+                "date",
+                then=("t.album_sort", "t.album_id", "t.disc_number", "t.track_number"),
+            ),
+            "duration": SortDef("COALESCE(t.duration_seconds, 0)", "count", "seconds"),
             "popularity": SortDef("COALESCE(ar.popularity, 0)", "count", "fans"),
         },
         default_sort="title",

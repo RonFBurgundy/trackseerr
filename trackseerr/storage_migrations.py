@@ -130,6 +130,7 @@ class MigrationsMixin:
                 (139, self._migration_v139),
                 (140, self._migration_v140),
                 (141, self._migration_v141),
+                (142, self._migration_v142),
             ]
 
             applied = 0
@@ -1011,6 +1012,13 @@ class MigrationsMixin:
         for col in ("deezer_fallback_enabled", "itunes_fallback_enabled"):
             if col not in cols:
                 cur.execute(f"ALTER TABLE media_management_settings ADD COLUMN {col} INTEGER NOT NULL DEFAULT 1")
+
+    def _migration_v142(self, cur: sqlite3.Cursor) -> None:
+        """v142: rebuild track sort indexes with album/disc/track tiebreakers and add duration index; safe to run twice."""
+        cur.execute("DROP INDEX IF EXISTS idx_lib_tracks_hf_artist")
+        cur.execute("DROP INDEX IF EXISTS idx_lib_tracks_hf_album")
+        cur.execute("DROP INDEX IF EXISTS idx_lib_tracks_hf_date")
+        library_track_index.create_track_indexes(cur)
 
     def _migration_v140(self, cur: sqlite3.Cursor) -> None:
         """v140: per-user Discover event log for every artist row (shown/opened/requested/more/hidden); safe to run twice."""

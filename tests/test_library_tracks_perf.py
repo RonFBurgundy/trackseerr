@@ -71,7 +71,20 @@ _OLD_SORTS = {
     "added_at": "t.created_at",
     "size_bytes": "(SELECT MAX(f.size_bytes) FROM library_files f WHERE f.track_id = t.id)",
     "year": "COALESCE(NULLIF(al.release_date, ''), CAST(al.year AS TEXT))",
+    "duration": "COALESCE(t.duration_seconds, 0)",
     "popularity": "COALESCE(ar.popularity, 0)",
+}
+
+_OLD_THEN: dict[str, tuple[str, ...]] = {
+    "artist": (
+        "COALESCE(NULLIF(al.release_date, ''), CAST(al.year AS TEXT))",
+        "COALESCE(al.sort_title, '')",
+        "t.album_id",
+        "t.disc_number",
+        "t.track_number",
+    ),
+    "album": ("t.album_id", "t.disc_number", "t.track_number"),
+    "year": ("COALESCE(al.sort_title, '')", "t.album_id", "t.disc_number", "t.track_number"),
 }
 
 
@@ -80,12 +93,13 @@ _OLD_SORTS = {
 def test_sorted_pages_equal_the_old_join_sort(big: tuple[Database, dict[str, Any]], sort_key: str, sort_dir: str) -> None:
     db, _info = big
     direction = sort_dir.upper()
+    then_cols = "".join(f", {col} ASC" for col in _OLD_THEN.get(sort_key, ()))
     for has_file, clause in ((True, "WHERE t.has_file = 1"), (None, "")):
         old = _ids(
             db,
             "SELECT t.id FROM library_tracks t LEFT JOIN library_albums al ON al.id = t.album_id "
             f"LEFT JOIN library_artists ar ON ar.id = t.artist_id {clause} "
-            f"ORDER BY {_OLD_SORTS[sort_key]} {direction}, t.id {direction} LIMIT 40 OFFSET 20",
+            f"ORDER BY {_OLD_SORTS[sort_key]} {direction}{then_cols}, t.id {direction} LIMIT 40 OFFSET 20",
             [],
         )
         rows, _total = library_paging.page_library(db, "tracks", 2, 20, sort_key, sort_dir, has_file=has_file)
