@@ -12,6 +12,8 @@ export interface OverflowMenuItem {
   highlight?: boolean;
   title?: string;
   onSelect: () => void;
+  /** Keep the menu open after selecting this item (useful for multi-toggle menus). */
+  keepOpen?: boolean;
   /** Optional nested items revealed inline when this disclosure row is toggled. */
   children?: OverflowMenuItem[];
   /**
@@ -339,7 +341,7 @@ export const OverflowMenu: React.FC<OverflowMenuProps> = ({
                         disabled={child.disabled}
                         title={child.title}
                         onClick={() => {
-                          close();
+                          if (!child.keepOpen) close();
                           child.onSelect();
                         }}
                         className={`flex min-h-[36px] w-full items-center gap-2 pl-7 pr-3 text-left text-xs font-mono ${
@@ -367,7 +369,7 @@ export const OverflowMenu: React.FC<OverflowMenuProps> = ({
                 disabled={item.disabled}
                 title={item.title}
                 onClick={() => {
-                  close();
+                  if (!item.keepOpen) close();
                   item.onSelect();
                 }}
                 className={`flex min-h-[36px] w-full items-center gap-2 px-3 text-left text-xs font-mono ${

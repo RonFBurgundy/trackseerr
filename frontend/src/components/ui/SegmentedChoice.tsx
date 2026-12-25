@@ -4,6 +4,8 @@ import { TapeDeckButton } from './TapeDeckButton';
 export interface SegmentedChoiceOption {
   id: string;
   label: string;
+  disabled?: boolean;
+  title?: string;
 }
 
 export interface SegmentedChoiceProps {
@@ -35,7 +37,8 @@ export const SegmentedChoice: React.FC<SegmentedChoiceProps> = ({
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (disabled || options.length === 0) return;
 
-    const enabledOptions = options;
+    const enabledOptions = options.filter((opt) => !opt.disabled);
+    if (enabledOptions.length === 0) return;
     const currentIndex = enabledOptions.findIndex((opt) => opt.id === value);
 
     let nextIndex = -1;
@@ -56,8 +59,7 @@ export const SegmentedChoice: React.FC<SegmentedChoiceProps> = ({
     if (nextIndex >= 0) {
       const nextOpt = enabledOptions[nextIndex];
       onChange(nextOpt.id);
-      // Focus the button corresponding to the next option
-      const buttons = containerRef.current?.querySelectorAll<HTMLButtonElement>('button[role="radio"]');
+      const buttons = containerRef.current?.querySelectorAll<HTMLButtonElement>('button[role="radio"]:not(:disabled)');
       if (buttons && buttons[nextIndex]) {
         buttons[nextIndex].focus();
       }
@@ -82,10 +84,11 @@ export const SegmentedChoice: React.FC<SegmentedChoiceProps> = ({
             tabIndex={isChecked ? 0 : -1}
             size="sm"
             active={isChecked}
-            disabled={disabled}
+            disabled={disabled || opt.disabled}
+            title={opt.title}
             name={name}
             onClick={() => {
-              if (!disabled && opt.id !== value) {
+              if (!disabled && !opt.disabled && opt.id !== value) {
                 onChange(opt.id);
               }
             }}
