@@ -70,6 +70,22 @@ Expiry times are spread out by up to 15% at random, so a big library does not re
 
 System → Status shows, for the mirror and for musicbrainz.org: requests in the last hour, the request limit, and whether TrackSeerr is currently pausing that server.
 
+## Discover and metadata sources
+
+Where Discover and artist pages get their data. "Switch off" means an admin can turn it off.
+
+| Source | What it is used for | Key needed | Switch off |
+|---|---|---|---|
+| MusicBrainz (BrainzMash mirror, musicbrainz.org as backup) | Artists, albums, tracks, genres, store links and search. The mirror gets up to 10 requests a second by default. | No | Pick another mirror in Metadata Sources |
+| ListenBrainz (`api.listenbrainz.org`) | Similar artists, top tracks, how popular an artist is, charts, fresh releases, listeners like you, and your own stats and picks. | No for shared lookups. A saved token makes them reliable, and your own token unlocks your picks. System status warns if none is saved. | No. Don't save a token to keep your own data out |
+| Wikidata | The genre family tree, how many Wikipedia languages cover an artist, and finding artist photos. | No | No |
+| Wikimedia Commons | Artist photos. Album covers are used when there is none. | No | No |
+| Cover Art Archive | Album covers. | No | No |
+| Apple Music public charts | What's hot and Hot songs, for the country of your concert city (United States if none). | No | Hide the rows in Customize rows |
+| YouTube Music | A search link in Listen & buy. TrackSeerr sends nothing there. | No | No |
+| Deezer and iTunes | Fallbacks only, when MusicBrainz has no good match. Deezer playlist import stopped working without sign-in in January 2027, and TrackSeerr says so. | No | Yes, Settings > Metadata Sources |
+| Last.fm | Similar artists as a last resort. | Yes, paid. Only used if you set a key. | Leave the key empty |
+
 ## Other services
 
 | Server | What for | When | Account needed |

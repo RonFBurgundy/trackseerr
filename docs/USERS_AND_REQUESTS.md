@@ -84,20 +84,14 @@ Users see what they have left in **Settings > Account**.
 ## Making a request
 
 1. Open **Discover** and search for an artist, album, or track.
-2. Open the album or artist page. Play previews if you want.
+2. Open the album or artist page. Use **Listen & buy** to hear it elsewhere.
 3. Click request on a track, an album, or the whole discography.
 
 ### Discover and the taste map
 
-Discover and the taste map are built ahead of time, so they open ready instead of making you wait. The **Discover Warm-up** task rebuilds them every 6 hours, and your map is redrawn right after you tap "more like this" or "not for me". An admin can run the task from the Tasks page. Opening an artist or album page always goes to the front of the line, even while TrackSeerr is busy in the background.
+Discover is built ahead of time, so it opens ready. It shows music you don't have yet, picked from your listening, favourites and genres, with a taste map you can explore. "More like this" and "Not for me" tune your picks. See the [Discover guide](DISCOVER.md) for every row and how picks are chosen.
 
-Older requests, issues and alias suggestions may still point at a Deezer or iTunes id. An admin can run **Relink Deezer/iTunes ids** from the Tasks page to switch them to MusicBrainz ids. It only changes an item when your library already has it with a MusicBrainz id, or when MusicBrainz has exactly one match for the artist and title. Anything unclear is left as it is. It never runs by itself, looks at up to 2,000 items a time and carries on where it stopped, so run it again until it reports nothing left to do. Running it twice is safe.
-
-On the taste map, amber lights are artists you listen to, white points are artists to discover, and gold lights are artists and genres you liked. Artists you mark "not for me" leave the map. Pinch or scroll to zoom in; names appear as the lights spread apart. Map labels follow the **Text size** setting in Account.
-
-What's hot (and Hot songs) comes from Apple Music's public charts for the country of the city you set for concerts, or the United States if you haven't set one. The charts load in the background the first time, so the rows can take a minute to appear.
-
-Tapping "more like this" on an artist also adds them to your favourite artists in Account, so likes and favourites are one list. If you share your ratings, the artist is rated on your media server too (stars on Plex and Navidrome, a favourite on Jellyfin), so the server can use it for its own picks. A toast tells you how many similar artists moved up. Tapping "not for me" takes the artist off your favourites. Removing a favourite in Account also removes its "more like this". A rating already sent to your media server is never cleared.
+Admins: the **Discover Warm-up** task rebuilds Discover every 6 hours, and **Relink Deezer/iTunes ids** (never automatic, safe to run twice) moves old Deezer or iTunes links to MusicBrainz. Both are on the Tasks page.
 
 Follow requests in **Requests**. Each request moves through these states:
 
