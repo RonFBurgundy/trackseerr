@@ -213,6 +213,45 @@ def _parse_search_recording(rec: dict[str, Any]) -> Optional[dict[str, Any]]:
     }
 
 
+_FUZZY_MIN_TERM = 4
+SEARCH_CACHE_TTL = 86400.0
+
+
+def fuzzy_field_query(field: Optional[str], text: str) -> str:
+    """Lucene clause matching ``text`` on ``field`` (any field when None): the exact phrase OR every term (terms of 4+
+    letters fuzzy with ``~``).
+
+    Empty string when nothing searchable is left. Only letters and digits survive in the fuzzy terms, so user input
+    can never inject Lucene syntax."""
+    phrase = _sanitize_lucene_query(text)
+    terms = [t for t in re.findall(r"[^\W_]+", phrase) if t]
+    if not terms:
+        return ""
+    fuzzy = " AND ".join(f"{t}~" if len(t) >= _FUZZY_MIN_TERM else t for t in terms)
+    if field is None:
+        return f'("{phrase}"^3 OR ({fuzzy}))'
+    return f'({field}:"{phrase}"^3 OR {field}:({fuzzy}))'
+
+
+def _parse_search_artist(item: dict[str, Any]) -> Optional[dict[str, Any]]:
+    """One ``/ws/2/artist`` search hit (None without an id or a name)."""
+    mbid = str(item.get("id") or "").strip()
+    name = str(item.get("name") or "").strip()
+    if not mbid or not name:
+        return None
+    try:
+        score = int(item.get("score") or 0)
+    except (TypeError, ValueError):
+        score = 0
+    return {
+        "id": mbid,
+        "name": name,
+        "score": score,
+        "type": item.get("type"),
+        "disambiguation": str(item.get("disambiguation") or ""),
+    }
+
+
 def _parse_search_release_group(item: dict[str, Any]) -> Optional[dict[str, Any]]:
     """One ``/ws/2/release-group`` search hit in the shape ``search_release_groups`` returns (None without an id)."""
     rg_id = str(item.get("id") or "").strip()
@@ -1149,6 +1188,63 @@ class MbidEnricherClient:
             logger.info("MbidEnricherClient: search_release_groups failed for '%s - %s': %s", artist, title, exc)
             self._set_cached(cache_key, None)
             return None
+
+    def _text_search(
+        self, endpoint: str, list_key: str, query: str, limit: int, cache_key: str, parse: Any
+    ) -> Optional[list[dict[str, Any]]]:
+        """Shared body of the fuzzy search helpers: cached one day, None on a transient failure (never cached)."""
+        hit, cached_data = self._lookup(cache_key)
+        if hit:
+            return cached_data
+        try:
+            resp = self._request(
+                f"{self.base_url}/ws/2/{endpoint}", params={"query": query, "fmt": "json", "limit": limit}
+            )
+            if resp is None or (resp.status_code != 200 and resp.status_code != 404):
+                logger.info(
+                    "MusicBrainz %s search returned status %s", endpoint, resp.status_code if resp is not None else "None"
+                )
+                return None
+            result: list[dict[str, Any]] = []
+            if resp.status_code == 200:
+                data = resp.json()
+                rows = data.get(list_key) if isinstance(data, dict) else None
+                for item in rows if isinstance(rows, list) else []:
+                    parsed = parse(item) if isinstance(item, dict) else None
+                    if parsed is not None:
+                        result.append(parsed)
+            self._remember(cache_key, f"{endpoint}_text_search", result, ttl=SEARCH_CACHE_TTL)
+            return result
+        except (requests.RequestException, ValueError, AttributeError, TypeError) as exc:
+            logger.info("MbidEnricherClient: %s text search failed: %s", endpoint, exc)
+            return None
+
+    def search_artists(self, query: str, limit: int = 10) -> Optional[list[dict[str, Any]]]:
+        """Fuzzy MusicBrainz artist search, best first, each hit carrying MusicBrainz's ``score`` (0-100).
+
+        None on a transient failure; an empty list when nothing matched. Results are cached one day."""
+        clause = fuzzy_field_query("artist", query)
+        if not clause:
+            return []
+        key = f"artist_text:v1:{artist_name_key(query)}:{limit}"
+        return self._text_search("artist", "artists", clause, limit, key, _parse_search_artist)
+
+    def search_release_groups_text(
+        self, title: str, artist: Optional[str] = None, limit: int = 10, any_field: bool = False
+    ) -> Optional[list[dict[str, Any]]]:
+        """Fuzzy release-group search by title (and exact artist phrase when given), best first with ``score``.
+
+        ``any_field`` searches the text across every field, so a free-text "artist title" query matches.
+
+        None on a transient failure; an empty list when nothing matched. Results are cached one day."""
+        clause = fuzzy_field_query(None if any_field else "releasegroup", title)
+        if not clause:
+            return []
+        clean_artist = _sanitize_lucene_query(artist or "")
+        if clean_artist:
+            clause += f' AND artist:"{clean_artist}"'
+        key = f"rg_text:v1:{int(any_field)}:{artist_name_key(artist or '')}:{artist_name_key(title)}:{limit}"
+        return self._text_search("release-group", "release-groups", clause, limit, key, _parse_search_release_group)
 
     def lookup_artist_mbid_by_url(self, resource_url: str) -> Optional[str]:
         """Resolves the artist MBID that has a MusicBrainz URL relation to ``resource_url`` (e.g. a Deezer artist page).

@@ -13,6 +13,7 @@ import urllib.parse
 import requests
 
 from trackseerr import fallback_sources
+from trackseerr.clients import discovery_mb_search
 from trackseerr.album_years import normalize_release_date
 from trackseerr.models import DiscoveryItem
 from trackseerr.track_counts import positive_int
@@ -590,7 +591,7 @@ class DiscoveryClient:
         return cover or None
 
     def search(self, query: str, item_type: str = "all", limit: int = 25) -> list[dict[str, Any]]:
-        """Performs multi-source search across iTunes and Deezer public APIs."""
+        """Discover search: MusicBrainz leads for artists and albums; Deezer/iTunes are blended in only when it is weak."""
         clean_q = (query or "").strip()
         if not clean_q:
             return []
@@ -601,12 +602,40 @@ class DiscoveryClient:
         if cached is not None:
             return cached
 
-        items: list[dict[str, Any]] = []
+        deduped = self._musicbrainz_first_search(clean_q, clean_type, limit)
+        if deduped is None:
+            deduped = self._deduplicate_items(self._provider_search(clean_q, clean_type, limit), limit=limit)
+        if not (clean_type == "artist" and not deduped):
+            self._set_cached(cache_key, deduped)
+        return deduped
 
-        # Concurrently search Deezer and iTunes
+    def _musicbrainz_first_search(self, query: str, item_type: str, limit: int) -> Optional[list[dict[str, Any]]]:
+        """MusicBrainz-led results (None when MusicBrainz is unavailable, so the caller uses Deezer/iTunes alone)."""
+        if self._store is None or not discovery_mb_search.uses_musicbrainz(item_type):
+            return None
+        kind = "artist" if item_type == "artist" else "album"
+        answer = discovery_mb_search.musicbrainz_results(self, query, kind, limit)
+        if answer is None:
+            return None
+        mb_scored, best = answer
+        weak = discovery_mb_search.is_weak(len(mb_scored), best)
+        if item_type == "all":
+            # Tracks never come from MusicBrainz (no previews); albums are blended only when it is weak.
+            provider_type = "all" if weak else "track"
+        else:
+            provider_type = item_type if weak else ""
+        other: list[tuple[float, dict[str, Any]]] = []
+        if provider_type:
+            provider = self._deduplicate_items(self._provider_search(query, provider_type, limit), limit=10_000)
+            other = discovery_mb_search.score_legacy(provider, query)
+        return discovery_mb_search.merge(mb_scored, other, limit)
+
+    def _provider_search(self, query: str, item_type: str, limit: int) -> list[dict[str, Any]]:
+        """Runs the Deezer and iTunes searches side by side (each is skipped when its fallback switch is off)."""
+        items: list[dict[str, Any]] = []
         with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
-            future_deezer = executor.submit(self._search_deezer, clean_q, clean_type, limit)
-            future_itunes = executor.submit(self._search_itunes, clean_q, clean_type, limit)
+            future_deezer = executor.submit(self._search_deezer, query, item_type, limit)
+            future_itunes = executor.submit(self._search_itunes, query, item_type, limit)
 
             done, not_done = concurrent.futures.wait(
                 [future_deezer, future_itunes], timeout=self.timeout
@@ -622,11 +651,7 @@ class DiscoveryClient:
             for future in not_done:
                 logger.warning("DiscoveryClient search worker timed out after %ss", self.timeout)
                 future.cancel()
-
-        deduped = self._deduplicate_items(items, limit=limit)
-        if not (clean_type == "artist" and not deduped):
-            self._set_cached(cache_key, deduped)
-        return deduped
+        return items
 
     def search_artist(self, artist_name: str) -> Optional[dict[str, Any]]:
         """Queries Deezer public search API to resolve canonical artist metadata and ID."""
