@@ -10928,6 +10928,11 @@ export interface components {
              * @default 24
              */
             renotify_hours: number;
+            /**
+             * Soulseek Fail Minutes
+             * @default 60
+             */
+            soulseek_fail_minutes: number;
         };
         /** HeartbeatResponse */
         HeartbeatResponse: {
