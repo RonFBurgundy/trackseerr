@@ -302,7 +302,9 @@ const ArtistAlbumsBlock: React.FC<ArtistAlbumsBlockProps> = React.memo(
           const isAlbumExpanded = expandedAlbums.has(albumId);
           const ChevronIcon = isAlbumExpanded ? ChevronDown : ChevronRight;
           const year = album.year ?? (album.release_date ? album.release_date.slice(0, 4) : null);
-          const trackCount = album.track_count ?? album.total_tracks;
+          const trackCount = owned
+            ? (album.track_file_count ?? album.track_count ?? album.total_tracks)
+            : (album.track_count ?? album.total_tracks);
 
           return (
             <div key={albumId}>
@@ -410,9 +412,14 @@ export const TracksArtistOutline: React.FC<TracksArtistOutlineProps> = ({
   footer,
   onTotalChange,
 }) => {
+  const owned = ownedOnly && !statusFilter && !monitoredOnly;
   const catalogFilters = useMemo<Readonly<Record<string, string | readonly string[]>>>(
-    () => ({ ...(facets ?? {}), ...(statusFilter ? { status: statusFilter } : {}) }),
-    [facets, statusFilter]
+    () => ({
+      ...(facets ?? {}),
+      ...(statusFilter ? { status: statusFilter } : {}),
+      ...(owned ? { has_file: 'true' } : {}),
+    }),
+    [facets, statusFilter, owned]
   );
 
   const { list, index } = useLibraryCatalog<ArtistItem>({
@@ -433,7 +440,6 @@ export const TracksArtistOutline: React.FC<TracksArtistOutlineProps> = ({
   const albumsCacheRef = useRef<Map<string, AlbumItem[]>>(new Map());
   const tracksCacheRef = useRef<Map<string, TrackItem[]>>(new Map());
 
-  const owned = ownedOnly && !statusFilter && !monitoredOnly;
   const hasActiveFacets = Boolean(facets && Object.keys(facets).length > 0);
   const filtersKey = JSON.stringify([query, monitoredOnly, owned, statusFilter, facets ?? {}]);
 
@@ -503,8 +509,8 @@ export const TracksArtistOutline: React.FC<TracksArtistOutlineProps> = ({
           const artistId = String(artist.id);
           const expanded = expandedArtists.has(artistId);
           const ChevronIcon = expanded ? ChevronDown : ChevronRight;
-          const albumCount = artist.album_count ?? 0;
-          const trackCount = artist.track_count ?? 0;
+          const albumCount = owned ? (artist.owned_album_count ?? 0) : (artist.album_count ?? 0);
+          const trackCount = owned ? (artist.track_file_count ?? 0) : (artist.track_count ?? 0);
           return (
             <div
               onClick={(e) => {
@@ -540,7 +546,7 @@ export const TracksArtistOutline: React.FC<TracksArtistOutlineProps> = ({
         },
       },
     ],
-    [expandedArtists, toggleArtist, onOpenArtist]
+    [expandedArtists, toggleArtist, onOpenArtist, owned]
   );
 
   const rowActions = useCallback(
