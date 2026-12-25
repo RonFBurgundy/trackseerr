@@ -645,6 +645,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/account/spotify-history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload Spotify History
+         * @description Body = the raw bytes of one Spotify history ``.json`` file or the ZIP Spotify sends.
+         *
+         *     Starts a background import of the plays as this user's listens and returns the job id to poll. With
+         *     ``send_to_listenbrainz`` the plays are also added to the user's own ListenBrainz account (needs their token).
+         */
+        post: operations["upload_spotify_history_api_account_spotify_history_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/account/spotify-history/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Spotify History Job
+         * @description Progress of one of the caller's own Spotify history imports.
+         */
+        get: operations["get_spotify_history_job_api_account_spotify_history__job_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/account/taste": {
         parameters: {
             query?: never;
@@ -17323,6 +17366,31 @@ export interface components {
              */
             required: boolean;
         };
+        /** SpotifyHistoryJob */
+        SpotifyHistoryJob: {
+            /** Job Id */
+            job_id: string;
+        };
+        /** SpotifyHistoryProgress */
+        SpotifyHistoryProgress: {
+            /** Duplicates */
+            duplicates: number;
+            /** Imported */
+            imported: number;
+            /** Message */
+            message?: string | null;
+            /** Parsed */
+            parsed: number;
+            /** Sent To Listenbrainz */
+            sent_to_listenbrainz: number;
+            /** Skipped Short */
+            skipped_short: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "running" | "completed" | "failed";
+        };
         /** StatusBody */
         StatusBody: {
             status: components["schemas"]["IssueStatus"];
@@ -19708,6 +19776,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChangePasswordResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upload_spotify_history_api_account_spotify_history_post: {
+        parameters: {
+            query?: {
+                send_to_listenbrainz?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpotifyHistoryJob"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_spotify_history_job_api_account_spotify_history__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpotifyHistoryProgress"];
                 };
             };
             /** @description Validation Error */

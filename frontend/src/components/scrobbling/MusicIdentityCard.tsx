@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Loader2, Radio } from 'lucide-react';
 import type { ScrobbleConfig } from '@/types/models';
 import { MachinedCard, TapeDeckButton, TactileSwitch } from '@/components/ui';
+import { SpotifyHistoryImport } from './SpotifyHistoryImport';
 
 export interface MusicIdentityCardProps {
   config: ScrobbleConfig;
@@ -113,6 +114,10 @@ export const MusicIdentityCard: React.FC<MusicIdentityCardProps> = ({
             </div>
           </div>
         )}
+      </div>
+
+      <div className="border-t border-[#222222] pt-4">
+        <SpotifyHistoryImport idPrefix="music-identity" />
       </div>
 
       {/* Last.fm accordion */}

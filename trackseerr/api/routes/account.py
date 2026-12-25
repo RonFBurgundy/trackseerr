@@ -6,10 +6,13 @@ On the gateway these routes are forwarded to core as the signed-in user (see
 
 import hashlib
 import logging
+import os
 import secrets
 import sqlite3
 import threading
+import tempfile
 import time
+from pathlib import Path
 from typing import Any, Optional
 
 import httpx
@@ -18,7 +21,7 @@ import requests
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, Field
 
-from trackseerr import favorite_ratings, geocode, local_auth
+from trackseerr import favorite_ratings, geocode, local_auth, spotify_history
 from trackseerr.api.dependencies import get_config, get_current_user, get_current_user_or_api_key, get_db, get_discovery_client
 from trackseerr.api.schemas.account import (
     CalendarFeedCreated,
@@ -38,6 +41,8 @@ from trackseerr.api.schemas.account import (
     MfaSetupResponse,
     PlaceSearchResponse,
     RecoveryCodesResponse,
+    SpotifyHistoryJob,
+    SpotifyHistoryProgress,
     StatusResponse,
     TasteFeedbackCreate,
     TasteGenresUpdate,
@@ -59,6 +64,7 @@ from trackseerr.local_login import (
 )
 from trackseerr.favorite_artist_store import MAX_FAVORITE_ARTISTS
 from trackseerr.storage_common import clean_library_name
+from trackseerr.read_only import is_read_only
 from trackseerr.request_submission import is_auto_approved, quota_snapshot
 from trackseerr.storage import Database
 
@@ -824,3 +830,79 @@ def favorite_artist_suggestions(
     except (requests.RequestException, ValueError, KeyError) as exc:
         logger.warning("Favourite artist suggestions failed: %s", exc)
         return []
+
+
+@router.post(
+    "/spotify-history",
+    response_model=SpotifyHistoryJob,
+    response_model_exclude_unset=True,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def upload_spotify_history(
+    request: Request,
+    db: Database = Depends(get_db),
+    config: Config = Depends(get_config),
+    current_user: dict[str, Any] = Depends(account_user_or_acting_key),
+) -> dict[str, str]:
+    """Body = the raw bytes of one Spotify history ``.json`` file or the ZIP Spotify sends.
+
+    Starts a background import of the plays as this user's listens and returns the job id to poll.
+    """
+    if is_read_only() or getattr(config, "read_only", False):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="This is a read-only preview. Changes are turned off.")
+    user_id = str(current_user["id"])
+    limit = spotify_history.MAX_ZIP_BYTES
+    too_big = HTTPException(
+        status_code=413,
+        detail=f"The file is larger than {limit // (1024 * 1024)} MB.",
+    )
+    declared = request.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > limit:
+        raise too_big
+    job_id = spotify_history.start_job(user_id)
+    if job_id is None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="An import is already running for your account.")
+    tmp_path: Optional[Path] = None
+    try:
+        os.makedirs(config.data_dir, exist_ok=True)
+        fd, name = tempfile.mkstemp(prefix="spotify-history-", suffix=".upload", dir=config.data_dir)
+        tmp_path = Path(name)
+        total = 0
+        with os.fdopen(fd, "wb") as out:
+            async for chunk in request.stream():
+                total += len(chunk)
+                if total > limit:
+                    raise too_big
+                out.write(chunk)
+        if total == 0:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="The upload was empty.")
+    except (HTTPException, OSError) as exc:
+        spotify_history.abandon_job(job_id)
+        if tmp_path is not None:
+            try:
+                tmp_path.unlink()
+            except OSError as unlink_exc:
+                logger.warning("Could not remove Spotify history temp file: %s", unlink_exc)
+        if isinstance(exc, HTTPException):
+            raise
+        logger.error("Could not store the Spotify history upload for %s: %s", user_id, exc)
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="The upload could not be saved.") from exc
+    threading.Thread(
+        target=spotify_history.run_import,
+        args=(db, job_id, user_id, tmp_path),
+        name=f"spotify-history-{job_id[:8]}",
+        daemon=True,
+    ).start()
+    return {"job_id": job_id}
+
+
+@router.get("/spotify-history/{job_id}", response_model=SpotifyHistoryProgress, response_model_exclude_unset=True)
+def get_spotify_history_job(
+    job_id: str,
+    current_user: dict[str, Any] = Depends(account_user_or_acting_key),
+) -> dict[str, Any]:
+    """Progress of one of the caller's own Spotify history imports."""
+    progress = spotify_history.get_job(job_id, str(current_user["id"]))
+    if progress is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Import not found")
+    return progress

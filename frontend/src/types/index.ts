@@ -30,3 +30,4 @@ export * from './libraryFilters';
 export * from './smartCollections';
 export * from './manualSearch';
 export * from './concerts';
+export * from './spotifyHistory';

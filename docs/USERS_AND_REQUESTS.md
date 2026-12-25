@@ -119,6 +119,8 @@ Follow requests in **Requests**. Each request moves through these states:
 
 **How to get a token.** Sign in at listenbrainz.org, open **Settings**, and copy your **User token**. Paste it in **Account > ListenBrainz**, or in the step that appears when you tap **Make Discover yours**.
 
+**Bring your Spotify history.** If you have listened on Spotify for years, you do not have to start from nothing. On Spotify's privacy page, ask for your account data or your extended streaming history, and download it when Spotify emails you. Then upload the ZIP (or one of the JSON files inside it) under **Account > Music Identity**, or in the **Make Discover yours** step. You do not log in to Spotify. TrackSeerr adds your plays to your listening history, skips plays under 30 seconds and podcasts, and refreshes your Discover page and taste map. Uploading the same file twice adds nothing new. These imported plays are never sent to Last.fm or ListenBrainz on their own.
+
 ## Approving requests
 
 Admins, and users with **Manage requests**, see pending requests in **Requests > Pending**. Approve or reject each one. In the two-container setup this only works on the core. When you approve a request, TrackSeerr sends it to the library manager: its own downloader, or Lidarr.
