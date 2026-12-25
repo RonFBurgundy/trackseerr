@@ -666,6 +666,16 @@ def _clear_download_roots_cache():
     clear_roots_cache()
 
 
+@pytest.fixture(autouse=True)
+def _clear_library_summary_cache():
+    """The library summary cache is process-global; keep tests independent of each other."""
+    from trackseerr.library_summary_cache import clear_summary_cache
+
+    clear_summary_cache()
+    yield
+    clear_summary_cache()
+
+
 
 @pytest.fixture(autouse=True)
 def _drop_fastapi_callable_classification_caches():
