@@ -646,6 +646,7 @@ def _enrich_artists(db: Database, artists: list[dict[str, Any]]) -> list[dict[st
         return []
     artist_ids = [a["id"] for a in artists if a.get("id") is not None]
     album_counts: dict[Any, int] = {}
+    owned_album_counts: dict[Any, int] = {}
     if artist_ids:
         with db.reader() as conn:
             for chunk in _chunked(artist_ids, 500):
@@ -655,6 +656,12 @@ def _enrich_artists(db: Database, artists: list[dict[str, Any]]) -> list[dict[st
                     list(chunk),
                 )
                 album_counts.update(dict(album_cur.fetchall()))
+                owned_cur = conn.execute(
+                    "SELECT t.artist_id, COUNT(DISTINCT t.album_id) FROM library_tracks t "
+                    f"WHERE t.has_file = 1 AND t.artist_id IN ({placeholders}) GROUP BY t.artist_id",
+                    list(chunk),
+                )
+                owned_album_counts.update(dict(owned_cur.fetchall()))
     track_counts = _artist_track_counts(db, artist_ids)
     str_artist_ids = [str(aid) for aid in artist_ids]
     cutoff_counts = _cutoff_unmet_counts(db, "artist_id", str_artist_ids)
@@ -667,6 +674,7 @@ def _enrich_artists(db: Database, artists: list[dict[str, Any]]) -> list[dict[st
         a_dict = dict(artist)
         a_dict["tags"] = tag_ids.get(str(artist["id"]), [])
         a_dict["album_count"] = album_counts.get(artist["id"], 0)
+        a_dict["owned_album_count"] = owned_album_counts.get(artist["id"], 0)
         tc, ttc, tfc = track_counts.get(artist["id"], (0, 0, 0))
         a_dict["track_count"] = tc
         a_dict["total_track_count"] = ttc

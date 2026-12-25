@@ -311,6 +311,7 @@ class LibraryArtistFields(ApiModel):
     art_version: Optional[str] = None
     tags: Optional[list[int]] = None
     album_count: Optional[int] = None
+    owned_album_count: Optional[int] = None
     track_count: Optional[int] = None
     discovery_id: Optional[str] = None
     albums: Optional[list[LibraryAlbumRecord]] = None  # artist detail only

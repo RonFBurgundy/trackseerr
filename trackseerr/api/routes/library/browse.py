@@ -117,6 +117,7 @@ def paged_artists(
     sort_dir: str = Query("asc", pattern=_SORT_DIR),
     q: Optional[str] = Query(None, max_length=200),
     monitored_only: bool = False,
+    has_file: Annotated[Optional[bool], Query(description="true: only artists with at least one library file")] = None,
     status: Annotated[Optional[str], _STATUS_QUERY] = None,
     facets: LibraryFacetFilter = Depends(facet_query),
     db: Database = Depends(get_db),
@@ -130,7 +131,7 @@ def paged_artists(
         return _lidarr_paged(db, "artists", page, page_size, sort_key, sort_dir, q, monitored_only, None, client)
     res = _paged(
         "artists", page, page_size, sort_key, sort_dir, q, monitored_only, None, None, db, _enrich_artists,
-        facets=facets, status=status,
+        facets=facets, has_file=has_file, status=status,
     )
     annotate_exclusions(db, "artist", res.get("records", []))
     return res
@@ -141,6 +142,7 @@ def artists_index(
     sort_dir: str = Query("asc", pattern=_SORT_DIR),
     q: Optional[str] = Query(None, max_length=200),
     monitored_only: bool = False,
+    has_file: Annotated[Optional[bool], Query(description="true: only artists with at least one library file")] = None,
     status: Annotated[Optional[str], _STATUS_QUERY] = None,
     facets: LibraryFacetFilter = Depends(facet_query),
     db: Database = Depends(get_db),
@@ -152,7 +154,7 @@ def artists_index(
         if not facets.is_empty() or status is not None:
             raise HTTPException(status_code=http_status.HTTP_409_CONFLICT, detail=NATIVE_ONLY_DETAIL)
         return _lidarr_index("artists", sort_key, sort_dir, q, monitored_only, None, client)
-    return _index("artists", sort_key, sort_dir, q, monitored_only, None, None, db, facets=facets, status=status)
+    return _index("artists", sort_key, sort_dir, q, monitored_only, None, None, db, facets=facets, has_file=has_file, status=status)
 
 @router.get("/albums/paged", dependencies=[Depends(require_core_tier)], response_model=AlbumsPage, response_model_exclude_unset=True)
 def paged_albums(

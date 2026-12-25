@@ -175,6 +175,7 @@ LIBRARY_LISTS: dict[str, LibraryListSpec] = {
         monitored_column="a.monitored",
         filter_columns={},
         mapper=lambda db: db._map_library_artist,
+        has_file_column="(EXISTS (SELECT 1 FROM library_tracks hf WHERE hf.artist_id = a.id AND hf.has_file = 1))",
         status_clauses=_ARTIST_STATUS_CLAUSES,
         base_clause=ARTIST_HAS_CONTENT_CLAUSE,
     ),
@@ -224,6 +225,7 @@ LIBRARY_LISTS: dict[str, LibraryListSpec] = {
                 "t.album_date",
                 "date",
                 then=("t.album_sort", "t.album_id", "t.disc_number", "t.track_number"),
+                nulls_last=True,
             ),
             "duration": SortDef("t.duration_seconds", "count", "seconds"),
             "popularity": SortDef("COALESCE(ar.popularity, 0)", "count", "fans"),
@@ -355,7 +357,7 @@ def page_queries(
     where, params = _where(
         spec, query, monitored_only, filters or {}, facets=facets, kind=kind, has_file=has_file, status=status
     )
-    order = order_clause(sort, sort_dir, spec.tiebreak)
+    order = order_clause(sort, sort_dir, spec.tiebreak, nulls_last=bool(has_file is True and sort.nulls_last))
     offset = (int(page) - 1) * int(page_size)
     frm = _from(spec, where, sort)
     page_sql = f"{spec.select} {frm}{where} {order} LIMIT ? OFFSET ?"
@@ -417,4 +419,11 @@ def index_library(
         spec, query, monitored_only, filters or {}, facets=facets, kind=kind, has_file=has_file, status=status
     )
     with db.reader() as conn:
-        return build_index(conn, f"{_from(spec, where, sort)}{where}", params, sort, sort_dir)
+        return build_index(
+            conn,
+            f"{_from(spec, where, sort)}{where}",
+            params,
+            sort,
+            sort_dir,
+            nulls_last=bool(has_file is True and sort.nulls_last),
+        )
