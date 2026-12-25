@@ -1233,7 +1233,7 @@ def _retry_slskd_after_reconnect(
             if driver.server_logged_in():
                 logged_in = True
                 break
-        except (httpx.HTTPError, ValueError) as poll_err:
+        except Exception as poll_err:
             logger.debug("slskd login poll failed for '%s': %s", s_name, poll_err)
     if not logged_in:
         return False, None, None
@@ -1246,6 +1246,9 @@ def _retry_slskd_after_reconnect(
         return True, res, None
     except SlskdNotLoggedInError as retry_err:
         return False, None, retry_err
+    except Exception as retry_exc:
+        logger.warning("slskd search retry after reconnect failed for '%s': %s", s_name, retry_exc)
+        return False, None, None
 
 
 def _search_slskd(
