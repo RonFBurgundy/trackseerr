@@ -23924,7 +23924,7 @@ export interface operations {
     get_album_cover_api_library_albums__album_id__cover_get: {
         parameters: {
             query?: {
-                /** @description Thumbnail size: 250 or 500; anything else serves the original */
+                /** @description Thumbnail size: 64, 250 or 500; anything else serves the original */
                 size?: number | null;
                 /** @description Art version token; the response is immutable only when it equals the served file's version */
                 v?: string | null;
@@ -24635,7 +24635,7 @@ export interface operations {
     get_artist_image_api_library_artists__artist_id__image_get: {
         parameters: {
             query?: {
-                /** @description Thumbnail size: 250 or 500; anything else serves the original */
+                /** @description Thumbnail size: 64, 250 or 500; anything else serves the original */
                 size?: number | null;
                 /** @description Art version token; the response is immutable only when it equals the served file's version */
                 v?: string | null;
