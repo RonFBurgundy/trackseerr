@@ -24,6 +24,7 @@ from trackseerr.concert_providers import (
     fetch_ticketmaster,
 )
 from trackseerr.concert_store import PROVIDER_PRIORITY, _haversine_km
+from trackseerr.mb_metadata_store import MbMetadataStore
 from trackseerr.read_only import is_read_only, log_blocked
 from trackseerr.redaction import safe_exc
 from trackseerr.storage_common import clean_library_name
@@ -230,6 +231,7 @@ class _Collector:
         self.events: list[dict[str, Any]] = []
         self.mb_busy = 0
         self.mb_busy_total = 0
+        self.mb_busy_logged = False
 
     def call(self, provider: str, fn: Callable[[], list[dict[str, Any]]]) -> list[dict[str, Any]]:
         if provider in self.dead:
@@ -242,7 +244,7 @@ class _Collector:
             self.dead.add(provider)
             return []
         except ConcertProviderError as exc:
-            logger.warning("Concert refresh: %s failed: %s", provider, safe_exc(exc))
+            self._log_failure(provider, exc)
             self.result.errors[provider] = _scrub(str(exc)) or type(exc).__name__
             self._note_outcome(provider, busy=isinstance(exc, ProviderRateLimited))
             return []
@@ -250,6 +252,14 @@ class _Collector:
         self.result.fetched[provider] = self.result.fetched.get(provider, 0) + len(got)
         return got
 
+
+    def _log_failure(self, provider: str, exc: ConcertProviderError) -> None:
+        if provider == "musicbrainz" and isinstance(exc, ProviderRateLimited):
+            if not self.mb_busy_logged:  # MusicBrainz is shared and slow to recover: say so once per refresh
+                self.mb_busy_logged = True
+                logger.info("Concert refresh: MusicBrainz is busy (%s); backing off for this run", safe_exc(exc))
+            return
+        logger.warning("Concert refresh: %s failed: %s", provider, safe_exc(exc))
 
     def _note_outcome(self, provider: str, busy: bool) -> None:
         """Circuit breaker: stop calling MusicBrainz after repeated consecutive busy answers."""
@@ -260,7 +270,7 @@ class _Collector:
             self.mb_busy_total += 1
         consecutive = self.mb_busy >= MB_BUSY_LIMIT
         if (consecutive or self.mb_busy_total >= MB_BUSY_TOTAL_LIMIT) and provider not in self.dead:
-            logger.warning(
+            logger.debug(
                 "Concert refresh: MusicBrainz busy (%d in a row, %d total; %s limit hit); skipping it for this run",
                 self.mb_busy,
                 self.mb_busy_total,
@@ -278,6 +288,24 @@ def _default_fetchers() -> dict[str, Callable[..., list[dict[str, Any]]]]:
         "showpass": fetch_showpass,
         "musicbrainz": fetch_musicbrainz_artist_events,
     }
+
+
+MB_EVENTS_TTL_SECONDS = 7 * 86400.0  # events change slowly
+MB_EVENTS_EMPTY_TTL_SECONDS = 86400.0
+
+
+def _cached_mb_events(
+    db: Any, mbid: str, start: date, end: date, fetch: Callable[..., list[dict[str, Any]]]
+) -> list[dict[str, Any]]:
+    """One MusicBrainz event search per artist per week (a day when it found nothing); failures are not cached."""
+    store = MbMetadataStore(db)
+    key = f"concert_mb_events:v1:{mbid}"
+    hit, cached = store.get(key)
+    if hit and isinstance(cached, list):
+        return [e for e in cached if start.isoformat() <= str(e.get("local_date") or "") <= end.isoformat()]
+    events = fetch(mbid, start, end)
+    store.put(key, "concert_mb_events", events, MB_EVENTS_TTL_SECONDS if events else MB_EVENTS_EMPTY_TTL_SECONDS)
+    return events
 
 
 def _pull_all(
@@ -339,7 +367,7 @@ def _pull_all(
     for n, mbid in enumerate(mbids, start=1):
         if stopping() or "musicbrainz" in collector.dead:
             break
-        got = collector.call("musicbrainz", lambda: fetchers["musicbrainz"](mbid, start, end))
+        got = collector.call("musicbrainz", lambda: _cached_mb_events(db, mbid, start, end, fetchers["musicbrainz"]))
         collector.events += [e for e in got if _within_areas(e, areas)]
         report(2, n, len(mbids))
     return collector.events

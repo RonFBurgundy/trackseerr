@@ -109,7 +109,9 @@ def _get_json(
         status = resp.status_code
         if status in _RETRY_STATUSES:
             retry_after = _retry_after_seconds(resp)
-            logger.warning("Concert provider %s returned %s (attempt %d)", url, status, attempt + 1)
+            # MusicBrainz "busy" answers are reported once per refresh by the caller, not per attempt.
+            attempt_log = logger.debug if busy_is_rate_limit else logger.warning
+            attempt_log("Concert provider %s returned %s (attempt %d)", url, status, attempt + 1)
             if attempt < retries:
                 default_wait = backoff[attempt] if backoff is not None else float(2**attempt)
                 sleep(retry_after if retry_after is not None else default_wait)
@@ -583,7 +585,10 @@ def _mb_place(
     try:
         data = _mb_get(session, MUSICBRAINZ_PLACE_URL + place_id, {"fmt": "json"}, min_interval, sleep)
     except ConcertProviderError as exc:
-        logger.warning("MusicBrainz place lookup failed for %s: %s", place_id, _scrub(str(exc)))
+        busy = isinstance(exc, ProviderRateLimited)
+        (logger.debug if busy else logger.warning)(
+            "MusicBrainz place lookup failed for %s: %s", place_id, _scrub(str(exc))
+        )
         _mb_place_misses.add(place_id)  # not cached across runs, but not repeated within this one
         if isinstance(exc, ProviderRateLimited):
             raise  # MusicBrainz is busy: let the caller's circuit breaker see it

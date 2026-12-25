@@ -389,3 +389,22 @@ def test_top_tracks_transient_failure_not_cached(db):
             assert sa._cached_listenbrainz_top(db, SEED, 5) == []
         hit, _p = MbMetadataStore(db).get(f"lb_top_tracks:v1:{SEED}")
         assert not hit
+
+
+def test_top_tracks_invalid_json_cached_briefly(db, caplog):
+    http = MagicMock(side_effect=ImportListError("provider returned invalid JSON"))
+    with caplog.at_level("INFO"), patch.object(sa, "get_shared_enricher", return_value=_enricher()), patch.object(
+        sa, "get_json", http
+    ):
+        assert sa._cached_listenbrainz_top(db, SEED, 5) == []
+        assert sa._cached_listenbrainz_top(db, SEED, 5) == []
+    assert http.call_count == 1  # second view served from the short negative entry
+    assert not listenbrainz_auth.cooling_down()  # no global cool-down
+    assert not [r for r in caplog.records if r.levelname == "WARNING" and "top tracks" in r.getMessage()]
+    row = db.conn.execute(
+        "SELECT fetched_at, expires_at FROM mb_metadata_cache WHERE cache_key = ?", (f"lb_top_tracks:v1:{SEED}",)
+    ).fetchone()
+    from datetime import datetime
+
+    ttl = (datetime.fromisoformat(row["expires_at"]) - datetime.fromisoformat(row["fetched_at"])).total_seconds()
+    assert 20 * 60 - 1 <= ttl <= 20 * 60 + 1

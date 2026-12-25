@@ -316,9 +316,11 @@ def _cached_listenbrainz_top(db: Any, mbid: str, limit: int) -> list[TopTrack]:
     try:
         tracks = _listenbrainz_top(db, mbid, _LB_TOP_FETCH)
     except _PROVIDER_ERRORS as exc:
-        logger.warning("similar_artists: ListenBrainz top tracks failed: %s", exc)
+        invalid_json = isinstance(exc, ImportListError) and "invalid JSON" in str(exc)
+        (logger.info if invalid_json else logger.warning)("similar_artists: ListenBrainz top tracks failed: %s", exc)
         failed = True
-        rate_limited = isinstance(exc, ImportListError) and exc.status in (401, 429)
+        # An HTML error page instead of JSON is transient; back off like a 401/429 but without the global cool-down.
+        rate_limited = invalid_json or (isinstance(exc, ImportListError) and exc.status in (401, 429))
     if tracks:
         store.put(cache_key, "lb_top_tracks", [asdict(t) for t in tracks], ttl_with_jitter(CACHE_TTL_SECONDS))
     elif failed:
