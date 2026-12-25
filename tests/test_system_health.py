@@ -513,6 +513,7 @@ def test_health_settings_defaults_and_merge(test_db):
     defaults = test_db.get_health_settings()
     assert defaults["indexer_fail_minutes"] == 15
     assert defaults["client_fail_minutes"] == 5
+    assert defaults["soulseek_fail_minutes"] == 60
     assert defaults["media_server_fail_minutes"] == 10
     assert defaults["disk_free_min_gb"] == 20
     assert defaults["download_stall_minutes"] == 60
@@ -581,6 +582,94 @@ def test_unexpected_probe_error_does_not_stop_other_checks(test_db, test_config)
         chk2 = test_db.get_health_check("indexer:idx-healthy")
         assert chk2 is not None
         assert chk2["state"] == "ok"
+
+
+def _create_slskd_client(test_db, client_id="c-slskd-1"):
+    test_db.create_download_client(
+        {
+            "id": client_id,
+            "name": "slskd",
+            "driver_type": "slskd",
+            "host_url": "http://127.0.0.1:5030",
+            "enabled": True,
+        }
+    )
+
+
+def test_soulseek_disconnected_warns_then_errors_after_threshold(test_db, test_config):
+    from trackseerr import slskd_reconnect
+
+    slskd_reconnect.reset_for_tests()
+    _create_slskd_client(test_db)
+    disconnecting = {"isLoggedIn": False, "isConnected": False, "state": "Disconnecting"}
+    driver = MagicMock()
+    driver.test_connection.return_value = (True, "ok")
+    driver.server_state.return_value = disconnecting
+    driver.reconnect.return_value = False
+
+    now0 = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
+    usage_ok = MagicMock(total=100 * (1024**3), used=10 * (1024**3), free=90 * (1024**3))
+    with patch("shutil.disk_usage", return_value=usage_ok), patch(
+        "trackseerr.system_health.get_acquisition_driver", return_value=driver
+    ), patch("trackseerr.system_health.notification_dispatcher.dispatch") as mock_dispatch:
+        run_health_checks(test_db, test_config, now=now0)
+        chk1 = test_db.get_health_check("soulseek:c-slskd-1")
+        assert chk1 is not None
+        assert chk1["state"] == "warning"
+        assert driver.reconnect.call_count == 1
+        assert mock_dispatch.call_count == 0
+
+        slskd_reconnect.reset_for_tests()
+        run_health_checks(test_db, test_config, now=now0 + timedelta(minutes=61))
+        chk2 = test_db.get_health_check("soulseek:c-slskd-1")
+        assert chk2 is not None
+        assert chk2["state"] == "error"
+        assert mock_dispatch.call_count == 1
+        assert mock_dispatch.call_args.args[0] == NotificationEvent.HEALTH_ISSUE
+    slskd_reconnect.reset_for_tests()
+
+
+def test_soulseek_reconnect_success_stays_ok(test_db, test_config):
+    from trackseerr import slskd_reconnect
+
+    slskd_reconnect.reset_for_tests()
+    _create_slskd_client(test_db)
+    disconnecting = {"isLoggedIn": False, "isConnected": False, "state": "Disconnecting"}
+    healthy = {"isLoggedIn": True, "isConnected": True, "state": "Connected, LoggedIn"}
+    driver = MagicMock()
+    driver.test_connection.return_value = (True, "ok")
+    driver.server_state.side_effect = [disconnecting, healthy]
+    driver.reconnect.return_value = True
+
+    usage_ok = MagicMock(total=100 * (1024**3), used=10 * (1024**3), free=90 * (1024**3))
+    with patch("shutil.disk_usage", return_value=usage_ok), patch(
+        "trackseerr.system_health.get_acquisition_driver", return_value=driver
+    ), patch("trackseerr.system_health.notification_dispatcher.dispatch") as mock_dispatch:
+        run_health_checks(test_db, test_config)
+        chk = test_db.get_health_check("soulseek:c-slskd-1")
+        assert chk is not None
+        assert chk["state"] == "ok"
+        assert mock_dispatch.call_count == 0
+    slskd_reconnect.reset_for_tests()
+
+
+def test_soulseek_unreachable_api_skipped(test_db, test_config):
+    from trackseerr import slskd_reconnect
+
+    slskd_reconnect.reset_for_tests()
+    _create_slskd_client(test_db)
+    driver = MagicMock()
+    driver.test_connection.return_value = (True, "ok")
+    driver.server_state.return_value = None
+
+    usage_ok = MagicMock(total=100 * (1024**3), used=10 * (1024**3), free=90 * (1024**3))
+    with patch("shutil.disk_usage", return_value=usage_ok), patch(
+        "trackseerr.system_health.get_acquisition_driver", return_value=driver
+    ):
+        run_health_checks(test_db, test_config)
+        assert test_db.get_health_check("soulseek:c-slskd-1") is None
+        assert driver.reconnect.call_count == 0
+    slskd_reconnect.reset_for_tests()
 
 
 def test_stall_alert_names_client(test_db, test_config):
