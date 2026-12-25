@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Check, Loader2 } from 'lucide-react';
 import { StatusMessage, TapeDeckButton } from '@/components/ui';
 import { useScrobbling } from '@/hooks/useScrobbling';
+import { SpotifyHistoryImport } from '@/components/scrobbling/SpotifyHistoryImport';
 
 export interface ListenBrainzStepProps {
   /** Reports whether ListenBrainz is connected, so the modal footer can say Done instead of Skip. */
@@ -81,6 +82,7 @@ export const ListenBrainzStep: React.FC<ListenBrainzStepProps> = ({ onConnectedC
           </a>
         </form>
       )}
+      <SpotifyHistoryImport idPrefix="onboarding" listenBrainzConnected={connected} />
     </div>
   );
 };

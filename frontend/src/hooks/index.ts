@@ -164,3 +164,4 @@ export * from './useTasteSettings';
 export * from './useDiscoverFeedback';
 export * from './useTasteMap';
 export * from './useGemEvents';
+export * from './useSpotifyHistoryImport';

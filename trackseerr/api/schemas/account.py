@@ -197,3 +197,17 @@ class DiscoverEventResponse(ApiModel):
 class TasteFeedbackCreate(BaseModel):
     kind: Literal["like_genre", "hide_genre", "more_artist", "hide_artist"]
     name: str = Field(min_length=1, max_length=200)
+
+
+class SpotifyHistoryJob(ApiModel):
+    job_id: str
+
+
+class SpotifyHistoryProgress(ApiModel):
+    parsed: int
+    imported: int
+    duplicates: int
+    skipped_short: int
+    sent_to_listenbrainz: int
+    status: Literal["running", "completed", "failed"]
+    message: Optional[str] = None
