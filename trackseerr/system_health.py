@@ -20,7 +20,7 @@ import httpx
 from trackseerr.clients.acquisition import get_acquisition_driver, get_indexer_driver
 from trackseerr.config import MEDIA_SERVER_NONE
 from trackseerr.download_roots import allowed_roots_for_all_clients
-from trackseerr import listenbrainz_auth
+from trackseerr import listenbrainz_auth, slskd_reconnect
 from trackseerr.clients.deezer import playlists_unavailable as deezer_playlists_unavailable
 from trackseerr.indexer_status import indexer_status
 from trackseerr.media_servers import get_media_server
@@ -304,6 +304,92 @@ def _check_download_clients(
         db.delete_health_checks_except("download_client", seen_keys)
     except sqlite3.Error as exc:
         logger.warning("Failed to prune old download client health checks: %s", safe_exc(exc))
+
+    return checked, errors, warnings
+
+
+def _probe_soulseek_client(cfg: dict[str, Any], reconnect_key: str) -> tuple[bool, str] | None:
+    """Probes an slskd client's Soulseek connection and triggers throttled reconnect if offline."""
+    driver = get_acquisition_driver(cfg)
+    state = driver.server_state()
+    if state is None:
+        return None
+    healthy = bool(state.get("isLoggedIn")) and bool(state.get("isConnected"))
+    if healthy:
+        slskd_reconnect.clear(reconnect_key)
+    elif slskd_reconnect.maybe_reconnect(reconnect_key, driver):
+        refreshed = driver.server_state()
+        if refreshed is not None:
+            state = refreshed
+            healthy = bool(state.get("isLoggedIn")) and bool(state.get("isConnected"))
+            if healthy:
+                slskd_reconnect.clear(reconnect_key)
+    msg = (
+        "Connected"
+        if healthy
+        else (
+            f"slskd is not connected to the Soulseek network "
+            f"(state: {state.get('state') or 'unknown'}). "
+            "TrackSeerr is trying to reconnect it every 10 minutes; "
+            "if it stays offline, open slskd and press Connect."
+        )
+    )
+    return healthy, msg
+
+
+def _check_soulseek(
+    db: Any, now: datetime, settings: dict[str, Any]
+) -> tuple[int, int, int]:
+    checked = 0
+    errors = 0
+    warnings = 0
+    seen_keys: list[str] = []
+    threshold_minutes = int(settings.get("soulseek_fail_minutes", 60))
+
+    try:
+        clients = db.list_download_clients(enabled_only=True)
+    except sqlite3.Error as exc:
+        logger.warning("Failed to list download clients for Soulseek check: %s", safe_exc(exc))
+        clients = []
+
+    for cfg in clients:
+        if str(cfg.get("driver_type") or "").lower() != "slskd":
+            continue
+        client_id = str(cfg.get("id") or "")
+        name = cfg.get("name") or client_id
+        key = f"soulseek:{client_id}"
+        seen_keys.append(key)
+
+        try:
+            probe = _probe_soulseek_client(cfg, f"client:{client_id}")
+        except (httpx.HTTPError, OSError, ValueError, TypeError, sqlite3.Error) as exc:
+            logger.warning("Soulseek probe exception for %s: %s", key, safe_exc(exc))
+            continue
+
+        if probe is None:
+            continue
+        healthy, msg = probe
+        state = observe(
+            db,
+            key=key,
+            kind="soulseek",
+            label=f"Soulseek network ({name})",
+            ok=healthy,
+            message=msg,
+            threshold_minutes=threshold_minutes,
+            now=now,
+            settings=settings,
+        )
+        checked += 1
+        if state == "error":
+            errors += 1
+        elif state == "warning":
+            warnings += 1
+
+    try:
+        db.delete_health_checks_except("soulseek", seen_keys)
+    except sqlite3.Error as exc:
+        logger.warning("Failed to prune old Soulseek health checks: %s", safe_exc(exc))
 
     return checked, errors, warnings
 
@@ -706,6 +792,11 @@ def run_health_checks(
     warnings += w
 
     c, e, w = _check_download_clients(db, now, settings)
+    checked += c
+    errors += e
+    warnings += w
+
+    c, e, w = _check_soulseek(db, now, settings)
     checked += c
     errors += e
     warnings += w

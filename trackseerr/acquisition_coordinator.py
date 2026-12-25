@@ -45,6 +45,7 @@ from trackseerr.item_history import (
     trigger_kwargs,
 )
 from trackseerr.library_manager import MODE_NATIVE, ModeChanged, work_guard
+from trackseerr import slskd_reconnect
 from trackseerr.read_only import ReadOnlyBlocked, is_read_only, log_blocked
 from trackseerr.redaction import redact_text
 from trackseerr.search_terms import (
@@ -309,27 +310,10 @@ def _notify_soulseek_disconnected(db: Any) -> None:
     except (sqlite3.Error, ValueError) as ev_err:
         logger.warning("Failed to record soulseek_disconnected event: %s", ev_err)
 
-    try:
-        notification_dispatcher.dispatch(
-            NotificationEvent.SOURCE_UNAVAILABLE,
-            data={"source": "Soulseek", "reason": "slskd is not logged in"},
-            db=db,
-        )
-    except (sqlite3.Error, ValueError) as ev_err:
-        logger.warning("Failed to dispatch source_unavailable notification: %s", ev_err)
-
 
 def _reconnect_slskd_clients(drivers: list[tuple[dict[str, Any], Any]]) -> None:
-    now = time.monotonic()
     for s_cfg, driver in drivers:
-        name = str(s_cfg.get("name") or s_cfg.get("id") or "slskd")
-        with _SOULSEEK_LOCK:
-            last_reconn = _SOULSEEK_RECONNECT_TIMESTAMPS.get(name)
-            can_reconn = last_reconn is None or (now - last_reconn) >= 600.0
-            if can_reconn:
-                _SOULSEEK_RECONNECT_TIMESTAMPS[name] = now
-        if can_reconn:
-            driver.reconnect()
+        slskd_reconnect.maybe_reconnect(f"client:{s_cfg.get('id')}", driver)
 
 
 def soulseek_offline_reason(db: Any) -> Optional[str]:
@@ -903,7 +887,6 @@ _BANNED_TIER_MISSES: dict[tuple[str, str], float] = {}
 _SOULSEEK_LOCK = threading.RLock()
 _SOULSEEK_OFFLINE: bool = False
 _OUTAGE_NOTIFIED: bool = False
-_SOULSEEK_RECONNECT_TIMESTAMPS: dict[str, float] = {}
 
 
 def _set_soulseek_offline(value: bool) -> None:
@@ -928,7 +911,7 @@ def reset_soulseek_state() -> None:
     with _SOULSEEK_LOCK:
         _SOULSEEK_OFFLINE = False
         _OUTAGE_NOTIFIED = False
-        _SOULSEEK_RECONNECT_TIMESTAMPS.clear()
+    slskd_reconnect.reset_for_tests()
 
 
 def _artist_banned(artist: str) -> bool:
@@ -1223,6 +1206,10 @@ def _search_slskd(
             if not soulseek_offline_flagged():
                 logger.warning("Soulseek is offline / not logged in on '%s': %s", s_name, e)
             _set_soulseek_offline(True)
+            try:
+                slskd_reconnect.maybe_reconnect(f"client:{s_cfg.get('id')}", driver)
+            except (httpx.HTTPError, ValueError) as rc_err:
+                logger.warning("slskd reconnect attempt failed for '%s': %s", s_name, rc_err)
             if stats is not None:
                 stats.slskd_offline = True
             _record_search(db, context, s_name, "slskd", log_artist, log_title, log_album, 0, started, redact_text(str(e)))
