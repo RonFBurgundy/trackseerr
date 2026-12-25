@@ -3,7 +3,8 @@
 MusicBrainz answers artist and album searches (fuzzy, so typos still land); its cards carry ``musicbrainz:`` ids,
 Cover Art Archive covers and (cache-only) Wikimedia Commons artist photos. When the best MusicBrainz hit scores
 under ``WEAK_SCORE`` or fewer than ``MIN_RESULTS`` come back, the caller also runs the Deezer/iTunes search and the
-two lists are merged by one score. Track searches stay on Deezer/iTunes (they carry the previews).
+two lists are merged by one score. Song searches work the same way over MusicBrainz recordings (the track half of
+``all`` too); Deezer/iTunes tracks blend in when MusicBrainz is weak, and they are the ones carrying previews.
 """
 
 from __future__ import annotations
@@ -41,11 +42,11 @@ LEGACY_TOP_SCORE = 80.0
 LEGACY_STEP = 3.0
 _CAA_RG = "https://coverartarchive.org/release-group"
 _ARTIST_PREFIX = "musicbrainz:artist:"
-_MB_TYPES = ("artist", "album", "all")
+_MB_TYPES = ("artist", "album", "track", "all")
 
 
 def uses_musicbrainz(item_type: str) -> bool:
-    """True for the search kinds MusicBrainz answers (artist, album and the combined ``all``)."""
+    """True for the search kinds MusicBrainz answers (artist, album, track and the combined ``all``)."""
     return item_type in _MB_TYPES
 
 
@@ -100,6 +101,23 @@ def _album_card(hit: dict[str, Any]) -> dict[str, Any]:
     ).to_dict()
 
 
+def _track_card(hit: dict[str, Any]) -> dict[str, Any]:
+    artist_ids = hit.get("artist_ids") or []
+    groups = [g for g in hit.get("release_groups") or [] if isinstance(g, dict) and g.get("id")]
+    first = groups[0] if groups else None
+    ref = f"musicbrainz:release-group:{first['id']}" if first else None
+    return DiscoveryItem(
+        id=f"musicbrainz:recording:{hit['id']}",
+        item_type="track",
+        title=str(hit.get("title") or "").strip(),
+        artist=str(hit.get("artist_credit") or "").strip() or "Unknown Artist",
+        album=(str(first.get("title") or "").strip() or None) if first else None,
+        cover_url=f"{_CAA_RG}/{first['id']}/front-250" if first else None,
+        artist_discovery_id=f"{_ARTIST_PREFIX}{artist_ids[0]}" if artist_ids else None,
+        album_discovery_id=ref,
+    ).to_dict()
+
+
 def exact_bonus(item: dict[str, Any], query: str) -> float:
     """Boost for a card whose title/artist is the query itself (or "artist title" for an album)."""
     want = clean_library_name(query)
@@ -135,29 +153,50 @@ def _split_candidates(enricher: Any, words: list[str]) -> list[tuple[str, str]]:
     return out[:1]
 
 
-def _album_hits(enricher: Any, query: str) -> Optional[list[dict[str, Any]]]:
-    """Release-group hits for a free-text album query.
+def _text_hits(enricher: Any, query: str, search: Any) -> Optional[list[dict[str, Any]]]:
+    """Hits for a free-text "artist title" query via ``search(title, artist, limit, any_field)``.
 
-    Cheap path first: split "artist title" and search that artist's release groups. The slower free-text query (any
-    field, fuzzy) only runs when the split did not produce a hit scoring at least ``SPLIT_ARTIST_SCORE``."""
+    Cheap path first: split "artist title" and search that artist's items. The slower free-text query (any field,
+    fuzzy) only runs when the split did not produce a hit scoring at least ``SPLIT_ARTIST_SCORE``. None when
+    MusicBrainz answered neither query."""
     words = re.findall(r"\S+", query)
     hits: dict[str, dict[str, Any]] = {}
     answered = False
     for artist, title in _split_candidates(enricher, words):
-        found = enricher.search_release_groups_text(title, artist, 25)
+        found = search(title, artist, 25, False)
         answered = answered or found is not None
-        for rg in found or []:
-            hits[rg["id"]] = rg
-    if any(rg["score"] >= SPLIT_ARTIST_SCORE for rg in hits.values()):
+        for hit in found or []:
+            hits[hit["id"]] = hit
+    if any(h["score"] >= SPLIT_ARTIST_SCORE for h in hits.values()):
         return list(hits.values())
-    plain = enricher.search_release_groups_text(query, None, 25, True)
+    plain = search(query, None, 25, True)
     if plain is None and not answered:
         return None
-    for rg in plain or []:
-        # Same release group from both queries: keep the stronger score.
-        if rg["id"] not in hits or rg["score"] > hits[rg["id"]]["score"]:
-            hits[rg["id"]] = rg
+    for hit in plain or []:
+        # Same item from both queries: keep the stronger score.
+        if hit["id"] not in hits or hit["score"] > hits[hit["id"]]["score"]:
+            hits[hit["id"]] = hit
     return list(hits.values())
+
+
+def _album_hits(enricher: Any, query: str) -> Optional[list[dict[str, Any]]]:
+    """Release-group hits for a free-text album query."""
+
+    def search(title: str, artist: Optional[str], limit: int, any_field: bool) -> Optional[list[dict[str, Any]]]:
+        if any_field:
+            return enricher.search_release_groups_text(title, artist, limit, True)
+        return enricher.search_release_groups_text(title, artist, limit)
+
+    return _text_hits(enricher, query, search)
+
+
+def _track_hits(enricher: Any, query: str) -> Optional[list[dict[str, Any]]]:
+    """Recording hits for a free-text song query ("title" or "artist title")."""
+
+    def search(title: str, artist: Optional[str], limit: int, _any_field: bool) -> Optional[list[dict[str, Any]]]:
+        return enricher.search_recordings_text(title, artist, limit)
+
+    return _text_hits(enricher, query, search)
 
 
 def _fame_bonus(db: Any, hits: list[dict[str, Any]], kind: str) -> dict[str, float]:
@@ -171,7 +210,10 @@ def musicbrainz_results(client: Any, query: str, kind: str, limit: int) -> Optio
     enricher = get_shared_enricher(db)
     try:
         with interactive_mb():
-            hits = enricher.search_artists(query, 25) if kind == "artist" else _album_hits(enricher, query)
+            if kind == "artist":
+                hits = enricher.search_artists(query, 25)
+            else:
+                hits = _track_hits(enricher, query) if kind == "track" else _album_hits(enricher, query)
     except (requests.RequestException, ValueError, KeyError, TypeError) as exc:
         logger.warning("Discover MusicBrainz search failed for %r: %s", query, exc)
         return None
@@ -180,7 +222,7 @@ def musicbrainz_results(client: Any, query: str, kind: str, limit: int) -> Optio
     bonus = _fame_bonus(db, hits, kind)
     scored: list[tuple[float, dict[str, Any]]] = []
     for hit in hits:
-        card = _artist_card(hit, db) if kind == "artist" else _album_card(hit)
+        card = _artist_card(hit, db) if kind == "artist" else (_track_card(hit) if kind == "track" else _album_card(hit))
         mbid = hit["id"] if kind == "artist" else (hit.get("artist_ids") or [""])[0]
         scored.append((hit["score"] + bonus.get(mbid, 0.0) + exact_bonus(card, query), card))
     best = max((h["score"] for h in hits), default=0)

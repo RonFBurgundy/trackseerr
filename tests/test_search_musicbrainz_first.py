@@ -63,11 +63,28 @@ def _client(db: Database, enricher: MagicMock, deezer: list[dict[str, Any]] | No
     return client, provider, patcher
 
 
-def _enricher(artists: list | None = None, rgs: list | None = None) -> MagicMock:
+def _enricher(artists: list | None = None, rgs: list | None = None, recs: list | None = None) -> MagicMock:
     enr = MagicMock()
     enr.search_artists.return_value = artists if artists is not None else []
     enr.search_release_groups_text.return_value = rgs if rgs is not None else []
+    enr.search_recordings_text.return_value = recs if recs is not None else []
     return enr
+
+
+def _rec(rec_id: str, title: str, artist: str, score: int, album: str = "Album", artist_id: str = "a1") -> dict[str, Any]:
+    return {
+        "id": rec_id, "title": title, "score": score, "length_ms": 200000, "artist_credit": artist,
+        "artist_names": [artist], "artist_ids": [artist_id],
+        "release_groups": [{"id": f"rg-{rec_id}", "title": album, "primary_type": "Album", "secondary_types": [],
+                            "is_various": False}],
+    }
+
+
+def _deezer_track(title: str, artist: str) -> dict[str, Any]:
+    return {
+        "id": f"deezer:track:{title}", "item_type": "track", "title": title, "artist": artist, "album": "X",
+        "cover_url": None, "preview_url": "http://p", "release_date": None, "status": "none",
+    }
 
 
 def test_mb_results_lead(db: Database) -> None:
@@ -279,3 +296,122 @@ def test_mb_only_waits_longer(db: Database, monkeypatch: pytest.MonkeyPatch) -> 
     with patch.object(mbs, "get_shared_enricher", return_value=enr):
         out = client.search("Radiohead", "artist", 5)
     assert [i["id"] for i in out] == ["musicbrainz:artist:m1"]
+
+
+def test_track_mb_results_lead(db: Database) -> None:
+    recs = [_rec("t1", "Creep", "Radiohead", 100, "Pablo Honey"), _rec("t2", "Creeping", "Other", 90),
+            _rec("t3", "Creep (live)", "Radiohead", 88)]
+    client, provider, patcher = _client(db, _enricher(recs=recs), [_deezer_track("Creep", "Radiohead")])
+    try:
+        out = client.search("Creep", "track", 10)
+    finally:
+        patcher.stop()
+    assert out[0]["id"] == "musicbrainz:recording:t1"
+    assert out[0]["item_type"] == "track"
+    assert out[0]["album"] == "Pablo Honey"
+    assert out[0]["cover_url"].endswith("/release-group/rg-t1/front-250")
+    assert out[0]["album_discovery_id"] == "musicbrainz:release-group:rg-t1"
+    assert out[0]["artist_discovery_id"] == "musicbrainz:artist:a1"
+    assert not any(i["id"].startswith("deezer:") for i in out)  # strong MusicBrainz answer: no blend
+
+
+def test_track_artist_title_split(db: Database) -> None:
+    enr = MagicMock()
+    enr.search_artists.side_effect = lambda q, limit=10: [_art("a1", "Radiohead", 100)] if q == "Radiohead" else []
+    calls: list[tuple[str, str | None]] = []
+
+    def recs(query: str, artist: str | None = None, limit: int = 10):
+        calls.append((query, artist))
+        return [_rec("t1", "Creep", "Radiohead", 100)] if (query, artist) == ("Creep", "Radiohead") else []
+
+    enr.search_recordings_text.side_effect = recs
+    client, _provider, patcher = _client(db, enr)
+    try:
+        out = client.search("Radiohead Creep", "track", 5)
+    finally:
+        patcher.stop()
+    assert out[0]["id"] == "musicbrainz:recording:t1"
+    assert calls == [("Creep", "Radiohead")]  # the >= 90 split hit means the plain query never ran
+
+
+def test_track_plain_query_when_split_misses(db: Database) -> None:
+    enr = MagicMock()
+    enr.search_artists.return_value = []
+    enr.search_recordings_text.return_value = [_rec("t1", "Yesterday", "The Beatles", 95)]
+    client, _provider, patcher = _client(db, enr)
+    try:
+        out = client.search("Yesterday", "track", 5)
+    finally:
+        patcher.stop()
+    enr.search_recordings_text.assert_called_once_with("Yesterday", None, 25)
+    assert out[0]["id"] == "musicbrainz:recording:t1"
+
+
+def test_track_blend_when_weak(db: Database) -> None:
+    enr = _enricher(recs=[_rec("t1", "Kid A", "Radiohead", 60)])
+    client, provider, patcher = _client(db, enr, [_deezer_track("Everything In Its Right Place", "Radiohead")])
+    try:
+        out = client.search("kid a", "track", 10)
+    finally:
+        patcher.stop()
+    provider.assert_called_once()
+    assert {i["id"] for i in out} == {"musicbrainz:recording:t1", "deezer:track:Everything In Its Right Place"}
+
+
+def test_track_fallback_when_slow(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(mbs, "MB_BUDGET_WITH_FALLBACK", 0.2)
+    gate = threading.Event()
+    enr = MagicMock()
+    enr.search_artists.return_value = []
+
+    def slow(query: str, artist: str | None = None, limit: int = 10):
+        gate.wait(5)
+        return [_rec("t1", "Creep", "Radiohead", 100)]
+
+    enr.search_recordings_text.side_effect = slow
+    client, _provider, patcher = _client(db, enr, [_deezer_track("Creep", "Radiohead")])
+    try:
+        started = time.monotonic()
+        out = client.search("Creep", "track", 5)
+        elapsed = time.monotonic() - started
+    finally:
+        gate.set()
+        patcher.stop()
+    assert elapsed < 2.0
+    assert [i["id"] for i in out] == ["deezer:track:Creep"]
+    assert client._get_cached("search:Creep:track:5") is None  # a fallback answer is never cached
+
+
+def test_type_all_tracks_from_mb(db: Database) -> None:
+    rgs = [_rg(f"r{i}", f"Creep Album {i}", "Band", 95) for i in range(3)]
+    recs = [_rec(f"t{i}", f"Creep {i}", "Radiohead", 95) for i in range(3)]
+    client, _provider, patcher = _client(
+        db, _enricher(rgs=rgs, recs=recs), [_deezer_track("Creep", "Radiohead"), _deezer_album("Creep", "Radiohead")]
+    )
+    try:
+        out = client.search("Creep", "all", 10)
+    finally:
+        patcher.stop()
+    ids = {i["id"] for i in out}
+    assert {f"musicbrainz:recording:t{i}" for i in range(3)} <= ids
+    assert {f"musicbrainz:release-group:r{i}" for i in range(3)} <= ids
+    assert not any(i.startswith("deezer:") for i in ids)  # both halves strong: nothing blended
+
+
+def test_enricher_search_recordings_text_parses_and_caches() -> None:
+    enr = MbidEnricherClient(base_url="http://mb.test", timeout=1.0)
+    resp = MagicMock(status_code=200)
+    resp.json.return_value = {"recordings": [{
+        "id": "t1", "title": "Creep", "score": 100, "length": 238000,
+        "artist-credit": [{"name": "Radiohead", "artist": {"id": "a1", "name": "Radiohead"}}],
+        "releases": [{"release-group": {"id": "rg1", "title": "Pablo Honey", "primary-type": "Album"}}],
+    }, {"title": "no id"}]}
+    with patch.object(enr, "_request", return_value=resp) as req:
+        first = enr.search_recordings_text("Crep", "Radiohead", 5)
+        second = enr.search_recordings_text("crep", "radiohead", 5)
+    assert first == second and len(first) == 1
+    assert first[0]["id"] == "t1" and first[0]["length_ms"] == 238000 and first[0]["artist_ids"] == ["a1"]
+    assert first[0]["release_groups"][0]["id"] == "rg1"
+    assert req.call_count == 1
+    query = req.call_args.kwargs["params"]["query"]
+    assert "Crep~" in query and 'artist:"Radiohead"' in query

@@ -1246,6 +1246,25 @@ class MbidEnricherClient:
         key = f"rg_text:v1:{int(any_field)}:{artist_name_key(artist or '')}:{artist_name_key(title)}:{limit}"
         return self._text_search("release-group", "release-groups", clause, limit, key, _parse_search_release_group)
 
+    def search_recordings_text(
+        self, query: str, artist: Optional[str] = None, limit: int = 10
+    ) -> Optional[list[dict[str, Any]]]:
+        """Fuzzy free-text recording (song) search, best first, each hit carrying MusicBrainz's ``score`` (0-100).
+
+        With ``artist`` the text is matched on the recording title and the artist as an exact phrase; without it the
+        text is searched across every field, so a free-text "artist title" query matches. Each hit has the credit
+        text, artist ids, length and its release groups (the first is the song's earliest album).
+
+        None on a transient failure; an empty list when nothing matched. Results are cached one day."""
+        clause = fuzzy_field_query("recording" if artist else None, query)
+        if not clause:
+            return []
+        clean_artist = _sanitize_lucene_query(artist or "")
+        if clean_artist:
+            clause += f' AND artist:"{clean_artist}"'
+        key = f"rec_text:v1:{artist_name_key(artist or '')}:{artist_name_key(query)}:{limit}"
+        return self._text_search("recording", "recordings", clause, limit, key, _parse_search_recording)
+
     def lookup_artist_mbid_by_url(self, resource_url: str) -> Optional[str]:
         """Resolves the artist MBID that has a MusicBrainz URL relation to ``resource_url`` (e.g. a Deezer artist page).
 

@@ -640,35 +640,59 @@ class DiscoveryClient:
 
         MusicBrainz runs in the background while Deezer/iTunes (when enabled) answer at once. MusicBrainz gets 2 s
         with a fallback, 6 s without; a slower one is left to finish into the metadata cache for the next search and
-        this answer is not cached."""
+        this answer is not cached. ``all`` asks for albums and songs."""
         if self._store is None or not discovery_mb_search.uses_musicbrainz(item_type):
             return None, True
-        kind = "artist" if item_type == "artist" else "album"
+        kinds = ["album", "track"] if item_type == "all" else [item_type]
         has_fallback = fallback_sources.deezer_enabled(self._db) or fallback_sources.itunes_enabled(self._db)
         budget = discovery_mb_search.MB_BUDGET_WITH_FALLBACK if has_fallback else discovery_mb_search.MB_BUDGET_MB_ONLY
         started = time.monotonic()
-        future = self._mb_future(query, kind, limit)
+        futures = {kind: self._mb_future(query, kind, limit) for kind in kinds}
         provider: list[dict[str, Any]] = []
         if has_fallback:
             provider = self._deduplicate_items(self._provider_search(query, item_type, limit), limit=10_000)
-        try:
-            answer = future.result(timeout=max(0.0, budget - (time.monotonic() - started)))
-        except concurrent.futures.TimeoutError:
-            logger.info("Discover search: MusicBrainz still working after %.1fs for %r; answering without it", budget, query)
-            merged = discovery_mb_search.merge([], discovery_mb_search.score_legacy(provider, query), limit)
-            return merged, False
-        except (OSError, sqlite3.Error, RuntimeError, KeyError, TypeError, ValueError) as exc:
-            logger.warning("Discover search: MusicBrainz search failed for %r: %s", query, exc)
-            answer = None
-        if answer is None:
+        answers: dict[str, Optional[tuple[list[tuple[float, dict[str, Any]]], int]]] = {}
+        for kind, future in futures.items():
+            try:
+                answers[kind] = future.result(timeout=max(0.0, budget - (time.monotonic() - started)))
+            except concurrent.futures.TimeoutError:
+                logger.info(
+                    "Discover search: MusicBrainz still working after %.1fs for %r; answering without it", budget, query
+                )
+                merged = discovery_mb_search.merge([], discovery_mb_search.score_legacy(provider, query), limit)
+                return merged, False
+            except (OSError, sqlite3.Error, RuntimeError, KeyError, TypeError, ValueError) as exc:
+                logger.warning("Discover search: MusicBrainz %s search failed for %r: %s", kind, query, exc)
+                answers[kind] = None
+        if all(answer is None for answer in answers.values()):
             return self._deduplicate_items(provider, limit=limit), False
-        mb_scored, best = answer
-        weak = discovery_mb_search.is_weak(len(mb_scored), best)
-        if item_type == "all" and not weak:
-            provider = [it for it in provider if it.get("item_type") == "track"]  # MusicBrainz has no tracks
-        elif item_type != "all" and not weak:
+        return self._blend_musicbrainz(answers, provider, query, item_type, limit)
+
+    @staticmethod
+    def _blend_musicbrainz(
+        answers: dict[str, Optional[tuple[list[tuple[float, dict[str, Any]]], int]]],
+        provider: list[dict[str, Any]],
+        query: str,
+        item_type: str,
+        limit: int,
+    ) -> tuple[list[dict[str, Any]], bool]:
+        """Merge the MusicBrainz cards with the Deezer/iTunes ones that are still needed (a weak or silent kind)."""
+        mb_scored: list[tuple[float, dict[str, Any]]] = []
+        weak: dict[str, bool] = {}
+        for kind, answer in answers.items():
+            if answer is None:
+                weak[kind] = True
+                continue
+            mb_scored.extend(answer[0])
+            weak[kind] = discovery_mb_search.is_weak(len(answer[0]), answer[1])
+        if item_type == "all":
+            provider = [
+                it for it in provider if weak["track" if it.get("item_type") == "track" else "album"]
+            ]
+        elif not weak[item_type]:
             provider = []
-        return discovery_mb_search.merge(mb_scored, discovery_mb_search.score_legacy(provider, query), limit), True
+        cacheable = all(answer is not None for answer in answers.values())
+        return discovery_mb_search.merge(mb_scored, discovery_mb_search.score_legacy(provider, query), limit), cacheable
 
     def _provider_search(self, query: str, item_type: str, limit: int) -> list[dict[str, Any]]:
         """Runs the Deezer and iTunes searches side by side (each is skipped when its fallback switch is off)."""
