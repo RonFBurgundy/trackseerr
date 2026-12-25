@@ -32,6 +32,8 @@ logger = logging.getLogger(__name__)
 WEAK_SCORE = 85
 MIN_RESULTS = 3
 SPLIT_ARTIST_SCORE = 90
+MB_BUDGET_WITH_FALLBACK = 2.0  # seconds to wait for MusicBrainz when Deezer/iTunes can answer instead
+MB_BUDGET_MB_ONLY = 6.0  # seconds to wait when MusicBrainz is the only source left
 MAX_SPLIT_WORDS = 4
 FAME_BONUS = 10.0
 EXACT_BONUS = 15.0
@@ -117,13 +119,16 @@ def _in_context(fn: Any, *args: Any) -> Any:
     return contextvars.copy_context().run(fn, *args)
 
 
-def _split_candidates(enricher: Any, words: list[str], pool: concurrent.futures.Executor) -> list[tuple[str, str]]:
+def _split_candidates(enricher: Any, words: list[str]) -> list[tuple[str, str]]:
     """``(artist name, rest of query)`` pairs, longest artist prefix first, for prefixes that resolve at >= 90."""
     prefixes = [(" ".join(words[:k]), " ".join(words[k:])) for k in range(min(len(words) - 1, MAX_SPLIT_WORDS), 0, -1)]
-    futures = [pool.submit(_in_context, enricher.search_artists, p[0], 3) for p in prefixes]
+    if not prefixes:
+        return []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(prefixes)) as pool:
+        futures = [pool.submit(_in_context, enricher.search_artists, p[0], 3) for p in prefixes]
+        answers = [f.result() for f in futures]
     out: list[tuple[str, str]] = []
-    for (_prefix, rest), future in zip(prefixes, futures):
-        hits = future.result()
+    for (_prefix, rest), hits in zip(prefixes, answers):
         top = hits[0] if hits else None
         if top and top["score"] >= SPLIT_ARTIST_SCORE:
             out.append((top["name"], rest))
@@ -131,23 +136,27 @@ def _split_candidates(enricher: Any, words: list[str], pool: concurrent.futures.
 
 
 def _album_hits(enricher: Any, query: str) -> Optional[list[dict[str, Any]]]:
-    """Release-group hits for a free-text album query: the plain query plus the best "artist | title" split.
+    """Release-group hits for a free-text album query.
 
-    Both start at once, so the wait is the slower of the two, not their sum."""
+    Cheap path first: split "artist title" and search that artist's release groups. The slower free-text query (any
+    field, fuzzy) only runs when the split did not produce a hit scoring at least ``SPLIT_ARTIST_SCORE``."""
     words = re.findall(r"\S+", query)
-    with concurrent.futures.ThreadPoolExecutor(max_workers=MAX_SPLIT_WORDS + 2) as pool:
-        plain_future = pool.submit(_in_context, enricher.search_release_groups_text, query, None, 25, True)
-        splits = _split_candidates(enricher, words, pool)
-        found_futures = [pool.submit(_in_context, enricher.search_release_groups_text, t, a, 25) for a, t in splits]
-        plain = plain_future.result()
-        found = [f.result() for f in found_futures]
     hits: dict[str, dict[str, Any]] = {}
-    for rg in [*(plain or []), *(rg for rows in found for rg in rows or [])]:
+    answered = False
+    for artist, title in _split_candidates(enricher, words):
+        found = enricher.search_release_groups_text(title, artist, 25)
+        answered = answered or found is not None
+        for rg in found or []:
+            hits[rg["id"]] = rg
+    if any(rg["score"] >= SPLIT_ARTIST_SCORE for rg in hits.values()):
+        return list(hits.values())
+    plain = enricher.search_release_groups_text(query, None, 25, True)
+    if plain is None and not answered:
+        return None
+    for rg in plain or []:
         # Same release group from both queries: keep the stronger score.
         if rg["id"] not in hits or rg["score"] > hits[rg["id"]]["score"]:
             hits[rg["id"]] = rg
-    if plain is None and not hits:
-        return None
     return list(hits.values())
 
 

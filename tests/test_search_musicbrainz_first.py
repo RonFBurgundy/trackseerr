@@ -6,6 +6,9 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
 
+import threading
+import time
+
 import pytest
 
 from trackseerr import fallback_sources
@@ -69,14 +72,14 @@ def _enricher(artists: list | None = None, rgs: list | None = None) -> MagicMock
 
 def test_mb_results_lead(db: Database) -> None:
     enr = _enricher(artists=[_art("m1", "Radiohead", 100), _art("m2", "Radio Head Tribute", 80), _art("m3", "R", 70)])
-    client, provider, patcher = _client(db, enr, [])
+    client, provider, patcher = _client(db, enr, [_deezer_album("Radiohead", "Radiohead")])
     try:
         out = client.search("Radiohead", "artist", 10)
     finally:
         patcher.stop()
     assert out[0]["id"] == "musicbrainz:artist:m1"
     assert out[0]["item_type"] == "artist"
-    provider.assert_not_called()  # strong and 3 results: no blend
+    assert {i["id"] for i in out} == {"musicbrainz:artist:m1", "musicbrainz:artist:m2", "musicbrainz:artist:m3"}
 
 
 def test_fuzzy_query_built_for_long_terms() -> None:
@@ -129,8 +132,8 @@ def test_no_blend_when_mb_strong(db: Database) -> None:
         out = client.search("album", "album", 10)
     finally:
         patcher.stop()
-    provider.assert_not_called()
-    assert len(out) == 4
+    assert len(out) == 4  # strong and 3+ results: the Deezer card is not blended in
+    assert all(i["id"].startswith("musicbrainz:") for i in out)
 
 
 def test_fallbacks_off_mb_only(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -181,3 +184,98 @@ def test_enricher_search_artists_parses_and_caches() -> None:
     assert first == second == [{"id": "m1", "name": "Radiohead", "score": 100, "type": None, "disambiguation": ""}]
     assert req.call_count == 1
     assert "Radiohed~" in req.call_args.kwargs["params"]["query"]
+
+
+def _slow(gate: threading.Event, result: list[dict[str, Any]], calls: list[str]):
+    def run(query: str, limit: int = 10):
+        calls.append(query)
+        gate.wait(5)
+        return result
+
+    return run
+
+
+def test_search_returns_fallback_when_mb_slow(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(mbs, "MB_BUDGET_WITH_FALLBACK", 0.2)
+    gate, calls = threading.Event(), []
+    enr = MagicMock()
+    enr.search_artists.side_effect = _slow(gate, [_art("m1", "Radiohead", 100)], calls)
+    client, _provider, patcher = _client(db, enr, [_deezer_album("Radiohead", "Radiohead")])
+    try:
+        started = time.monotonic()
+        out = client.search("Radiohead", "artist", 5)
+        elapsed = time.monotonic() - started
+    finally:
+        gate.set()
+        patcher.stop()
+    assert elapsed < 2.0
+    assert [i["id"] for i in out] == ["deezer:album:Radiohead"]
+    assert client._get_cached("search:Radiohead:artist:5") is None  # a partial answer is never cached
+
+
+def test_mb_result_cached_for_next_search(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(mbs, "MB_BUDGET_WITH_FALLBACK", 0.2)
+    gate = threading.Event()
+    enr = MbidEnricherClient(base_url="http://mb.test", timeout=1.0, store=MbMetadataStore(db))
+    resp = MagicMock(status_code=200)
+    resp.json.return_value = {"artists": [{"id": "m1", "name": "Radiohead", "score": 100}]}
+    calls: list[str] = []
+
+    def request(url: str, params: dict | None = None, **_kw: Any):
+        calls.append(url)
+        gate.wait(5)
+        return resp
+
+    client, _provider, patcher = _client(db, enr, [_deezer_album("Radiohead", "Radiohead")])
+    try:
+        with patch.object(enr, "_request", side_effect=request):
+            first = client.search("Radiohead", "artist", 3)
+            assert first[0]["id"].startswith("deezer:")
+            gate.set()
+            for _ in range(100):
+                if not client._mb_inflight:
+                    break
+                time.sleep(0.05)
+            second = client.search("Radiohead", "artist", 3)
+    finally:
+        gate.set()
+        patcher.stop()
+    assert second[0]["id"] == "musicbrainz:artist:m1"
+    assert len(calls) == 1  # the background run filled the cache; the second search did no new request
+
+
+def test_single_flight_per_query(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(mbs, "MB_BUDGET_WITH_FALLBACK", 0.3)
+    gate, calls = threading.Event(), []
+    enr = MagicMock()
+    enr.search_artists.side_effect = _slow(gate, [_art("m1", "Radiohead", 100)], calls)
+    client, _provider, patcher = _client(db, enr, [])
+    try:
+        threads = [threading.Thread(target=client.search, args=("Radiohead", "artist", 5)) for _ in range(3)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(5)
+    finally:
+        gate.set()
+        patcher.stop()
+    assert len(calls) == 1
+
+
+def test_mb_only_waits_longer(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DEEZER_FALLBACK", "0")
+    monkeypatch.setenv("ITUNES_FALLBACK", "0")
+    fallback_sources.reset_cache()
+    monkeypatch.setattr(mbs, "MB_BUDGET_WITH_FALLBACK", 0.05)
+    monkeypatch.setattr(mbs, "MB_BUDGET_MB_ONLY", 3.0)
+
+    def slow(query: str, limit: int = 10):
+        time.sleep(0.4)
+        return [_art("m1", "Radiohead", 100)]
+
+    enr = MagicMock()
+    enr.search_artists.side_effect = slow
+    client = DiscoveryClient(store=MbMetadataStore(db), db=db)
+    with patch.object(mbs, "get_shared_enricher", return_value=enr):
+        out = client.search("Radiohead", "artist", 5)
+    assert [i["id"] for i in out] == ["musicbrainz:artist:m1"]

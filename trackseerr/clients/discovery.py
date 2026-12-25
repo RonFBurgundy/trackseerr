@@ -2,6 +2,7 @@
 
 from collections import deque
 import concurrent.futures
+import contextvars
 import copy
 import logging
 import sqlite3
@@ -17,6 +18,7 @@ from trackseerr.clients import discovery_mb_search
 from trackseerr.album_years import normalize_release_date
 from trackseerr.models import DiscoveryItem
 from trackseerr.track_counts import positive_int
+from trackseerr.storage_common import clean_library_name
 from trackseerr.system_paths import is_system_folder_name
 
 if TYPE_CHECKING:
@@ -145,6 +147,8 @@ class DiscoveryClient:
         self._cache: dict[str, tuple[float, Any]] = {}
         self._lock = threading.Lock()
         self._network_requests: int = 0
+        self._mb_inflight: dict[tuple[str, str, int], concurrent.futures.Future] = {}
+        self._mb_pool: Optional[concurrent.futures.ThreadPoolExecutor] = None
         self._cache_hits: int = 0
         self.session = requests.Session()
         self.session.headers.update(
@@ -602,33 +606,69 @@ class DiscoveryClient:
         if cached is not None:
             return cached
 
-        deduped = self._musicbrainz_first_search(clean_q, clean_type, limit)
+        deduped, cacheable = self._musicbrainz_first_search(clean_q, clean_type, limit)
         if deduped is None:
             deduped = self._deduplicate_items(self._provider_search(clean_q, clean_type, limit), limit=limit)
-        if not (clean_type == "artist" and not deduped):
+        if cacheable and not (clean_type == "artist" and not deduped):
             self._set_cached(cache_key, deduped)
         return deduped
 
-    def _musicbrainz_first_search(self, query: str, item_type: str, limit: int) -> Optional[list[dict[str, Any]]]:
-        """MusicBrainz-led results (None when MusicBrainz is unavailable, so the caller uses Deezer/iTunes alone)."""
+    def _mb_future(self, query: str, kind: str, limit: int) -> concurrent.futures.Future:
+        """The in-flight MusicBrainz search for this query (single flight), started in the background if none runs."""
+        key = (kind, clean_library_name(query), limit)
+        with self._lock:
+            future = self._mb_inflight.get(key)
+            if future is not None:
+                return future
+            if self._mb_pool is None:
+                self._mb_pool = concurrent.futures.ThreadPoolExecutor(max_workers=6, thread_name_prefix="mb-search")
+            future = self._mb_pool.submit(
+                contextvars.copy_context().run, discovery_mb_search.musicbrainz_results, self, query, kind, limit
+            )
+            self._mb_inflight[key] = future
+        future.add_done_callback(lambda _f, k=key: self._mb_forget(k))
+        return future
+
+    def _mb_forget(self, key: tuple[str, str, int]) -> None:
+        with self._lock:
+            self._mb_inflight.pop(key, None)
+
+    def _musicbrainz_first_search(
+        self, query: str, item_type: str, limit: int
+    ) -> tuple[Optional[list[dict[str, Any]]], bool]:
+        """``(cards, cacheable)``; cards is None when MusicBrainz is not used (the caller runs Deezer/iTunes alone).
+
+        MusicBrainz runs in the background while Deezer/iTunes (when enabled) answer at once. MusicBrainz gets 2 s
+        with a fallback, 6 s without; a slower one is left to finish into the metadata cache for the next search and
+        this answer is not cached."""
         if self._store is None or not discovery_mb_search.uses_musicbrainz(item_type):
-            return None
+            return None, True
         kind = "artist" if item_type == "artist" else "album"
-        answer = discovery_mb_search.musicbrainz_results(self, query, kind, limit)
+        has_fallback = fallback_sources.deezer_enabled(self._db) or fallback_sources.itunes_enabled(self._db)
+        budget = discovery_mb_search.MB_BUDGET_WITH_FALLBACK if has_fallback else discovery_mb_search.MB_BUDGET_MB_ONLY
+        started = time.monotonic()
+        future = self._mb_future(query, kind, limit)
+        provider: list[dict[str, Any]] = []
+        if has_fallback:
+            provider = self._deduplicate_items(self._provider_search(query, item_type, limit), limit=10_000)
+        try:
+            answer = future.result(timeout=max(0.0, budget - (time.monotonic() - started)))
+        except concurrent.futures.TimeoutError:
+            logger.info("Discover search: MusicBrainz still working after %.1fs for %r; answering without it", budget, query)
+            merged = discovery_mb_search.merge([], discovery_mb_search.score_legacy(provider, query), limit)
+            return merged, False
+        except (OSError, sqlite3.Error, RuntimeError, KeyError, TypeError, ValueError) as exc:
+            logger.warning("Discover search: MusicBrainz search failed for %r: %s", query, exc)
+            answer = None
         if answer is None:
-            return None
+            return self._deduplicate_items(provider, limit=limit), False
         mb_scored, best = answer
         weak = discovery_mb_search.is_weak(len(mb_scored), best)
-        if item_type == "all":
-            # Tracks never come from MusicBrainz (no previews); albums are blended only when it is weak.
-            provider_type = "all" if weak else "track"
-        else:
-            provider_type = item_type if weak else ""
-        other: list[tuple[float, dict[str, Any]]] = []
-        if provider_type:
-            provider = self._deduplicate_items(self._provider_search(query, provider_type, limit), limit=10_000)
-            other = discovery_mb_search.score_legacy(provider, query)
-        return discovery_mb_search.merge(mb_scored, other, limit)
+        if item_type == "all" and not weak:
+            provider = [it for it in provider if it.get("item_type") == "track"]  # MusicBrainz has no tracks
+        elif item_type != "all" and not weak:
+            provider = []
+        return discovery_mb_search.merge(mb_scored, discovery_mb_search.score_legacy(provider, query), limit), True
 
     def _provider_search(self, query: str, item_type: str, limit: int) -> list[dict[str, Any]]:
         """Runs the Deezer and iTunes searches side by side (each is skipped when its fallback switch is off)."""
