@@ -39,6 +39,7 @@ from trackseerr.exclusions import annotate_exclusions
 from trackseerr.library_activity import in_progress_ids
 from trackseerr.library_search import search_library
 from trackseerr.library_filters import LibraryFacetFilter, library_facets
+from trackseerr.library_summary_cache import cached_summary
 from trackseerr.storage import Database
 
 
@@ -74,7 +75,7 @@ def get_library_stats(
     if _is_lidarr(db):
         lidarr = require_lidarr(client)
         return _lidarr_fetch(lambda: lidarr_library.library_stats(lidarr), "Library")
-    return db.get_library_stats()
+    return cached_summary("stats", db, db.get_library_stats, 60)
 
 @router.get(
     "/facets",
@@ -87,7 +88,7 @@ def get_library_facets(
     _admin: dict[str, Any] = Depends(require_admin),
 ) -> dict[str, Any]:
     """Summary of library facets: genres, countries, decades, types, and value bounds."""
-    return library_facets(db)
+    return cached_summary("facets", db, lambda: library_facets(db), 600)
 
 @router.get(
     "/search",

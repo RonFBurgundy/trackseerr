@@ -180,3 +180,26 @@ def test_artist_banner_is_private_with_etag_and_304(app_and_client, test_db, tes
     assert r.status_code == 200 and r.headers["cache-control"] == IMMUTABLE
     r2 = client.get(f"/api/library/artists/{art['id']}/banner", headers={**h, "If-None-Match": r.headers["etag"]})
     assert r2.status_code == 304
+
+
+def test_64px_thumbnail_generated_on_demand(app_and_client, test_db, test_config, seeded_users, album):
+    _, client = app_and_client
+    h = _auth_headers(seeded_users["admin"], test_db, test_config)
+    alb, original = album
+    thumbs_dir = mediacover_service.base_dir / "mediacover" / "thumbs"
+
+    assert art_thumbs.pregenerate(original, thumbs_dir) == len(art_thumbs.THUMB_SIZES)
+    assert not list(thumbs_dir.glob("*-64.jpg"))
+    assert len(list(thumbs_dir.glob("*-250.jpg"))) == 1
+    assert len(list(thumbs_dir.glob("*-500.jpg"))) == 1
+
+    with patch.object(art_thumbs, "_resize", wraps=art_thumbs._resize) as spy:
+        r1 = _get(client, h, alb["id"], size=64)
+        r2 = _get(client, h, alb["id"], size=64)
+
+    assert r1.status_code == 200 and r2.status_code == 200
+    assert r1.headers["content-type"] == "image/jpeg"
+    assert max(Image.open(io.BytesIO(r1.content)).size) <= 64
+    assert r1.headers["etag"] == r2.headers["etag"]
+    assert spy.call_count == 1
+    assert len(list(thumbs_dir.glob("*-64.jpg"))) == 1

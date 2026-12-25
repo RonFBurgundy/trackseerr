@@ -22,6 +22,7 @@ from PIL import Image, ImageOps
 logger = logging.getLogger(__name__)
 
 THUMB_SIZES = (250, 500)
+ON_DEMAND_SIZES = (64,)
 _JPEG_QUALITY = 85
 # Resizing is CPU bound; a fast scroll must not fan out into dozens of simultaneous decodes.
 _RESIZE_SLOTS = threading.BoundedSemaphore(4)
@@ -29,7 +30,7 @@ _RESIZE_SLOTS = threading.BoundedSemaphore(4)
 
 def normalize_size(size: Optional[int]) -> Optional[int]:
     """Returns ``size`` when supported, else None (callers then serve the original)."""
-    return size if size in THUMB_SIZES else None
+    return size if size in THUMB_SIZES + ON_DEMAND_SIZES else None
 
 
 def thumb_key(src: Path, size: int) -> Optional[tuple[str, str]]:
