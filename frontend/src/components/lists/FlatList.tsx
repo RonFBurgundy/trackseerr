@@ -181,7 +181,7 @@ function CardLine<T>({
             data-clip
             className={`min-w-0 ${wrap ? 'whitespace-normal break-words' : 'truncate flex-[1_1_0%] max-w-fit'}`}
           >
-            {c.cardLabel && <span className="text-neutral-600">{c.cardLabel} </span>}
+            {c.cardLabel && <span className="text-neutral-500">{c.cardLabel} </span>}
             {c.render(item)}
           </span>
         </React.Fragment>
@@ -326,7 +326,7 @@ function RowInner<T>(props: RowProps<T>) {
     <div
       role="row"
       aria-selected={selectable ? selected : undefined}
-      className={`${ROW_GRID} ${isCompact ? 'lg:py-0.5 lg:min-h-[28px]' : ''} hover:!bg-[#1a1a1a] ${
+      className={`${ROW_GRID} ${isCompact ? 'lg:!py-0 lg:min-h-[28px]' : ''} hover:!bg-[#1a1a1a] ${
         tone ? TONE_CLASS[tone] : 'border-l-transparent'
       } ${rowBg}`}
     >
@@ -374,7 +374,7 @@ function RowInner<T>(props: RowProps<T>) {
         </div>
       ))}
       {rowActions && (
-        <div role="cell" className="flex flex-wrap items-center gap-1.5 lg:justify-end pt-1 lg:pt-0">
+        <div role="cell" className="flex flex-wrap items-center gap-1.5 lg:justify-end lg:min-h-0 pt-1 lg:pt-0">
           {rowActions(item)}
         </div>
       )}
@@ -609,7 +609,9 @@ export function FlatList<T>({
               {layout !== 'card' && (
                 <div
                   role="row"
-                  className="hidden lg:grid lg:[grid-template-columns:var(--cols)] xl:[grid-template-columns:var(--cols-xl)] gap-3 items-center px-3 py-2 bg-[#121212] border-b border-[#2a2a2a] text-micro uppercase tracking-wider text-neutral-400 font-mono"
+                  className={`hidden lg:grid lg:[grid-template-columns:var(--cols)] xl:[grid-template-columns:var(--cols-xl)] gap-3 items-center px-3 ${
+                    density === 'compact' ? 'py-1' : 'py-2'
+                  } bg-[#121212] border-b border-[#2a2a2a] text-micro uppercase tracking-wider text-neutral-400 font-mono`}
                 >
                   {selectable && (
                     <div role="columnheader">
