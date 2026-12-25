@@ -10,6 +10,9 @@ import { DisplayCard } from './DisplayCard';
 import { ConcertsCard } from './ConcertsCard';
 import { FavoriteArtistsCard } from './FavoriteArtistsCard';
 
+const UNLINKED_PLAYS_NOTE =
+  "TrackSeerr isn't seeing your plays yet. Ask your admin to link your media server account, or connect ListenBrainz.";
+
 export interface AccountPanelProps {
   accountHook: UseAccountReturn;
   isAdmin?: boolean;
@@ -48,6 +51,12 @@ export const AccountPanel: React.FC<AccountPanelProps> = ({
           <dt className="text-[var(--text-muted)] uppercase">Sign-in</dt>
           <dd>{isLocal ? 'Local account' : 'Plex'}</dd>
         </dl>
+        {!account.plays_recorded && !account.media_account_linked && (
+          <p className="pt-2 text-xs font-mono text-[var(--text-secondary)]">
+            {UNLINKED_PLAYS_NOTE}
+            {account.listenbrainz_connected ? ' Your ListenBrainz listening is being used for now.' : ''}
+          </p>
+        )}
       </MachinedCard>
 
       <DisplayCard />

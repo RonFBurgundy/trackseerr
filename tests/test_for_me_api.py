@@ -1185,3 +1185,59 @@ def test_hot_row_present(app_and_client, seeded_user, test_db, test_config):
     assert [i["id"] for i in row["items"]] == [f"apple-{i}" for i in range(10)]
     assert row["total"] == 12
     assert page.status_code == 200 and len(page.json()["items"]) == 2
+
+
+def _get_feed(client, headers) -> dict:
+    snap = {"rows": [], "built_at": "2026-12-10T00:00:00Z", "stale": False}
+    with (
+        patch("trackseerr.for_me.get_or_build", return_value=snap),
+        patch("trackseerr.for_me.build_now_row", return_value=None),
+    ):
+        resp = client.get("/api/discovery/for-me", headers=headers)
+    assert resp.status_code == 200
+    return resp.json()
+
+
+def test_feed_reports_profile_source(app_and_client, seeded_user, test_db, test_config):
+    from datetime import datetime, timezone
+
+    _, client = app_and_client
+    headers = _auth_headers(seeded_user, test_db, test_config)
+    with patch("trackseerr.for_me._similar_library_seeds", return_value=["Portishead"]):
+        assert _get_feed(client, headers)["profile_source"] == "library"
+        test_db.insert_listen(
+            seeded_user["id"],
+            artist="Portishead",
+            title="Roads",
+            played_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        )
+        assert _get_feed(client, headers)["profile_source"] == "personal"
+
+
+def _add_media_server(db, server_id: str = "srv1") -> None:
+    with db._lock:
+        db.conn.execute("INSERT INTO media_servers (id, kind, name) VALUES (?, 'plex', 'Plex')", (server_id,))
+        db.conn.commit()
+
+
+def test_account_reports_unlinked_media_account(app_and_client, seeded_user, test_db, test_config):
+    from datetime import datetime, timezone
+
+    _, client = app_and_client
+    headers = _auth_headers(seeded_user, test_db, test_config)
+    body = client.get("/api/account", headers=headers).json()
+    assert body["plays_recorded"] is False
+    assert body["media_account_linked"] is False
+    assert body["listenbrainz_connected"] is False
+
+    test_db.upsert_scrobble_config(seeded_user["id"], listenbrainz_username="lb_user")
+    assert client.get("/api/account", headers=headers).json()["listenbrainz_connected"] is True
+
+    _add_media_server(test_db)
+    test_db.link_server_user(seeded_user["id"], "srv1", "42", "testuser")
+    assert client.get("/api/account", headers=headers).json()["media_account_linked"] is True
+
+    test_db.insert_listen(
+        seeded_user["id"], artist="Portishead", title="Roads", played_at=datetime.now(timezone.utc).isoformat(timespec="seconds")
+    )
+    assert client.get("/api/account", headers=headers).json()["plays_recorded"] is True

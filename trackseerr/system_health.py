@@ -542,6 +542,37 @@ def _check_deezer_playlists(db: Any, now: datetime, settings: dict[str, Any]) ->
     return 1, 0, 1 if state == "warning" else 0
 
 
+def _check_unlinked_users(db: Any, now: datetime, settings: dict[str, Any]) -> tuple[int, int, int]:
+    """Warn (never notify) while users who sign in with a media server have no linked server account."""
+    try:
+        linked = {str(link["user_id"]) for link in db.list_server_user_links()}
+        unlinked = sum(
+            1
+            for u in db.list_users()
+            if str(u.get("auth_type") or "plex") != "local" and not u.get("disabled") and str(u["id"]) not in linked
+        )
+    except sqlite3.Error as exc:
+        logger.warning("Failed to count unlinked users for health check: %s", safe_exc(exc))
+        return 0, 0, 0
+    noun = "user" if unlinked == 1 else "users"
+    verb = "has" if unlinked == 1 else "have"
+    state = observe(
+        db,
+        key="users:unlinked",
+        kind="users",
+        label="Linked media server accounts",
+        ok=unlinked == 0,
+        message=(
+            f"{unlinked} {noun} with media server sign-in {verb} no linked server account, "
+            "so their plays aren't recorded."
+        ),
+        threshold_minutes=_NEVER_ESCALATE_MINUTES,
+        now=now,
+        settings=settings,
+    )
+    return 1, 0, 1 if state == "warning" else 0
+
+
 def _check_stalled_downloads(
     db: Any, now: datetime, settings: dict[str, Any]
 ) -> int:
@@ -695,6 +726,11 @@ def run_health_checks(
     warnings += w
 
     c, e, w = _check_deezer_playlists(db, now, settings)
+    checked += c
+    errors += e
+    warnings += w
+
+    c, e, w = _check_unlinked_users(db, now, settings)
     checked += c
     errors += e
     warnings += w

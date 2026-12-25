@@ -184,6 +184,18 @@ def _auto_approve(user: dict[str, Any], config: Config) -> dict[str, bool]:
     }
 
 
+def _plays_payload(db: Database, user_id: str) -> dict[str, bool]:
+    """Whether TrackSeerr is recording this user's plays, and whether they have ListenBrainz to fall back on."""
+    from trackseerr import listenbrainz_user_stats, taste_profile
+
+    recorded, linked = taste_profile.plays_status(db, user_id)
+    return {
+        "plays_recorded": recorded,
+        "media_account_linked": linked,
+        "listenbrainz_connected": bool(listenbrainz_user_stats.lb_username(db, user_id)),
+    }
+
+
 @router.get("", response_model=AccountResponse, response_model_exclude_unset=True)
 def get_account(
     db: Database = Depends(get_db),
@@ -204,6 +216,7 @@ def get_account(
         "recovery_codes_remaining": db.count_recovery_codes(stored["id"]) if state["mfa_enabled"] else 0,
         "quotas": _effective_quotas(db, current_user),
         "auto_approve": _auto_approve(current_user, config),
+        **_plays_payload(db, stored["id"]),
     }
 
 

@@ -28,6 +28,9 @@ class AccountResponse(ApiModel):
     recovery_codes_remaining: int
     quotas: QuotaSnapshot
     auto_approve: AutoApprove
+    plays_recorded: bool = True
+    media_account_linked: bool = True
+    listenbrainz_connected: bool = False
 
 
 class ChangePasswordResponse(ApiModel):

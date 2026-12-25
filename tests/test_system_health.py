@@ -668,3 +668,30 @@ def test_listenbrainz_cooldown_noted_then_clears(test_db, test_config):
         assert _lb_check(test_db, "listenbrainz:cooldown")["state"] == "ok"
     finally:
         listenbrainz_auth.reset()
+
+
+def _add_media_server(db, server_id: str = "srv1") -> None:
+    with db._lock:
+        db.conn.execute("INSERT INTO media_servers (id, kind, name) VALUES (?, 'plex', 'Plex')", (server_id,))
+        db.conn.commit()
+
+
+def test_unlinked_users_health_row_count_only(test_db, test_config):
+    test_db.upsert_user("u1", "alice", "a@x", is_admin=False)
+    test_db.upsert_user("u2", "bob", "b@x", is_admin=False)
+    test_db.upsert_user("u3", "carol", "c@x", is_admin=False)
+    _add_media_server(test_db)
+    test_db.link_server_user("u3", "srv1", "9", "carol")
+    with patch("trackseerr.system_health.notification_dispatcher.dispatch") as mock_dispatch:
+        run_health_checks(test_db, test_config)
+    row = _lb_check(test_db, "users:unlinked")
+    assert row is not None and row["state"] == "warning"
+    assert row["message"].startswith("2 users with media server sign-in have no linked server account")
+    assert "alice" not in row["message"] and "bob" not in row["message"]
+    assert not [c for c in mock_dispatch.call_args_list if c.args[1].get("kind") == "users"]
+
+    test_db.link_server_user("u1", "srv1", "7", "alice")
+    test_db.link_server_user("u2", "srv1", "8", "bob")
+    with patch("trackseerr.system_health.notification_dispatcher.dispatch"):
+        run_health_checks(test_db, test_config)
+    assert _lb_check(test_db, "users:unlinked")["state"] == "ok"
