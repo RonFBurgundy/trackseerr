@@ -36,6 +36,7 @@ heading becomes the version and date.
 - Featured artists can now go in file names as "Song (feat. B)" with the new **Add to the title** naming option.
 
 ### Fixed
+- When slskd drops off the Soulseek network, TrackSeerr now presses Connect for you (at most every 10 minutes, disconnecting first if a plain reconnect does not work) and alerts the admin only if it stays offline for an hour. Change the hour under System → Health thresholds ("Soulseek offline for"). Reconnecting needs an slskd API key that is allowed to connect.
 - After an update, the Discover warm-up rebuilds people with their own listening first, and people without any share one library build, so personal pages catch up much sooner.
 - Spotify history imports are read on your phone or computer and sent in small pieces, so large exports work everywhere, including through the internet-facing site and on mobile.
 - Song search in Discover leads with MusicBrainz too, with the same two-second answer and Deezer or iTunes only when MusicBrainz has no good match.
