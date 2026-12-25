@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Columns3 } from 'lucide-react';
 import type { TrackItem } from '@/types/models';
 import { getTracksIndex, getTracksPaged } from '@/services/libraryService';
@@ -38,6 +38,7 @@ import { LibraryStatusControl, type LibraryStatus } from './LibraryStatusControl
 import { LibraryToolbarPortal, type LibrarySelectAction } from './LibraryToolbarPortal';
 import { AlbumBulkBar } from './AlbumBulkBar';
 import { getQualityBadge } from './trackFormat';
+import { TrackAlbumHeader } from './TrackAlbumHeader';
 import { TRACK_COLUMN_DEFS, buildTrackColumns } from './tracksColumns';
 import { Toolbox, type TrackToolboxHost } from './toolbox';
 
@@ -52,9 +53,15 @@ const SORT_OPTIONS: ReadonlyArray<LibrarySortOption> = [
   { key: 'size_bytes', label: 'Size', defaultDir: 'desc' },
 ];
 
+const ALBUMS_SORT_KEYS: ReadonlySet<string> = new Set(['artist', 'album', 'year']);
+
+const ALBUMS_SORT_OPTIONS: ReadonlyArray<LibrarySortOption> = SORT_OPTIONS.filter((o) =>
+  ALBUMS_SORT_KEYS.has(o.key)
+);
+
 const SHOW_OPTIONS: ReadonlyArray<SegmentedChoiceOption> = [
   { id: 'songs', label: 'Songs' },
-  { id: 'albums', label: 'Albums', disabled: true, title: 'Coming next' },
+  { id: 'albums', label: 'Albums' },
   { id: 'artists', label: 'Artists', disabled: true, title: 'Coming next' },
 ];
 
@@ -113,6 +120,8 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
 }) => {
   const isDesktop = useMediaQuery('(min-width: 1024px)');
   const { prefs, setShow, toggleColumn, setArt, resetColumns } = useTracksViewPrefs();
+  const albumsMode = isDesktop && prefs.show === 'albums';
+  const [collapsedAlbums, setCollapsedAlbums] = useState<ReadonlySet<string>>(() => new Set());
   const { isTrackActive } = useLibraryInProgressView();
   const catalogFilters = useMemo<Readonly<Record<string, string | readonly string[]>>>(
     () => ({
@@ -152,6 +161,16 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
   );
   const selectAll = useSelectAllMatching<TrackItem>(getTracksPaged, getKey, filters, 'title', onToast);
   const { collect: collectAllIds } = selectAll;
+
+  useEffect(() => {
+    if (albumsMode && !ALBUMS_SORT_KEYS.has(sortKey)) {
+      changeSort('artist', 'asc');
+    }
+  }, [albumsMode, sortKey, changeSort]);
+
+  useEffect(() => {
+    setCollapsedAlbums(new Set());
+  }, [query, monitoredOnly, ownedOnly, statusFilter, facetsJson, sortKey, sortDir, albumsMode]);
 
   useEffect(() => {
     exitSelection();
@@ -209,11 +228,16 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
 
   const columns = useMemo<FlatListColumn<TrackItem>[]>(() => {
     if (isDesktop) {
-      return buildTrackColumns(prefs.columns, {
-        art: prefs.art,
+      const visible = albumsMode ? prefs.columns.filter((c) => c !== 'album') : prefs.columns;
+      const cols = buildTrackColumns(visible, {
+        art: albumsMode ? false : prefs.art,
         onOpenArtist,
         onOpenAlbum,
       });
+      if (!albumsMode) return cols;
+      return cols.map((col) =>
+        col.sortable && !ALBUMS_SORT_KEYS.has(col.key) ? { ...col, sortable: false } : col
+      );
     }
     return [
       {
@@ -268,7 +292,38 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
         render: (t) => formatDateTime(t.created_at),
       },
     ];
-  }, [isDesktop, prefs.columns, prefs.art, onOpenArtist, onOpenAlbum]);
+  }, [isDesktop, albumsMode, prefs.columns, prefs.art, onOpenArtist, onOpenAlbum]);
+
+  const toggleAlbumCollapsed = useCallback((albumKey: string): void => {
+    setCollapsedAlbums((prev) => {
+      const next = new Set(prev);
+      if (next.has(albumKey)) next.delete(albumKey);
+      else next.add(albumKey);
+      return next;
+    });
+  }, []);
+
+  const groupHeader = useCallback(
+    (t: TrackItem, prev: TrackItem | undefined): React.ReactNode | null => {
+      if (prev !== undefined && prev.album_id === t.album_id) return null;
+      const albumKey = String(t.album_id);
+      return (
+        <TrackAlbumHeader
+          track={t}
+          collapsed={collapsedAlbums.has(albumKey)}
+          onToggle={() => toggleAlbumCollapsed(albumKey)}
+          onOpenAlbum={onOpenAlbum}
+          onOpenArtist={onOpenArtist}
+        />
+      );
+    },
+    [collapsedAlbums, toggleAlbumCollapsed, onOpenAlbum, onOpenArtist]
+  );
+
+  const rowHidden = useCallback(
+    (t: TrackItem): boolean => collapsedAlbums.has(String(t.album_id)),
+    [collapsedAlbums]
+  );
 
   const columnMenuItems = useMemo<OverflowMenuItem[]>(() => {
     const items: OverflowMenuItem[] = [
@@ -451,7 +506,12 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
           />
         )}
         <LibraryStatusControl tab="tracks" value={status} onChange={onStatusChange} lidarrMode={lidarrMode} count={list.total} />
-        <LibrarySortControl options={SORT_OPTIONS} sortKey={sortKey} sortDir={sortDir} onChange={changeSort} />
+        <LibrarySortControl
+          options={albumsMode ? ALBUMS_SORT_OPTIONS : SORT_OPTIONS}
+          sortKey={sortKey}
+          sortDir={sortDir}
+          onChange={changeSort}
+        />
         {isDesktop && (
           <>
             <TapeDeckButton
@@ -505,6 +565,8 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
         mobileLayout="compact"
         density={isDesktop ? 'compact' : undefined}
         zebra={isDesktop}
+        groupHeader={albumsMode ? groupHeader : undefined}
+        rowHidden={albumsMode ? rowHidden : undefined}
         hideMobileSortBar
         rowMenuNode={!isDesktop ? rowMenuNode : undefined}
         rowMonitor={!isDesktop ? rowMonitor : undefined}

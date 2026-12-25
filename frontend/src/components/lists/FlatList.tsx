@@ -91,6 +91,10 @@ export interface FlatListProps<T> {
   density?: 'normal' | 'compact';
   /** Alternating row background on desktop table rows. Default `false`. */
   zebra?: boolean;
+  /** Optional group header rendered above a loaded row inside its measured wrapper; return `null` to omit. */
+  groupHeader?: (item: T, prev: T | undefined) => React.ReactNode | null;
+  /** When true for a loaded item, hides the row body while still rendering any `groupHeader`. */
+  rowHidden?: (item: T) => boolean;
 }
 
 export interface MobileCardLayout<T> {
@@ -436,6 +440,8 @@ export function FlatList<T>({
   footer,
   density = 'normal',
   zebra = false,
+  groupHeader,
+  rowHidden,
 }: FlatListProps<T>): React.ReactElement {
   const { total, loading, error, getItem, ensureRange, version, generation, reload, retry, bindScroller } = list;
   const selectable = selectedKeys !== undefined && onSelectedKeysChange !== undefined;
@@ -711,6 +717,11 @@ export function FlatList<T>({
                 {virtualItems.map((vi) => {
                   const item = getItem(vi.index);
                   const key = item !== undefined ? getKey(item) : vi.index;
+                  const header =
+                    item !== undefined && groupHeader
+                      ? groupHeader(item, vi.index > 0 ? getItem(vi.index - 1) : undefined)
+                      : null;
+                  const hidden = item !== undefined && Boolean(rowHidden?.(item));
                   return (
                     <div
                       key={vi.index}
@@ -720,8 +731,9 @@ export function FlatList<T>({
                       className="absolute left-0 top-0 w-full"
                       style={{ transform: `translateY(${vi.start - headerH}px)` }}
                     >
+                      {header}
                       {item !== undefined ? (
-                        layout === 'card' && cardLayout ? (
+                        hidden ? null : layout === 'card' && cardLayout ? (
                           <ItemCard<T>
                             item={item}
                             columns={cardLayout}
