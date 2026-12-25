@@ -12,6 +12,7 @@ heading becomes the version and date.
 ## [Unreleased]
 
 ### Added
+- Import your Spotify listening history (from Spotify's privacy page download, no Spotify login) in Account or Make Discovery Yours; it shapes your Discover and taste map right away, and can optionally be added to your own ListenBrainz.
 - Tasks page has a manual "Relink Deezer/iTunes ids" task that switches stored Deezer and iTunes links on requests, issues and track fixes to MusicBrainz when the match is certain (with a dry run, safe to run twice).
 - Artist pages and cards use real artist photos from Wikimedia Commons where available, with album covers as the fallback.
 - Discover has What's hot and Hot songs rows from Apple Music's charts for the country of the city you set for concerts (United States if none).
@@ -35,6 +36,7 @@ heading becomes the version and date.
 - Featured artists can now go in file names as "Song (feat. B)" with the new **Add to the title** naming option.
 
 ### Fixed
+- Song search in Discover leads with MusicBrainz too, with the same two-second answer and Deezer or iTunes only when MusicBrainz has no good match.
 - Discover and the taste map use each person's own ListenBrainz listening (for example Spotify scrobbles) when TrackSeerr hasn't recorded plays for them, instead of falling back to the shared library; when the shared library is used, the page says so.
 - The Account page tells you when TrackSeerr isn't seeing your plays (no linked media server account), and System status counts users whose plays aren't recorded.
 - Artist and album search in Discover leads with MusicBrainz (better album matches and typo handling), answers within two seconds, and only blends in Deezer or iTunes when MusicBrainz has no good match.
