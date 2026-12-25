@@ -36,6 +36,7 @@ heading becomes the version and date.
 - Featured artists can now go in file names as "Song (feat. B)" with the new **Add to the title** naming option.
 
 ### Fixed
+- Spotify history imports are read on your phone or computer and sent in small pieces, so large exports work everywhere, including through the internet-facing site and on mobile.
 - Song search in Discover leads with MusicBrainz too, with the same two-second answer and Deezer or iTunes only when MusicBrainz has no good match.
 - Discover and the taste map use each person's own ListenBrainz listening (for example Spotify scrobbles) when TrackSeerr hasn't recorded plays for them, instead of falling back to the shared library; when the shared library is used, the page says so.
 - The Account page tells you when TrackSeerr isn't seeing your plays (no linked media server account), and System status counts users whose plays aren't recorded.
