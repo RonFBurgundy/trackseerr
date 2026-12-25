@@ -83,19 +83,19 @@ Where Discover and artist pages get their data. "Switch off" means an admin can 
 | Cover Art Archive | Album covers. | No | No |
 | Apple Music public charts | What's hot and Hot songs, for the country of your concert city (United States if none). | No | Hide the rows in Customize rows |
 | YouTube Music | A search link in Listen & buy. TrackSeerr sends nothing there. | No | No |
-| Deezer and iTunes | Fallbacks only, when MusicBrainz has no good match. Deezer playlist import stopped working without sign-in in January 2027, and TrackSeerr says so. | No | Yes, Settings > Metadata Sources |
+| Deezer and iTunes | Fallbacks only, when MusicBrainz has no good match. Deezer plans to stop letting apps read playlists without signing in in January 2027; when that happens, TrackSeerr says so. | No | Yes, Settings > Metadata Sources |
 | Last.fm | Similar artists as a last resort. | Yes, paid. Only used if you set a key. | Leave the key empty |
 
 ## Other services
 
 | Server | What for | When | Account needed |
 |---|---|---|---|
-| `api.deezer.com`, `www.deezer.com`, `e-cdns-images.dzcdn.net` | Searching the catalog, artist and album details, Deezer playlists, artwork | Browsing, requests, playlist sync | No |
+| `api.deezer.com`, `www.deezer.com`, `e-cdns-images.dzcdn.net` | Fallback search and artwork when MusicBrainz has no good match; Deezer playlists | Fallback browsing, playlist sync | Yes, fallback switch (playlists stay on) |
 | `open.spotify.com`, `api-partner.spotify.com`, `image-cdn-ak.spotifycdn.com` | Public Spotify playlists | Adding and syncing playlists | No (or your own Spotify API keys) |
 | `music.youtube.com` | Public and unlisted YouTube Music playlists | Adding and syncing playlists. Answers are kept for 5 minutes, and requests are retried after a 429 or 5xx error. | No |
 | `coverartarchive.org` | Album artwork | Imports, artwork refresh | No |
 | `api.acoustid.org` | Identifying files by their sound, and sending fingerprints if you turn that on | Imports that match poorly, AcoustID tasks | Your AcoustID keys |
-| `itunes.apple.com` | Backup catalog search, iTunes library import | Browsing, imports | No |
+| `itunes.apple.com` | Fallback search when MusicBrainz has no good match; iTunes library import | Fallback browsing, imports | Yes, fallback switch |
 | `ws.audioscrobbler.com`, `api.listenbrainz.org` | Import lists and scrobbling | Scheduled import lists, sending your plays | Your keys |
 | `app.ticketmaster.com`, `api.seatgeek.com`, `edmtrain.com` | Upcoming shows near you. They get the location you picked in Account and a search distance (Edmtrain also gets your state). They never get your artists. | Once a day (Concert Refresh), only when someone has picked a city and the key is set | Your free keys |
 | `www.showpass.com` | Upcoming shows near you. TrackSeerr asks for music events and keeps only the ones within your distance | Once a day (Concert Refresh), only when someone has picked a city | No |
