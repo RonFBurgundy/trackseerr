@@ -795,6 +795,7 @@ def _batch_load_track_enrichment(
     dict[str, tuple[Optional[str], Optional[str]]],
     dict[Any, dict[str, Any]],
     set[str],
+    dict[str, Optional[str]],
 ]:
     """Batch-loads artist names, album titles/meta, library files and collecting album ids for a page of tracks."""
     distinct_artist_ids = [aid for aid in {t.get("artist_id") for t in tracks} if aid]
@@ -806,6 +807,7 @@ def _batch_load_track_enrichment(
     album_meta: dict[str, tuple[Optional[str], Optional[str]]] = {}
     files_by_track: dict[Any, dict[str, Any]] = {}
     collecting_albums: set[str] = set()
+    album_covers: dict[str, Optional[str]] = {}
 
     with db.reader() as conn:
         if distinct_artist_ids:
@@ -824,7 +826,7 @@ def _batch_load_track_enrichment(
             for chunk in _chunked(distinct_album_ids, 500):
                 placeholders = ",".join("?" for _ in chunk)
                 cur = conn.execute(
-                    f"SELECT id, title, collecting_since, release_date, year, genres "
+                    f"SELECT id, title, collecting_since, release_date, year, genres, cover_url, art_version "
                     f"FROM library_albums WHERE id IN ({placeholders})",
                     list(chunk),
                 )
@@ -838,6 +840,7 @@ def _batch_load_track_enrichment(
                     yr = rd[:4] if len(rd) >= 4 and rd[:4].isdigit() else (str(r[4]) if r[4] else None)
                     cleaned = tag_options.clean_genres(r[5], limit=1)
                     album_meta[str(r[0])] = (yr, cleaned[0] if cleaned else None)
+                    album_covers[str(r[0])] = _versioned_art_url("album", r[0], r[7], r[6])
 
         if track_ids:
             for chunk in _chunked(track_ids, 500):
@@ -854,7 +857,7 @@ def _batch_load_track_enrichment(
                         files_by_track[str_tid] = mapped
                         files_by_track[tid] = mapped
 
-    return artist_cache, album_cache, album_meta, files_by_track, collecting_albums
+    return artist_cache, album_cache, album_meta, files_by_track, collecting_albums, album_covers
 
 
 def _enrich_tracks(db: Database, tracks: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -862,7 +865,9 @@ def _enrich_tracks(db: Database, tracks: list[dict[str, Any]]) -> list[dict[str,
     if not tracks:
         return []
 
-    artist_cache, album_cache, album_meta, files_by_track, collecting_albums = _batch_load_track_enrichment(db, tracks)
+    artist_cache, album_cache, album_meta, files_by_track, collecting_albums, album_covers = _batch_load_track_enrichment(
+        db, tracks
+    )
     filed_tracks_cache: dict[str, list[dict[str, Any]]] = {}
 
     for t in tracks:
@@ -876,10 +881,12 @@ def _enrich_tracks(db: Database, tracks: list[dict[str, Any]]) -> list[dict[str,
         if alb_id:
             t["album_title"] = album_cache.get(alb_id, album_cache.get(str(alb_id), "Unknown Album"))
             t["year"], t["genre"] = album_meta.get(str(alb_id), (None, None))
+            t["album_cover_url"] = album_covers.get(str(alb_id))
         else:
             t["album_title"] = "Unknown Album"
             t["year"] = None
             t["genre"] = None
+            t["album_cover_url"] = None
         t["album_collecting"] = str(alb_id) in collecting_albums if alb_id else False
 
         tid = t.get("id")

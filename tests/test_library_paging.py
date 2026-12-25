@@ -1220,6 +1220,31 @@ class TestTrackAlbumOrder:
             )["records"]
             assert [(r["disc_number"], r["track_number"]) for r in recs] == expected
 
+    def test_track_rows_carry_album_cover_url(self, api, admin_h, test_db):
+        test_db.upsert_library_artist({"id": "ar-1", "name": "Cover Artist"})
+        test_db.upsert_library_album({
+            "id": "al-art", "artist_id": "ar-1", "title": "With Art",
+        })
+        with test_db.reader() as conn:
+            conn.execute("UPDATE library_albums SET art_version = 'abc' WHERE id = 'al-art'")
+            conn.commit()
+        test_db.upsert_library_album({
+            "id": "al-none", "artist_id": "ar-1", "title": "No Art",
+        })
+        test_db.upsert_library_track({
+            "id": "t-art", "album_id": "al-art", "artist_id": "ar-1", "title": "Art Track",
+        })
+        test_db.upsert_library_track({
+            "id": "t-none", "album_id": "al-none", "artist_id": "ar-1", "title": "No Art Track",
+        })
+
+        recs = {
+            r["id"]: r
+            for r in _get(api, admin_h, "/api/library/tracks/paged", page_size=50)["records"]
+        }
+        assert recs["t-art"]["album_cover_url"] == "/api/library/albums/al-art/cover?v=abc"
+        assert recs["t-none"]["album_cover_url"] is None
+
     def test_same_title_albums_do_not_interleave(self, api, admin_h, test_db):
         for a_idx in (1, 2):
             test_db.upsert_library_artist({"id": f"ar-{a_idx}", "name": f"Artist {a_idx}"})

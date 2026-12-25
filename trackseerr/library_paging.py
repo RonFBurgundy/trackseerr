@@ -225,7 +225,7 @@ LIBRARY_LISTS: dict[str, LibraryListSpec] = {
                 "date",
                 then=("t.album_sort", "t.album_id", "t.disc_number", "t.track_number"),
             ),
-            "duration": SortDef("COALESCE(t.duration_seconds, 0)", "count", "seconds"),
+            "duration": SortDef("t.duration_seconds", "count", "seconds"),
             "popularity": SortDef("COALESCE(ar.popularity, 0)", "count", "fans"),
         },
         default_sort="title",

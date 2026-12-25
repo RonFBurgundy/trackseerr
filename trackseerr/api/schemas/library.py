@@ -70,6 +70,7 @@ class LibraryTrackRecord(ApiModel):
     album_title: Optional[str] = None
     year: Optional[str] = None
     genre: Optional[str] = None
+    album_cover_url: Optional[str] = None
     file: Optional[LibraryFileRecord] = None
     owned_elsewhere: Optional[OwnedElsewhere] = None
     has_file: Optional[bool] = None  # Lidarr mode only
