@@ -17389,7 +17389,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "running" | "completed" | "failed";
+            status: "queued" | "running" | "completed" | "failed";
         };
         /** StatusBody */
         StatusBody: {

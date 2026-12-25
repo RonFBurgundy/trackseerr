@@ -36,7 +36,10 @@ MIN_PLAY_MS = 30_000
 MAX_ZIP_BYTES = 200 * 1024 * 1024
 MAX_ZIP_MEMBERS = 50
 MAX_ZIP_UNCOMPRESSED_BYTES = 1024 * 1024 * 1024
-MAX_MEMBER_BYTES = 256 * 1024 * 1024
+MAX_MEMBER_BYTES = 64 * 1024 * 1024
+JOB_STALE_SECONDS = 2 * 3600
+# Only one import parses at a time; the others wait in "queued" status.
+_PARSE_SEMAPHORE = threading.Semaphore(1)
 LB_BATCH_SIZE = 500
 LB_MAX_RATE_WAITS = 5
 LB_MAX_WAIT_SECONDS = 60.0
@@ -131,7 +134,7 @@ def _row_to_play(row: dict[str, Any]) -> tuple[Optional[Play], bool]:
 def _parse_json_bytes(data: bytes, out: ParsedHistory) -> None:
     try:
         rows = json.loads(data)
-    except (ValueError, UnicodeDecodeError) as exc:
+    except (ValueError, UnicodeDecodeError, RecursionError) as exc:
         raise HistoryImportError("That file is not valid JSON.") from exc
     if not isinstance(rows, list):
         raise HistoryImportError("That does not look like a Spotify streaming history file.")
@@ -338,10 +341,14 @@ def start_job(user_id: str) -> Optional[str]:
     with _JOBS_LOCK:
         for jid in [j for j, v in _JOBS.items() if v["finished"] and now - v["finished"] > JOB_KEEP_SECONDS]:
             del _JOBS[jid]
+        for v in _JOBS.values():
+            if not v["finished"] and now - v.get("started", now) > JOB_STALE_SECONDS:
+                v["progress"].update(status="failed", message="Import timed out")
+                v["finished"] = now
         if any(v["user_id"] == str(user_id) and not v["finished"] for v in _JOBS.values()):
             return None
         job_id = uuid.uuid4().hex
-        _JOBS[job_id] = {"user_id": str(user_id), "finished": 0.0, "progress": _new_progress()}
+        _JOBS[job_id] = {"user_id": str(user_id), "finished": 0.0, "started": now, "progress": _new_progress()}
         return job_id
 
 
@@ -386,7 +393,10 @@ def run_import(
     """Job body: parse the upload, store the plays, refresh discovery, optionally push to ListenBrainz."""
     try:
         try:
-            parsed = parse_history_file(path)
+            _update(job_id, status="queued")
+            with _PARSE_SEMAPHORE:
+                _update(job_id, status="running")
+                parsed = parse_history_file(path)
         finally:
             try:
                 path.unlink()
@@ -424,3 +434,6 @@ def run_import(
     except OSError as exc:
         logger.error("Spotify history import could not read the upload for %s: %s", user_id, exc)
         _finish(job_id, "failed", "The upload could not be read. Try again.")
+    except Exception:  # noqa: BLE001 - last resort so the job never stays unfinished and blocks the user
+        logger.exception("Spotify history import crashed for %s", user_id)
+        _finish(job_id, "failed", "Import failed")

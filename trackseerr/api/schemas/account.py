@@ -209,5 +209,5 @@ class SpotifyHistoryProgress(ApiModel):
     duplicates: int
     skipped_short: int
     sent_to_listenbrainz: int
-    status: Literal["running", "completed", "failed"]
+    status: Literal["queued", "running", "completed", "failed"]
     message: Optional[str] = None

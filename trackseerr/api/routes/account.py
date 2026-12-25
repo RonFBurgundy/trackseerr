@@ -4,6 +4,7 @@ On the gateway these routes are forwarded to core as the signed-in user (see
 ``tier_middleware``); they only ever execute on core or all-in-one.
 """
 
+import anyio
 import hashlib
 import logging
 import os
@@ -865,6 +866,7 @@ async def upload_spotify_history(
     if job_id is None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="An import is already running for your account.")
     tmp_path: Optional[Path] = None
+    started = False
     try:
         os.makedirs(config.data_dir, exist_ok=True)
         fd, name = tempfile.mkstemp(prefix="spotify-history-", suffix=".upload", dir=config.data_dir)
@@ -875,26 +877,27 @@ async def upload_spotify_history(
                 total += len(chunk)
                 if total > limit:
                     raise too_big
-                out.write(chunk)
+                await anyio.to_thread.run_sync(out.write, chunk)
         if total == 0:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="The upload was empty.")
-    except (HTTPException, OSError) as exc:
-        spotify_history.abandon_job(job_id)
-        if tmp_path is not None:
-            try:
-                tmp_path.unlink()
-            except OSError as unlink_exc:
-                logger.warning("Could not remove Spotify history temp file: %s", unlink_exc)
-        if isinstance(exc, HTTPException):
-            raise
+        threading.Thread(
+            target=spotify_history.run_import,
+            args=(db, job_id, user_id, tmp_path, bool(send_to_listenbrainz)),
+            name=f"spotify-history-{job_id[:8]}",
+            daemon=True,
+        ).start()
+        started = True
+    except OSError as exc:
         logger.error("Could not store the Spotify history upload for %s: %s", user_id, exc)
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="The upload could not be saved.") from exc
-    threading.Thread(
-        target=spotify_history.run_import,
-        args=(db, job_id, user_id, tmp_path, bool(send_to_listenbrainz)),
-        name=f"spotify-history-{job_id[:8]}",
-        daemon=True,
-    ).start()
+    finally:
+        if not started:
+            spotify_history.abandon_job(job_id)
+            if tmp_path is not None:
+                try:
+                    tmp_path.unlink()
+                except OSError as unlink_exc:
+                    logger.warning("Could not remove Spotify history temp file: %s", unlink_exc)
     return {"job_id": job_id}
 
 

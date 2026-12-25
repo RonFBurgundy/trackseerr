@@ -428,3 +428,95 @@ def test_route_rejects_empty_and_oversize(db: Database, client_env, monkeypatch:
     assert client.post("/api/account/spotify-history", headers=headers, content=b"x" * 50).status_code == 413
     # a failed upload leaves no running job behind
     assert spotify_history.start_job(alice["id"])
+
+
+# ----------------------------------------------------------------------------------------------------------
+# Audit fixes: lockouts, memory
+# ----------------------------------------------------------------------------------------------------------
+
+
+def test_client_disconnect_does_not_lock_user(db: Database, client_env, monkeypatch: pytest.MonkeyPatch) -> None:
+    from starlette.requests import ClientDisconnect, Request
+
+    client, config = client_env
+    alice = db.upsert_user("u1", "alice", "a@x.test", is_admin=False)
+    headers = _auth(db, config, alice)
+
+    async def boom(self: Request):
+        yield b"abc"
+        raise ClientDisconnect()
+
+    monkeypatch.setattr(Request, "stream", boom)
+    try:
+        client.post("/api/account/spotify-history", headers=headers, content=b"abc")
+    except ClientDisconnect:
+        pass
+    monkeypatch.undo()
+    assert not list(Path(config.data_dir).glob("spotify-history-*.upload"))
+    job = spotify_history.start_job(alice["id"])
+    assert job
+    spotify_history.abandon_job(job)
+
+
+def test_unexpected_error_marks_job_failed(db: Database, uid: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def boom(path: Path):
+        raise RuntimeError("surprise")
+
+    monkeypatch.setattr(spotify_history, "parse_history_file", boom)
+    path = tmp_path / "x.json"
+    path.write_bytes(b"[]")
+    progress = _run(db, uid, path, False)
+    assert progress["status"] == "failed"
+    assert progress["message"] == "Import failed"
+    assert not path.exists()
+
+
+def test_deeply_nested_json_rejected(tmp_path: Path) -> None:
+    path = tmp_path / "deep.json"
+    path.write_bytes(b"[" * 200000 + b"]" * 200000)
+    with pytest.raises(spotify_history.HistoryImportError):
+        spotify_history.parse_history_file(path)
+
+
+def test_stale_job_does_not_block(uid: str) -> None:
+    job = spotify_history.start_job(uid)
+    assert job
+    with spotify_history._JOBS_LOCK:
+        spotify_history._JOBS[job]["started"] -= spotify_history.JOB_STALE_SECONDS + 5
+    new = spotify_history.start_job(uid)
+    assert new and new != job
+    assert spotify_history.get_job(job, uid)["status"] == "failed"
+    spotify_history.abandon_job(new)
+    spotify_history.abandon_job(job)
+
+
+def test_only_one_import_parses_at_a_time(db: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import threading
+
+    active = 0
+    peak = 0
+    lock = threading.Lock()
+
+    def slow_parse(path: Path):
+        nonlocal active, peak
+        with lock:
+            active += 1
+            peak = max(peak, active)
+        time.sleep(0.15)
+        with lock:
+            active -= 1
+        return spotify_history.ParsedHistory()
+
+    monkeypatch.setattr(spotify_history, "parse_history_file", slow_parse)
+    threads = []
+    for n in range(3):
+        user = f"user-{n}"
+        job = spotify_history.start_job(user)
+        path = tmp_path / f"{n}.json"
+        path.write_bytes(b"[]")
+        threads.append(threading.Thread(target=spotify_history.run_import, args=(db, job, user, path, False)))
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(10)
+    assert peak == 1

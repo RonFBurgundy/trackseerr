@@ -16,6 +16,7 @@ function progressText(p: SpotifyHistoryProgress): string {
   if (p.sent_to_listenbrainz > 0) parts.push(`${p.sent_to_listenbrainz.toLocaleString()} sent to ListenBrainz`);
   if (p.duplicates > 0) parts.push(`${p.duplicates.toLocaleString()} already here`);
   if (p.skipped_short > 0) parts.push(`${p.skipped_short.toLocaleString()} skipped as too short`);
+  if (p.status === 'queued') return 'Waiting for another import to finish.';
   if (p.status === 'running') return `Importing. ${parts.join(', ')}.`;
   return `${p.status === 'failed' ? 'Stopped' : 'Done'}. ${parts.join(', ')}.`;
 }
@@ -25,6 +26,7 @@ export const SpotifyHistoryImport: React.FC<SpotifyHistoryImportProps> = ({ idPr
   const imp = useSpotifyHistoryImport();
   const fileRef = useRef<HTMLInputElement>(null);
   const [sendToLb, setSendToLb] = useState<boolean>(false);
+  const [bigFile, setBigFile] = useState<boolean>(false);
   const p = imp.progress;
 
   return (
@@ -58,10 +60,16 @@ export const SpotifyHistoryImport: React.FC<SpotifyHistoryImportProps> = ({ idPr
         className="hidden"
         onChange={(e) => {
           const file = e.target.files?.[0];
+          if (file) setBigFile(file.size > 1024 * 1024);
           if (file) void imp.upload(file, listenBrainzConnected && sendToLb);
           e.target.value = '';
         }}
       />
+      {bigFile && (
+        <p className="text-xs text-neutral-500">
+          Large files may not upload through the internet-facing site. If this one fails, upload the individual JSON files from the zip one at a time.
+        </p>
+      )}
       <TapeDeckButton
         size="sm"
         variant="amber"

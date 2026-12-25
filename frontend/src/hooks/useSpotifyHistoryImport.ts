@@ -42,7 +42,7 @@ export function useSpotifyHistoryImport(): UseSpotifyHistoryImportReturn {
     getSpotifyHistoryJob(jobId)
       .then((next) => {
         setProgress(next);
-        if (next.status !== 'running') setJobId(null);
+        if (next.status === 'completed' || next.status === 'failed') setJobId(null);
       })
       .catch((err: unknown) => {
         setError(errorMessage(err, 'Could not check the import'));
