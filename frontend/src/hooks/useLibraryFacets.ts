@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Schema } from '@/types';
 import { getLibraryFacets } from '@/services/libraryService';
 import { errorMessage } from '@/services/apiClient';
+import { waitForIdle } from './waitForIdle';
 
 export interface UseLibraryFacetsReturn {
   facets: Schema<'LibraryFacetsResponse'> | null;
@@ -21,6 +22,8 @@ export function useLibraryFacets(enabled: boolean): UseLibraryFacetsReturn {
     const mine = ++requestId.current;
     setLoading(true);
     try {
+      await waitForIdle();
+      if (mine !== requestId.current) return;
       const data = await getLibraryFacets();
       if (mine !== requestId.current) return;
       setFacets(data);

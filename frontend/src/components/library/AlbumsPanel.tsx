@@ -91,6 +91,7 @@ export const AlbumsPanel: React.FC<AlbumsPanelProps> = ({
     query,
     monitoredOnly,
     extraFilters: catalogFilters,
+    persistKey: 'library:albums',
   });
   const phone = useMediaQuery('(max-width: 639px)');
   const { reload, refresh, mode } = list;

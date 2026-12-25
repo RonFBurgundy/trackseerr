@@ -87,6 +87,7 @@ export const ArtistsPanel: React.FC<ArtistsPanelProps> = ({
     query,
     monitoredOnly,
     extraFilters: catalogFilters,
+    persistKey: 'library:artists',
   });
   const phone = useMediaQuery('(max-width: 639px)');
   const { reload, refresh, mode } = list;

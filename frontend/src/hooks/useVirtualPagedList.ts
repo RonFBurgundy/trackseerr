@@ -34,6 +34,12 @@ export interface UseVirtualPagedListOptions<T> {
   enabled?: boolean;
   /** Pages kept in the sparse cache (LRU); pages in the visible range are never evicted. Default 20. */
   maxCachedPages?: number;
+  /**
+   * Optional key for persisting the loaded page cache across unmounts (e.g. tab switches).
+   * When set, remounting with the same query within 10 minutes seeds the previous rows immediately
+   * and silently revalidates in the background.
+   */
+  persistKey?: string;
 }
 
 export type ScrollToIndexFn = (index: number) => void;
@@ -74,6 +80,8 @@ const DEFAULT_PAGE_SIZE = 50;
 const DEFAULT_MAX_CACHED_PAGES = 20;
 /** Debounce for requesting newly visible pages, so dragging a scrubber does not fetch every page it crosses. */
 const RANGE_DEBOUNCE_MS = 70;
+const PERSIST_MAX_ENTRIES = 8;
+const PERSIST_TTL_MS = 10 * 60_000;
 
 /** How long a removed key stays hidden from page results, covering the server finishing the delete. */
 export const TOMBSTONE_TTL_MS = 30_000;
@@ -109,6 +117,42 @@ interface InFlight {
   silent: boolean;
 }
 
+interface PersistedEntry {
+  queryKey: string;
+  pages: Map<string, CachedPage<unknown>>;
+  total: number;
+  mode: string | null;
+  storedAt: number;
+}
+
+const persistStore = new Map<string, PersistedEntry>();
+
+function readPersistedEntry<T>(
+  key: string,
+  expectedQueryKey: string
+): { pages: Map<string, CachedPage<T>>; total: number; mode: string | null } | null {
+  const entry = persistStore.get(key);
+  if (!entry) return null;
+  if (entry.queryKey !== expectedQueryKey || Date.now() - entry.storedAt >= PERSIST_TTL_MS) {
+    return null;
+  }
+  return {
+    pages: new Map(entry.pages) as Map<string, CachedPage<T>>,
+    total: entry.total,
+    mode: entry.mode,
+  };
+}
+
+function writePersistedEntry(key: string, entry: PersistedEntry): void {
+  persistStore.delete(key);
+  persistStore.set(key, entry);
+  while (persistStore.size > PERSIST_MAX_ENTRIES) {
+    const oldest = persistStore.keys().next().value;
+    if (oldest === undefined) break;
+    persistStore.delete(oldest);
+  }
+}
+
 /**
  * Virtualized, sparsely paged list with a known total.
  *
@@ -128,6 +172,7 @@ export function useVirtualPagedList<T>(
     getKey,
     enabled = true,
     maxCachedPages = DEFAULT_MAX_CACHED_PAGES,
+    persistKey,
   } = options;
 
   const [total, setTotal] = useState<number>(0);
@@ -154,6 +199,7 @@ export function useVirtualPagedList<T>(
   const failedRef = useRef<Set<number>>(new Set());
   const tombstonesRef = useRef<Map<ListKey, number>>(new Map());
   const totalRef = useRef<number>(0);
+  const modeRef = useRef<string | null>(null);
   const generationRef = useRef<number>(0);
   const tokenRef = useRef<number>(0);
   const rangeRef = useRef<{ start: number; end: number } | null>(null);
@@ -162,6 +208,8 @@ export function useVirtualPagedList<T>(
   const scrollerRef = useRef<ScrollToIndexFn | null>(null);
   const enabledRef = useRef<boolean>(enabled);
   enabledRef.current = enabled;
+  const persistKeyRef = useRef<string | undefined>(persistKey);
+  persistKeyRef.current = persistKey;
 
   const queryKey = useCallback((): string => {
     const p = paramsRef.current;
@@ -170,6 +218,18 @@ export function useVirtualPagedList<T>(
   const pageCacheKey = useCallback((page: number): string => `${queryKey()}|${page}`, [queryKey]);
 
   const bump = useCallback((): void => setVersion((v) => v + 1), []);
+
+  const syncPersistStore = useCallback((): void => {
+    const pk = persistKeyRef.current;
+    if (!pk) return;
+    writePersistedEntry(pk, {
+      queryKey: queryKey(),
+      pages: new Map(cacheRef.current),
+      total: totalRef.current,
+      mode: modeRef.current,
+      storedAt: Date.now(),
+    });
+  }, [queryKey]);
 
   const visiblePages = useCallback((): Set<number> => {
     const pages = new Set<number>();
@@ -273,9 +333,14 @@ export function useVirtualPagedList<T>(
             }
           }
         }
-        if (res.mode !== undefined) setMode(res.mode ?? null);
+        if (res.mode !== undefined) {
+          const nextMode = res.mode ?? null;
+          modeRef.current = nextMode;
+          setMode(nextMode);
+        }
         evictLru();
         bump();
+        syncPersistStore();
       } catch (err: unknown) {
         if (isAbort(err) || generationAtStart !== generationRef.current) return;
         const current = inflightRef.current.get(page);
@@ -293,10 +358,10 @@ export function useVirtualPagedList<T>(
         }
       }
     },
-    [bump, dropOtherPages, evictLru, pageCacheKey, setLoadingFlag, visiblePages]
+    [bump, dropOtherPages, evictLru, pageCacheKey, setLoadingFlag, syncPersistStore, visiblePages]
   );
 
-  // Reset + first page on sort/filter/pageSize change, enable toggle, or reload().
+  // Reset + first page on sort/filter/pageSize/persistKey change, enable toggle, or reload().
   useEffect(() => {
     generationRef.current += 1;
     for (const f of inflightRef.current.values()) f.controller.abort();
@@ -309,20 +374,36 @@ export function useVirtualPagedList<T>(
       window.clearTimeout(rangeTimerRef.current);
       rangeTimerRef.current = null;
     }
-    totalRef.current = 0;
-    setTotal(0);
-    setError(null);
-    setLoading(false);
-    setGeneration((g) => g + 1);
-    bump();
-    if (!enabled) return undefined;
-    void requestPage(0, false, true);
+
+    const persisted = enabled && persistKey ? readPersistedEntry<T>(persistKey, queryKey()) : null;
+    if (persisted) {
+      cacheRef.current = persisted.pages;
+      totalRef.current = persisted.total;
+      modeRef.current = persisted.mode;
+      setTotal(persisted.total);
+      setMode(persisted.mode);
+      setError(null);
+      setLoading(false);
+      setGeneration((g) => g + 1);
+      bump();
+      // Silently revalidate page 0 (or visible pages once measured) without showing placeholders.
+      void requestPage(0, true, true);
+    } else {
+      totalRef.current = 0;
+      setTotal(0);
+      setError(null);
+      setLoading(false);
+      setGeneration((g) => g + 1);
+      bump();
+      if (!enabled) return undefined;
+      void requestPage(0, false, true);
+    }
     return () => {
       generationRef.current += 1;
       for (const f of inflightRef.current.values()) f.controller.abort();
       inflightRef.current.clear();
     };
-  }, [sortKey, sortDir, filtersJson, pageSize, enabled, resetNonce, requestPage, bump]);
+  }, [sortKey, sortDir, filtersJson, pageSize, enabled, resetNonce, persistKey, queryKey, requestPage, bump]);
 
   useEffect(
     () => () => {
@@ -453,6 +534,7 @@ export function useVirtualPagedList<T>(
         if (page >= firstAffected && !vis.has(page)) cacheRef.current.delete(cacheKey);
       }
       bump();
+      syncPersistStore();
       if (removed === 0) {
         // Not loaded locally, so nothing shifted visibly; just reconcile with the server.
         void refresh();
@@ -463,10 +545,13 @@ export function useVirtualPagedList<T>(
         if (page >= firstAffected && page * ps < nextTotal) void requestPage(page, true, true);
       }
     },
-    [bump, refresh, requestPage, visiblePages]
+    [bump, refresh, requestPage, syncPersistStore, visiblePages]
   );
 
-  const reload = useCallback((): void => setResetNonce((n) => n + 1), []);
+  const reload = useCallback((): void => {
+    if (persistKeyRef.current) persistStore.delete(persistKeyRef.current);
+    setResetNonce((n) => n + 1);
+  }, []);
 
   const retry = useCallback((): void => {
     failedRef.current.clear();

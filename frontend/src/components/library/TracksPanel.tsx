@@ -142,6 +142,7 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
     query,
     monitoredOnly,
     extraFilters: catalogFilters,
+    persistKey: 'library:tracks',
   });
   const overrides = useMonitoredOverrides();
   const { refresh, reload } = list;
