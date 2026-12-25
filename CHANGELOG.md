@@ -36,6 +36,9 @@ heading becomes the version and date.
 - Library Self-Heal now fixes tags it is sure about each week, such as the original release date and the featured-artist style, on files AcoustID has confirmed. Albums whose files come from a different edition are listed in Needs review instead. Turn it off with **Let Self-Heal fix tags**.
 - Featured artists can now go in file names as "Song (feat. B)" with the new **Add to the title** naming option.
 
+### Changed
+- Library opens faster: the filter options and library totals are remembered until the library changes, the list loads before everything else, switching between Artists, Albums and Tracks shows the rows you had straight away, and the small covers in the Tracks list are a tenth of the size.
+
 ### Fixed
 - Sorting songs by album, artist or year keeps each album's songs in disc and track order, and albums with the same title by different artists no longer mix together.
 - Card lists (Wanted, Activity history, queue and blocklist) no longer squeeze a short value down to a few letters next to a long one, the queue's status line no longer runs under its badges, and Wanted labels its dates (Released, Searched, Added).
