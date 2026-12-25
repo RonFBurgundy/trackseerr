@@ -95,6 +95,8 @@ export interface FlatListProps<T> {
   groupHeader?: (item: T, prev: T | undefined) => React.ReactNode | null;
   /** When true for a loaded item, hides the row body while still rendering any `groupHeader`. */
   rowHidden?: (item: T) => boolean;
+  /** Optional expansion block rendered below a loaded row inside its measured wrapper; return `null` to omit. */
+  rowExpansion?: (item: T) => React.ReactNode | null;
 }
 
 export interface MobileCardLayout<T> {
@@ -442,6 +444,7 @@ export function FlatList<T>({
   zebra = false,
   groupHeader,
   rowHidden,
+  rowExpansion,
 }: FlatListProps<T>): React.ReactElement {
   const { total, loading, error, getItem, ensureRange, version, generation, reload, retry, bindScroller } = list;
   const selectable = selectedKeys !== undefined && onSelectedKeysChange !== undefined;
@@ -722,6 +725,7 @@ export function FlatList<T>({
                       ? groupHeader(item, vi.index > 0 ? getItem(vi.index - 1) : undefined)
                       : null;
                   const hidden = item !== undefined && Boolean(rowHidden?.(item));
+                  const expansion = item !== undefined && rowExpansion ? rowExpansion(item) : null;
                   return (
                     <div
                       key={vi.index}
@@ -769,6 +773,7 @@ export function FlatList<T>({
                       ) : (
                         <PlaceholderRow height={estimate} />
                       )}
+                      {expansion}
                     </div>
                   );
                 })}

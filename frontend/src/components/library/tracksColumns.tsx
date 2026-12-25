@@ -94,6 +94,19 @@ function formatAddedDate(iso: string | null | undefined): string {
   return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
+const UPPER_GENRE_WORDS: ReadonlySet<string> = new Set(['edm', 'uk', 'us', 'idm', 'r&b', 'dnb']);
+
+function formatGenre(genre: string | null | undefined): string {
+  if (!genre) return '—';
+  const trimmed = genre.trim();
+  if (!trimmed) return '—';
+  return trimmed.replace(/[^\s,/;]+/g, (word) => {
+    const lower = word.toLowerCase();
+    if (UPPER_GENRE_WORDS.has(lower)) return lower.toUpperCase();
+    return lower.charAt(0).toUpperCase() + lower.slice(1);
+  });
+}
+
 export const TRACK_COLUMN_DEFS: ReadonlyArray<TrackColumnDef> = [
   {
     key: 'art',
@@ -159,7 +172,7 @@ export const TRACK_COLUMN_DEFS: ReadonlyArray<TrackColumnDef> = [
     key: 'genre',
     label: 'Genre',
     width: 'minmax(80px,0.8fr)',
-    render: (t) => <span className="text-neutral-400">{t.genre || '—'}</span>,
+    render: (t) => <span className="text-neutral-400">{formatGenre(t.genre)}</span>,
   },
   {
     key: 'format',
