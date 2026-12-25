@@ -12,6 +12,7 @@ heading becomes the version and date.
 ## [Unreleased]
 
 ### Added
+- Tasks page has a manual "Relink Deezer/iTunes ids" task that switches stored Deezer and iTunes links on requests, issues and track fixes to MusicBrainz when the match is certain (with a dry run, safe to run twice).
 - Artist pages and cards use real artist photos from Wikimedia Commons where available, with album covers as the fallback.
 - Discover has What's hot and Hot songs rows from Apple Music's charts for the country of the city you set for concerts (United States if none).
 - Settings → Metadata Sources has switches for the Deezer and iTunes fallbacks, and the system status page warns when no ListenBrainz token is saved. The user guide explains what a ListenBrainz token unlocks.
@@ -34,6 +35,8 @@ heading becomes the version and date.
 - Featured artists can now go in file names as "Song (feat. B)" with the new **Add to the title** naming option.
 
 ### Fixed
+- Artist and album search in Discover leads with MusicBrainz (better album matches and typo handling), answers within two seconds, and only blends in Deezer or iTunes when MusicBrainz has no good match.
+- Concert refresh and ListenBrainz lookups back off quietly instead of filling the log when MusicBrainz or ListenBrainz is busy.
 - Discover rebuilds for everyone after an update, so new rows show up right away instead of after 12 hours.
 - The Top songs, albums and artists on ListenBrainz rows show at most two picks per artist and put your library and genres first.
 - Deezer playlist import says plainly when Deezer no longer allows it, and a single private playlist no longer pauses Deezer playlist syncing.
