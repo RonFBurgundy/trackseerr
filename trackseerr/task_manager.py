@@ -334,6 +334,14 @@ TASKS: dict[str, TaskSpec] = {
             group=GROUP_MAINTENANCE,
         ),
         TaskSpec(
+            "discovery_relink",
+            "Relink Deezer/iTunes ids",
+            "Rewrites old Deezer and iTunes ids stored on requests, issues and alias suggestions to MusicBrainz ids, "
+            "only where the match is certain. Does at most 2,000 rows a run and picks up where it stopped. Safe to re-run.",
+            KIND_MANUAL,
+            group=GROUP_METADATA,
+        ),
+        TaskSpec(
             "track_credits_backfill",
             "Track Artist Credits Backfill",
             "Fills per-track artist credits (performer, featured, remixer) from MusicBrainz and file tags for "
@@ -484,6 +492,7 @@ WORKER_THREAD_TASKS: dict[str, str] = {
     "ManualConcertRefreshTask": "concert_refresh",
     "DiscoverWarmWorkerThread": "discover_warm",
     "ManualDiscoverWarmTask": "discover_warm",
+    "ManualDiscoveryRelinkTask": "discovery_relink",
     "SlskdShareRescanWorkerThread": "slskd_share_rescan",
     "ManualSlskdShareRescanTask": "slskd_share_rescan",
     "ArtStartupBackfill": "art_thumbnail_backfill",
