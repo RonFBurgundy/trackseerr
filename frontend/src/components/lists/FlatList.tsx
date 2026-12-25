@@ -32,6 +32,8 @@ export interface FlatListColumn<T> {
   xlOnly?: boolean;
   /** Desktop: one line with ellipsis instead of wrapping; mobile is unchanged. */
   truncate?: boolean;
+  /** Optional label shown before the value in card lines. */
+  cardLabel?: string;
   align?: 'left' | 'right';
 }
 
@@ -177,8 +179,9 @@ function CardLine<T>({
           {i > 0 && SEPARATOR}
           <span
             data-clip
-            className={`min-w-0 ${wrap ? 'whitespace-normal break-words' : 'truncate'}`}
+            className={`min-w-0 ${wrap ? 'whitespace-normal break-words' : 'truncate flex-[1_1_0%] max-w-fit'}`}
           >
+            {c.cardLabel && <span className="text-neutral-600">{c.cardLabel} </span>}
             {c.render(item)}
           </span>
         </React.Fragment>
@@ -260,7 +263,7 @@ function CardInner<T>({
         role={clippable ? 'button' : 'cell'}
         tabIndex={clippable ? 0 : undefined}
         aria-expanded={clippable ? textOpen : undefined}
-        className={`min-w-0 flex-1 py-2 font-mono cursor-pointer ${textOpen ? OPEN_TEXT_CLASS : ''} ${clippable ? 'focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d] rounded-[2px]' : ''}`}
+        className={`min-w-0 flex-1 overflow-hidden py-2 font-mono cursor-pointer ${textOpen ? OPEN_TEXT_CLASS : ''} ${clippable ? 'focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d] rounded-[2px]' : ''}`}
         onClick={handleTextClick}
         onKeyDown={clippable ? handleTextKeyDown : undefined}
       >

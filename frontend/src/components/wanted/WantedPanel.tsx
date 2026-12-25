@@ -159,10 +159,10 @@ export const WantedPanel: React.FC<WantedPanelProps> = ({ list: listName, onToas
         ),
       },
       { key: 'title', label: 'Title', sortable: true, width: 'minmax(0,1.2fr)', mobile: 'sub', render: (r) => (r.item_type === 'album' ? '-' : orDash(r.title)) },
-      { key: 'release_date', label: 'Release date', sortable: true, width: '120px', mobile: 'meta', render: (r) => formatCalendarDate(r.release_date) },
+      { key: 'release_date', label: 'Release date', sortable: true, width: '120px', mobile: 'meta', cardLabel: 'Released', render: (r) => formatCalendarDate(r.release_date) },
       // Lidarr has no sort key for last search time or added time, so these columns stay plain in lidarr mode.
-      { key: 'last_searched_at', label: 'Last searched', sortable: !lidarrMode, width: '150px', mobile: 'meta', render: (r) => formatDateTime(r.last_searched_at) },
-      { key: 'added_at', label: 'Added', sortable: !lidarrMode, width: '150px', mobile: 'meta', render: (r) => formatDateTime(r.added_at) },
+      { key: 'last_searched_at', label: 'Last searched', sortable: !lidarrMode, width: '150px', mobile: 'meta', cardLabel: 'Searched', render: (r) => formatDateTime(r.last_searched_at) },
+      { key: 'added_at', label: 'Added', sortable: !lidarrMode, width: '150px', mobile: 'meta', cardLabel: 'Added', render: (r) => formatDateTime(r.added_at) },
     ];
     if (!lidarrMode) {
       cols.push({
