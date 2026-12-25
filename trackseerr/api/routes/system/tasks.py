@@ -25,7 +25,7 @@ from trackseerr.api.schemas.system import (
     TaskProgress,
     TaskRunItem,
 )
-from trackseerr import art_pipeline, concert_refresh, discover_warm, slskd_share_rescan, inbox, library_health, pack_scanner, process_stats, recycle_bin, seed_cleanup
+from trackseerr import art_pipeline, concert_refresh, discover_warm, discovery_relink, slskd_share_rescan, inbox, library_health, pack_scanner, process_stats, recycle_bin, seed_cleanup
 from trackseerr.acquisition_worker import acquisition_worker
 from trackseerr.update_check import (
     run_update_check,
@@ -142,6 +142,7 @@ _MANUAL_RUNNABLE = {
     "inbox_import",
     "concert_refresh",
     "discover_warm",
+    "discovery_relink",
     "lidarr_request_retry",
     "scrobble_sync",
     "mix_generation",
@@ -266,6 +267,7 @@ def get_all_scheduled_tasks(
     inbox_stat = inbox.get_status()
     concert_stat = concert_refresh.get_status()
     warm_stat = discover_warm.get_status()
+    relink_stat = discovery_relink.get_status()
     mig_stat = lidarr_migration_job.get_status()
     try:
         lh_run = db.get_last_library_health_run() or {}
@@ -383,6 +385,11 @@ def get_all_scheduled_tasks(
         "discover_warm": (
             "running" if (warm_stat.get("running") or "discover_warm" in _running_tasks) else "idle",
             (warm_stat.get("last_run") or {}).get("finished_at"),
+            False,
+        ),
+        "discovery_relink": (
+            "running" if (relink_stat.get("running") or "discovery_relink" in _running_tasks) else "idle",
+            (relink_stat.get("last_run") or {}).get("finished_at"),
             False,
         ),
         "lidarr_request_retry": (
@@ -780,6 +787,9 @@ def run_scheduled_task(  # noqa: C901, PLR0915
     elif task_id == "discover_warm":
         if not discover_warm.start_discover_warm_async(db, config):
             return {"success": True, "message": "Task 'discover_warm' is already running"}
+    elif task_id == "discovery_relink":
+        if not discovery_relink.start_discovery_relink_async(db, config):
+            return {"success": True, "message": "Task 'discovery_relink' is already running"}
     elif task_id == "concert_refresh":
         if not concert_refresh.start_concert_refresh_async(db, config):
             return {"success": True, "message": "Task 'concert_refresh' is already running"}
