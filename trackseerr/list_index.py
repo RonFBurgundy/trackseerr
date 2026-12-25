@@ -107,11 +107,13 @@ class SortDef:
     expr: str
     kind: str
     unit: str = ""
+    then: tuple[str, ...] = ()
 
 
 def order_clause(sort: SortDef, sort_dir: str, tiebreak: str) -> str:
     direction = "DESC" if str(sort_dir).lower() == "desc" else "ASC"
-    return f"ORDER BY {sort.expr} {direction}, {tiebreak} {direction}"
+    parts = [f"{sort.expr} {direction}", *(f"{col} ASC" for col in sort.then), f"{tiebreak} {direction}"]
+    return f"ORDER BY {', '.join(parts)}"
 
 
 # ------------------------------------------------------------------------------------------------------- labels

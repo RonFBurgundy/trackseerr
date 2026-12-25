@@ -1197,3 +1197,114 @@ class TestAlbumsHasFileFilter:
 
         idx = _get(api, admin_h, "/api/library/albums/index", has_file="true")
         assert idx["total"] == 1
+
+
+class TestTrackAlbumOrder:
+    def test_album_sort_keeps_disc_and_track_order(self, api, admin_h, test_db):
+        test_db.upsert_library_artist({"id": "ar-1", "name": "Test Artist"})
+        test_db.upsert_library_album({"id": "al-1", "artist_id": "ar-1", "title": "Multi Disc"})
+        for disc, num in [(1, 5), (1, 3), (1, 1), (1, 4), (1, 2), (2, 1)]:
+            test_db.upsert_library_track({
+                "id": f"t-d{disc}-{num}",
+                "album_id": "al-1",
+                "artist_id": "ar-1",
+                "title": f"Track {disc}-{num}",
+                "disc_number": disc,
+                "track_number": num,
+            })
+
+        expected = [(1, 1), (1, 2), (1, 3), (1, 4), (1, 5), (2, 1)]
+        for sort_dir in ("asc", "desc"):
+            recs = _get(
+                api, admin_h, "/api/library/tracks/paged", sort_key="album", sort_dir=sort_dir, page_size=50
+            )["records"]
+            assert [(r["disc_number"], r["track_number"]) for r in recs] == expected
+
+    def test_same_title_albums_do_not_interleave(self, api, admin_h, test_db):
+        for a_idx in (1, 2):
+            test_db.upsert_library_artist({"id": f"ar-{a_idx}", "name": f"Artist {a_idx}"})
+            test_db.upsert_library_album({"id": f"al-{a_idx}", "artist_id": f"ar-{a_idx}", "title": "Double Vision"})
+        for t_num in (1, 2, 3):
+            for a_idx in (1, 2):
+                test_db.upsert_library_track({
+                    "id": f"t-{a_idx}-{t_num}",
+                    "album_id": f"al-{a_idx}",
+                    "artist_id": f"ar-{a_idx}",
+                    "title": f"Song {a_idx}-{t_num}",
+                    "disc_number": 1,
+                    "track_number": t_num,
+                })
+
+        recs = _get(api, admin_h, "/api/library/tracks/paged", sort_key="album", sort_dir="asc", page_size=50)["records"]
+        album_ids = [r["album_id"] for r in recs]
+        assert album_ids[:3] == ["al-1", "al-1", "al-1"] or album_ids[:3] == ["al-2", "al-2", "al-2"]
+        assert len(set(album_ids[:3])) == 1 and len(set(album_ids[3:])) == 1 and album_ids[0] != album_ids[3]
+
+    def test_artist_sort_orders_albums_by_date_then_tracks(self, api, admin_h, test_db):
+        test_db.upsert_library_artist({"id": "ar-1", "name": "Chrono Band"})
+        test_db.upsert_library_album({
+            "id": "al-new", "artist_id": "ar-1", "title": "Zebra 2009", "release_date": "2009-05-01", "year": 2009,
+        })
+        test_db.upsert_library_album({
+            "id": "al-old", "artist_id": "ar-1", "title": "Alpha 1999", "release_date": "1999-01-15", "year": 1999,
+        })
+        for al_id in ("al-new", "al-old"):
+            for num in (2, 1):
+                test_db.upsert_library_track({
+                    "id": f"t-{al_id}-{num}",
+                    "album_id": al_id,
+                    "artist_id": "ar-1",
+                    "title": f"Song {num}",
+                    "disc_number": 1,
+                    "track_number": num,
+                })
+
+        recs = _get(api, admin_h, "/api/library/tracks/paged", sort_key="artist", sort_dir="asc", page_size=50)["records"]
+        assert [r["id"] for r in recs] == ["t-al-old-1", "t-al-old-2", "t-al-new-1", "t-al-new-2"]
+
+    def test_duration_sort(self, api, admin_h, test_db):
+        test_db.upsert_library_artist({"id": "ar-1", "name": "Timer"})
+        test_db.upsert_library_album({"id": "al-1", "artist_id": "ar-1", "title": "Lengths"})
+        for idx, secs in enumerate((300.0, 100.0, 200.0), start=1):
+            test_db.upsert_library_track({
+                "id": f"t-{idx}",
+                "album_id": "al-1",
+                "artist_id": "ar-1",
+                "title": f"Track {idx}",
+                "duration_seconds": secs,
+            })
+
+        recs = _get(
+            api, admin_h, "/api/library/tracks/paged", sort_key="duration", sort_dir="asc", page_size=50
+        )["records"]
+        assert [r["duration_seconds"] for r in recs] == [100.0, 200.0, 300.0]
+
+    def test_track_rows_carry_year_and_genre(self, api, admin_h, test_db):
+        test_db.upsert_library_artist({"id": "ar-1", "name": "Genre Band"})
+        test_db.upsert_library_album({
+            "id": "al-1",
+            "artist_id": "ar-1",
+            "title": "Tagged Album",
+            "release_date": "2009-03-02",
+            "genres": "Indie Rock, Dance",
+        })
+        test_db.upsert_library_album({
+            "id": "al-empty",
+            "artist_id": "ar-1",
+            "title": "Bare Album",
+        })
+        test_db.upsert_library_track({
+            "id": "t-with-album", "album_id": "al-1", "artist_id": "ar-1", "title": "A Track",
+        })
+        test_db.upsert_library_track({
+            "id": "t-bare-album", "album_id": "al-empty", "artist_id": "ar-1", "title": "Bare Track",
+        })
+
+        recs = {
+            r["id"]: r
+            for r in _get(api, admin_h, "/api/library/tracks/paged", page_size=50)["records"]
+        }
+        assert recs["t-with-album"]["year"] == "2009"
+        assert recs["t-with-album"]["genre"] == "indie rock"
+        assert recs["t-bare-album"]["year"] is None
+        assert recs["t-bare-album"]["genre"] is None

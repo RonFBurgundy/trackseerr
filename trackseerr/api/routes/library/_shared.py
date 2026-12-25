@@ -15,6 +15,7 @@ from trackseerr import library_paging as paging
 from trackseerr.library_filters import LibraryFacetFilter
 from trackseerr import art_thumbs
 from trackseerr import lidarr_library
+from trackseerr import tag_options
 from trackseerr.download_roots import allowed_roots_for_all_clients
 from trackseerr.item_history import emit
 from trackseerr.recycle_bin import _client_roots, _library_root, dispose_for_settings
@@ -788,14 +789,21 @@ def _enrich_albums(db: Database, albums: list[dict[str, Any]]) -> list[dict[str,
 
 def _batch_load_track_enrichment(
     db: Database, tracks: list[dict[str, Any]]
-) -> tuple[dict[Any, str], dict[Any, str], dict[Any, dict[str, Any]], set[str]]:
-    """Batch-loads artist names, album titles, library files and collecting album ids for a page of tracks."""
+) -> tuple[
+    dict[Any, str],
+    dict[Any, str],
+    dict[str, tuple[Optional[str], Optional[str]]],
+    dict[Any, dict[str, Any]],
+    set[str],
+]:
+    """Batch-loads artist names, album titles/meta, library files and collecting album ids for a page of tracks."""
     distinct_artist_ids = [aid for aid in {t.get("artist_id") for t in tracks} if aid]
     distinct_album_ids = [aid for aid in {t.get("album_id") for t in tracks} if aid]
     track_ids = list(dict.fromkeys(t["id"] for t in tracks if t.get("id") is not None))
 
     artist_cache: dict[Any, str] = {}
     album_cache: dict[Any, str] = {}
+    album_meta: dict[str, tuple[Optional[str], Optional[str]]] = {}
     files_by_track: dict[Any, dict[str, Any]] = {}
     collecting_albums: set[str] = set()
 
@@ -816,7 +824,8 @@ def _batch_load_track_enrichment(
             for chunk in _chunked(distinct_album_ids, 500):
                 placeholders = ",".join("?" for _ in chunk)
                 cur = conn.execute(
-                    f"SELECT id, title, collecting_since FROM library_albums WHERE id IN ({placeholders})",
+                    f"SELECT id, title, collecting_since, release_date, year, genres "
+                    f"FROM library_albums WHERE id IN ({placeholders})",
                     list(chunk),
                 )
                 for r in cur.fetchall():
@@ -825,6 +834,10 @@ def _batch_load_track_enrichment(
                     album_cache[str(r[0])] = val
                     if r[2]:
                         collecting_albums.add(str(r[0]))
+                    rd = str(r[3] or "")
+                    yr = rd[:4] if len(rd) >= 4 and rd[:4].isdigit() else (str(r[4]) if r[4] else None)
+                    cleaned = tag_options.clean_genres(r[5], limit=1)
+                    album_meta[str(r[0])] = (yr, cleaned[0] if cleaned else None)
 
         if track_ids:
             for chunk in _chunked(track_ids, 500):
@@ -841,14 +854,15 @@ def _batch_load_track_enrichment(
                         files_by_track[str_tid] = mapped
                         files_by_track[tid] = mapped
 
-    return artist_cache, album_cache, files_by_track, collecting_albums
+    return artist_cache, album_cache, album_meta, files_by_track, collecting_albums
+
 
 def _enrich_tracks(db: Database, tracks: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Attaches artist name, album title and the linked library file to library tracks."""
+    """Attaches artist name, album title, year, genre and the linked library file to library tracks."""
     if not tracks:
         return []
 
-    artist_cache, album_cache, files_by_track, collecting_albums = _batch_load_track_enrichment(db, tracks)
+    artist_cache, album_cache, album_meta, files_by_track, collecting_albums = _batch_load_track_enrichment(db, tracks)
     filed_tracks_cache: dict[str, list[dict[str, Any]]] = {}
 
     for t in tracks:
@@ -861,8 +875,11 @@ def _enrich_tracks(db: Database, tracks: list[dict[str, Any]]) -> list[dict[str,
         alb_id = t.get("album_id")
         if alb_id:
             t["album_title"] = album_cache.get(alb_id, album_cache.get(str(alb_id), "Unknown Album"))
+            t["year"], t["genre"] = album_meta.get(str(alb_id), (None, None))
         else:
             t["album_title"] = "Unknown Album"
+            t["year"] = None
+            t["genre"] = None
         t["album_collecting"] = str(alb_id) in collecting_albums if alb_id else False
 
         tid = t.get("id")
