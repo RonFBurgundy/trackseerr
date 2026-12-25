@@ -12,6 +12,7 @@ heading becomes the version and date.
 ## [Unreleased]
 
 ### Added
+- Library → Tracks on desktop works like an iTunes list: a Show switch for Songs, Albums (songs grouped under each album's cover, collapsible) and Artists (artists you open into albums, then songs); a Columns menu with track number, time, year, genre, format, bitrate, sample rate, size, popularity and date added; an Art switch for small covers; compact striped rows; and click any column title to sort. Your choices are remembered in this browser.
 - Import your Spotify listening history (from Spotify's privacy page download, no Spotify login) in Account or Make Discovery Yours; it shapes your Discover and taste map right away, and can optionally be added to your own ListenBrainz.
 - Tasks page has a manual "Relink Deezer/iTunes ids" task that switches stored Deezer and iTunes links on requests, issues and track fixes to MusicBrainz when the match is certain (with a dry run, safe to run twice).
 - Artist pages and cards use real artist photos from Wikimedia Commons where available, with album covers as the fallback.
@@ -36,6 +37,9 @@ heading becomes the version and date.
 - Featured artists can now go in file names as "Song (feat. B)" with the new **Add to the title** naming option.
 
 ### Fixed
+- Sorting songs by album, artist or year keeps each album's songs in disc and track order, and albums with the same title by different artists no longer mix together.
+- Card lists (Wanted, Activity history, queue and blocklist) no longer squeeze a short value down to a few letters next to a long one, the queue's status line no longer runs under its badges, and Wanted labels its dates (Released, Searched, Added).
+- The log viewer's WARNING label no longer runs into the logger name.
 - When Soulseek disconnects, backlog sweeps and manual searches keep searching your torrent and usenet indexers instead of stopping after the first song, and a search that finds Soulseek just reconnected tries again right away.
 - When slskd drops off the Soulseek network, TrackSeerr now presses Connect for you (at most every 10 minutes, disconnecting first if a plain reconnect does not work) and alerts the admin only if it stays offline for an hour. Change the hour under System → Health thresholds ("Soulseek offline for"). Reconnecting needs an slskd API key that is allowed to connect.
 - After an update, the Discover warm-up rebuilds people with their own listening first, and people without any share one library build, so personal pages catch up much sooner.
