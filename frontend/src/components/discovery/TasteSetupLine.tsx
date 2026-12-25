@@ -6,6 +6,9 @@ import type { ForMeSetup } from '@/types/models';
 /** Text of the ListenBrainz nudge for a user who already has listens but has not connected ListenBrainz. */
 export const LISTENBRAINZ_HISTORY_NUDGE = 'Connect ListenBrainz for picks from your full history';
 
+/** Shown beside the feed and the taste map while they stand on the shared library instead of the user's own taste. */
+export const LIBRARY_TASTE_NOTE = 'Based on the shared library until TrackSeerr learns your taste.';
+
 /**
  * Which setup lines apply. Picks are offered only while the user has no listening history. ListenBrainz is offered
  * whenever it is not connected; `listenbrainzHasListens` selects the "full history" wording.

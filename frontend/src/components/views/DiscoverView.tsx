@@ -387,6 +387,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             onToast={showToast}
             onOpenAccount={() => onNavigate({ tab: 'settings', sub: 'account' })}
             setup={forMe.setup}
+            profileSource={forMe.profileSource}
             onPickArtists={() => setPickerEditOpen(true)}
             showPickBanner={favorites.data !== null && !favorites.data.onboarding_done}
             onDismissPickBanner={() => void dismissPickBanner()}

@@ -50,7 +50,7 @@ _PICTURE_LOOKUPS_PER_ROW = ROW_LIMIT // 2
 _NOW_ROW_LIMIT = 12
 STALE_AFTER = timedelta(hours=12)
 # Bump whenever Discover row building changes meaningfully, so every saved page is rebuilt after an update.
-SNAPSHOT_VERSION = 2
+SNAPSHOT_VERSION = 3
 
 _BECAUSE_LIMIT = 3
 _LISTEN_WINDOW_DAYS = 30
@@ -1601,7 +1601,7 @@ def build_rows_with_meta(
 
     seen_artists: set[str] = set()
     because_seeds = _because_seeds(db, config, user_id, view)
-    profile = build_taste_profile(db, user_id, view)
+    profile = build_taste_profile(db, user_id, view, fetch_remote=True)
     ctx = _RowCtx(
         list(profile.genres), view, config, genre_memo=genre_memo,
         cf_artists=recommend.cf_artist_strengths([i.artist_name for i in cf_items]),

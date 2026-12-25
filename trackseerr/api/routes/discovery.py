@@ -971,6 +971,17 @@ def _for_me_setup(db: Database, user: dict[str, Any]) -> dict[str, bool]:
     }
 
 
+def _profile_source(db: Database, user: dict[str, Any]) -> str:
+    """``library`` when this user's taste profile stands on the shared library rather than their own listening."""
+    from trackseerr import taste_profile
+
+    try:
+        return taste_profile.profile_source(db, str(user["id"]))
+    except sqlite3.Error as exc:
+        logger.warning("Could not tell where user %s's taste profile comes from: %s", user.get("id"), exc)
+        return "personal"
+
+
 def _build_for_me_feed(
     snap: dict[str, Any],
     discovery: DiscoveryClient,
@@ -1022,6 +1033,7 @@ def _build_for_me_feed(
         "built_at": snap.get("built_at"),
         "stale": bool(snap.get("stale", False)) or lb_warming,
         "setup": _for_me_setup(db, user),
+        "profile_source": _profile_source(db, user),
     }
 
 

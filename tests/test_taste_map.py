@@ -467,8 +467,8 @@ def test_feedback_read_error_marks_nothing(db: Database) -> None:
         assert taste_map._liked_keys(db, uid, view) == (set(), set())
 
 
-def test_map_cache_key_v3(db: Database) -> None:
-    assert taste_map._cache_key(db, "u1", "all").startswith("taste_map:v3:")
+def test_map_cache_key_v4(db: Database) -> None:
+    assert taste_map._cache_key(db, "u1", "all").startswith("taste_map:v4:")
 
 
 def _pick(name: str, total: float, seeds: tuple[str, ...]):

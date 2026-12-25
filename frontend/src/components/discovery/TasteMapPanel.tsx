@@ -5,6 +5,7 @@ import type { CardFeedbackHandler } from '@/hooks/useDiscoverFeedback';
 import { capitalizeGenre } from '@/hooks/useDiscoverFeedback';
 import { CassetteLoader, MachinedCard, SegmentedChoice, TapeDeckButton } from '@/components/ui';
 import { TasteMapCanvas } from './TasteMapCanvas';
+import { LIBRARY_TASTE_NOTE } from './TasteSetupLine';
 
 const WINDOW_OPTIONS: ReadonlyArray<{ id: TasteMapWindow; label: string }> = [
   { id: '30d', label: '30 days' },
@@ -95,6 +96,9 @@ export const TasteMapPanel: React.FC<TasteMapPanelProps> = ({
           ariaLabel="Map time window"
           name="taste-map-window"
         />
+        {data?.profile_source === 'library' && (
+          <p className="font-mono text-xs text-[var(--text-secondary)]">{LIBRARY_TASTE_NOTE}</p>
+        )}
       </div>
       <div className="relative min-h-[320px] flex-1 overflow-hidden rounded-[4px] border border-[#222222] bg-[var(--bg-canvas)]">
         {data !== null && !isBuilding && !isEmpty && (

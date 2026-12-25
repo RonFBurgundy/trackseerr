@@ -43,3 +43,4 @@ class TasteMap(ApiModel):
     window: str
     built_at: str
     status: Literal["ready", "building"] = "ready"
+    profile_source: Literal["personal", "library"] = "personal"

@@ -9,6 +9,7 @@ import math
 import sqlite3
 from typing import Any, Optional
 
+from trackseerr import listenbrainz_user_stats
 from trackseerr.artist_genres import artist_genres
 from trackseerr.discovery_feedback import FeedbackView, load_feedback
 from trackseerr.storage_common import clean_library_name
@@ -30,6 +31,7 @@ _LIKED_GENRE_FRACTION = 0.25
 class TasteProfile:
     artists: tuple[tuple[str, float], ...]  # (display name, weight) best first
     genres: tuple[tuple[str, float], ...]  # (official genre, weight) best first; hidden genres excluded
+    source: str = "personal"  # "library" when nothing personal was known and the shared library stood in
 
 
 class _Weights:
@@ -38,6 +40,7 @@ class _Weights:
     def __init__(self) -> None:
         self.names: dict[str, str] = {}
         self.weights: dict[str, float] = {}
+        self.from_library = False
 
     def add(self, name: str, weight: float) -> None:
         clean = clean_library_name(name)
@@ -45,6 +48,12 @@ class _Weights:
             return
         self.names.setdefault(clean, name.strip())
         self.weights[clean] = self.weights.get(clean, 0.0) + weight
+
+    def merge_max(self, other: "_Weights") -> None:
+        """Takes the larger weight per artist, so two views of the same listening are not counted twice."""
+        for clean, weight in other.weights.items():
+            self.names.setdefault(clean, other.names[clean])
+            self.weights[clean] = max(self.weights.get(clean, 0.0), weight)
 
     def remove(self, clean: str) -> None:
         self.weights.pop(clean, None)
@@ -67,6 +76,24 @@ def _add_listens(
             return
         for row in rows:
             acc.add(str(row.get("artist") or ""), math.log1p(int(row.get("plays") or 0)) * factor)
+
+
+def _add_listenbrainz(
+    db: Any, user_id: str, acc: _Weights, windows: tuple[tuple[int, float], ...], fetch_remote: bool
+) -> None:
+    """The user's own ListenBrainz listening, weighted like local listens; the larger of the two wins per artist."""
+    lb = _Weights()
+    for days, factor in windows:
+        try:
+            rows = listenbrainz_user_stats.user_artist_stats(
+                db, user_id, listenbrainz_user_stats.range_for_days(days), fetch=fetch_remote
+            )
+        except sqlite3.Error as exc:
+            logger.warning("Taste profile could not read ListenBrainz stats for user %s: %s", user_id, exc)
+            return
+        for row in rows:
+            lb.add(str(row.get("name") or ""), math.log1p(int(row.get("count") or 0)) * factor)
+    acc.merge_max(lb)
 
 
 def _add_favorites(db: Any, user_id: str, acc: _Weights) -> dict[str, float]:
@@ -126,9 +153,11 @@ def _artist_weights(
     view: FeedbackView,
     now: datetime,
     windows: tuple[tuple[int, float], ...] = _LISTEN_WINDOWS,
+    fetch_remote: bool = False,
 ) -> _Weights:
     acc = _Weights()
     _add_listens(db, user_id, now, acc, windows)
+    _add_listenbrainz(db, user_id, acc, windows, fetch_remote)
     fav_weights = _add_favorites(db, user_id, acc)
     _add_saved_shows(db, user_id, now, acc)
     for name in view.more_artists:
@@ -136,6 +165,7 @@ def _artist_weights(
         acc.add(name, max(0.0, _MORE_LIKE_THIS_BONUS - fav_weights.get(clean_library_name(name), 0.0)))
     if not acc.weights:
         _library_fallback(db, acc)
+        acc.from_library = bool(acc.weights)
     for clean in view.hidden_artists:
         acc.remove(clean)
     return acc
@@ -183,18 +213,45 @@ def build_taste_profile(
     now: Optional[datetime] = None,
     windows: Optional[tuple[tuple[int, float], ...]] = None,
     library_genres_only: bool = False,
+    fetch_remote: bool = False,
 ) -> TasteProfile:
     """Weighted artists and genres for ``user_id``; hidden artists and genres are left out.
 
     ``windows`` overrides the listen windows (days, factor); None keeps the Discover default.
     ``library_genres_only`` reads genres from the library only (no MusicBrainz calls).
+    ``fetch_remote`` lets the profile request the user's ListenBrainz stats; without it only cached stats count.
     """
     user_id = str(user_id)
     view = view if view is not None else load_feedback(db, user_id)
     now = now or datetime.now(timezone.utc)
-    artists = _artist_weights(db, user_id, view, now, windows or _LISTEN_WINDOWS).ranked()
+    weights = _artist_weights(db, user_id, view, now, windows or _LISTEN_WINDOWS, fetch_remote)
+    artists = weights.ranked()
     genres = _genre_weights(db, artists, _liked_genres(db, user_id), view.hidden_genres, library_genres_only)
     return TasteProfile(
         artists=tuple((n, round(w, 3)) for n, w in artists),
         genres=tuple(genres),
+        source="library" if weights.from_library else "personal",
     )
+
+
+def profile_source(db: Any, user_id: str) -> str:
+    """``"library"`` when this user's taste profile would come from the shared library, else ``"personal"`` (cache only)."""
+    user_id = str(user_id)
+    view = load_feedback(db, user_id)
+    return "library" if _artist_weights(db, user_id, view, datetime.now(timezone.utc)).from_library else "personal"
+
+
+_PLAYS_WINDOW_DAYS = 90
+
+
+def plays_status(db: Any, user_id: str, now: Optional[datetime] = None) -> tuple[bool, bool]:
+    """``(plays_recorded, media_account_linked)``: any listen in the last 90 days, and any media server link."""
+    user_id = str(user_id)
+    since = ((now or datetime.now(timezone.utc)) - timedelta(days=_PLAYS_WINDOW_DAYS)).isoformat()
+    try:
+        recorded = bool(db.top_artists(user_id, since, limit=1))
+        linked = bool(db.list_server_user_links(user_id=user_id))
+    except sqlite3.Error as exc:
+        logger.warning("Could not tell whether plays are recorded for user %s: %s", user_id, exc)
+        return True, True  # unknown: show no notice rather than a wrong one
+    return recorded, linked

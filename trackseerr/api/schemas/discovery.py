@@ -9,7 +9,7 @@ and the routes use ``response_model_exclude_unset=True`` to keep absent keys abs
 admin-only below are never set for a non-admin, so they stay absent from the non-admin JSON.
 """
 
-from typing import Optional
+from typing import Literal, Optional
 
 from trackseerr.api.response_models import ApiModel
 
@@ -64,6 +64,7 @@ class ForMeFeed(ApiModel):
     built_at: Optional[str] = None
     stale: bool = False
     setup: ForMeSetup
+    profile_source: Literal["personal", "library"] = "personal"
 
 
 class ForMeRowPage(ForMeRow):

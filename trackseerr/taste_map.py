@@ -298,8 +298,8 @@ def _liked_keys(db: Any, user_id: str, view: FeedbackView) -> tuple[set[str], se
 
 def _compute(db: Any, discovery: Any, user_id: str, window: str, config: Optional[Any] = None) -> dict[str, Any]:
     view = load_feedback(db, user_id)
-    profile = build_taste_profile(db, user_id, view, windows=WINDOWS[window])
-    all_profile = profile if window == "all" else build_taste_profile(db, user_id, view, windows=WINDOWS["all"])
+    profile = build_taste_profile(db, user_id, view, windows=WINDOWS[window], fetch_remote=True)
+    all_profile = profile if window == "all" else build_taste_profile(db, user_id, view, windows=WINDOWS["all"], fetch_remote=True)
     islands = _layout_islands(list(profile.genres), list(all_profile.genres))
     genre_memo: dict[str, list[str]] = {}
     familiar = _familiar_artists(db, profile, islands, view.hidden_genres, genre_memo)
@@ -332,12 +332,13 @@ def _compute(db: Any, discovery: Any, user_id: str, window: str, config: Optiona
         "window": window,
         "built_at": datetime.now(timezone.utc).isoformat(),
         "status": "ready",
+        "profile_source": profile.source,
         "_degraded": any(not sims for sims in lists.values()),
     }
 
 
 def _cache_key(db: Any, user_id: str, window: str) -> str:
-    return f"taste_map:v3:{user_id}:{window}:{_feedback_stamp(db, user_id)}"
+    return f"taste_map:v4:{user_id}:{window}:{_feedback_stamp(db, user_id)}"
 
 
 def _build_and_store(

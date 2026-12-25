@@ -10,7 +10,7 @@ import { CustomizeRowsModal } from './CustomizeRowsModal';
 import { DiscoveryCard } from './DiscoveryCard';
 import { FeedRowFrame } from './FeedRowFrame';
 import { PickArtistsBanner } from './PickArtistsBanner';
-import { LISTENBRAINZ_HISTORY_NUDGE, tasteSetupNeeds } from './TasteSetupLine';
+import { LIBRARY_TASTE_NOTE, LISTENBRAINZ_HISTORY_NUDGE, tasteSetupNeeds } from './TasteSetupLine';
 import { ViewMoreCard } from './ViewMoreCard';
 import { resolveItemStatus } from './itemStatus';
 
@@ -47,6 +47,8 @@ export interface ForMeFeedProps {
   onOpenAccount?: () => void;
   /** Which taste inputs the user has set up; drives the "Make Discover yours" row. */
   setup?: ForMeSetup | null;
+  /** `library` when the rows stand on the shared library until TrackSeerr learns this user's taste. */
+  profileSource?: 'personal' | 'library';
   onPickArtists?: () => void;
   showPickBanner?: boolean;
   onDismissPickBanner?: () => void;
@@ -178,6 +180,7 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
   onToast,
   onOpenAccount,
   setup,
+  profileSource = 'personal',
   onPickArtists,
   showPickBanner,
   onDismissPickBanner,
@@ -298,6 +301,7 @@ export const ForMeFeed: React.FC<ForMeFeedProps> = ({
       <div className="flex items-center justify-between gap-3">
         <span className="text-xs font-mono text-neutral-400">
           {builtAt ? `Updated ${relativeTime(builtAt)}` : ''}
+          {profileSource === 'library' ? `${builtAt ? ' · ' : ''}${LIBRARY_TASTE_NOTE}` : ''}
         </span>
         <div className="flex items-center gap-1.5">
           <TapeDeckButton

@@ -8189,10 +8189,25 @@ export interface components {
             auto_approve: components["schemas"]["AutoApprove"];
             /** Id */
             id: string;
+            /**
+             * Listenbrainz Connected
+             * @default false
+             */
+            listenbrainz_connected: boolean;
+            /**
+             * Media Account Linked
+             * @default true
+             */
+            media_account_linked: boolean;
             /** Mfa Enabled */
             mfa_enabled: boolean;
             /** Mfa Required */
             mfa_required: boolean;
+            /**
+             * Plays Recorded
+             * @default true
+             */
+            plays_recorded: boolean;
             quotas: components["schemas"]["QuotaSnapshot"];
             /** Recovery Codes Remaining */
             recovery_codes_remaining: number;
@@ -10523,6 +10538,12 @@ export interface components {
         ForMeFeed: {
             /** Built At */
             built_at?: string | null;
+            /**
+             * Profile Source
+             * @default personal
+             * @enum {string}
+             */
+            profile_source: "personal" | "library";
             /** Rows */
             rows: components["schemas"]["ForMeRow"][];
             setup: components["schemas"]["ForMeSetup"];
@@ -17734,6 +17755,12 @@ export interface components {
             genres: components["schemas"]["TasteMapGenre"][];
             /** Links */
             links: components["schemas"]["TasteMapLink"][];
+            /**
+             * Profile Source
+             * @default personal
+             * @enum {string}
+             */
+            profile_source: "personal" | "library";
             /**
              * Status
              * @default ready
