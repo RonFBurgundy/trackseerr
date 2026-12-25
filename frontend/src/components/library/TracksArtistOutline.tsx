@@ -430,6 +430,7 @@ export const TracksArtistOutline: React.FC<TracksArtistOutlineProps> = ({
     query,
     monitoredOnly,
     extraFilters: catalogFilters,
+    persistKey: 'library:tracks-artists',
   });
   const { reload, refresh, total } = list;
   const { isArtistActive, isTrackActive } = useLibraryInProgressView();

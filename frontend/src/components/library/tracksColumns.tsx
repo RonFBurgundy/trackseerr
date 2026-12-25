@@ -114,7 +114,7 @@ export const TRACK_COLUMN_DEFS: ReadonlyArray<TrackColumnDef> = [
     width: '28px',
     render: (t) => (
       <CoverImage
-        src={t.album_cover_url ? sizedArtUrl(t.album_cover_url, 250) : null}
+        src={t.album_cover_url ? sizedArtUrl(t.album_cover_url, 64) : null}
         alt=""
         width={24}
         height={24}

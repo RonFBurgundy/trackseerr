@@ -1,5 +1,5 @@
 /** Adds `size` to an art URL, respecting an existing query string. Pure, so the string is stable across renders. */
-export function sizedArtUrl(url: string, size: 250 | 500): string {
+export function sizedArtUrl(url: string, size: 64 | 250 | 500): string {
   const hashAt = url.indexOf('#');
   const base = hashAt === -1 ? url : url.slice(0, hashAt);
   const hash = hashAt === -1 ? '' : url.slice(hashAt);

@@ -17,6 +17,7 @@ import {
   toggleAlbumMonitored as apiToggleAlbumMonitored,
   toggleTrackMonitored as apiToggleTrackMonitored,
 } from '@/services/libraryService';
+import { waitForIdle } from './waitForIdle';
 
 export type LibraryTab = 'artists' | 'albums' | 'tracks' | 'collections';
 
@@ -84,6 +85,7 @@ export function useLibrary(enabled: boolean = false): UseLibraryReturn {
     setIsLoading(true);
     setError(null);
     try {
+      await waitForIdle();
       const [statsData, lidarrData] = await Promise.all([
         getLibraryStats().catch(() => null),
         apiGetLidarrStatus().catch(() => null),
