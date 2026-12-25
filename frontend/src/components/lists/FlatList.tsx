@@ -85,6 +85,10 @@ export interface FlatListProps<T> {
   rowAttention?: (item: T) => { label: string; onSelect: () => void } | null;
   /** Rendered after the last row inside the scroll area. */
   footer?: React.ReactNode;
+  /** Desktop table row density. Default `'normal'`. */
+  density?: 'normal' | 'compact';
+  /** Alternating row background on desktop table rows. Default `false`. */
+  zebra?: boolean;
 }
 
 export interface MobileCardLayout<T> {
@@ -123,6 +127,7 @@ const FALLBACK_MAX_HEIGHT = 'clamp(360px, calc(100dvh - 240px), 1000px)';
 /** Border of the list box (1px each side) that the scroll area sits inside. */
 const BOX_BORDER_PX = 2;
 const DESKTOP_ROW_ESTIMATE_PX = 44;
+const DESKTOP_COMPACT_ROW_ESTIMATE_PX = 28;
 const OVERSCAN_ROWS = 8;
 
 const ROW_GRID =
@@ -131,12 +136,15 @@ const ROW_GRID =
 interface RowProps<T> {
   item: T;
   rowKey: ListKey;
+  rowIndex: number;
   columns: ReadonlyArray<FlatListColumn<T>>;
   selectable: boolean;
   selected: boolean;
   onToggle: (key: ListKey) => void;
   rowActions?: (item: T) => React.ReactNode;
   tone: RowTone;
+  density?: 'normal' | 'compact';
+  zebra?: boolean;
   /** Set (below `lg`, compact layout) to render the compact card instead of the grid/stacked row. */
   card: MobileCardLayout<T> | null;
 }
@@ -290,15 +298,34 @@ function TruncatedCell({ value }: { value: React.ReactNode }): React.ReactElemen
 }
 
 function RowInner<T>(props: RowProps<T>) {
-  const { item, rowKey, columns, selectable, selected, onToggle, rowActions, tone, card } = props;
+  const {
+    item,
+    rowKey,
+    rowIndex,
+    columns,
+    selectable,
+    selected,
+    onToggle,
+    rowActions,
+    tone,
+    density = 'normal',
+    zebra = false,
+    card,
+  } = props;
   if (card) return <CardInner {...props} card={card} />;
+  const isCompact = density === 'compact';
+  const rowBg = selected
+    ? '!bg-[#e5a00d]/5'
+    : zebra && rowIndex % 2 === 0
+      ? 'bg-[#111111]'
+      : 'bg-[#141414]';
   return (
     <div
       role="row"
       aria-selected={selectable ? selected : undefined}
-      className={`${ROW_GRID} hover:bg-[#1a1a1a] ${tone ? TONE_CLASS[tone] : 'border-l-transparent'} ${
-        selected ? 'bg-[#e5a00d]/5' : 'bg-[#141414]'
-      }`}
+      className={`${ROW_GRID} ${isCompact ? 'lg:py-0.5 lg:min-h-[28px]' : ''} hover:!bg-[#1a1a1a] ${
+        tone ? TONE_CLASS[tone] : 'border-l-transparent'
+      } ${rowBg}`}
     >
       {selectable && (
         <div role="cell" className="flex items-center min-h-[36px] lg:min-h-0">
@@ -315,7 +342,7 @@ function RowInner<T>(props: RowProps<T>) {
         <div
           key={col.key}
           role="cell"
-          className={`min-w-0 text-xs font-mono ${
+          className={`min-w-0 font-mono ${isCompact ? 'text-xs lg:text-compact lg:py-0.5' : 'text-xs'} ${
             col.hideOnMobile
               ? col.xlOnly
                 ? 'hidden xl:block'
@@ -324,7 +351,11 @@ function RowInner<T>(props: RowProps<T>) {
                 ? 'flex lg:hidden xl:block justify-between gap-3'
                 : 'flex lg:block justify-between gap-3'
           } ${col.align === 'right' ? 'lg:text-right' : ''} ${
-            idx === 0 ? 'text-white font-bold text-sm lg:text-xs' : 'text-neutral-300'
+            idx === 0
+              ? isCompact
+                ? 'text-white font-bold text-sm lg:text-compact'
+                : 'text-white font-bold text-sm lg:text-xs'
+              : 'text-neutral-300'
           }`}
         >
           {idx !== 0 && (
@@ -400,6 +431,8 @@ export function FlatList<T>({
   rowDetails,
   rowAttention,
   footer,
+  density = 'normal',
+  zebra = false,
 }: FlatListProps<T>): React.ReactElement {
   const { total, loading, error, getItem, ensureRange, version, generation, reload, retry, bindScroller } = list;
   const selectable = selectedKeys !== undefined && onSelectedKeysChange !== undefined;
@@ -437,11 +470,11 @@ export function FlatList<T>({
     if (isCard) {
       return cardLayout?.meta.length ? COMPACT_ROW_META_PX : COMPACT_ROW_PX;
     }
-    if (isDesktop) return DESKTOP_ROW_ESTIMATE_PX;
+    if (isDesktop) return density === 'compact' ? DESKTOP_COMPACT_ROW_ESTIMATE_PX : DESKTOP_ROW_ESTIMATE_PX;
     if (card) return card.meta.length > 0 ? COMPACT_ROW_META_PX : COMPACT_ROW_PX;
     const mobileCols = columns.filter((c) => !c.hideOnMobile).length;
     return 22 + mobileCols * 24 + (rowActions ? 44 : 0) + (selectable ? 44 : 0);
-  }, [isCard, cardLayout, isDesktop, card, columns, rowActions, selectable]);
+  }, [isCard, cardLayout, isDesktop, density, card, columns, rowActions, selectable]);
 
   const virtualizer = useVirtualizer({
     count: total,
@@ -704,12 +737,15 @@ export function FlatList<T>({
                           <Row<T>
                             item={item}
                             rowKey={key}
+                            rowIndex={vi.index}
                             columns={columns}
                             selectable={selectable}
                             selected={selectedKeys?.has(key) ?? false}
                             onToggle={toggleKey}
                             rowActions={rowActions}
                             tone={rowTone ? rowTone(item) : null}
+                            density={density}
+                            zebra={zebra}
                             card={card}
                           />
                         )

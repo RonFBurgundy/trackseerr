@@ -12,6 +12,7 @@ export * from './CoverImage';
 export * from './ArtistsPanel';
 export * from './AlbumsPanel';
 export * from './TracksPanel';
+export * from './tracksColumns';
 export * from './AlbumTrackList';
 export * from './AlbumDetailModal';
 export * from './AddToCollectionModal';
