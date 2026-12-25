@@ -1440,3 +1440,17 @@ class TestOwnedArtistsAndYearNulls:
             lambda r: r["year"], "date",
         )
         assert [g["label"] for g in catalog_groups] == [NULL_LABEL, "1999", "2001"]
+
+    def test_artists_has_file_filter_uses_artist_index(self, test_db):
+        from trackseerr import library_paging
+
+        (page_sql, page_params), (count_sql, count_params) = library_paging.page_queries(
+            "artists", 1, 50, "name", "asc", has_file=True
+        )
+        for sql, params in ((page_sql, page_params), (count_sql, count_params)):
+            plan_rows = [
+                str(row[-1])
+                for row in test_db._conn.execute(f"EXPLAIN QUERY PLAN {sql}", params).fetchall()
+            ]
+            assert any("idx_lib_tracks_artist" in r and "hf" in r for r in plan_rows), plan_rows
+            assert not any("idx_lib_tracks_hf_" in r for r in plan_rows), plan_rows

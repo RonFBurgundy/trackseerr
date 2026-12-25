@@ -175,7 +175,8 @@ LIBRARY_LISTS: dict[str, LibraryListSpec] = {
         monitored_column="a.monitored",
         filter_columns={},
         mapper=lambda db: db._map_library_artist,
-        has_file_column="(EXISTS (SELECT 1 FROM library_tracks hf WHERE hf.artist_id = a.id AND hf.has_file = 1))",
+        # Unary + on hf.has_file stops SQLite from using idx_lib_tracks_hf_duration instead of idx_lib_tracks_artist.
+        has_file_column="(EXISTS (SELECT 1 FROM library_tracks hf WHERE hf.artist_id = a.id AND +hf.has_file = 1))",
         status_clauses=_ARTIST_STATUS_CLAUSES,
         base_clause=ARTIST_HAS_CONTENT_CLAUSE,
     ),
