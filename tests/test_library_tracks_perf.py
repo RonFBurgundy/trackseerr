@@ -95,11 +95,12 @@ def test_sorted_pages_equal_the_old_join_sort(big: tuple[Database, dict[str, Any
     direction = sort_dir.upper()
     then_cols = "".join(f", {col} ASC" for col in _OLD_THEN.get(sort_key, ()))
     for has_file, clause in ((True, "WHERE t.has_file = 1"), (None, "")):
+        nulls_prefix = f"({_OLD_SORTS[sort_key]} IS NULL) ASC, " if (has_file is True and sort_key == "year") else ""
         old = _ids(
             db,
             "SELECT t.id FROM library_tracks t LEFT JOIN library_albums al ON al.id = t.album_id "
             f"LEFT JOIN library_artists ar ON ar.id = t.artist_id {clause} "
-            f"ORDER BY {_OLD_SORTS[sort_key]} {direction}{then_cols}, t.id {direction} LIMIT 40 OFFSET 20",
+            f"ORDER BY {nulls_prefix}{_OLD_SORTS[sort_key]} {direction}{then_cols}, t.id {direction} LIMIT 40 OFFSET 20",
             [],
         )
         rows, _total = library_paging.page_library(db, "tracks", 2, 20, sort_key, sort_dir, has_file=has_file)
