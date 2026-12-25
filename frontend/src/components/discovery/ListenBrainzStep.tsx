@@ -82,7 +82,7 @@ export const ListenBrainzStep: React.FC<ListenBrainzStepProps> = ({ onConnectedC
           </a>
         </form>
       )}
-      <SpotifyHistoryImport idPrefix="onboarding" />
+      <SpotifyHistoryImport idPrefix="onboarding" listenBrainzConnected={connected} />
     </div>
   );
 };

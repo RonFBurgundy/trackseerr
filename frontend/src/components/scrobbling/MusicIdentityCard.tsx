@@ -117,7 +117,7 @@ export const MusicIdentityCard: React.FC<MusicIdentityCardProps> = ({
       </div>
 
       <div className="border-t border-[#222222] pt-4">
-        <SpotifyHistoryImport idPrefix="music-identity" />
+        <SpotifyHistoryImport idPrefix="music-identity" listenBrainzConnected={config.listenbrainz_connected} />
       </div>
 
       {/* Last.fm accordion */}

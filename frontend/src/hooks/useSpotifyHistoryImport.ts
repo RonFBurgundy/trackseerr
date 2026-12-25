@@ -9,7 +9,7 @@ export interface UseSpotifyHistoryImportReturn {
   busy: boolean;
   error: string | null;
   progress: SpotifyHistoryProgress | null;
-  upload: (file: File) => Promise<void>;
+  upload: (file: File, sendToListenBrainz: boolean) => Promise<void>;
 }
 
 const POLL_MS = 1500;
@@ -21,12 +21,12 @@ export function useSpotifyHistoryImport(): UseSpotifyHistoryImportReturn {
   const [error, setError] = useState<string | null>(null);
   const [progress, setProgress] = useState<SpotifyHistoryProgress | null>(null);
 
-  const upload = useCallback(async (file: File): Promise<void> => {
+  const upload = useCallback(async (file: File, sendToListenBrainz: boolean): Promise<void> => {
     setUploading(true);
     setError(null);
     setProgress(null);
     try {
-      const job = await uploadSpotifyHistory(file);
+      const job = await uploadSpotifyHistory(file, sendToListenBrainz);
       setJobId(job.job_id);
     } catch (err: unknown) {
       setError(errorMessage(err, 'Could not upload the file'));

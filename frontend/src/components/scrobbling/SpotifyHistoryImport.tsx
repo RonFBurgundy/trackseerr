@@ -1,16 +1,19 @@
-import React, { useRef } from 'react';
+import React, { useRef, useState } from 'react';
 import { Loader2, Upload } from 'lucide-react';
-import { StatusMessage, TapeDeckButton } from '@/components/ui';
+import { SelectionCheckbox, StatusMessage, TapeDeckButton } from '@/components/ui';
 import { useSpotifyHistoryImport } from '@/hooks/useSpotifyHistoryImport';
 import type { SpotifyHistoryProgress } from '@/types/spotifyHistory';
 
 export interface SpotifyHistoryImportProps {
   /** Prefix for DOM ids so the component can appear twice on one page. */
   idPrefix: string;
+  /** The checkbox for adding the plays to the user's own ListenBrainz shows only when this is true. */
+  listenBrainzConnected: boolean;
 }
 
 function progressText(p: SpotifyHistoryProgress): string {
   const parts: string[] = [`${p.imported.toLocaleString()} added`];
+  if (p.sent_to_listenbrainz > 0) parts.push(`${p.sent_to_listenbrainz.toLocaleString()} sent to ListenBrainz`);
   if (p.duplicates > 0) parts.push(`${p.duplicates.toLocaleString()} already here`);
   if (p.skipped_short > 0) parts.push(`${p.skipped_short.toLocaleString()} skipped as too short`);
   if (p.status === 'running') return `Importing. ${parts.join(', ')}.`;
@@ -18,9 +21,10 @@ function progressText(p: SpotifyHistoryProgress): string {
 }
 
 /** Upload a Spotify history download so recommendations can start from what the user already listened to. */
-export const SpotifyHistoryImport: React.FC<SpotifyHistoryImportProps> = ({ idPrefix }) => {
+export const SpotifyHistoryImport: React.FC<SpotifyHistoryImportProps> = ({ idPrefix, listenBrainzConnected }) => {
   const imp = useSpotifyHistoryImport();
   const fileRef = useRef<HTMLInputElement>(null);
+  const [sendToLb, setSendToLb] = useState<boolean>(false);
   const p = imp.progress;
 
   return (
@@ -30,6 +34,20 @@ export const SpotifyHistoryImport: React.FC<SpotifyHistoryImportProps> = ({ idPr
         Download your listening history from Spotify&apos;s privacy page, then upload the file here. No Spotify login.
       </p>
       {imp.error && <StatusMessage variant="error">{imp.error}</StatusMessage>}
+      {listenBrainzConnected && (
+        <div className="flex items-center gap-2">
+          <SelectionCheckbox
+            inline
+            id={`${idPrefix}-spotify-history-to-lb`}
+            name="spotify-history-to-listenbrainz"
+            label="Also add these to my ListenBrainz"
+            checked={sendToLb}
+            disabled={imp.busy}
+            onChange={() => setSendToLb((v) => !v)}
+          />
+          <span className="text-sm text-neutral-300">Also add these to my ListenBrainz</span>
+        </div>
+      )}
       <input
         ref={fileRef}
         id={`${idPrefix}-spotify-history-file`}
@@ -40,7 +58,7 @@ export const SpotifyHistoryImport: React.FC<SpotifyHistoryImportProps> = ({ idPr
         className="hidden"
         onChange={(e) => {
           const file = e.target.files?.[0];
-          if (file) void imp.upload(file);
+          if (file) void imp.upload(file, listenBrainzConnected && sendToLb);
           e.target.value = '';
         }}
       />

@@ -840,13 +840,15 @@ def favorite_artist_suggestions(
 )
 async def upload_spotify_history(
     request: Request,
+    send_to_listenbrainz: bool = Query(False),
     db: Database = Depends(get_db),
     config: Config = Depends(get_config),
     current_user: dict[str, Any] = Depends(account_user_or_acting_key),
 ) -> dict[str, str]:
     """Body = the raw bytes of one Spotify history ``.json`` file or the ZIP Spotify sends.
 
-    Starts a background import of the plays as this user's listens and returns the job id to poll.
+    Starts a background import of the plays as this user's listens and returns the job id to poll. With
+    ``send_to_listenbrainz`` the plays are also added to the user's own ListenBrainz account (needs their token).
     """
     if is_read_only() or getattr(config, "read_only", False):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="This is a read-only preview. Changes are turned off.")
@@ -889,7 +891,7 @@ async def upload_spotify_history(
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="The upload could not be saved.") from exc
     threading.Thread(
         target=spotify_history.run_import,
-        args=(db, job_id, user_id, tmp_path),
+        args=(db, job_id, user_id, tmp_path, bool(send_to_listenbrainz)),
         name=f"spotify-history-{job_id[:8]}",
         daemon=True,
     ).start()

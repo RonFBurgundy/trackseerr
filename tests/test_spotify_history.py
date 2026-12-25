@@ -17,6 +17,7 @@ from trackseerr import for_me, spotify_history
 from trackseerr.api.app import create_app
 from trackseerr.api.dependencies import get_config, get_db
 from trackseerr.auth import create_session_token, get_or_create_secret_key
+from trackseerr.clients.scrobbler import ListenBrainzClient, ListenBrainzError
 from trackseerr.config import Config
 from trackseerr.mb_metadata_store import MbMetadataStore
 from trackseerr.storage import Database
@@ -210,30 +211,135 @@ def test_invalidate_drops_snapshot_and_taste_map_for_that_user_only(db: Database
 
 
 # ----------------------------------------------------------------------------------------------------------
+# ListenBrainz push
+# ----------------------------------------------------------------------------------------------------------
+
+
+class FakeLB:
+    """Stands in for ListenBrainzClient.submit_import; records (token, listen_type, size) per call."""
+
+    def __init__(self, script: list[Any] | None = None) -> None:
+        self.script = list(script or [])
+        self.calls: list[tuple[str, int, list[dict[str, Any]]]] = []
+
+    def submit_import(self, token: str, payload: list[dict[str, Any]]):
+        self.calls.append((token, len(payload), payload))
+        if self.script:
+            item = self.script.pop(0)
+            if isinstance(item, Exception):
+                raise item
+            return item
+        return (50, 1)
+
+
+def _many(n: int) -> list[spotify_history.Play]:
+    return [
+        spotify_history.Play("Alpha", f"T{i}", "Alb", datetime.fromtimestamp(1_700_000_000 + i, timezone.utc), 200000, "abc123")
+        for i in range(n)
+    ]
+
+
+def test_push_batches_of_500_with_user_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = FakeLB()
+    progress: list[int] = []
+    sent = spotify_history.push_to_listenbrainz(fake, LB_TOKEN, _many(1201), progress.append, sleep=lambda s: None)  # type: ignore[arg-type]
+    assert sent == 1201
+    assert [c[1] for c in fake.calls] == [500, 500, 201]
+    assert {c[0] for c in fake.calls} == {LB_TOKEN}
+    assert progress == [500, 1000, 1201]
+    entry = fake.calls[0][2][0]
+    assert entry["listened_at"] == 1_700_000_000
+    assert entry["track_metadata"]["additional_info"] == {
+        "submission_client": "TrackSeerr",
+        "music_service": "spotify.com",
+        "spotify_id": "https://open.spotify.com/track/abc123",
+    }
+
+
+def test_push_waits_on_rate_limit_headers_and_429() -> None:
+    sleeps: list[float] = []
+    fake = FakeLB([(0, 7), ListenBrainzError(429, "slow down"), (10, 1)])
+    sent = spotify_history.push_to_listenbrainz(fake, LB_TOKEN, _many(1000), lambda n: None, sleep=sleeps.append)  # type: ignore[arg-type]
+    assert sent == 1000
+    assert sleeps[0] == 7  # remaining = 0 -> wait the reset seconds
+    assert len(sleeps) == 2 and sleeps[1] > 0  # 429 backoff
+    assert len(fake.calls) == 3  # the 429 batch was retried, not skipped
+
+
+def test_push_gives_up_after_repeated_429_keeping_progress() -> None:
+    fake = FakeLB([(10, 1)] + [ListenBrainzError(429, "no")] * 10)
+    progress: list[int] = []
+    with pytest.raises(ListenBrainzError):
+        spotify_history.push_to_listenbrainz(fake, LB_TOKEN, _many(600), progress.append, sleep=lambda s: None)  # type: ignore[arg-type]
+    assert progress == [500]
+
+
+def test_submit_import_uses_import_type_and_reads_headers() -> None:
+    class Resp:
+        status_code = 200
+        headers = {"X-RateLimit-Remaining": "3", "X-RateLimit-Reset": "9"}
+
+    class Sess:
+        def __init__(self) -> None:
+            self.kwargs: dict[str, Any] = {}
+
+        def request(self, method: str, url: str, **kwargs: Any):
+            self.kwargs = {"method": method, "url": url, **kwargs}
+            return Resp()
+
+    sess = Sess()
+    out = ListenBrainzClient(session=sess).submit_import(LB_TOKEN, [{"listened_at": 1}])  # type: ignore[arg-type]
+    assert out == (3, 9)
+    assert sess.kwargs["json"]["listen_type"] == "import"
+    assert sess.kwargs["headers"]["Authorization"] == f"Token {LB_TOKEN}"
+    assert sess.kwargs["url"].endswith("/1/submit-listens")
+
+
+# ----------------------------------------------------------------------------------------------------------
 # Job runner
 # ----------------------------------------------------------------------------------------------------------
 
 
-def _run(db: Database, uid: str, path: Path) -> dict[str, Any]:
+def _run(db: Database, uid: str, path: Path, send: bool, client: Any = None) -> dict[str, Any]:
     job = spotify_history.start_job(uid)
     assert job
-    spotify_history.run_import(db, job, uid, path)
+    spotify_history.run_import(db, job, uid, path, send, client)
     progress = spotify_history.get_job(job, uid)
     assert progress is not None
     return progress
 
 
-def test_job_reports_counts_and_removes_the_upload(db: Database, uid: str, tmp_path: Path) -> None:
+def test_job_import_without_push_ignores_the_flag_gracefully(db: Database, uid: str, tmp_path: Path) -> None:
     path = _write(tmp_path, "h.json", json.dumps(ACCOUNT_ROWS + EXTENDED_ROWS).encode())
-    progress = _run(db, uid, path)
+    fake = FakeLB()
+    progress = _run(db, uid, path, False, fake)
     assert progress["status"] == "completed"
     assert (progress["parsed"], progress["imported"], progress["duplicates"], progress["skipped_short"]) == (2, 2, 0, 2)
-    assert progress["sent_to_listenbrainz"] == 0
+    assert fake.calls == []
     assert not path.exists()
 
 
+def test_job_push_skipped_without_user_token(db: Database, uid: str, tmp_path: Path) -> None:
+    path = _write(tmp_path, "h.json", json.dumps(EXTENDED_ROWS).encode())
+    fake = FakeLB()
+    progress = _run(db, uid, path, True, fake)
+    assert fake.calls == []
+    assert progress["sent_to_listenbrainz"] == 0
+    assert "no ListenBrainz token" in progress["message"]
+
+
+def test_job_push_uses_the_users_token(db: Database, uid: str, tmp_path: Path) -> None:
+    db.upsert_scrobble_config(uid, listenbrainz_token=LB_TOKEN)
+    path = _write(tmp_path, "h.json", json.dumps(EXTENDED_ROWS).encode())
+    fake = FakeLB()
+    progress = _run(db, uid, path, True, fake)
+    assert [c[0] for c in fake.calls] == [LB_TOKEN]
+    assert progress["sent_to_listenbrainz"] == 1
+    assert progress["status"] == "completed"
+
+
 def test_job_fails_cleanly_on_bad_file(db: Database, uid: str, tmp_path: Path) -> None:
-    progress = _run(db, uid, _write(tmp_path, "x.json", b"nope"))
+    progress = _run(db, uid, _write(tmp_path, "x.json", b"nope"), False)
     assert progress["status"] == "failed"
     assert "JSON" in progress["message"]
 

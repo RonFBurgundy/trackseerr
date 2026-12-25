@@ -7,7 +7,8 @@ Reads either export Spotify sends, as a bare JSON file or the ZIP around it:
   ``master_metadata_*`` fields
 
 Plays are stored with ``source='spotify_import'`` and ``skipped`` forward statuses, so the scrobble forwarder (which
-only picks ``pending``/``failed`` rows) never sends them to Last.fm or ListenBrainz by itself.
+only picks ``pending``/``failed`` rows) never sends them to Last.fm or ListenBrainz by itself. An optional,
+explicit push to the user's own ListenBrainz account runs as part of the same job.
 """
 
 from __future__ import annotations
@@ -23,8 +24,9 @@ import zipfile
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
+from trackseerr.clients.scrobbler import ListenBrainzClient, ListenBrainzError
 from trackseerr.library import ARCHIVE_RATIO_MIN_COMPRESSED, MAX_ARCHIVE_RATIO, ArchiveLimitError
 
 logger = logging.getLogger(__name__)
@@ -35,6 +37,9 @@ MAX_ZIP_BYTES = 200 * 1024 * 1024
 MAX_ZIP_MEMBERS = 50
 MAX_ZIP_UNCOMPRESSED_BYTES = 1024 * 1024 * 1024
 MAX_MEMBER_BYTES = 256 * 1024 * 1024
+LB_BATCH_SIZE = 500
+LB_MAX_RATE_WAITS = 5
+LB_MAX_WAIT_SECONDS = 60.0
 JOB_KEEP_SECONDS = 6 * 3600
 
 _MEMBER_NAME = re.compile(
@@ -254,6 +259,60 @@ def invalidate_user_discovery(db: Any, user_id: str) -> None:
 
 
 # --------------------------------------------------------------------------------------------------------------
+# Optional push to the user's own ListenBrainz
+# --------------------------------------------------------------------------------------------------------------
+
+
+def _lb_payload(plays: list[Play]) -> list[dict[str, Any]]:
+    payload: list[dict[str, Any]] = []
+    for play in plays:
+        info: dict[str, Any] = {"submission_client": "TrackSeerr", "music_service": "spotify.com"}
+        if play.spotify_id:
+            info["spotify_id"] = f"https://open.spotify.com/track/{play.spotify_id}"
+        meta: dict[str, Any] = {"artist_name": play.artist, "track_name": play.title, "additional_info": info}
+        if play.album:
+            meta["release_name"] = play.album
+        payload.append({"listened_at": int(play.played_at.timestamp()), "track_metadata": meta})
+    return payload
+
+
+def push_to_listenbrainz(
+    client: ListenBrainzClient,
+    token: str,
+    plays: list[Play],
+    on_progress: Callable[[int], None],
+    sleep: Callable[[float], None] = time.sleep,
+) -> int:
+    """Submit plays as ``listen_type: import`` in batches of 500 with the user's token; returns how many were sent.
+
+    Waits out ``X-RateLimit-Reset`` when the allowance is spent and backs off on 429. A batch is only counted once
+    ListenBrainz accepted it, so a retry resumes at the first unsent batch. Raises ``ListenBrainzError`` when the
+    service keeps refusing; plays sent before that stay sent.
+    """
+    sent = 0
+    for start in range(0, len(plays), LB_BATCH_SIZE):
+        batch = plays[start : start + LB_BATCH_SIZE]
+        waits = 0
+        while True:
+            try:
+                remaining, reset = client.submit_import(token, _lb_payload(batch))
+            except ListenBrainzError as exc:
+                if exc.status != 429 or waits >= LB_MAX_RATE_WAITS:
+                    raise
+                waits += 1
+                delay = min(LB_MAX_WAIT_SECONDS, 5.0 * (2**waits))
+                logger.warning("ListenBrainz import rate limited; waiting %.0fs (wait %d)", delay, waits)
+                sleep(delay)
+                continue
+            break
+        sent += len(batch)
+        on_progress(sent)
+        if remaining is not None and remaining <= 0 and sent < len(plays):
+            sleep(min(LB_MAX_WAIT_SECONDS, float(reset or 1)))
+    return sent
+
+
+# --------------------------------------------------------------------------------------------------------------
 # Background jobs (in memory; a restart forgets them, the stored listens stay)
 # --------------------------------------------------------------------------------------------------------------
 
@@ -321,8 +380,10 @@ def run_import(
     job_id: str,
     user_id: str,
     path: Path,
+    send_to_listenbrainz: bool,
+    client: Optional[ListenBrainzClient] = None,
 ) -> None:
-    """Job body: parse the upload, store the plays and refresh the user's discovery caches."""
+    """Job body: parse the upload, store the plays, refresh discovery, optionally push to ListenBrainz."""
     try:
         try:
             parsed = parse_history_file(path)
@@ -338,7 +399,23 @@ def run_import(
             invalidate_user_discovery(db, user_id)
         except sqlite3.Error as exc:
             logger.warning("Could not refresh discovery caches for %s after a Spotify import: %s", user_id, exc)
-        _finish(job_id, "completed")
+        message: Optional[str] = None
+        token = str((db.get_scrobble_config(user_id) or {}).get("listenbrainz_token") or "").strip()
+        if send_to_listenbrainz and parsed.plays:
+            if not token:
+                message = "Imported here. Nothing was sent to ListenBrainz because no ListenBrainz token is saved."
+            else:
+                try:
+                    push_to_listenbrainz(
+                        client or ListenBrainzClient(timeout=30),
+                        token,
+                        parsed.plays,
+                        lambda n: _update(job_id, sent_to_listenbrainz=n),
+                    )
+                except ListenBrainzError as exc:
+                    logger.warning("Spotify history push to ListenBrainz stopped for %s: %s", user_id, exc)
+                    message = f"Imported here, but sending to ListenBrainz stopped early ({exc.message})."
+        _finish(job_id, "completed", message)
     except HistoryImportError as exc:
         _finish(job_id, "failed", str(exc))
     except sqlite3.Error as exc:
