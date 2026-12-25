@@ -548,6 +548,7 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
         <TracksArtistOutline
           query={query}
           monitoredOnly={monitoredOnly}
+          ownedOnly={ownedOnly}
           status={status}
           statusFilter={statusFilter}
           facets={facets}
