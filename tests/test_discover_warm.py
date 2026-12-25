@@ -142,3 +142,79 @@ def test_warmup_rebuilds_after_version_bump(db: Database, monkeypatch: pytest.Mo
     monkeypatch.setattr(for_me, "SNAPSHOT_VERSION", for_me.SNAPSHOT_VERSION + 1)
     dw.run_discover_warm(db, MagicMock())
     assert built == ["u1"]
+
+
+def _listen(db: Database, uid: str, days_ago: float) -> None:
+    from datetime import datetime, timedelta, timezone
+
+    when = datetime.now(timezone.utc) - timedelta(days=days_ago)
+    db.insert_listen(uid, "Artist", f"Song {uid}", played_at=when)
+
+
+def _fallback(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Builds save a snapshot (like the real thing); every user without personal data has library-fallback taste."""
+    built: list[str] = []
+    maps: list[str] = []
+
+    def fake_build(db, cfg, disc, user, force=False, **k):
+        built.append(user["id"])
+        for_me.save_snapshot(db, user["id"], [{"key": "r", "items": []}], meta={"spotlight_history": ["x"]})
+
+    def fake_map(db, disc, uid, window="365d", config=None):
+        maps.append(uid)
+        taste_map.MbMetadataStore(db).put(taste_map._cache_key(db, uid, window), "taste_map", {"status": "ready", "artists": []}, 600)
+        return True
+
+    monkeypatch.setattr(for_me, "get_or_build", fake_build)
+    monkeypatch.setattr(taste_map, "warm_taste_map", fake_map)
+    monkeypatch.setattr(dw.taste_profile, "profile_source", lambda db, uid: "library")
+    monkeypatch.setattr(dw, "_test_maps", maps, raising=False)
+    return built
+
+
+def test_personal_users_warmed_first(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    for uid in ("a", "b", "c", "d"):
+        _user(db, uid)
+    _listen(db, "d", 1)  # last by name, but the only one with listening data
+    built = _fallback(monkeypatch)
+    dw.run_discover_warm(db, MagicMock())
+    assert built[0] == "d"
+
+
+def test_order_by_recent_activity(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    for uid in ("a", "b", "c"):
+        _user(db, uid)
+    _listen(db, "a", 30)
+    _listen(db, "b", 1)
+    _listen(db, "c", 10)
+    ordered = dw._ordered_candidates(db, db.list_users())
+    assert [c.user["id"] for c in ordered] == ["b", "c", "a"]
+    assert all(c.personal for c in ordered)
+
+
+def test_fallback_users_share_one_build(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    for uid in ("a", "b", "c"):
+        _user(db, uid)
+    built = _fallback(monkeypatch)
+    counts = dw.run_discover_warm(db, MagicMock())
+    assert built == ["a"]  # one real build; b and c got copies
+    assert counts["discover_built"] == 3 and counts["maps_built"] == 3 and counts["failed"] == 0
+    for uid in ("b", "c"):
+        snap = for_me.load_snapshot(db, uid)
+        assert snap is not None and snap["rows"] == [{"key": "r", "items": []}]
+        hit, cached = taste_map.MbMetadataStore(db).get(taste_map._cache_key(db, uid, "365d"))
+        assert hit and cached["status"] == "ready"
+    assert dw._test_maps == ["a"]
+
+
+def test_fallback_share_skipped_for_users_with_feedback(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    for uid in ("a", "b", "c"):
+        _user(db, uid)
+    db.add_discovery_feedback("b", "hide_artist", "Somebody")
+    built = _fallback(monkeypatch)
+    dw.run_discover_warm(db, MagicMock())
+    assert built[0] == "b"  # feedback counts as personal data, so b goes first and builds alone
+    assert sorted(built) == ["a", "b"]  # a built once and shared with c
+    assert for_me.load_snapshot(db, "c") is not None
+    cands = {c.user["id"]: c for c in dw._ordered_candidates(db, db.list_users())}
+    assert not cands["b"].shareable and cands["a"].shareable and cands["c"].shareable

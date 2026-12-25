@@ -6,13 +6,13 @@ import logging
 import sqlite3
 import threading
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Any, Callable, Optional
 
 import httpx
 import requests
 
-from trackseerr import for_me, taste_map
+from trackseerr import for_me, taste_map, taste_profile
 from trackseerr.clients.import_lists.base import ImportListError
 from trackseerr.mb_metadata_store import get_shared_discovery_client
 from trackseerr.read_only import is_read_only, log_blocked
@@ -71,16 +71,127 @@ def _discover_running(user_id: str) -> bool:
         return user_id in for_me._BUILDING
 
 
-def _warm_user(db: Any, config: Any, discovery: Any, user: dict[str, Any], result: WarmResult) -> None:
+_ACTIVITY_SQL = (
+    "SELECT MAX(j) FROM ("
+    "SELECT MAX(julianday(played_at)) AS j FROM user_listens "
+    "WHERE user_id = ?1 AND julianday(played_at) >= julianday('now', '-90 days') "
+    "UNION ALL SELECT MAX(julianday(created_at)) FROM user_discovery_feedback WHERE user_id = ?1 "
+    "UNION ALL SELECT MAX(julianday(created_at)) FROM user_discover_events WHERE user_id = ?1 "
+    "UNION ALL SELECT MAX(julianday(created_at)) FROM user_gem_events WHERE user_id = ?1)"
+)
+_RECENT_LISTENS_SQL = (
+    "SELECT 1 FROM user_listens WHERE user_id = ? AND julianday(played_at) >= julianday('now', '-90 days') LIMIT 1"
+)
+_FEEDBACK_SQL = "SELECT 1 FROM user_discovery_feedback WHERE user_id = ? LIMIT 1"
+_EVENTS_SQL = (
+    "SELECT 1 FROM user_discover_events WHERE user_id = ?1 UNION ALL "
+    "SELECT 1 FROM user_gem_events WHERE user_id = ?1 LIMIT 1"
+)
+
+
+@dataclass
+class _Candidate:
+    user: dict[str, Any]
+    personal: bool
+    shareable: bool  # fallback taste, nothing user-specific baked into the saved rows
+    activity: float
+
+
+def _has_row(db: Any, sql: str, user_id: str) -> bool:
+    with db.reader() as conn:
+        return conn.execute(sql, (user_id,)).fetchone() is not None
+
+
+def _has_personal_data(db: Any, user_id: str) -> bool:
+    """Recorded listens in the last 90 days, a ListenBrainz name, favourites, saved shows or Discover feedback."""
+    cfg = db.get_scrobble_config(user_id) or {}
+    return bool(
+        _has_row(db, _RECENT_LISTENS_SQL, user_id)
+        or str(cfg.get("listenbrainz_username") or "").strip()
+        or db.list_favorite_artists(user_id)
+        or db.list_saved_concert_shows(user_id, from_date=date.today().isoformat())
+        or _has_row(db, _FEEDBACK_SQL, user_id)
+    )
+
+
+def _candidate(db: Any, user: dict[str, Any]) -> _Candidate:
     user_id = str(user["id"])
     try:
-        if not _discover_running(user_id):
-            snap = for_me.load_snapshot(db, user_id)
-            if snap is None or for_me.is_stale(snap):
-                for_me.get_or_build(db, config, discovery, user, force=True)
-                result.discover_built += 1
-        if taste_map.warm_taste_map(db, discovery, user_id, MAP_WINDOW, config):
+        personal = _has_personal_data(db, user_id)
+        with db.reader() as conn:
+            row = conn.execute(_ACTIVITY_SQL, (user_id,)).fetchone()
+        activity = float(row[0]) if row and row[0] is not None else 0.0
+        shareable = False
+        if not personal and not _has_row(db, _EVENTS_SQL, user_id):
+            cfg = db.get_scrobble_config(user_id) or {}
+            has_lastfm = bool(str(cfg.get("lastfm_username") or "").strip())
+            shareable = not has_lastfm and taste_profile.profile_source(db, user_id) == "library"
+    except sqlite3.Error as exc:
+        logger.warning("Discover warm-up could not read activity for user %s: %s", user_id, safe_exc(exc))
+        return _Candidate(user, False, False, 0.0)
+    return _Candidate(user, personal, shareable, activity)
+
+
+def _ordered_candidates(db: Any, users: list[dict[str, Any]]) -> list[_Candidate]:
+    """Enabled users with their own listening data first (most recently active first), then everyone else."""
+    cands = [_candidate(db, u) for u in users if not u.get("disabled")]
+    cands.sort(key=lambda c: (not c.personal, -c.activity))  # stable: name order breaks ties
+    return cands
+
+
+class _SharedBuild:
+    """The first fallback-taste user built in a run; later fallback users copy its Discover rows and taste map."""
+
+    def __init__(self) -> None:
+        self.donor_id: Optional[str] = None
+
+    def share_discover(self, db: Any, user_id: str) -> bool:
+        if self.donor_id is None or _discover_running(user_id):
+            return False
+        donor = for_me.load_snapshot(db, self.donor_id)
+        if donor is None:
+            return False
+        prev = for_me.load_snapshot(db, user_id)
+        prev_hist = ((prev or {}).get("meta") or {}).get("spotlight_history")
+        donor_hist = (donor.get("meta") or {}).get("spotlight_history") or []
+        history = for_me._merge_spotlight_history(list(donor_hist), prev_hist if isinstance(prev_hist, list) else None)
+        for_me.save_snapshot(db, user_id, donor["rows"], meta={"spotlight_history": history})
+        return True
+
+    def share_map(self, db: Any, user_id: str) -> bool:
+        return self.donor_id is not None and taste_map.share_taste_map(db, self.donor_id, user_id, MAP_WINDOW)
+
+
+def _warm_discover(
+    db: Any, config: Any, discovery: Any, cand: _Candidate, shared: _SharedBuild, result: WarmResult
+) -> None:
+    user_id = str(cand.user["id"])
+    if _discover_running(user_id):
+        return
+    snap = for_me.load_snapshot(db, user_id)
+    if snap is not None and not for_me.is_stale(snap):
+        return
+    if cand.shareable and shared.share_discover(db, user_id):
+        result.discover_built += 1
+        return
+    for_me.get_or_build(db, config, discovery, cand.user, force=True)
+    result.discover_built += 1
+    if cand.shareable and shared.donor_id is None:
+        shared.donor_id = user_id
+
+
+def _warm_user(
+    db: Any, config: Any, discovery: Any, cand: _Candidate, shared: _SharedBuild, result: WarmResult
+) -> None:
+    user_id = str(cand.user["id"])
+    try:
+        _warm_discover(db, config, discovery, cand, shared, result)
+        if cand.shareable and shared.share_map(db, user_id):
             result.maps_built += 1
+        elif taste_map.warm_taste_map(db, discovery, user_id, MAP_WINDOW, config):
+            result.maps_built += 1
+            if cand.shareable and shared.donor_id is None:
+                shared.donor_id = user_id
     except _WARM_ERRORS as exc:
         result.failed += 1
         logger.warning("Discover warm-up failed for user %s: %s", user_id, safe_exc(exc))
@@ -89,16 +200,19 @@ def _warm_user(db: Any, config: Any, discovery: Any, user: dict[str, Any], resul
 def run_discover_warm(
     db: Any, config: Any, should_stop: Optional[Callable[[], bool]] = None
 ) -> dict[str, int]:
-    """Warms every enabled user, one at a time. Returns counts (users, discover_built, maps_built, failed)."""
+    """Warms every enabled user, one at a time: people with their own listening first, then the rest.
+
+    Users whose taste falls back to the shared library get one shared build copied to each of them.
+    Returns counts (users, discover_built, maps_built, failed).
+    """
     result = WarmResult()
     discovery = get_shared_discovery_client(db)
-    for user in db.list_users():
-        if user.get("disabled"):
-            continue
+    shared = _SharedBuild()
+    for cand in _ordered_candidates(db, db.list_users()):
         if should_stop is not None and should_stop():
             break
         result.users += 1
-        _warm_user(db, config, discovery, user, result)
+        _warm_user(db, config, discovery, cand, shared, result)
     logger.info("Discover warm-up: %s", result.summary())
     return {
         "users": result.users,

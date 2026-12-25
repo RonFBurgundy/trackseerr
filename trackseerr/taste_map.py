@@ -446,6 +446,28 @@ def warm_taste_map(
     return True
 
 
+def share_taste_map(db: Any, source_user_id: str, target_user_id: str, window: str) -> bool:
+    """Copies one user's cached map to another (library-fallback users share one build); True if it copied.
+
+    Does nothing when the target already has a cached map or is building one, or the source has none.
+    """
+    if window not in WINDOWS:
+        raise ValueError(f"unknown taste map window: {window}")
+    store = MbMetadataStore(db)
+    target_key = _cache_key(db, str(target_user_id), window)
+    hit, cached = store.get(target_key)
+    if hit and isinstance(cached, dict):
+        return False
+    hit, source = store.get(_cache_key(db, str(source_user_id), window))
+    if not hit or not isinstance(source, dict):
+        return False
+    with _BUILDING_LOCK:
+        if (str(target_user_id), window) in _BUILDING:
+            return False
+        store.put(target_key, "taste_map", source, CACHE_TTL_SECONDS)
+    return True
+
+
 def get_taste_map(
     db: Any, discovery: Any, user_id: str, window: str, config: Optional[Any] = None
 ) -> dict[str, Any]:
