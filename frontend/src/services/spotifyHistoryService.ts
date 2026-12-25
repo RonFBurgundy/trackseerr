@@ -19,11 +19,15 @@ export async function createSpotifyHistoryJob(
 }
 
 /** Sends one batch of plays (the JSON body must stay well under 1 MiB). */
-export async function sendSpotifyPlays(jobId: string, plays: CompactPlay[]): Promise<Schema<'SpotifyPlaysResult'>> {
+export async function sendSpotifyPlays(
+  jobId: string,
+  plays: CompactPlay[],
+  batchNo: number
+): Promise<Schema<'SpotifyPlaysResult'>> {
   try {
     return await apiRequest<Schema<'SpotifyPlaysResult'>>(`${BASE}/jobs/${encodeURIComponent(jobId)}/plays`, {
       method: 'POST',
-      body: { plays },
+      body: { plays, batch_no: batchNo },
     });
   } catch (err: unknown) {
     if (err instanceof ApiError && err.status === 413) throw new ApiError(TOO_BIG_MESSAGE, 413);
@@ -38,4 +42,16 @@ export async function finishSpotifyHistoryJob(jobId: string): Promise<SpotifyHis
 
 export async function getSpotifyHistoryJob(jobId: string): Promise<SpotifyHistoryProgress> {
   return apiRequest<SpotifyHistoryProgress>(`${BASE}/${encodeURIComponent(jobId)}`);
+}
+
+/** Best-effort cancel of an import that will not finish (the page may be closing, so the call outlives it). */
+export async function abortSpotifyHistoryJob(jobId: string): Promise<void> {
+  try {
+    await apiRequest<SpotifyHistoryProgress>(`${BASE}/jobs/${encodeURIComponent(jobId)}/abort`, {
+      method: 'POST',
+      keepalive: true,
+    });
+  } catch {
+    // Nothing more to do: a job that is never cancelled is replaced by the next import.
+  }
 }

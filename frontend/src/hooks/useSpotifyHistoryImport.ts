@@ -1,8 +1,9 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { batchPlays, HistoryParseError, parseHistoryFile } from '@/lib/spotifyHistoryParse';
 import type { CompactPlay, ParseProgress } from '@/lib/spotifyHistoryParse';
 import { ApiError, errorMessage } from '@/services/apiClient';
 import {
+  abortSpotifyHistoryJob,
   createSpotifyHistoryJob,
   finishSpotifyHistoryJob,
   getSpotifyHistoryJob,
@@ -25,6 +26,8 @@ export interface UseSpotifyHistoryImportReturn {
   total: number;
   /** Plays skipped on this device as shorter than 30 seconds. */
   skippedShort: number;
+  /** Plays the server refused as unusable. */
+  rejected: number;
   progress: SpotifyHistoryProgress | null;
   upload: (file: File, sendToListenBrainz: boolean) => Promise<void>;
 }
@@ -43,11 +46,11 @@ function retryable(err: unknown): boolean {
 }
 
 /** Sends one batch, retrying a failed attempt up to three times with a growing pause. */
-async function sendBatch(jobId: string, plays: CompactPlay[]): Promise<void> {
+async function sendBatch(jobId: string, plays: CompactPlay[], batchNo: number): Promise<number> {
   for (let attempt = 1; ; attempt += 1) {
     try {
-      await sendSpotifyPlays(jobId, plays);
-      return;
+      const result = await sendSpotifyPlays(jobId, plays, batchNo);
+      return result.rejected;
     } catch (err: unknown) {
       if (attempt >= BATCH_TRIES || !retryable(err)) throw err;
       await sleep(RETRY_BASE_MS * 2 ** (attempt - 1));
@@ -64,7 +67,17 @@ export function useSpotifyHistoryImport(): UseSpotifyHistoryImportReturn {
   const [sent, setSent] = useState<number>(0);
   const [total, setTotal] = useState<number>(0);
   const [skippedShort, setSkippedShort] = useState<number>(0);
+  const [rejected, setRejected] = useState<number>(0);
   const [progress, setProgress] = useState<SpotifyHistoryProgress | null>(null);
+  // The job whose plays are still being sent; cancelled if sending fails or the page goes away.
+  const sendingJob = useRef<string | null>(null);
+
+  useEffect(
+    () => () => {
+      if (sendingJob.current !== null) void abortSpotifyHistoryJob(sendingJob.current);
+    },
+    []
+  );
 
   const upload = useCallback(async (file: File, sendToListenBrainz: boolean): Promise<void> => {
     setError(null);
@@ -73,6 +86,7 @@ export function useSpotifyHistoryImport(): UseSpotifyHistoryImportReturn {
     setSent(0);
     setTotal(0);
     setSkippedShort(0);
+    setRejected(0);
     setStage('reading');
     try {
       const parsed = await parseHistoryFile(file, setReading);
@@ -83,13 +97,19 @@ export function useSpotifyHistoryImport(): UseSpotifyHistoryImportReturn {
       }
       setStage('sending');
       const job = await createSpotifyHistoryJob(sendToListenBrainz, parsed.plays.length);
+      sendingJob.current = job.job_id;
       let done = 0;
+      let refused = 0;
+      let batchNo = 0;
       for (const batch of batchPlays(parsed.plays)) {
-        await sendBatch(job.job_id, batch);
+        refused += await sendBatch(job.job_id, batch, batchNo);
+        batchNo += 1;
         done += batch.length;
         setSent(done);
+        setRejected(refused);
       }
       setStage('finishing');
+      sendingJob.current = null;
       const finished = await finishSpotifyHistoryJob(job.job_id);
       setProgress(finished);
       if (finished.status === 'completed' || finished.status === 'failed') {
@@ -99,6 +119,10 @@ export function useSpotifyHistoryImport(): UseSpotifyHistoryImportReturn {
         setStage('following');
       }
     } catch (err: unknown) {
+      if (sendingJob.current !== null) {
+        void abortSpotifyHistoryJob(sendingJob.current);
+        sendingJob.current = null;
+      }
       setError(err instanceof HistoryParseError ? err.message : errorMessage(err, 'Could not import the file'));
       setStage('idle');
     }
@@ -123,5 +147,5 @@ export function useSpotifyHistoryImport(): UseSpotifyHistoryImportReturn {
 
   usePolling(poll, POLL_MS, stage === 'following' && jobId !== null);
 
-  return { busy: stage !== 'idle', stage, error, reading, sent, total, skippedShort, progress, upload };
+  return { busy: stage !== 'idle', stage, error, reading, sent, total, skippedShort, rejected, progress, upload };
 }

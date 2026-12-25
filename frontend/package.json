@@ -10,6 +10,7 @@
     "gen:api": "node scripts/gen-api.mjs",
     "check:api": "node scripts/gen-api.mjs --check",
     "check:ui": "node scripts/check-ui-guard.mjs",
+    "test:spotify-parse": "node scripts/test-spotify-parse.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

@@ -71,8 +71,10 @@ def _zip_bytes(members: dict[str, Any]) -> bytes:
 @pytest.fixture(autouse=True)
 def _clear_jobs():
     spotify_history._JOBS.clear()
+    spotify_history._BATCH_STARTS.clear()
     yield
     spotify_history._JOBS.clear()
+    spotify_history._BATCH_STARTS.clear()
 
 
 @pytest.fixture
@@ -587,7 +589,11 @@ def test_batch_over_limit_413(db: Database, client_env) -> None:
     headers = _auth(db, config, alice)
     job_id = _start(client, headers)
     rows = [_row(i) for i in range(spotify_history.MAX_BATCH_PLAYS + 1)]
-    assert client.post(f"{JOBS}/{job_id}/plays", headers=headers, json={"plays": rows}).status_code == 413
+    # the schema stops an oversize list at the door; the service guards the same limit for direct callers
+    assert client.post(f"{JOBS}/{job_id}/plays", headers=headers, json={"plays": rows}).status_code == 422
+    with pytest.raises(spotify_history.BatchJobError) as err:
+        spotify_history.add_batch(db, job_id, alice["id"], rows)
+    assert err.value.status == 413
     assert db.list_listens(alice["id"], limit=10) == []
 
 
@@ -639,3 +645,306 @@ def test_batches_dedupe_across_batches(db: Database, client_env) -> None:
     resp = client.post(f"{JOBS}/{job_id}/plays", headers=headers, json={"plays": [_row(1), _row(2)]})
     assert resp.json() == {"accepted": 1, "duplicates": 1, "rejected": 0}
     assert len(db.list_listens(alice["id"], limit=10)) == 3
+
+
+# ----------------------------------------------------------------------------------------------------------
+# Audit fixes: lockout, bad text, caps, retries, races, access
+# ----------------------------------------------------------------------------------------------------------
+
+
+def _alice(db: Database, client_env) -> tuple[TestClient, dict[str, Any], dict[str, str]]:
+    client, config = client_env
+    alice = db.upsert_user("u1", "alice", "a@x.test", is_admin=False)
+    return client, alice, _auth(db, config, alice)
+
+
+def test_new_job_supersedes_abandoned_batch_job(db: Database, client_env) -> None:
+    client, alice, headers = _alice(db, client_env)
+    first = _start(client, headers)
+    second = _start(client, headers)
+    assert second != first
+    old = client.get(f"/api/account/spotify-history/{first}", headers=headers).json()
+    assert old["status"] == "failed" and old["message"] == "Replaced by a new import"
+    assert client.post(f"{JOBS}/{second}/plays", headers=headers, json={"plays": [_row(0)]}).status_code == 200
+    assert client.post(f"{JOBS}/{first}/plays", headers=headers, json={"plays": [_row(1)]}).status_code == 409
+
+
+def test_raw_upload_job_is_not_superseded(db: Database, uid: str) -> None:
+    raw = spotify_history.start_job(uid)
+    assert raw
+    assert spotify_history.start_job(uid, batch=True) is None
+    assert spotify_history.get_job(raw, uid)["status"] == "running"  # type: ignore[index]
+
+
+def test_closing_batch_job_is_not_superseded(db: Database, uid: str) -> None:
+    job_id = spotify_history.start_job(uid, batch=True)
+    assert job_id
+    spotify_history._JOBS[job_id]["closing"] = True
+    assert spotify_history.start_job(uid, batch=True) is None
+
+
+def test_abort_route_owner_only(db: Database, client_env) -> None:
+    client, alice, headers = _alice(db, client_env)
+    _, config = client_env
+    bob = db.upsert_user("u2", "bob", "b@x.test", is_admin=False)
+    job_id = _start(client, headers)
+    assert client.post(f"{JOBS}/{job_id}/abort", headers=_auth(db, config, bob)).status_code == 404
+    assert client.get(f"/api/account/spotify-history/{job_id}", headers=headers).json()["status"] == "running"
+    resp = client.post(f"{JOBS}/{job_id}/abort", headers=headers)
+    assert resp.status_code == 200 and resp.json()["status"] == "failed"
+    assert _start(client, headers)  # no longer blocked
+
+
+def test_lone_surrogate_rejected_not_500(db: Database, client_env) -> None:
+    client, alice, headers = _alice(db, client_env)
+    job_id = _start(client, headers)
+    body = (
+        '{"plays": [' + json.dumps(_row(0)) + ', {"a": "A", "t": "bad\\ud800", '
+        '"p": "2024-03-01T12:00:00+00:00", "ms": 200000}]}'
+    )
+    resp = client.post(
+        f"{JOBS}/{job_id}/plays", headers={**headers, "Content-Type": "application/json"}, content=body.encode()
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {"accepted": 1, "duplicates": 0, "rejected": 1}
+    assert spotify_history._batch_row_to_play(_row(2, a="x\ud800"), datetime.now(timezone.utc) + timedelta(days=1)) is None
+
+
+def test_store_plays_rolls_back_on_error(db: Database, uid: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    good = spotify_history.Play("A", "One", None, datetime(2024, 3, 1, tzinfo=timezone.utc), 200000)
+    bad = spotify_history.Play("A", "Two\ud800", None, datetime(2024, 3, 2, tzinfo=timezone.utc), 200000)
+    with pytest.raises(UnicodeEncodeError):
+        spotify_history.store_plays(db, uid, [good, bad])
+    assert db.list_listens(uid, limit=10) == []
+    assert db.conn.in_transaction is False
+    assert spotify_history.store_plays(db, uid, [good]) == (1, 0)
+
+
+def test_wrong_types_rejected_per_row(db: Database, client_env) -> None:
+    client, alice, headers = _alice(db, client_env)
+    job_id = _start(client, headers)
+    rows = [_row(0), {"a": 5, "t": "x", "p": "2024-03-01T12:00:00+00:00", "ms": 200000}, _row(1, ms="200000"), "junk", _row(2, l=7)]
+    resp = client.post(f"{JOBS}/{job_id}/plays", headers=headers, json={"plays": rows})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["rejected"] == 3 and resp.json()["accepted"] == 2
+
+
+def test_job_play_cap(db: Database, uid: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(spotify_history, "MAX_JOB_PLAYS", 3)
+    job_id = spotify_history.start_job(uid, batch=True)
+    assert job_id
+    assert spotify_history.add_batch(db, job_id, uid, [_row(0), _row(1)])["accepted"] == 2
+    with pytest.raises(spotify_history.BatchJobError) as err:
+        spotify_history.add_batch(db, job_id, uid, [_row(2), _row(3)])
+    assert err.value.status == 413 and "larger than TrackSeerr accepts" in err.value.message
+    assert len(db.list_listens(uid, limit=10)) == 2
+
+
+def test_job_call_cap(db: Database, uid: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(spotify_history, "MAX_JOB_CALLS", 2)
+    job_id = spotify_history.start_job(uid, batch=True)
+    assert job_id
+    spotify_history.add_batch(db, job_id, uid, [_row(0)])
+    spotify_history.add_batch(db, job_id, uid, [_row(1)])
+    with pytest.raises(spotify_history.BatchJobError) as err:
+        spotify_history.add_batch(db, job_id, uid, [_row(2)])
+    assert err.value.status == 413
+
+
+def test_daily_job_limit(db: Database, client_env) -> None:
+    client, alice, headers = _alice(db, client_env)
+    for _ in range(spotify_history.MAX_JOBS_PER_DAY):
+        _start(client, headers)
+    resp = client.post(JOBS, headers=headers, json={"send_to_listenbrainz": False, "total_plays": 1})
+    assert resp.status_code == 429
+    spotify_history._BATCH_STARTS[alice["id"]] = [time.time() - 25 * 3600] * 3
+    assert _start(client, headers)
+
+
+def test_lb_push_reads_rows_from_db(db: Database, uid: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(db, "get_scrobble_config", lambda user_id: {"listenbrainz_token": LB_TOKEN})
+    monkeypatch.setattr(spotify_history, "LB_BATCH_SIZE", 2)
+    sent: list[list[dict[str, Any]]] = []
+
+    class FakeClient:
+        def submit_import(self, token: str, payload: list[dict[str, Any]]) -> tuple[None, None]:
+            sent.append(payload)
+            return None, None
+
+    job_id = spotify_history.start_job(uid, batch=True, send_to_listenbrainz=True)
+    assert job_id
+    spotify_history.add_batch(db, job_id, uid, [_row(i) for i in range(5)])
+    assert "lb_plays" not in spotify_history._JOBS[job_id]
+    spotify_history.finish_batch(db, job_id, uid, client=FakeClient())  # type: ignore[arg-type]
+    for _ in range(100):
+        progress = spotify_history.get_job(job_id, uid)
+        if progress and progress["status"] == "completed":
+            break
+        time.sleep(0.05)
+    assert progress and progress["sent_to_listenbrainz"] == 5
+    assert [len(p) for p in sent] == [2, 2, 1]
+
+
+def test_retried_batch_idempotent_and_pushed(db: Database, uid: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(db, "get_scrobble_config", lambda user_id: {"listenbrainz_token": LB_TOKEN})
+    sent: list[Any] = []
+
+    class FakeClient:
+        def submit_import(self, token: str, payload: list[dict[str, Any]]) -> tuple[None, None]:
+            sent.extend(payload)
+            return None, None
+
+    job_id = spotify_history.start_job(uid, batch=True, send_to_listenbrainz=True)
+    assert job_id
+    first = spotify_history.add_batch(db, job_id, uid, [_row(0), _row(1)], batch_no=0)
+    again = spotify_history.add_batch(db, job_id, uid, [_row(0), _row(1)], batch_no=0)
+    assert first == again == {"accepted": 2, "duplicates": 0, "rejected": 0}
+    assert spotify_history.get_job(job_id, uid)["imported"] == 2  # type: ignore[index]
+    spotify_history.finish_batch(db, job_id, uid, client=FakeClient())  # type: ignore[arg-type]
+    for _ in range(100):
+        progress = spotify_history.get_job(job_id, uid)
+        if progress and progress["status"] == "completed":
+            break
+        time.sleep(0.05)
+    assert len(sent) == 2
+
+
+def test_failed_first_attempt_then_retry_still_pushed(db: Database, uid: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The first attempt stored the rows but its answer was lost; the retry sees duplicates yet they are pushed."""
+    monkeypatch.setattr(db, "get_scrobble_config", lambda user_id: {"listenbrainz_token": LB_TOKEN})
+    sent: list[Any] = []
+
+    class FakeClient:
+        def submit_import(self, token: str, payload: list[dict[str, Any]]) -> tuple[None, None]:
+            sent.extend(payload)
+            return None, None
+
+    job_id = spotify_history.start_job(uid, batch=True, send_to_listenbrainz=True)
+    assert job_id
+    spotify_history.add_batch(db, job_id, uid, [_row(0)])  # no batch_no: client lost the answer
+    assert spotify_history.add_batch(db, job_id, uid, [_row(0), _row(1)])["duplicates"] == 1
+    spotify_history.finish_batch(db, job_id, uid, client=FakeClient())  # type: ignore[arg-type]
+    for _ in range(100):
+        progress = spotify_history.get_job(job_id, uid)
+        if progress and progress["status"] == "completed":
+            break
+        time.sleep(0.05)
+    assert len(sent) == 2
+
+
+def test_batch_after_finish_409(db: Database, client_env) -> None:
+    client, alice, headers = _alice(db, client_env)
+    job_id = _start(client, headers)
+    client.post(f"{JOBS}/{job_id}/plays", headers=headers, json={"plays": [_row(0)]})
+    assert client.post(f"{JOBS}/{job_id}/finish", headers=headers).status_code == 200
+    assert client.post(f"{JOBS}/{job_id}/plays", headers=headers, json={"plays": [_row(1)]}).status_code == 409
+
+
+def test_double_finish_409(db: Database, client_env) -> None:
+    client, alice, headers = _alice(db, client_env)
+    job_id = _start(client, headers)
+    assert client.post(f"{JOBS}/{job_id}/finish", headers=headers).status_code == 200
+    assert client.post(f"{JOBS}/{job_id}/finish", headers=headers).status_code == 409
+
+
+def test_closing_flag_blocks_batches_and_finish(db: Database, uid: str) -> None:
+    job_id = spotify_history.start_job(uid, batch=True)
+    assert job_id
+    spotify_history._JOBS[job_id]["closing"] = True
+    for call in (
+        lambda: spotify_history.add_batch(db, job_id, uid, [_row(0)]),
+        lambda: spotify_history.finish_batch(db, job_id, uid),
+    ):
+        with pytest.raises(spotify_history.BatchJobError) as err:
+            call()
+        assert err.value.status == 409
+
+
+def test_finish_waits_for_inflight_batch_before_invalidating(db: Database, uid: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    order: list[str] = []
+    real_store = spotify_history.store_plays
+
+    def slow_store(*args: Any, **kwargs: Any) -> tuple[int, int]:
+        time.sleep(0.3)
+        result = real_store(*args, **kwargs)
+        order.append("stored")
+        return result
+
+    monkeypatch.setattr(spotify_history, "store_plays", slow_store)
+    monkeypatch.setattr(spotify_history, "invalidate_user_discovery", lambda _db, _u: order.append("invalidated"))
+    job_id = spotify_history.start_job(uid, batch=True)
+    assert job_id
+    import threading
+
+    t = threading.Thread(target=lambda: spotify_history.add_batch(db, job_id, uid, [_row(0)]))
+    t.start()
+    time.sleep(0.1)
+    spotify_history.finish_batch(db, job_id, uid)
+    t.join()
+    assert order == ["stored", "invalidated"]
+
+
+def test_unauthenticated_401(client_env) -> None:
+    client, _ = client_env
+    assert client.post(JOBS, json={"send_to_listenbrainz": False, "total_plays": 1}).status_code == 401
+    assert client.post(f"{JOBS}/x/plays", json={"plays": []}).status_code == 401
+    assert client.post(f"{JOBS}/x/finish").status_code == 401
+    assert client.post(f"{JOBS}/x/abort").status_code == 401
+
+
+def test_api_key_without_user_403(db: Database, client_env) -> None:
+    client, config = client_env
+    headers = {"X-Api-Key": db.get_api_key()}
+    for resp in (
+        client.post(JOBS, headers=headers, json={"send_to_listenbrainz": False, "total_plays": 1}),
+        client.post(f"{JOBS}/x/plays", headers=headers, json={"plays": []}),
+        client.post(f"{JOBS}/x/finish", headers=headers),
+        client.post(f"{JOBS}/x/abort", headers=headers),
+    ):
+        assert resp.status_code == 403, resp.text
+
+
+def test_read_only_403_batch_routes(db: Database, client_env, monkeypatch: pytest.MonkeyPatch) -> None:
+    client, alice, headers = _alice(db, client_env)
+    job_id = _start(client, headers)
+    monkeypatch.setenv("READ_ONLY", "1")
+    assert client.post(JOBS, headers=headers, json={"send_to_listenbrainz": False, "total_plays": 1}).status_code == 403
+    assert client.post(f"{JOBS}/{job_id}/plays", headers=headers, json={"plays": [_row(0)]}).status_code == 403
+    assert client.post(f"{JOBS}/{job_id}/finish", headers=headers).status_code == 403
+    assert client.post(f"{JOBS}/{job_id}/abort", headers=headers).status_code == 403
+    assert db.list_listens(alice["id"], limit=10) == []
+
+
+def test_finish_other_users_job_404(db: Database, client_env) -> None:
+    client, alice, headers = _alice(db, client_env)
+    _, config = client_env
+    bob = db.upsert_user("u2", "bob", "b@x.test", is_admin=False)
+    job_id = _start(client, headers)
+    assert client.post(f"{JOBS}/{job_id}/finish", headers=_auth(db, config, bob)).status_code == 404
+    assert client.get(f"/api/account/spotify-history/{job_id}", headers=headers).json()["status"] == "running"
+
+
+def test_lb_push_uses_own_token_only(db: Database, uid: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    other = db.upsert_user("u2", "bob", "b@x.test", is_admin=False)["id"]
+    tokens = {uid: LB_TOKEN, other: "BOBTOKEN"}
+    monkeypatch.setattr(db, "get_scrobble_config", lambda user_id: {"listenbrainz_token": tokens[user_id]})
+    seen: list[tuple[str, int]] = []
+
+    class FakeClient:
+        def submit_import(self, token: str, payload: list[dict[str, Any]]) -> tuple[None, None]:
+            seen.append((token, len(payload)))
+            return None, None
+
+    job_a = spotify_history.start_job(uid, batch=True, send_to_listenbrainz=True)
+    job_b = spotify_history.start_job(other, batch=True, send_to_listenbrainz=False)
+    assert job_a and job_b
+    spotify_history.add_batch(db, job_a, uid, [_row(0), _row(1)])
+    spotify_history.add_batch(db, job_b, other, [_row(5), _row(6), _row(7)])
+    spotify_history.finish_batch(db, job_a, uid, client=FakeClient())  # type: ignore[arg-type]
+    spotify_history.finish_batch(db, job_b, other, client=FakeClient())  # type: ignore[arg-type]
+    for _ in range(100):
+        progress = spotify_history.get_job(job_a, uid)
+        if progress and progress["status"] == "completed":
+            break
+        time.sleep(0.05)
+    assert seen == [(LB_TOKEN, 2)]

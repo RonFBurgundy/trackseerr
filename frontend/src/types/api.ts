@@ -688,6 +688,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/account/spotify-history/jobs/{job_id}/abort": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Abort Spotify History Job
+         * @description Cancel one of the caller's own open batch imports so a failed upload does not block the next one.
+         */
+        post: operations["abort_spotify_history_job_api_account_spotify_history_jobs__job_id__abort_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/account/spotify-history/jobs/{job_id}/finish": {
         parameters: {
             query?: never;
@@ -17470,25 +17490,17 @@ export interface components {
             total_plays: number;
         };
         /**
-         * SpotifyPlayRow
-         * @description One play parsed on the device: artist, title, album, start time (ISO, UTC) and milliseconds played.
+         * SpotifyPlaysBatch
+         * @description Rows are checked one by one on the server (a bad row is counted as rejected, not a failed request).
+         *
+         *     Each row: ``a`` artist, ``t`` title, ``l`` album, ``p`` start time (ISO, UTC), ``ms`` milliseconds played.
+         *     ``batch_no`` numbers the batch so a retried call is not stored twice.
          */
-        SpotifyPlayRow: {
-            /** A */
-            a?: string | null;
-            /** L */
-            l?: string | null;
-            /** Ms */
-            ms?: number | null;
-            /** P */
-            p?: string | null;
-            /** T */
-            t?: string | null;
-        };
-        /** SpotifyPlaysBatch */
         SpotifyPlaysBatch: {
+            /** Batch No */
+            batch_no?: number | null;
             /** Plays */
-            plays: components["schemas"]["SpotifyPlayRow"][];
+            plays: unknown[];
         };
         /** SpotifyPlaysResult */
         SpotifyPlaysResult: {
@@ -19948,6 +19960,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SpotifyHistoryJob"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    abort_spotify_history_job_api_account_spotify_history_jobs__job_id__abort_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpotifyHistoryProgress"];
                 };
             };
             /** @description Validation Error */

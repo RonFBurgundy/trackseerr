@@ -67,6 +67,19 @@ assert.equal(lib.isHistoryMember('a/b/endsong_0.json'), true);
 assert.equal(lib.isHistoryMember('Streaming_History_Video_1.json'), false);
 assert.equal(lib.isHistoryMember('Playlist1.json'), false);
 
+// parity with the server: huge ms, pre-2006, future, exponent strings and bad dates are dropped
+const odd = [
+  { endTime: '2024-03-01 12:10', artistName: 'A', trackName: 'TooLong', msPlayed: 86400001 },
+  { endTime: '2005-03-01 12:10', artistName: 'A', trackName: 'Old', msPlayed: 200000 },
+  { endTime: '2999-03-01 12:10', artistName: 'A', trackName: 'Future', msPlayed: 200000 },
+  { endTime: '2024-03-01 12:10', artistName: 'A', trackName: 'Exp', msPlayed: '2e5' },
+  { endTime: '+275760-09-13T00:00:00Z', artistName: 'A', trackName: 'Edge', msPlayed: 200000 },
+  { endTime: 'garbage', artistName: 'A', trackName: 'Bad', msPlayed: 200000 },
+  { endTime: '2024-03-01 12:10', artistName: 'A', trackName: 'Text', msPlayed: '200000' },
+];
+out = await lib.parseHistoryFile(asFile('StreamingHistory_music_1.json', JSON.stringify(odd)));
+assert.deepEqual(out.plays.map((p) => p.t), ['Text']);
+
 // batching stays under the byte and row limits
 const many = Array.from({ length: 12000 }, (_, i) => ({ a: 'Artist ' + i, t: 'Title '.repeat(20) + i, l: 'Album', p: '2024-03-01T12:06:40Z', ms: 200000 }));
 const batches = lib.batchPlays(many);

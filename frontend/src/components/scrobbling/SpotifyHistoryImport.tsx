@@ -94,12 +94,14 @@ export const SpotifyHistoryImport: React.FC<SpotifyHistoryImportProps> = ({ idPr
               ? 'Finishing up.'
               : `Sending. ${n(imp.sent)} of ${n(imp.total)} plays.`}
             {imp.skippedShort > 0 ? ` ${n(imp.skippedShort)} skipped as too short.` : ''}
+            {imp.rejected > 0 ? ` ${n(imp.rejected)} could not be used.` : ''}
           </div>
         </div>
       )}
       {p && (
         <div className="text-xs font-mono text-neutral-300" role="status">
           {progressText(p)}
+          {imp.rejected > 0 ? ` ${n(imp.rejected)} could not be used.` : ''}
           {p.message ? ` ${p.message}` : ''}
         </div>
       )}

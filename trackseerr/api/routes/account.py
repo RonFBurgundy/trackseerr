@@ -921,12 +921,15 @@ def create_spotify_history_job(
 ) -> dict[str, str]:
     """Start an import whose plays the browser parsed itself and sends in small batches."""
     _refuse_read_only(config)
-    job_id = spotify_history.start_job(
-        str(current_user["id"]),
-        batch=True,
-        send_to_listenbrainz=body.send_to_listenbrainz,
-        total_plays=body.total_plays,
-    )
+    try:
+        job_id = spotify_history.start_job(
+            str(current_user["id"]),
+            batch=True,
+            send_to_listenbrainz=body.send_to_listenbrainz,
+            total_plays=body.total_plays,
+        )
+    except spotify_history.BatchJobError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.message) from exc
     if job_id is None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="An import is already running for your account.")
     return {"job_id": job_id}
@@ -942,9 +945,8 @@ def add_spotify_history_plays(
 ) -> dict[str, int]:
     """One batch of device-parsed plays (at most 5,000); bad rows are counted as rejected, not stored."""
     _refuse_read_only(config)
-    rows = [row.model_dump() for row in body.plays]
     try:
-        return spotify_history.add_batch(db, job_id, str(current_user["id"]), rows)
+        return spotify_history.add_batch(db, job_id, str(current_user["id"]), body.plays, body.batch_no)
     except spotify_history.BatchJobError as exc:
         raise HTTPException(status_code=exc.status, detail=exc.message) from exc
     except sqlite3.Error as exc:
@@ -963,6 +965,20 @@ def finish_spotify_history_job(
     _refuse_read_only(config)
     try:
         return spotify_history.finish_batch(db, job_id, str(current_user["id"]))
+    except spotify_history.BatchJobError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.message) from exc
+
+
+@router.post("/spotify-history/jobs/{job_id}/abort", response_model=SpotifyHistoryProgress, response_model_exclude_unset=True)
+def abort_spotify_history_job(
+    job_id: str,
+    config: Config = Depends(get_config),
+    current_user: dict[str, Any] = Depends(account_user_or_acting_key),
+) -> dict[str, Any]:
+    """Cancel one of the caller's own open batch imports so a failed upload does not block the next one."""
+    _refuse_read_only(config)
+    try:
+        return spotify_history.abort_job(job_id, str(current_user["id"]))
     except spotify_history.BatchJobError as exc:
         raise HTTPException(status_code=exc.status, detail=exc.message) from exc
 

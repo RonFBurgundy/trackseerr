@@ -6,7 +6,12 @@
 
 export const MIN_PLAY_MS = 30_000;
 /** A single history file larger than this is refused (a real one is a few tens of MB at most). */
-export const MAX_MEMBER_BYTES = 128 * 1024 * 1024;
+export const MAX_MEMBER_BYTES = 48 * 1024 * 1024;
+/** Same limits the server applies to a batch row. */
+export const MAX_MS_PLAYED = 86_400_000;
+const MIN_PLAYED_AT_MS = Date.UTC(2006, 0, 1);
+const DAY_MS = 86_400_000;
+const INTEGER_TEXT = /^\s*[+-]?\d+\s*$/;
 const READ_CHUNK_BYTES = 1024 * 1024;
 
 /** One play on the wire: artist, title, album, start time (ISO, UTC) and milliseconds played. */
@@ -56,7 +61,9 @@ function clean(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
+/** Like the server: numbers are truncated, strings count only when they are plain whole numbers ("1e5" is not). */
 function toMs(value: unknown): number {
+  if (typeof value === 'string' && !INTEGER_TEXT.test(value)) return 0;
   const n = typeof value === 'string' ? Number(value) : value;
   if (typeof n !== 'number' || !Number.isFinite(n)) return 0;
   return Math.max(0, Math.trunc(n));
@@ -94,7 +101,14 @@ export function rowToPlay(row: Record<string, unknown>): { play: CompactPlay | n
   }
   if (!title || !artist || ended === null) return { play: null, short: false };
   if (ms < MIN_PLAY_MS) return { play: null, short: true };
-  const started = new Date(ended - ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
+  if (ms > MAX_MS_PLAYED) return { play: null, short: false };
+  const startedMs = ended - ms;
+  if (!Number.isFinite(startedMs) || startedMs < MIN_PLAYED_AT_MS || startedMs > Date.now() + DAY_MS) {
+    return { play: null, short: false };
+  }
+  const date = new Date(startedMs);
+  if (Number.isNaN(date.getTime())) return { play: null, short: false };
+  const started = date.toISOString().replace(/\.\d{3}Z$/, 'Z');
   return { play: { a: artist, t: title, l: album, p: started, ms }, short: false };
 }
 
@@ -210,7 +224,7 @@ export async function parseHistoryFile(
   if (await looksLikeZip(file)) {
     await parseZip(file, out, onProgress);
   } else {
-    if (file.size > MAX_MEMBER_BYTES) throw new HistoryParseError('That file is too big to read here.');
+    if (file.size > MAX_MEMBER_BYTES) throw new HistoryParseError('This file is too large to read on this device.');
     addJsonText(await file.text(), out);
     onProgress({ filesRead: out.filesRead, playsFound: out.plays.length });
   }

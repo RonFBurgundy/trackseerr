@@ -24,7 +24,7 @@ import zipfile
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Iterable, Iterator, Optional
 
 from trackseerr.clients.scrobbler import ListenBrainzClient, ListenBrainzError
 from trackseerr.library import ARCHIVE_RATIO_MIN_COMPRESSED, MAX_ARCHIVE_RATIO, ArchiveLimitError
@@ -98,7 +98,7 @@ def _parse_time(value: Any) -> Optional[datetime]:
 def _ms(value: Any) -> int:
     try:
         return max(0, int(value))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 0
 
 
@@ -243,7 +243,8 @@ def store_plays(
                 else:
                     duplicates += 1
             db.conn.commit()
-        except sqlite3.Error:
+        except Exception:
+            logger.exception("Storing Spotify plays for %s failed; rolling back", uid)
             db.conn.rollback()
             raise
     return imported, duplicates
@@ -284,6 +285,50 @@ def _lb_payload(plays: list[Play]) -> list[dict[str, Any]]:
     return payload
 
 
+def _submit_with_backoff(
+    client: ListenBrainzClient, token: str, batch: list[Play], sleep: Callable[[float], None]
+) -> tuple[Optional[int], Optional[float]]:
+    """Submit one batch, backing off on 429; raises ``ListenBrainzError`` when the service keeps refusing."""
+    waits = 0
+    while True:
+        try:
+            return client.submit_import(token, _lb_payload(batch))
+        except ListenBrainzError as exc:
+            if exc.status != 429 or waits >= LB_MAX_RATE_WAITS:
+                raise
+            waits += 1
+            delay = min(LB_MAX_WAIT_SECONDS, 5.0 * (2**waits))
+            logger.warning("ListenBrainz import rate limited; waiting %.0fs (wait %d)", delay, waits)
+            sleep(delay)
+
+
+def push_pages(
+    client: ListenBrainzClient,
+    token: str,
+    pages: Iterable[list[Play]],
+    on_progress: Callable[[int], None],
+    sleep: Callable[[float], None] = time.sleep,
+) -> int:
+    """Submit pages of plays (each at most 500) as ``listen_type: import``; returns how many were sent.
+
+    Waits out ``X-RateLimit-Reset`` when the allowance is spent and backs off on 429. A page is only counted once
+    ListenBrainz accepted it. Raises ``ListenBrainzError`` when the service keeps refusing; plays sent before that
+    stay sent.
+    """
+    sent = 0
+    wait: Optional[float] = None
+    for batch in pages:
+        if wait is not None:
+            sleep(wait)
+            wait = None
+        remaining, reset = _submit_with_backoff(client, token, batch, sleep)
+        sent += len(batch)
+        on_progress(sent)
+        if remaining is not None and remaining <= 0:
+            wait = min(LB_MAX_WAIT_SECONDS, float(reset or 1))
+    return sent
+
+
 def push_to_listenbrainz(
     client: ListenBrainzClient,
     token: str,
@@ -291,33 +336,9 @@ def push_to_listenbrainz(
     on_progress: Callable[[int], None],
     sleep: Callable[[float], None] = time.sleep,
 ) -> int:
-    """Submit plays as ``listen_type: import`` in batches of 500 with the user's token; returns how many were sent.
-
-    Waits out ``X-RateLimit-Reset`` when the allowance is spent and backs off on 429. A batch is only counted once
-    ListenBrainz accepted it, so a retry resumes at the first unsent batch. Raises ``ListenBrainzError`` when the
-    service keeps refusing; plays sent before that stay sent.
-    """
-    sent = 0
-    for start in range(0, len(plays), LB_BATCH_SIZE):
-        batch = plays[start : start + LB_BATCH_SIZE]
-        waits = 0
-        while True:
-            try:
-                remaining, reset = client.submit_import(token, _lb_payload(batch))
-            except ListenBrainzError as exc:
-                if exc.status != 429 or waits >= LB_MAX_RATE_WAITS:
-                    raise
-                waits += 1
-                delay = min(LB_MAX_WAIT_SECONDS, 5.0 * (2**waits))
-                logger.warning("ListenBrainz import rate limited; waiting %.0fs (wait %d)", delay, waits)
-                sleep(delay)
-                continue
-            break
-        sent += len(batch)
-        on_progress(sent)
-        if remaining is not None and remaining <= 0 and sent < len(plays):
-            sleep(min(LB_MAX_WAIT_SECONDS, float(reset or 1)))
-    return sent
+    """Submit plays in batches of 500 with the user's token; see ``push_pages``."""
+    pages = (plays[start : start + LB_BATCH_SIZE] for start in range(0, len(plays), LB_BATCH_SIZE))
+    return push_pages(client, token, pages, on_progress, sleep)
 
 
 # --------------------------------------------------------------------------------------------------------------
@@ -326,6 +347,14 @@ def push_to_listenbrainz(
 
 _JOBS: dict[str, dict[str, Any]] = {}
 _JOBS_LOCK = threading.Lock()
+_JOBS_COND = threading.Condition(_JOBS_LOCK)
+# When each user last started a batch job (jobs are forgotten after a few hours; the daily limit is not).
+_BATCH_STARTS: dict[str, list[float]] = {}
+
+MAX_JOB_PLAYS = 1_000_000
+MAX_JOB_CALLS = 300
+MAX_JOBS_PER_DAY = 3
+DAY_SECONDS = 24 * 3600
 
 
 def _new_progress() -> dict[str, Any]:
@@ -341,14 +370,26 @@ def _new_progress() -> dict[str, Any]:
     }
 
 
+def _check_daily_limit(user_id: str, now: float) -> list[float]:
+    """The user's batch-job start times in the last day; raises a 429 ``BatchJobError`` at the limit."""
+    starts = [t for t in _BATCH_STARTS.get(user_id, []) if now - t < DAY_SECONDS]
+    _BATCH_STARTS[user_id] = starts
+    if len(starts) >= MAX_JOBS_PER_DAY:
+        raise BatchJobError(429, "You have started too many imports today. Try again tomorrow.")
+    return starts
+
+
 def start_job(
     user_id: str, *, batch: bool = False, send_to_listenbrainz: bool = False, total_plays: int = 0
 ) -> Optional[str]:
     """Register a new job for the user; None when they already have one running.
 
     ``batch`` jobs take plays parsed on the user's device (see ``add_batch``/``finish_batch``) instead of a raw upload.
+    A new batch job replaces the user's own open batch job (a failed or abandoned upload must not lock them out for
+    hours), but never one that is finishing or pushing, and never a raw-upload job.
     """
     now = time.time()
+    uid = str(user_id)
     with _JOBS_LOCK:
         for jid in [j for j, v in _JOBS.items() if v["finished"] and now - v["finished"] > JOB_KEEP_SECONDS]:
             del _JOBS[jid]
@@ -356,19 +397,33 @@ def start_job(
             if not v["finished"] and now - v.get("started", now) > JOB_STALE_SECONDS:
                 v["progress"].update(status="failed", message="Import timed out")
                 v["finished"] = now
-        if any(v["user_id"] == str(user_id) and not v["finished"] for v in _JOBS.values()):
-            return None
+        starts = _check_daily_limit(uid, now) if batch else []
+        for v in _JOBS.values():
+            if v["user_id"] != uid or v["finished"]:
+                continue
+            if not (batch and v["batch"] and not v["closing"]):
+                return None
+            v["progress"].update(status="failed", message="Replaced by a new import")
+            v["finished"] = now
+        if batch:
+            starts.append(now)
         job_id = uuid.uuid4().hex
         progress = _new_progress()
         progress["total_plays"] = max(0, int(total_plays))
         _JOBS[job_id] = {
-            "user_id": str(user_id),
+            "user_id": uid,
             "finished": 0.0,
             "started": now,
             "progress": progress,
             "batch": batch,
             "send_to_listenbrainz": bool(send_to_listenbrainz),
-            "lb_plays": [],
+            "closing": False,
+            "inflight": 0,
+            "calls": 0,
+            "accepted_total": 0,
+            "batch_results": {},
+            "reserved": set(),
+            "min_id": None,
         }
         return job_id
 
@@ -479,15 +534,30 @@ class BatchJobError(Exception):
         self.message = message
 
 
-def _batch_row_to_play(row: dict[str, Any], latest: datetime) -> Optional[Play]:
+def _encodable(*values: Optional[str]) -> bool:
+    """False when any string holds a lone surrogate (it cannot be stored as UTF-8)."""
+    try:
+        for value in values:
+            if value is not None:
+                value.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def _batch_row_to_play(row: Any, latest: datetime) -> Optional[Play]:
+    """One wire row to a play, or None when anything about it is wrong (wrong types included)."""
+    if not isinstance(row, dict):
+        return None
     artist = _clean(row.get("a"))
     title = _clean(row.get("t"))
-    album_raw = row.get("l")
-    album = _clean(album_raw) or None
+    album = _clean(row.get("l")) or None
     ms = row.get("ms")
     if not artist or not title or len(artist) > MAX_TEXT_LEN or len(title) > MAX_TEXT_LEN:
         return None
     if album is not None and len(album) > MAX_TEXT_LEN:
+        return None
+    if not _encodable(artist, title, album):
         return None
     if not isinstance(ms, int) or isinstance(ms, bool) or ms < MIN_PLAY_MS or ms > MAX_MS_PLAYED:
         return None
@@ -506,74 +576,166 @@ def _owned_open_batch_job(job_id: str, user_id: str) -> dict[str, Any]:
         raise BatchJobError(409, "This import does not take plays in batches.")
     if job["finished"]:
         raise BatchJobError(409, "This import is already finished.")
+    if job["closing"]:
+        raise BatchJobError(409, "This import is already finishing.")
     return job
 
 
-def add_batch(db: Any, job_id: str, user_id: str, rows: list[dict[str, Any]]) -> dict[str, int]:
-    """Validate and store one batch of device-parsed plays; returns ``{accepted, duplicates, rejected}``."""
-    if len(rows) > MAX_BATCH_PLAYS:
-        raise BatchJobError(413, f"Send at most {MAX_BATCH_PLAYS:,} plays at a time.")
-    with _JOBS_LOCK:
-        _owned_open_batch_job(job_id, user_id)
-    latest = datetime.now(timezone.utc) + timedelta(days=1)
-    plays: list[Play] = []
-    for row in rows:
-        play = _batch_row_to_play(row, latest) if isinstance(row, dict) else None
-        if play is not None:
-            plays.append(play)
-    rejected = len(rows) - len(plays)
-    new_plays: list[Play] = []
-    accepted, duplicates = store_plays(db, user_id, plays, new_plays)
+def _reserve_batch(
+    job_id: str, user_id: str, batch_no: Optional[int]
+) -> tuple[dict[str, Any], Optional[dict[str, int]]]:
+    """Claim a batch call; returns the job and, for a repeated ``batch_no``, the original result to answer with."""
     with _JOBS_LOCK:
         job = _owned_open_batch_job(job_id, user_id)
+        if batch_no is not None:
+            if batch_no in job["batch_results"]:
+                return job, dict(job["batch_results"][batch_no])
+            if batch_no in job["reserved"]:
+                raise BatchJobError(429, "That batch is still being saved. Try again in a moment.")
+        if job["calls"] >= MAX_JOB_CALLS:
+            raise BatchJobError(413, "This import is larger than TrackSeerr accepts")
+        job["calls"] += 1
+        job["inflight"] += 1
+        if batch_no is not None:
+            job["reserved"].add(batch_no)
+        return job, None
+
+
+def _job_start_id(db: Any, job: dict[str, Any]) -> None:
+    """Remember the newest listen id before the job's first insert, so its rows can be found again by id."""
+    if not job["send_to_listenbrainz"] or job["min_id"] is not None:
+        return
+    with db._lock:
+        row = db.conn.execute("SELECT COALESCE(MAX(id), 0) FROM user_listens").fetchone()
+    job["min_id"] = int(row[0])
+
+
+def _store_batch(db: Any, job: dict[str, Any], user_id: str, rows: list[Any]) -> dict[str, int]:
+    latest = datetime.now(timezone.utc) + timedelta(days=1)
+    plays = [p for p in (_batch_row_to_play(row, latest) for row in rows) if p is not None]
+    with _JOBS_LOCK:
+        if job["accepted_total"] + len(plays) > MAX_JOB_PLAYS:
+            raise BatchJobError(413, "This import is larger than TrackSeerr accepts")
+        _job_start_id(db, job)
+    accepted, duplicates = store_plays(db, user_id, plays)
+    with _JOBS_LOCK:
         progress = job["progress"]
         progress["parsed"] += len(plays)
         progress["imported"] += accepted
         progress["duplicates"] += duplicates
+        job["accepted_total"] += len(plays)
         job["started"] = time.time()  # activity keeps a long upload from being timed out as stale
-        if job["send_to_listenbrainz"]:
-            job["lb_plays"].extend(new_plays)
-    return {"accepted": accepted, "duplicates": duplicates, "rejected": rejected}
+    return {"accepted": accepted, "duplicates": duplicates, "rejected": len(rows) - len(plays)}
+
+
+def add_batch(
+    db: Any, job_id: str, user_id: str, rows: list[Any], batch_no: Optional[int] = None
+) -> dict[str, int]:
+    """Validate and store one batch of device-parsed plays; returns ``{accepted, duplicates, rejected}``.
+
+    A repeated ``batch_no`` (a client retry) answers with the first result without storing anything again.
+    """
+    if len(rows) > MAX_BATCH_PLAYS:
+        raise BatchJobError(413, f"Send at most {MAX_BATCH_PLAYS:,} plays at a time.")
+    job, cached = _reserve_batch(job_id, user_id, batch_no)
+    if cached is not None:
+        return cached
+    try:
+        result = _store_batch(db, job, user_id, rows)
+        if batch_no is not None:
+            with _JOBS_LOCK:
+                job["batch_results"][batch_no] = dict(result)
+        return result
+    finally:
+        with _JOBS_COND:
+            job["inflight"] -= 1
+            if batch_no is not None:
+                job["reserved"].discard(batch_no)
+            _JOBS_COND.notify_all()
+
+
+def abort_job(job_id: str, user_id: str) -> dict[str, Any]:
+    """Cancel the user's open batch job (the plays already stored stay); a closing or finished job is left alone."""
+    with _JOBS_COND:
+        job = _JOBS.get(job_id)
+        if job is None or job["user_id"] != str(user_id):
+            raise BatchJobError(404, "Import not found")
+        if not job["batch"]:
+            raise BatchJobError(409, "This import cannot be cancelled.")
+        if not job["finished"] and not job["closing"]:
+            job["progress"].update(status="failed", message="Import cancelled")
+            job["finished"] = time.time()
+            _JOBS_COND.notify_all()
+        return dict(job["progress"])
 
 
 def finish_batch(
     db: Any, job_id: str, user_id: str, client: Optional[ListenBrainzClient] = None
 ) -> dict[str, Any]:
     """Close a batch job: refresh discovery, then complete it (after the optional ListenBrainz push)."""
-    with _JOBS_LOCK:
+    with _JOBS_COND:
         job = _owned_open_batch_job(job_id, user_id)
-        lb_plays: list[Play] = list(job["lb_plays"])
-        job["lb_plays"] = []
-        want_push = bool(job["send_to_listenbrainz"])
+        job["closing"] = True
+        # let a batch that is still being stored land before Discover is refreshed
+        _JOBS_COND.wait_for(lambda: job["inflight"] == 0, timeout=60)
+        want_push = bool(job["send_to_listenbrainz"]) and job["min_id"] is not None
+        min_id = int(job["min_id"] or 0)
     try:
         invalidate_user_discovery(db, user_id)
     except sqlite3.Error as exc:
         logger.warning("Could not refresh discovery caches for %s after a Spotify import: %s", user_id, exc)
     token = str((db.get_scrobble_config(user_id) or {}).get("listenbrainz_token") or "").strip()
-    if want_push and lb_plays and token:
+    if want_push and token:
         threading.Thread(
             target=_push_job,
-            args=(job_id, user_id, token, lb_plays, client),
+            args=(db, job_id, user_id, token, min_id, client),
             name=f"spotify-history-lb-{job_id[:8]}",
             daemon=True,
         ).start()
     else:
         message: Optional[str] = None
-        if want_push and lb_plays and not token:
+        if want_push:
             message = "Imported here. Nothing was sent to ListenBrainz because no ListenBrainz token is saved."
         _finish(job_id, "completed", message)
     return get_job(job_id, user_id) or {}
 
 
+def _job_play_pages(db: Any, user_id: str, min_id: int) -> Iterator[list[Play]]:
+    """The listens this import stored (newer than ``min_id``), read from the database a page at a time."""
+    last = min_id
+    while True:
+        with db._lock:
+            rows = db.conn.execute(
+                "SELECT id, artist, title, album, duration_ms, played_at FROM user_listens "
+                "WHERE user_id = ? AND source = ? AND id > ? ORDER BY id LIMIT ?",
+                (str(user_id), SOURCE, last, LB_BATCH_SIZE),
+            ).fetchall()
+        if not rows:
+            return
+        page: list[Play] = []
+        for row in rows:
+            played = _parse_time(row[5])
+            if played is not None:
+                page.append(Play(row[1], row[2], row[3], played, int(row[4] or 0)))
+        last = int(rows[-1][0])
+        if page:
+            yield page
+
+
 def _push_job(
-    job_id: str, user_id: str, token: str, plays: list[Play], client: Optional[ListenBrainzClient]
+    db: Any,
+    job_id: str,
+    user_id: str,
+    token: str,
+    min_id: int,
+    client: Optional[ListenBrainzClient],
 ) -> None:
     message: Optional[str] = None
     try:
-        push_to_listenbrainz(
+        push_pages(
             client or ListenBrainzClient(timeout=30),
             token,
-            plays,
+            _job_play_pages(db, user_id, min_id),
             lambda n: _update(job_id, sent_to_listenbrainz=n),
         )
     except ListenBrainzError as exc:

@@ -5,7 +5,7 @@ after password re-authentication (the pending TOTP secret and freshly generated 
 hash, confirmed TOTP secret, hashed recovery codes) is ever declared here.
 """
 
-from typing import Literal, Optional
+from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -208,18 +208,15 @@ class SpotifyHistoryJobCreate(BaseModel):
     total_plays: int = Field(0, ge=0, le=50_000_000)
 
 
-class SpotifyPlayRow(BaseModel):
-    """One play parsed on the device: artist, title, album, start time (ISO, UTC) and milliseconds played."""
-
-    a: Optional[str] = None
-    t: Optional[str] = None
-    l: Optional[str] = None  # noqa: E741 - compact wire format
-    p: Optional[str] = None
-    ms: Optional[int] = None
-
-
 class SpotifyPlaysBatch(BaseModel):
-    plays: list[SpotifyPlayRow]
+    """Rows are checked one by one on the server (a bad row is counted as rejected, not a failed request).
+
+    Each row: ``a`` artist, ``t`` title, ``l`` album, ``p`` start time (ISO, UTC), ``ms`` milliseconds played.
+    ``batch_no`` numbers the batch so a retried call is not stored twice.
+    """
+
+    plays: list[Any] = Field(max_length=5000)
+    batch_no: Optional[int] = Field(None, ge=0, le=100_000)
 
 
 class SpotifyPlaysResult(ApiModel):
