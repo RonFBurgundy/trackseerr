@@ -209,6 +209,7 @@ It has since grown into its own project. It owes a lot to:
 - [slskd](https://github.com/slskd/slskd), for a clean API to the Soulseek network.
 - [MusicBrainz](https://musicbrainz.org) and the MetaBrainz Foundation, for the open music database behind every match.
 - BrainzMash, the community-run MusicBrainz mirror at `api.brainzmash.cc`, for fast metadata lookups and for letting TrackSeerr use it.
+- [fflate](https://github.com/101arrowz/fflate) (MIT), for reading a Spotify history ZIP in the browser.
 - [Wikidata](https://www.wikidata.org) (CC0), for the genre family tree that lets TrackSeerr treat neighbouring genres like deep house and house as related.
 - [Wikimedia Commons](https://commons.wikimedia.org), for artist photos (each image keeps its own licence).
 
