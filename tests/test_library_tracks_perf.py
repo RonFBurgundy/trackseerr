@@ -71,7 +71,7 @@ _OLD_SORTS = {
     "added_at": "t.created_at",
     "size_bytes": "(SELECT MAX(f.size_bytes) FROM library_files f WHERE f.track_id = t.id)",
     "year": "COALESCE(NULLIF(al.release_date, ''), CAST(al.year AS TEXT))",
-    "duration": "COALESCE(t.duration_seconds, 0)",
+    "duration": "t.duration_seconds",
     "popularity": "COALESCE(ar.popularity, 0)",
 }
 
