@@ -12504,6 +12504,8 @@ export interface components {
         LibraryTrackRecord: {
             /** Album Collecting */
             album_collecting?: boolean | null;
+            /** Album Cover Url */
+            album_cover_url?: string | null;
             /** Album Id */
             album_id?: string | null;
             /** Album Title */
@@ -12529,6 +12531,8 @@ export interface components {
             file?: components["schemas"]["LibraryFileRecord"] | null;
             /** Foreign Track Id */
             foreign_track_id?: string | null;
+            /** Genre */
+            genre?: string | null;
             /** Has File */
             has_file?: boolean | null;
             /** Id */
@@ -12552,6 +12556,8 @@ export interface components {
             track_number?: number | null;
             /** Updated At */
             updated_at?: string | null;
+            /** Year */
+            year?: string | null;
         };
         /** LidarrDefaultsResponse */
         LidarrDefaultsResponse: {
