@@ -2,6 +2,7 @@
 
 from collections import deque
 import concurrent.futures
+import contextvars
 import copy
 import logging
 import sqlite3
@@ -13,9 +14,11 @@ import urllib.parse
 import requests
 
 from trackseerr import fallback_sources
+from trackseerr.clients import discovery_mb_search
 from trackseerr.album_years import normalize_release_date
 from trackseerr.models import DiscoveryItem
 from trackseerr.track_counts import positive_int
+from trackseerr.storage_common import clean_library_name
 from trackseerr.system_paths import is_system_folder_name
 
 if TYPE_CHECKING:
@@ -144,6 +147,8 @@ class DiscoveryClient:
         self._cache: dict[str, tuple[float, Any]] = {}
         self._lock = threading.Lock()
         self._network_requests: int = 0
+        self._mb_inflight: dict[tuple[str, str, int], concurrent.futures.Future] = {}
+        self._mb_pool: Optional[concurrent.futures.ThreadPoolExecutor] = None
         self._cache_hits: int = 0
         self.session = requests.Session()
         self.session.headers.update(
@@ -590,7 +595,7 @@ class DiscoveryClient:
         return cover or None
 
     def search(self, query: str, item_type: str = "all", limit: int = 25) -> list[dict[str, Any]]:
-        """Performs multi-source search across iTunes and Deezer public APIs."""
+        """Discover search: MusicBrainz leads for artists and albums; Deezer/iTunes are blended in only when it is weak."""
         clean_q = (query or "").strip()
         if not clean_q:
             return []
@@ -601,12 +606,76 @@ class DiscoveryClient:
         if cached is not None:
             return cached
 
-        items: list[dict[str, Any]] = []
+        deduped, cacheable = self._musicbrainz_first_search(clean_q, clean_type, limit)
+        if deduped is None:
+            deduped = self._deduplicate_items(self._provider_search(clean_q, clean_type, limit), limit=limit)
+        if cacheable and not (clean_type == "artist" and not deduped):
+            self._set_cached(cache_key, deduped)
+        return deduped
 
-        # Concurrently search Deezer and iTunes
+    def _mb_future(self, query: str, kind: str, limit: int) -> concurrent.futures.Future:
+        """The in-flight MusicBrainz search for this query (single flight), started in the background if none runs."""
+        key = (kind, clean_library_name(query), limit)
+        with self._lock:
+            future = self._mb_inflight.get(key)
+            if future is not None:
+                return future
+            if self._mb_pool is None:
+                self._mb_pool = concurrent.futures.ThreadPoolExecutor(max_workers=6, thread_name_prefix="mb-search")
+            future = self._mb_pool.submit(
+                contextvars.copy_context().run, discovery_mb_search.musicbrainz_results, self, query, kind, limit
+            )
+            self._mb_inflight[key] = future
+        future.add_done_callback(lambda _f, k=key: self._mb_forget(k))
+        return future
+
+    def _mb_forget(self, key: tuple[str, str, int]) -> None:
+        with self._lock:
+            self._mb_inflight.pop(key, None)
+
+    def _musicbrainz_first_search(
+        self, query: str, item_type: str, limit: int
+    ) -> tuple[Optional[list[dict[str, Any]]], bool]:
+        """``(cards, cacheable)``; cards is None when MusicBrainz is not used (the caller runs Deezer/iTunes alone).
+
+        MusicBrainz runs in the background while Deezer/iTunes (when enabled) answer at once. MusicBrainz gets 2 s
+        with a fallback, 6 s without; a slower one is left to finish into the metadata cache for the next search and
+        this answer is not cached."""
+        if self._store is None or not discovery_mb_search.uses_musicbrainz(item_type):
+            return None, True
+        kind = "artist" if item_type == "artist" else "album"
+        has_fallback = fallback_sources.deezer_enabled(self._db) or fallback_sources.itunes_enabled(self._db)
+        budget = discovery_mb_search.MB_BUDGET_WITH_FALLBACK if has_fallback else discovery_mb_search.MB_BUDGET_MB_ONLY
+        started = time.monotonic()
+        future = self._mb_future(query, kind, limit)
+        provider: list[dict[str, Any]] = []
+        if has_fallback:
+            provider = self._deduplicate_items(self._provider_search(query, item_type, limit), limit=10_000)
+        try:
+            answer = future.result(timeout=max(0.0, budget - (time.monotonic() - started)))
+        except concurrent.futures.TimeoutError:
+            logger.info("Discover search: MusicBrainz still working after %.1fs for %r; answering without it", budget, query)
+            merged = discovery_mb_search.merge([], discovery_mb_search.score_legacy(provider, query), limit)
+            return merged, False
+        except (OSError, sqlite3.Error, RuntimeError, KeyError, TypeError, ValueError) as exc:
+            logger.warning("Discover search: MusicBrainz search failed for %r: %s", query, exc)
+            answer = None
+        if answer is None:
+            return self._deduplicate_items(provider, limit=limit), False
+        mb_scored, best = answer
+        weak = discovery_mb_search.is_weak(len(mb_scored), best)
+        if item_type == "all" and not weak:
+            provider = [it for it in provider if it.get("item_type") == "track"]  # MusicBrainz has no tracks
+        elif item_type != "all" and not weak:
+            provider = []
+        return discovery_mb_search.merge(mb_scored, discovery_mb_search.score_legacy(provider, query), limit), True
+
+    def _provider_search(self, query: str, item_type: str, limit: int) -> list[dict[str, Any]]:
+        """Runs the Deezer and iTunes searches side by side (each is skipped when its fallback switch is off)."""
+        items: list[dict[str, Any]] = []
         with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
-            future_deezer = executor.submit(self._search_deezer, clean_q, clean_type, limit)
-            future_itunes = executor.submit(self._search_itunes, clean_q, clean_type, limit)
+            future_deezer = executor.submit(self._search_deezer, query, item_type, limit)
+            future_itunes = executor.submit(self._search_itunes, query, item_type, limit)
 
             done, not_done = concurrent.futures.wait(
                 [future_deezer, future_itunes], timeout=self.timeout
@@ -622,11 +691,7 @@ class DiscoveryClient:
             for future in not_done:
                 logger.warning("DiscoveryClient search worker timed out after %ss", self.timeout)
                 future.cancel()
-
-        deduped = self._deduplicate_items(items, limit=limit)
-        if not (clean_type == "artist" and not deduped):
-            self._set_cached(cache_key, deduped)
-        return deduped
+        return items
 
     def search_artist(self, artist_name: str) -> Optional[dict[str, Any]]:
         """Queries Deezer public search API to resolve canonical artist metadata and ID."""
