@@ -530,9 +530,13 @@ def test_account_shape_local_user(core, db):
     assert set(data) == {
         "id", "username", "auth_type", "mfa_enabled", "mfa_required",
         "recovery_codes_remaining", "quotas", "auto_approve",
+        "plays_recorded", "media_account_linked", "listenbrainz_connected",
     }
     assert data["auth_type"] == "local" and data["mfa_enabled"] is False and data["mfa_required"] is False
     assert data["recovery_codes_remaining"] == 0
+    assert data["plays_recorded"] is False
+    assert data["media_account_linked"] is False
+    assert data["listenbrainz_connected"] is False
     assert data["quotas"] == {
         "tracks": 25, "albums": 10, "discographies": 1, "window_days": 7,
         "used": {"tracks": 0, "albums": 0, "discographies": 0},
