@@ -72,6 +72,7 @@ How the gateway and core trust each other:
 - **Never admin.** The core treats every forwarded call as a normal user, using the core's own record of that user's permissions and quota. The admin flag is always stripped. Admin access exists only on the core itself.
 - **Deny by default.** The gateway only serves an explicit list of user endpoints. Every other API path returns 404.
 - **No secrets on the gateway.** The gateway refuses to start if it finds a media server token, download client password, Lidarr key, Last.fm key, `FEED_TOKEN`, or `ADMIN_PASSWORD` in its environment. It also refuses to start on a core's database.
+- **Small bodies only.** The gateway refuses any relayed request body over 1 MiB, before sign-in is checked. Big uploads therefore do not cross it. A Spotify history export is read in the user's browser and sent as batches of plays under 1 MiB each to `/api/account/spotify-history/jobs/**`, which are ordinary signed-in user endpoints on the allowed list.
 - **Limited view of the library.** The gateway can ask whether music is in the library and at what quality. It never sees file paths, sizes, or download details.
 
 If the gateway is fully compromised, the attacker can act as an ordinary user on the allowed endpoints. They cannot reach your files, your download clients, your secrets, or admin functions.

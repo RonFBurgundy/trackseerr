@@ -520,3 +520,122 @@ def test_only_one_import_parses_at_a_time(db: Database, tmp_path: Path, monkeypa
     for t in threads:
         t.join(10)
     assert peak == 1
+
+
+# ----------------------------------------------------------------------------------------------------------
+# Plays parsed on the device and sent in batches
+# ----------------------------------------------------------------------------------------------------------
+
+JOBS = "/api/account/spotify-history/jobs"
+
+
+def _row(n: int = 0, **over: Any) -> dict[str, Any]:
+    base = {"a": "Alpha", "t": f"Song {n}", "l": "Album", "p": f"2024-03-01T12:{n % 60:02d}:00+00:00", "ms": 200000}
+    base.update(over)
+    return base
+
+
+def _start(client: TestClient, headers: dict[str, str], **body: Any) -> str:
+    resp = client.post(JOBS, headers=headers, json={"send_to_listenbrainz": False, "total_plays": 3, **body})
+    assert resp.status_code == 202, resp.text
+    return resp.json()["job_id"]
+
+
+def test_job_batch_finish_flow(db: Database, client_env) -> None:
+    client, config = client_env
+    alice = db.upsert_user("u1", "alice", "a@x.test", is_admin=False)
+    headers = _auth(db, config, alice)
+    job_id = _start(client, headers)
+    r1 = client.post(f"{JOBS}/{job_id}/plays", headers=headers, json={"plays": [_row(0), _row(1)]})
+    assert r1.status_code == 200 and r1.json() == {"accepted": 2, "duplicates": 0, "rejected": 0}
+    r2 = client.post(f"{JOBS}/{job_id}/plays", headers=headers, json={"plays": [_row(2)]})
+    assert r2.json()["accepted"] == 1
+    mid = client.get(f"/api/account/spotify-history/{job_id}", headers=headers).json()
+    assert mid["status"] == "running" and mid["imported"] == 3 and mid["total_plays"] == 3
+    done = client.post(f"{JOBS}/{job_id}/finish", headers=headers)
+    assert done.status_code == 200 and done.json()["status"] == "completed"
+    listens = db.list_listens(alice["id"], limit=10)
+    assert len(listens) == 3
+    assert {row["source"] for row in listens} == {"spotify_import"}
+    assert client.post(f"{JOBS}/{job_id}/plays", headers=headers, json={"plays": [_row(5)]}).status_code == 409
+
+
+def test_batch_validation_rejects_bad_rows(db: Database, client_env) -> None:
+    client, config = client_env
+    alice = db.upsert_user("u1", "alice", "a@x.test", is_admin=False)
+    headers = _auth(db, config, alice)
+    job_id = _start(client, headers)
+    future = (datetime.now(timezone.utc) + timedelta(days=3)).isoformat()
+    bad = [
+        _row(1, a=""),
+        _row(2, t="x" * 501),
+        _row(3, p="not a date"),
+        _row(4, p="2005-12-31T00:00:00+00:00"),
+        _row(5, p=future),
+        _row(6, ms=29999),
+        _row(7, ms=86_400_001),
+        _row(8, ms=None),
+    ]
+    resp = client.post(f"{JOBS}/{job_id}/plays", headers=headers, json={"plays": [_row(0)] + bad})
+    assert resp.json() == {"accepted": 1, "duplicates": 0, "rejected": len(bad)}
+    assert len(db.list_listens(alice["id"], limit=20)) == 1
+
+
+def test_batch_over_limit_413(db: Database, client_env) -> None:
+    client, config = client_env
+    alice = db.upsert_user("u1", "alice", "a@x.test", is_admin=False)
+    headers = _auth(db, config, alice)
+    job_id = _start(client, headers)
+    rows = [_row(i) for i in range(spotify_history.MAX_BATCH_PLAYS + 1)]
+    assert client.post(f"{JOBS}/{job_id}/plays", headers=headers, json={"plays": rows}).status_code == 413
+    assert db.list_listens(alice["id"], limit=10) == []
+
+
+def test_batch_other_users_job_404(db: Database, client_env) -> None:
+    client, config = client_env
+    alice = db.upsert_user("u1", "alice", "a@x.test", is_admin=False)
+    bob = db.upsert_user("u2", "bob", "b@x.test", is_admin=False)
+    job_id = _start(client, _auth(db, config, alice))
+    other = _auth(db, config, bob)
+    assert client.post(f"{JOBS}/{job_id}/plays", headers=other, json={"plays": [_row(0)]}).status_code == 404
+    assert client.post(f"{JOBS}/{job_id}/finish", headers=other).status_code == 404
+    assert db.list_listens(bob["id"], limit=10) == []
+
+
+def test_finish_invalidates_and_starts_push(db: Database, uid: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(db, "get_scrobble_config", lambda user_id: {"listenbrainz_token": LB_TOKEN})
+    invalidated: list[str] = []
+    monkeypatch.setattr(spotify_history, "invalidate_user_discovery", lambda _db, user: invalidated.append(user))
+    sent: list[Any] = []
+
+    class FakeClient:
+        def submit_import(self, token: str, payload: list[dict[str, Any]]) -> tuple[None, None]:
+            sent.append((token, payload))
+            return None, None
+
+    job_id = spotify_history.start_job(uid, batch=True, send_to_listenbrainz=True, total_plays=2)
+    assert job_id
+    assert spotify_history.add_batch(db, job_id, uid, [_row(0), _row(1)])["accepted"] == 2
+    # a second batch repeating row 0 must not be pushed twice
+    assert spotify_history.add_batch(db, job_id, uid, [_row(0)])["duplicates"] == 1
+    spotify_history.finish_batch(db, job_id, uid, client=FakeClient())  # type: ignore[arg-type]
+    for _ in range(100):
+        progress = spotify_history.get_job(job_id, uid)
+        if progress and progress["status"] == "completed":
+            break
+        time.sleep(0.05)
+    assert progress and progress["status"] == "completed"
+    assert invalidated == [uid]
+    assert progress["sent_to_listenbrainz"] == 2
+    assert sent and sent[0][0] == LB_TOKEN and len(sent[0][1]) == 2
+
+
+def test_batches_dedupe_across_batches(db: Database, client_env) -> None:
+    client, config = client_env
+    alice = db.upsert_user("u1", "alice", "a@x.test", is_admin=False)
+    headers = _auth(db, config, alice)
+    job_id = _start(client, headers)
+    client.post(f"{JOBS}/{job_id}/plays", headers=headers, json={"plays": [_row(0), _row(1)]})
+    resp = client.post(f"{JOBS}/{job_id}/plays", headers=headers, json={"plays": [_row(1), _row(2)]})
+    assert resp.json() == {"accepted": 1, "duplicates": 1, "rejected": 0}
+    assert len(db.list_listens(alice["id"], limit=10)) == 3

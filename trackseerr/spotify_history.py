@@ -206,11 +206,14 @@ def parse_history_file(path: Path | str) -> ParsedHistory:
 # --------------------------------------------------------------------------------------------------------------
 
 
-def store_plays(db: Any, user_id: str, plays: list[Play]) -> tuple[int, int]:
+def store_plays(
+    db: Any, user_id: str, plays: list[Play], new_plays: Optional[list[Play]] = None
+) -> tuple[int, int]:
     """Insert plays as the user's listens in one transaction; returns ``(imported, duplicates)``.
 
     A play already stored for the same user, artist, title and start time is skipped, so a re-upload adds nothing.
-    Both forward statuses are ``skipped``: nothing here is ever handed to the scrobble forwarder.
+    Both forward statuses are ``skipped``: nothing here is ever handed to the scrobble forwarder. Plays that were
+    actually inserted are appended to ``new_plays`` when given.
     """
     imported = 0
     duplicates = 0
@@ -235,6 +238,8 @@ def store_plays(db: Any, user_id: str, plays: list[Play]) -> tuple[int, int]:
                 )
                 if cur.rowcount:
                     imported += 1
+                    if new_plays is not None:
+                        new_plays.append(play)
                 else:
                     duplicates += 1
             db.conn.commit()
@@ -330,13 +335,19 @@ def _new_progress() -> dict[str, Any]:
         "duplicates": 0,
         "skipped_short": 0,
         "sent_to_listenbrainz": 0,
+        "total_plays": 0,
         "status": "running",
         "message": None,
     }
 
 
-def start_job(user_id: str) -> Optional[str]:
-    """Register a new job for the user; None when they already have one running."""
+def start_job(
+    user_id: str, *, batch: bool = False, send_to_listenbrainz: bool = False, total_plays: int = 0
+) -> Optional[str]:
+    """Register a new job for the user; None when they already have one running.
+
+    ``batch`` jobs take plays parsed on the user's device (see ``add_batch``/``finish_batch``) instead of a raw upload.
+    """
     now = time.time()
     with _JOBS_LOCK:
         for jid in [j for j, v in _JOBS.items() if v["finished"] and now - v["finished"] > JOB_KEEP_SECONDS]:
@@ -348,7 +359,17 @@ def start_job(user_id: str) -> Optional[str]:
         if any(v["user_id"] == str(user_id) and not v["finished"] for v in _JOBS.values()):
             return None
         job_id = uuid.uuid4().hex
-        _JOBS[job_id] = {"user_id": str(user_id), "finished": 0.0, "started": now, "progress": _new_progress()}
+        progress = _new_progress()
+        progress["total_plays"] = max(0, int(total_plays))
+        _JOBS[job_id] = {
+            "user_id": str(user_id),
+            "finished": 0.0,
+            "started": now,
+            "progress": progress,
+            "batch": batch,
+            "send_to_listenbrainz": bool(send_to_listenbrainz),
+            "lb_plays": [],
+        }
         return job_id
 
 
@@ -437,3 +458,128 @@ def run_import(
     except Exception:  # noqa: BLE001 - last resort so the job never stays unfinished and blocks the user
         logger.exception("Spotify history import crashed for %s", user_id)
         _finish(job_id, "failed", "Import failed")
+
+
+# --------------------------------------------------------------------------------------------------------------
+# Plays parsed on the user's device, sent in small batches
+# --------------------------------------------------------------------------------------------------------------
+
+MAX_BATCH_PLAYS = 5000
+MAX_MS_PLAYED = 86_400_000
+MAX_TEXT_LEN = 500
+MIN_PLAYED_AT = datetime(2006, 1, 1, tzinfo=timezone.utc)
+
+
+class BatchJobError(Exception):
+    """A batch call that cannot proceed; ``status`` is the HTTP status to answer with."""
+
+    def __init__(self, status: int, message: str) -> None:
+        super().__init__(message)
+        self.status = status
+        self.message = message
+
+
+def _batch_row_to_play(row: dict[str, Any], latest: datetime) -> Optional[Play]:
+    artist = _clean(row.get("a"))
+    title = _clean(row.get("t"))
+    album_raw = row.get("l")
+    album = _clean(album_raw) or None
+    ms = row.get("ms")
+    if not artist or not title or len(artist) > MAX_TEXT_LEN or len(title) > MAX_TEXT_LEN:
+        return None
+    if album is not None and len(album) > MAX_TEXT_LEN:
+        return None
+    if not isinstance(ms, int) or isinstance(ms, bool) or ms < MIN_PLAY_MS or ms > MAX_MS_PLAYED:
+        return None
+    played = _parse_time(row.get("p"))
+    if played is None or played < MIN_PLAYED_AT or played > latest:
+        return None
+    return Play(artist, title, album, played, ms)
+
+
+def _owned_open_batch_job(job_id: str, user_id: str) -> dict[str, Any]:
+    """The job dict (caller must hold ``_JOBS_LOCK``) when it is this user's running batch job."""
+    job = _JOBS.get(job_id)
+    if job is None or job["user_id"] != str(user_id):
+        raise BatchJobError(404, "Import not found")
+    if not job["batch"]:
+        raise BatchJobError(409, "This import does not take plays in batches.")
+    if job["finished"]:
+        raise BatchJobError(409, "This import is already finished.")
+    return job
+
+
+def add_batch(db: Any, job_id: str, user_id: str, rows: list[dict[str, Any]]) -> dict[str, int]:
+    """Validate and store one batch of device-parsed plays; returns ``{accepted, duplicates, rejected}``."""
+    if len(rows) > MAX_BATCH_PLAYS:
+        raise BatchJobError(413, f"Send at most {MAX_BATCH_PLAYS:,} plays at a time.")
+    with _JOBS_LOCK:
+        _owned_open_batch_job(job_id, user_id)
+    latest = datetime.now(timezone.utc) + timedelta(days=1)
+    plays: list[Play] = []
+    for row in rows:
+        play = _batch_row_to_play(row, latest) if isinstance(row, dict) else None
+        if play is not None:
+            plays.append(play)
+    rejected = len(rows) - len(plays)
+    new_plays: list[Play] = []
+    accepted, duplicates = store_plays(db, user_id, plays, new_plays)
+    with _JOBS_LOCK:
+        job = _owned_open_batch_job(job_id, user_id)
+        progress = job["progress"]
+        progress["parsed"] += len(plays)
+        progress["imported"] += accepted
+        progress["duplicates"] += duplicates
+        job["started"] = time.time()  # activity keeps a long upload from being timed out as stale
+        if job["send_to_listenbrainz"]:
+            job["lb_plays"].extend(new_plays)
+    return {"accepted": accepted, "duplicates": duplicates, "rejected": rejected}
+
+
+def finish_batch(
+    db: Any, job_id: str, user_id: str, client: Optional[ListenBrainzClient] = None
+) -> dict[str, Any]:
+    """Close a batch job: refresh discovery, then complete it (after the optional ListenBrainz push)."""
+    with _JOBS_LOCK:
+        job = _owned_open_batch_job(job_id, user_id)
+        lb_plays: list[Play] = list(job["lb_plays"])
+        job["lb_plays"] = []
+        want_push = bool(job["send_to_listenbrainz"])
+    try:
+        invalidate_user_discovery(db, user_id)
+    except sqlite3.Error as exc:
+        logger.warning("Could not refresh discovery caches for %s after a Spotify import: %s", user_id, exc)
+    token = str((db.get_scrobble_config(user_id) or {}).get("listenbrainz_token") or "").strip()
+    if want_push and lb_plays and token:
+        threading.Thread(
+            target=_push_job,
+            args=(job_id, user_id, token, lb_plays, client),
+            name=f"spotify-history-lb-{job_id[:8]}",
+            daemon=True,
+        ).start()
+    else:
+        message: Optional[str] = None
+        if want_push and lb_plays and not token:
+            message = "Imported here. Nothing was sent to ListenBrainz because no ListenBrainz token is saved."
+        _finish(job_id, "completed", message)
+    return get_job(job_id, user_id) or {}
+
+
+def _push_job(
+    job_id: str, user_id: str, token: str, plays: list[Play], client: Optional[ListenBrainzClient]
+) -> None:
+    message: Optional[str] = None
+    try:
+        push_to_listenbrainz(
+            client or ListenBrainzClient(timeout=30),
+            token,
+            plays,
+            lambda n: _update(job_id, sent_to_listenbrainz=n),
+        )
+    except ListenBrainzError as exc:
+        logger.warning("Spotify history push to ListenBrainz stopped for %s: %s", user_id, exc)
+        message = f"Imported here, but sending to ListenBrainz stopped early ({exc.message})."
+    except Exception:  # noqa: BLE001 - last resort so the job never stays unfinished and blocks the user
+        logger.exception("Spotify history push crashed for %s", user_id)
+        message = "Imported here, but sending to ListenBrainz failed."
+    _finish(job_id, "completed", message)

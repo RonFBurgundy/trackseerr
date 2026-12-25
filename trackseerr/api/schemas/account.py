@@ -203,11 +203,37 @@ class SpotifyHistoryJob(ApiModel):
     job_id: str
 
 
+class SpotifyHistoryJobCreate(BaseModel):
+    send_to_listenbrainz: bool = False
+    total_plays: int = Field(0, ge=0, le=50_000_000)
+
+
+class SpotifyPlayRow(BaseModel):
+    """One play parsed on the device: artist, title, album, start time (ISO, UTC) and milliseconds played."""
+
+    a: Optional[str] = None
+    t: Optional[str] = None
+    l: Optional[str] = None  # noqa: E741 - compact wire format
+    p: Optional[str] = None
+    ms: Optional[int] = None
+
+
+class SpotifyPlaysBatch(BaseModel):
+    plays: list[SpotifyPlayRow]
+
+
+class SpotifyPlaysResult(ApiModel):
+    accepted: int
+    duplicates: int
+    rejected: int
+
+
 class SpotifyHistoryProgress(ApiModel):
     parsed: int
     imported: int
     duplicates: int
     skipped_short: int
     sent_to_listenbrainz: int
+    total_plays: int = 0
     status: Literal["queued", "running", "completed", "failed"]
     message: Optional[str] = None

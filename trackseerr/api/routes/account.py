@@ -43,7 +43,10 @@ from trackseerr.api.schemas.account import (
     PlaceSearchResponse,
     RecoveryCodesResponse,
     SpotifyHistoryJob,
+    SpotifyHistoryJobCreate,
     SpotifyHistoryProgress,
+    SpotifyPlaysBatch,
+    SpotifyPlaysResult,
     StatusResponse,
     TasteFeedbackCreate,
     TasteGenresUpdate,
@@ -899,6 +902,69 @@ async def upload_spotify_history(
                 except OSError as unlink_exc:
                     logger.warning("Could not remove Spotify history temp file: %s", unlink_exc)
     return {"job_id": job_id}
+
+
+def _refuse_read_only(config: Config) -> None:
+    if is_read_only() or getattr(config, "read_only", False):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="This is a read-only preview. Changes are turned off.")
+
+
+@router.post(
+    "/spotify-history/jobs",
+    response_model=SpotifyHistoryJob,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+def create_spotify_history_job(
+    body: SpotifyHistoryJobCreate,
+    config: Config = Depends(get_config),
+    current_user: dict[str, Any] = Depends(account_user_or_acting_key),
+) -> dict[str, str]:
+    """Start an import whose plays the browser parsed itself and sends in small batches."""
+    _refuse_read_only(config)
+    job_id = spotify_history.start_job(
+        str(current_user["id"]),
+        batch=True,
+        send_to_listenbrainz=body.send_to_listenbrainz,
+        total_plays=body.total_plays,
+    )
+    if job_id is None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="An import is already running for your account.")
+    return {"job_id": job_id}
+
+
+@router.post("/spotify-history/jobs/{job_id}/plays", response_model=SpotifyPlaysResult)
+def add_spotify_history_plays(
+    job_id: str,
+    body: SpotifyPlaysBatch,
+    db: Database = Depends(get_db),
+    config: Config = Depends(get_config),
+    current_user: dict[str, Any] = Depends(account_user_or_acting_key),
+) -> dict[str, int]:
+    """One batch of device-parsed plays (at most 5,000); bad rows are counted as rejected, not stored."""
+    _refuse_read_only(config)
+    rows = [row.model_dump() for row in body.plays]
+    try:
+        return spotify_history.add_batch(db, job_id, str(current_user["id"]), rows)
+    except spotify_history.BatchJobError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.message) from exc
+    except sqlite3.Error as exc:
+        logger.error("Could not store a Spotify history batch for %s: %s", current_user["id"], exc)
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="The plays could not be saved.") from exc
+
+
+@router.post("/spotify-history/jobs/{job_id}/finish", response_model=SpotifyHistoryProgress, response_model_exclude_unset=True)
+def finish_spotify_history_job(
+    job_id: str,
+    db: Database = Depends(get_db),
+    config: Config = Depends(get_config),
+    current_user: dict[str, Any] = Depends(account_user_or_acting_key),
+) -> dict[str, Any]:
+    """Close a batch import: refresh Discover and the taste map, then push to ListenBrainz when asked."""
+    _refuse_read_only(config)
+    try:
+        return spotify_history.finish_batch(db, job_id, str(current_user["id"]))
+    except spotify_history.BatchJobError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.message) from exc
 
 
 @router.get("/spotify-history/{job_id}", response_model=SpotifyHistoryProgress, response_model_exclude_unset=True)

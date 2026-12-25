@@ -1,56 +1,127 @@
 import { useCallback, useState } from 'react';
-import { errorMessage } from '@/services/apiClient';
-import { getSpotifyHistoryJob, uploadSpotifyHistory } from '@/services/spotifyHistoryService';
+import { batchPlays, HistoryParseError, parseHistoryFile } from '@/lib/spotifyHistoryParse';
+import type { CompactPlay, ParseProgress } from '@/lib/spotifyHistoryParse';
+import { ApiError, errorMessage } from '@/services/apiClient';
+import {
+  createSpotifyHistoryJob,
+  finishSpotifyHistoryJob,
+  getSpotifyHistoryJob,
+  sendSpotifyPlays,
+} from '@/services/spotifyHistoryService';
 import type { SpotifyHistoryProgress } from '@/types/spotifyHistory';
 import { usePolling } from './usePolling';
 
+export type SpotifyImportStage = 'idle' | 'reading' | 'sending' | 'finishing' | 'following';
+
 export interface UseSpotifyHistoryImportReturn {
-  /** True from the upload until the job reports it is finished. */
+  /** True from picking the file until the import is finished. */
   busy: boolean;
+  stage: SpotifyImportStage;
   error: string | null;
+  /** Files read and plays found while the file is read on this device. */
+  reading: ParseProgress | null;
+  /** Plays accepted by the server so far out of plays found. */
+  sent: number;
+  total: number;
+  /** Plays skipped on this device as shorter than 30 seconds. */
+  skippedShort: number;
   progress: SpotifyHistoryProgress | null;
   upload: (file: File, sendToListenBrainz: boolean) => Promise<void>;
 }
 
 const POLL_MS = 1500;
+const BATCH_TRIES = 3;
+const RETRY_BASE_MS = 1000;
 
-/** Uploads a Spotify history download and follows its background import until it finishes. */
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => window.setTimeout(resolve, ms));
+}
+
+function retryable(err: unknown): boolean {
+  if (err instanceof ApiError) return err.status >= 500 || err.status === 429;
+  return err instanceof TypeError; // a dropped connection
+}
+
+/** Sends one batch, retrying a failed attempt up to three times with a growing pause. */
+async function sendBatch(jobId: string, plays: CompactPlay[]): Promise<void> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      await sendSpotifyPlays(jobId, plays);
+      return;
+    } catch (err: unknown) {
+      if (attempt >= BATCH_TRIES || !retryable(err)) throw err;
+      await sleep(RETRY_BASE_MS * 2 ** (attempt - 1));
+    }
+  }
+}
+
+/** Reads a Spotify history download on this device, sends the plays in small batches and follows the finish. */
 export function useSpotifyHistoryImport(): UseSpotifyHistoryImportReturn {
+  const [stage, setStage] = useState<SpotifyImportStage>('idle');
   const [jobId, setJobId] = useState<string | null>(null);
-  const [uploading, setUploading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const [reading, setReading] = useState<ParseProgress | null>(null);
+  const [sent, setSent] = useState<number>(0);
+  const [total, setTotal] = useState<number>(0);
+  const [skippedShort, setSkippedShort] = useState<number>(0);
   const [progress, setProgress] = useState<SpotifyHistoryProgress | null>(null);
 
   const upload = useCallback(async (file: File, sendToListenBrainz: boolean): Promise<void> => {
-    setUploading(true);
     setError(null);
     setProgress(null);
+    setReading(null);
+    setSent(0);
+    setTotal(0);
+    setSkippedShort(0);
+    setStage('reading');
     try {
-      const job = await uploadSpotifyHistory(file, sendToListenBrainz);
-      setJobId(job.job_id);
+      const parsed = await parseHistoryFile(file, setReading);
+      setTotal(parsed.plays.length);
+      setSkippedShort(parsed.skippedShort);
+      if (parsed.plays.length === 0) {
+        throw new HistoryParseError('No plays of 30 seconds or longer were found in that file.');
+      }
+      setStage('sending');
+      const job = await createSpotifyHistoryJob(sendToListenBrainz, parsed.plays.length);
+      let done = 0;
+      for (const batch of batchPlays(parsed.plays)) {
+        await sendBatch(job.job_id, batch);
+        done += batch.length;
+        setSent(done);
+      }
+      setStage('finishing');
+      const finished = await finishSpotifyHistoryJob(job.job_id);
+      setProgress(finished);
+      if (finished.status === 'completed' || finished.status === 'failed') {
+        setStage('idle');
+      } else {
+        setJobId(job.job_id);
+        setStage('following');
+      }
     } catch (err: unknown) {
-      setError(errorMessage(err, 'Could not upload the file'));
-    } finally {
-      setUploading(false);
+      setError(err instanceof HistoryParseError ? err.message : errorMessage(err, 'Could not import the file'));
+      setStage('idle');
     }
   }, []);
-
-  const running = jobId !== null && progress?.status !== 'completed' && progress?.status !== 'failed';
 
   const poll = useCallback((): void => {
     if (jobId === null) return;
     getSpotifyHistoryJob(jobId)
       .then((next) => {
         setProgress(next);
-        if (next.status === 'completed' || next.status === 'failed') setJobId(null);
+        if (next.status === 'completed' || next.status === 'failed') {
+          setJobId(null);
+          setStage('idle');
+        }
       })
       .catch((err: unknown) => {
         setError(errorMessage(err, 'Could not check the import'));
         setJobId(null);
+        setStage('idle');
       });
   }, [jobId]);
 
-  usePolling(poll, POLL_MS, running);
+  usePolling(poll, POLL_MS, stage === 'following' && jobId !== null);
 
-  return { busy: uploading || running, error, progress, upload };
+  return { busy: stage !== 'idle', stage, error, reading, sent, total, skippedShort, progress, upload };
 }
