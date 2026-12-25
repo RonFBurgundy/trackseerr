@@ -132,7 +132,7 @@ function ItemCardInner<T>({
             <div className={`hidden sm:flex items-baseline ${textOpen ? 'flex-wrap' : ''} gap-1.5 min-w-0 text-sm leading-5`}>
               <div
                 data-clip
-                className={`font-bold text-white min-w-0 ${textOpen ? 'whitespace-normal break-words' : 'truncate'}`}
+                className={`font-bold text-white min-w-0 ${textOpen ? 'whitespace-normal break-words' : 'truncate shrink-0 max-w-[45%]'}`}
               >
                 {split.title.render(item)}
               </div>
@@ -144,7 +144,7 @@ function ItemCardInner<T>({
                       {idx > 0 && <span aria-hidden="true" className="shrink-0 text-neutral-600">&middot;</span>}
                       <span
                         data-clip
-                        className={textOpen ? 'whitespace-normal break-words' : 'truncate'}
+                        className={textOpen ? 'whitespace-normal break-words' : 'min-w-0 truncate flex-[1_1_0%] max-w-fit'}
                       >
                         {col.render(item)}
                       </span>
@@ -169,7 +169,7 @@ function ItemCardInner<T>({
                       {idx > 0 && <span aria-hidden="true" className="shrink-0 text-neutral-600">&middot;</span>}
                       <span
                         data-clip
-                        className={textOpen ? 'whitespace-normal break-words' : 'truncate'}
+                        className={textOpen ? 'whitespace-normal break-words' : 'min-w-0 truncate flex-[1_1_0%] max-w-fit'}
                       >
                         {col.render(item)}
                       </span>
@@ -203,11 +203,12 @@ function ItemCardInner<T>({
         {(split.end.length > 0 || split.meta.length > 0) && (
           <div className="flex items-center gap-2 text-xs min-w-0">
             {split.meta.length > 0 && (
-              <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1 text-neutral-400">
+              <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1 overflow-hidden text-neutral-400">
                 {split.meta.map((c) => {
                   const rendered = c.render(item);
                   return rendered != null && rendered !== false ? (
-                    <span key={c.key} className="min-w-0">
+                    <span key={c.key} className="min-w-0 max-w-full truncate">
+                      {c.cardLabel && <span className="text-neutral-500">{c.cardLabel} </span>}
                       {rendered}
                     </span>
                   ) : null;
