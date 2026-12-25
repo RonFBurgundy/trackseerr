@@ -1304,6 +1304,30 @@ class TestTrackAlbumOrder:
         )["records"]
         assert [r["duration_seconds"] for r in recs] == [100.0, 200.0, 300.0]
 
+    def test_track_genre_falls_back_to_artist(self, api, admin_h, test_db):
+        test_db.upsert_library_artist({
+            "id": "ar-1", "name": "Genre Artist", "genres": "alternative rock, grunge",
+        })
+        test_db.upsert_library_album({
+            "id": "al-no-genre", "artist_id": "ar-1", "title": "No Genre Album",
+        })
+        test_db.upsert_library_album({
+            "id": "al-with-genre", "artist_id": "ar-1", "title": "With Genre Album", "genres": "shoegaze",
+        })
+        test_db.upsert_library_track({
+            "id": "t-fallback", "album_id": "al-no-genre", "artist_id": "ar-1", "title": "Fallback Track",
+        })
+        test_db.upsert_library_track({
+            "id": "t-album", "album_id": "al-with-genre", "artist_id": "ar-1", "title": "Album Genre Track",
+        })
+
+        recs = {
+            r["id"]: r
+            for r in _get(api, admin_h, "/api/library/tracks/paged", page_size=50)["records"]
+        }
+        assert recs["t-fallback"]["genre"] == "alternative rock"
+        assert recs["t-album"]["genre"] == "shoegaze"
+
     def test_track_rows_carry_year_and_genre(self, api, admin_h, test_db):
         test_db.upsert_library_artist({"id": "ar-1", "name": "Genre Band"})
         test_db.upsert_library_album({
