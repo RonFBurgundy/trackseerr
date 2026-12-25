@@ -22,6 +22,7 @@ export const SystemHealthCard: React.FC = () => {
   const [thresholds, setThresholds] = useState<HealthSettings>({
     indexer_fail_minutes: 15,
     client_fail_minutes: 5,
+    soulseek_fail_minutes: 60,
     media_server_fail_minutes: 10,
     disk_free_min_gb: 20,
     download_stall_minutes: 60,
@@ -183,6 +184,17 @@ export const SystemHealthCard: React.FC = () => {
                     className={inputClass}
                     value={thresholds.client_fail_minutes}
                     onChange={handleInputChange('client_fail_minutes')}
+                  />
+                </FormField>
+                <FormField label="Soulseek offline for (minutes)" htmlFor="health-soulseek-fail-minutes">
+                  <input
+                    id="health-soulseek-fail-minutes"
+                    name="soulseek_fail_minutes"
+                    type="number"
+                    min={0}
+                    className={inputClass}
+                    value={thresholds.soulseek_fail_minutes}
+                    onChange={handleInputChange('soulseek_fail_minutes')}
                   />
                 </FormField>
                 <FormField label="Media server unreachable for (minutes)" htmlFor="health-media-server-fail-minutes">
