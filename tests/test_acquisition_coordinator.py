@@ -38,6 +38,7 @@ from trackseerr.acquisition_coordinator import (
     acquisition_coordinator,
     soulseek_offline_flagged,
     soulseek_offline_reason,
+    soulseek_outage_blocks_search,
 )
 from trackseerr.import_files import translate_remote_path
 from trackseerr.api.app import create_app
@@ -955,6 +956,193 @@ def test_soulseek_offline_reason_fails_open_on_unknown_state(test_db):
         res = soulseek_offline_reason(test_db)
         assert res is None
         assert mock_driver.reconnect.call_count == 0
+
+
+def test_slskd_search_retries_after_successful_reconnect(test_db):
+    slskd_reconnect.reset_for_tests()
+    _set_soulseek_offline(False)
+    test_db.create_download_client(
+        {
+            "id": "c-slskd-1",
+            "name": "slskd",
+            "driver_type": "slskd",
+            "host_url": "http://127.0.0.1:5030",
+            "enabled": True,
+        }
+    )
+    expected = AcquisitionSearchResult(
+        download_id="s1",
+        title="Radiohead - Kid A [FLAC]",
+        artist="Radiohead",
+        item_type="track",
+        source="slskd",
+        protocol="soulseek",
+    )
+    mock_driver = MagicMock()
+    mock_driver.last_response_count = 1
+    mock_driver.reconnect.return_value = True
+    mock_driver.server_logged_in.return_value = True
+    mock_driver.search.side_effect = [
+        SlskdNotLoggedInError("Soulseek is not connected: 409"),
+        [expected],
+    ]
+    errors: list[dict[str, str]] = []
+    stats = SearchStats()
+
+    with patch("trackseerr.acquisition_coordinator.get_acquisition_driver", return_value=mock_driver), \
+         patch("trackseerr.acquisition_coordinator.time.sleep"):
+        results = AcquisitionCoordinator().search_all_indexers(
+            "Radiohead", "Kid A", db=test_db, errors=errors, stats=stats
+        )
+
+    assert len(results) == 1
+    assert results[0].download_id == "s1"
+    assert mock_driver.search.call_count == 2
+    assert stats.slskd_offline is False
+    assert soulseek_offline_flagged() is False
+    assert errors == []
+
+
+def test_slskd_search_retry_other_error_is_contained(test_db):
+    slskd_reconnect.reset_for_tests()
+    _set_soulseek_offline(False)
+    test_db.create_download_client(
+        {
+            "id": "c-slskd-1",
+            "name": "slskd",
+            "driver_type": "slskd",
+            "host_url": "http://127.0.0.1:5030",
+            "enabled": True,
+        }
+    )
+    mock_driver = MagicMock()
+    mock_driver.reconnect.return_value = True
+    mock_driver.server_logged_in.return_value = True
+    mock_driver.search.side_effect = [
+        SlskdNotLoggedInError("Soulseek is not connected: 409"),
+        httpx.ReadTimeout("t"),
+    ]
+    errors: list[dict[str, str]] = []
+    stats = SearchStats()
+
+    with patch("trackseerr.acquisition_coordinator.get_acquisition_driver", return_value=mock_driver), \
+         patch("trackseerr.acquisition_coordinator.time.sleep"):
+        results = AcquisitionCoordinator().search_all_indexers(
+            "Radiohead", "Kid A", db=test_db, errors=errors, stats=stats
+        )
+
+    assert results == []
+    assert mock_driver.search.call_count == 2
+    assert stats.slskd_offline is True
+    assert len(errors) == 1
+
+
+def test_slskd_search_no_retry_when_reconnect_throttled(test_db):
+    slskd_reconnect.reset_for_tests()
+    _set_soulseek_offline(False)
+    test_db.create_download_client(
+        {
+            "id": "c-slskd-1",
+            "name": "slskd",
+            "driver_type": "slskd",
+            "host_url": "http://127.0.0.1:5030",
+            "enabled": True,
+        }
+    )
+    mock_driver = MagicMock()
+    mock_driver.search.side_effect = SlskdNotLoggedInError("Soulseek is not connected: 409")
+    errors: list[dict[str, str]] = []
+    stats = SearchStats()
+
+    with patch("trackseerr.acquisition_coordinator.get_acquisition_driver", return_value=mock_driver), \
+         patch("trackseerr.acquisition_coordinator.slskd_reconnect.maybe_reconnect", return_value=False):
+        results = AcquisitionCoordinator().search_all_indexers(
+            "Radiohead", "Kid A", db=test_db, errors=errors, stats=stats
+        )
+
+    assert results == []
+    assert mock_driver.search.call_count == 1
+    assert stats.slskd_offline is True
+    assert soulseek_offline_flagged() is True
+    assert len(errors) == 1
+
+
+def test_slskd_search_retry_gives_up_when_login_never_returns(test_db):
+    slskd_reconnect.reset_for_tests()
+    _set_soulseek_offline(False)
+    test_db.create_download_client(
+        {
+            "id": "c-slskd-1",
+            "name": "slskd",
+            "driver_type": "slskd",
+            "host_url": "http://127.0.0.1:5030",
+            "enabled": True,
+        }
+    )
+    mock_driver = MagicMock()
+    mock_driver.reconnect.return_value = True
+    mock_driver.server_logged_in.return_value = False
+    mock_driver.search.side_effect = SlskdNotLoggedInError("Soulseek is not connected: 409")
+    errors: list[dict[str, str]] = []
+    stats = SearchStats()
+
+    with patch("trackseerr.acquisition_coordinator.get_acquisition_driver", return_value=mock_driver), \
+         patch("trackseerr.acquisition_coordinator.time.sleep"):
+        results = AcquisitionCoordinator().search_all_indexers(
+            "Radiohead", "Kid A", db=test_db, errors=errors, stats=stats
+        )
+
+    assert results == []
+    assert mock_driver.server_logged_in.call_count == 5
+    assert mock_driver.search.call_count == 1
+    assert stats.slskd_offline is True
+    assert soulseek_offline_flagged() is True
+    assert len(errors) == 1
+
+
+def test_soulseek_outage_blocks_search_only_without_indexers(test_db):
+    slskd_reconnect.reset_for_tests()
+    _set_soulseek_offline(False)
+    test_db.create_download_client(
+        {
+            "id": "c-slskd-1",
+            "name": "slskd",
+            "driver_type": "slskd",
+            "host_url": "http://127.0.0.1:5030",
+            "enabled": True,
+        }
+    )
+
+    _set_soulseek_offline(True)
+    assert soulseek_outage_blocks_search(test_db) is True
+
+    _set_soulseek_offline(False)
+    assert soulseek_outage_blocks_search(test_db) is False
+
+    test_db.create_indexer(
+        IndexerConfig(
+            id="idx-torznab-1",
+            name="TorrentLeech",
+            indexer_type="torznab",
+            host_url="http://prowlarr:9696",
+            enabled=True,
+        )
+    )
+    test_db.create_download_client(
+        DownloadClientConfig(
+            id="c-qbit-1",
+            name="qBittorrent",
+            driver_type="qbittorrent",
+            host_url="http://qbittorrent:8080",
+            enabled=True,
+        )
+    )
+
+    _set_soulseek_offline(True)
+    assert soulseek_outage_blocks_search(test_db) is False
+
+    _set_soulseek_offline(False)
+    assert soulseek_outage_blocks_search(test_db) is False
 
 
 def test_soulseek_outage_event_and_notification_once(test_db):

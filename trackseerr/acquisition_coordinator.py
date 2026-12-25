@@ -905,6 +905,19 @@ def soulseek_offline_flagged() -> bool:
         return _SOULSEEK_OFFLINE
 
 
+def soulseek_outage_blocks_search(db: Any) -> bool:
+    """Return True only when Soulseek is offline and no viable torrent/usenet indexer+client exists."""
+    if not soulseek_offline_flagged():
+        return False
+    try:
+        indexers = db.list_indexers(enabled_only=True)
+        clients = db.list_download_clients(enabled_only=True)
+        return not _has_viable_indexer(indexers, clients)
+    except sqlite3.Error as e:
+        logger.warning("Failed to check viable indexers during Soulseek outage: %s", e)
+        return soulseek_offline_flagged()
+
+
 def reset_soulseek_state() -> None:
     """Test and process helper to reset all module-level Soulseek connection and outage state."""
     global _SOULSEEK_OFFLINE, _OUTAGE_NOTIFIED
@@ -1154,6 +1167,90 @@ def _search_pack_index(
     return results
 
 
+def _call_slskd_search(
+    driver: Any,
+    artist: str,
+    title: Optional[str],
+    album: Optional[str],
+    slskd_query_text: Optional[str],
+) -> Optional[list[AcquisitionSearchResult]]:
+    if slskd_query_text:
+        return driver.search(artist=artist, title=title, album=album, query_text=slskd_query_text)
+    return driver.search(artist=artist, title=title, album=album)
+
+
+def _collect_slskd_results(
+    db: Database,
+    driver: Any,
+    s_cfg: dict[str, Any],
+    s_name: str,
+    context: Optional[SearchContext],
+    log_artist: str,
+    log_title: Optional[str],
+    log_album: Optional[str],
+    res: Optional[list[AcquisitionSearchResult]],
+    started: float,
+    stats: Optional[SearchStats],
+    results: list[AcquisitionSearchResult],
+) -> None:
+    _set_soulseek_offline(False)
+    if stats is not None:
+        stats.slskd_searched += 1
+        stats.slskd_responses += getattr(driver, "last_response_count", 0)
+    _log_source_search(s_name, "slskd", log_artist, log_title, log_album, res, started)
+    _record_search(db, context, s_name, "slskd", log_artist, log_title, log_album, len(res or []), started)
+    if res:
+        for r in res:
+            extra = dict(r.extra or {})
+            extra["indexer_priority"] = _indexer_priority(s_cfg)
+            extra.setdefault("indexer_name", s_name)
+            r.extra = extra
+        results.extend(res)
+
+
+def _retry_slskd_after_reconnect(
+    db: Database,
+    driver: Any,
+    s_cfg: dict[str, Any],
+    s_name: str,
+    artist: str,
+    title: Optional[str],
+    album: Optional[str],
+    slskd_query_text: Optional[str],
+) -> tuple[bool, Optional[list[AcquisitionSearchResult]], Optional[SlskdNotLoggedInError]]:
+    reconnected = False
+    try:
+        reconnected = slskd_reconnect.maybe_reconnect(f"client:{s_cfg.get('id')}", driver)
+    except (httpx.HTTPError, ValueError) as rc_err:
+        logger.warning("slskd reconnect attempt failed for '%s': %s", s_name, rc_err)
+    if not reconnected:
+        return False, None, None
+
+    logged_in = False
+    for _ in range(5):
+        time.sleep(1.0)
+        try:
+            if driver.server_logged_in():
+                logged_in = True
+                break
+        except Exception as poll_err:
+            logger.debug("slskd login poll failed for '%s': %s", s_name, poll_err)
+    if not logged_in:
+        return False, None, None
+
+    _set_soulseek_offline(False)
+    _notify_soulseek_reconnected(db)
+    logger.info("Soulseek reconnected on '%s'; retrying search", s_name)
+    try:
+        res = _call_slskd_search(driver, artist, title, album, slskd_query_text)
+        return True, res, None
+    except SlskdNotLoggedInError as retry_err:
+        return False, None, retry_err
+    except Exception as retry_exc:
+        logger.warning("slskd search retry after reconnect failed for '%s': %s", s_name, retry_exc)
+        return False, None, None
+
+
 def _search_slskd(
     db: Database,
     artist: str,
@@ -1185,36 +1282,31 @@ def _search_slskd(
             driver = get_acquisition_driver(s_cfg)
             _exclude_gated_slskd_peers(db, driver, s_cfg, s_name)
             started = time.monotonic()
-            if slskd_query_text:
-                res = driver.search(artist=artist, title=title, album=album, query_text=slskd_query_text)
-            else:
-                res = driver.search(artist=artist, title=title, album=album)
-            _set_soulseek_offline(False)
-            if stats is not None:
-                stats.slskd_searched += 1
-                stats.slskd_responses += getattr(driver, "last_response_count", 0)
-            _log_source_search(s_name, "slskd", log_artist, log_title, log_album, res, started)
-            _record_search(db, context, s_name, "slskd", log_artist, log_title, log_album, len(res or []), started)
-            if res:
-                for r in res:
-                    extra = dict(r.extra or {})
-                    extra["indexer_priority"] = _indexer_priority(s_cfg)
-                    extra.setdefault("indexer_name", s_name)
-                    r.extra = extra
-                results.extend(res)
+            res = _call_slskd_search(driver, artist, title, album, slskd_query_text)
+            _collect_slskd_results(
+                db, driver, s_cfg, s_name, context, log_artist, log_title, log_album, res, started, stats, results
+            )
         except SlskdNotLoggedInError as e:
             if not soulseek_offline_flagged():
                 logger.warning("Soulseek is offline / not logged in on '%s': %s", s_name, e)
             _set_soulseek_offline(True)
-            try:
-                slskd_reconnect.maybe_reconnect(f"client:{s_cfg.get('id')}", driver)
-            except (httpx.HTTPError, ValueError) as rc_err:
-                logger.warning("slskd reconnect attempt failed for '%s': %s", s_name, rc_err)
+            recovered, retry_res, retry_err = _retry_slskd_after_reconnect(
+                db, driver, s_cfg, s_name, artist, title, album, slskd_query_text
+            )
+            if recovered:
+                _collect_slskd_results(
+                    db, driver, s_cfg, s_name, context, log_artist, log_title, log_album, retry_res, started, stats, results
+                )
+                continue
+            err_to_record = retry_err if retry_err is not None else e
+            _set_soulseek_offline(True)
             if stats is not None:
                 stats.slskd_offline = True
-            _record_search(db, context, s_name, "slskd", log_artist, log_title, log_album, 0, started, redact_text(str(e)))
+            _record_search(
+                db, context, s_name, "slskd", log_artist, log_title, log_album, 0, started, redact_text(str(err_to_record))
+            )
             if errors is not None:
-                errors.append({"source": str(s_name), "error": redact_text(str(e))})
+                errors.append({"source": str(s_name), "error": redact_text(str(err_to_record))})
         except Exception as e:
             logger.warning("Error searching slskd client '%s' (%s): %s", s_name, s_cfg.get("host_url"), e)
             _record_search(db, context, s_name, "slskd", log_artist, log_title, log_album, 0, started, redact_text(str(e)))
@@ -1233,6 +1325,10 @@ class AcquisitionCoordinator:
     @staticmethod
     def soulseek_offline_flagged() -> bool:
         return soulseek_offline_flagged()
+
+    @staticmethod
+    def soulseek_outage_blocks_search(db: Any) -> bool:
+        return soulseek_outage_blocks_search(db)
 
     @staticmethod
     def clear_soulseek_offline_flag() -> None:

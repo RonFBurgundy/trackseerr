@@ -709,7 +709,7 @@ class WantedBacklogWorker:
                     logger.error(
                         "Manual wanted search failed for '%s - %s': %s", t.get("artist"), t.get("title"), redact_text(str(e))
                     )
-                if acquisition_coordinator.soulseek_offline_flagged():
+                if acquisition_coordinator.soulseek_outage_blocks_search(db):
                     logger.info("Manual wanted search stopped: Soulseek is not connected")
                     return
                 if self.pace_delay > 0:
@@ -802,7 +802,7 @@ class WantedBacklogWorker:
                 "Album replacement search failed for '%s - %s': %s",
                 info["artist"], info["album_title"], redact_text(str(e)),
             )
-        if acquisition_coordinator.soulseek_offline_flagged():
+        if acquisition_coordinator.soulseek_outage_blocks_search(db):
             logger.info("Album replacement search stopped: Soulseek is not connected")
             return
         logger.info("No whole album found for '%s - %s'; searching its songs", info["artist"], info["album_title"])
@@ -883,7 +883,7 @@ class WantedBacklogWorker:
                 logger.error("Manual wanted album search failed for '%s - %s': %s", info["artist"], info["album_title"], redact_text(str(e)))
                 if not song_fallback:
                     grabbed.add(album_id)
-            if acquisition_coordinator.soulseek_offline_flagged():
+            if acquisition_coordinator.soulseek_outage_blocks_search(db):
                 logger.info("Manual wanted search stopped: Soulseek is not connected")
                 return grabbed, True
             if self.pace_delay > 0:
@@ -1609,7 +1609,7 @@ class WantedBacklogWorker:
                     albums_grabbed.add(str(item[9]))
                 elif outcome is _SweepOutcome.ERROR:
                     album_only.discard(str(item[9]))  # the album search failed: search its songs in this pass
-            if acquisition_coordinator.soulseek_offline_flagged():
+            if acquisition_coordinator.soulseek_outage_blocks_search(db):
                 logger.info("WantedBacklogWorker sweep stopped: Soulseek is not connected")
                 stopped_offline = True
                 break
