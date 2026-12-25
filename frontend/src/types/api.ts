@@ -11438,6 +11438,8 @@ export interface components {
             monitored?: boolean | null;
             /** Name */
             name?: string | null;
+            /** Owned Album Count */
+            owned_album_count?: number | null;
             /** Path */
             path?: string | null;
             /** Pending Profile Recompute */
@@ -12073,6 +12075,8 @@ export interface components {
             monitored?: boolean | null;
             /** Name */
             name: string;
+            /** Owned Album Count */
+            owned_album_count?: number | null;
             /** Path */
             path?: string | null;
             /** Pending Profile Recompute */
@@ -24395,6 +24399,8 @@ export interface operations {
                 sort_dir?: string;
                 q?: string | null;
                 monitored_only?: boolean;
+                /** @description true: only artists with at least one library file */
+                has_file?: boolean | null;
                 /** @description Status-light filter: monitored, unmonitored, collecting, missing, upgrade, done, active, upcoming; artists also ended */
                 status?: string | null;
                 genre?: string[];
@@ -24482,6 +24488,8 @@ export interface operations {
                 sort_dir?: string;
                 q?: string | null;
                 monitored_only?: boolean;
+                /** @description true: only artists with at least one library file */
+                has_file?: boolean | null;
                 /** @description Status-light filter: monitored, unmonitored, collecting, missing, upgrade, done, active, upcoming; artists also ended */
                 status?: string | null;
                 genre?: string[];
