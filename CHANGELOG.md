@@ -35,6 +35,8 @@ heading becomes the version and date.
 - Featured artists can now go in file names as "Song (feat. B)" with the new **Add to the title** naming option.
 
 ### Fixed
+- Discover and the taste map use each person's own ListenBrainz listening (for example Spotify scrobbles) when TrackSeerr hasn't recorded plays for them, instead of falling back to the shared library; when the shared library is used, the page says so.
+- The Account page tells you when TrackSeerr isn't seeing your plays (no linked media server account), and System status counts users whose plays aren't recorded.
 - Artist and album search in Discover leads with MusicBrainz (better album matches and typo handling), answers within two seconds, and only blends in Deezer or iTunes when MusicBrainz has no good match.
 - Concert refresh and ListenBrainz lookups back off quietly instead of filling the log when MusicBrainz or ListenBrainz is busy.
 - Discover rebuilds for everyone after an update, so new rows show up right away instead of after 12 hours.
