@@ -1091,25 +1091,17 @@ class TestGatewayDenial:
 
     @pytest.mark.parametrize("pattern", ["/artists/{artist_id}", "/albums/{album_id}", "/artists/{artist_id}/image",
                                          "/artists/{artist_id}/banner", "/albums/{album_id}/cover"])
-    def test_route_depends_on_require_core_tier(self, pattern):
+    def test_route_depends_on_require_core_tier(self, pattern: str) -> None:
+        from tests.test_gateway_route_coverage import _iter_api_routes
         from trackseerr.api.dependencies import require_core_tier
         from trackseerr.api.routes.library import router
 
-        def _walk(r_list):
-            for r in r_list:
-                if hasattr(r, "effective_candidates"):
-                    yield from _walk(r.effective_candidates())
-                else:
-                    yield r
-
-        route = next(r for r in _walk(router.routes) if getattr(r, "path", "") in (pattern, f"/library{pattern}") and "GET" in r.methods)
-        calls = []
-        stack = [route.dependant]
-        while stack:
-            dep = stack.pop()
-            calls.append(dep.call)
-            stack.extend(dep.dependencies)
-        assert require_core_tier in calls
+        _, _, dep_calls = next(
+            (full_path, route, calls)
+            for full_path, route, calls in _iter_api_routes(router.routes)
+            if full_path.endswith(pattern) and "GET" in route.methods
+        )
+        assert require_core_tier in dep_calls
 
     def test_dependency_denies_gateway_role_directly(self, tmp_path):
         from fastapi import HTTPException
