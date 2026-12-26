@@ -32905,7 +32905,9 @@ export interface operations {
     };
     run_scheduled_task_api_system_tasks__task_id__run_post: {
         parameters: {
-            query?: never;
+            query?: {
+                dry_run?: boolean;
+            };
             header?: never;
             path: {
                 task_id: string;

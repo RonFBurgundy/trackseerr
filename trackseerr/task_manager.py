@@ -342,6 +342,13 @@ TASKS: dict[str, TaskSpec] = {
             group=GROUP_METADATA,
         ),
         TaskSpec(
+            "artist_genre_rebuild",
+            "Rebuild artist genres",
+            "Replaces artist genres with MusicBrainz's official genres, most-voted first. Run the dry run first.",
+            KIND_MANUAL,
+            group=GROUP_METADATA,
+        ),
+        TaskSpec(
             "track_credits_backfill",
             "Track Artist Credits Backfill",
             "Fills per-track artist credits (performer, featured, remixer) from MusicBrainz and file tags for "
@@ -493,6 +500,7 @@ WORKER_THREAD_TASKS: dict[str, str] = {
     "DiscoverWarmWorkerThread": "discover_warm",
     "ManualDiscoverWarmTask": "discover_warm",
     "ManualDiscoveryRelinkTask": "discovery_relink",
+    "ManualArtistGenreRebuildTask": "artist_genre_rebuild",
     "SlskdShareRescanWorkerThread": "slskd_share_rescan",
     "ManualSlskdShareRescanTask": "slskd_share_rescan",
     "ArtStartupBackfill": "art_thumbnail_backfill",

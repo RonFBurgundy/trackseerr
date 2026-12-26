@@ -304,7 +304,7 @@ def test_refresh_single_artist_hydrates_tracks_and_caches_artwork(test_db: Datab
     mock_enricher.get_artist_details.return_value = {
         "id": "mbid-pink-floyd",
         "country": "GB",
-        "genres": ["Progressive Rock", "Psychedelic Rock"],
+        "official_genres": ["Progressive Rock", "Psychedelic Rock"],
         "bio": "Legendary English progressive rock band",
     }
     mock_enricher.get_artist_discography.return_value = [
@@ -365,7 +365,7 @@ def test_refresh_single_artist_hydrates_tracks_and_caches_artwork(test_db: Datab
         artist = test_db.get_library_artist(artist_id)
         assert artist is not None
         assert artist["country"] == "GB"
-        assert "Progressive Rock" in artist["genres"]
+        assert "progressive rock" in artist["genres"]
         assert artist["bio"] == "Legendary English progressive rock band"
 
         # Verify album creation in DB

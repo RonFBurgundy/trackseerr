@@ -9,6 +9,7 @@ from typing import Any, Callable, Optional, Sequence
 
 import requests
 
+from trackseerr.clients.mbid_enricher import ARTIST_DETAILS_KEY
 from trackseerr.mb_metadata_store import get_shared_enricher
 from trackseerr.storage_common import clean_library_name
 from trackseerr.tag_options import clean_genres
@@ -79,7 +80,7 @@ def artist_type(db: Any, mbid: Optional[str], cache_only: bool = False) -> Optio
             store = getattr(enricher, "_store", None)
             if store is not None:
                 clean = store.resolve_redirect(clean)
-            hit, details = enricher._lookup(f"artist_details:v4:{clean.lower()}")
+            hit, details = enricher._lookup(f"{ARTIST_DETAILS_KEY}{clean.lower()}")
             if not hit:
                 return None
         else:
@@ -226,6 +227,38 @@ def genre_neighbours(genre: str) -> frozenset[str]:
     result = frozenset(found)
     _neighbour_cache[key] = result
     return result
+
+
+def known_genres(names: Sequence[str]) -> list[str]:
+    """The names whose ``genre_key`` is a real genre in the genre graph (as a genre or a parent), in input order."""
+    _load_graph()
+    parents, kids = _parents or {}, _children
+    out: list[str] = []
+    for name in names:
+        key = genre_key(name)
+        if key and (key in parents or key in kids) and name not in out:
+            out.append(name)
+    return out
+
+
+STORED_GENRES = 5
+
+
+def genres_to_store(details: Optional[dict[str, Any]]) -> list[str]:
+    """The genres to write onto an artist from its MusicBrainz details: the top five official genres by votes, else
+    the top five known-genre tags, else ``[]`` (callers then leave the stored field as it is)."""
+    if not isinstance(details, dict):
+        return []
+    official = clean_genres(details.get("official_genres"), limit=STORED_GENRES)
+    if official:
+        return official
+    return known_genres(details.get("tag_genres") or [])[:STORED_GENRES]
+
+
+def genres_text_to_store(details: Optional[dict[str, Any]]) -> Optional[str]:
+    """``genres_to_store`` as the comma-joined text kept in ``library_artists.genres``; None when there is nothing."""
+    found = genres_to_store(details)
+    return ", ".join(found) if found else None
 
 
 def genres_adjacent(a_genres: Sequence[str], b_genres: Sequence[str]) -> bool:

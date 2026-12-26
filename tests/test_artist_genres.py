@@ -5,7 +5,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 import requests
 
-from trackseerr.artist_genres import artist_genres, genres_hit
+from trackseerr.artist_genres import artist_genres, genres_hit, genres_to_store, known_genres
 from trackseerr.storage import Database
 from trackseerr.tag_options import clean_genres
 from trackseerr.text_fold import genre_key
@@ -178,3 +178,32 @@ def test_artist_type_cache_only_never_requests():
         enricher._lookup.return_value = (True, {"artist_type": "Group"})
         assert ag.artist_type(MagicMock(), "m1", cache_only=True) == "group"
     enricher.get_artist_details.assert_not_called()
+
+
+def test_known_genres_keeps_graph_genres_in_order():
+    from trackseerr import artist_genres as ag
+
+    ag._set_graph({"post punk": ["punk rock"], "punk rock": ["rock"]})
+    assert known_genres(["Relic Inn", "Post-Punk", "rock", "1980s", "Post-Punk"]) == ["Post-Punk", "rock"]
+    assert known_genres([]) == []
+    ag._parents = None  # reload the real graph for later tests
+
+
+def test_store_rule_top_five_official_by_votes():
+    details = {
+        "official_genres": ["rock", "pop", "jazz", "blues", "folk", "metal", "paris"],
+        "tag_genres": ["post-punk"],
+    }
+    assert genres_to_store(details) == ["rock", "pop", "jazz", "blues", "folk"]
+
+
+def test_store_rule_falls_back_to_known_tags_then_nothing():
+    from trackseerr import artist_genres as ag
+
+    ag._set_graph({"post punk": ["rock"]})
+    try:
+        assert genres_to_store({"official_genres": [], "tag_genres": ["relic inn", "post-punk", "1980s"]}) == ["post-punk"]
+        assert genres_to_store({"official_genres": [], "tag_genres": ["relic inn"]}) == []
+        assert genres_to_store(None) == [] and genres_to_store({}) == []
+    finally:
+        ag._parents = None

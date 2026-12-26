@@ -25,7 +25,7 @@ from trackseerr.api.schemas.system import (
     TaskProgress,
     TaskRunItem,
 )
-from trackseerr import art_pipeline, concert_refresh, discover_warm, discovery_relink, slskd_share_rescan, inbox, library_health, pack_scanner, process_stats, recycle_bin, seed_cleanup
+from trackseerr import art_pipeline, artist_genre_rebuild, concert_refresh, discover_warm, discovery_relink, slskd_share_rescan, inbox, library_health, pack_scanner, process_stats, recycle_bin, seed_cleanup
 from trackseerr.acquisition_worker import acquisition_worker
 from trackseerr.update_check import (
     run_update_check,
@@ -143,6 +143,7 @@ _MANUAL_RUNNABLE = {
     "concert_refresh",
     "discover_warm",
     "discovery_relink",
+    "artist_genre_rebuild",
     "lidarr_request_retry",
     "scrobble_sync",
     "mix_generation",
@@ -268,6 +269,7 @@ def get_all_scheduled_tasks(
     concert_stat = concert_refresh.get_status()
     warm_stat = discover_warm.get_status()
     relink_stat = discovery_relink.get_status()
+    genre_rebuild_stat = artist_genre_rebuild.get_status()
     mig_stat = lidarr_migration_job.get_status()
     try:
         lh_run = db.get_last_library_health_run() or {}
@@ -390,6 +392,11 @@ def get_all_scheduled_tasks(
         "discovery_relink": (
             "running" if (relink_stat.get("running") or "discovery_relink" in _running_tasks) else "idle",
             (relink_stat.get("last_run") or {}).get("finished_at"),
+            False,
+        ),
+        "artist_genre_rebuild": (
+            "running" if (genre_rebuild_stat.get("running") or "artist_genre_rebuild" in _running_tasks) else "idle",
+            (genre_rebuild_stat.get("last_run") or {}).get("finished_at"),
             False,
         ),
         "lidarr_request_retry": (
@@ -738,6 +745,7 @@ def trigger_library_retag(
 @router.post("/tasks/{task_id}/run", response_model=TaskActionResult, response_model_exclude_unset=True, summary="Trigger a scheduled task manually")
 def run_scheduled_task(  # noqa: C901, PLR0915
     task_id: str,
+    dry_run: bool = False,
     db: Database = Depends(get_db),
     config: Config = Depends(get_config),
     plex_client: Optional[Any] = Depends(get_media_client),
@@ -790,6 +798,9 @@ def run_scheduled_task(  # noqa: C901, PLR0915
     elif task_id == "discovery_relink":
         if not discovery_relink.start_discovery_relink_async(db, config):
             return {"success": True, "message": "Task 'discovery_relink' is already running"}
+    elif task_id == "artist_genre_rebuild":
+        if not artist_genre_rebuild.start_artist_genre_rebuild_async(db, dry_run=dry_run):
+            return {"success": True, "message": "Task 'artist_genre_rebuild' is already running"}
     elif task_id == "concert_refresh":
         if not concert_refresh.start_concert_refresh_async(db, config):
             return {"success": True, "message": "Task 'concert_refresh' is already running"}
