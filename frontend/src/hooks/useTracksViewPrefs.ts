@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 
-const TRACKS_VIEW_KEY = 'trackseerr.tracksView.v2';
+const TRACKS_VIEW_KEY = 'trackseerr.tracksView.v3';
 
 export const DEFAULT_TRACK_COLUMNS: ReadonlyArray<string> = [
   'artist',
@@ -9,9 +9,7 @@ export const DEFAULT_TRACK_COLUMNS: ReadonlyArray<string> = [
   'title',
   'time',
   'year',
-  'genre',
   'format',
-  'added',
 ];
 
 export const LOCKED_TRACK_COLUMNS: ReadonlySet<string> = new Set(['artist', 'album', 'title']);

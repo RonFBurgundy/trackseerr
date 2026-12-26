@@ -816,7 +816,7 @@ const AlbumRow: React.FC<AlbumRowProps> = React.memo(
           {outlineColumns.map((col) => {
             if (col.colKey === 'album') {
               return (
-                <div key={col.flatCol.key} role="cell" className="flex min-w-0 items-center gap-2 pl-6">
+                <div key={col.flatCol.key} role="cell" className="flex min-w-0 items-center gap-2 pl-2">
                   <button
                     type="button"
                     onClick={() => onToggleAlbum(albumId)}

@@ -131,14 +131,14 @@ export const TRACK_COLUMN_DEFS: ReadonlyArray<TrackColumnDef> = [
     key: 'artist',
     label: 'Artist',
     sortKey: 'artist',
-    width: 'minmax(150px,1.4fr)',
+    width: 'minmax(180px,1.6fr)',
     render: (t, deps) => linkCell(t.artist_name, t.artist_id, 'artist', deps.onOpenArtist, 'text-neutral-400'),
   },
   {
     key: 'album',
     label: 'Album',
     sortKey: 'album',
-    width: 'minmax(170px,1.5fr)',
+    width: 'minmax(200px,1.8fr)',
     render: (t, deps) => linkCell(t.album_title, t.album_id, 'album', deps.onOpenAlbum, 'text-neutral-400'),
   },
   {
@@ -152,7 +152,7 @@ export const TRACK_COLUMN_DEFS: ReadonlyArray<TrackColumnDef> = [
     key: 'title',
     label: 'Title',
     sortKey: 'title',
-    width: 'minmax(120px,2fr)',
+    width: 'minmax(140px,1.6fr)',
     render: (t, deps) => linkCell(t.title, t.album_id, 'album', deps.onOpenAlbum, 'text-white font-semibold'),
   },
   {
