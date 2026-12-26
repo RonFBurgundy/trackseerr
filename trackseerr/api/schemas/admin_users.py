@@ -37,6 +37,7 @@ class AdminUser(ApiModel):
     permissions: int
     disabled: bool
     mfa_enabled: bool
+    linked: bool = True  # has a linked media server account (local accounts always count as linked)
     last_login_at: Optional[str] = None
     created_at: Optional[str] = None
     quotas: AdminUserQuotas
@@ -81,3 +82,16 @@ class AccountSettings(ApiModel):
     default_quota_discographies: int
     default_quota_window_days: int
     default_user_permissions: int
+
+
+class PlexCheckMissingUser(ApiModel):
+    id: str
+    username: str
+    last_seen_at: Optional[str] = None
+    linked: bool
+
+
+class PlexCheckResult(ApiModel):
+    checked: int
+    missing: list[PlexCheckMissingUser]
+    error: Optional[str] = None

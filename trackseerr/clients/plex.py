@@ -441,6 +441,28 @@ class PlexClient:
             )
         return home_users
 
+    def list_account_user_ids(self) -> Tuple[set[str], set[str]]:
+        """Every Plex account on the sign-in server's plex.tv account: (ids, lowercase usernames).
+
+        Unlike ``get_home_users`` this never degrades to "just the admin": any plex.tv failure raises
+        (``PlexApiException`` / ``requests.RequestException`` / ``PlexCloudCallsBlocked``), so a caller can tell
+        "Plex could not be reached" from "these users are gone".
+        """
+        account = self._cloud_account()
+        ids: set[str] = {str(getattr(account, "id", "") or "")}
+        names: set[str] = {str(getattr(account, "username", "") or "").lower()}
+        users_attr = getattr(account, "users", None)
+        users_list = users_attr() if callable(users_attr) else list(users_attr or [])
+        for u in users_list:
+            ids.add(str(getattr(u, "id", "") or ""))
+            for attr in ("username", "title", "name"):
+                value = getattr(u, attr, None)
+                if value:
+                    names.add(str(value).lower())
+        ids.discard("")
+        names.discard("")
+        return ids, names
+
     def get_home_users(self) -> List[dict]:
         """Retrieve all Plex Home and managed users including the admin user.
 

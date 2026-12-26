@@ -765,7 +765,7 @@ def _add_media_server(db, server_id: str = "srv1") -> None:
         db.conn.commit()
 
 
-def test_unlinked_users_health_row_count_only(test_db, test_config):
+def test_unlinked_users_health_lists_names(test_db, test_config):
     test_db.upsert_user("u1", "alice", "a@x", is_admin=False)
     test_db.upsert_user("u2", "bob", "b@x", is_admin=False)
     test_db.upsert_user("u3", "carol", "c@x", is_admin=False)
@@ -776,7 +776,7 @@ def test_unlinked_users_health_row_count_only(test_db, test_config):
     row = _lb_check(test_db, "users:unlinked")
     assert row is not None and row["state"] == "warning"
     assert row["message"].startswith("2 users with media server sign-in have no linked server account")
-    assert "alice" not in row["message"] and "bob" not in row["message"]
+    assert row["message"].endswith("Not linked: alice, bob.")
     assert not [c for c in mock_dispatch.call_args_list if c.args[1].get("kind") == "users"]
 
     test_db.link_server_user("u1", "srv1", "7", "alice")
@@ -784,3 +784,12 @@ def test_unlinked_users_health_row_count_only(test_db, test_config):
     with patch("trackseerr.system_health.notification_dispatcher.dispatch"):
         run_health_checks(test_db, test_config)
     assert _lb_check(test_db, "users:unlinked")["state"] == "ok"
+
+
+def test_unlinked_users_health_caps_names_at_ten(test_db, test_config):
+    for i in range(12):
+        test_db.upsert_user(f"u{i:02d}", f"user{i:02d}", f"u{i}@x", is_admin=False)
+    with patch("trackseerr.system_health.notification_dispatcher.dispatch"):
+        run_health_checks(test_db, test_config)
+    msg = _lb_check(test_db, "users:unlinked")["message"]
+    assert "user09" in msg and "user10" not in msg and msg.endswith("and 2 more.")

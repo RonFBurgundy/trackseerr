@@ -628,30 +628,42 @@ def _check_deezer_playlists(db: Any, now: datetime, settings: dict[str, Any]) ->
     return 1, 0, 1 if state == "warning" else 0
 
 
+_UNLINKED_NAMES_SHOWN = 10
+
+
 def _check_unlinked_users(db: Any, now: datetime, settings: dict[str, Any]) -> tuple[int, int, int]:
     """Warn (never notify) while users who sign in with a media server have no linked server account."""
     try:
         linked = {str(link["user_id"]) for link in db.list_server_user_links()}
-        unlinked = sum(
-            1
-            for u in db.list_users()
-            if str(u.get("auth_type") or "plex") != "local" and not u.get("disabled") and str(u["id"]) not in linked
+        names = sorted(
+            (
+                str(u.get("username") or u["id"])
+                for u in db.list_users()
+                if str(u.get("auth_type") or "plex") != "local" and not u.get("disabled") and str(u["id"]) not in linked
+            ),
+            key=str.lower,
         )
     except sqlite3.Error as exc:
         logger.warning("Failed to count unlinked users for health check: %s", safe_exc(exc))
         return 0, 0, 0
+    unlinked = len(names)
     noun = "user" if unlinked == 1 else "users"
     verb = "has" if unlinked == 1 else "have"
+    message = (
+        f"{unlinked} {noun} with media server sign-in {verb} no linked server account, "
+        "so their plays aren't recorded."
+    )
+    if names:
+        shown = ", ".join(names[:_UNLINKED_NAMES_SHOWN])
+        extra = len(names) - _UNLINKED_NAMES_SHOWN
+        message += f" Not linked: {shown}" + (f" and {extra} more." if extra > 0 else ".")
     state = observe(
         db,
         key="users:unlinked",
         kind="users",
         label="Linked media server accounts",
         ok=unlinked == 0,
-        message=(
-            f"{unlinked} {noun} with media server sign-in {verb} no linked server account, "
-            "so their plays aren't recorded."
-        ),
+        message=message,
         threshold_minutes=_NEVER_ESCALATE_MINUTES,
         now=now,
         settings=settings,
