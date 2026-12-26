@@ -1,4 +1,6 @@
 import React, { useId, useLayoutEffect, useRef, useState } from 'react';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { isRowToggleClick } from '../lists/rowClick';
 import { ChevronDown } from 'lucide-react';
 import { MonitorLed, type MonitorLedState } from './MonitorLed';
 import { OPEN_TEXT_CLASS } from './openText';
@@ -75,6 +77,7 @@ export const ListRow: React.FC<ListRowProps> = React.memo(({
 }) => {
   const Tag = as;
   const detailsId = useId();
+  const isDesktop = useMediaQuery('(min-width: 1024px)');
   const [internalExpanded, setInternalExpanded] = useState(defaultExpanded);
   const [textOpen, setTextOpen] = useState(false);
   const [clippable, setClippable] = useState(false);
@@ -167,7 +170,16 @@ export const ListRow: React.FC<ListRowProps> = React.memo(({
     <Tag
       className={`rounded-[3px] border min-w-0 ${TONE_CLASSES[tone]} ${className}`}
     >
-      <div className="flex items-center gap-2 sm:gap-3 px-2.5 py-1.5 min-w-0">
+      <div
+        className={`flex items-center gap-2 sm:gap-3 px-2.5 py-1.5 min-w-0${details ? ' lg:cursor-pointer' : ''}`}
+        onClick={
+          details && isDesktop
+            ? (e: React.MouseEvent<HTMLElement>) => {
+                if (isRowToggleClick(e)) toggleExpanded();
+              }
+            : undefined
+        }
+      >
       {leading && <div className="shrink-0">{leading}</div>}
 
       <div

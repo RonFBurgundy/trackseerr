@@ -6,6 +6,8 @@ import { useAlbumTracks } from '@/hooks/useAlbumTracks';
 import { useLibraryInProgressView } from '@/hooks/useLibraryInProgress';
 import { deriveAlbumLed } from './albumLed';
 import { textMatches } from '@/hooks/useDiscographyFilter';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { isRowToggleClick } from '@/components/lists/rowClick';
 import { errorMessage } from '@/services/apiClient';
 import { CoverImage } from './CoverImage';
 import {
@@ -72,6 +74,7 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
 }) => {
   const { isAlbumActive } = useLibraryInProgressView();
   const [expanded, setExpanded] = useState<boolean>(false);
+  const isDesktop = useMediaQuery('(min-width: 1024px)');
   // An album that matched the discography filter through its tracks opens itself to show them.
   useEffect(() => {
     if (trackFilter !== undefined) setExpanded(true);
@@ -163,7 +166,16 @@ export const ArtistAlbumCard: React.FC<ArtistAlbumCardProps> = ({
 
   return (
     <MachinedCard className={`relative p-2 sm:p-4 space-y-2 sm:space-y-4 ${selected?.checked ? 'ring-1 ring-[#e5a00d]' : ''}`}>
-      <div className="flex flex-row items-center justify-between gap-2 sm:gap-4">
+      <div
+        className="flex flex-row items-center justify-between gap-2 sm:gap-4 lg:cursor-pointer"
+        onClick={
+          isDesktop
+            ? (e: React.MouseEvent<HTMLElement>) => {
+                if (isRowToggleClick(e)) toggleExpanded();
+              }
+            : undefined
+        }
+      >
         <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
           {selected && (
             <SelectionCheckbox
