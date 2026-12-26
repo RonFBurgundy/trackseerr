@@ -1937,18 +1937,26 @@ export const TracksOutline: React.FC<TracksOutlineProps> = ({
     [outlineColumns]
   );
 
-  const gridVars = useMemo<React.CSSProperties>(() => {
-    const template = [
+  const { gridVars, minTableWidth } = useMemo<{ gridVars: React.CSSProperties; minTableWidth: string }>(() => {
+    const tracks = [
       canBulkEdit ? SELECT_COLUMN_WIDTH : null,
       ...flatColumns.map((c) => c.width ?? 'minmax(0,1fr)'),
       ACTIONS_WIDTH,
-    ]
-      .filter((t): t is string => t !== null)
-      .join(' ');
+    ].filter((t): t is string => t !== null);
+    const template = tracks.join(' ');
+    const minPxSum = tracks.reduce((sum, track) => {
+      const m = /^(?:minmax\()?\s*(\d+)px/.exec(track);
+      return sum + (m ? Number(m[1]) : 0);
+    }, 0);
+    const gapsPx = Math.max(0, tracks.length - 1) * 12;
+    const paddingPx = 24;
     return {
-      '--cols': template,
-      '--cols-xl': template,
-    } as React.CSSProperties;
+      gridVars: {
+        '--cols': template,
+        '--cols-xl': template,
+      } as React.CSSProperties,
+      minTableWidth: `${minPxSum + gapsPx + paddingPx}px`,
+    };
   }, [canBulkEdit, flatColumns]);
 
   const toggleTrackGroup = useCallback(
@@ -2317,6 +2325,7 @@ export const TracksOutline: React.FC<TracksOutlineProps> = ({
       density="compact"
       zebra
       hideMobileSortBar
+      minTableWidth={minTableWidth}
       rowExpansion={rowExpansion}
       emptyMessage={
         isSearchMode

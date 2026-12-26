@@ -102,6 +102,8 @@ export interface FlatListProps<T> {
   zebra?: boolean;
   /** Optional expansion block rendered below a loaded row inside its measured wrapper; return `null` to omit. */
   rowExpansion?: (item: T) => React.ReactNode | null;
+  /** Optional minimum width (CSS length) for the desktop table; enables horizontal scrolling instead of clipping. */
+  minTableWidth?: string;
 }
 
 export interface MobileCardLayout<T> {
@@ -459,6 +461,7 @@ export function FlatList<T>({
   density = 'normal',
   zebra = false,
   rowExpansion,
+  minTableWidth,
 }: FlatListProps<T>): React.ReactElement {
   const { total, loading, error, getItem, ensureRange, version, generation, reload, retry, bindScroller } = list;
   const selectable = selectedKeys !== undefined && onSelectedKeysChange !== undefined;
@@ -625,9 +628,10 @@ export function FlatList<T>({
             tabIndex={0}
             role="region"
             aria-label={`${ariaLabel} (scrollable)`}
-            className="virtual-scroll relative"
+            className={`virtual-scroll relative${minTableWidth ? ' overflow-x-auto' : ''}`}
             style={{ maxHeight: maxHeight ?? (fillHeight !== null ? fillHeight - BOX_BORDER_PX : FALLBACK_MAX_HEIGHT) }}
           >
+            <div style={minTableWidth ? { minWidth: minTableWidth } : undefined}>
             <div ref={headerRef} className="sticky top-0 z-10">
               {/* Desktop header */}
               {layout !== 'card' && (
@@ -798,6 +802,7 @@ export function FlatList<T>({
               </div>
             )}
             {footer}
+            </div>
           </div>
           {error !== null && hasRows && <ListErrorBar error={error} onRetry={retry} />}
         </div>
