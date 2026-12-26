@@ -102,6 +102,16 @@ def _stub_listenbrainz_discovery_network(request, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _stub_similar_artists_http(monkeypatch):
+    """Keep similar-artist lookups (ListenBrainz labs/top recordings, Last.fm) off the network: no answer.
+
+    Tests that exercise those providers patch ``similar_artists.get_json`` themselves, which overrides this."""
+    from trackseerr import similar_artists
+
+    monkeypatch.setattr(similar_artists, "get_json", lambda *a, **kw: None)
+
+
+@pytest.fixture(autouse=True)
 def _stub_apple_charts_network(request, monkeypatch):
     """Keep the What's hot background build (Apple feed + MusicBrainz) off the network in tests."""
     if request.path.name == "test_apple_charts.py":
