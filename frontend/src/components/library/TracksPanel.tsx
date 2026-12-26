@@ -11,7 +11,7 @@ import { useBulkSelection } from '@/hooks/useBulkSelection';
 import { useTrackBulkEdit } from '@/hooks/useTrackBulkEdit';
 import { useSelectAllMatching } from '@/hooks/useSelectAllMatching';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
-import { useTracksViewPrefs } from '@/hooks/useTracksViewPrefs';
+import { LOCKED_TRACK_COLUMNS, useTracksViewPrefs } from '@/hooks/useTracksViewPrefs';
 import {
   FlatList,
   ScrubberRail,
@@ -24,13 +24,9 @@ import { formatDuration } from '@/components/system/formatters';
 import {
   MonitorLed,
   OverflowMenu,
-  SegmentedChoice,
   StatusChip,
-  TactileSwitch,
-  TapeDeckButton,
   deriveStatusLed,
   type OverflowMenuItem,
-  type SegmentedChoiceOption,
 } from '@/components/ui';
 import type { UseIssuesReturn } from '@/hooks/useIssues';
 import { LibrarySortControl } from './LibrarySortControl';
@@ -38,9 +34,8 @@ import { LibraryStatusControl, type LibraryStatus } from './LibraryStatusControl
 import { LibraryToolbarPortal, type LibrarySelectAction } from './LibraryToolbarPortal';
 import { AlbumBulkBar } from './AlbumBulkBar';
 import { getQualityBadge } from './trackFormat';
-import { TrackAlbumHeader } from './TrackAlbumHeader';
-import { TracksArtistOutline } from './TracksArtistOutline';
-import { TRACK_COLUMN_DEFS, buildTrackColumns } from './tracksColumns';
+import { TracksOutline } from './TracksOutline';
+import { TRACK_COLUMN_DEFS } from './tracksColumns';
 import { Toolbox, type TrackToolboxHost } from './toolbox';
 
 const SORT_OPTIONS: ReadonlyArray<LibrarySortOption> = [
@@ -52,18 +47,6 @@ const SORT_OPTIONS: ReadonlyArray<LibrarySortOption> = [
   { key: 'popularity', label: 'Popularity', defaultDir: 'desc' },
   { key: 'added_at', label: 'Added', defaultDir: 'desc' },
   { key: 'size_bytes', label: 'Size', defaultDir: 'desc' },
-];
-
-const ALBUMS_SORT_KEYS: ReadonlySet<string> = new Set(['artist', 'album', 'year']);
-
-const ALBUMS_SORT_OPTIONS: ReadonlyArray<LibrarySortOption> = SORT_OPTIONS.filter((o) =>
-  ALBUMS_SORT_KEYS.has(o.key)
-);
-
-const SHOW_OPTIONS: ReadonlyArray<SegmentedChoiceOption> = [
-  { id: 'songs', label: 'Songs' },
-  { id: 'albums', label: 'Albums' },
-  { id: 'artists', label: 'Artists' },
 ];
 
 const fetchTracks = pagedFetcher<TrackItem>(getTracksPaged);
@@ -83,8 +66,10 @@ export interface TracksPanelProps {
   reloadToken: number;
   /** Bumps when background work settles; refreshes visible rows in place. */
   refreshToken?: number;
+  onToggleArtistMonitored: (artistId: number | string, monitored: boolean) => Promise<void>;
+  onToggleAlbumMonitored: (albumId: number | string, monitored: boolean) => Promise<void>;
   onToggleMonitored: (trackId: number | string, monitored: boolean) => Promise<void>;
-  /** Toolbar slot in the page header row; select and sort render there. */
+  /** Toolbar slot in the page header row; status, sort (phone) and columns (desktop) render there. */
   toolbarSlot: HTMLElement | null;
   /** Stats footer, rendered right after the list. */
   footer: React.ReactNode;
@@ -97,7 +82,7 @@ export interface TracksPanelProps {
   issues?: UseIssuesReturn;
 }
 
-/** Every track as a virtualized table with a scrubber (native library only). */
+/** Desktop: Artist > Album > Song outline. Phone (< 1024px): virtualized song cards with bulk edit. */
 export const TracksPanel: React.FC<TracksPanelProps> = ({
   query,
   monitoredOnly,
@@ -109,6 +94,8 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
   isAdmin,
   reloadToken,
   refreshToken = 0,
+  onToggleArtistMonitored,
+  onToggleAlbumMonitored,
   onToggleMonitored,
   toolbarSlot,
   footer,
@@ -120,11 +107,8 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
   issues,
 }) => {
   const isDesktop = useMediaQuery('(min-width: 1024px)');
-  const { prefs, setShow, toggleColumn, setArt, resetColumns } = useTracksViewPrefs();
-  const albumsMode = isDesktop && prefs.show === 'albums';
-  const artistsMode = isDesktop && prefs.show === 'artists';
+  const { prefs, toggleColumn, setArtistArt, setAlbumArt, resetColumns } = useTracksViewPrefs();
   const [artistTotal, setArtistTotal] = useState<number>(0);
-  const [collapsedAlbums, setCollapsedAlbums] = useState<ReadonlySet<string>>(() => new Set());
   const { isTrackActive } = useLibraryInProgressView();
   const catalogFilters = useMemo<Readonly<Record<string, string | readonly string[]>>>(
     () => ({
@@ -141,6 +125,7 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
     sortOptions: SORT_OPTIONS,
     query,
     monitoredOnly,
+    enabled: !isDesktop,
     extraFilters: catalogFilters,
     persistKey: 'library:tracks',
   });
@@ -167,27 +152,17 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
   const { collect: collectAllIds } = selectAll;
 
   useEffect(() => {
-    if (albumsMode && !ALBUMS_SORT_KEYS.has(sortKey)) {
-      changeSort('artist', 'asc');
-    }
-  }, [albumsMode, sortKey, changeSort]);
-
-  useEffect(() => {
-    setCollapsedAlbums(new Set());
-  }, [query, monitoredOnly, ownedOnly, statusFilter, facetsJson, sortKey, sortDir, albumsMode]);
-
-  useEffect(() => {
     exitSelection();
   }, [query, monitoredOnly, ownedOnly, statusFilter, facetsJson, exitSelection]);
 
   useEffect(() => {
     onSelectActionChange(
-      canBulkEdit && !artistsMode ? { active: selecting, toggle: selecting ? exitSelection : selection.enter } : null
+      !isDesktop && canBulkEdit ? { active: selecting, toggle: selecting ? exitSelection : selection.enter } : null
     );
     return () => {
       onSelectActionChange(null);
     };
-  }, [canBulkEdit, artistsMode, selecting, exitSelection, selection.enter, onSelectActionChange]);
+  }, [isDesktop, canBulkEdit, selecting, exitSelection, selection.enter, onSelectActionChange]);
 
   const handleSelectAll = useCallback(async (): Promise<void> => {
     const keys = await collectAllIds();
@@ -204,11 +179,11 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
   );
 
   useEffect(() => {
-    if (reloadToken > 0) reload();
-  }, [reloadToken, reload]);
+    if (!isDesktop && reloadToken > 0) reload();
+  }, [isDesktop, reloadToken, reload]);
   useEffect(() => {
-    if (refreshToken > 0) void refresh();
-  }, [refreshToken, refresh]);
+    if (!isDesktop && refreshToken > 0) void refresh();
+  }, [isDesktop, refreshToken, refresh]);
 
   const handleToggle = useCallback(
     async (trackId: number | string, next: boolean): Promise<void> => {
@@ -230,20 +205,8 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
     [changeSort]
   );
 
-  const columns = useMemo<FlatListColumn<TrackItem>[]>(() => {
-    if (isDesktop) {
-      const visible = albumsMode ? prefs.columns.filter((c) => c !== 'album') : prefs.columns;
-      const cols = buildTrackColumns(visible, {
-        art: albumsMode ? false : prefs.art,
-        onOpenArtist,
-        onOpenAlbum,
-      });
-      if (!albumsMode) return cols;
-      return cols.map((col) =>
-        col.sortable && !ALBUMS_SORT_KEYS.has(col.key) ? { ...col, sortable: false } : col
-      );
-    }
-    return [
+  const phoneColumns = useMemo<FlatListColumn<TrackItem>[]>(
+    () => [
       {
         key: 'title',
         label: 'Title',
@@ -295,38 +258,8 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
         hideOnMobile: true,
         render: (t) => formatDateTime(t.created_at),
       },
-    ];
-  }, [isDesktop, albumsMode, prefs.columns, prefs.art, onOpenArtist, onOpenAlbum]);
-
-  const toggleAlbumCollapsed = useCallback((albumKey: string): void => {
-    setCollapsedAlbums((prev) => {
-      const next = new Set(prev);
-      if (next.has(albumKey)) next.delete(albumKey);
-      else next.add(albumKey);
-      return next;
-    });
-  }, []);
-
-  const groupHeader = useCallback(
-    (t: TrackItem, prev: TrackItem | undefined): React.ReactNode | null => {
-      if (prev !== undefined && prev.album_id === t.album_id) return null;
-      const albumKey = String(t.album_id);
-      return (
-        <TrackAlbumHeader
-          track={t}
-          collapsed={collapsedAlbums.has(albumKey)}
-          onToggle={() => toggleAlbumCollapsed(albumKey)}
-          onOpenAlbum={onOpenAlbum}
-          onOpenArtist={onOpenArtist}
-        />
-      );
-    },
-    [collapsedAlbums, toggleAlbumCollapsed, onOpenAlbum, onOpenArtist]
-  );
-
-  const rowHidden = useCallback(
-    (t: TrackItem): boolean => collapsedAlbums.has(String(t.album_id)),
-    [collapsedAlbums]
+    ],
+    []
   );
 
   const columnMenuItems = useMemo<OverflowMenuItem[]>(() => {
@@ -334,29 +267,48 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
       { key: 'heading-columns', label: 'Show columns', heading: true, onSelect: () => {} },
     ];
     for (const def of TRACK_COLUMN_DEFS) {
-      if (def.key === 'art' || def.key === 'title') continue;
+      if (def.key === 'art') continue;
+      const locked = LOCKED_TRACK_COLUMNS.has(def.key);
       items.push({
         key: def.key,
         label: def.label,
-        checked: prefs.columns.includes(def.key),
+        checked: locked || prefs.columns.includes(def.key),
+        disabled: locked,
         keepOpen: true,
         onSelect: () => toggleColumn(def.key),
       });
     }
-    items.push({
-      key: 'reset-columns',
-      label: 'Reset columns',
-      onSelect: resetColumns,
-    });
+    items.push(
+      { key: 'heading-art', label: 'Art', heading: true, onSelect: () => {} },
+      {
+        key: 'artist-art',
+        label: 'Artist art',
+        checked: prefs.artistArt,
+        keepOpen: true,
+        onSelect: () => setArtistArt(!prefs.artistArt),
+      },
+      {
+        key: 'album-art',
+        label: 'Album art',
+        checked: prefs.albumArt,
+        keepOpen: true,
+        onSelect: () => setAlbumArt(!prefs.albumArt),
+      },
+      {
+        key: 'reset-columns',
+        label: 'Reset columns',
+        onSelect: resetColumns,
+      }
+    );
     return items;
-  }, [prefs.columns, toggleColumn, resetColumns]);
+  }, [prefs.columns, prefs.artistArt, prefs.albumArt, toggleColumn, setArtistArt, setAlbumArt, resetColumns]);
 
   const resolveMonitored = useCallback(
     (t: TrackItem): boolean | null => overrides.resolve(t.id, t.monitored ?? null),
     [overrides]
   );
 
-  // The desktop table has its own monitor switch; phones get Monitored as the first row of the toolbox.
+  // The desktop outline has its own monitor switch; phones get Monitored as the first row of the toolbox.
   const tableHost = useMemo<TrackToolboxHost>(
     () => ({
       isAdmin,
@@ -377,56 +329,6 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
       onToggleMonitored: (t) => void handleToggle(t.id, !(resolveMonitored(t) === true)),
     }),
     [tableHost, resolveMonitored, handleToggle]
-  );
-
-  const rowActions = useCallback(
-    (t: TrackItem): React.ReactNode => {
-      const isExcluded = t.excluded === true;
-      const monitored = resolveMonitored(t);
-      const active = isTrackActive(t);
-      const hasFile = Boolean(t.has_file || t.file);
-      // Unknown (Lidarr mode may not report it): no indicator at all rather than a false "Unmonitored".
-      const showState = monitored !== null || isExcluded || active || hasFile;
-      const exclusionTooltip = isExcluded
-        ? `${t.exclusion_reason || 'Excluded'}. Remove the exclusion to monitor it.`
-        : undefined;
-      return (
-        <div className="flex items-center justify-end gap-2">
-          {showState && (
-            <MonitorLed
-              state={deriveStatusLed({
-                monitored,
-                excluded: isExcluded,
-                total: 1,
-                files: hasFile ? 1 : 0,
-                cutoffUnmet: t.file?.cutoff_met === false ? 1 : 0,
-                inProgress: active,
-                collecting: t.album_collecting === true,
-              })}
-            />
-          )}
-          {isAdmin && showState && (
-            <TactileSwitch
-              checked={!isExcluded && monitored === true}
-              disabled={isExcluded}
-              variant={isExcluded ? 'danger' : 'default'}
-              onChange={(val) => void handleToggle(t.id, val)}
-              title={exclusionTooltip ?? (monitored ? 'Monitored' : 'Unmonitored')}
-              ariaLabel={isExcluded ? `Excluded: ${t.title}` : `Monitor ${t.title}`}
-            />
-          )}
-          <Toolbox
-            entity="track"
-            item={t}
-            context="tracks-tab"
-            host={tableHost}
-            compact
-            label={`Tools for ${t.title ?? 'song'}`}
-          />
-        </div>
-      );
-    },
-    [resolveMonitored, isTrackActive, isAdmin, handleToggle, tableHost]
   );
 
   const rowMenuNode = useCallback(
@@ -498,55 +400,31 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
   return (
     <section className="flex min-h-0 flex-col gap-2" aria-label="Tracks">
       <LibraryToolbarPortal slot={toolbarSlot}>
-        {isDesktop && (
-          <SegmentedChoice
-            name="tracks-show"
-            ariaLabel="Show"
-            options={SHOW_OPTIONS}
-            value={prefs.show}
-            onChange={(id) => {
-              if (id === 'songs' || id === 'albums' || id === 'artists') setShow(id);
-            }}
-          />
-        )}
         <LibraryStatusControl
           tab="tracks"
           value={status}
           onChange={onStatusChange}
           lidarrMode={lidarrMode}
-          count={artistsMode ? artistTotal : list.total}
+          count={isDesktop ? artistTotal : list.total}
         />
-        {!artistsMode && (
+        {!isDesktop && (
           <LibrarySortControl
-            options={albumsMode ? ALBUMS_SORT_OPTIONS : SORT_OPTIONS}
+            options={SORT_OPTIONS}
             sortKey={sortKey}
             sortDir={sortDir}
             onChange={changeSort}
           />
         )}
         {isDesktop && (
-          <>
-            {!artistsMode && (
-              <TapeDeckButton
-                size="sm"
-                active={prefs.art}
-                aria-pressed={prefs.art}
-                onClick={() => setArt(!prefs.art)}
-              >
-                Art
-              </TapeDeckButton>
-            )}
-            <OverflowMenu
-              items={columnMenuItems}
-              label="Columns"
-              triggerLabel="Columns"
-              triggerIcon={<Columns3 className="h-3.5 w-3.5" />}
-            />
-          </>
+          <OverflowMenu
+            items={columnMenuItems}
+            label="Columns"
+            triggerIcon={<Columns3 className="h-4 w-4" />}
+          />
         )}
       </LibraryToolbarPortal>
-      {artistsMode ? (
-        <TracksArtistOutline
+      {isDesktop ? (
+        <TracksOutline
           query={query}
           monitoredOnly={monitoredOnly}
           ownedOnly={ownedOnly}
@@ -556,8 +434,15 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
           reloadToken={reloadToken}
           refreshToken={refreshToken}
           columnKeys={prefs.columns}
+          artistArt={prefs.artistArt}
+          albumArt={prefs.albumArt}
+          isAdmin={isAdmin}
+          lidarrMode={lidarrMode}
+          onToggleArtistMonitored={onToggleArtistMonitored}
+          onToggleAlbumMonitored={onToggleAlbumMonitored}
+          onToggleTrackMonitored={onToggleMonitored}
+          onToast={onToast}
           toolboxHost={tableHost}
-          resolveTrackMonitored={resolveMonitored}
           onOpenArtist={onOpenArtist}
           onOpenAlbum={onOpenAlbum}
           footer={footer}
@@ -584,7 +469,7 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
           )}
           <FlatList<TrackItem>
             ariaLabel="Tracks"
-            columns={columns}
+            columns={phoneColumns}
             list={list}
             getKey={getKey}
             sortKey={sortKey}
@@ -592,19 +477,14 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
             onSortChange={onSortChange}
             selectedKeys={canBulkEdit && selecting ? selection.selected : undefined}
             onSelectedKeysChange={canBulkEdit && selecting ? selectKeys : undefined}
-            rowActions={rowActions}
             actionsLabel="Monitoring"
             actionsWidth="124px"
-            layout={isDesktop ? 'table' : 'card'}
+            layout="card"
             mobileLayout="compact"
-            density={isDesktop ? 'compact' : undefined}
-            zebra={isDesktop}
-            groupHeader={albumsMode ? groupHeader : undefined}
-            rowHidden={albumsMode ? rowHidden : undefined}
             hideMobileSortBar
-            rowMenuNode={!isDesktop ? rowMenuNode : undefined}
-            rowMonitor={!isDesktop ? rowMonitor : undefined}
-            rowDetails={!isDesktop ? rowDetails : undefined}
+            rowMenuNode={rowMenuNode}
+            rowMonitor={rowMonitor}
+            rowDetails={rowDetails}
             emptyMessage={
               hasActiveFacets
                 ? 'Nothing in your library matches these filters.'

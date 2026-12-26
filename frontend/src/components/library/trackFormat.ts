@@ -91,3 +91,33 @@ export function getQualityBadge(track: TrackItem, albumMonitored?: boolean, coll
   if (!wanted) return { label: 'Unmonitored', tone: 'neutral' };
   return { label: 'Missing', tone: 'attention' };
 }
+
+const QUALITY_LOSSY_RE = /(\d+)\s*k?bps|\b(MP3|AAC|OGG|OPUS|M4A|WMA)\s+(\d+)/i;
+
+/** Numeric rank matching `getQualityBadge` order: lossless hi-res > lossless > lossy by bitrate > missing (-1). */
+export function qualityRank(track: TrackItem): number {
+  const file = track.file;
+  if (!file && !track.has_file) return -1;
+  if (!file) return 1;
+
+  const codec = resolveCodec(file.codec, file.file_path);
+  const label = [file.quality, file.quality_name].find((q) => q && q.trim() && q.trim() !== 'Unknown')?.toUpperCase() ?? '';
+  const isLossless =
+    (codec !== null && LOSSLESS_CODECS.has(codec)) ||
+    /\b(FLAC|ALAC|WAV|AIFF|APE|WV|LOSSLESS)\b/.test(label);
+
+  if (isLossless) {
+    const bits = file.bits_per_sample ?? 16;
+    const rate = file.sample_rate ?? 44100;
+    const isHiRes = bits > 16 || rate > 48000 || /\b24\s*-?\s*BIT\b|\bHI-?RES\b/.test(label);
+    return (isHiRes ? 3_000_000 : 2_000_000) + bits * 1000 + Math.round(rate / 100);
+  }
+
+  let bitrate = file.bitrate && file.bitrate > 0 ? file.bitrate : 0;
+  if (bitrate === 0 && label) {
+    const match = QUALITY_LOSSY_RE.exec(label);
+    const kbps = match ? Number(match[1] ?? match[3]) : 0;
+    if (Number.isFinite(kbps) && kbps > 0) bitrate = kbps * 1000;
+  }
+  return 1_000_000 + bitrate;
+}

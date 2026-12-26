@@ -427,7 +427,7 @@ export const ALBUM_TOOLS: readonly AlbumToolDef[] = [
     adminOnly: false,
     destructive: false,
     // The album window is already open.
-    contexts: ['artist-page'],
+    contexts: ['artist-page', 'tracks-tab'],
     needs: 'onOpenAlbum',
   },
   {

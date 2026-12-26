@@ -1,0 +1,1624 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronDown, Disc3, User } from 'lucide-react';
+import type { ListSortDir } from '@/types/activity';
+import type { AlbumItem, ArtistItem, TrackItem } from '@/types/models';
+import { getAlbumsPaged, getArtistsIndex, getArtistsPaged, getTracksPaged } from '@/services/libraryService';
+import { errorMessage } from '@/services/apiClient';
+import { pagedFetcher } from '@/hooks/useVirtualPagedList';
+import { useLibraryCatalog, type LibrarySortOption } from '@/hooks/useLibraryCatalog';
+import { useLibraryInProgressView } from '@/hooks/useLibraryInProgress';
+import { useMonitoredOverrides } from '@/hooks/useMonitoredOverrides';
+import { formatFans } from '@/lib';
+import { FlatList, ScrubberRail, formatDateTime, type FlatListColumn } from '@/components/lists';
+import { MonitorLed, TactileSwitch, deriveStatusLed } from '@/components/ui';
+import type { LibraryStatus } from './LibraryStatusControl';
+import { CoverImage } from './CoverImage';
+import { sizedArtUrl } from './artSrc';
+import { deriveAlbumLed } from './albumLed';
+import { genreNames } from './genres';
+import { qualityRank } from './trackFormat';
+import {
+  TRACK_COLUMN_DEF_MAP,
+  formatAddedDate,
+  formatGenre,
+  type TrackColumnDeps,
+} from './tracksColumns';
+import {
+  Toolbox,
+  type AlbumToolboxHost,
+  type ArtistToolboxHost,
+  type TrackToolboxHost,
+} from './toolbox';
+
+const ACTIONS_WIDTH = '124px';
+const PAGE_SIZE = 200;
+
+const ARTIST_SORT_OPTIONS: ReadonlyArray<LibrarySortOption> = [
+  { key: 'name', label: 'Artist', defaultDir: 'asc' },
+  { key: 'popularity', label: 'Popularity', defaultDir: 'desc' },
+];
+
+type SortLevel = 'artist' | 'album' | 'song';
+type AlbumSortKey = 'album' | 'year';
+type SongSortKey = 'track' | 'title' | 'duration' | 'format' | 'bitrate' | 'sample' | 'size_bytes' | 'added_at';
+
+interface AlbumSortState {
+  key: AlbumSortKey;
+  dir: ListSortDir;
+}
+
+interface SongSortState {
+  key: SongSortKey;
+  dir: ListSortDir;
+}
+
+const SONG_DEFAULT_DIR: Record<SongSortKey, ListSortDir> = {
+  track: 'asc',
+  title: 'asc',
+  duration: 'asc',
+  format: 'desc',
+  bitrate: 'desc',
+  sample: 'desc',
+  size_bytes: 'desc',
+  added_at: 'desc',
+};
+
+const COL_TO_SORT_KEY: Readonly<Record<string, { level: SortLevel; key: string }>> = {
+  artist: { level: 'artist', key: 'name' },
+  popularity: { level: 'artist', key: 'popularity' },
+  album: { level: 'album', key: 'album' },
+  year: { level: 'album', key: 'year' },
+  track: { level: 'song', key: 'track' },
+  title: { level: 'song', key: 'title' },
+  time: { level: 'song', key: 'duration' },
+  format: { level: 'song', key: 'format' },
+  bitrate: { level: 'song', key: 'bitrate' },
+  sample: { level: 'song', key: 'sample' },
+  size: { level: 'song', key: 'size_bytes' },
+  added: { level: 'song', key: 'added_at' },
+};
+
+function isAlbumSortKey(key: string): key is AlbumSortKey {
+  return key === 'album' || key === 'year';
+}
+
+function isSongSortKey(key: string): key is SongSortKey {
+  return (
+    key === 'track' ||
+    key === 'title' ||
+    key === 'duration' ||
+    key === 'format' ||
+    key === 'bitrate' ||
+    key === 'sample' ||
+    key === 'size_bytes' ||
+    key === 'added_at'
+  );
+}
+
+const fetchArtists = pagedFetcher<ArtistItem>(getArtistsPaged);
+const getArtistKey = (a: ArtistItem): string | number => a.id;
+
+function compareStrings(a: string, b: string, dir: ListSortDir): number {
+  const cmp = a.localeCompare(b, undefined, { sensitivity: 'base' });
+  return dir === 'asc' ? cmp : -cmp;
+}
+
+function compareNullableNumber(
+  a: number | null | undefined,
+  b: number | null | undefined,
+  dir: ListSortDir
+): number {
+  const aVal = typeof a === 'number' && Number.isFinite(a) ? a : null;
+  const bVal = typeof b === 'number' && Number.isFinite(b) ? b : null;
+  if (aVal === null && bVal === null) return 0;
+  if (aVal === null) return 1;
+  if (bVal === null) return -1;
+  if (aVal === bVal) return 0;
+  return dir === 'asc' ? aVal - bVal : bVal - aVal;
+}
+
+function albumDateKey(album: AlbumItem): string | null {
+  const raw = album.release_date?.trim();
+  if (raw) {
+    const parts = raw.slice(0, 10).split('-');
+    const y = parts[0] ?? '';
+    if (/^\d{4}$/.test(y)) {
+      const m = (parts[1] ?? '00').padStart(2, '0');
+      const d = (parts[2] ?? '00').padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+  }
+  if (album.year != null && Number.isFinite(album.year) && album.year > 0) {
+    return `${String(album.year).padStart(4, '0')}-00-00`;
+  }
+  return null;
+}
+
+function sortAlbums(albums: ReadonlyArray<AlbumItem>, sort: AlbumSortState): AlbumItem[] {
+  const copy = [...albums];
+  copy.sort((a, b) => {
+    if (sort.key === 'album') {
+      const titleA = a.sort_title || a.title || '';
+      const titleB = b.sort_title || b.title || '';
+      const cmp = compareStrings(titleA, titleB, sort.dir);
+      if (cmp !== 0) return cmp;
+      const dateA = albumDateKey(a);
+      const dateB = albumDateKey(b);
+      if (dateA && dateB) {
+        const dateCmp = dateA.localeCompare(dateB);
+        if (dateCmp !== 0) return dateCmp;
+      } else if (dateA || dateB) {
+        return dateA ? -1 : 1;
+      }
+      return String(a.id).localeCompare(String(b.id));
+    }
+
+    const dateA = albumDateKey(a);
+    const dateB = albumDateKey(b);
+    if (dateA === null && dateB !== null) return 1;
+    if (dateA !== null && dateB === null) return -1;
+    if (dateA !== null && dateB !== null) {
+      const cmp = dateA.localeCompare(dateB);
+      if (cmp !== 0) return sort.dir === 'asc' ? cmp : -cmp;
+    }
+    return compareStrings(a.sort_title || a.title || '', b.sort_title || b.title || '', 'asc');
+  });
+  return copy;
+}
+
+function albumOrderCmp(a: TrackItem, b: TrackItem): number {
+  const discDiff = (a.disc_number ?? 1) - (b.disc_number ?? 1);
+  if (discDiff !== 0) return discDiff;
+  const numA = a.track_number ?? Number.MAX_SAFE_INTEGER;
+  const numB = b.track_number ?? Number.MAX_SAFE_INTEGER;
+  if (numA !== numB) return numA - numB;
+  return compareStrings(a.sort_title || a.title || '', b.sort_title || b.title || '', 'asc');
+}
+
+function trackSampleRank(track: TrackItem): number | null {
+  const file = track.file;
+  if (!file) return null;
+  const bits = file.bits_per_sample != null && file.bits_per_sample > 0 ? file.bits_per_sample : 0;
+  const rate = file.sample_rate != null && file.sample_rate > 0 ? file.sample_rate : 0;
+  if (bits === 0 && rate === 0) return null;
+  return bits * 1_000_000 + rate;
+}
+
+function sortTracks(tracks: ReadonlyArray<TrackItem>, sort: SongSortState): TrackItem[] {
+  const copy = [...tracks];
+  copy.sort((a, b) => {
+    let cmp = 0;
+    switch (sort.key) {
+      case 'track': {
+        const aNum = a.track_number != null ? (a.disc_number ?? 1) * 10000 + a.track_number : null;
+        const bNum = b.track_number != null ? (b.disc_number ?? 1) * 10000 + b.track_number : null;
+        cmp = compareNullableNumber(aNum, bNum, sort.dir);
+        break;
+      }
+      case 'title':
+        cmp = compareStrings(a.sort_title || a.title || '', b.sort_title || b.title || '', sort.dir);
+        break;
+      case 'duration':
+        cmp = compareNullableNumber(
+          a.duration_seconds != null && a.duration_seconds > 0 ? a.duration_seconds : null,
+          b.duration_seconds != null && b.duration_seconds > 0 ? b.duration_seconds : null,
+          sort.dir
+        );
+        break;
+      case 'format': {
+        const rankA = qualityRank(a);
+        const rankB = qualityRank(b);
+        cmp = compareNullableNumber(rankA >= 0 ? rankA : null, rankB >= 0 ? rankB : null, sort.dir);
+        break;
+      }
+      case 'bitrate':
+        cmp = compareNullableNumber(
+          a.file?.bitrate && a.file.bitrate > 0 ? a.file.bitrate : null,
+          b.file?.bitrate && b.file.bitrate > 0 ? b.file.bitrate : null,
+          sort.dir
+        );
+        break;
+      case 'sample':
+        cmp = compareNullableNumber(trackSampleRank(a), trackSampleRank(b), sort.dir);
+        break;
+      case 'size_bytes':
+        cmp = compareNullableNumber(
+          a.file?.size_bytes && a.file.size_bytes > 0 ? a.file.size_bytes : null,
+          b.file?.size_bytes && b.file.size_bytes > 0 ? b.file.size_bytes : null,
+          sort.dir
+        );
+        break;
+      case 'added_at': {
+        const tsA = a.created_at ? Date.parse(a.created_at) : NaN;
+        const tsB = b.created_at ? Date.parse(b.created_at) : NaN;
+        cmp = compareNullableNumber(
+          Number.isFinite(tsA) ? tsA : null,
+          Number.isFinite(tsB) ? tsB : null,
+          sort.dir
+        );
+        break;
+      }
+    }
+    return cmp !== 0 ? cmp : albumOrderCmp(a, b);
+  });
+  return copy;
+}
+
+export interface TracksOutlineProps {
+  query: string;
+  monitoredOnly: boolean;
+  ownedOnly: boolean;
+  status: LibraryStatus | null;
+  statusFilter: LibraryStatus | null;
+  facets?: Readonly<Record<string, string | readonly string[]>>;
+  reloadToken: number;
+  refreshToken?: number;
+  columnKeys: ReadonlyArray<string>;
+  artistArt: boolean;
+  albumArt: boolean;
+  isAdmin: boolean;
+  lidarrMode: boolean;
+  onToggleArtistMonitored: (artistId: number | string, monitored: boolean) => Promise<void>;
+  onToggleAlbumMonitored: (albumId: number | string, monitored: boolean) => Promise<void>;
+  onToggleTrackMonitored: (trackId: number | string, monitored: boolean) => Promise<void>;
+  onToast: (msg: string, tone?: 'ok' | 'error') => void;
+  toolboxHost: TrackToolboxHost;
+  onOpenArtist: (artistId: string) => void;
+  onOpenAlbum: (albumId: string) => void;
+  footer: React.ReactNode;
+  onTotalChange?: (total: number) => void;
+}
+
+interface OutlineColumnSpec {
+  colKey: string;
+  flatCol: FlatListColumn<ArtistItem>;
+  trackTruncate: boolean;
+  renderTrack: (track: TrackItem) => React.ReactNode;
+}
+
+interface AlbumSongsBlockProps {
+  artist: ArtistItem;
+  album: AlbumItem;
+  owned: boolean;
+  tracksCacheRef: React.MutableRefObject<Map<string, TrackItem[]>>;
+  trackVersion: number;
+  songSort: SongSortState;
+  outlineColumns: ReadonlyArray<OutlineColumnSpec>;
+  gridVars: React.CSSProperties;
+  isAdmin: boolean;
+  toolboxHost: TrackToolboxHost;
+  resolveTrackMonitored: (track: TrackItem) => boolean | null;
+  onToggleTrackMonitored: (albumId: string, trackId: number | string, next: boolean) => Promise<void>;
+  onInvalidateAlbumTracks: (albumId: string, artistId: string) => void;
+  isTrackActive: (track: TrackItem) => boolean;
+}
+
+const AlbumSongsBlock: React.FC<AlbumSongsBlockProps> = React.memo(
+  ({
+    artist,
+    album,
+    owned,
+    tracksCacheRef,
+    trackVersion,
+    songSort,
+    outlineColumns,
+    gridVars,
+    isAdmin,
+    toolboxHost,
+    resolveTrackMonitored,
+    onToggleTrackMonitored,
+    onInvalidateAlbumTracks,
+    isTrackActive,
+  }) => {
+    const artistId = String(artist.id);
+    const albumId = String(album.id);
+    const cacheKey = `${albumId}:${owned ? '1' : '0'}`;
+    const cached = tracksCacheRef.current.get(cacheKey);
+    const [tracks, setTracks] = useState<TrackItem[] | null>(() => cached ?? null);
+    const [error, setError] = useState<string | null>(null);
+
+    useEffect(() => {
+      const hit = tracksCacheRef.current.get(cacheKey);
+      if (hit) {
+        setTracks(hit);
+        setError(null);
+        return undefined;
+      }
+      const controller = new AbortController();
+      setTracks(null);
+      setError(null);
+      const loadAll = async (): Promise<void> => {
+        const records: TrackItem[] = [];
+        for (let page = 1; ; page += 1) {
+          const res = await getTracksPaged(
+            {
+              page,
+              pageSize: PAGE_SIZE,
+              sortKey: 'album',
+              sortDir: 'asc',
+              filters: { album_id: albumId, ...(owned ? { has_file: 'true' } : {}) },
+            },
+            controller.signal
+          );
+          if (controller.signal.aborted) return;
+          records.push(...res.records);
+          if (res.records.length === 0 || records.length >= res.total) break;
+        }
+        tracksCacheRef.current.set(cacheKey, records);
+        setTracks(records);
+      };
+      void loadAll().catch((err: unknown) => {
+        if (controller.signal.aborted) return;
+        setError(errorMessage(err, 'Failed to load songs'));
+      });
+      return () => controller.abort();
+    }, [albumId, owned, cacheKey, tracksCacheRef, trackVersion]);
+
+    const sortedTracks = useMemo(
+      () => (tracks === null ? null : sortTracks(tracks, songSort)),
+      [tracks, songSort]
+    );
+
+    const artistExcluded = artist.excluded === true;
+    const albumExcluded = album.excluded === true && !artistExcluded;
+
+    const songHost = useMemo<TrackToolboxHost>(
+      () => ({
+        ...toolboxHost,
+        artistExcluded,
+        albumExcluded,
+        parent: {
+          albumId: album.id,
+          albumTitle: album.title,
+          artistName: artist.name || 'Unknown Artist',
+        },
+        onChanged: () => onInvalidateAlbumTracks(albumId, artistId),
+      }),
+      [toolboxHost, artistExcluded, albumExcluded, album.id, album.title, artist.name, onInvalidateAlbumTracks, albumId, artistId]
+    );
+
+    if (error) {
+      return (
+        <div className="border-b border-[#1c1c1c] bg-[#111111] pl-16 pr-3 py-2 text-xs text-status-error">
+          {error}
+        </div>
+      );
+    }
+
+    if (sortedTracks === null) {
+      return (
+        <div className="flex min-h-[36px] items-center border-b border-[#1c1c1c] bg-[#111111] pl-16 pr-3 text-xs font-mono text-neutral-500">
+          Loading songs…
+        </div>
+      );
+    }
+
+    if (sortedTracks.length === 0) {
+      return (
+        <div className="flex min-h-[36px] items-center border-b border-[#1c1c1c] bg-[#111111] pl-16 pr-3 text-xs font-mono text-neutral-500">
+          No songs found for this album.
+        </div>
+      );
+    }
+
+    return (
+      <div style={gridVars}>
+        {sortedTracks.map((t, idx) => {
+          const isExcluded = t.excluded === true;
+          const monitored = resolveTrackMonitored(t);
+          const active = isTrackActive(t);
+          const hasFile = Boolean(t.has_file || t.file);
+          const showState = monitored !== null || isExcluded || active || hasFile;
+          const exclusionTooltip = isExcluded
+            ? `${t.exclusion_reason || 'Excluded'}. Remove the exclusion to monitor it.`
+            : undefined;
+          return (
+            <div
+              key={t.id}
+              role="row"
+              className={`grid [grid-template-columns:var(--cols)] xl:[grid-template-columns:var(--cols-xl)] gap-3 items-center px-3 min-h-[36px] border-b border-[#1c1c1c] border-l-2 border-l-transparent hover:bg-[#1a1a1a] ${
+                idx % 2 === 0 ? 'bg-[#111111]' : 'bg-[#141414]'
+              }`}
+            >
+              {outlineColumns.map((col) => {
+                if (col.colKey === 'artist' || col.colKey === 'album' || col.colKey === 'popularity') {
+                  return <div key={col.flatCol.key} role="cell" className="min-w-0" />;
+                }
+                const value = col.renderTrack(t);
+                return (
+                  <div
+                    key={col.flatCol.key}
+                    role="cell"
+                    className={`min-w-0 font-mono text-compact py-0.5 text-neutral-300 ${
+                      col.flatCol.align === 'right' ? 'text-right' : ''
+                    }`}
+                  >
+                    {col.trackTruncate ? (
+                      <div className="min-w-0 truncate" title={typeof value === 'string' ? value : undefined}>
+                        {value}
+                      </div>
+                    ) : (
+                      <div className="min-w-0 break-words">{value}</div>
+                    )}
+                  </div>
+                );
+              })}
+              <div role="cell" className="flex items-center justify-end gap-2">
+                {showState && (
+                  <MonitorLed
+                    state={deriveStatusLed({
+                      monitored,
+                      excluded: isExcluded,
+                      total: 1,
+                      files: hasFile ? 1 : 0,
+                      cutoffUnmet: t.file?.cutoff_met === false ? 1 : 0,
+                      inProgress: active,
+                      collecting: t.album_collecting === true,
+                    })}
+                  />
+                )}
+                {isAdmin && showState && (
+                  <TactileSwitch
+                    checked={!isExcluded && monitored === true}
+                    disabled={isExcluded}
+                    variant={isExcluded ? 'danger' : 'default'}
+                    onChange={(val) => void onToggleTrackMonitored(albumId, t.id, val)}
+                    title={exclusionTooltip ?? (monitored ? 'Monitored' : 'Unmonitored')}
+                    ariaLabel={isExcluded ? `Excluded: ${t.title}` : `Monitor ${t.title}`}
+                  />
+                )}
+                <Toolbox
+                  entity="track"
+                  item={t}
+                  context="tracks-tab"
+                  host={songHost}
+                  label={`Tools for ${t.title ?? 'song'}`}
+                />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
+);
+AlbumSongsBlock.displayName = 'AlbumSongsBlock';
+
+interface AlbumRowProps {
+  artist: ArtistItem;
+  album: AlbumItem;
+  rowIndex: number;
+  owned: boolean;
+  albumArt: boolean;
+  isExpanded: boolean;
+  isAdmin: boolean;
+  lidarrMode: boolean;
+  outlineColumns: ReadonlyArray<OutlineColumnSpec>;
+  tracksCacheRef: React.MutableRefObject<Map<string, TrackItem[]>>;
+  trackVersion: number;
+  songSort: SongSortState;
+  gridVars: React.CSSProperties;
+  toolboxHost: TrackToolboxHost;
+  resolveAlbumMonitored: (album: AlbumItem) => boolean | null;
+  resolveTrackMonitored: (track: TrackItem) => boolean | null;
+  onToggleAlbum: (albumId: string) => void;
+  onOpenAlbum: (albumId: string) => void;
+  onToggleAlbumMonitored: (artistId: string, album: AlbumItem) => Promise<void>;
+  onToggleTrackMonitored: (albumId: string, trackId: number | string, next: boolean) => Promise<void>;
+  onAlbumChanged: (artistId: string, albumId: string, updated?: AlbumItem) => void;
+  onAlbumExcluded: (artistId: string, album: AlbumItem) => void;
+  onInvalidateAlbumTracks: (albumId: string, artistId: string) => void;
+  onToast: (msg: string, tone?: 'ok' | 'error') => void;
+  isAlbumActive: (albumId: string | number) => boolean;
+  isTrackActive: (track: TrackItem) => boolean;
+}
+
+const AlbumRow: React.FC<AlbumRowProps> = React.memo(
+  ({
+    artist,
+    album,
+    rowIndex,
+    owned,
+    albumArt,
+    isExpanded,
+    isAdmin,
+    lidarrMode,
+    outlineColumns,
+    tracksCacheRef,
+    trackVersion,
+    songSort,
+    gridVars,
+    toolboxHost,
+    resolveAlbumMonitored,
+    resolveTrackMonitored,
+    onToggleAlbum,
+    onOpenAlbum,
+    onToggleAlbumMonitored,
+    onToggleTrackMonitored,
+    onAlbumChanged,
+    onAlbumExcluded,
+    onInvalidateAlbumTracks,
+    onToast,
+    isAlbumActive,
+    isTrackActive,
+  }) => {
+    const artistId = String(artist.id);
+    const albumId = String(album.id);
+    const albumTitle = album.title || 'Unknown Album';
+    const year = album.year ?? (album.release_date ? album.release_date.slice(0, 4) : null);
+    const trackCount = owned
+      ? (album.track_file_count ?? album.track_count ?? album.total_tracks)
+      : (album.track_count ?? album.total_tracks);
+    const albumGenre = genreNames(album.genres).join(', ');
+    const isExcluded = album.excluded === true;
+    const monitored = resolveAlbumMonitored(album);
+    const effectiveAlbum = monitored !== album.monitored ? { ...album, monitored } : album;
+    const showSwitch = isAdmin && (monitored !== null || isExcluded);
+
+    const albumHost = useMemo<AlbumToolboxHost>(
+      () => ({
+        isAdmin,
+        lidarrMode,
+        canCollect: !lidarrMode,
+        artistExcluded: artist.excluded === true,
+        onToast,
+        onChanged: (updated) => onAlbumChanged(artistId, albumId, updated),
+        onOpenAlbum: (a) => onOpenAlbum(String(a.id)),
+        onToggleMonitored: (a) => void onToggleAlbumMonitored(artistId, a),
+        onExcluded: (a) => onAlbumExcluded(artistId, a),
+      }),
+      [
+        isAdmin,
+        lidarrMode,
+        artist.excluded,
+        onToast,
+        onAlbumChanged,
+        artistId,
+        albumId,
+        onOpenAlbum,
+        onToggleAlbumMonitored,
+        onAlbumExcluded,
+      ]
+    );
+
+    return (
+      <div>
+        <div
+          role="row"
+          onClick={(e) => {
+            if (e.target instanceof Element && e.target.closest('button,a,label')) return;
+            onToggleAlbum(albumId);
+          }}
+          className={`grid [grid-template-columns:var(--cols)] xl:[grid-template-columns:var(--cols-xl)] gap-3 items-center px-3 min-h-[36px] border-b border-[#1c1c1c] border-l-2 border-l-transparent cursor-pointer hover:bg-[#1a1a1a] ${
+            rowIndex % 2 === 0 ? 'bg-[#111111]' : 'bg-[#141414]'
+          }`}
+        >
+          {outlineColumns.map((col) => {
+            if (col.colKey === 'album') {
+              return (
+                <div key={col.flatCol.key} role="cell" className="flex min-w-0 items-center gap-2 pl-6">
+                  <button
+                    type="button"
+                    onClick={() => onToggleAlbum(albumId)}
+                    aria-expanded={isExpanded}
+                    aria-label={isExpanded ? `Hide songs for ${albumTitle}` : `Show songs for ${albumTitle}`}
+                    className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[3px] text-neutral-400 hover:text-white focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
+                  >
+                    <ChevronDown
+                      className={`h-4 w-4 transition-transform duration-150 ${isExpanded ? 'rotate-180' : ''}`}
+                      aria-hidden="true"
+                    />
+                  </button>
+                  {albumArt && (
+                    <CoverImage
+                      src={album.cover_url ? sizedArtUrl(album.cover_url, 64) : null}
+                      alt=""
+                      width={32}
+                      height={32}
+                      loading="lazy"
+                      decoding="async"
+                      className="h-8 w-8 shrink-0 rounded-[3px] object-cover"
+                      fallback={
+                        <div
+                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[3px] bg-obsidian-elevated text-neutral-600"
+                          aria-hidden="true"
+                        >
+                          <Disc3 className="h-4 w-4" />
+                        </div>
+                      }
+                    />
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onOpenAlbum(albumId)}
+                    className="min-w-0 truncate text-left font-mono text-compact font-bold text-white hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
+                    title={`Open album: ${albumTitle}`}
+                    aria-label={`Open album ${albumTitle}`}
+                  >
+                    {albumTitle}
+                  </button>
+                  {typeof trackCount === 'number' && (
+                    <span className="shrink-0 font-mono text-xs font-normal tabular-nums text-neutral-400">
+                      {trackCount} {trackCount === 1 ? 'song' : 'songs'}
+                    </span>
+                  )}
+                </div>
+              );
+            }
+            if (col.colKey === 'year') {
+              return (
+                <div key={col.flatCol.key} role="cell" className="min-w-0 font-mono text-compact py-0.5 text-neutral-400">
+                  {year ? <span className="tabular-nums">{year}</span> : null}
+                </div>
+              );
+            }
+            if (col.colKey === 'genre') {
+              return (
+                <div key={col.flatCol.key} role="cell" className="min-w-0 font-mono text-compact py-0.5 text-neutral-400">
+                  {albumGenre ? (
+                    <div className="min-w-0 truncate" title={formatGenre(albumGenre)}>
+                      {formatGenre(albumGenre)}
+                    </div>
+                  ) : null}
+                </div>
+              );
+            }
+            if (col.colKey === 'added') {
+              return (
+                <div key={col.flatCol.key} role="cell" className="min-w-0 font-mono text-compact py-0.5 text-neutral-400">
+                  {album.created_at ? (
+                    <div className="min-w-0 truncate tabular-nums" title={formatDateTime(album.created_at)}>
+                      {formatAddedDate(album.created_at)}
+                    </div>
+                  ) : null}
+                </div>
+              );
+            }
+            return <div key={col.flatCol.key} role="cell" className="min-w-0" />;
+          })}
+          <div role="cell" className="flex items-center justify-end gap-2">
+            <MonitorLed state={deriveAlbumLed(effectiveAlbum, isAlbumActive(album.id))} />
+            {showSwitch && (
+              <TactileSwitch
+                checked={!isExcluded && monitored === true}
+                disabled={isExcluded}
+                variant={isExcluded ? 'danger' : 'default'}
+                title={
+                  isExcluded
+                    ? `${album.exclusion_reason || 'Excluded'}. Remove the exclusion to monitor it.`
+                    : (monitored ? 'Monitored' : 'Unmonitored')
+                }
+                ariaLabel={isExcluded ? `Excluded: ${albumTitle}` : `Monitor ${albumTitle}`}
+                onChange={() => void onToggleAlbumMonitored(artistId, effectiveAlbum)}
+              />
+            )}
+            <Toolbox
+              entity="album"
+              item={effectiveAlbum}
+              context="tracks-tab"
+              host={albumHost}
+              label={`Tools for ${albumTitle}`}
+            />
+          </div>
+        </div>
+
+        {isExpanded && (
+          <AlbumSongsBlock
+            artist={artist}
+            album={effectiveAlbum}
+            owned={owned}
+            tracksCacheRef={tracksCacheRef}
+            trackVersion={trackVersion}
+            songSort={songSort}
+            outlineColumns={outlineColumns}
+            gridVars={gridVars}
+            isAdmin={isAdmin}
+            toolboxHost={toolboxHost}
+            resolveTrackMonitored={resolveTrackMonitored}
+            onToggleTrackMonitored={onToggleTrackMonitored}
+            onInvalidateAlbumTracks={onInvalidateAlbumTracks}
+            isTrackActive={isTrackActive}
+          />
+        )}
+      </div>
+    );
+  }
+);
+AlbumRow.displayName = 'AlbumRow';
+
+interface ArtistAlbumsBlockProps {
+  artist: ArtistItem;
+  owned: boolean;
+  albumArt: boolean;
+  isAdmin: boolean;
+  lidarrMode: boolean;
+  albumsCacheRef: React.MutableRefObject<Map<string, AlbumItem[]>>;
+  tracksCacheRef: React.MutableRefObject<Map<string, TrackItem[]>>;
+  albumVersion: number;
+  trackVersion: number;
+  albumSort: AlbumSortState;
+  songSort: SongSortState;
+  expandedAlbums: ReadonlySet<string>;
+  onToggleAlbum: (albumId: string) => void;
+  onOpenAlbum: (albumId: string) => void;
+  outlineColumns: ReadonlyArray<OutlineColumnSpec>;
+  gridVars: React.CSSProperties;
+  toolboxHost: TrackToolboxHost;
+  resolveAlbumMonitored: (album: AlbumItem) => boolean | null;
+  resolveTrackMonitored: (track: TrackItem) => boolean | null;
+  onToggleAlbumMonitored: (artistId: string, album: AlbumItem) => Promise<void>;
+  onToggleTrackMonitored: (albumId: string, trackId: number | string, next: boolean) => Promise<void>;
+  onAlbumChanged: (artistId: string, albumId: string, updated?: AlbumItem) => void;
+  onAlbumExcluded: (artistId: string, album: AlbumItem) => void;
+  onInvalidateAlbumTracks: (albumId: string, artistId: string) => void;
+  onToast: (msg: string, tone?: 'ok' | 'error') => void;
+  isAlbumActive: (albumId: string | number) => boolean;
+  isTrackActive: (track: TrackItem) => boolean;
+}
+
+const ArtistAlbumsBlock: React.FC<ArtistAlbumsBlockProps> = React.memo(
+  ({
+    artist,
+    owned,
+    albumArt,
+    isAdmin,
+    lidarrMode,
+    albumsCacheRef,
+    tracksCacheRef,
+    albumVersion,
+    trackVersion,
+    albumSort,
+    songSort,
+    expandedAlbums,
+    onToggleAlbum,
+    onOpenAlbum,
+    outlineColumns,
+    gridVars,
+    toolboxHost,
+    resolveAlbumMonitored,
+    resolveTrackMonitored,
+    onToggleAlbumMonitored,
+    onToggleTrackMonitored,
+    onAlbumChanged,
+    onAlbumExcluded,
+    onInvalidateAlbumTracks,
+    onToast,
+    isAlbumActive,
+    isTrackActive,
+  }) => {
+    const artistId = String(artist.id);
+    const cacheKey = `${artistId}:${owned ? '1' : '0'}`;
+    const cached = albumsCacheRef.current.get(cacheKey);
+    const [albums, setAlbums] = useState<AlbumItem[] | null>(() => cached ?? null);
+    const [error, setError] = useState<string | null>(null);
+
+    useEffect(() => {
+      const hit = albumsCacheRef.current.get(cacheKey);
+      if (hit) {
+        setAlbums(hit);
+        setError(null);
+        return undefined;
+      }
+      const controller = new AbortController();
+      setAlbums(null);
+      setError(null);
+      const loadAll = async (): Promise<void> => {
+        const records: AlbumItem[] = [];
+        for (let page = 1; ; page += 1) {
+          const res = await getAlbumsPaged(
+            {
+              page,
+              pageSize: PAGE_SIZE,
+              sortKey: 'release_date',
+              sortDir: 'asc',
+              filters: { artist_id: artistId, ...(owned ? { has_file: 'true' } : {}) },
+            },
+            controller.signal
+          );
+          if (controller.signal.aborted) return;
+          records.push(...res.records);
+          if (res.records.length === 0 || records.length >= res.total) break;
+        }
+        albumsCacheRef.current.set(cacheKey, records);
+        setAlbums(records);
+      };
+      void loadAll().catch((err: unknown) => {
+        if (controller.signal.aborted) return;
+        setError(errorMessage(err, 'Failed to load albums'));
+      });
+      return () => controller.abort();
+    }, [artistId, owned, cacheKey, albumsCacheRef, albumVersion]);
+
+    const sortedAlbums = useMemo(
+      () => (albums === null ? null : sortAlbums(albums, albumSort)),
+      [albums, albumSort]
+    );
+
+    if (error) {
+      return (
+        <div className="border-b border-[#1c1c1c] bg-obsidian-surface pl-12 pr-3 py-2 text-xs text-status-error">
+          {error}
+        </div>
+      );
+    }
+
+    if (sortedAlbums === null) {
+      return (
+        <div className="flex min-h-[36px] items-center border-b border-[#1c1c1c] bg-obsidian-surface pl-12 pr-3 text-xs font-mono text-neutral-500">
+          Loading albums…
+        </div>
+      );
+    }
+
+    if (sortedAlbums.length === 0) {
+      return (
+        <div className="flex min-h-[36px] items-center border-b border-[#1c1c1c] bg-obsidian-surface pl-12 pr-3 text-xs font-mono text-neutral-500">
+          No albums found for this artist.
+        </div>
+      );
+    }
+
+    return (
+      <div style={gridVars}>
+        {sortedAlbums.map((album, idx) => {
+          const albumId = String(album.id);
+          return (
+            <AlbumRow
+              key={albumId}
+              artist={artist}
+              album={album}
+              rowIndex={idx}
+              owned={owned}
+              albumArt={albumArt}
+              isExpanded={expandedAlbums.has(albumId)}
+              isAdmin={isAdmin}
+              lidarrMode={lidarrMode}
+              outlineColumns={outlineColumns}
+              tracksCacheRef={tracksCacheRef}
+              trackVersion={trackVersion}
+              songSort={songSort}
+              gridVars={gridVars}
+              toolboxHost={toolboxHost}
+              resolveAlbumMonitored={resolveAlbumMonitored}
+              resolveTrackMonitored={resolveTrackMonitored}
+              onToggleAlbum={onToggleAlbum}
+              onOpenAlbum={onOpenAlbum}
+              onToggleAlbumMonitored={onToggleAlbumMonitored}
+              onToggleTrackMonitored={onToggleTrackMonitored}
+              onAlbumChanged={onAlbumChanged}
+              onAlbumExcluded={onAlbumExcluded}
+              onInvalidateAlbumTracks={onInvalidateAlbumTracks}
+              onToast={onToast}
+              isAlbumActive={isAlbumActive}
+              isTrackActive={isTrackActive}
+            />
+          );
+        })}
+      </div>
+    );
+  }
+);
+ArtistAlbumsBlock.displayName = 'ArtistAlbumsBlock';
+
+interface ArtistActionsCellProps {
+  artist: ArtistItem;
+  isAdmin: boolean;
+  lidarrMode: boolean;
+  monitored: boolean | null;
+  inProgress: boolean;
+  onToggleArtistMonitored: (artist: ArtistItem, next: boolean) => Promise<void>;
+  onArtistChanged: (artistId: string) => void;
+  onArtistExcluded: (artist: ArtistItem) => void;
+  onToast: (msg: string, tone?: 'ok' | 'error') => void;
+}
+
+const ArtistActionsCell: React.FC<ArtistActionsCellProps> = React.memo(
+  ({
+    artist,
+    isAdmin,
+    lidarrMode,
+    monitored,
+    inProgress,
+    onToggleArtistMonitored,
+    onArtistChanged,
+    onArtistExcluded,
+    onToast,
+  }) => {
+    const artistId = String(artist.id);
+    const isExcluded = artist.excluded === true;
+    const showSwitch = isAdmin && (monitored !== null || isExcluded);
+
+    const artistHost = useMemo<ArtistToolboxHost>(
+      () => ({
+        isAdmin,
+        lidarrMode,
+        canCollect: !lidarrMode,
+        onToast,
+        onChanged: () => onArtistChanged(artistId),
+        onExcluded: (a) => onArtistExcluded(a),
+      }),
+      [isAdmin, lidarrMode, onToast, onArtistChanged, artistId, onArtistExcluded]
+    );
+
+    return (
+      <div className="flex items-center justify-end gap-2">
+        <MonitorLed
+          state={deriveStatusLed({
+            monitored,
+            excluded: isExcluded,
+            total: artist.track_count,
+            files: artist.track_file_count,
+            missing: artist.missing_track_count,
+            cutoffUnmet: artist.cutoff_unmet_track_count,
+            inProgress,
+            collectingMissing: artist.collecting_missing_track_count,
+          })}
+        />
+        {showSwitch && (
+          <TactileSwitch
+            checked={!isExcluded && monitored === true}
+            disabled={isExcluded}
+            variant={isExcluded ? 'danger' : 'default'}
+            onChange={(val) => void onToggleArtistMonitored(artist, val)}
+            title={
+              isExcluded
+                ? `${artist.exclusion_reason || 'Excluded'}. Remove the exclusion to monitor it.`
+                : (monitored ? 'Monitored' : 'Unmonitored')
+            }
+            ariaLabel={isExcluded ? `Excluded: ${artist.name}` : `Monitor ${artist.name}`}
+          />
+        )}
+        <Toolbox
+          entity="artist"
+          item={artist}
+          context="tracks-tab"
+          host={artistHost}
+          label={`Tools for ${artist.name}`}
+        />
+      </div>
+    );
+  }
+);
+ArtistActionsCell.displayName = 'ArtistActionsCell';
+
+/** Desktop Tracks outline: Artist > Album > Song sharing one column grid and one sticky header row. */
+export const TracksOutline: React.FC<TracksOutlineProps> = ({
+  query,
+  monitoredOnly,
+  ownedOnly,
+  status,
+  statusFilter,
+  facets,
+  reloadToken,
+  refreshToken = 0,
+  columnKeys,
+  artistArt,
+  albumArt,
+  isAdmin,
+  lidarrMode,
+  onToggleArtistMonitored,
+  onToggleAlbumMonitored,
+  onToggleTrackMonitored,
+  onToast,
+  toolboxHost,
+  onOpenArtist,
+  onOpenAlbum,
+  footer,
+  onTotalChange,
+}) => {
+  const owned = ownedOnly && !statusFilter && !monitoredOnly;
+  const catalogFilters = useMemo<Readonly<Record<string, string | readonly string[]>>>(
+    () => ({
+      ...(facets ?? {}),
+      ...(statusFilter ? { status: statusFilter } : {}),
+      ...(owned ? { has_file: 'true' } : {}),
+    }),
+    [facets, statusFilter, owned]
+  );
+
+  const { list, index, sortKey: artistSortKey, sortDir: artistSortDir, changeSort } =
+    useLibraryCatalog<ArtistItem>({
+      fetchPage: fetchArtists,
+      fetchIndex: getArtistsIndex,
+      getKey: getArtistKey,
+      sortOptions: ARTIST_SORT_OPTIONS,
+      query,
+      monitoredOnly,
+      extraFilters: catalogFilters,
+      persistKey: 'library:tracks-artists',
+    });
+  const { reload, refresh, total } = list;
+  const { isArtistActive, isAlbumActive, isTrackActive } = useLibraryInProgressView();
+
+  const artistOverrides = useMonitoredOverrides();
+  const albumOverrides = useMonitoredOverrides();
+  const trackOverrides = useMonitoredOverrides();
+
+  const [activeLevel, setActiveLevel] = useState<SortLevel>('artist');
+  const [albumSort, setAlbumSort] = useState<AlbumSortState>({ key: 'year', dir: 'asc' });
+  const [songSort, setSongSort] = useState<SongSortState>({ key: 'track', dir: 'asc' });
+
+  const [expandedArtists, setExpandedArtists] = useState<ReadonlySet<string>>(() => new Set());
+  const [expandedAlbums, setExpandedAlbums] = useState<ReadonlySet<string>>(() => new Set());
+  const [albumVersion, setAlbumVersion] = useState<number>(0);
+  const [trackVersion, setTrackVersion] = useState<number>(0);
+
+  const albumsCacheRef = useRef<Map<string, AlbumItem[]>>(new Map());
+  const tracksCacheRef = useRef<Map<string, TrackItem[]>>(new Map());
+
+  const hasActiveFacets = Boolean(facets && Object.keys(facets).length > 0);
+  const filtersKey = JSON.stringify([query, monitoredOnly, owned, statusFilter, facets ?? {}]);
+
+  useEffect(() => {
+    setExpandedArtists(new Set());
+    setExpandedAlbums(new Set());
+    albumsCacheRef.current.clear();
+    tracksCacheRef.current.clear();
+  }, [filtersKey]);
+
+  useEffect(() => {
+    onTotalChange?.(total);
+  }, [total, onTotalChange]);
+
+  useEffect(() => {
+    if (reloadToken > 0) {
+      albumsCacheRef.current.clear();
+      tracksCacheRef.current.clear();
+      setAlbumVersion((v) => v + 1);
+      setTrackVersion((v) => v + 1);
+      reload();
+    }
+  }, [reloadToken, reload]);
+
+  useEffect(() => {
+    if (refreshToken > 0) {
+      albumsCacheRef.current.clear();
+      tracksCacheRef.current.clear();
+      setAlbumVersion((v) => v + 1);
+      setTrackVersion((v) => v + 1);
+      void refresh();
+    }
+  }, [refreshToken, refresh]);
+
+  const toggleArtist = useCallback((artistId: string): void => {
+    setExpandedArtists((prev) => {
+      const next = new Set(prev);
+      if (next.has(artistId)) next.delete(artistId);
+      else next.add(artistId);
+      return next;
+    });
+  }, []);
+
+  const toggleAlbum = useCallback((albumId: string): void => {
+    setExpandedAlbums((prev) => {
+      const next = new Set(prev);
+      if (next.has(albumId)) next.delete(albumId);
+      else next.add(albumId);
+      return next;
+    });
+  }, []);
+
+  const invalidateArtistCaches = useCallback((artistId: string): void => {
+    const prefix = `${artistId}:`;
+    let removedAlbums: AlbumItem[] = [];
+    for (const [k, listForKey] of albumsCacheRef.current.entries()) {
+      if (k.startsWith(prefix)) {
+        removedAlbums = removedAlbums.concat(listForKey);
+        albumsCacheRef.current.delete(k);
+      }
+    }
+    for (const a of removedAlbums) {
+      const aPrefix = `${String(a.id)}:`;
+      for (const tk of tracksCacheRef.current.keys()) {
+        if (tk.startsWith(aPrefix)) tracksCacheRef.current.delete(tk);
+      }
+    }
+    setAlbumVersion((v) => v + 1);
+    setTrackVersion((v) => v + 1);
+  }, []);
+
+  const patchCachedAlbum = useCallback(
+    (artistId: string, albumId: string | number, patch: Partial<AlbumItem>): void => {
+      const prefix = `${artistId}:`;
+      const targetId = String(albumId);
+      let changed = false;
+      for (const [k, listForKey] of albumsCacheRef.current.entries()) {
+        if (!k.startsWith(prefix)) continue;
+        albumsCacheRef.current.set(
+          k,
+          listForKey.map((item) => (String(item.id) === targetId ? { ...item, ...patch } : item))
+        );
+        changed = true;
+      }
+      if (changed) setAlbumVersion((v) => v + 1);
+    },
+    []
+  );
+
+  const patchCachedAlbumTracksMonitored = useCallback((albumId: string | number, monitored: boolean): void => {
+    const prefix = `${String(albumId)}:`;
+    let changed = false;
+    for (const [k, listForKey] of tracksCacheRef.current.entries()) {
+      if (!k.startsWith(prefix)) continue;
+      tracksCacheRef.current.set(
+        k,
+        listForKey.map((t) => (t.excluded ? t : { ...t, monitored }))
+      );
+      changed = true;
+    }
+    if (changed) setTrackVersion((v) => v + 1);
+  }, []);
+
+  const patchCachedTrackMonitored = useCallback(
+    (albumId: string, trackId: number | string, monitored: boolean): void => {
+      const prefix = `${albumId}:`;
+      const targetId = String(trackId);
+      let changed = false;
+      for (const [k, listForKey] of tracksCacheRef.current.entries()) {
+        if (!k.startsWith(prefix)) continue;
+        tracksCacheRef.current.set(
+          k,
+          listForKey.map((t) => (String(t.id) === targetId ? { ...t, monitored } : t))
+        );
+        changed = true;
+      }
+      if (changed) setTrackVersion((v) => v + 1);
+    },
+    []
+  );
+
+  const handleArtistToggle = useCallback(
+    async (artist: ArtistItem, next: boolean): Promise<void> => {
+      artistOverrides.set(artist.id, next);
+      try {
+        await onToggleArtistMonitored(artist.id, next);
+        invalidateArtistCaches(String(artist.id));
+        await refresh();
+      } catch (err: unknown) {
+        onToast(errorMessage(err, 'Failed to update artist monitoring'), 'error');
+      } finally {
+        artistOverrides.clear(artist.id);
+      }
+    },
+    [artistOverrides, onToggleArtistMonitored, invalidateArtistCaches, refresh, onToast]
+  );
+
+  const handleAlbumToggle = useCallback(
+    async (artistId: string, album: AlbumItem): Promise<void> => {
+      const current = albumOverrides.resolve(album.id, album.monitored ?? null) === true;
+      const next = !current;
+      albumOverrides.set(album.id, next);
+      try {
+        await onToggleAlbumMonitored(album.id, next);
+        patchCachedAlbum(artistId, album.id, { monitored: next });
+        patchCachedAlbumTracksMonitored(album.id, next);
+        void refresh();
+      } catch (err: unknown) {
+        onToast(errorMessage(err, 'Failed to update album monitoring'), 'error');
+      } finally {
+        albumOverrides.clear(album.id);
+      }
+    },
+    [albumOverrides, onToggleAlbumMonitored, patchCachedAlbum, patchCachedAlbumTracksMonitored, refresh, onToast]
+  );
+
+  const handleTrackToggle = useCallback(
+    async (albumId: string, trackId: number | string, next: boolean): Promise<void> => {
+      trackOverrides.set(trackId, next);
+      try {
+        await onToggleTrackMonitored(trackId, next);
+        patchCachedTrackMonitored(albumId, trackId, next);
+        void refresh();
+      } catch (err: unknown) {
+        onToast(errorMessage(err, 'Failed to update monitoring'), 'error');
+      } finally {
+        trackOverrides.clear(trackId);
+      }
+    },
+    [trackOverrides, onToggleTrackMonitored, patchCachedTrackMonitored, refresh, onToast]
+  );
+
+  const handleArtistChanged = useCallback(
+    (artistId: string): void => {
+      invalidateArtistCaches(artistId);
+      void refresh();
+    },
+    [invalidateArtistCaches, refresh]
+  );
+
+  const handleArtistExcluded = useCallback(
+    (artist: ArtistItem): void => {
+      artistOverrides.set(artist.id, false);
+    },
+    [artistOverrides]
+  );
+
+  const handleAlbumChanged = useCallback(
+    (artistId: string, albumId: string, updated?: AlbumItem): void => {
+      if (updated) {
+        patchCachedAlbum(artistId, albumId, updated);
+      } else {
+        const prefix = `${artistId}:`;
+        for (const k of albumsCacheRef.current.keys()) {
+          if (k.startsWith(prefix)) albumsCacheRef.current.delete(k);
+        }
+        setAlbumVersion((v) => v + 1);
+        const aPrefix = `${albumId}:`;
+        for (const k of tracksCacheRef.current.keys()) {
+          if (k.startsWith(aPrefix)) tracksCacheRef.current.delete(k);
+        }
+        setTrackVersion((v) => v + 1);
+      }
+      void refresh();
+    },
+    [patchCachedAlbum, refresh]
+  );
+
+  const handleAlbumExcluded = useCallback(
+    (artistId: string, album: AlbumItem): void => {
+      patchCachedAlbum(artistId, album.id, { excluded: true, monitored: false });
+    },
+    [patchCachedAlbum]
+  );
+
+  const handleInvalidateAlbumTracks = useCallback(
+    (albumId: string, artistId: string): void => {
+      const aPrefix = `${albumId}:`;
+      for (const k of tracksCacheRef.current.keys()) {
+        if (k.startsWith(aPrefix)) tracksCacheRef.current.delete(k);
+      }
+      setTrackVersion((v) => v + 1);
+      const artPrefix = `${artistId}:`;
+      for (const k of albumsCacheRef.current.keys()) {
+        if (k.startsWith(artPrefix)) albumsCacheRef.current.delete(k);
+      }
+      setAlbumVersion((v) => v + 1);
+      void refresh();
+    },
+    [refresh]
+  );
+
+  const resolveAlbumMonitored = useCallback(
+    (album: AlbumItem): boolean | null => albumOverrides.resolve(album.id, album.monitored ?? null),
+    [albumOverrides]
+  );
+
+  const resolveTrackMonitored = useCallback(
+    (track: TrackItem): boolean | null => trackOverrides.resolve(track.id, track.monitored ?? null),
+    [trackOverrides]
+  );
+
+  const orderedColumnKeys = useMemo<string[]>(() => {
+    const seen = new Set<string>();
+    const rest: string[] = [];
+    for (const key of columnKeys) {
+      if (key === 'art' || seen.has(key) || !TRACK_COLUMN_DEF_MAP.has(key)) continue;
+      seen.add(key);
+      if (key !== 'artist' && key !== 'album') {
+        rest.push(key);
+      }
+    }
+    if (!seen.has('title')) {
+      rest.unshift('title');
+    }
+    return ['artist', 'album', ...rest];
+  }, [columnKeys]);
+
+  const trackColumnDeps = useMemo<TrackColumnDeps>(
+    () => ({
+      art: false,
+      onOpenArtist,
+      onOpenAlbum,
+    }),
+    [onOpenArtist, onOpenAlbum]
+  );
+
+  const outlineColumns = useMemo<OutlineColumnSpec[]>(() => {
+    const specs: OutlineColumnSpec[] = [];
+    for (const colKey of orderedColumnKeys) {
+      const def = TRACK_COLUMN_DEF_MAP.get(colKey);
+      if (!def) continue;
+      const mapped = COL_TO_SORT_KEY[colKey];
+      const sortId = mapped?.key ?? colKey;
+
+      if (colKey === 'artist') {
+        specs.push({
+          colKey,
+          trackTruncate: false,
+          renderTrack: () => null,
+          flatCol: {
+            key: sortId,
+            label: def.label,
+            sortable: true,
+            width: def.width,
+            align: def.align,
+            render: (artist) => {
+              const artistId = String(artist.id);
+              const expanded = expandedArtists.has(artistId);
+              const albumCount = owned ? (artist.owned_album_count ?? 0) : (artist.album_count ?? 0);
+              const trackCount = owned ? (artist.track_file_count ?? 0) : (artist.track_count ?? 0);
+              return (
+                <div
+                  onClick={(e) => {
+                    if (e.target instanceof Element && e.target.closest('button,a,label')) return;
+                    toggleArtist(artistId);
+                  }}
+                  className="flex min-h-[36px] min-w-0 cursor-pointer items-center gap-2"
+                >
+                  <button
+                    type="button"
+                    onClick={() => toggleArtist(artistId)}
+                    aria-expanded={expanded}
+                    aria-label={expanded ? `Collapse ${artist.name}` : `Expand ${artist.name}`}
+                    className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[3px] text-neutral-400 hover:text-white focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
+                  >
+                    <ChevronDown
+                      className={`h-4 w-4 transition-transform duration-150 ${expanded ? 'rotate-180' : ''}`}
+                      aria-hidden="true"
+                    />
+                  </button>
+                  {artistArt && (
+                    <CoverImage
+                      src={artist.image_url ? sizedArtUrl(artist.image_url, 64) : null}
+                      alt=""
+                      width={28}
+                      height={28}
+                      loading="lazy"
+                      decoding="async"
+                      className="h-7 w-7 shrink-0 rounded-[3px] object-cover"
+                      fallback={
+                        <div
+                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[3px] bg-obsidian-elevated text-neutral-600"
+                          aria-hidden="true"
+                        >
+                          <User className="h-3.5 w-3.5" />
+                        </div>
+                      }
+                    />
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onOpenArtist(artistId)}
+                    className="min-w-0 truncate text-left font-semibold text-white hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
+                    title={`Open artist: ${artist.name}`}
+                    aria-label={`Open artist ${artist.name}`}
+                  >
+                    {artist.name}
+                  </button>
+                  <span className="shrink-0 font-mono text-xs font-normal tabular-nums text-neutral-400">
+                    {albumCount} {albumCount === 1 ? 'album' : 'albums'} · {trackCount}{' '}
+                    {trackCount === 1 ? 'song' : 'songs'}
+                  </span>
+                </div>
+              );
+            },
+          },
+        });
+        continue;
+      }
+
+      if (colKey === 'popularity') {
+        specs.push({
+          colKey,
+          trackTruncate: false,
+          renderTrack: () => null,
+          flatCol: {
+            key: sortId,
+            label: def.label,
+            sortable: true,
+            width: def.width,
+            align: def.align,
+            truncate: true,
+            render: (artist) =>
+              artist.popularity != null ? (
+                <span className="tabular-nums text-neutral-400">{formatFans(artist.popularity)}</span>
+              ) : null,
+          },
+        });
+        continue;
+      }
+
+      specs.push({
+        colKey,
+        trackTruncate: colKey !== 'format',
+        renderTrack: (t) => (def.render ? def.render(t, trackColumnDeps) : null),
+        flatCol: {
+          key: sortId,
+          label: def.label,
+          sortable: Boolean(mapped),
+          width: def.width,
+          align: def.align,
+          render: () => null,
+        },
+      });
+    }
+    return specs;
+  }, [orderedColumnKeys, expandedArtists, owned, artistArt, toggleArtist, onOpenArtist, trackColumnDeps]);
+
+  const flatColumns = useMemo<ReadonlyArray<FlatListColumn<ArtistItem>>>(
+    () => outlineColumns.map((c) => c.flatCol),
+    [outlineColumns]
+  );
+
+  const gridVars = useMemo<React.CSSProperties>(() => {
+    const template = [...flatColumns.map((c) => c.width ?? 'minmax(0,1fr)'), ACTIONS_WIDTH].join(' ');
+    return {
+      '--cols': template,
+      '--cols-xl': template,
+    } as React.CSSProperties;
+  }, [flatColumns]);
+
+  const activeSortKey =
+    activeLevel === 'artist' ? artistSortKey : activeLevel === 'album' ? albumSort.key : songSort.key;
+  const activeSortDir =
+    activeLevel === 'artist' ? artistSortDir : activeLevel === 'album' ? albumSort.dir : songSort.dir;
+
+  const handleSortChange = useCallback(
+    (key: string): void => {
+      if (key === 'name' || key === 'popularity') {
+        const nextDir: ListSortDir =
+          activeLevel === 'artist' && artistSortKey === key
+            ? artistSortDir === 'asc'
+              ? 'desc'
+              : 'asc'
+            : key === 'popularity'
+              ? 'desc'
+              : 'asc';
+        if (artistSortKey !== key || artistSortDir !== nextDir) {
+          changeSort(key, nextDir);
+        }
+        setActiveLevel('artist');
+        return;
+      }
+
+      if (isAlbumSortKey(key)) {
+        setAlbumSort((prev) => {
+          if (activeLevel === 'album' && prev.key === key) {
+            return { key, dir: prev.dir === 'asc' ? 'desc' : 'asc' };
+          }
+          return { key, dir: 'asc' };
+        });
+        setActiveLevel('album');
+        return;
+      }
+
+      if (isSongSortKey(key)) {
+        setSongSort((prev) => {
+          if (activeLevel === 'song' && prev.key === key) {
+            return { key, dir: prev.dir === 'asc' ? 'desc' : 'asc' };
+          }
+          return { key, dir: SONG_DEFAULT_DIR[key] };
+        });
+        setActiveLevel('song');
+      }
+    },
+    [activeLevel, artistSortKey, artistSortDir, changeSort]
+  );
+
+  const rowActions = useCallback(
+    (artist: ArtistItem): React.ReactNode => {
+      const monitored = artistOverrides.resolve(artist.id, artist.monitored ?? null);
+      return (
+        <ArtistActionsCell
+          artist={artist}
+          isAdmin={isAdmin}
+          lidarrMode={lidarrMode}
+          monitored={monitored}
+          inProgress={isArtistActive(artist.id)}
+          onToggleArtistMonitored={handleArtistToggle}
+          onArtistChanged={handleArtistChanged}
+          onArtistExcluded={handleArtistExcluded}
+          onToast={onToast}
+        />
+      );
+    },
+    [
+      artistOverrides,
+      isAdmin,
+      lidarrMode,
+      isArtistActive,
+      handleArtistToggle,
+      handleArtistChanged,
+      handleArtistExcluded,
+      onToast,
+    ]
+  );
+
+  const rowExpansion = useCallback(
+    (artist: ArtistItem): React.ReactNode | null => {
+      const artistId = String(artist.id);
+      if (!expandedArtists.has(artistId)) return null;
+      return (
+        <ArtistAlbumsBlock
+          artist={artist}
+          owned={owned}
+          albumArt={albumArt}
+          isAdmin={isAdmin}
+          lidarrMode={lidarrMode}
+          albumsCacheRef={albumsCacheRef}
+          tracksCacheRef={tracksCacheRef}
+          albumVersion={albumVersion}
+          trackVersion={trackVersion}
+          albumSort={albumSort}
+          songSort={songSort}
+          expandedAlbums={expandedAlbums}
+          onToggleAlbum={toggleAlbum}
+          onOpenAlbum={onOpenAlbum}
+          outlineColumns={outlineColumns}
+          gridVars={gridVars}
+          toolboxHost={toolboxHost}
+          resolveAlbumMonitored={resolveAlbumMonitored}
+          resolveTrackMonitored={resolveTrackMonitored}
+          onToggleAlbumMonitored={handleAlbumToggle}
+          onToggleTrackMonitored={handleTrackToggle}
+          onAlbumChanged={handleAlbumChanged}
+          onAlbumExcluded={handleAlbumExcluded}
+          onInvalidateAlbumTracks={handleInvalidateAlbumTracks}
+          onToast={onToast}
+          isAlbumActive={isAlbumActive}
+          isTrackActive={isTrackActive}
+        />
+      );
+    },
+    [
+      expandedArtists,
+      owned,
+      albumArt,
+      isAdmin,
+      lidarrMode,
+      albumVersion,
+      trackVersion,
+      albumSort,
+      songSort,
+      expandedAlbums,
+      toggleAlbum,
+      onOpenAlbum,
+      outlineColumns,
+      gridVars,
+      toolboxHost,
+      resolveAlbumMonitored,
+      resolveTrackMonitored,
+      handleAlbumToggle,
+      handleTrackToggle,
+      handleAlbumChanged,
+      handleAlbumExcluded,
+      handleInvalidateAlbumTracks,
+      onToast,
+      isAlbumActive,
+      isTrackActive,
+    ]
+  );
+
+  return (
+    <FlatList<ArtistItem>
+      ariaLabel="Tracks outline"
+      columns={flatColumns}
+      list={list}
+      getKey={getArtistKey}
+      sortKey={activeSortKey}
+      sortDir={activeSortDir}
+      onSortChange={handleSortChange}
+      rowActions={rowActions}
+      actionsLabel="Monitoring"
+      actionsWidth={ACTIONS_WIDTH}
+      layout="table"
+      density="compact"
+      zebra
+      hideMobileSortBar
+      rowExpansion={rowExpansion}
+      emptyMessage={
+        hasActiveFacets
+          ? 'Nothing in your library matches these filters.'
+          : query
+          ? 'No artists match your search.'
+          : status
+          ? 'Nothing matches this status filter.'
+          : ownedOnly
+          ? 'No owned tracks match \u2014 turn off Owned only in the \u22ef menu to include missing tracks'
+          : 'No artists found in library.'
+      }
+      rail={<ScrubberRail groups={index.groups} pending={index.pending} ariaLabel="Jump to artist" />}
+      footer={footer}
+    />
+  );
+};

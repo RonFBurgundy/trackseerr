@@ -18,7 +18,7 @@ export interface TrackColumnDef {
   sortKey?: string;
   width: string;
   align?: 'left' | 'right';
-  render: (track: TrackItem, deps: TrackColumnDeps) => React.ReactNode;
+  render?: (track: TrackItem, deps: TrackColumnDeps) => React.ReactNode;
 }
 
 /** A table cell that opens an artist or album; plain text when the track carries no id. */
@@ -87,7 +87,8 @@ function formatTrackTime(seconds: number | null | undefined): string {
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
-function formatAddedDate(iso: string | null | undefined): string {
+/** Formats an ISO timestamp as a short calendar date for the Added column. */
+export function formatAddedDate(iso: string | null | undefined): string {
   if (!iso) return '—';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
@@ -96,7 +97,8 @@ function formatAddedDate(iso: string | null | undefined): string {
 
 const UPPER_GENRE_WORDS: ReadonlySet<string> = new Set(['edm', 'uk', 'us', 'idm', 'r&b', 'dnb']);
 
-function formatGenre(genre: string | null | undefined): string {
+/** Formats comma/slash-separated genre names in title case with common acronyms uppercased. */
+export function formatGenre(genre: string | null | undefined): string {
   if (!genre) return '—';
   const trimmed = genre.trim();
   if (!trimmed) return '—';
@@ -126,9 +128,23 @@ export const TRACK_COLUMN_DEFS: ReadonlyArray<TrackColumnDef> = [
     ),
   },
   {
+    key: 'artist',
+    label: 'Artist',
+    sortKey: 'artist',
+    width: 'minmax(130px,1.6fr)',
+    render: (t, deps) => linkCell(t.artist_name, t.artist_id, 'artist', deps.onOpenArtist, 'text-neutral-400'),
+  },
+  {
+    key: 'album',
+    label: 'Album',
+    sortKey: 'album',
+    width: 'minmax(140px,1.7fr)',
+    render: (t, deps) => linkCell(t.album_title, t.album_id, 'album', deps.onOpenAlbum, 'text-neutral-400'),
+  },
+  {
     key: 'track',
     label: '#',
-    width: '40px',
+    width: '44px',
     align: 'right',
     render: (t) => <span className="tabular-nums text-neutral-500">{formatTrackNumber(t)}</span>,
   },
@@ -136,42 +152,28 @@ export const TRACK_COLUMN_DEFS: ReadonlyArray<TrackColumnDef> = [
     key: 'title',
     label: 'Title',
     sortKey: 'title',
-    width: 'minmax(180px,2.4fr)',
+    width: 'minmax(140px,2fr)',
     render: (t, deps) => linkCell(t.title, t.album_id, 'album', deps.onOpenAlbum, 'text-white font-semibold'),
   },
   {
     key: 'time',
     label: 'Time',
     sortKey: 'duration',
-    width: '52px',
+    width: '58px',
     align: 'right',
     render: (t) => <span className="tabular-nums text-neutral-400">{formatTrackTime(t.duration_seconds)}</span>,
-  },
-  {
-    key: 'artist',
-    label: 'Artist',
-    sortKey: 'artist',
-    width: 'minmax(110px,1.3fr)',
-    render: (t, deps) => linkCell(t.artist_name, t.artist_id, 'artist', deps.onOpenArtist, 'text-neutral-400'),
-  },
-  {
-    key: 'album',
-    label: 'Album',
-    sortKey: 'album',
-    width: 'minmax(120px,1.5fr)',
-    render: (t, deps) => linkCell(t.album_title, t.album_id, 'album', deps.onOpenAlbum, 'text-neutral-400'),
   },
   {
     key: 'year',
     label: 'Year',
     sortKey: 'year',
-    width: '48px',
+    width: '56px',
     render: (t) => <span className="tabular-nums text-neutral-400">{t.year || '—'}</span>,
   },
   {
     key: 'genre',
     label: 'Genre',
-    width: 'minmax(80px,0.8fr)',
+    width: 'minmax(76px,0.8fr)',
     render: (t) => <span className="text-neutral-400">{formatGenre(t.genre)}</span>,
   },
   {
@@ -215,10 +217,8 @@ export const TRACK_COLUMN_DEFS: ReadonlyArray<TrackColumnDef> = [
   {
     key: 'popularity',
     label: 'Popularity',
-    sortKey: 'popularity',
-    width: '72px',
+    width: '88px',
     align: 'right',
-    render: () => <span className="tabular-nums text-neutral-500">—</span>,
   },
   {
     key: 'added',
@@ -233,19 +233,40 @@ export const TRACK_COLUMN_DEFS: ReadonlyArray<TrackColumnDef> = [
   },
 ];
 
-/** Builds desktop `FlatListColumn<TrackItem>[]` in registry order for the given visible column keys. */
+export const TRACK_COLUMN_DEF_MAP: ReadonlyMap<string, TrackColumnDef> = new Map(
+  TRACK_COLUMN_DEFS.map((def) => [def.key, def])
+);
+
+/** Builds desktop `FlatListColumn<TrackItem>[]` in the caller's column order for the given visible column keys. */
 export function buildTrackColumns(
   visible: ReadonlyArray<string>,
   deps: TrackColumnDeps
 ): FlatListColumn<TrackItem>[] {
-  const visibleSet = new Set(visible);
-  const cols: FlatListColumn<TrackItem>[] = [];
-  for (const def of TRACK_COLUMN_DEFS) {
-    if (def.key === 'art') {
-      if (!deps.art) continue;
-    } else if (def.key !== 'title' && !visibleSet.has(def.key)) {
-      continue;
+  const seen = new Set<string>();
+  const orderedKeys: string[] = [];
+  if (deps.art) {
+    seen.add('art');
+    orderedKeys.push('art');
+  }
+  for (const key of ['artist', 'album']) {
+    if (visible.includes(key) && !seen.has(key)) {
+      seen.add(key);
+      orderedKeys.push(key);
     }
+  }
+  for (const key of visible) {
+    if (key === 'art' || seen.has(key) || !TRACK_COLUMN_DEF_MAP.has(key)) continue;
+    seen.add(key);
+    orderedKeys.push(key);
+  }
+  if (!seen.has('title')) {
+    orderedKeys.push('title');
+  }
+
+  const cols: FlatListColumn<TrackItem>[] = [];
+  for (const key of orderedKeys) {
+    const def = TRACK_COLUMN_DEF_MAP.get(key);
+    if (!def) continue;
     cols.push({
       key: def.sortKey ?? def.key,
       label: def.label,
@@ -253,7 +274,7 @@ export function buildTrackColumns(
       width: def.width,
       align: def.align,
       truncate: def.key !== 'art' && def.key !== 'format',
-      render: (t) => def.render(t, deps),
+      render: (t) => (def.render ? def.render(t, deps) : null),
     });
   }
   return cols;
