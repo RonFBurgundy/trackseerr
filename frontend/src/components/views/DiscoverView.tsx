@@ -29,7 +29,7 @@ import { errorMessage } from '@/services/apiClient';
 import {
   SearchBar,
   CassetteLoader,
-  SegmentedChoice,
+  TapeDeckButton,
   ToastBanner,
 } from '@/components/ui';
 import { PageFrame, RefreshBinding } from '@/components/layout';
@@ -298,26 +298,30 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
       scroll={!mapActive}
       ariaLabel="Discover results"
       actions={
-        <div className="flex items-center gap-2">
-          <div className="min-w-0 max-w-lg flex-1">
-            <SearchBar
-              value={discovery.query}
-              onChange={(val) => {
-                if (!val) discovery.clearSearch();
-                else discovery.search(val);
-              }}
-              placeholder="Search albums, artists, or tracks..."
-            />
-          </div>
+        <div className="flex min-w-0 items-stretch gap-1.5">
+          <SearchBar
+            value={discovery.query}
+            onChange={(val) => {
+              if (!val) discovery.clearSearch();
+              else discovery.search(val);
+            }}
+            placeholder="Search albums, artists, or tracks..."
+            className="flex-1 min-w-0"
+          />
           {discovery.category === 'feed' && !route.forMeRow && (
-            <SegmentedChoice
-              options={VIEW_OPTIONS}
-              value={viewMode.mode}
-              onChange={(id) => viewMode.setMode(id === 'map' ? 'map' : 'feed')}
-              ariaLabel="Discover view"
-              name="discover-view"
-              className="shrink-0 flex-nowrap"
-            />
+            <div className="flex shrink-0 items-stretch gap-1.5" role="group" aria-label="Discover view">
+              {VIEW_OPTIONS.map((opt) => (
+                <TapeDeckButton
+                  key={opt.id}
+                  size="sm"
+                  active={viewMode.mode === opt.id}
+                  aria-pressed={viewMode.mode === opt.id}
+                  onClick={() => viewMode.setMode(opt.id === 'map' ? 'map' : 'feed')}
+                >
+                  {opt.label}
+                </TapeDeckButton>
+              ))}
+            </div>
           )}
         </div>
       }
