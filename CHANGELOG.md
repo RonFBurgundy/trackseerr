@@ -13,7 +13,7 @@ heading becomes the version and date.
 
 ### Added
 - Artists have a popularity score from 0 to 100, based on ListenBrainz listeners and how many languages of Wikipedia cover them. It shows in the Tracks list, sorts, and drives the Popularity filter (Hidden gems, Known, Popular, Famous) and the smart collection popularity sort. Deezer fan counts are no longer used.
-- Tasks has a "Rebuild artist genres" task that replaces artist genres with MusicBrainz's official genres, most-voted first, and drops junk tags. Run the dry run first: Tasks shows how many artists would change, examples, and any smart collection affected. Artists with no MusicBrainz genres keep only the entries that are real genres.
+- Tasks has a "Rebuild artist genres" task that replaces artist genres with MusicBrainz's official genres, most-voted first, and drops junk tags. Run the dry run first: Tasks shows how many artists would change, examples, and any smart collection affected. Artists with no MusicBrainz genres keep only the entries that are real genres. Artists with no genre at all get one from the genres on their MusicBrainz albums, the genre tags in your files, or Last.fm, in that order.
 - Tasks that support it have a Dry run button and a Results view.
 - Settings → Users marks users whose media server account isn't linked, can filter to them, and has a "Check against Plex" action that lists users no longer on your Plex server so you can disable or delete them. The health warning names the unlinked users.
 - Queue rows for songs from a torrent pack show the pack's name and the song's file in their details.
