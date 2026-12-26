@@ -438,6 +438,61 @@ class QbittorrentDriver(AcquisitionDriver):
             resume_url = f"{self.host_url}/api/v2/torrents/resume"
             client.post(resume_url, data={"hashes": torrent_hash})
 
+    @staticmethod
+    def _sum_files_progress(matched: list[dict[str, Any]]) -> tuple[int, float]:
+        """Return (total_size_bytes, progress 0..1) across a non-empty list of qBittorrent file dicts."""
+        total_size = sum(int(f.get("size") or 0) for f in matched)
+        if total_size > 0:
+            done = sum(float(f.get("size") or 0) * float(f.get("progress") or 0.0) for f in matched)
+            progress = max(0.0, min(1.0, done / total_size))
+        else:
+            avg = sum(float(f.get("progress") or 0.0) for f in matched) / len(matched)
+            progress = max(0.0, min(1.0, avg))
+        if all(float(f.get("progress") or 0.0) >= 1.0 for f in matched):
+            progress = 1.0
+        return total_size, progress
+
+    def get_files_progress(self, download_id: str, file_indices: list[int]) -> Optional[tuple[int, float]]:
+        """Return (size_bytes, progress 0..1) summed over the given file indices for a pack torrent."""
+        if not file_indices or not is_safe_service_url(self.host_url):
+            return None
+        wanted = set(file_indices)
+        files_url = f"{self.host_url}/api/v2/torrents/files?hash={download_id.lower()}"
+        try:
+            with httpx.Client(timeout=self.timeout) as client:
+                if self._cookie:
+                    client.headers["Cookie"] = self._cookie
+                else:
+                    self._login(client)
+                    if self._cookie:
+                        client.headers["Cookie"] = self._cookie
+                resp = client.get(files_url)
+                if resp.status_code == 403:
+                    self._login(client)
+                    if self._cookie:
+                        client.headers["Cookie"] = self._cookie
+                    resp = client.get(files_url)
+                if resp.status_code != 200:
+                    logger.warning(
+                        "qBittorrent /torrents/files returned HTTP %s for %s", resp.status_code, download_id
+                    )
+                    return None
+                files = resp.json()
+        except Exception as exc:
+            logger.warning("Error fetching qBittorrent file progress for %s: %s", download_id, exc)
+            return None
+        if not isinstance(files, list) or not files:
+            return None
+        matched = [
+            f
+            for pos, f in enumerate(files)
+            if isinstance(f, dict)
+            and (f["index"] if "index" in f and f["index"] is not None else pos) in wanted
+        ]
+        if not matched:
+            return None
+        return self._sum_files_progress(matched)
+
     def _apply_partial_progress(
         self, client: httpx.Client, download_id: str, progress: float, size: int
     ) -> tuple[float, int]:

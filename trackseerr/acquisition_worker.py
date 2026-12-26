@@ -417,6 +417,33 @@ def _is_held_retry(item: dict[str, Any]) -> bool:
     )
 
 
+def _resolve_row_progress(
+    driver: Any, item: dict[str, Any], target_lookup: str, status_dict: dict[str, Any]
+) -> tuple[float, Optional[int]]:
+    """Return (progress 0..100, size_bytes) for a download row, scoping pack rows to their own files."""
+    progress = float(status_dict.get("progress") or 0.0)
+    size_bytes = status_dict.get("size_bytes")
+    selected = _parse_job_selected_files(item)
+    if not selected:
+        return progress, size_bytes
+    indices = [
+        int(f["file_index"])
+        for f in selected
+        if isinstance(f, dict) and f.get("file_index") is not None
+    ]
+    if not indices or not hasattr(driver, "get_files_progress"):
+        return progress, size_bytes
+    try:
+        per_file = driver.get_files_progress(target_lookup, indices)
+    except (httpx.HTTPError, OSError, RuntimeError, ValueError, TypeError) as exc:
+        logger.warning("Failed to get per-file progress for %s: %s", target_lookup, exc)
+        return progress, size_bytes
+    if per_file is None:
+        return progress, size_bytes
+    file_size, file_progress = per_file
+    return min(100.0, round(float(file_progress) * 100.0, 1)), int(file_size)
+
+
 def _poll_status(
     db: Database,
     driver: Any,
@@ -1603,8 +1630,7 @@ class AcquisitionWorker(ImportPipelineMixin):
             return
 
         cur_status = status_dict.get("status", DownloadStatus.DOWNLOADING.value).lower()
-        progress = float(status_dict.get("progress") or 0.0)
-        size_bytes = status_dict.get("size_bytes")
+        progress, size_bytes = _resolve_row_progress(driver, item, target_lookup, status_dict)
         db.update_download_progress(download_id, progress, size_bytes)
         if "ratio" in status_dict:  # torrent clients report seeding progress; the queue shows it for held downloads
             try:

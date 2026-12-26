@@ -20,7 +20,14 @@ const removesText = (seeding: ActivitySeeding): string | null => {
 
 /** "ratio / target · time / target · removes in ~X" (no "Seeding" prefix). */
 export const seedingDetailText = (seeding: ActivitySeeding): string =>
-  [ratioText(seeding), timeText(seeding), removesText(seeding)].filter(Boolean).join(' \u00b7 ');
+  [
+    ratioText(seeding),
+    timeText(seeding),
+    removesText(seeding),
+    seeding.shared_with_pack ? 'shared with the whole pack' : null,
+  ]
+    .filter(Boolean)
+    .join(' \u00b7 ');
 
 /** Whole-line seeding summary for ReviewSeeding's full-width meta row (wraps, not a badge). */
 export const SeedingLine: React.FC<{ seeding: ActivitySeeding }> = ({ seeding }) => (
