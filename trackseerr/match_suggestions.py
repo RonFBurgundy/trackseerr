@@ -525,7 +525,7 @@ def _apply_stored_one(db: Any, enricher: Any, album_id: str) -> dict[str, Any]:
         outcome = apply_match(db, enricher, album_id, candidate, _recordings_from(candidate))
     except (ValueError, requests.RequestException, sqlite3.Error) as exc:
         logger.warning("Applying stored match for album %s failed: %s", album_id, safe_exc(exc))
-        return {"album_id": album_id, "final_album_id": album_id, "status": "error", "message": safe_exc(exc)}
+        return {"album_id": album_id, "final_album_id": album_id, "status": "error", "message": "Could not apply this match. See the log for details."}
     db.delete_match_suggestion(album_id)
     status = "conflict" if outcome["conflict"] else "applied"
     return {"album_id": album_id, "final_album_id": outcome["album_id"], "status": status}

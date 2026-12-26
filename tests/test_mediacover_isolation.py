@@ -22,12 +22,12 @@ def test_cache_dirs_follow_the_per_test_base_dir(tmp_path):
 
 def test_real_http_is_blocked_by_default(tmp_path):
     with patch("socket.getaddrinfo") as resolver:
-        assert mediacover_service.cache_image(tmp_path / "x.jpg", URL) is False
-        assert mediacover_service.schedule_cache(tmp_path / "y.jpg", URL + "-2") is True
+        assert mediacover_service.cache_image(mediacover_service.artists_dir / "x.jpg", URL) is False
+        assert mediacover_service.schedule_cache(mediacover_service.artists_dir / "y.jpg", URL + "-2") is True
         assert mediacover_service.wait_idle(5)
     # never even resolved the image host (other threads may resolve unrelated names while the patch is active)
     assert not [c for c in resolver.call_args_list if "coverartarchive" in str(c)]
-    assert not (tmp_path / "x.jpg").exists() and not (tmp_path / "y.jpg").exists()
+    assert not (mediacover_service.artists_dir / "x.jpg").exists() and not (mediacover_service.artists_dir / "y.jpg").exists()
 
 
 def test_a_mocked_requests_get_still_wins(tmp_path):
@@ -39,8 +39,8 @@ def test_a_mocked_requests_get_still_wins(tmp_path):
             return [b"\xff\xd8\xff\xe0" + b"\x00" * 64]
 
     with patch("requests.get", return_value=_Resp()) as g:
-        assert mediacover_service.cache_image(tmp_path / "z.jpg", URL) is True
-    assert g.call_count == 1 and (tmp_path / "z.jpg").is_file()
+        assert mediacover_service.cache_image(mediacover_service.artists_dir / "z.jpg", URL) is True
+    assert g.call_count == 1 and (mediacover_service.artists_dir / "z.jpg").is_file()
 
 
 def test_pool_state_is_reset_between_tests_part_1_dirty_the_service():

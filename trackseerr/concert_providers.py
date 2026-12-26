@@ -97,14 +97,13 @@ def _get_json(
     ``backoff`` replaces the default 1 s / 2 s waits; ``busy_is_rate_limit`` makes a final 503 raise
     ``ProviderRateLimited`` like a 429 (MusicBrainz answers 503 when over its rate limit).
     """
-    safe = _redact(params)
     if backoff is not None:
         retries = len(backoff)
     for attempt in range(retries + 1):
         try:
             resp = session.get(url, params=params, headers=headers, timeout=timeout)
         except requests.RequestException as exc:
-            logger.warning("Concert provider request failed url=%s params=%s: %s", url, safe, _scrub(str(exc)))
+            logger.warning("Concert provider request failed url=%s: %s", _scrub(url), _scrub(str(exc)))
             raise ConcertProviderError(_scrub(f"request to {url} failed: {exc}")) from exc
         status = resp.status_code
         if status in _RETRY_STATUSES:
@@ -123,7 +122,7 @@ def _get_json(
             logger.warning("Concert provider %s rejected credentials (HTTP %s)", url, status)
             raise ProviderAuthError(f"{url} rejected the key (HTTP {status})")
         if not 200 <= status < 300:
-            logger.warning("Concert provider %s returned HTTP %s params=%s", url, status, safe)
+            logger.warning("Concert provider %s returned HTTP %s", _scrub(url), status)
             raise ConcertProviderError(f"{url} returned HTTP {status}")
         try:
             data = resp.json()

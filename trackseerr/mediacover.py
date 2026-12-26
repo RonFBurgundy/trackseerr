@@ -205,31 +205,51 @@ class MediaCoverService:
             raise ValueError(f"Unsafe artwork id: {item_id!r}")
         return s
 
+    def _confine(self, path: Path) -> Path:
+        """Returns the resolved path, or raises ValueError if it falls outside the artwork cache folder."""
+        resolved = Path(path).resolve()
+        root = (self.base_dir / "mediacover").resolve()
+        if not resolved.is_relative_to(root):
+            logger.warning("MediaCoverService: Refusing artwork path outside the cache folder: %s", path)
+            raise ValueError("Artwork path escapes the cache folder")
+        return resolved
+
     def get_artist_poster_path(self, artist_id: str) -> Path:
         """Returns the canonical filesystem path for an artist's poster image."""
         safe_id = self._safe_id(artist_id)
-        return self.artists_dir / f"{safe_id}_poster.jpg"
+        return self._confine(self.artists_dir / f"{safe_id}_poster.jpg")
 
     def get_artist_banner_path(self, artist_id: str) -> Path:
         """Returns the canonical filesystem path for an artist's banner image."""
         safe_id = self._safe_id(artist_id)
-        return self.artists_dir / f"{safe_id}_banner.jpg"
+        return self._confine(self.artists_dir / f"{safe_id}_banner.jpg")
 
     def get_album_cover_path(self, album_id: str) -> Path:
         """Returns the canonical filesystem path for an album's cover image."""
         safe_id = self._safe_id(album_id)
-        return self.albums_dir / f"{safe_id}_cover.jpg"
+        return self._confine(self.albums_dir / f"{safe_id}_cover.jpg")
+
+    def _precheck(self, target_path: Path, remote_url: str) -> Optional[Path]:
+        """The confined target path when the URL and path are both acceptable, else None."""
+        if not remote_url or not isinstance(remote_url, str):
+            return None
+        try:
+            confined = self._confine(target_path)
+        except ValueError:
+            return None
+        if not is_safe_image_url(remote_url):
+            logger.warning("MediaCoverService: Blocked unsafe image URL: %s", remote_url)
+            return None
+        return confined
 
     def cache_image(
         self, target_path: Path, remote_url: str, timeout: Union[float, tuple[float, float]] = _FETCH_TIMEOUT
     ) -> bool:
         """Fetches and verifies remote image with magic byte check, writing atomically to target_path."""
-        if not remote_url or not isinstance(remote_url, str):
+        confined = self._precheck(target_path, remote_url)
+        if confined is None:
             return False
-
-        if not is_safe_image_url(remote_url):
-            logger.warning("MediaCoverService: Blocked unsafe image URL: %s", remote_url)
-            return False
+        target_path = confined
 
         try:
             if target_path.is_file() and target_path.stat().st_size > 0:
