@@ -78,7 +78,7 @@ export function buildNavTree({ isAdmin, mfaEnrollmentRequired, reviewCount = 0, 
   const settings: NavNode = {
     key: 'settings',
     label: 'Settings',
-    description: 'System & server configuration',
+    description: 'System and server setup',
     icon: <Settings className={`${ico} text-[#e5a00d]`} />,
     children: settingsChildren,
   };
@@ -88,14 +88,14 @@ export function buildNavTree({ isAdmin, mfaEnrollmentRequired, reviewCount = 0, 
     {
       key: 'discover',
       label: 'Discover',
-      description: 'Explore trending & search catalog',
+      description: 'Trending picks and search',
       icon: <Compass className={ico} />,
       route: defaultRoute('discover'),
     },
     {
       key: 'requests',
       label: 'Requests',
-      description: 'Manage & monitor your queue',
+      description: 'Your requests and their status',
       icon: <Inbox className={ico} />,
       badge: isAdmin ? issuesOpenCount : issuesUnreadCount,
       children: [
@@ -115,7 +115,7 @@ export function buildNavTree({ isAdmin, mfaEnrollmentRequired, reviewCount = 0, 
     tree.push({
       key: 'library',
       label: 'Library',
-      description: 'Synced audio collection',
+      description: 'Your music collection',
       icon: <Library className={ico} />,
       children: [
         leaf('library/artists', 'Artists', { tab: 'library', sub: 'artists' }),
@@ -128,7 +128,7 @@ export function buildNavTree({ isAdmin, mfaEnrollmentRequired, reviewCount = 0, 
   tree.push({
     key: 'playlists',
     label: 'Playlists',
-    description: 'Synced playlists from Spotify, Deezer, YouTube Music & more',
+    description: 'Synced from Spotify and others',
     icon: <ListMusic className={ico} />,
     route: defaultRoute('playlists'),
   });
@@ -137,7 +137,7 @@ export function buildNavTree({ isAdmin, mfaEnrollmentRequired, reviewCount = 0, 
       {
         key: 'activity',
         label: 'Activity',
-        description: 'Lidarr & download deck status',
+        description: 'Downloads, history and searches',
         icon: <Activity className={ico} />,
         badge: reviewCount,
         children: [
@@ -152,7 +152,7 @@ export function buildNavTree({ isAdmin, mfaEnrollmentRequired, reviewCount = 0, 
       {
         key: 'wanted',
         label: 'Wanted',
-        description: 'Missing & cutoff-unmet music',
+        description: 'Missing music and upgrades',
         icon: <ListTodo className={ico} />,
         children: [
           leaf('wanted/missing', 'Missing', { tab: 'wanted', sub: 'missing' }),

@@ -135,7 +135,7 @@ const NodeRow: React.FC<NodeRowProps> = ({ node, depth, route, expanded, onToggl
         {depth === 0 && node.description && (
           <p
             title={pinned ? node.description : undefined}
-            className={`hidden md:block text-tiny text-neutral-400 font-mono ${pinned ? 'line-clamp-2' : 'truncate'}`}
+            className="hidden md:block text-tiny text-neutral-400 font-mono truncate"
           >
             {node.description}
           </p>
@@ -403,7 +403,7 @@ const PinnedNavDeck: React.FC<NavHubProps> = ({
     <nav
       ref={navRef}
       aria-label="Main navigation"
-      className={`relative ${collapsed ? 'w-14' : 'w-64'} shrink-0 h-full bg-[#0c0c0c] border-r border-[#222222] flex flex-col pt-safe pb-safe select-none`}
+      className={`relative ${collapsed ? 'w-14' : 'w-[304px]'} shrink-0 h-full bg-[#0c0c0c] border-r border-[#222222] flex flex-col pt-safe pb-safe select-none`}
     >
       <div className="absolute right-0 top-1/2 z-30 translate-x-1/2 -translate-y-1/2">
         <TapeDeckButton
