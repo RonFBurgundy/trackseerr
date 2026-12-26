@@ -12,6 +12,10 @@ heading becomes the version and date.
 ## [Unreleased]
 
 ### Added
+- Artists have a popularity score from 0 to 100, based on ListenBrainz listeners and how many languages of Wikipedia cover them. It shows in the Tracks list, sorts, and drives the Popularity filter (Hidden gems, Known, Popular, Famous) and the smart collection popularity sort. Deezer fan counts are no longer used.
+- Tasks has a "Rebuild artist genres" task that replaces artist genres with MusicBrainz's official genres, most-voted first, and drops junk tags. Run the dry run first: Tasks shows how many artists would change, examples, and any smart collection affected.
+- Tasks that support it have a Dry run button and a Results view.
+- Settings → Users marks users whose media server account isn't linked, can filter to them, and has a "Check against Plex" action that lists users no longer on your Plex server so you can disable or delete them. The health warning names the unlinked users.
 - Queue rows for songs from a torrent pack show the pack's name and the song's file in their details.
 - Library → Tracks is one list you open up, like iTunes: artists A to Z, then their albums oldest first, then the songs in album order. Pick columns (including artist photos and album covers) from the Columns button, click a column title to sort at its own level, and search opens every match. An open artist's photo grows into a large picture that stays at the top while you scroll their albums. Works on phones too, with a large photo that shrinks into a slim bar as you scroll.
 - On wide screens the navigation deck stays open on the left, with shortcut keys in the header. It collapses to icons with the eject key on its edge.
@@ -39,6 +43,8 @@ heading becomes the version and date.
 - Featured artists can now go in file names as "Song (feat. B)" with the new **Add to the title** naming option.
 
 ### Changed
+- The Tracks list shows up to three genres per artist, and every column title sorts. Clicking an artist photo or album cover opens its page; clicking anywhere else on the row opens or closes it.
+- Artists with no genre get one from MusicBrainz during the weekly Self-Heal, and new genres are always MusicBrainz's official genres instead of free-form tags.
 - Checkboxes everywhere are smaller and cleaner, and the bar that appears when you select items is one slim row with simple choices instead of dropdowns.
 - Every group of tabs, filters and sort keys now sits in one tab strip, including the sort row on Queue, Wanted and History and the source filter on Searches.
 - The Discover map's card has a close button in the corner, evenly sized buttons, and the same size for every artist and genre. Feed and Map sit next to the search bar, and the time choices are one tab strip.
@@ -46,6 +52,7 @@ heading becomes the version and date.
 - Library opens faster: the filter options and library totals are remembered until the library changes, the list loads before everything else, switching between Artists, Albums and Tracks shows the rows you had straight away, and the small covers in the Tracks list are a tenth of the size.
 
 ### Fixed
+- The dry run of "Relink Deezer/iTunes ids" actually runs as a dry run (before, it could only be started as a real run).
 - Songs picked out of one torrent pack show their own size and progress in the queue instead of the whole pack's (qBittorrent), and their seeding line says the seeding is shared with the pack.
 - Sorting songs by album, artist or year keeps each album's songs in disc and track order, and albums with the same title by different artists no longer mix together.
 - Card lists (Wanted, Activity history, queue and blocklist) no longer squeeze a short value down to a few letters next to a long one, the queue's status line no longer runs under its badges, and Wanted labels its dates (Released, Searched, Added).
