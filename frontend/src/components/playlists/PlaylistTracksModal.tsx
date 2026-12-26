@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { AlertCircle, Check, PlayCircle } from 'lucide-react';
-import { ConfirmDialog, ListRow, ObsidianModal, PageLoader, StatusChip, TapeDeckButton, type ListRowAction } from '@/components/ui';
+import { ConfirmDialog, ListRow, ObsidianModal, PageLoader, StatusChip, TabStrip, TapeDeckButton, type ListRowAction } from '@/components/ui';
 import { usePlaylistTracks } from '@/hooks/usePlaylistTracks';
 import { createTrackAlias } from '@/services/trackFixService';
 import { errorMessage } from '@/services/apiClient';
@@ -160,14 +160,14 @@ export const PlaylistTracksModal: React.FC<PlaylistTracksModalProps> = ({
             {actionError}
           </p>
         )}
-        <div className="tape-transport-bay p-1.5 flex items-center gap-1.5 self-start">
+        <TabStrip aria-label="Filter playlist tracks" className="self-start">
           <TapeDeckButton size="sm" active={filter === 'all'} onClick={() => setFilter('all')}>
             All
           </TapeDeckButton>
           <TapeDeckButton size="sm" active={filter === 'missing'} onClick={() => setFilter('missing')}>
             Missing
           </TapeDeckButton>
-        </div>
+        </TabStrip>
 
         {loading && (
           <PageLoader size="sm" />

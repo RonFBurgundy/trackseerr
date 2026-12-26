@@ -3,7 +3,7 @@ import type { ActivitySearchRecord } from '@/types/activity';
 import { getActivitySearches, getActivitySearchesIndex } from '@/services/activityService';
 import { useVirtualPagedList, type FetchPage } from '@/hooks/useVirtualPagedList';
 import { useGroupIndex } from '@/hooks/useGroupIndex';
-import { StatusChip, TapeDeckButton } from '@/components/ui';
+import { StatusChip, TabStrip, TapeDeckButton } from '@/components/ui';
 import { FlatList, ListPanel, ScrubberRail, formatDateTime, orDash, type FlatListColumn } from '@/components/lists';
 import type { ActivityPanelProps } from './ActivityQueuePanel';
 
@@ -147,13 +147,13 @@ export const ActivitySearchesPanel: React.FC<ActivityPanelProps> = () => {
   }, []);
 
   const toolbar = (
-    <>
+    <TabStrip aria-label="Filter searches by source">
       {FILTERS.map((f) => (
         <TapeDeckButton key={f.id || 'all'} size="sm" active={source === f.id} onClick={() => setSource(f.id)}>
           {f.label}
         </TapeDeckButton>
       ))}
-    </>
+    </TabStrip>
   );
 
   return (
