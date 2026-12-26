@@ -1,7 +1,7 @@
 """Admin task: replace artist genres with MusicBrainz's official genres, most-voted first.
 
 Older artist rows hold genres polluted with free-text tags. This recomputes the genres of every owned artist that has
-an MBID with the one stored-genre rule (``artist_genres.genres_to_store``: the top five official genres, else the top
+an MBID (owned artists without one only get their stored genres filtered to real genres, with no lookups) with the one stored-genre rule (``artist_genres.genres_to_store``: the top five official genres, else the top
 five tags that are known genres, else the current genres filtered to known ones, else leave the artist alone). Cached MusicBrainz details are free; uncached ones are
 looked up live, at most ``REBUILD_LOOKUP_BUDGET`` per run, and artists past the budget are left for the next run (the
 lookups already made are cached, so a second run continues where the first stopped). Hand-added artist tags are a
@@ -50,6 +50,31 @@ def _owned_artists(db: Any) -> list[tuple[str, str, str, str]]:
             f"SELECT a.id, a.name, a.mbid, COALESCE(a.genres, '') FROM library_artists a WHERE {OWNED_SQL}"
         ).fetchall()
     return [(str(r[0]), str(r[1] or ""), str(r[2]).strip(), str(r[3]).strip()) for r in rows]
+
+
+def _unlinked_owned_artists(db: Any) -> list[tuple[str, str, str]]:
+    """``(id, name, current genres)`` of owned artists that have no MBID and still hold genres."""
+    with db._lock:
+        rows = db.conn.execute(
+            "SELECT a.id, a.name, COALESCE(a.genres, '') FROM library_artists a"
+            " WHERE EXISTS (SELECT 1 FROM library_tracks t WHERE t.artist_id = a.id AND +t.has_file = 1)"
+            " AND (a.mbid IS NULL OR TRIM(a.mbid) = '') AND TRIM(COALESCE(a.genres, '')) != ''"
+        ).fetchall()
+    return [(str(r[0]), str(r[1] or ""), str(r[2]).strip()) for r in rows]
+
+
+def _tally(out: dict[str, Any], overrides: dict[str, str], artist_id: str, name: str, current: str,
+           new_text: Optional[str]) -> None:
+    """Count one artist's outcome and queue its new genres when they differ."""
+    if new_text is None:
+        out["no_data"] += 1
+    elif new_text == current:
+        out["unchanged"] += 1
+    else:
+        out["changed"] += 1
+        overrides[artist_id] = new_text
+        if len(out["examples"]) < EXAMPLE_LIMIT:
+            out["examples"].append({"artist": name, "before": current, "after": new_text})
 
 
 def _present_genre_keys(db: Any, overrides: dict[str, str]) -> set[str]:
@@ -112,7 +137,8 @@ def run_rebuild(
     should_stop: Optional[Callable[[], bool]] = None,
     budget: Optional[FameBudget] = None,
 ) -> dict[str, Any]:
-    """One pass over the owned artists with an MBID. ``dry_run`` reports counts, examples and the smart collections
+    """One pass over the owned artists: those with an MBID first (MusicBrainz data), then those without one (only the
+    stored genres filtered to real genres, no lookups). ``dry_run`` reports counts, examples and the smart collections
     that would lose a genre, and writes nothing."""
     out: dict[str, Any] = {
         "changed": 0, "unchanged": 0, "no_data": 0, "not_looked_up": 0, "examined": 0,
@@ -138,16 +164,12 @@ def run_rebuild(
         if not looked_up:
             out["not_looked_up"] += 1
             continue
-        new_text = genres_text_to_store(details, current)
-        if new_text is None:
-            out["no_data"] += 1
-        elif new_text == current:
-            out["unchanged"] += 1
-        else:
-            out["changed"] += 1
-            overrides[artist_id] = new_text
-            if len(out["examples"]) < EXAMPLE_LIMIT:
-                out["examples"].append({"artist": name, "before": current, "after": new_text})
+        _tally(out, overrides, artist_id, name, current, genres_text_to_store(details, current))
+    for artist_id, name, current in _unlinked_owned_artists(db):
+        if should_stop is not None and should_stop():
+            break
+        out["examined"] += 1
+        _tally(out, overrides, artist_id, name, current, genres_text_to_store({}, current))
     if overrides and not dry_run:
         _write(db, overrides)
     out["collections"] = _collections_losing_genres(db, overrides if dry_run else {})
