@@ -138,13 +138,13 @@ export const TRACK_COLUMN_DEFS: ReadonlyArray<TrackColumnDef> = [
     key: 'album',
     label: 'Album',
     sortKey: 'album',
-    width: 'minmax(150px,1.8fr)',
+    width: 'minmax(234px,1.8fr)',
     render: (t, deps) => linkCell(t.album_title, t.album_id, 'album', deps.onOpenAlbum, 'text-neutral-400'),
   },
   {
     key: 'track',
     label: '#',
-    width: '44px',
+    width: '36px',
     align: 'right',
     render: (t) => <span className="tabular-nums text-neutral-500">{formatTrackNumber(t)}</span>,
   },
@@ -159,7 +159,7 @@ export const TRACK_COLUMN_DEFS: ReadonlyArray<TrackColumnDef> = [
     key: 'time',
     label: 'Time',
     sortKey: 'duration',
-    width: '58px',
+    width: '50px',
     align: 'right',
     render: (t) => <span className="tabular-nums text-neutral-400">{formatTrackTime(t.duration_seconds)}</span>,
   },
@@ -167,7 +167,7 @@ export const TRACK_COLUMN_DEFS: ReadonlyArray<TrackColumnDef> = [
     key: 'year',
     label: 'Year',
     sortKey: 'year',
-    width: '56px',
+    width: '48px',
     render: (t) => <span className="tabular-nums text-neutral-400">{t.year || '—'}</span>,
   },
   {
@@ -179,7 +179,7 @@ export const TRACK_COLUMN_DEFS: ReadonlyArray<TrackColumnDef> = [
   {
     key: 'format',
     label: 'Format',
-    width: '96px',
+    width: '84px',
     render: (t) => {
       const badge = getQualityBadge(t, undefined, t.album_collecting === true);
       return (
@@ -192,21 +192,21 @@ export const TRACK_COLUMN_DEFS: ReadonlyArray<TrackColumnDef> = [
   {
     key: 'bitrate',
     label: 'Bitrate',
-    width: '84px',
+    width: '72px',
     align: 'right',
     render: (t) => <span className="tabular-nums text-neutral-400">{formatBitrate(t.file)}</span>,
   },
   {
     key: 'sample',
     label: 'Sample',
-    width: '104px',
+    width: '88px',
     render: (t) => <span className="tabular-nums text-neutral-400">{formatSample(t.file)}</span>,
   },
   {
     key: 'size',
     label: 'Size',
     sortKey: 'size_bytes',
-    width: '76px',
+    width: '68px',
     align: 'right',
     render: (t) => (
       <span className="tabular-nums text-neutral-400">
@@ -224,7 +224,7 @@ export const TRACK_COLUMN_DEFS: ReadonlyArray<TrackColumnDef> = [
     key: 'added',
     label: 'Added',
     sortKey: 'added_at',
-    width: '104px',
+    width: '92px',
     render: (t) => (
       <span className="tabular-nums text-neutral-400" title={t.created_at ? formatDateTime(t.created_at) : undefined}>
         {formatAddedDate(t.created_at)}

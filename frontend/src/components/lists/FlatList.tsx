@@ -761,9 +761,9 @@ export function FlatList<T>({
                       data-index={vi.index}
                       ref={virtualizer.measureElement}
                       aria-rowindex={vi.index + 1}
-                      className="absolute left-0 top-0 w-full"
+                      className="absolute left-0 w-full"
                       style={{
-                        transform: `translateY(${vi.start - headerH}px)`,
+                        top: vi.start - headerH,
                         ...(minHeight !== undefined ? { minHeight } : {}),
                       }}
                     >

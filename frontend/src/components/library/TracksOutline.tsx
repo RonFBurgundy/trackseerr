@@ -671,7 +671,6 @@ interface AlbumRowProps {
   owned: boolean;
   albumArt: boolean;
   isExpanded: boolean;
-  isSearchMode: boolean;
   isAdmin: boolean;
   lidarrMode: boolean;
   canBulkEdit: boolean;
@@ -713,7 +712,6 @@ const AlbumRow: React.FC<AlbumRowProps> = React.memo(
     owned,
     albumArt,
     isExpanded,
-    isSearchMode,
     isAdmin,
     lidarrMode,
     canBulkEdit,
@@ -758,27 +756,6 @@ const AlbumRow: React.FC<AlbumRowProps> = React.memo(
     const monitored = resolveAlbumMonitored(album);
     const effectiveAlbum = monitored !== album.monitored ? { ...album, monitored } : album;
     const showSwitch = isAdmin && (monitored !== null || isExcluded);
-
-    const rowRef = useRef<HTMLDivElement | null>(null);
-    const wasExpandedRef = useRef<boolean>(isExpanded);
-    useLayoutEffect(() => {
-      const wasExpanded = wasExpandedRef.current;
-      wasExpandedRef.current = isExpanded;
-      if (isSearchMode || !isExpanded || wasExpanded || !rowRef.current) return;
-      const rowEl = rowRef.current;
-      const scroller = rowEl.closest('.virtual-scroll');
-      if (!(scroller instanceof HTMLElement)) return;
-      const stickyHeader = scroller.querySelector('.sticky');
-      const headerH = stickyHeader instanceof HTMLElement ? stickyHeader.getBoundingClientRect().height : 0;
-      const scrollerRect = scroller.getBoundingClientRect();
-      const rowRect = rowEl.getBoundingClientRect();
-      const visibleTop = scrollerRect.top + headerH;
-      if (rowRect.top < visibleTop) {
-        scroller.scrollTop += rowRect.top - visibleTop;
-      } else if (rowRect.bottom > scrollerRect.bottom) {
-        scroller.scrollTop += rowRect.bottom - scrollerRect.bottom;
-      }
-    }, [isExpanded, isSearchMode]);
 
     const albumTracksForSelection = useMemo(
       () => preloadedTracks ?? tracksCacheRef.current.get(`${albumId}:${owned ? '1' : '0'}`),
@@ -826,7 +803,6 @@ const AlbumRow: React.FC<AlbumRowProps> = React.memo(
     return (
       <div>
         <div
-          ref={rowRef}
           role="row"
           onClick={(e) => {
             if (e.target instanceof Element && e.target.closest('button,a,label')) return;
@@ -1002,7 +978,6 @@ interface ArtistAlbumsBlockProps {
   artist: ArtistItem;
   owned: boolean;
   albumArt: boolean;
-  isSearchMode: boolean;
   isAdmin: boolean;
   lidarrMode: boolean;
   canBulkEdit: boolean;
@@ -1045,7 +1020,6 @@ const ArtistAlbumsBlock: React.FC<ArtistAlbumsBlockProps> = React.memo(
     artist,
     owned,
     albumArt,
-    isSearchMode,
     isAdmin,
     lidarrMode,
     canBulkEdit,
@@ -1185,7 +1159,6 @@ const ArtistAlbumsBlock: React.FC<ArtistAlbumsBlockProps> = React.memo(
               owned={owned}
               albumArt={albumArt}
               isExpanded={expandedAlbums.has(albumId)}
-              isSearchMode={isSearchMode}
               isAdmin={isAdmin}
               lidarrMode={lidarrMode}
               canBulkEdit={canBulkEdit}
@@ -1691,14 +1664,91 @@ export const TracksOutline: React.FC<TracksOutlineProps> = ({
     }
   }, [refreshToken, refresh, isSearchMode]);
 
-  const pendingScrollArtistIdxRef = useRef<number | null>(null);
+  interface PendingArtistAnchor {
+    artistId: string;
+    scroller: HTMLElement;
+    offsetBefore: number;
+    hadPrevAbove: boolean;
+  }
 
-  useEffect(() => {
-    if (isSearchMode || pendingScrollArtistIdxRef.current === null) return;
-    const idx = pendingScrollArtistIdxRef.current;
-    pendingScrollArtistIdxRef.current = null;
-    activeList.scrollToOffset(idx);
-  }, [expandedArtists, isSearchMode, activeList]);
+  const pendingAnchorRef = useRef<PendingArtistAnchor | null>(null);
+
+  useLayoutEffect(() => {
+    if (isSearchMode) {
+      pendingAnchorRef.current = null;
+      return undefined;
+    }
+    const pending = pendingAnchorRef.current;
+    if (!pending) return undefined;
+
+    const { artistId, scroller, offsetBefore, hadPrevAbove } = pending;
+    const cellEl = scroller.querySelector<HTMLElement>(`[data-artist-row-id="${CSS.escape(artistId)}"]`);
+    const wrapperEl = cellEl?.closest<HTMLElement>('[data-index]') ?? cellEl;
+    if (!wrapperEl) {
+      pendingAnchorRef.current = null;
+      return undefined;
+    }
+
+    const ensurePhotoVisible = (): void => {
+      if (!artistArt) return;
+      const rowRect = wrapperEl.getBoundingClientRect();
+      const scrollerRect = scroller.getBoundingClientRect();
+      const photoBottom = rowRect.top + SHOWCASE_PAD_Y + SHOWCASE_SIZE;
+      if (photoBottom > scrollerRect.bottom) {
+        scroller.scrollTop += photoBottom - scrollerRect.bottom;
+      }
+    };
+
+    if (!hadPrevAbove) {
+      pendingAnchorRef.current = null;
+      ensurePhotoVisible();
+      return undefined;
+    }
+
+    const anchorAndFinish = (): boolean => {
+      const currentOffset = wrapperEl.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+      const delta = currentOffset - offsetBefore;
+      if (Math.abs(delta) > 0.5) {
+        scroller.scrollTop += delta;
+        ensurePhotoVisible();
+        return true;
+      }
+      return false;
+    };
+
+    if (anchorAndFinish()) {
+      pendingAnchorRef.current = null;
+      return undefined;
+    }
+
+    let done = false;
+    const finish = (): void => {
+      if (done) return;
+      done = true;
+      observer.disconnect();
+      window.clearTimeout(timer);
+      pendingAnchorRef.current = null;
+    };
+
+    const observer = new MutationObserver(() => {
+      if (anchorAndFinish()) {
+        finish();
+      }
+    });
+    observer.observe(wrapperEl, { attributes: true, attributeFilter: ['style'] });
+
+    const timer = window.setTimeout(() => {
+      ensurePhotoVisible();
+      finish();
+    }, 120);
+
+    return () => {
+      if (!done) {
+        observer.disconnect();
+        window.clearTimeout(timer);
+      }
+    };
+  }, [expandedArtists, isSearchMode, artistArt]);
 
   const cancelCloseTimer = useCallback((artistId: string): void => {
     const existing = closingTimersRef.current.get(artistId);
@@ -1756,7 +1806,7 @@ export const TracksOutline: React.FC<TracksOutlineProps> = ({
   );
 
   const toggleArtist = useCallback(
-    (artistId: string): void => {
+    (artistId: string, sourceEl?: HTMLElement | null): void => {
       if (isSearchMode) {
         if (expandedArtists.has(artistId) && !closingArtists.has(artistId)) {
           beginClosingArtist(artistId, false);
@@ -1777,6 +1827,7 @@ export const TracksOutline: React.FC<TracksOutlineProps> = ({
       }
       cancelCloseTimer(artistId);
       const prevId = expandedArtists.values().next().value as string | undefined;
+      let hadPrevAbove = false;
       if (prevId && prevId !== artistId) {
         cancelCloseTimer(prevId);
         let prevIdx = -1;
@@ -1789,9 +1840,19 @@ export const TracksOutline: React.FC<TracksOutlineProps> = ({
           else if (id === artistId) nextIdx = i;
           if (prevIdx >= 0 && nextIdx >= 0) break;
         }
-        if (prevIdx >= 0 && nextIdx > prevIdx) {
-          pendingScrollArtistIdxRef.current = nextIdx;
-        }
+        hadPrevAbove = prevIdx >= 0 && nextIdx > prevIdx;
+      }
+      const scroller = sourceEl?.closest('.virtual-scroll');
+      const wrapperEl = sourceEl?.closest('[data-index]') ?? sourceEl;
+      if (scroller instanceof HTMLElement && wrapperEl instanceof HTMLElement) {
+        pendingAnchorRef.current = {
+          artistId,
+          scroller,
+          offsetBefore: wrapperEl.getBoundingClientRect().top - scroller.getBoundingClientRect().top,
+          hadPrevAbove,
+        };
+      } else {
+        pendingAnchorRef.current = null;
       }
       setExpandedArtists(new Set([artistId]));
       setExpandedAlbums(new Set());
@@ -1799,21 +1860,14 @@ export const TracksOutline: React.FC<TracksOutlineProps> = ({
     [isSearchMode, expandedArtists, closingArtists, beginClosingArtist, cancelCloseTimer, activeList]
   );
 
-  const toggleAlbum = useCallback(
-    (albumId: string): void => {
-      if (isSearchMode) {
-        setExpandedAlbums((prev) => {
-          const next = new Set(prev);
-          if (next.has(albumId)) next.delete(albumId);
-          else next.add(albumId);
-          return next;
-        });
-        return;
-      }
-      setExpandedAlbums((prev) => (prev.has(albumId) ? new Set() : new Set([albumId])));
-    },
-    [isSearchMode]
-  );
+  const toggleAlbum = useCallback((albumId: string): void => {
+    setExpandedAlbums((prev) => {
+      const next = new Set(prev);
+      if (next.has(albumId)) next.delete(albumId);
+      else next.add(albumId);
+      return next;
+    });
+  }, []);
 
   const invalidateArtistCaches = useCallback((artistId: string): void => {
     const prefix = `${artistId}:`;
@@ -2060,15 +2114,16 @@ export const TracksOutline: React.FC<TracksOutlineProps> = ({
               const trackCount = owned ? (artist.track_file_count ?? 0) : (artist.track_count ?? 0);
               return (
                 <div
+                  data-artist-row-id={artistId}
                   onClick={(e) => {
                     if (e.target instanceof Element && e.target.closest('button,a,label')) return;
-                    toggleArtist(artistId);
+                    toggleArtist(artistId, e.currentTarget);
                   }}
                   className="flex min-h-[36px] min-w-0 cursor-pointer items-center gap-2"
                 >
                   <button
                     type="button"
-                    onClick={() => toggleArtist(artistId)}
+                    onClick={(e) => toggleArtist(artistId, e.currentTarget)}
                     aria-expanded={expanded}
                     aria-label={expanded ? `Collapse ${artist.name}` : `Expand ${artist.name}`}
                     className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[3px] text-neutral-400 hover:text-white focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
@@ -2479,7 +2534,6 @@ export const TracksOutline: React.FC<TracksOutlineProps> = ({
           artist={artist}
           owned={owned}
           albumArt={albumArt}
-          isSearchMode={isSearchMode}
           isAdmin={isAdmin}
           lidarrMode={lidarrMode}
           canBulkEdit={canBulkEdit}
