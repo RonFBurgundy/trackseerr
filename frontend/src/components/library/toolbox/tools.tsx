@@ -1,5 +1,8 @@
 import React from 'react';
 import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   Ban,
   BookmarkPlus,
   CheckSquare,
@@ -64,6 +67,7 @@ export type ToolHandlerKey =
   | 'hideOutside'
   | 'onOpenMbUnlinked'
   | 'selectAction'
+  | 'sortAction'
   | 'issues';
 
 export interface ToolEnabled {
@@ -138,6 +142,7 @@ export type TrackToolId =
 
 export type LibraryToolId =
   | 'filter'
+  | 'sort-by'
   | 'owned'
   | 'select'
   | 'add-artist'
@@ -857,6 +862,53 @@ export const LIBRARY_TOOLS: readonly LibraryToolDef[] = [
       label: host.activeFilterCount > 0 ? `Filter (${host.activeFilterCount})…` : 'Filter…',
     }),
     act: { kind: 'call', call: (_page, host) => host.onOpenFilters() },
+  },
+  {
+    id: 'sort-by',
+    entity: 'library',
+    section: 'view',
+    label: 'Sort by',
+    icon: <ArrowUpDown className={ICON} />,
+    adminOnly: false,
+    destructive: false,
+    contexts: ['library-toolbar'],
+    needs: 'sortAction',
+    view: (_page, host) => {
+      const sort = host.sortAction;
+      if (!sort) return {};
+      return {
+        children: [
+          ...sort.options.map((opt) => ({
+            key: `sort-${opt.key}`,
+            label: opt.label,
+            checked: sort.sortKey === opt.key,
+            keepOpen: true,
+            onSelect: () => {
+              if (opt.key !== sort.sortKey) {
+                sort.onChange(opt.key, opt.defaultDir);
+              }
+            },
+          })),
+          {
+            key: 'sort-dir-asc',
+            label: 'Ascending',
+            icon: <ArrowUp className={ICON} />,
+            checked: sort.sortDir === 'asc',
+            keepOpen: true,
+            onSelect: () => sort.onChange(sort.sortKey, 'asc'),
+          },
+          {
+            key: 'sort-dir-desc',
+            label: 'Descending',
+            icon: <ArrowDown className={ICON} />,
+            checked: sort.sortDir === 'desc',
+            keepOpen: true,
+            onSelect: () => sort.onChange(sort.sortKey, 'desc'),
+          },
+        ],
+      };
+    },
+    act: { kind: 'none' },
   },
   {
     id: 'owned',

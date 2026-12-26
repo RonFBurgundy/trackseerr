@@ -13,7 +13,7 @@ import { deriveAlbumLed } from './albumLed';
 import { ScrubberRail, VirtualGrid } from '@/components/lists';
 import { LibrarySortControl } from './LibrarySortControl';
 import { LibraryStatusControl, type LibraryStatus } from './LibraryStatusControl';
-import { LibraryToolbarPortal, type LibrarySelectAction } from './LibraryToolbarPortal';
+import { LibraryToolbarPortal, type LibrarySelectAction, type LibrarySortAction } from './LibraryToolbarPortal';
 import { AlbumTile } from './AlbumTile';
 import { AlbumBulkBar } from './AlbumBulkBar';
 
@@ -52,6 +52,7 @@ export interface AlbumsPanelProps {
   onModeChange: (mode: string | null) => void;
   onToast: (msg: string, tone?: 'ok' | 'error') => void;
   onSelectActionChange: (action: LibrarySelectAction | null) => void;
+  onSortActionChange: (action: LibrarySortAction | null) => void;
   facets?: Readonly<Record<string, string | readonly string[]>>;
 }
 
@@ -73,6 +74,7 @@ export const AlbumsPanel: React.FC<AlbumsPanelProps> = ({
   onModeChange,
   onToast,
   onSelectActionChange,
+  onSortActionChange,
   facets,
 }) => {
   const catalogFilters = useMemo<Readonly<Record<string, string | readonly string[]>>>(
@@ -133,6 +135,18 @@ export const AlbumsPanel: React.FC<AlbumsPanelProps> = ({
       onSelectActionChange(null);
     };
   }, [canBulkEdit, selecting, exitSelection, selection.enter, onSelectActionChange]);
+
+  useEffect(() => {
+    onSortActionChange({
+      options: SORT_OPTIONS,
+      sortKey,
+      sortDir,
+      onChange: changeSort,
+    });
+    return () => {
+      onSortActionChange(null);
+    };
+  }, [sortKey, sortDir, changeSort, onSortActionChange]);
 
   const handleBulkEdit = useCallback(
     async (change: AlbumBulkEditChange): Promise<boolean> => {
