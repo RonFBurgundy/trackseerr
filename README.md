@@ -21,15 +21,15 @@ It works with Plex, Jellyfin, and Subsonic servers such as Navidrome. It can dow
 
 ## Highlights
 
-- 🎧 **Discover music you'll like.** A feed of new albums, charts and picks built from your own listening, plus a taste map of everything you play.
-- 🙋 **Requests for everyone.** Users ask for a song, an album or a whole artist. You set the quotas and approvals.
-- 📋 **Playlists that follow you.** Bring them in from Spotify, Deezer, YouTube Music, Last.fm or ListenBrainz and they stay in sync on your media server.
-- ⬇️ **Gets the music for you.** Usenet, torrents or Soulseek, picked to match your quality settings. Or hand it all to Lidarr.
-- 🏷️ **A tidy library.** Correct tags, cover art and file names. AcoustID checks the audio, so a wrong file is caught before it is renamed.
-- 🛟 **Safe by default.** Backups, a recycle bin, a quarantine for odd downloads, and seeding torrents are never touched.
+- **Discover.** New albums, charts and picks based on what you listen to, and a map of your taste by genre.
+- **Requests.** Users ask for a song, an album or a whole artist. You set quotas and approve requests.
+- **Playlists.** Import from Spotify, Deezer, YouTube Music, Last.fm or ListenBrainz. TrackSeerr keeps them in sync on your media server.
+- **Downloads.** Usenet, torrents or Soulseek, picked to match your quality settings. Or let Lidarr do it.
+- **Library.** Tags, cover art and file names fixed for you. AcoustID checks the audio, so a wrong file is caught before it is renamed.
+- **Safety.** Backups, a recycle bin, a quarantine for suspicious downloads. Files still seeding are never touched.
 
 <details>
-<summary><strong>📸 More screenshots</strong> (click a picture to see it full size)</summary>
+<summary><strong>More screenshots</strong> (click a picture to see it full size)</summary>
 
 Desktop
 
@@ -107,10 +107,8 @@ Settings and the API have held steady since 0.7.7, but until 1.0.0 that is not a
 
 ## Everything it does
 
-Click a heading to read more.
-
 <details>
-<summary><strong>🎧 Discover</strong>: a feed and a taste map of music you don't have yet</summary>
+<summary><strong>Discover and the taste map</strong></summary>
 
 One scrolling page of music you don't have yet: albums just out or coming soon from your artists, charts and new releases, ListenBrainz and Last.fm picks, hidden gems, and "Because you listen to…" rows built from your listening, favourite artists and genres. Each card says why it is there. Tap ⋯ on a card for **More like this**, **Not for me** or **Hide genre**. Each user can hide and reorder rows.
 
@@ -121,42 +119,42 @@ Search artists, albums and tracks, and play 30-second previews. Similar artists 
 </details>
 
 <details>
-<summary><strong>🎟️ Upcoming shows</strong>: concerts near you by artists you own</summary>
+<summary><strong>Upcoming shows</strong></summary>
 
 Pick your city and how far you'll travel, and Discover lists concerts by artists in your library, with ticket links. Artist pages show when an artist is on tour. Save a show to the calendar or subscribe to it from your phone. Listings come from Ticketmaster, SeatGeek, Edmtrain (free keys), Showpass and MusicBrainz. See [Upcoming shows near you](docs/CONCERTS.md).
 
 </details>
 
 <details>
-<summary><strong>🙋 Requests and users</strong>: quotas, approvals, Plex or local sign-in</summary>
+<summary><strong>Requests and users</strong></summary>
 
 Users request a track, an album, or a whole discography. You set quotas and approve requests, or let trusted users skip approval. Users sign in with Plex or with a local account, and each has their own requests, playlists, quotas and scrobbling. See [Users and requests](docs/USERS_AND_REQUESTS.md).
 
 </details>
 
 <details>
-<summary><strong>📋 Playlists</strong>: imported, matched and kept in sync</summary>
+<summary><strong>Playlists</strong></summary>
 
 Import playlists from Spotify, Deezer, YouTube Music, Last.fm, ListenBrainz, or plain text. TrackSeerr matches them to your library, keeps them in sync, and pushes them to your media server for each user. See [Playlists](docs/PLAYLISTS.md).
 
 </details>
 
 <details>
-<summary><strong>⬇️ Getting the music</strong>: Usenet, torrents, Soulseek or Lidarr</summary>
+<summary><strong>Getting the music</strong></summary>
 
 Search Usenet and torrent indexers, or Soulseek, and download through SABnzbd, NZBGet, qBittorrent, Deluge, Transmission, rTorrent, or slskd. Or send requests to Lidarr. See [Downloading music](docs/ACQUISITION.md).
 
 </details>
 
 <details>
-<summary><strong>💿 Buy it or rip it, too</strong>: store links, CDs and vinyl you own</summary>
+<summary><strong>Buying and ripping</strong></summary>
 
 Every album has **Listen & buy** links, artist-direct stores like Bandcamp first. Mark an album **Getting it myself** and TrackSeerr won't download it. Note the CDs, vinyl and tapes you own **At home**, and filter the library by format or by where each album came from. Drop store downloads and CD rips from any ripper into the inbox folder, and they're imported like everything else. See [Buy it, rip it, or download it](docs/COLLECT_YOUR_WAY.md).
 
 </details>
 
 <details>
-<summary><strong>🏷️ Library, tags and file names</strong>: quality upgrades, MusicBrainz tags, renames</summary>
+<summary><strong>Library, tags and file names</strong></summary>
 
 Scan and import files. Track quality and upgrade it over time. Find files your media server missed. See [Library management](docs/LIBRARY.md).
 
@@ -167,14 +165,14 @@ A weekly Library Self-Heal links albums to MusicBrainz, joins artists listed twi
 </details>
 
 <details>
-<summary><strong>🛟 Safety nets and alerts</strong>: backups, recycle bin, quarantine, notifications</summary>
+<summary><strong>Safety nets and alerts</strong></summary>
 
 Scheduled database backups, a recycle bin instead of instant deletes, a quarantine for suspicious downloads, and health checks that tell you when a service stops answering. Send alerts to Discord, Telegram, Pushover, email, or a webhook ([webhooks for scripts](docs/WEBHOOKS.md)).
 
 </details>
 
 <details>
-<summary><strong>🤝 Giving back and your own metadata server</strong></summary>
+<summary><strong>MusicBrainz and AcoustID</strong></summary>
 
 TrackSeerr lists the albums MusicBrainz doesn't know yet, with a form already filled in so you can add them. If you turn it on, it also sends your files' audio fingerprints to AcoustID, so other people's copies get identified too.
 
@@ -194,7 +192,7 @@ Album and artist data comes from a community MusicBrainz mirror, with musicbrain
 With Lidarr as the library manager, Lidarr does steps 3 to 5 and TrackSeerr is the request and playlist front end.
 
 <details>
-<summary><strong>See it as a diagram</strong></summary>
+<summary><strong>Diagram</strong></summary>
 
 ```
          You and your users (web app or phone)
@@ -269,10 +267,10 @@ With Lidarr as the library manager, Lidarr does steps 3 to 5 and TrackSeerr is t
 
 TrackSeerr started from [rnagabhyrava/plex-playlist-sync](https://github.com/rnagabhyrava/plex-playlist-sync). Thanks to its author for the original playlist matching idea.
 
-It has since grown into its own project, and it rests on the work of many others, often one person in their spare time.
+It has since grown into its own project, built on the work of many others.
 
 <details>
-<summary><strong>Thank you to these projects and people</strong></summary>
+<summary><strong>Full list</strong></summary>
 
 It owes a lot to:
 
