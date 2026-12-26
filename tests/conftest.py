@@ -68,6 +68,18 @@ def _stub_wikipedia_reach(request, monkeypatch):
     monkeypatch.setattr(artist_fame, "_wiki_langs", lambda db, mbids, *a, **kw: {})
 
 
+@pytest.fixture(autouse=True)
+def _stub_self_heal_genre_fill(monkeypatch):
+    """Self-Heal's genre/popularity stage reaches MusicBrainz and ListenBrainz: stub it to a no-op everywhere.
+
+    The fill functions are tested directly (test_artist_genre_fill, test_artist_popularity) and the stage itself
+    re-patches these names (test_self_heal_runs_genre_and_fame_stage)."""
+    from trackseerr import library_self_heal
+
+    monkeypatch.setattr(library_self_heal, "fill_artist_genres", lambda db, should_stop=None: 0)
+    monkeypatch.setattr(library_self_heal, "fill_artist_fame", lambda db, should_stop=None: 0)
+
+
 @pytest.fixture
 def lb_live():
     """Request this fixture to keep the real ListenBrainz/MusicBrainz discovery lookups (see the autouse stub)."""
@@ -490,7 +502,7 @@ def _stub_featured_covers_by_default(request, monkeypatch):
         yield
 
 
-_BANNED_HOSTS = ("musicbrainz.org", "brainzmash.cc", "api.deezer.com", "deezer.com", "coverartarchive.org", "itunes.apple.com")
+_BANNED_HOSTS = ("musicbrainz.org", "brainzmash.cc", "api.deezer.com", "deezer.com", "coverartarchive.org", "itunes.apple.com", "listenbrainz.org")
 _real_getaddrinfo = socket.getaddrinfo
 _network_violations: list[str] = []
 
@@ -511,7 +523,7 @@ def _guarded_getaddrinfo(host, *args, **kwargs):
 
 @pytest.fixture(autouse=True)
 def _no_real_metadata_network(request, monkeypatch):
-    """No test may resolve musicbrainz.org, brainzmash.cc, api.deezer.com, coverartarchive.org or itunes.apple.com:
+    """No test may resolve musicbrainz.org, brainzmash.cc, api.deezer.com, coverartarchive.org, itunes.apple.com or listenbrainz.org:
     those must be mocked. Name resolution is refused for every client library (and every thread, including strays that
     outlive their test), and any attempt fails the test it landed in. Opt out with ``@pytest.mark.real_metadata_network``."""
     if request.node.get_closest_marker("real_metadata_network"):

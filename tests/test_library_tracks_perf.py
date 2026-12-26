@@ -72,7 +72,7 @@ _OLD_SORTS = {
     "size_bytes": "(SELECT MAX(f.size_bytes) FROM library_files f WHERE f.track_id = t.id)",
     "year": "COALESCE(NULLIF(al.release_date, ''), CAST(al.year AS TEXT))",
     "duration": "t.duration_seconds",
-    "popularity": "COALESCE(ar.popularity, 0)",
+    "popularity": "ar.fame",
 }
 
 _OLD_THEN: dict[str, tuple[str, ...]] = {
