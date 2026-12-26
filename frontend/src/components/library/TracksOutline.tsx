@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { CheckSquare, ChevronDown, Disc3, User } from 'lucide-react';
 import type { ListSortDir } from '@/types/activity';
 import type { AlbumItem, ArtistItem, TrackItem } from '@/types/models';
@@ -30,7 +30,7 @@ import {
   type TrackToolboxHost,
 } from './toolbox';
 
-const ACTIONS_WIDTH = '124px';
+const ACTIONS_WIDTH = '104px';
 const SELECT_COLUMN_WIDTH = '44px';
 const PAGE_SIZE = 200;
 const SEARCH_SONG_CAP = 1000;
@@ -658,6 +658,7 @@ interface AlbumRowProps {
   owned: boolean;
   albumArt: boolean;
   isExpanded: boolean;
+  isSearchMode: boolean;
   isAdmin: boolean;
   lidarrMode: boolean;
   canBulkEdit: boolean;
@@ -699,6 +700,7 @@ const AlbumRow: React.FC<AlbumRowProps> = React.memo(
     owned,
     albumArt,
     isExpanded,
+    isSearchMode,
     isAdmin,
     lidarrMode,
     canBulkEdit,
@@ -743,6 +745,27 @@ const AlbumRow: React.FC<AlbumRowProps> = React.memo(
     const monitored = resolveAlbumMonitored(album);
     const effectiveAlbum = monitored !== album.monitored ? { ...album, monitored } : album;
     const showSwitch = isAdmin && (monitored !== null || isExcluded);
+
+    const rowRef = useRef<HTMLDivElement | null>(null);
+    const wasExpandedRef = useRef<boolean>(isExpanded);
+    useLayoutEffect(() => {
+      const wasExpanded = wasExpandedRef.current;
+      wasExpandedRef.current = isExpanded;
+      if (isSearchMode || !isExpanded || wasExpanded || !rowRef.current) return;
+      const rowEl = rowRef.current;
+      const scroller = rowEl.closest('.virtual-scroll');
+      if (!(scroller instanceof HTMLElement)) return;
+      const stickyHeader = scroller.querySelector('.sticky');
+      const headerH = stickyHeader instanceof HTMLElement ? stickyHeader.getBoundingClientRect().height : 0;
+      const scrollerRect = scroller.getBoundingClientRect();
+      const rowRect = rowEl.getBoundingClientRect();
+      const visibleTop = scrollerRect.top + headerH;
+      if (rowRect.top < visibleTop) {
+        scroller.scrollTop += rowRect.top - visibleTop;
+      } else if (rowRect.bottom > scrollerRect.bottom) {
+        scroller.scrollTop += rowRect.bottom - scrollerRect.bottom;
+      }
+    }, [isExpanded, isSearchMode]);
 
     const albumTracksForSelection = useMemo(
       () => preloadedTracks ?? tracksCacheRef.current.get(`${albumId}:${owned ? '1' : '0'}`),
@@ -790,6 +813,7 @@ const AlbumRow: React.FC<AlbumRowProps> = React.memo(
     return (
       <div>
         <div
+          ref={rowRef}
           role="row"
           onClick={(e) => {
             if (e.target instanceof Element && e.target.closest('button,a,label')) return;
@@ -964,7 +988,9 @@ AlbumRow.displayName = 'AlbumRow';
 interface ArtistAlbumsBlockProps {
   artist: ArtistItem;
   owned: boolean;
+  artistArt: boolean;
   albumArt: boolean;
+  isSearchMode: boolean;
   isAdmin: boolean;
   lidarrMode: boolean;
   canBulkEdit: boolean;
@@ -1006,7 +1032,9 @@ const ArtistAlbumsBlock: React.FC<ArtistAlbumsBlockProps> = React.memo(
   ({
     artist,
     owned,
+    artistArt,
     albumArt,
+    isSearchMode,
     isAdmin,
     lidarrMode,
     canBulkEdit,
@@ -1109,6 +1137,39 @@ const ArtistAlbumsBlock: React.FC<ArtistAlbumsBlockProps> = React.memo(
       [albums, albumSort]
     );
 
+    const rowsRef = useRef<HTMLDivElement | null>(null);
+    const artistCellRef = useRef<HTMLDivElement | null>(null);
+    const [showcaseMetrics, setShowcaseMetrics] = useState<{
+      rowsHeight: number;
+      colWidth: number;
+      stickyTop: number;
+    }>({ rowsHeight: 0, colWidth: 0, stickyTop: 28 });
+
+    useLayoutEffect(() => {
+      if (!artistArt) return undefined;
+      const rowsEl = rowsRef.current;
+      if (!rowsEl) return undefined;
+      const scroller = rowsEl.closest('.virtual-scroll');
+      const stickyEl = scroller?.querySelector('.sticky');
+      const measure = (): void => {
+        const rowsHeight = rowsEl.offsetHeight;
+        const colWidth = artistCellRef.current?.clientWidth ?? 0;
+        const stickyTop = stickyEl instanceof HTMLElement ? stickyEl.offsetHeight : 28;
+        setShowcaseMetrics((prev) =>
+          prev.rowsHeight === rowsHeight && prev.colWidth === colWidth && prev.stickyTop === stickyTop
+            ? prev
+            : { rowsHeight, colWidth, stickyTop }
+        );
+      };
+      measure();
+      if (typeof ResizeObserver === 'undefined') return undefined;
+      const observer = new ResizeObserver(measure);
+      observer.observe(rowsEl);
+      if (artistCellRef.current) observer.observe(artistCellRef.current);
+      if (stickyEl instanceof HTMLElement) observer.observe(stickyEl);
+      return () => observer.disconnect();
+    }, [artistArt, sortedAlbums?.length, expandedAlbums]);
+
     if (error) {
       return (
         <div className="border-b border-[#1c1c1c] bg-obsidian-surface pl-12 pr-3 py-2 text-xs text-status-error">
@@ -1133,8 +1194,45 @@ const ArtistAlbumsBlock: React.FC<ArtistAlbumsBlockProps> = React.memo(
       );
     }
 
+    const maxByRows = showcaseMetrics.rowsHeight >= 44 ? showcaseMetrics.rowsHeight - 8 : showcaseMetrics.rowsHeight;
+    const maxByCol = showcaseMetrics.colWidth > 0 ? Math.max(24, showcaseMetrics.colWidth - 80) : 140;
+    const photoSize = Math.max(24, Math.min(140, maxByRows, maxByCol));
+
     return (
-      <div style={gridVars}>
+      <div ref={rowsRef} className="relative" style={gridVars}>
+        {artistArt && showcaseMetrics.rowsHeight > 0 && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-[1] grid [grid-template-columns:var(--cols)] xl:[grid-template-columns:var(--cols-xl)] gap-3 px-3 border-l-2 border-l-transparent"
+          >
+            {canBulkEdit && <div />}
+            <div ref={artistCellRef} className="relative h-full min-w-0">
+              <div className="sticky pl-20" style={{ top: showcaseMetrics.stickyTop }}>
+                <div className={showcaseMetrics.rowsHeight >= 44 ? 'py-1' : ''}>
+                  <CoverImage
+                    src={artist.image_url ? sizedArtUrl(artist.image_url, 250) : null}
+                    alt=""
+                    width={photoSize}
+                    height={photoSize}
+                    loading="lazy"
+                    decoding="async"
+                    style={{ width: photoSize, height: photoSize }}
+                    className="rounded-[4px] object-cover shrink-0"
+                    fallback={
+                      <div
+                        style={{ width: photoSize, height: photoSize }}
+                        className="flex shrink-0 items-center justify-center rounded-[4px] bg-obsidian-elevated text-neutral-600"
+                        aria-hidden="true"
+                      >
+                        <User className="h-1/2 w-1/2" />
+                      </div>
+                    }
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
         {sortedAlbums.map((album, idx) => {
           const albumId = String(album.id);
           return (
@@ -1146,6 +1244,7 @@ const ArtistAlbumsBlock: React.FC<ArtistAlbumsBlockProps> = React.memo(
               owned={owned}
               albumArt={albumArt}
               isExpanded={expandedAlbums.has(albumId)}
+              isSearchMode={isSearchMode}
               isAdmin={isAdmin}
               lidarrMode={lidarrMode}
               canBulkEdit={canBulkEdit}
@@ -1554,23 +1653,68 @@ export const TracksOutline: React.FC<TracksOutlineProps> = ({
     }
   }, [refreshToken, refresh, isSearchMode]);
 
-  const toggleArtist = useCallback((artistId: string): void => {
-    setExpandedArtists((prev) => {
-      const next = new Set(prev);
-      if (next.has(artistId)) next.delete(artistId);
-      else next.add(artistId);
-      return next;
-    });
-  }, []);
+  const pendingScrollArtistIdxRef = useRef<number | null>(null);
 
-  const toggleAlbum = useCallback((albumId: string): void => {
-    setExpandedAlbums((prev) => {
-      const next = new Set(prev);
-      if (next.has(albumId)) next.delete(albumId);
-      else next.add(albumId);
-      return next;
-    });
-  }, []);
+  useEffect(() => {
+    if (isSearchMode || pendingScrollArtistIdxRef.current === null) return;
+    const idx = pendingScrollArtistIdxRef.current;
+    pendingScrollArtistIdxRef.current = null;
+    activeList.scrollToOffset(idx);
+  }, [expandedArtists, isSearchMode, activeList]);
+
+  const toggleArtist = useCallback(
+    (artistId: string): void => {
+      if (isSearchMode) {
+        setExpandedArtists((prev) => {
+          const next = new Set(prev);
+          if (next.has(artistId)) next.delete(artistId);
+          else next.add(artistId);
+          return next;
+        });
+        return;
+      }
+      if (expandedArtists.has(artistId)) {
+        setExpandedArtists(new Set());
+        setExpandedAlbums(new Set());
+        return;
+      }
+      const prevId = expandedArtists.values().next().value as string | undefined;
+      if (prevId && prevId !== artistId) {
+        let prevIdx = -1;
+        let nextIdx = -1;
+        for (let i = 0; i < activeList.total; i += 1) {
+          const item = activeList.getItem(i);
+          if (!item) continue;
+          const id = String(item.id);
+          if (id === prevId) prevIdx = i;
+          else if (id === artistId) nextIdx = i;
+          if (prevIdx >= 0 && nextIdx >= 0) break;
+        }
+        if (prevIdx >= 0 && nextIdx > prevIdx) {
+          pendingScrollArtistIdxRef.current = nextIdx;
+        }
+      }
+      setExpandedArtists(new Set([artistId]));
+      setExpandedAlbums(new Set());
+    },
+    [isSearchMode, expandedArtists, activeList]
+  );
+
+  const toggleAlbum = useCallback(
+    (albumId: string): void => {
+      if (isSearchMode) {
+        setExpandedAlbums((prev) => {
+          const next = new Set(prev);
+          if (next.has(albumId)) next.delete(albumId);
+          else next.add(albumId);
+          return next;
+        });
+        return;
+      }
+      setExpandedAlbums((prev) => (prev.has(albumId) ? new Set() : new Set([albumId])));
+    },
+    [isSearchMode]
+  );
 
   const invalidateArtistCaches = useCallback((artistId: string): void => {
     const prefix = `${artistId}:`;
@@ -2224,7 +2368,9 @@ export const TracksOutline: React.FC<TracksOutlineProps> = ({
         <ArtistAlbumsBlock
           artist={artist}
           owned={owned}
+          artistArt={artistArt}
           albumArt={albumArt}
+          isSearchMode={isSearchMode}
           isAdmin={isAdmin}
           lidarrMode={lidarrMode}
           canBulkEdit={canBulkEdit}
@@ -2268,7 +2414,9 @@ export const TracksOutline: React.FC<TracksOutlineProps> = ({
     [
       expandedArtists,
       owned,
+      artistArt,
       albumArt,
+      isSearchMode,
       isAdmin,
       lidarrMode,
       canBulkEdit,
