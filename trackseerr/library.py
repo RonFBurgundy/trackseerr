@@ -25,6 +25,7 @@ from mutagen.oggopus import OggOpus
 from mutagen.oggvorbis import OggVorbis
 
 from trackseerr.naming import format_quality
+from trackseerr.text_limits import cap
 from trackseerr.recycle_bin import is_system_dirname, is_system_filename
 
 logger = logging.getLogger(__name__)
@@ -118,6 +119,7 @@ def primary_artist(
     text = (credit or "").strip()
     if not text:
         return text
+    text = cap(text)  # artist credits are short; bound the split patterns
     text = _SPACED_SPLIT_RE.split(text, maxsplit=1)[0]
     text = _FEAT_SPLIT_RE.split(text, maxsplit=1)[0].strip()
     if "/" in text and known_artist is not None and not single_entity:
