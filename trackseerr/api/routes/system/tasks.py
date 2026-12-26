@@ -94,6 +94,28 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
+class TaskResultExample(ApiModel):
+    name: str
+    before: str = ""
+    after: str = ""
+
+
+class TaskLastResult(ApiModel):
+    """What the last run of a dry-run-capable task did (dry or real), for the Tasks page Results view."""
+
+    dry_run: bool
+    finished_at: Optional[str] = None
+    message: str = ""
+    changed: int = 0
+    unchanged: int = 0
+    unresolved: int = 0
+    unresolved_label: str = ""
+    not_looked_up: int = 0
+    examples: list[TaskResultExample] = []
+    collections: list[str] = []  # smart collections left with a genre nobody has (genre rebuild only)
+    has_collections: bool = False
+
+
 class ScheduledTaskItem(ApiModel):
     id: str
     name: str
@@ -117,9 +139,17 @@ class ScheduledTaskItem(ApiModel):
     last_duration_ms: Optional[int] = None
     current_run_started_at: Optional[str] = None
     progress: Optional[TaskProgress] = None
+    supports_dry_run: bool = False
+    last_result: Optional[TaskLastResult] = None
 
 
 VALID_TASK_IDS = set(TASKS)
+
+# Last-run result readers for the tasks that can be previewed (TaskSpec.supports_dry_run).
+_DRY_RUN_RESULTS: dict[str, Callable[[], Optional[dict[str, Any]]]] = {
+    "discovery_relink": discovery_relink.last_result,
+    "artist_genre_rebuild": artist_genre_rebuild.last_result,
+}
 
 
 # Tasks an admin can start by hand (the POST /run branches below).
@@ -489,6 +519,8 @@ def get_all_scheduled_tasks(
                 last_duration_ms=(finished_row or {}).get("duration_ms"),
                 current_run_started_at=(latest_row or {}).get("started_at") if db_running else None,
                 progress=_task_progress(spec.id, status_val == "running"),
+                supports_dry_run=spec.supports_dry_run,
+                last_result=_DRY_RUN_RESULTS[spec.id]() if spec.supports_dry_run else None,
             )
         )
 
@@ -796,7 +828,7 @@ def run_scheduled_task(  # noqa: C901, PLR0915
         if not discover_warm.start_discover_warm_async(db, config):
             return {"success": True, "message": "Task 'discover_warm' is already running"}
     elif task_id == "discovery_relink":
-        if not discovery_relink.start_discovery_relink_async(db, config):
+        if not discovery_relink.start_discovery_relink_async(db, config, dry_run=dry_run):
             return {"success": True, "message": "Task 'discovery_relink' is already running"}
     elif task_id == "artist_genre_rebuild":
         if not artist_genre_rebuild.start_artist_genre_rebuild_async(db, dry_run=dry_run):

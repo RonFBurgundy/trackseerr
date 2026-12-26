@@ -1,5 +1,5 @@
-import React from 'react';
-import { Loader2, Play, Square, ChevronDown, Pause, PlayCircle } from 'lucide-react';
+import React, { useCallback, useState } from 'react';
+import { Loader2, Play, Square, ChevronDown, Pause, PlayCircle, Eye, ListChecks } from 'lucide-react';
 import { TapeDeckButton } from '@/components/ui';
 import { parseServerTimestamp, relativeTime } from '@/components/issues/issueFormat';
 import type { ScheduledTaskItem } from '@/types/models';
@@ -9,6 +9,7 @@ import { TaskStatusBadge } from './TaskStatusBadge';
 import { TaskProgress } from './TaskProgress';
 import { TaskScheduleSelect } from './TaskScheduleSelect';
 import { TaskRunHistory } from './TaskRunHistory';
+import { TaskResultsModal } from './TaskResultsModal';
 
 export interface TaskRowProps {
   task: ScheduledTaskItem;
@@ -20,7 +21,7 @@ export interface TaskRowProps {
   isSavingSchedule: boolean;
   expanded: boolean;
   onToggleExpanded: (taskId: string) => void;
-  onRun: (taskId: string) => void;
+  onRun: (taskId: string, dryRun?: boolean) => void;
   onCancel: (taskId: string) => void;
   onPause: (taskId: string, paused: boolean) => void;
   onSchedule: (taskId: string, intervalSeconds: number | null) => void;
@@ -66,6 +67,8 @@ export const TaskRow: React.FC<TaskRowProps> = React.memo(
     const countdown = isRunning ? null : nextRunText(task, now);
     const detailsId = `task-details-${task.id}`;
     const showEditable = task.editable && task.interval_presets.length > 0;
+    const [resultsOpen, setResultsOpen] = useState(false);
+    const closeResults = useCallback(() => setResultsOpen(false), []);
 
     return (
       <li className="p-3 sm:p-4 min-w-0">
@@ -158,12 +161,36 @@ export const TaskRow: React.FC<TaskRowProps> = React.memo(
                 {task.paused ? 'Resume' : 'Pause'}
               </TapeDeckButton>
             )}
+            {task.last_result && (
+              <TapeDeckButton
+                size="sm"
+                onClick={() => setResultsOpen(true)}
+                aria-label={`Show the last results of ${task.name}`}
+                collapseLabel
+                icon={<ListChecks className="h-3.5 w-3.5" />}
+              >
+                Results
+              </TapeDeckButton>
+            )}
+            {task.can_trigger && task.supports_dry_run && (
+              <TapeDeckButton
+                size="sm"
+                disabled={isRunning || isTriggering || isCancelling}
+                onClick={() => onRun(task.id, true)}
+                aria-label={`Dry run ${task.name}`}
+                title="Preview what this task would change without changing anything"
+                collapseLabel
+                icon={<Eye className="h-3.5 w-3.5" />}
+              >
+                Dry run
+              </TapeDeckButton>
+            )}
             {task.can_trigger && (
               <TapeDeckButton
                 size="sm"
                 variant="amber"
                 disabled={isRunning || isTriggering || isCancelling}
-                onClick={() => onRun(task.id)}
+                onClick={() => onRun(task.id, false)}
                 aria-label={`Run ${task.name} now`}
                 collapseLabel
                 icon={isTriggering ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
@@ -186,6 +213,16 @@ export const TaskRow: React.FC<TaskRowProps> = React.memo(
             )}
           </div>
         </div>
+
+        {task.last_result && (
+          <TaskResultsModal
+            isOpen={resultsOpen}
+            onClose={closeResults}
+            taskId={task.id}
+            taskName={task.name}
+            result={task.last_result}
+          />
+        )}
 
         {isRunning && (
           <div className="mt-2.5">

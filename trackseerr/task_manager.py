@@ -78,6 +78,7 @@ class TaskSpec:
     default_interval_seconds: Optional[int] = None  # code default; config/env may override it (see _CONFIG_INTERVALS)
     presets: tuple[int, ...] = ()  # empty = schedule not editable
     group: str = GROUP_MAINTENANCE
+    supports_dry_run: bool = False  # a manual run can be previewed (POST /run?dry_run=true) and reports a last result
 
     @property
     def editable(self) -> bool:
@@ -340,6 +341,7 @@ TASKS: dict[str, TaskSpec] = {
             "only where the match is certain. Does at most 2,000 rows a run and picks up where it stopped. Safe to re-run.",
             KIND_MANUAL,
             group=GROUP_METADATA,
+            supports_dry_run=True,
         ),
         TaskSpec(
             "artist_genre_rebuild",
@@ -347,6 +349,7 @@ TASKS: dict[str, TaskSpec] = {
             "Replaces artist genres with MusicBrainz's official genres, most-voted first. Run the dry run first.",
             KIND_MANUAL,
             group=GROUP_METADATA,
+            supports_dry_run=True,
         ),
         TaskSpec(
             "track_credits_backfill",

@@ -174,3 +174,19 @@ def test_run_recorded_logs_manual_run(db: Database, enricher: MagicMock) -> None
     dr._run_recorded(db, task_manager.TRIGGER_MANUAL)
     row = db.conn.execute("SELECT * FROM task_runs WHERE task_id = 'discovery_relink'").fetchone()
     assert row is not None and "Relinked 0" in (row["message"] or "")
+
+
+def test_manual_dry_run_keeps_last_result_and_writes_nothing(db: Database, enricher: MagicMock) -> None:
+    dr._last_run.clear()
+    _library_album(db, "Radiohead", "OK Computer", RG_MBID)
+    _request(db, "r1", "deezer:album:123", "Radiohead", "OK Computer")
+    assert dr.last_result() is None
+    dr._run_locked(db, None, None, True)
+    result = dr.last_result()
+    assert result is not None and result["dry_run"] is True and result["changed"] == 1
+    assert result["has_collections"] is False
+    assert result["examples"] == [
+        {"name": "music_requests r1", "before": "deezer:album:123", "after": f"musicbrainz:release-group:{RG_MBID}"}
+    ]
+    assert _foreign(db, "r1") == "deezer:album:123"
+    dr._last_run.clear()
