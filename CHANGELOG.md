@@ -52,6 +52,7 @@ heading becomes the version and date.
 - Library opens faster: the filter options and library totals are remembered until the library changes, the list loads before everything else, switching between Artists, Albums and Tracks shows the rows you had straight away, and the small covers in the Tracks list are a tenth of the size.
 
 ### Fixed
+- Security hardening from code scanning: artwork files can only be read and written inside their own folders, unexpected errors no longer show internal details in replies, concert service keys are kept out of the logs, and title and file-name patterns can no longer be slowed down by very long input.
 - The dry run of "Relink Deezer/iTunes ids" actually runs as a dry run (before, it could only be started as a real run).
 - Songs picked out of one torrent pack show their own size and progress in the queue instead of the whole pack's (qBittorrent), and their seeding line says the seeding is shared with the pack.
 - Sorting songs by album, artist or year keeps each album's songs in disc and track order, and albums with the same title by different artists no longer mix together.
