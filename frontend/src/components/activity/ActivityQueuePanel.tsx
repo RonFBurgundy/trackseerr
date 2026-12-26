@@ -340,6 +340,8 @@ export const ActivityQueuePanel: React.FC<ActivityPanelProps> = ({ onToast }) =>
   const rowDetails = useCallback((r: ActivityQueueRecord): React.ReactNode | null => {
     const details: { label: string; value: string }[] = [];
     if (r.seeding) details.push({ label: 'Seeding', value: seedingDetailText(r.seeding) });
+    if (r.pack_title) details.push({ label: 'Pack', value: r.pack_title });
+    if (r.pack_file) details.push({ label: 'File', value: r.pack_file });
     if (r.album) details.push({ label: 'Album', value: r.album });
     if (r.protocol) details.push({ label: 'Protocol', value: r.protocol });
     if (r.indexer) details.push({ label: 'Indexer', value: r.indexer });
