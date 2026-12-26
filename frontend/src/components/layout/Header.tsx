@@ -236,10 +236,10 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         )}
 
-        {/* Mobile shortcut bay: icon-only keys inside the header; the hub stays the full navigator */}
+        {/* Shortcut bay: icon-only keys inside the header on phones and wide desktop */}
         {user && activeTab && onTabChange && (
-          <div className="md:hidden flex flex-1 min-w-0 justify-center">
-            <TapeTransportBay className="p-[2px] mx-auto">
+          <div className="flex md:hidden xl:flex flex-1 min-w-0 justify-center xl:flex-none xl:justify-start">
+            <TapeTransportBay className="p-[2px] mx-auto xl:mx-0">
               <div className="flex items-stretch gap-1">
                 {mobileNavItems
                   .filter((item) => !item.adminOnly || isAdmin)
