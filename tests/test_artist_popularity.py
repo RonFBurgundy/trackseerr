@@ -114,3 +114,16 @@ def test_connection_error_stops_remaining_batches(db):
     with patch.object(ap.requests, "post", side_effect=requests.ConnectionError("down")) as post:
         assert ap.listener_counts(db, mbids) == {}
     assert post.call_count == 1
+
+
+def test_fame_cache_only_makes_no_listenbrainz_request(db):
+    from trackseerr.artist_fame import fame
+
+    with patch.object(ap.requests, "post", return_value=_resp([_row("m1", 42)])) as post:
+        assert ap.listener_counts(db, ["m1"], allow_network=False) == {}
+        fame(db, ["m1"], allow_network=False)
+        assert post.call_count == 0
+        ap.listener_counts(db, ["m1"])
+        assert post.call_count == 1
+        assert ap.listener_counts(db, ["m1"], allow_network=False) == {"m1": 42}
+        assert post.call_count == 1
