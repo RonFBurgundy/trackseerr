@@ -270,6 +270,7 @@ interface DeckBrandProps {
   showActivity: boolean;
   activity?: Pick<UseSystemActivityReturn, 'running' | 'recent' | 'refresh'>;
   onOpenTasks?: () => void;
+  pinned?: boolean;
 }
 
 const DeckBrand: React.FC<DeckBrandProps> = ({
@@ -279,14 +280,16 @@ const DeckBrand: React.FC<DeckBrandProps> = ({
   showActivity,
   activity,
   onOpenTasks,
+  pinned = false,
 }) => {
+  const logoSize = pinned ? 32 : 24;
   const logoImg = (
     <img
       src="/trackseerr-logo.svg"
       alt={showActivity ? '' : 'TrackSeerr'}
-      width={24}
-      height={24}
-      className="h-6 w-6 object-contain"
+      width={logoSize}
+      height={logoSize}
+      className={pinned ? 'h-8 w-8 object-contain' : 'h-6 w-6 object-contain'}
       onError={(e) => {
         e.currentTarget.src = '/static/trackseerr-logo.svg';
       }}
@@ -300,7 +303,7 @@ const DeckBrand: React.FC<DeckBrandProps> = ({
           <BrandActivity
             activity={activity}
             onOpenTasks={onOpenTasks}
-            className="flex items-center justify-center h-7 w-7 rounded-[3px] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--accent-amber)]"
+            className={`flex items-center justify-center ${pinned ? 'h-9 w-9' : 'h-7 w-7'} rounded-[3px] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--accent-amber)]`}
           >
             {logoImg}
           </BrandActivity>
@@ -316,7 +319,9 @@ const DeckBrand: React.FC<DeckBrandProps> = ({
         )}
       </div>
       <div className="min-w-0">
-        <span className="block truncate text-sm font-black tracking-wider uppercase text-white font-mono leading-none">
+        <span
+          className={`block truncate ${pinned ? 'text-base' : 'text-sm'} font-black tracking-wider uppercase text-white font-mono leading-none`}
+        >
           Track<span className="text-[#e5a00d]">Seerr</span>
           {tier === 'gateway' && ' Requests'}
           {tier === 'core' && (
@@ -377,34 +382,60 @@ const PinnedNavDeck: React.FC<NavHubProps> = ({
       aria-label="Main navigation"
       className={`${collapsed ? 'w-14' : 'w-60'} shrink-0 h-full bg-[#0c0c0c] border-r border-[#222222] flex flex-col pt-safe pb-safe select-none`}
     >
-      <div
-        className={`flex items-center h-16 border-b border-[#1f1f1f] bg-[#121212] shrink-0 ${
-          collapsed ? 'justify-center px-1.5' : 'justify-between gap-2 px-3'
-        }`}
-      >
-        {!collapsed && (
-          <DeckBrand
-            tier={tier}
-            isAdmin={isAdmin}
-            updateAvailable={updateAvailable}
-            showActivity={showActivity}
-            activity={activity}
-            onOpenTasks={onOpenTasks}
-          />
-        )}
-        <TapeDeckButton
-          size="sm"
-          onClick={onToggleCollapsed}
-          aria-label={collapsed ? 'Expand navigation' : 'Collapse navigation'}
-          title={collapsed ? 'Expand navigation' : 'Collapse navigation'}
-          icon={collapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
-          className="w-9 h-9 !min-h-0 p-0 rounded-[3px] shrink-0"
-        />
+      <div className="border-b border-[#1f1f1f] bg-[#121212] shrink-0">
+        <div
+          className={`flex items-center h-16 ${
+            collapsed ? 'justify-center px-1.5' : 'justify-between gap-2 px-3'
+          }`}
+        >
+          {collapsed ? (
+            <img
+              src="/trackseerr-logo.svg"
+              alt="TrackSeerr"
+              width={32}
+              height={32}
+              className="h-8 w-8 object-contain"
+              onError={(e) => {
+                e.currentTarget.src = '/static/trackseerr-logo.svg';
+              }}
+            />
+          ) : (
+            <>
+              <DeckBrand
+                tier={tier}
+                isAdmin={isAdmin}
+                updateAvailable={updateAvailable}
+                showActivity={showActivity}
+                activity={activity}
+                onOpenTasks={onOpenTasks}
+                pinned
+              />
+              <TapeDeckButton
+                size="sm"
+                onClick={onToggleCollapsed}
+                aria-label="Collapse navigation"
+                title="Collapse navigation"
+                icon={<PanelLeftClose className="h-4 w-4" />}
+                className="w-9 h-9 !min-h-0 p-0 rounded-[3px] shrink-0"
+              />
+            </>
+          )}
+        </div>
       </div>
 
       <div className={`flex-1 min-h-0 overflow-y-auto ${collapsed ? 'py-2.5 px-1.5' : 'p-2.5'}`}>
         {collapsed ? (
           <ul className="flex flex-col items-center gap-1.5">
+            <li>
+              <TapeDeckButton
+                size="sm"
+                onClick={onToggleCollapsed}
+                aria-label="Expand navigation"
+                title="Expand navigation"
+                icon={<PanelLeftOpen className="h-4 w-4" />}
+                className="w-10 h-10 !min-h-0 p-0 rounded-[3px] shrink-0"
+              />
+            </li>
             {tree.map((node) => {
               const here = containsRoute(node, route);
               const target = firstRouteOf(node);
