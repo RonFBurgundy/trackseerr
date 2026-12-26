@@ -33,7 +33,7 @@ contributions. Priority: P1 = user-facing bug or data risk, P2 = noticeable fric
     Still open after 1.0: CD rip logs, Discogs, Bandcamp collection sync. Requester uploads are #43, which revisits
     the admin-only decision.
 
-42. **P2 · Tracks tab with an iTunes-style list feel** (Ron, 2026-12-10). Decided: no unified all-tabs Library mode;
+42. **DONE 2026-12-25 (iTunes-style Songs list, Albums and Artists outline modes) · P2 · Tracks tab with an iTunes-style list feel** (Ron, 2026-12-10). Decided: no unified all-tabs Library mode;
     make Tracks the "whole library as a list" view instead. Desktop only; phone keeps today's ListRow rows.
     Today `frontend/src/components/library/TracksPanel.tsx` has 6 columns (title, artist, album, quality, size,
     added) and 7 sort keys (`SORT_OPTIONS` ~L30). Wanted:
@@ -97,14 +97,14 @@ contributions. Priority: P1 = user-facing bug or data risk, P2 = noticeable fric
     owned if any edition has it. Off unless an album has more than one edition, so nothing changes for everyone
     else. Read-only integration audit before shipping.
 
-52. **P2 · Core Docker healthcheck probes the wrong port** (Ron, 2026-12-22). `Dockerfile` hardcodes
+52. **DONE (HEALTHCHECK reads $PORT) · P2 · Core Docker healthcheck probes the wrong port** (Ron, 2026-12-22). `Dockerfile` hardcodes
     `http://127.0.0.1:5250/api/health` in the HEALTHCHECK (L34-35), but the app binds `$PORT` (default 5250; the live
     Unraid deploy sets `PORT=5251`), so `TrackSeerr-Core` shows `(unhealthy)` even though `/api/health` returns 200 on
     5251. Fix the HEALTHCHECK to read `$PORT` (e.g. `http://127.0.0.1:${PORT}/api/health`) instead of hardcoding 5250,
     then rebuild the image. Cosmetic today, but a false `(unhealthy)` hides real health issues and can trigger a
     restart-on-unhealthy policy.
 
-53. **P1 · Deezer public API shuts down Jan 2027** (Ron, 2026-12-23). Deezer confirmed (community-manager reply; still
+53. **DONE 2026-12-25 (Deezer/iTunes switchable fallbacks, relink task for stored ids, plain playlist-import message; Deezer playlist import kept until it actually breaks) · P1 · Deezer public API shuts down Jan 2027** (Ron, 2026-12-23). Deezer confirmed (community-manager reply; still
     no formal announcement or exact date) that it will discontinue unauthenticated access to the public API in January
     2027; the developer portal already closed to new apps Oct 2025. TrackSeerr's Deezer surface: browse/search and
     charts (`clients/discovery.py`, already dual-sourced with iTunes and degrades fine), compilation-track placement
@@ -114,8 +114,8 @@ contributions. Priority: P1 = user-facing bug or data risk, P2 = noticeable fric
     against). Revisit when Deezer firms up the date.
 
 54. **P2 · Taste profile & discovery feedback** (Ron, 2026-12-24) — **built on dev 2026-12-24**; follow-ups: ListenBrainz love/hate from track cards, MBID artist pages (#53), popularity damping.
-55. **P2 · Recommendation engine: scored picks, hidden gems, song recommendations** (Ron, 2026-12-24). One scoring model with a genre lane gate, ListenBrainz popularity for a Hidden gems row, ListenBrainz collaborative-filtering songs in Discover and mixes, two-hop discovery, generalised feedback + close-to-further feed + freshness. Plan: `docs/design/recommendation-engine.md`.
-56. **P1 · MusicBrainz & ListenBrainz first; Deezer and iTunes as fallbacks** (Ron, 2026-12-24). Search, charts, new releases, release rows, artist pictures on MusicBrainz/ListenBrainz/Wikidata; fallback toggles; ListenBrainz token health check and guide; relink task; Deezer playlist import kept until it breaks. Plan: `docs/design/musicbrainz-listenbrainz-first.md`.
+55. **DONE 2026-12-25 (scored picks, Hidden gems, fame score from Wikipedia reach) · P2 · Recommendation engine: scored picks, hidden gems, song recommendations** (Ron, 2026-12-24). One scoring model with a genre lane gate, ListenBrainz popularity for a Hidden gems row, ListenBrainz collaborative-filtering songs in Discover and mixes, two-hop discovery, generalised feedback + close-to-further feed + freshness. Plan: `docs/design/recommendation-engine.md`.
+56. **DONE 2026-12-25 (all 6 phases) · P1 · MusicBrainz & ListenBrainz first; Deezer and iTunes as fallbacks** (Ron, 2026-12-24). Search, charts, new releases, release rows, artist pictures on MusicBrainz/ListenBrainz/Wikidata; fallback toggles; ListenBrainz token health check and guide; relink task; Deezer playlist import kept until it breaks. Plan: `docs/design/musicbrainz-listenbrainz-first.md`.
     6. **Taste map (phase 6, planned)**: Discover Feed/Map toggle; your taste as a night city seen from orbit (amber
        lights = your music, white = to discover); stable server-side layout, one canvas, no new dependency. Every Discover row and every tailored mix's
     discovery half comes from Deezer related artists, which go away with Deezer's API (#53). Replace that source,
