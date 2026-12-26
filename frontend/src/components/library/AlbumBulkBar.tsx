@@ -1,6 +1,6 @@
 import React, { useId, useState } from 'react';
 import { Ban, BookmarkPlus, Loader2, Search, X } from 'lucide-react';
-import { ConfirmDialog, TapeDeckButton } from '@/components/ui';
+import { ConfirmDialog, SegmentedChoice, TapeDeckButton } from '@/components/ui';
 import type { AlbumBulkEditChange, AlbumPhysicalChange } from '@/hooks/useAlbumBulkEdit';
 import type { UseAlbumBulkActionsReturn } from '@/hooks/useAlbumBulkActions';
 import { PHYSICAL_FORMATS, PHYSICAL_PLANS, isPhysicalFormat, isPhysicalPlan } from './physical';
@@ -184,39 +184,38 @@ export const AlbumBulkBar: React.FC<AlbumBulkBarProps> = ({
           </>
         }
       >
-        <BulkField id={`${uid}-monitored`} label="Monitored">
-          <select
-            id={`${uid}-monitored`}
+        <BulkField label="Monitored">
+          <SegmentedChoice
+            ariaLabel="Monitored"
             name="bulk-monitored"
             value={monitored}
             disabled={barBusy}
-            onChange={(e) => {
-              if (isMonitoredChoice(e.target.value)) setMonitored(e.target.value);
+            onChange={(v) => {
+              if (isMonitoredChoice(v)) setMonitored(v);
             }}
-            className={bulkSelectClass}
-          >
-            <option value="">No change</option>
-            <option value="true">Monitored</option>
-            <option value="false">Unmonitored</option>
-          </select>
+            options={[
+              { id: '', label: 'No change' },
+              { id: 'true', label: 'Monitor' },
+              { id: 'false', label: 'Unmonitor' },
+            ]}
+          />
         </BulkField>
         {actions && (
-          <BulkField id={`${uid}-collecting`} label="Getting it myself">
-            <select
-              id={`${uid}-collecting`}
+          <BulkField label="Getting it myself">
+            <SegmentedChoice
+              ariaLabel="Getting it myself"
               name="bulk-collecting"
               value={collecting}
               disabled={barBusy}
-              onChange={(e) => {
-                const v = e.target.value;
+              onChange={(v) => {
                 if (v === '' || v === 'on' || v === 'off') setCollecting(v);
               }}
-              className={bulkSelectClass}
-            >
-              <option value="">No change</option>
-              <option value="on">On</option>
-              <option value="off">Off</option>
-            </select>
+              options={[
+                { id: '', label: 'No change' },
+                { id: 'on', label: 'On' },
+                { id: 'off', label: 'Off' },
+              ]}
+            />
           </BulkField>
         )}
         {(onApplyEdit || onApplyPhysical) && (

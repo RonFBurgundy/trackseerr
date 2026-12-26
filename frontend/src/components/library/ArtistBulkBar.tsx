@@ -6,7 +6,7 @@ import { MONITOR_OPTIONS, MONITOR_OPTION_HINTS, MONITOR_OPTION_LABELS, type Moni
 import type { UseBulkSelectionReturn } from '@/hooks/useBulkSelection';
 import type { ArtistBulkPatch, UseArtistBulkEditReturn } from '@/hooks/useArtistBulkEdit';
 import { useTags } from '@/hooks/useTags';
-import { ConfirmDialog, TactileSwitch, TagPicker, TapeDeckButton } from '@/components/ui';
+import { ConfirmDialog, SegmentedChoice, TactileSwitch, TagPicker, TapeDeckButton } from '@/components/ui';
 import { BulkEditSheet, BulkField, bulkSelectClass } from './BulkEditSheet';
 
 /** Sentinel for "No change" in every field. */
@@ -212,21 +212,21 @@ export const ArtistBulkBar: React.FC<ArtistBulkBarProps> = ({
           </>
         }
       >
-        <BulkField id={field('monitored')} label="Monitored">
-          <select
-            id={field('monitored')}
+        <BulkField label="Monitored">
+          <SegmentedChoice
+            ariaLabel="Monitored"
             name="bulk-monitored"
             value={monitored}
             disabled={edit.busy}
-            onChange={(e) => {
-              if (isMonitoredChoice(e.target.value)) setMonitored(e.target.value);
+            onChange={(v) => {
+              if (isMonitoredChoice(v)) setMonitored(v);
             }}
-            className={bulkSelectClass}
-          >
-            <option value="">No change</option>
-            <option value="true">Monitored</option>
-            <option value="false">Unmonitored</option>
-          </select>
+            options={[
+              { id: '', label: 'No change' },
+              { id: 'true', label: 'Monitor' },
+              { id: 'false', label: 'Unmonitor' },
+            ]}
+          />
         </BulkField>
         <BulkField id={field('option')} label="Monitor option">
           <select
