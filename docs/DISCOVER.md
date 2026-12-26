@@ -1,6 +1,8 @@
 # Discover
 
-Discover is one scrolling page of music you don't have yet. It is built from what you listen to, the artists you like and the genres you pick. Each card says why it is there. You can open anything, request it, or tell TrackSeerr to show you more or less of it.
+Discover has two views. **Feed** is one scrolling page of music you don't have yet. **Map** draws your taste as a city at night (see [The taste map](#the-taste-map)).
+
+The feed is built from what you listen to, the artists you like and the genres you pick. Each card says why it is there. You can open anything, request it, or tell TrackSeerr to show you more or less of it.
 
 ## The rows
 
@@ -57,13 +59,18 @@ A short message after each tap says how many picks moved. To undo any of these, 
 
 ## The taste map
 
-Press **Map** to see your taste drawn as a city at night. Each genre is an island.
+Press **Map** at the top of Discover to see your taste drawn as a city at night. Press **Feed** to go back to the rows. Each genre is an island, and bigger islands are genres you play more.
+
+<p>
+  <a href="screenshots/desktop-discover-map.png"><img src="screenshots/desktop-discover-map.png" width="420" alt="The taste map, zoomed out: one island per genre"></a>
+  <a href="screenshots/desktop-discover-map-zoom.png"><img src="screenshots/desktop-discover-map-zoom.png" width="420" alt="The taste map, zoomed in: artist names appear"></a>
+</p>
 
 - Amber lights are artists you listen to.
 - Gold lights are artists and genres you liked.
 - White points are artists to discover.
 
-Pick a window: 30 days, this year or all time. Tap a light, a name or a genre to open it, like it or hide it. Pinch or scroll to zoom, and names appear as the lights spread apart. Labels follow the **Text size** setting in Account. The first build can take a few minutes. After that the map opens ready.
+Pick a window: 30 days, this year or all time. Tap a light, a name or a genre to open it, like it or hide it. Pinch or scroll to zoom. Zoomed out you see genre names; zoom in and the artist names appear as the lights spread apart. The legend under the map shows which color is which. Labels follow the **Text size** setting in Account. The first build can take a few minutes. After that the map opens ready.
 
 ## Artist and album pages
 
