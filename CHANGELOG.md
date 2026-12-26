@@ -43,6 +43,7 @@ heading becomes the version and date.
 - Featured artists can now go in file names as "Song (feat. B)" with the new **Add to the title** naming option.
 
 ### Changed
+- Your own listening settings (ListenBrainz, Last.fm, scrobbling on or off, Spotify history import and Recent Listens) moved to Account, for admins and users alike. Settings → Scrobbling now holds only the server-wide scrobbling settings, and each page links to the other.
 - The Tracks list shows up to three genres per artist, and every column title sorts. Clicking an artist photo or album cover opens its page; clicking anywhere else on the row opens or closes it.
 - Artists with no genre get one from MusicBrainz during the weekly Self-Heal, and new genres are always MusicBrainz's official genres instead of free-form tags.
 - Checkboxes everywhere are smaller and cleaner, and the bar that appears when you select items is one slim row with simple choices instead of dropdowns.
