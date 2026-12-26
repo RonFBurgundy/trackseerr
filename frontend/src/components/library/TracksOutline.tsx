@@ -1,13 +1,20 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { CheckSquare, ChevronDown, Disc3, User } from 'lucide-react';
-import type { ListSortDir } from '@/types/activity';
 import type { AlbumItem, ArtistItem, TrackItem } from '@/types/models';
-import { getAlbumsPaged, getArtistsIndex, getArtistsPaged, getTracksPaged } from '@/services/libraryService';
 import { errorMessage } from '@/services/apiClient';
-import { pagedFetcher, type ListKey, type VirtualPagedList } from '@/hooks/useVirtualPagedList';
-import { useLibraryCatalog, type LibrarySortOption } from '@/hooks/useLibraryCatalog';
-import { useLibraryInProgressView } from '@/hooks/useLibraryInProgress';
-import { useMonitoredOverrides } from '@/hooks/useMonitoredOverrides';
+import { type ListKey } from '@/hooks/useVirtualPagedList';
+import {
+  COL_TO_SORT_KEY,
+  getOutlineArtistKey,
+  prefersReducedMotion,
+  sortAlbums,
+  sortTracks,
+  useTracksOutlineData,
+  type BeforeArtistOpenInfo,
+  type SearchAlbumGroup,
+  type SongSortState,
+  type AlbumSortState,
+} from '@/hooks/useTracksOutlineData';
 import { formatFans } from '@/lib';
 import { FlatList, ScrubberRail, formatDateTime, type FlatListColumn } from '@/components/lists';
 import { MonitorLed, SelectionCheckbox, TactileSwitch, deriveStatusLed } from '@/components/ui';
@@ -16,7 +23,6 @@ import { CoverImage } from './CoverImage';
 import { sizedArtUrl } from './artSrc';
 import { deriveAlbumLed } from './albumLed';
 import { genreNames } from './genres';
-import { qualityRank } from './trackFormat';
 import {
   TRACK_COLUMN_DEF_MAP,
   formatAddedDate,
@@ -32,354 +38,10 @@ import {
 
 const ACTIONS_WIDTH = '104px';
 const SELECT_COLUMN_WIDTH = '44px';
-const PAGE_SIZE = 200;
-const SEARCH_SONG_CAP = 1000;
 const SHOWCASE_SIZE = 140;
 const SHOWCASE_THUMB_SIZE = 28;
 const SHOWCASE_PAD_Y = 4;
 const EXPANDED_BLOCK_MIN_HEIGHT = SHOWCASE_SIZE + SHOWCASE_PAD_Y * 2;
-const SHOWCASE_ANIMATION_MS = 250;
-
-function prefersReducedMotion(): boolean {
-  return (
-    typeof window !== 'undefined' &&
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  );
-}
-
-const ARTIST_SORT_OPTIONS: ReadonlyArray<LibrarySortOption> = [
-  { key: 'name', label: 'Artist', defaultDir: 'asc' },
-  { key: 'popularity', label: 'Popularity', defaultDir: 'desc' },
-];
-
-type SortLevel = 'artist' | 'album' | 'song';
-type AlbumSortKey = 'album' | 'year';
-type SongSortKey = 'track' | 'title' | 'duration' | 'format' | 'bitrate' | 'sample' | 'size_bytes' | 'added_at';
-
-interface AlbumSortState {
-  key: AlbumSortKey;
-  dir: ListSortDir;
-}
-
-interface SongSortState {
-  key: SongSortKey;
-  dir: ListSortDir;
-}
-
-const SONG_DEFAULT_DIR: Record<SongSortKey, ListSortDir> = {
-  track: 'asc',
-  title: 'asc',
-  duration: 'asc',
-  format: 'desc',
-  bitrate: 'desc',
-  sample: 'desc',
-  size_bytes: 'desc',
-  added_at: 'desc',
-};
-
-const COL_TO_SORT_KEY: Readonly<Record<string, { level: SortLevel; key: string }>> = {
-  artist: { level: 'artist', key: 'name' },
-  popularity: { level: 'artist', key: 'popularity' },
-  album: { level: 'album', key: 'album' },
-  year: { level: 'album', key: 'year' },
-  track: { level: 'song', key: 'track' },
-  title: { level: 'song', key: 'title' },
-  time: { level: 'song', key: 'duration' },
-  format: { level: 'song', key: 'format' },
-  bitrate: { level: 'song', key: 'bitrate' },
-  sample: { level: 'song', key: 'sample' },
-  size: { level: 'song', key: 'size_bytes' },
-  added: { level: 'song', key: 'added_at' },
-};
-
-function isAlbumSortKey(key: string): key is AlbumSortKey {
-  return key === 'album' || key === 'year';
-}
-
-function isSongSortKey(key: string): key is SongSortKey {
-  return (
-    key === 'track' ||
-    key === 'title' ||
-    key === 'duration' ||
-    key === 'format' ||
-    key === 'bitrate' ||
-    key === 'sample' ||
-    key === 'size_bytes' ||
-    key === 'added_at'
-  );
-}
-
-const fetchArtists = pagedFetcher<ArtistItem>(getArtistsPaged);
-const getArtistKey = (a: ArtistItem): string | number => a.id;
-
-function compareStrings(a: string, b: string, dir: ListSortDir): number {
-  const cmp = a.localeCompare(b, undefined, { sensitivity: 'base' });
-  return dir === 'asc' ? cmp : -cmp;
-}
-
-function compareNullableNumber(
-  a: number | null | undefined,
-  b: number | null | undefined,
-  dir: ListSortDir
-): number {
-  const aVal = typeof a === 'number' && Number.isFinite(a) ? a : null;
-  const bVal = typeof b === 'number' && Number.isFinite(b) ? b : null;
-  if (aVal === null && bVal === null) return 0;
-  if (aVal === null) return 1;
-  if (bVal === null) return -1;
-  if (aVal === bVal) return 0;
-  return dir === 'asc' ? aVal - bVal : bVal - aVal;
-}
-
-function albumDateKey(album: AlbumItem): string | null {
-  const raw = album.release_date?.trim();
-  if (raw) {
-    const parts = raw.slice(0, 10).split('-');
-    const y = parts[0] ?? '';
-    if (/^\d{4}$/.test(y)) {
-      const m = (parts[1] ?? '00').padStart(2, '0');
-      const d = (parts[2] ?? '00').padStart(2, '0');
-      return `${y}-${m}-${d}`;
-    }
-  }
-  if (album.year != null && Number.isFinite(album.year) && album.year > 0) {
-    return `${String(album.year).padStart(4, '0')}-00-00`;
-  }
-  return null;
-}
-
-function sortAlbums(albums: ReadonlyArray<AlbumItem>, sort: AlbumSortState): AlbumItem[] {
-  const copy = [...albums];
-  copy.sort((a, b) => {
-    if (sort.key === 'album') {
-      const titleA = a.sort_title || a.title || '';
-      const titleB = b.sort_title || b.title || '';
-      const cmp = compareStrings(titleA, titleB, sort.dir);
-      if (cmp !== 0) return cmp;
-      const dateA = albumDateKey(a);
-      const dateB = albumDateKey(b);
-      if (dateA && dateB) {
-        const dateCmp = dateA.localeCompare(dateB);
-        if (dateCmp !== 0) return dateCmp;
-      } else if (dateA || dateB) {
-        return dateA ? -1 : 1;
-      }
-      return String(a.id).localeCompare(String(b.id));
-    }
-
-    const dateA = albumDateKey(a);
-    const dateB = albumDateKey(b);
-    if (dateA === null && dateB !== null) return 1;
-    if (dateA !== null && dateB === null) return -1;
-    if (dateA !== null && dateB !== null) {
-      const cmp = dateA.localeCompare(dateB);
-      if (cmp !== 0) return sort.dir === 'asc' ? cmp : -cmp;
-    }
-    return compareStrings(a.sort_title || a.title || '', b.sort_title || b.title || '', 'asc');
-  });
-  return copy;
-}
-
-function albumOrderCmp(a: TrackItem, b: TrackItem): number {
-  const discDiff = (a.disc_number ?? 1) - (b.disc_number ?? 1);
-  if (discDiff !== 0) return discDiff;
-  const numA = a.track_number ?? Number.MAX_SAFE_INTEGER;
-  const numB = b.track_number ?? Number.MAX_SAFE_INTEGER;
-  if (numA !== numB) return numA - numB;
-  return compareStrings(a.sort_title || a.title || '', b.sort_title || b.title || '', 'asc');
-}
-
-function trackSampleRank(track: TrackItem): number | null {
-  const file = track.file;
-  if (!file) return null;
-  const bits = file.bits_per_sample != null && file.bits_per_sample > 0 ? file.bits_per_sample : 0;
-  const rate = file.sample_rate != null && file.sample_rate > 0 ? file.sample_rate : 0;
-  if (bits === 0 && rate === 0) return null;
-  return bits * 1_000_000 + rate;
-}
-
-function sortTracks(tracks: ReadonlyArray<TrackItem>, sort: SongSortState): TrackItem[] {
-  const copy = [...tracks];
-  copy.sort((a, b) => {
-    let cmp = 0;
-    switch (sort.key) {
-      case 'track': {
-        const aNum = a.track_number != null ? (a.disc_number ?? 1) * 10000 + a.track_number : null;
-        const bNum = b.track_number != null ? (b.disc_number ?? 1) * 10000 + b.track_number : null;
-        cmp = compareNullableNumber(aNum, bNum, sort.dir);
-        break;
-      }
-      case 'title':
-        cmp = compareStrings(a.sort_title || a.title || '', b.sort_title || b.title || '', sort.dir);
-        break;
-      case 'duration':
-        cmp = compareNullableNumber(
-          a.duration_seconds != null && a.duration_seconds > 0 ? a.duration_seconds : null,
-          b.duration_seconds != null && b.duration_seconds > 0 ? b.duration_seconds : null,
-          sort.dir
-        );
-        break;
-      case 'format': {
-        const rankA = qualityRank(a);
-        const rankB = qualityRank(b);
-        cmp = compareNullableNumber(rankA >= 0 ? rankA : null, rankB >= 0 ? rankB : null, sort.dir);
-        break;
-      }
-      case 'bitrate':
-        cmp = compareNullableNumber(
-          a.file?.bitrate && a.file.bitrate > 0 ? a.file.bitrate : null,
-          b.file?.bitrate && b.file.bitrate > 0 ? b.file.bitrate : null,
-          sort.dir
-        );
-        break;
-      case 'sample':
-        cmp = compareNullableNumber(trackSampleRank(a), trackSampleRank(b), sort.dir);
-        break;
-      case 'size_bytes':
-        cmp = compareNullableNumber(
-          a.file?.size_bytes && a.file.size_bytes > 0 ? a.file.size_bytes : null,
-          b.file?.size_bytes && b.file.size_bytes > 0 ? b.file.size_bytes : null,
-          sort.dir
-        );
-        break;
-      case 'added_at': {
-        const tsA = a.created_at ? Date.parse(a.created_at) : NaN;
-        const tsB = b.created_at ? Date.parse(b.created_at) : NaN;
-        cmp = compareNullableNumber(
-          Number.isFinite(tsA) ? tsA : null,
-          Number.isFinite(tsB) ? tsB : null,
-          sort.dir
-        );
-        break;
-      }
-    }
-    return cmp !== 0 ? cmp : albumOrderCmp(a, b);
-  });
-  return copy;
-}
-
-interface SearchAlbumGroup {
-  album: AlbumItem;
-  tracks: TrackItem[];
-}
-
-interface SearchArtistGroup {
-  artist: ArtistItem;
-  albums: SearchAlbumGroup[];
-  trackIds: ListKey[];
-}
-
-function buildSearchTree(tracks: ReadonlyArray<TrackItem>): {
-  artists: SearchArtistGroup[];
-  allTrackIds: ListKey[];
-  albumMapByArtist: Map<string, SearchAlbumGroup[]>;
-  artistIds: string[];
-  albumIds: string[];
-} {
-  const artistBuckets = new Map<
-    string,
-    {
-      artistId: string;
-      artistName: string;
-      albums: Map<string, { album: AlbumItem; tracks: TrackItem[] }>;
-      trackIds: ListKey[];
-      fileCount: number;
-    }
-  >();
-  const allTrackIds: ListKey[] = [];
-
-  for (const t of tracks) {
-    allTrackIds.push(t.id);
-    const artistId = t.artist_id ? String(t.artist_id) : `name:${t.artist_name || 'unknown'}`;
-    const artistName = t.artist_name || 'Unknown Artist';
-    let artistEntry = artistBuckets.get(artistId);
-    if (!artistEntry) {
-      artistEntry = {
-        artistId,
-        artistName,
-        albums: new Map(),
-        trackIds: [],
-        fileCount: 0,
-      };
-      artistBuckets.set(artistId, artistEntry);
-    }
-    artistEntry.trackIds.push(t.id);
-    if (t.has_file || t.file) artistEntry.fileCount += 1;
-
-    const albumId = t.album_id ? String(t.album_id) : `title:${t.album_title || 'unknown'}`;
-    let albumEntry = artistEntry.albums.get(albumId);
-    if (!albumEntry) {
-      const parsedYear = t.year ? Number.parseInt(t.year, 10) : NaN;
-      albumEntry = {
-        album: {
-          id: albumId,
-          artist_id: t.artist_id ?? null,
-          artist_name: artistName,
-          title: t.album_title || 'Unknown Album',
-          cover_url: t.album_cover_url ?? null,
-          year: Number.isFinite(parsedYear) ? parsedYear : null,
-          collecting_since: t.album_collecting ? 'true' : null,
-          genres: t.genre ?? null,
-          monitored: null,
-          monitored_by_hand: false,
-          track_count: 0,
-          track_file_count: 0,
-        },
-        tracks: [],
-      };
-      artistEntry.albums.set(albumId, albumEntry);
-    }
-    albumEntry.tracks.push(t);
-    albumEntry.album.track_count = (albumEntry.album.track_count ?? 0) + 1;
-    if (t.has_file || t.file) {
-      albumEntry.album.track_file_count = (albumEntry.album.track_file_count ?? 0) + 1;
-    }
-  }
-
-  const artists: SearchArtistGroup[] = [];
-  const albumMapByArtist = new Map<string, SearchAlbumGroup[]>();
-  const artistIds: string[] = [];
-  const albumIds: string[] = [];
-
-  for (const entry of artistBuckets.values()) {
-    const albums = Array.from(entry.albums.values());
-    const ownedAlbumCount = albums.filter((a) => (a.album.track_file_count ?? 0) > 0).length;
-    const artist: ArtistItem = {
-      id: entry.artistId,
-      name: entry.artistName,
-      album_count: albums.length,
-      owned_album_count: ownedAlbumCount,
-      track_count: entry.trackIds.length,
-      track_file_count: entry.fileCount,
-      monitored: null,
-    };
-    artists.push({ artist, albums, trackIds: entry.trackIds });
-    albumMapByArtist.set(entry.artistId, albums);
-    artistIds.push(entry.artistId);
-    for (const a of albums) {
-      albumIds.push(String(a.album.id));
-    }
-  }
-
-  return { artists, allTrackIds, albumMapByArtist, artistIds, albumIds };
-}
-
-function sortSearchArtists(
-  groups: ReadonlyArray<SearchArtistGroup>,
-  sortKey: string,
-  sortDir: ListSortDir
-): SearchArtistGroup[] {
-  const copy = [...groups];
-  copy.sort((a, b) => {
-    if (sortKey === 'popularity') {
-      const cmp = compareNullableNumber(a.artist.popularity, b.artist.popularity, sortDir);
-      if (cmp !== 0) return cmp;
-    }
-    return compareStrings(a.artist.sort_name || a.artist.name || '', b.artist.sort_name || b.artist.name || '', sortDir);
-  });
-  return copy;
-}
 
 export interface TracksOutlineProps {
   query: string;
@@ -431,9 +93,9 @@ interface OutlineColumnSpec {
 interface AlbumSongsBlockProps {
   artist: ArtistItem;
   album: AlbumItem;
-  owned: boolean;
   preloadedTracks?: ReadonlyArray<TrackItem>;
-  tracksCacheRef: React.MutableRefObject<Map<string, TrackItem[]>>;
+  getCachedAlbumTracks: (albumId: string) => TrackItem[] | undefined;
+  loadAlbumTracks: (albumId: string, signal?: AbortSignal) => Promise<TrackItem[]>;
   trackVersion: number;
   songSort: SongSortState;
   outlineColumns: ReadonlyArray<OutlineColumnSpec>;
@@ -454,9 +116,9 @@ const AlbumSongsBlock: React.FC<AlbumSongsBlockProps> = React.memo(
   ({
     artist,
     album,
-    owned,
     preloadedTracks,
-    tracksCacheRef,
+    getCachedAlbumTracks,
+    loadAlbumTracks,
     trackVersion,
     songSort,
     outlineColumns,
@@ -474,8 +136,7 @@ const AlbumSongsBlock: React.FC<AlbumSongsBlockProps> = React.memo(
   }) => {
     const artistId = String(artist.id);
     const albumId = String(album.id);
-    const cacheKey = `${albumId}:${owned ? '1' : '0'}`;
-    const cached = preloadedTracks ? undefined : tracksCacheRef.current.get(cacheKey);
+    const cached = preloadedTracks ? undefined : getCachedAlbumTracks(albumId);
     const [fetchedTracks, setFetchedTracks] = useState<TrackItem[] | null>(() => cached ?? null);
     const [error, setError] = useState<string | null>(null);
 
@@ -484,7 +145,7 @@ const AlbumSongsBlock: React.FC<AlbumSongsBlockProps> = React.memo(
         setError(null);
         return undefined;
       }
-      const hit = tracksCacheRef.current.get(cacheKey);
+      const hit = getCachedAlbumTracks(albumId);
       if (hit) {
         setFetchedTracks(hit);
         setError(null);
@@ -493,32 +154,17 @@ const AlbumSongsBlock: React.FC<AlbumSongsBlockProps> = React.memo(
       const controller = new AbortController();
       setFetchedTracks(null);
       setError(null);
-      const loadAll = async (): Promise<void> => {
-        const records: TrackItem[] = [];
-        for (let page = 1; ; page += 1) {
-          const res = await getTracksPaged(
-            {
-              page,
-              pageSize: PAGE_SIZE,
-              sortKey: 'album',
-              sortDir: 'asc',
-              filters: { album_id: albumId, ...(owned ? { has_file: 'true' } : {}) },
-            },
-            controller.signal
-          );
+      void loadAlbumTracks(albumId, controller.signal)
+        .then((records) => {
           if (controller.signal.aborted) return;
-          records.push(...res.records);
-          if (res.records.length === 0 || records.length >= res.total) break;
-        }
-        tracksCacheRef.current.set(cacheKey, records);
-        setFetchedTracks(records);
-      };
-      void loadAll().catch((err: unknown) => {
-        if (controller.signal.aborted) return;
-        setError(errorMessage(err, 'Failed to load songs'));
-      });
+          setFetchedTracks(records);
+        })
+        .catch((err: unknown) => {
+          if (controller.signal.aborted) return;
+          setError(errorMessage(err, 'Failed to load songs'));
+        });
       return () => controller.abort();
-    }, [preloadedTracks, albumId, owned, cacheKey, tracksCacheRef, trackVersion]);
+    }, [preloadedTracks, albumId, getCachedAlbumTracks, loadAlbumTracks, trackVersion]);
 
     const tracks = preloadedTracks ?? fetchedTracks;
     const sortedTracks = useMemo(
@@ -678,11 +324,12 @@ interface AlbumRowProps {
   selectedTrackIds: ReadonlySet<ListKey>;
   onToggleTrackSelection: (trackId: ListKey) => void;
   onToggleAlbumSelection: (albumId: string, preloadedTracks?: ReadonlyArray<TrackItem>) => void;
+  isAlbumSelected: (albumId: string, preloadedTracks?: ReadonlyArray<TrackItem>) => boolean;
   isAlbumSelectionBusy: (albumId: string) => boolean;
-  selectionCacheVersion: number;
   preloadedTracks?: ReadonlyArray<TrackItem>;
   outlineColumns: ReadonlyArray<OutlineColumnSpec>;
-  tracksCacheRef: React.MutableRefObject<Map<string, TrackItem[]>>;
+  getCachedAlbumTracks: (albumId: string) => TrackItem[] | undefined;
+  loadAlbumTracks: (albumId: string, signal?: AbortSignal) => Promise<TrackItem[]>;
   trackVersion: number;
   songSort: SongSortState;
   gridVars: React.CSSProperties;
@@ -719,11 +366,12 @@ const AlbumRow: React.FC<AlbumRowProps> = React.memo(
     selectedTrackIds,
     onToggleTrackSelection,
     onToggleAlbumSelection,
+    isAlbumSelected,
     isAlbumSelectionBusy,
-    selectionCacheVersion,
     preloadedTracks,
     outlineColumns,
-    tracksCacheRef,
+    getCachedAlbumTracks,
+    loadAlbumTracks,
     trackVersion,
     songSort,
     gridVars,
@@ -757,16 +405,7 @@ const AlbumRow: React.FC<AlbumRowProps> = React.memo(
     const effectiveAlbum = monitored !== album.monitored ? { ...album, monitored } : album;
     const showSwitch = isAdmin && (monitored !== null || isExcluded);
 
-    const albumTracksForSelection = useMemo(
-      () => preloadedTracks ?? tracksCacheRef.current.get(`${albumId}:${owned ? '1' : '0'}`),
-      // selectionCacheVersion and trackVersion signal updates to tracksCacheRef
-      [preloadedTracks, tracksCacheRef, albumId, owned, selectionCacheVersion, trackVersion]
-    );
-    const albumChecked =
-      selecting &&
-      albumTracksForSelection !== undefined &&
-      albumTracksForSelection.length > 0 &&
-      albumTracksForSelection.every((t) => selectedTrackIds.has(t.id));
+    const albumChecked = isAlbumSelected(albumId, preloadedTracks);
 
     const albumHost = useMemo<AlbumToolboxHost>(
       () => ({
@@ -949,9 +588,9 @@ const AlbumRow: React.FC<AlbumRowProps> = React.memo(
           <AlbumSongsBlock
             artist={artist}
             album={effectiveAlbum}
-            owned={owned}
             preloadedTracks={preloadedTracks}
-            tracksCacheRef={tracksCacheRef}
+            getCachedAlbumTracks={getCachedAlbumTracks}
+            loadAlbumTracks={loadAlbumTracks}
             trackVersion={trackVersion}
             songSort={songSort}
             outlineColumns={outlineColumns}
@@ -985,11 +624,13 @@ interface ArtistAlbumsBlockProps {
   selectedTrackIds: ReadonlySet<ListKey>;
   onToggleTrackSelection: (trackId: ListKey) => void;
   onToggleAlbumSelection: (albumId: string, preloadedTracks?: ReadonlyArray<TrackItem>) => void;
+  isAlbumSelected: (albumId: string, preloadedTracks?: ReadonlyArray<TrackItem>) => boolean;
   isAlbumSelectionBusy: (albumId: string) => boolean;
-  selectionCacheVersion: number;
   preloadedAlbums?: ReadonlyArray<SearchAlbumGroup>;
-  albumsCacheRef: React.MutableRefObject<Map<string, AlbumItem[]>>;
-  tracksCacheRef: React.MutableRefObject<Map<string, TrackItem[]>>;
+  getCachedArtistAlbums: (artistId: string) => AlbumItem[] | undefined;
+  loadArtistAlbums: (artistId: string, signal?: AbortSignal) => Promise<AlbumItem[]>;
+  getCachedAlbumTracks: (albumId: string) => TrackItem[] | undefined;
+  loadAlbumTracks: (albumId: string, signal?: AbortSignal) => Promise<TrackItem[]>;
   albumVersion: number;
   trackVersion: number;
   albumSort: AlbumSortState;
@@ -1027,11 +668,13 @@ const ArtistAlbumsBlock: React.FC<ArtistAlbumsBlockProps> = React.memo(
     selectedTrackIds,
     onToggleTrackSelection,
     onToggleAlbumSelection,
+    isAlbumSelected,
     isAlbumSelectionBusy,
-    selectionCacheVersion,
     preloadedAlbums,
-    albumsCacheRef,
-    tracksCacheRef,
+    getCachedArtistAlbums,
+    loadArtistAlbums,
+    getCachedAlbumTracks,
+    loadAlbumTracks,
     albumVersion,
     trackVersion,
     albumSort,
@@ -1057,8 +700,7 @@ const ArtistAlbumsBlock: React.FC<ArtistAlbumsBlockProps> = React.memo(
     isTrackActive,
   }) => {
     const artistId = String(artist.id);
-    const cacheKey = `${artistId}:${owned ? '1' : '0'}`;
-    const cached = preloadedAlbums ? undefined : albumsCacheRef.current.get(cacheKey);
+    const cached = preloadedAlbums ? undefined : getCachedArtistAlbums(artistId);
     const [fetchedAlbums, setFetchedAlbums] = useState<AlbumItem[] | null>(() => cached ?? null);
     const [error, setError] = useState<string | null>(null);
 
@@ -1067,7 +709,7 @@ const ArtistAlbumsBlock: React.FC<ArtistAlbumsBlockProps> = React.memo(
         setError(null);
         return undefined;
       }
-      const hit = albumsCacheRef.current.get(cacheKey);
+      const hit = getCachedArtistAlbums(artistId);
       if (hit) {
         setFetchedAlbums(hit);
         setError(null);
@@ -1076,32 +718,17 @@ const ArtistAlbumsBlock: React.FC<ArtistAlbumsBlockProps> = React.memo(
       const controller = new AbortController();
       setFetchedAlbums(null);
       setError(null);
-      const loadAll = async (): Promise<void> => {
-        const records: AlbumItem[] = [];
-        for (let page = 1; ; page += 1) {
-          const res = await getAlbumsPaged(
-            {
-              page,
-              pageSize: PAGE_SIZE,
-              sortKey: 'release_date',
-              sortDir: 'asc',
-              filters: { artist_id: artistId, ...(owned ? { has_file: 'true' } : {}) },
-            },
-            controller.signal
-          );
+      void loadArtistAlbums(artistId, controller.signal)
+        .then((records) => {
           if (controller.signal.aborted) return;
-          records.push(...res.records);
-          if (res.records.length === 0 || records.length >= res.total) break;
-        }
-        albumsCacheRef.current.set(cacheKey, records);
-        setFetchedAlbums(records);
-      };
-      void loadAll().catch((err: unknown) => {
-        if (controller.signal.aborted) return;
-        setError(errorMessage(err, 'Failed to load albums'));
-      });
+          setFetchedAlbums(records);
+        })
+        .catch((err: unknown) => {
+          if (controller.signal.aborted) return;
+          setError(errorMessage(err, 'Failed to load albums'));
+        });
       return () => controller.abort();
-    }, [preloadedAlbums, artistId, owned, cacheKey, albumsCacheRef, albumVersion]);
+    }, [preloadedAlbums, artistId, getCachedArtistAlbums, loadArtistAlbums, albumVersion]);
 
     const preloadedTrackMap = useMemo(() => {
       if (!preloadedAlbums) return null;
@@ -1166,11 +793,12 @@ const ArtistAlbumsBlock: React.FC<ArtistAlbumsBlockProps> = React.memo(
               selectedTrackIds={selectedTrackIds}
               onToggleTrackSelection={onToggleTrackSelection}
               onToggleAlbumSelection={onToggleAlbumSelection}
+              isAlbumSelected={isAlbumSelected}
               isAlbumSelectionBusy={isAlbumSelectionBusy}
-              selectionCacheVersion={selectionCacheVersion}
               preloadedTracks={preloadedTrackMap?.get(albumId)}
               outlineColumns={outlineColumns}
-              tracksCacheRef={tracksCacheRef}
+              getCachedAlbumTracks={getCachedAlbumTracks}
+              loadAlbumTracks={loadAlbumTracks}
               trackVersion={trackVersion}
               songSort={songSort}
               gridVars={gridVars}
@@ -1411,258 +1039,7 @@ export const TracksOutline: React.FC<TracksOutlineProps> = ({
   footer,
   onTotalChange,
 }) => {
-  const trimmedQuery = query.trim();
-  const isSearchMode = trimmedQuery.length > 0;
-  const owned = ownedOnly && !statusFilter && !monitoredOnly;
-  const catalogFilters = useMemo<Readonly<Record<string, string | readonly string[]>>>(
-    () => ({
-      ...(facets ?? {}),
-      ...(statusFilter ? { status: statusFilter } : {}),
-      ...(owned ? { has_file: 'true' } : {}),
-    }),
-    [facets, statusFilter, owned]
-  );
-
-  const { list: browseList, index, sortKey: artistSortKey, sortDir: artistSortDir, changeSort } =
-    useLibraryCatalog<ArtistItem>({
-      fetchPage: fetchArtists,
-      fetchIndex: getArtistsIndex,
-      getKey: getArtistKey,
-      sortOptions: ARTIST_SORT_OPTIONS,
-      query,
-      monitoredOnly,
-      enabled: !isSearchMode,
-      extraFilters: catalogFilters,
-      persistKey: 'library:tracks-artists',
-    });
-  const { reload, refresh } = browseList;
-  const { isArtistActive, isAlbumActive, isTrackActive } = useLibraryInProgressView();
-
-  const artistOverrides = useMonitoredOverrides();
-  const albumOverrides = useMonitoredOverrides();
-  const trackOverrides = useMonitoredOverrides();
-
-  const [activeLevel, setActiveLevel] = useState<SortLevel>('artist');
-  const [albumSort, setAlbumSort] = useState<AlbumSortState>({ key: 'year', dir: 'asc' });
-  const [songSort, setSongSort] = useState<SongSortState>({ key: 'track', dir: 'asc' });
-
-  const [expandedArtists, setExpandedArtists] = useState<ReadonlySet<string>>(() => new Set());
-  const [closingArtists, setClosingArtists] = useState<ReadonlySet<string>>(() => new Set());
-  const closingTimersRef = useRef<Map<string, number>>(new Map());
-  const [expandedAlbums, setExpandedAlbums] = useState<ReadonlySet<string>>(() => new Set());
-
-  useEffect(() => {
-    const timers = closingTimersRef.current;
-    return () => {
-      for (const timer of timers.values()) {
-        window.clearTimeout(timer);
-      }
-      timers.clear();
-    };
-  }, []);
-  const [albumVersion, setAlbumVersion] = useState<number>(0);
-  const [trackVersion, setTrackVersion] = useState<number>(0);
-  const [selectionCacheVersion, setSelectionCacheVersion] = useState<number>(0);
-
-  const albumsCacheRef = useRef<Map<string, AlbumItem[]>>(new Map());
-  const tracksCacheRef = useRef<Map<string, TrackItem[]>>(new Map());
-  const artistTrackIdsCacheRef = useRef<Map<string, ListKey[]>>(new Map());
-  const pendingAlbumSelectionRef = useRef<Set<string>>(new Set());
-  const pendingArtistSelectionRef = useRef<Set<string>>(new Set());
-
-  const [searchState, setSearchState] = useState<{
-    groups: SearchArtistGroup[];
-    allTrackIds: ListKey[];
-    albumMapByArtist: Map<string, SearchAlbumGroup[]>;
-    loading: boolean;
-    error: string | null;
-    capped: boolean;
-    generation: number;
-  }>({
-    groups: [],
-    allTrackIds: [],
-    albumMapByArtist: new Map(),
-    loading: false,
-    error: null,
-    capped: false,
-    generation: 0,
-  });
-  const [searchReloadNonce, setSearchReloadNonce] = useState<number>(0);
-
-  const hasActiveFacets = Boolean(facets && Object.keys(facets).length > 0);
-  const filtersKey = JSON.stringify([query, monitoredOnly, owned, statusFilter, facets ?? {}]);
-
-  const searchFilters = useMemo<Record<string, string | readonly string[]>>(
-    () => ({
-      ...catalogFilters,
-      q: trimmedQuery,
-      monitored_only: monitoredOnly ? 'true' : '',
-    }),
-    [catalogFilters, trimmedQuery, monitoredOnly]
-  );
-
-  useEffect(() => {
-    if (!isSearchMode) {
-      setSearchState((prev) =>
-        prev.groups.length === 0 && !prev.loading && prev.error === null && !prev.capped
-          ? prev
-          : {
-              groups: [],
-              allTrackIds: [],
-              albumMapByArtist: new Map(),
-              loading: false,
-              error: null,
-              capped: false,
-              generation: prev.generation + 1,
-            }
-      );
-      return undefined;
-    }
-
-    const controller = new AbortController();
-    setSearchState((prev) => ({
-      ...prev,
-      loading: true,
-      error: null,
-      capped: false,
-    }));
-
-    const run = async (): Promise<void> => {
-      const records: TrackItem[] = [];
-      let serverTotal = 0;
-      for (let page = 1; ; page += 1) {
-        const res = await getTracksPaged(
-          { page, pageSize: PAGE_SIZE, sortKey: 'artist', sortDir: 'asc', filters: searchFilters },
-          controller.signal
-        );
-        if (controller.signal.aborted) return;
-        serverTotal = res.total;
-        const remaining = SEARCH_SONG_CAP - records.length;
-        if (remaining > 0) {
-          records.push(...res.records.slice(0, remaining));
-        }
-        if (res.records.length === 0 || records.length >= SEARCH_SONG_CAP || records.length >= res.total) {
-          break;
-        }
-      }
-      if (controller.signal.aborted) return;
-      const tree = buildSearchTree(records);
-      setExpandedArtists(new Set(tree.artistIds));
-      setExpandedAlbums(new Set(tree.albumIds));
-      setSearchState((prev) => ({
-        groups: tree.artists,
-        allTrackIds: tree.allTrackIds,
-        albumMapByArtist: tree.albumMapByArtist,
-        loading: false,
-        error: null,
-        capped: records.length >= SEARCH_SONG_CAP && serverTotal > SEARCH_SONG_CAP,
-        generation: prev.generation + 1,
-      }));
-    };
-
-    void run().catch((err: unknown) => {
-      if (controller.signal.aborted) return;
-      setSearchState((prev) => ({
-        ...prev,
-        groups: [],
-        allTrackIds: [],
-        albumMapByArtist: new Map(),
-        loading: false,
-        error: errorMessage(err, 'Failed to search tracks'),
-        capped: false,
-      }));
-    });
-
-    return () => controller.abort();
-  }, [isSearchMode, searchFilters, reloadToken, refreshToken, searchReloadNonce]);
-
-  const sortedSearchGroups = useMemo(
-    () => (isSearchMode ? sortSearchArtists(searchState.groups, artistSortKey, artistSortDir) : []),
-    [isSearchMode, searchState.groups, artistSortKey, artistSortDir]
-  );
-
-  const searchArtists = useMemo(
-    () => sortedSearchGroups.map((g) => g.artist),
-    [sortedSearchGroups]
-  );
-
-  const searchArtistTrackIdsMap = useMemo(() => {
-    const map = new Map<string, ListKey[]>();
-    for (const g of sortedSearchGroups) {
-      map.set(String(g.artist.id), g.trackIds);
-    }
-    return map;
-  }, [sortedSearchGroups]);
-
-  const searchScrollerRef = useRef<((index: number) => void) | null>(null);
-  const searchList = useMemo<VirtualPagedList<ArtistItem>>(
-    () => ({
-      total: searchArtists.length,
-      loading: searchState.loading,
-      error: searchState.error,
-      mode: lidarrMode ? 'lidarr' : 'native',
-      version: searchState.generation,
-      generation: searchState.generation,
-      getItem: (idx) => searchArtists[idx],
-      getLoadedItems: () => searchArtists,
-      ensureRange: () => {},
-      scrollToOffset: (idx) => searchScrollerRef.current?.(idx),
-      bindScroller: (fn) => {
-        searchScrollerRef.current = fn;
-        return () => {
-          if (searchScrollerRef.current === fn) searchScrollerRef.current = null;
-        };
-      },
-      refresh: async () => {
-        setSearchReloadNonce((n) => n + 1);
-      },
-      removeItems: () => {},
-      reload: () => setSearchReloadNonce((n) => n + 1),
-      retry: () => setSearchReloadNonce((n) => n + 1),
-    }),
-    [searchArtists, searchState.loading, searchState.error, searchState.generation, lidarrMode]
-  );
-
-  const activeList = isSearchMode ? searchList : browseList;
-
-  useEffect(() => {
-    if (!isSearchMode) {
-      setExpandedArtists(new Set());
-      setExpandedAlbums(new Set());
-    }
-    albumsCacheRef.current.clear();
-    tracksCacheRef.current.clear();
-    artistTrackIdsCacheRef.current.clear();
-    setSelectionCacheVersion((v) => v + 1);
-  }, [filtersKey, isSearchMode]);
-
-  useEffect(() => {
-    onTotalChange?.(activeList.total);
-  }, [activeList.total, onTotalChange]);
-
-  useEffect(() => {
-    if (reloadToken > 0) {
-      albumsCacheRef.current.clear();
-      tracksCacheRef.current.clear();
-      artistTrackIdsCacheRef.current.clear();
-      setAlbumVersion((v) => v + 1);
-      setTrackVersion((v) => v + 1);
-      setSelectionCacheVersion((v) => v + 1);
-      if (!isSearchMode) reload();
-    }
-  }, [reloadToken, reload, isSearchMode]);
-
-  useEffect(() => {
-    if (refreshToken > 0) {
-      albumsCacheRef.current.clear();
-      tracksCacheRef.current.clear();
-      artistTrackIdsCacheRef.current.clear();
-      setAlbumVersion((v) => v + 1);
-      setTrackVersion((v) => v + 1);
-      setSelectionCacheVersion((v) => v + 1);
-      if (!isSearchMode) void refresh();
-    }
-  }, [refreshToken, refresh, isSearchMode]);
+  const pendingSourceRef = useRef<HTMLElement | null>(null);
 
   interface PendingArtistAnchor {
     artistId: string;
@@ -1672,6 +1049,92 @@ export const TracksOutline: React.FC<TracksOutlineProps> = ({
   }
 
   const pendingAnchorRef = useRef<PendingArtistAnchor | null>(null);
+
+  const onBeforeArtistOpen = useCallback(({ artistId, hadPrevAbove }: BeforeArtistOpenInfo): void => {
+    const sourceEl = pendingSourceRef.current;
+    pendingSourceRef.current = null;
+    const scroller = sourceEl?.closest('.virtual-scroll');
+    const wrapperEl = sourceEl?.closest('[data-index]') ?? sourceEl;
+    if (scroller instanceof HTMLElement && wrapperEl instanceof HTMLElement) {
+      pendingAnchorRef.current = {
+        artistId,
+        scroller,
+        offsetBefore: wrapperEl.getBoundingClientRect().top - scroller.getBoundingClientRect().top,
+        hadPrevAbove,
+      };
+    } else {
+      pendingAnchorRef.current = null;
+    }
+  }, []);
+
+  const data = useTracksOutlineData({
+    query,
+    monitoredOnly,
+    ownedOnly,
+    statusFilter,
+    facets,
+    reloadToken,
+    refreshToken,
+    lidarrMode,
+    selecting,
+    selectedTrackIds,
+    onSetTrackSelection,
+    allMatchingCount,
+    onToggleArtistMonitored,
+    onToggleAlbumMonitored,
+    onToggleTrackMonitored,
+    onToast,
+    onTotalChange,
+    animateArtistClose: artistArt,
+    onBeforeArtistOpen,
+  });
+
+  const {
+    isSearchMode,
+    owned,
+    hasActiveFacets,
+    activeList,
+    index,
+    searchCapped,
+    searchAlbumMapByArtist,
+    albumSort,
+    songSort,
+    activeSortKey,
+    activeSortDir,
+    handleSortChange,
+    expandedArtists,
+    closingArtists,
+    expandedAlbums,
+    toggleArtist: dataToggleArtist,
+    toggleAlbum,
+    albumVersion,
+    trackVersion,
+    getCachedArtistAlbums,
+    getCachedAlbumTracks,
+    loadArtistAlbums,
+    loadAlbumTracks,
+    resolveArtistMonitored,
+    resolveAlbumMonitored,
+    resolveTrackMonitored,
+    handleArtistToggle,
+    handleAlbumToggle,
+    handleTrackToggle,
+    handleArtistChanged,
+    handleArtistExcluded,
+    handleAlbumChanged,
+    handleAlbumExcluded,
+    handleInvalidateAlbumTracks,
+    handleToggleArtistSelection,
+    handleToggleAlbumSelection,
+    isArtistSelectionBusy,
+    isAlbumSelectionBusy,
+    isArtistSelected,
+    isAlbumSelected,
+    isAllSelected,
+    isArtistActive,
+    isAlbumActive,
+    isTrackActive,
+  } = data;
 
   useLayoutEffect(() => {
     if (isSearchMode) {
@@ -1750,313 +1213,13 @@ export const TracksOutline: React.FC<TracksOutlineProps> = ({
     };
   }, [expandedArtists, isSearchMode, artistArt]);
 
-  const cancelCloseTimer = useCallback((artistId: string): void => {
-    const existing = closingTimersRef.current.get(artistId);
-    if (existing !== undefined) {
-      window.clearTimeout(existing);
-      closingTimersRef.current.delete(artistId);
-    }
-    setClosingArtists((prev) => {
-      if (!prev.has(artistId)) return prev;
-      const next = new Set(prev);
-      next.delete(artistId);
-      return next;
-    });
-  }, []);
-
-  const beginClosingArtist = useCallback(
-    (artistId: string, clearAlbums: boolean): void => {
-      if (!artistArt || prefersReducedMotion()) {
-        cancelCloseTimer(artistId);
-        setExpandedArtists((prev) => {
-          if (!prev.has(artistId)) return prev;
-          const next = new Set(prev);
-          next.delete(artistId);
-          return next;
-        });
-        if (clearAlbums) setExpandedAlbums(new Set());
-        return;
-      }
-      if (closingTimersRef.current.has(artistId)) return;
-      setClosingArtists((prev) => {
-        if (prev.has(artistId)) return prev;
-        const next = new Set(prev);
-        next.add(artistId);
-        return next;
-      });
-      const timer = window.setTimeout(() => {
-        closingTimersRef.current.delete(artistId);
-        setClosingArtists((prev) => {
-          if (!prev.has(artistId)) return prev;
-          const next = new Set(prev);
-          next.delete(artistId);
-          return next;
-        });
-        setExpandedArtists((prev) => {
-          if (!prev.has(artistId)) return prev;
-          const next = new Set(prev);
-          next.delete(artistId);
-          return next;
-        });
-        if (clearAlbums) setExpandedAlbums(new Set());
-      }, SHOWCASE_ANIMATION_MS);
-      closingTimersRef.current.set(artistId, timer);
-    },
-    [artistArt, cancelCloseTimer]
-  );
-
   const toggleArtist = useCallback(
     (artistId: string, sourceEl?: HTMLElement | null): void => {
-      if (isSearchMode || selecting) {
-        if (expandedArtists.has(artistId) && !closingArtists.has(artistId)) {
-          beginClosingArtist(artistId, false);
-          return;
-        }
-        cancelCloseTimer(artistId);
-        setExpandedArtists((prev) => {
-          if (prev.has(artistId)) return prev;
-          const next = new Set(prev);
-          next.add(artistId);
-          return next;
-        });
-        return;
-      }
-      if (expandedArtists.has(artistId) && !closingArtists.has(artistId)) {
-        beginClosingArtist(artistId, true);
-        return;
-      }
-      cancelCloseTimer(artistId);
-      const prevId = expandedArtists.values().next().value as string | undefined;
-      let hadPrevAbove = false;
-      if (prevId && prevId !== artistId) {
-        cancelCloseTimer(prevId);
-        let prevIdx = -1;
-        let nextIdx = -1;
-        for (let i = 0; i < activeList.total; i += 1) {
-          const item = activeList.getItem(i);
-          if (!item) continue;
-          const id = String(item.id);
-          if (id === prevId) prevIdx = i;
-          else if (id === artistId) nextIdx = i;
-          if (prevIdx >= 0 && nextIdx >= 0) break;
-        }
-        hadPrevAbove = prevIdx >= 0 && nextIdx > prevIdx;
-      }
-      const scroller = sourceEl?.closest('.virtual-scroll');
-      const wrapperEl = sourceEl?.closest('[data-index]') ?? sourceEl;
-      if (scroller instanceof HTMLElement && wrapperEl instanceof HTMLElement) {
-        pendingAnchorRef.current = {
-          artistId,
-          scroller,
-          offsetBefore: wrapperEl.getBoundingClientRect().top - scroller.getBoundingClientRect().top,
-          hadPrevAbove,
-        };
-      } else {
-        pendingAnchorRef.current = null;
-      }
-      setExpandedArtists(new Set([artistId]));
-      setExpandedAlbums(new Set());
+      pendingSourceRef.current = sourceEl ?? null;
+      dataToggleArtist(artistId);
+      pendingSourceRef.current = null;
     },
-    [isSearchMode, selecting, expandedArtists, closingArtists, beginClosingArtist, cancelCloseTimer, activeList]
-  );
-
-  const toggleAlbum = useCallback((albumId: string): void => {
-    setExpandedAlbums((prev) => {
-      const next = new Set(prev);
-      if (next.has(albumId)) next.delete(albumId);
-      else next.add(albumId);
-      return next;
-    });
-  }, []);
-
-  const invalidateArtistCaches = useCallback((artistId: string): void => {
-    const prefix = `${artistId}:`;
-    let removedAlbums: AlbumItem[] = [];
-    for (const [k, listForKey] of albumsCacheRef.current.entries()) {
-      if (k.startsWith(prefix)) {
-        removedAlbums = removedAlbums.concat(listForKey);
-        albumsCacheRef.current.delete(k);
-      }
-    }
-    for (const a of removedAlbums) {
-      const aPrefix = `${String(a.id)}:`;
-      for (const tk of tracksCacheRef.current.keys()) {
-        if (tk.startsWith(aPrefix)) tracksCacheRef.current.delete(tk);
-      }
-    }
-    setAlbumVersion((v) => v + 1);
-    setTrackVersion((v) => v + 1);
-  }, []);
-
-  const patchCachedAlbum = useCallback(
-    (artistId: string, albumId: string | number, patch: Partial<AlbumItem>): void => {
-      const prefix = `${artistId}:`;
-      const targetId = String(albumId);
-      let changed = false;
-      for (const [k, listForKey] of albumsCacheRef.current.entries()) {
-        if (!k.startsWith(prefix)) continue;
-        albumsCacheRef.current.set(
-          k,
-          listForKey.map((item) => (String(item.id) === targetId ? { ...item, ...patch } : item))
-        );
-        changed = true;
-      }
-      if (changed) setAlbumVersion((v) => v + 1);
-    },
-    []
-  );
-
-  const patchCachedAlbumTracksMonitored = useCallback((albumId: string | number, monitored: boolean): void => {
-    const prefix = `${String(albumId)}:`;
-    let changed = false;
-    for (const [k, listForKey] of tracksCacheRef.current.entries()) {
-      if (!k.startsWith(prefix)) continue;
-      tracksCacheRef.current.set(
-        k,
-        listForKey.map((t) => (t.excluded ? t : { ...t, monitored }))
-      );
-      changed = true;
-    }
-    if (changed) setTrackVersion((v) => v + 1);
-  }, []);
-
-  const patchCachedTrackMonitored = useCallback(
-    (albumId: string, trackId: number | string, monitored: boolean): void => {
-      const prefix = `${albumId}:`;
-      const targetId = String(trackId);
-      let changed = false;
-      for (const [k, listForKey] of tracksCacheRef.current.entries()) {
-        if (!k.startsWith(prefix)) continue;
-        tracksCacheRef.current.set(
-          k,
-          listForKey.map((t) => (String(t.id) === targetId ? { ...t, monitored } : t))
-        );
-        changed = true;
-      }
-      if (changed) setTrackVersion((v) => v + 1);
-    },
-    []
-  );
-
-  const handleArtistToggle = useCallback(
-    async (artist: ArtistItem, next: boolean): Promise<void> => {
-      artistOverrides.set(artist.id, next);
-      try {
-        await onToggleArtistMonitored(artist.id, next);
-        invalidateArtistCaches(String(artist.id));
-        await refresh();
-      } catch (err: unknown) {
-        onToast(errorMessage(err, 'Failed to update artist monitoring'), 'error');
-      } finally {
-        artistOverrides.clear(artist.id);
-      }
-    },
-    [artistOverrides, onToggleArtistMonitored, invalidateArtistCaches, refresh, onToast]
-  );
-
-  const handleAlbumToggle = useCallback(
-    async (artistId: string, album: AlbumItem): Promise<void> => {
-      const current = albumOverrides.resolve(album.id, album.monitored ?? null) === true;
-      const next = !current;
-      albumOverrides.set(album.id, next);
-      try {
-        await onToggleAlbumMonitored(album.id, next);
-        patchCachedAlbum(artistId, album.id, { monitored: next });
-        patchCachedAlbumTracksMonitored(album.id, next);
-        void refresh();
-      } catch (err: unknown) {
-        onToast(errorMessage(err, 'Failed to update album monitoring'), 'error');
-      } finally {
-        albumOverrides.clear(album.id);
-      }
-    },
-    [albumOverrides, onToggleAlbumMonitored, patchCachedAlbum, patchCachedAlbumTracksMonitored, refresh, onToast]
-  );
-
-  const handleTrackToggle = useCallback(
-    async (albumId: string, trackId: number | string, next: boolean): Promise<void> => {
-      trackOverrides.set(trackId, next);
-      try {
-        await onToggleTrackMonitored(trackId, next);
-        patchCachedTrackMonitored(albumId, trackId, next);
-        void refresh();
-      } catch (err: unknown) {
-        onToast(errorMessage(err, 'Failed to update monitoring'), 'error');
-      } finally {
-        trackOverrides.clear(trackId);
-      }
-    },
-    [trackOverrides, onToggleTrackMonitored, patchCachedTrackMonitored, refresh, onToast]
-  );
-
-  const handleArtistChanged = useCallback(
-    (artistId: string): void => {
-      invalidateArtistCaches(artistId);
-      void refresh();
-    },
-    [invalidateArtistCaches, refresh]
-  );
-
-  const handleArtistExcluded = useCallback(
-    (artist: ArtistItem): void => {
-      artistOverrides.set(artist.id, false);
-    },
-    [artistOverrides]
-  );
-
-  const handleAlbumChanged = useCallback(
-    (artistId: string, albumId: string, updated?: AlbumItem): void => {
-      if (updated) {
-        patchCachedAlbum(artistId, albumId, updated);
-      } else {
-        const prefix = `${artistId}:`;
-        for (const k of albumsCacheRef.current.keys()) {
-          if (k.startsWith(prefix)) albumsCacheRef.current.delete(k);
-        }
-        setAlbumVersion((v) => v + 1);
-        const aPrefix = `${albumId}:`;
-        for (const k of tracksCacheRef.current.keys()) {
-          if (k.startsWith(aPrefix)) tracksCacheRef.current.delete(k);
-        }
-        setTrackVersion((v) => v + 1);
-      }
-      void refresh();
-    },
-    [patchCachedAlbum, refresh]
-  );
-
-  const handleAlbumExcluded = useCallback(
-    (artistId: string, album: AlbumItem): void => {
-      patchCachedAlbum(artistId, album.id, { excluded: true, monitored: false });
-    },
-    [patchCachedAlbum]
-  );
-
-  const handleInvalidateAlbumTracks = useCallback(
-    (albumId: string, artistId: string): void => {
-      const aPrefix = `${albumId}:`;
-      for (const k of tracksCacheRef.current.keys()) {
-        if (k.startsWith(aPrefix)) tracksCacheRef.current.delete(k);
-      }
-      setTrackVersion((v) => v + 1);
-      const artPrefix = `${artistId}:`;
-      for (const k of albumsCacheRef.current.keys()) {
-        if (k.startsWith(artPrefix)) albumsCacheRef.current.delete(k);
-      }
-      setAlbumVersion((v) => v + 1);
-      void refresh();
-    },
-    [refresh]
-  );
-
-  const resolveAlbumMonitored = useCallback(
-    (album: AlbumItem): boolean | null => albumOverrides.resolve(album.id, album.monitored ?? null),
-    [albumOverrides]
-  );
-
-  const resolveTrackMonitored = useCallback(
-    (track: TrackItem): boolean | null => trackOverrides.resolve(track.id, track.monitored ?? null),
-    [trackOverrides]
+    [dataToggleArtist]
   );
 
   const orderedColumnKeys = useMemo<string[]>(() => {
@@ -2268,122 +1431,6 @@ export const TracksOutline: React.FC<TracksOutlineProps> = ({
     };
   }, [canBulkEdit, flatColumns]);
 
-  const toggleTrackGroup = useCallback(
-    (ids: ReadonlyArray<ListKey>): void => {
-      if (ids.length === 0) return;
-      const allIn = ids.every((id) => selectedTrackIds.has(id));
-      const next = new Set(selectedTrackIds);
-      if (allIn) {
-        for (const id of ids) next.delete(id);
-      } else {
-        for (const id of ids) next.add(id);
-      }
-      onSetTrackSelection(next);
-    },
-    [selectedTrackIds, onSetTrackSelection]
-  );
-
-  const isAlbumSelectionBusy = useCallback(
-    (albumId: string): boolean => pendingAlbumSelectionRef.current.has(albumId),
-    []
-  );
-
-  const handleToggleAlbumSelection = useCallback(
-    async (albumId: string, preloadedTracks?: ReadonlyArray<TrackItem>): Promise<void> => {
-      if (preloadedTracks) {
-        toggleTrackGroup(preloadedTracks.map((t) => t.id));
-        return;
-      }
-      const cacheKey = `${albumId}:${owned ? '1' : '0'}`;
-      const hit = tracksCacheRef.current.get(cacheKey);
-      if (hit) {
-        toggleTrackGroup(hit.map((t) => t.id));
-        return;
-      }
-      if (pendingAlbumSelectionRef.current.has(albumId)) return;
-      pendingAlbumSelectionRef.current.add(albumId);
-      setSelectionCacheVersion((v) => v + 1);
-      try {
-        const records: TrackItem[] = [];
-        for (let page = 1; ; page += 1) {
-          const res = await getTracksPaged({
-            page,
-            pageSize: PAGE_SIZE,
-            sortKey: 'album',
-            sortDir: 'asc',
-            filters: { album_id: albumId, ...(owned ? { has_file: 'true' } : {}) },
-          });
-          records.push(...res.records);
-          if (res.records.length === 0 || records.length >= res.total) break;
-        }
-        tracksCacheRef.current.set(cacheKey, records);
-        setTrackVersion((v) => v + 1);
-        setSelectionCacheVersion((v) => v + 1);
-        toggleTrackGroup(records.map((t) => t.id));
-      } catch (err: unknown) {
-        onToast(errorMessage(err, 'Failed to load album songs'), 'error');
-      } finally {
-        pendingAlbumSelectionRef.current.delete(albumId);
-        setSelectionCacheVersion((v) => v + 1);
-      }
-    },
-    [owned, toggleTrackGroup, onToast]
-  );
-
-  const handleToggleArtistSelection = useCallback(
-    async (artistId: string): Promise<void> => {
-      if (isSearchMode) {
-        const ids = searchArtistTrackIdsMap.get(artistId);
-        if (ids) toggleTrackGroup(ids);
-        return;
-      }
-      const cacheKey = `${artistId}:${owned ? '1' : '0'}`;
-      const hit = artistTrackIdsCacheRef.current.get(cacheKey);
-      if (hit) {
-        toggleTrackGroup(hit);
-        return;
-      }
-      if (pendingArtistSelectionRef.current.has(artistId)) return;
-      pendingArtistSelectionRef.current.add(artistId);
-      setSelectionCacheVersion((v) => v + 1);
-      try {
-        const keys = new Set<ListKey>();
-        for (let page = 1; ; page += 1) {
-          const res = await getTracksPaged({
-            page,
-            pageSize: PAGE_SIZE,
-            sortKey: 'title',
-            sortDir: 'asc',
-            filters: { artist_id: artistId, ...(owned ? { has_file: 'true' } : {}) },
-          });
-          for (const t of res.records) keys.add(t.id);
-          if (res.records.length === 0 || keys.size >= res.total) break;
-        }
-        const ids = Array.from(keys);
-        artistTrackIdsCacheRef.current.set(cacheKey, ids);
-        setSelectionCacheVersion((v) => v + 1);
-        toggleTrackGroup(ids);
-      } catch (err: unknown) {
-        onToast(errorMessage(err, 'Failed to load artist songs'), 'error');
-      } finally {
-        pendingArtistSelectionRef.current.delete(artistId);
-        setSelectionCacheVersion((v) => v + 1);
-      }
-    },
-    [isSearchMode, searchArtistTrackIdsMap, owned, toggleTrackGroup, onToast]
-  );
-
-  const isAllSelected = useMemo(() => {
-    if (!selecting) return false;
-    if (isSearchMode && !searchState.capped) {
-      return (
-        searchState.allTrackIds.length > 0 &&
-        searchState.allTrackIds.every((id) => selectedTrackIds.has(id))
-      );
-    }
-    return allMatchingCount !== null && allMatchingCount > 0 && selectedTrackIds.size >= allMatchingCount;
-  }, [selecting, isSearchMode, searchState.capped, searchState.allTrackIds, selectedTrackIds, allMatchingCount]);
-
   const selectHeader = useMemo<React.ReactNode>(() => {
     if (!canBulkEdit) return undefined;
     if (selecting) {
@@ -2418,83 +1465,22 @@ export const TracksOutline: React.FC<TracksOutlineProps> = ({
     if (!canBulkEdit || !selecting) return undefined;
     return (artist: ArtistItem) => {
       const artistId = String(artist.id);
-      const ids = isSearchMode
-        ? searchArtistTrackIdsMap.get(artistId)
-        : artistTrackIdsCacheRef.current.get(`${artistId}:${owned ? '1' : '0'}`);
-      const checked = ids !== undefined && ids.length > 0 && ids.every((id) => selectedTrackIds.has(id));
-      const busy = pendingArtistSelectionRef.current.has(artistId);
       return (
         <SelectionCheckbox
           inline
           name="select-artist"
-          checked={checked}
-          disabled={busy}
+          checked={isArtistSelected(artistId)}
+          disabled={isArtistSelectionBusy(artistId)}
           onChange={() => void handleToggleArtistSelection(artistId)}
           label={`Select all songs by ${artist.name}`}
         />
       );
     };
-  }, [
-    canBulkEdit,
-    selecting,
-    isSearchMode,
-    searchArtistTrackIdsMap,
-    owned,
-    selectedTrackIds,
-    selectionCacheVersion,
-    handleToggleArtistSelection,
-  ]);
-
-  const activeSortKey =
-    activeLevel === 'artist' ? artistSortKey : activeLevel === 'album' ? albumSort.key : songSort.key;
-  const activeSortDir =
-    activeLevel === 'artist' ? artistSortDir : activeLevel === 'album' ? albumSort.dir : songSort.dir;
-
-  const handleSortChange = useCallback(
-    (key: string): void => {
-      if (key === 'name' || key === 'popularity') {
-        const nextDir: ListSortDir =
-          activeLevel === 'artist' && artistSortKey === key
-            ? artistSortDir === 'asc'
-              ? 'desc'
-              : 'asc'
-            : key === 'popularity'
-              ? 'desc'
-              : 'asc';
-        if (artistSortKey !== key || artistSortDir !== nextDir) {
-          changeSort(key, nextDir);
-        }
-        setActiveLevel('artist');
-        return;
-      }
-
-      if (isAlbumSortKey(key)) {
-        setAlbumSort((prev) => {
-          if (activeLevel === 'album' && prev.key === key) {
-            return { key, dir: prev.dir === 'asc' ? 'desc' : 'asc' };
-          }
-          return { key, dir: 'asc' };
-        });
-        setActiveLevel('album');
-        return;
-      }
-
-      if (isSongSortKey(key)) {
-        setSongSort((prev) => {
-          if (activeLevel === 'song' && prev.key === key) {
-            return { key, dir: prev.dir === 'asc' ? 'desc' : 'asc' };
-          }
-          return { key, dir: SONG_DEFAULT_DIR[key] };
-        });
-        setActiveLevel('song');
-      }
-    },
-    [activeLevel, artistSortKey, artistSortDir, changeSort]
-  );
+  }, [canBulkEdit, selecting, isArtistSelected, isArtistSelectionBusy, handleToggleArtistSelection]);
 
   const rowActions = useCallback(
     (artist: ArtistItem): React.ReactNode => {
-      const monitored = artistOverrides.resolve(artist.id, artist.monitored ?? null);
+      const monitored = resolveArtistMonitored(artist);
       return (
         <ArtistActionsCell
           artist={artist}
@@ -2512,7 +1498,7 @@ export const TracksOutline: React.FC<TracksOutlineProps> = ({
       );
     },
     [
-      artistOverrides,
+      resolveArtistMonitored,
       isAdmin,
       lidarrMode,
       isArtistActive,
@@ -2543,11 +1529,13 @@ export const TracksOutline: React.FC<TracksOutlineProps> = ({
           onToggleAlbumSelection={(albumId, preloadedTracks) =>
             void handleToggleAlbumSelection(albumId, preloadedTracks)
           }
+          isAlbumSelected={isAlbumSelected}
           isAlbumSelectionBusy={isAlbumSelectionBusy}
-          selectionCacheVersion={selectionCacheVersion}
-          preloadedAlbums={isSearchMode ? searchState.albumMapByArtist.get(artistId) : undefined}
-          albumsCacheRef={albumsCacheRef}
-          tracksCacheRef={tracksCacheRef}
+          preloadedAlbums={isSearchMode ? searchAlbumMapByArtist.get(artistId) : undefined}
+          getCachedArtistAlbums={getCachedArtistAlbums}
+          loadArtistAlbums={loadArtistAlbums}
+          getCachedAlbumTracks={getCachedAlbumTracks}
+          loadAlbumTracks={loadAlbumTracks}
           albumVersion={albumVersion}
           trackVersion={trackVersion}
           albumSort={albumSort}
@@ -2586,10 +1574,13 @@ export const TracksOutline: React.FC<TracksOutlineProps> = ({
       selectedTrackIds,
       onToggleTrackSelection,
       handleToggleAlbumSelection,
+      isAlbumSelected,
       isAlbumSelectionBusy,
-      selectionCacheVersion,
-      isSearchMode,
-      searchState.albumMapByArtist,
+      searchAlbumMapByArtist,
+      getCachedArtistAlbums,
+      loadArtistAlbums,
+      getCachedAlbumTracks,
+      loadAlbumTracks,
       albumVersion,
       trackVersion,
       albumSort,
@@ -2653,7 +1644,7 @@ export const TracksOutline: React.FC<TracksOutlineProps> = ({
       ariaLabel="Tracks outline"
       columns={flatColumns}
       list={activeList}
-      getKey={getArtistKey}
+      getKey={getOutlineArtistKey}
       sortKey={activeSortKey}
       sortDir={activeSortDir}
       onSortChange={handleSortChange}
@@ -2689,7 +1680,7 @@ export const TracksOutline: React.FC<TracksOutlineProps> = ({
       }
       footer={
         <>
-          {isSearchMode && searchState.capped && (
+          {isSearchMode && searchCapped && (
             <div className="px-3 py-2 text-xs font-mono text-neutral-500 border-t border-[#1c1c1c]">
               Showing the first 1,000 matching songs. Type more to narrow it down.
             </div>

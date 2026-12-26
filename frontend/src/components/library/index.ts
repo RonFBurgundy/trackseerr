@@ -13,6 +13,7 @@ export * from './ArtistsPanel';
 export * from './AlbumsPanel';
 export * from './TracksPanel';
 export * from './TracksOutline';
+export * from './TracksOutlineMobile';
 export * from './tracksColumns';
 export * from './AlbumTrackList';
 export * from './AlbumDetailModal';
