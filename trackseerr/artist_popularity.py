@@ -42,10 +42,11 @@ def _fetch_batch(db: Any, mbids: list[str]) -> dict[str, int]:
     return found
 
 
-def listener_counts(db: Any, mbids: Collection[str]) -> dict[str, int]:
+def listener_counts(db: Any, mbids: Collection[str], allow_network: bool = True) -> dict[str, int]:
     """ListenBrainz listener count per MBID; artists it does not know are left out.
 
     Results (and misses) are cached for a week. A failed request returns what the cache already had.
+    ``allow_network=False`` returns cached counts only and never makes a request.
     """
     wanted = list(dict.fromkeys(m for m in mbids if m))
     store = MbMetadataStore(db)
@@ -57,7 +58,7 @@ def listener_counts(db: Any, mbids: Collection[str]) -> dict[str, int]:
             missing.append(mbid)
         elif isinstance(cached, int):
             counts[mbid] = cached
-    for start in range(0, len(missing), BATCH_SIZE):
+    for start in range(0, len(missing) if allow_network else 0, BATCH_SIZE):
         if listenbrainz_auth.cooling_down():
             break
         batch = missing[start : start + BATCH_SIZE]

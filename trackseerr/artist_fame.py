@@ -210,7 +210,7 @@ def fame(
     wanted = list(dict.fromkeys(m for m in mbids if m))
     if not wanted:
         return {}
-    counts = users if users is not None else listener_counts(db, wanted)
+    counts = users if users is not None else listener_counts(db, wanted, allow_network=allow_network)
     langs = _wiki_langs(db, wanted, allow_network, budget)
     out: dict[str, Fame] = {}
     for mbid in wanted:
