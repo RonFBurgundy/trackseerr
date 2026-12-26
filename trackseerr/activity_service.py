@@ -162,6 +162,7 @@ def native_seeding(row: dict[str, Any], media_settings: Optional[dict[str, Any]]
         "time_target_minutes": time_target,
         "removes_in_minutes": removes_in,
         "action": action,
+        "shared_with_pack": bool(Database._parse_selected_files(row.get("selected_files"))),
     }
 
 

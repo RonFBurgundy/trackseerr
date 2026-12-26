@@ -19,6 +19,7 @@ class Seeding(ApiModel):
     time_target_minutes: Optional[int] = None
     removes_in_minutes: Optional[int] = None
     action: str
+    shared_with_pack: bool = False
 
 
 class QueueRecord(ApiModel):

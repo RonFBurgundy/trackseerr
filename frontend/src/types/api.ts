@@ -17073,6 +17073,8 @@ export interface components {
             removes_in_minutes?: number | null;
             /** Seeding Minutes */
             seeding_minutes: number;
+            /** Shared With Pack */
+            shared_with_pack?: boolean;
             /** Time Target Minutes */
             time_target_minutes?: number | null;
         };
