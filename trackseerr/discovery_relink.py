@@ -364,7 +364,32 @@ def get_status() -> dict[str, Any]:
         return {"running": _running or _run_lock.locked(), "last_run": dict(_last_run) or None}
 
 
-def _run_locked(db: Any, config: Any, run: Any = None) -> dict[str, Any]:
+def last_result() -> Optional[dict[str, Any]]:
+    """The last run (dry or real) in the shape the Tasks page shows, or None before the first run."""
+    with _status_lock:
+        run = dict(_last_run)
+    result = run.get("result")
+    if not isinstance(result, dict):
+        return None
+    return {
+        "dry_run": bool(result.get("dry_run")),
+        "finished_at": run.get("finished_at"),
+        "message": str(result.get("message") or ""),
+        "changed": int(result.get("relinked") or 0),
+        "unchanged": int(result.get("skipped") or 0),
+        "unresolved": int(result.get("left") or 0),
+        "unresolved_label": "left unresolved",
+        "not_looked_up": 0,
+        "examples": [
+            {"name": f"{s.get('table', '')} {s.get('id', '')}".strip(), "before": str(s.get("from") or ""), "after": str(s.get("to") or "")}
+            for s in result.get("samples") or []
+        ],
+        "collections": [],
+        "has_collections": False,
+    }
+
+
+def _run_locked(db: Any, config: Any, run: Any = None, dry_run: bool = False) -> dict[str, Any]:
     if is_read_only():
         log_blocked("discovery id relink")
         if run is not None:
@@ -376,22 +401,23 @@ def _run_locked(db: Any, config: Any, run: Any = None) -> dict[str, Any]:
         return {"message": "A relink is already running"}
     try:
         try:
-            counts = run_relink(db, config, should_stop=run.should_stop if run is not None else None)
+            counts = run_relink(db, config, dry_run=dry_run, should_stop=run.should_stop if run is not None else None)
         except sqlite3.Error as exc:
             logger.error("Discovery relink database error: %s", safe_exc(exc))
             return {"message": f"Database error: {safe_exc(exc)}"}
         with _status_lock:
-            _last_run.update(finished_at=datetime.now(timezone.utc).isoformat(), summary=counts["message"])
+            _last_run.clear()
+            _last_run.update(finished_at=datetime.now(timezone.utc).isoformat(), summary=counts["message"], result=counts)
         return counts
     finally:
         _run_lock.release()
 
 
-def _run_recorded(db: Any, trigger: str, config: Any = None) -> dict[str, Any]:
+def _run_recorded(db: Any, trigger: str, config: Any = None, dry_run: bool = False) -> dict[str, Any]:
     with record_task_run(db, "discovery_relink", trigger) as run:
         register_manual_run("discovery_relink", run)
         try:
-            result = _run_locked(db, config, run)
+            result = _run_locked(db, config, run, dry_run)
             run.message = str(result.get("message") or "")
             if run.should_stop() and not run.discard:
                 run.cancelled = True
@@ -400,7 +426,7 @@ def _run_recorded(db: Any, trigger: str, config: Any = None) -> dict[str, Any]:
         return result
 
 
-def start_discovery_relink_async(db: Any, config: Any = None) -> bool:
+def start_discovery_relink_async(db: Any, config: Any = None, dry_run: bool = False) -> bool:
     """Run one relink pass in a background thread. Returns False when one is already running."""
     global _running
     with _status_lock:
@@ -411,7 +437,7 @@ def start_discovery_relink_async(db: Any, config: Any = None) -> bool:
     def _go() -> None:
         global _running
         try:
-            _run_recorded(db, TRIGGER_MANUAL, config=config)
+            _run_recorded(db, TRIGGER_MANUAL, config=config, dry_run=dry_run)
         except Exception:
             logger.exception("Discovery relink failed")
         finally:

@@ -16858,6 +16858,7 @@ export interface components {
             interval_seconds?: number | null;
             /** Last Duration Ms */
             last_duration_ms?: number | null;
+            last_result?: components["schemas"]["TaskLastResult"] | null;
             /** Last Run At */
             last_run_at?: string | null;
             /** Last Run Status */
@@ -16879,6 +16880,11 @@ export interface components {
             schedule_kind: string;
             /** Status */
             status: string;
+            /**
+             * Supports Dry Run
+             * @default false
+             */
+            supports_dry_run: boolean;
         };
         /** ScrobbleConfig */
         ScrobbleConfig: {
@@ -17909,6 +17915,61 @@ export interface components {
             success: boolean;
         };
         /**
+         * TaskLastResult
+         * @description What the last run of a dry-run-capable task did (dry or real), for the Tasks page Results view.
+         */
+        TaskLastResult: {
+            /**
+             * Changed
+             * @default 0
+             */
+            changed: number;
+            /**
+             * Collections
+             * @default []
+             */
+            collections: string[];
+            /** Dry Run */
+            dry_run: boolean;
+            /**
+             * Examples
+             * @default []
+             */
+            examples: components["schemas"]["TaskResultExample"][];
+            /** Finished At */
+            finished_at?: string | null;
+            /**
+             * Has Collections
+             * @default false
+             */
+            has_collections: boolean;
+            /**
+             * Message
+             * @default
+             */
+            message: string;
+            /**
+             * Not Looked Up
+             * @default 0
+             */
+            not_looked_up: number;
+            /**
+             * Unchanged
+             * @default 0
+             */
+            unchanged: number;
+            /**
+             * Unresolved
+             * @default 0
+             */
+            unresolved: number;
+            /**
+             * Unresolved Label
+             * @default
+             */
+            unresolved_label: string;
+        };
+        /**
          * TaskPauseUpdate
          * @description Body of ``PUT /tasks/{task_id}/pause``.
          */
@@ -17927,6 +17988,21 @@ export interface components {
             message?: string | null;
             /** Total */
             total?: number | null;
+        };
+        /** TaskResultExample */
+        TaskResultExample: {
+            /**
+             * After
+             * @default
+             */
+            after: string;
+            /**
+             * Before
+             * @default
+             */
+            before: string;
+            /** Name */
+            name: string;
         };
         /** TaskRunItem */
         TaskRunItem: {

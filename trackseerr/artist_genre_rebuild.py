@@ -3,7 +3,7 @@
 Older artist rows hold genres polluted with free-text tags. This recomputes the genres of every owned artist that has
 an MBID with the one stored-genre rule (``artist_genres.genres_to_store``: the top five official genres, else the top
 five tags that are known genres, else leave the artist alone). Cached MusicBrainz details are free; uncached ones are
-looked up live, at most ``GENRE_LOOKUP_BUDGET`` per run, and artists past the budget are left for the next run (the
+looked up live, at most ``REBUILD_LOOKUP_BUDGET`` per run, and artists past the budget are left for the next run (the
 lookups already made are cached, so a second run continues where the first stopped). Hand-added artist tags are a
 separate field and are never touched. A dry run changes nothing and reports what would change. Safe to run twice.
 """
@@ -20,7 +20,7 @@ from typing import Any, Callable, Optional
 import requests
 
 from trackseerr.artist_fame import FameBudget
-from trackseerr.artist_genre_fill import GENRE_LOOKUP_BUDGET, OWNED_SQL, artist_details_within_budget
+from trackseerr.artist_genre_fill import OWNED_SQL, artist_details_within_budget
 from trackseerr.artist_genres import genres_text_to_store
 from trackseerr.mb_metadata_store import get_shared_enricher
 from trackseerr.playlist_policy import SMART_KIND, SMART_SERVICE
@@ -38,6 +38,7 @@ logger = logging.getLogger(__name__)
 
 TASK_ID = "artist_genre_rebuild"
 EXAMPLE_LIMIT = 10
+REBUILD_LOOKUP_BUDGET = 2500  # uncached MusicBrainz lookups per manual run: one run covers a typical library
 
 _REBUILD_ERRORS = (requests.RequestException, sqlite3.Error, ValueError, KeyError, TypeError, AttributeError)
 
@@ -121,7 +122,7 @@ def run_rebuild(
         log_blocked("artist genre rebuild")
         out["message"] = "Skipped: read-only mode"
         return out
-    budget = budget if budget is not None else FameBudget(GENRE_LOOKUP_BUDGET)
+    budget = budget if budget is not None else FameBudget(REBUILD_LOOKUP_BUDGET)
     enricher = get_shared_enricher(db)
     overrides: dict[str, str] = {}
     for artist_id, name, mbid, current in _owned_artists(db):
@@ -177,6 +178,31 @@ def get_status() -> dict[str, Any]:
         return {"running": _running or _run_lock.locked(), "last_run": dict(_last_run) or None}
 
 
+def last_result() -> Optional[dict[str, Any]]:
+    """The last run (dry or real) in the shape the Tasks page shows, or None before the first run."""
+    with _status_lock:
+        run = dict(_last_run)
+    result = run.get("result")
+    if not isinstance(result, dict):
+        return None
+    return {
+        "dry_run": bool(result.get("dry_run")),
+        "finished_at": run.get("finished_at"),
+        "message": str(result.get("message") or ""),
+        "changed": int(result.get("changed") or 0),
+        "unchanged": int(result.get("unchanged") or 0),
+        "unresolved": int(result.get("no_data") or 0),
+        "unresolved_label": "with no MusicBrainz data",
+        "not_looked_up": int(result.get("not_looked_up") or 0),
+        "examples": [
+            {"name": str(e.get("artist") or ""), "before": str(e.get("before") or ""), "after": str(e.get("after") or "")}
+            for e in result.get("examples") or []
+        ],
+        "collections": [str(c) for c in result.get("collections") or []],
+        "has_collections": True,
+    }
+
+
 def _run_locked(db: Any, dry_run: bool, run: Any = None) -> dict[str, Any]:
     if is_read_only():
         log_blocked("artist genre rebuild")
@@ -194,7 +220,8 @@ def _run_locked(db: Any, dry_run: bool, run: Any = None) -> dict[str, Any]:
             logger.error("Artist genre rebuild database error: %s", safe_exc(exc))
             return {"message": f"Database error: {safe_exc(exc)}"}
         with _status_lock:
-            _last_run.update(finished_at=datetime.now(timezone.utc).isoformat(), summary=result["message"])
+            _last_run.clear()
+            _last_run.update(finished_at=datetime.now(timezone.utc).isoformat(), summary=result["message"], result=result)
         return result
     finally:
         _run_lock.release()

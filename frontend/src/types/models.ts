@@ -221,6 +221,8 @@ export type LogSettingsUpdate = Schema<'LogSettingsUpdate'>;
 
 export type ScheduledTaskItem = Schema<'ScheduledTaskItem'>;
 
+export type TaskLastResult = Schema<'TaskLastResult'>;
+
 export type TaskProgress = Schema<'TaskProgress'>;
 
 export type TaskRunItem = Schema<'TaskRunItem'>;

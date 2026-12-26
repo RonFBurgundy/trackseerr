@@ -63,7 +63,7 @@ export const SystemTasksPanel: React.FC<SystemTasksPanelProps> = ({ onToast }) =
   const now = useNow(1000, needsClock);
 
   const toggleExpanded = useCallback((taskId: string) => setExpandedId((cur) => (cur === taskId ? null : taskId)), []);
-  const handleRun = useCallback((taskId: string) => void run(taskId), [run]);
+  const handleRun = useCallback((taskId: string, dryRun?: boolean) => void run(taskId, dryRun), [run]);
   const handleCancel = useCallback((taskId: string) => void cancel(taskId), [cancel]);
   const handlePause = useCallback((taskId: string, paused: boolean) => void setPaused(taskId, paused), [setPaused]);
   const handleSchedule = useCallback((taskId: string, seconds: number | null) => void setSchedule(taskId, seconds), [setSchedule]);

@@ -8,6 +8,13 @@ import pytest
 import trackseerr.artist_genre_fill as fill
 from trackseerr.artist_fame import Fame
 from trackseerr.storage import Database
+from tests.test_library_api import (  # noqa: F401  (fixtures + helpers shared with the library API suite)
+    _auth_headers,
+    app_and_client,
+    seeded_users,
+    test_config,
+    test_db,
+)
 
 
 class FakeEnricher:
@@ -143,7 +150,7 @@ def test_rebuild_task_dry_run_reports_without_writing(db: Database, monkeypatch:
     _artist(db, "b", "m-b", genres="jazz")
     _artist(db, "c", "m-c", genres="blues")
     _artist(db, "d", "m-d")
-    monkeypatch.setattr(rebuild, "GENRE_LOOKUP_BUDGET", 0)
+    monkeypatch.setattr(rebuild, "REBUILD_LOOKUP_BUDGET", 0)
     out = rebuild.run_rebuild(db, dry_run=True, budget=rebuild.FameBudget(0))
     assert out["dry_run"] is True
     assert (out["changed"], out["unchanged"], out["no_data"], out["not_looked_up"]) == (1, 1, 1, 1)
@@ -193,3 +200,71 @@ def test_rebuild_task_is_registered_as_a_manual_task() -> None:
     assert spec.name == "Rebuild artist genres" and spec.kind == task_manager.KIND_MANUAL
     assert "artist_genre_rebuild" in tasks.VALID_TASK_IDS and "artist_genre_rebuild" in tasks._MANUAL_RUNNABLE
     assert task_manager.WORKER_THREAD_TASKS["ManualArtistGenreRebuildTask"] == "artist_genre_rebuild"
+
+
+# ------------------------------------------------------------------------------- dry run from the Tasks page
+
+@pytest.fixture(autouse=True)
+def _fresh_rebuild_status() -> Iterator[None]:
+    import trackseerr.artist_genre_rebuild as rebuild_mod
+
+    rebuild_mod._last_run.clear()
+    yield
+    rebuild_mod._last_run.clear()
+
+
+def _wait_idle(rebuild: Any) -> None:
+    import time
+
+    for _ in range(200):
+        if not rebuild.get_status()["running"]:
+            return
+        time.sleep(0.02)
+    raise AssertionError("genre rebuild did not finish")
+
+
+def test_tasks_list_marks_dry_run_support(app_and_client: Any, test_db: Database, test_config: Any, seeded_users: Any) -> None:
+    from trackseerr import task_manager
+    from trackseerr.api.routes.system import tasks
+
+    _, client = app_and_client
+    h = _auth_headers(seeded_users["admin"], test_db, test_config)
+    listed = {t["id"]: t for t in client.get("/api/system/tasks", headers=h).json()}
+    assert listed["discovery_relink"]["supports_dry_run"] is True
+    assert listed["artist_genre_rebuild"]["supports_dry_run"] is True
+    assert listed["filesystem_scan"]["supports_dry_run"] is False
+    assert listed["artist_genre_rebuild"]["last_result"] is None and listed["filesystem_scan"]["last_result"] is None
+    assert {i for i, spec in task_manager.TASKS.items() if spec.supports_dry_run} == set(tasks._DRY_RUN_RESULTS)
+
+
+def test_run_endpoint_dry_run_reaches_genre_rebuild_without_writing(
+    app_and_client: Any, test_db: Database, test_config: Any, seeded_users: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    enricher = FakeEnricher({"m-a": {"official_genres": ["rock", "pop"]}})
+    rebuild = _rebuild(test_db, monkeypatch, enricher)
+    _artist(test_db, "a", "m-a", genres="rock, pop, relic inn")
+    _, client = app_and_client
+    h = _auth_headers(seeded_users["admin"], test_db, test_config)
+    assert client.post("/api/system/tasks/artist_genre_rebuild/run?dry_run=true", headers=h).status_code == 200
+    _wait_idle(rebuild)
+    assert _genres(test_db, "a") == "rock, pop, relic inn"
+    item = {t["id"]: t for t in client.get("/api/system/tasks", headers=h).json()}["artist_genre_rebuild"]
+    result = item["last_result"]
+    assert result["dry_run"] is True and result["changed"] == 1 and result["has_collections"] is True
+    assert result["examples"] == [{"name": "a", "before": "rock, pop, relic inn", "after": "rock, pop"}]
+
+
+def test_genre_rebuild_last_result_kept_after_dry_run(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    enricher = FakeEnricher({"m-a": {"official_genres": ["rock", "pop"]}})
+    rebuild = _rebuild(db, monkeypatch, enricher)
+    _artist(db, "a", "m-a", genres="rock, relic inn")
+    assert rebuild.last_result() is None
+    rebuild._run_locked(db, True)
+    kept = rebuild.last_result()
+    assert kept is not None and kept["dry_run"] is True and kept["changed"] == 1 and kept["finished_at"]
+    assert _genres(db, "a") == "rock, relic inn"
+    rebuild._run_locked(db, False)
+    real = rebuild.last_result()
+    assert real is not None and real["dry_run"] is False and real["changed"] == 1
+    assert _genres(db, "a") == "rock, pop"
+    assert rebuild.REBUILD_LOOKUP_BUDGET == 2500 and fill.GENRE_LOOKUP_BUDGET == 300
