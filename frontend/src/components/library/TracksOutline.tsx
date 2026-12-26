@@ -1807,7 +1807,7 @@ export const TracksOutline: React.FC<TracksOutlineProps> = ({
 
   const toggleArtist = useCallback(
     (artistId: string, sourceEl?: HTMLElement | null): void => {
-      if (isSearchMode) {
+      if (isSearchMode || selecting) {
         if (expandedArtists.has(artistId) && !closingArtists.has(artistId)) {
           beginClosingArtist(artistId, false);
           return;
@@ -1857,7 +1857,7 @@ export const TracksOutline: React.FC<TracksOutlineProps> = ({
       setExpandedArtists(new Set([artistId]));
       setExpandedAlbums(new Set());
     },
-    [isSearchMode, expandedArtists, closingArtists, beginClosingArtist, cancelCloseTimer, activeList]
+    [isSearchMode, selecting, expandedArtists, closingArtists, beginClosingArtist, cancelCloseTimer, activeList]
   );
 
   const toggleAlbum = useCallback((albumId: string): void => {
