@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Columns3 } from 'lucide-react';
-import type { TrackItem } from '@/types/models';
+import type { AlbumItem, TrackItem } from '@/types/models';
 import { getTracksIndex, getTracksPaged } from '@/services/libraryService';
 import { errorMessage } from '@/services/apiClient';
-import { pagedFetcher } from '@/hooks/useVirtualPagedList';
+import { pagedFetcher, type ListKey } from '@/hooks/useVirtualPagedList';
 import { useLibraryCatalog, type LibrarySortOption } from '@/hooks/useLibraryCatalog';
 import { useLibraryInProgressView } from '@/hooks/useLibraryInProgress';
 import { useMonitoredOverrides } from '@/hooks/useMonitoredOverrides';
@@ -78,6 +78,11 @@ export interface TracksPanelProps {
   facets?: Readonly<Record<string, string | readonly string[]>>;
   onOpenArtist: (artistId: string) => void;
   onOpenAlbum: (albumId: string) => void;
+  onImportAlbum?: (album: AlbumItem) => void;
+  onRenameAlbum?: (album: AlbumItem) => void;
+  onRetagAlbum?: (album: AlbumItem) => void;
+  onRenameArtist?: (artistId: string) => void;
+  onRetagArtist?: (artistId: string) => void;
   /** The reader's issue list; lets a song's ⋮ report a problem. */
   issues?: UseIssuesReturn;
 }
@@ -104,11 +109,18 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
   facets,
   onOpenArtist,
   onOpenAlbum,
+  onImportAlbum,
+  onRenameAlbum,
+  onRetagAlbum,
+  onRenameArtist,
+  onRetagArtist,
   issues,
 }) => {
   const isDesktop = useMediaQuery('(min-width: 1024px)');
   const { prefs, toggleColumn, setArtistArt, setAlbumArt, resetColumns } = useTracksViewPrefs();
   const [artistTotal, setArtistTotal] = useState<number>(0);
+  const [allMatchingCount, setAllMatchingCount] = useState<number | null>(null);
+  const [outlineReload, setOutlineReload] = useState<number>(0);
   const { isTrackActive } = useLibraryInProgressView();
   const catalogFilters = useMemo<Readonly<Record<string, string | readonly string[]>>>(
     () => ({
@@ -136,9 +148,9 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
   const facetsJson = JSON.stringify(facets ?? {});
 
   // Track bulk edit is native-only: the route answers 409 when Lidarr manages the library.
-  const canBulkEdit = isAdmin && list.mode !== 'lidarr';
+  const canBulkEdit = isAdmin && !lidarrMode && list.mode !== 'lidarr';
   const selection = useBulkSelection();
-  const { active: selecting, exit: exitSelection, selectKeys } = selection;
+  const { active: selecting, exit: exitSelection, selectKeys, clear: clearSelection } = selection;
   const bulk = useTrackBulkEdit(onToast);
   const filters = useMemo<Record<string, string | readonly string[]>>(
     () => ({
@@ -152,30 +164,50 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
   const { collect: collectAllIds } = selectAll;
 
   useEffect(() => {
+    setAllMatchingCount(null);
     exitSelection();
   }, [query, monitoredOnly, ownedOnly, statusFilter, facetsJson, exitSelection]);
 
   useEffect(() => {
     onSelectActionChange(
-      !isDesktop && canBulkEdit ? { active: selecting, toggle: selecting ? exitSelection : selection.enter } : null
+      canBulkEdit ? { active: selecting, toggle: selecting ? exitSelection : selection.enter } : null
     );
     return () => {
       onSelectActionChange(null);
     };
-  }, [isDesktop, canBulkEdit, selecting, exitSelection, selection.enter, onSelectActionChange]);
+  }, [canBulkEdit, selecting, exitSelection, selection.enter, onSelectActionChange]);
 
   const handleSelectAll = useCallback(async (): Promise<void> => {
     const keys = await collectAllIds();
-    if (keys) selectKeys(keys);
+    if (keys) {
+      setAllMatchingCount(keys.length);
+      selectKeys(keys);
+    }
   }, [collectAllIds, selectKeys]);
+
+  const handleClearSelection = useCallback((): void => {
+    setAllMatchingCount(null);
+    clearSelection();
+  }, [clearSelection]);
+
+  const handleSetTrackSelection = useCallback(
+    (keys: Iterable<ListKey>): void => {
+      setAllMatchingCount(null);
+      selectKeys(keys);
+    },
+    [selectKeys]
+  );
 
   const handleBulkApply = useCallback(
     async (monitored: boolean): Promise<boolean> => {
       const ok = await bulk.apply(Array.from(selection.selected), monitored);
-      if (ok) reload();
+      if (ok) {
+        if (isDesktop) setOutlineReload((v) => v + 1);
+        else reload();
+      }
       return ok;
     },
-    [bulk, selection.selected, reload]
+    [bulk, selection.selected, isDesktop, reload]
   );
 
   useEffect(() => {
@@ -423,6 +455,27 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
           />
         )}
       </LibraryToolbarPortal>
+      {canBulkEdit && selecting && (
+        <AlbumBulkBar
+          noun="tracks"
+          count={selection.selected.size}
+          busy={bulk.busy}
+          selectBusy={selectAll.busy}
+          selectLabel={
+            isDesktop
+              ? (hasActiveFacets || query || monitoredOnly || ownedOnly || statusFilter
+                  ? 'All matching tracks'
+                  : 'All tracks')
+              : (hasActiveFacets || query || monitoredOnly || ownedOnly || statusFilter
+                  ? `All ${list.total.toLocaleString()} matching tracks`
+                  : `All ${list.total.toLocaleString()} tracks`)
+          }
+          onSelectAll={() => void handleSelectAll()}
+          onClear={handleClearSelection}
+          onDone={exitSelection}
+          onApply={handleBulkApply}
+        />
+      )}
       {isDesktop ? (
         <TracksOutline
           query={query}
@@ -431,13 +484,23 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
           status={status}
           statusFilter={statusFilter}
           facets={facets}
-          reloadToken={reloadToken}
+          reloadToken={reloadToken + outlineReload}
           refreshToken={refreshToken}
           columnKeys={prefs.columns}
           artistArt={prefs.artistArt}
           albumArt={prefs.albumArt}
           isAdmin={isAdmin}
           lidarrMode={lidarrMode}
+          canBulkEdit={canBulkEdit}
+          selecting={canBulkEdit && selecting}
+          selectedTrackIds={selection.selected}
+          onEnterSelection={selection.enter}
+          onToggleTrackSelection={selection.toggle}
+          onSetTrackSelection={handleSetTrackSelection}
+          onSelectAllTracks={() => void handleSelectAll()}
+          onClearSelection={handleClearSelection}
+          selectAllBusy={selectAll.busy}
+          allMatchingCount={allMatchingCount}
           onToggleArtistMonitored={onToggleArtistMonitored}
           onToggleAlbumMonitored={onToggleAlbumMonitored}
           onToggleTrackMonitored={onToggleMonitored}
@@ -445,61 +508,47 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
           toolboxHost={tableHost}
           onOpenArtist={onOpenArtist}
           onOpenAlbum={onOpenAlbum}
+          onImportAlbum={onImportAlbum}
+          onRenameAlbum={onRenameAlbum}
+          onRetagAlbum={onRetagAlbum}
+          onRenameArtist={onRenameArtist}
+          onRetagArtist={onRetagArtist}
           footer={footer}
           onTotalChange={setArtistTotal}
         />
       ) : (
-        <>
-          {canBulkEdit && selecting && (
-            <AlbumBulkBar
-              noun="tracks"
-              count={selection.selected.size}
-              busy={bulk.busy}
-              selectBusy={selectAll.busy}
-              selectLabel={
-                hasActiveFacets || query || monitoredOnly || ownedOnly || statusFilter
-                  ? `All ${list.total.toLocaleString()} matching tracks`
-                  : `All ${list.total.toLocaleString()} tracks`
-              }
-              onSelectAll={() => void handleSelectAll()}
-              onClear={selection.clear}
-              onDone={exitSelection}
-              onApply={handleBulkApply}
-            />
-          )}
-          <FlatList<TrackItem>
-            ariaLabel="Tracks"
-            columns={phoneColumns}
-            list={list}
-            getKey={getKey}
-            sortKey={sortKey}
-            sortDir={sortDir}
-            onSortChange={onSortChange}
-            selectedKeys={canBulkEdit && selecting ? selection.selected : undefined}
-            onSelectedKeysChange={canBulkEdit && selecting ? selectKeys : undefined}
-            actionsLabel="Monitoring"
-            actionsWidth="124px"
-            layout="card"
-            mobileLayout="compact"
-            hideMobileSortBar
-            rowMenuNode={rowMenuNode}
-            rowMonitor={rowMonitor}
-            rowDetails={rowDetails}
-            emptyMessage={
-              hasActiveFacets
-                ? 'Nothing in your library matches these filters.'
-                : query
-                ? 'No tracks match your search.'
-                : status
-                ? 'Nothing matches this status filter.'
-                : ownedOnly
-                ? 'No owned tracks match \u2014 turn off Owned only in the \u22ef menu to include missing tracks'
-                : 'No tracks found in library.'
-            }
-            rail={<ScrubberRail groups={index.groups} pending={index.pending} ariaLabel="Jump to group" />}
-            footer={footer}
-          />
-        </>
+        <FlatList<TrackItem>
+          ariaLabel="Tracks"
+          columns={phoneColumns}
+          list={list}
+          getKey={getKey}
+          sortKey={sortKey}
+          sortDir={sortDir}
+          onSortChange={onSortChange}
+          selectedKeys={canBulkEdit && selecting ? selection.selected : undefined}
+          onSelectedKeysChange={canBulkEdit && selecting ? selectKeys : undefined}
+          actionsLabel="Monitoring"
+          actionsWidth="124px"
+          layout="card"
+          mobileLayout="compact"
+          hideMobileSortBar
+          rowMenuNode={rowMenuNode}
+          rowMonitor={rowMonitor}
+          rowDetails={rowDetails}
+          emptyMessage={
+            hasActiveFacets
+              ? 'Nothing in your library matches these filters.'
+              : query
+              ? 'No tracks match your search.'
+              : status
+              ? 'Nothing matches this status filter.'
+              : ownedOnly
+              ? 'No owned tracks match \u2014 turn off Owned only in the \u22ef menu to include missing tracks'
+              : 'No tracks found in library.'
+          }
+          rail={<ScrubberRail groups={index.groups} pending={index.pending} ariaLabel="Jump to group" />}
+          footer={footer}
+        />
       )}
     </section>
   );
