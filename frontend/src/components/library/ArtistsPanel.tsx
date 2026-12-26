@@ -13,7 +13,7 @@ import { ScrubberRail, VirtualGrid } from '@/components/lists';
 import { TapeDeckButton } from '@/components/ui';
 import { LibrarySortControl } from './LibrarySortControl';
 import { LibraryStatusControl, type LibraryStatus } from './LibraryStatusControl';
-import { LibraryToolbarPortal, type LibrarySelectAction } from './LibraryToolbarPortal';
+import { LibraryToolbarPortal, type LibrarySelectAction, type LibrarySortAction } from './LibraryToolbarPortal';
 import { ArtistTile } from './ArtistTile';
 import { ArtistBulkBar } from './ArtistBulkBar';
 
@@ -51,6 +51,7 @@ export interface ArtistsPanelProps {
   onModeChange: (mode: string | null) => void;
   onToast: (msg: string, tone?: 'ok' | 'error') => void;
   onSelectActionChange: (action: LibrarySelectAction | null) => void;
+  onSortActionChange: (action: LibrarySortAction | null) => void;
   facets?: Readonly<Record<string, string | readonly string[]>>;
   onAddArtist?: (initialQuery?: string) => void;
 }
@@ -72,6 +73,7 @@ export const ArtistsPanel: React.FC<ArtistsPanelProps> = ({
   onModeChange,
   onToast,
   onSelectActionChange,
+  onSortActionChange,
   facets,
   onAddArtist,
 }) => {
@@ -117,6 +119,18 @@ export const ArtistsPanel: React.FC<ArtistsPanelProps> = ({
       onSelectActionChange(null);
     };
   }, [canBulkEdit, selecting, exitSelection, selection.enter, onSelectActionChange]);
+
+  useEffect(() => {
+    onSortActionChange({
+      options: SORT_OPTIONS,
+      sortKey,
+      sortDir,
+      onChange: changeSort,
+    });
+    return () => {
+      onSortActionChange(null);
+    };
+  }, [sortKey, sortDir, changeSort, onSortActionChange]);
 
   useEffect(() => onModeChange(mode), [mode, onModeChange]);
   useEffect(() => {

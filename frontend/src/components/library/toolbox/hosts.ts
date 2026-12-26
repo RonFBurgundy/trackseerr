@@ -1,5 +1,6 @@
 import type { AlbumItem, ArtistItem, ServerLink, StoreLinkItem, TrackItem } from '@/types/models';
 import type { UseIssuesReturn } from '@/hooks/useIssues';
+import type { LibrarySortAction } from '../LibraryToolbarPortal';
 
 /** What a tool acts on. */
 export type ToolEntity = 'album' | 'artist' | 'track' | 'library';
@@ -114,6 +115,8 @@ export interface LibraryToolboxHost extends ToolboxHostBase {
   onToggleOwnedOnly: () => void;
   /** Present when the open tab can select items. */
   selectAction?: { active: boolean; toggle: () => void };
+  /** Present on phones when the open tab supports sorting. */
+  sortAction?: LibrarySortAction;
   /** Opens Manual Import for a folder. */
   onImport: () => void;
   /** Opens Batch Rename for the whole library. */

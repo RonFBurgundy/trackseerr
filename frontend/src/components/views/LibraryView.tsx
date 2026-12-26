@@ -11,6 +11,7 @@ import { useLibraryFacets } from '@/hooks/useLibraryFacets';
 import { useLibraryFilters } from '@/hooks/useLibraryFilters';
 import { useLibraryInProgress } from '@/hooks/useLibraryInProgress';
 import { useLibraryOwnedOnly } from '@/hooks/useLibraryOwnedOnly';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useSmartCollections } from '@/hooks/useSmartCollections';
 import { useTags } from '@/hooks/useTags';
 import { useToast } from '@/hooks/useToast';
@@ -32,6 +33,7 @@ import {
   LibrarySearchResults,
   LibraryStatsBar,
   type LibrarySelectAction,
+  type LibrarySortAction,
   type LibraryStatus,
   type LibraryToolboxHost,
   Toolbox,
@@ -133,8 +135,10 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
     [onNavigate]
   );
 
+  const isPhone = useMediaQuery('(max-width: 767px)');
   const [toolbarSlot, setToolbarSlot] = useState<HTMLDivElement | null>(null);
   const [selectAction, setSelectAction] = useState<LibrarySelectAction | null>(null);
+  const [sortAction, setSortAction] = useState<LibrarySortAction | null>(null);
   const [searchInput, setSearchInput] = useState<string>('');
   const query = useDebouncedValue(searchInput, SEARCH_DEBOUNCE_MS);
   const [status, setStatus] = useState<LibraryStatus | null>(null);
@@ -528,6 +532,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
     ownedOnly,
     onToggleOwnedOnly: () => setOwnedOnly(!ownedOnly),
     selectAction: selectAction ?? undefined,
+    sortAction: isPhone ? (sortAction ?? undefined) : undefined,
     onImport: () => setImportScope({ kind: 'folder' }),
     onRename: () => setRenameScope({}),
     onRetag: () => setRetagScope({}),
@@ -683,6 +688,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
           onModeChange={setListMode}
           onToast={showToast}
           onSelectActionChange={setSelectAction}
+          onSortActionChange={setSortAction}
           onAddArtist={handleOpenAddArtist}
         />
       )}
@@ -706,6 +712,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
           onModeChange={setListMode}
           onToast={showToast}
           onSelectActionChange={setSelectAction}
+          onSortActionChange={setSortAction}
         />
       )}
 
@@ -734,6 +741,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             footer={statsFooter}
             onToast={showToast}
             onSelectActionChange={setSelectAction}
+            onSortActionChange={setSortAction}
             onOpenArtist={drill.openArtist}
             onOpenAlbum={openAlbumById}
             onImportAlbum={openAlbumImport}

@@ -18,7 +18,7 @@ import { OverflowMenu, type OverflowMenuItem } from '@/components/ui';
 import type { UseIssuesReturn } from '@/hooks/useIssues';
 import { LibrarySortControl } from './LibrarySortControl';
 import { LibraryStatusControl, type LibraryStatus } from './LibraryStatusControl';
-import { LibraryToolbarPortal, type LibrarySelectAction } from './LibraryToolbarPortal';
+import { LibraryToolbarPortal, type LibrarySelectAction, type LibrarySortAction } from './LibraryToolbarPortal';
 import { AlbumBulkBar } from './AlbumBulkBar';
 import { TracksOutline } from './TracksOutline';
 import { TracksOutlineMobile } from './TracksOutlineMobile';
@@ -49,6 +49,7 @@ export interface TracksPanelProps {
   footer: React.ReactNode;
   onToast: (msg: string, tone?: 'ok' | 'error') => void;
   onSelectActionChange: (action: LibrarySelectAction | null) => void;
+  onSortActionChange: (action: LibrarySortAction | null) => void;
   facets?: Readonly<Record<string, string | readonly string[]>>;
   onOpenArtist: (artistId: string) => void;
   onOpenAlbum: (albumId: string) => void;
@@ -80,6 +81,7 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
   footer,
   onToast,
   onSelectActionChange,
+  onSortActionChange,
   facets,
   onOpenArtist,
   onOpenAlbum,
@@ -190,6 +192,18 @@ export const TracksPanel: React.FC<TracksPanelProps> = ({
       return { key, dir: opt?.defaultDir ?? 'asc' };
     });
   }, []);
+
+  useEffect(() => {
+    onSortActionChange({
+      options: OUTLINE_ARTIST_SORT_OPTIONS,
+      sortKey: phoneSort.key,
+      sortDir: phoneSort.dir,
+      onChange: handlePhoneSortChange,
+    });
+    return () => {
+      onSortActionChange(null);
+    };
+  }, [phoneSort.key, phoneSort.dir, handlePhoneSortChange, onSortActionChange]);
 
   const columnMenuItems = useMemo<OverflowMenuItem[]>(() => {
     const items: OverflowMenuItem[] = [
