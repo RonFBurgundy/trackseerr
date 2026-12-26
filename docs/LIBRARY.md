@@ -35,6 +35,11 @@ The search box does two things. It filters the tab you are on, and it shows a li
 
 ### The Tracks list
 
+<p>
+  <a href="screenshots/desktop-tracks.png"><img src="screenshots/desktop-tracks.png" width="520" alt="The Tracks list with an artist open"></a>
+  <a href="screenshots/mobile-tracks.png"><img src="screenshots/mobile-tracks.png" width="150" alt="Tracks on a phone"></a>
+</p>
+
 Tracks shows your library the way iTunes did. Artists are listed A to Z. Open an artist to see their albums, oldest first, and open an album to see its songs in album order. Only one artist is open at a time, so the list stays short, but you can open as many of their albums as you like. While Select is on, or while you search, everything you open stays open.
 
 - **Columns.** The Columns button picks which columns show, such as time, year, genre, format, bitrate, size and date added. It also turns artist photos and album covers on or off. Your choices are remembered in this browser.
@@ -51,6 +56,14 @@ On a phone, opening an artist turns its row into a large photo with its albums b
 **Not on MusicBrainz…** in the Library tools menu (and on an artist page) lists albums TrackSeerr could not link to a MusicBrainz release. Open one to link it by hand or to submit it to MusicBrainz with the details filled in. Closing the album takes you back to the same place in the list.
 
 TrackSeerr links albums in two ways: by the artist's discography, and through the songs themselves when your files carry MusicBrainz recording IDs. The **MusicBrainz release match** task on the Tasks page runs both. It also tidies your artists first: it backs up the database, joins artists listed twice under different spellings ("Jay Z" and "JAY-Z"), fixes artists matched to the wrong MusicBrainz artist, and files combined names such as "2Pac; Dr. Dre" under the main artist. If you set an AcoustID API key, it also fingerprints songs that have no MusicBrainz recording ID and fills one in when the match is good: a recording on one of the album's editions, or a strong match with the same song title. It also folds one-song albums that playlist imports created ("Something - Remastered 2009") into the real album you already have ("Abbey Road"), when MusicBrainz shows the song belongs to it. If the real album already has its own copy of that song, both are left alone for you to decide. It never moves files. Run **Rename Files** afterwards if you want folders to follow.
+
+### Artist genres and popularity
+
+Artist genres come from MusicBrainz's official genre list, most-voted first, so an artist's first genre is the one most listeners agree on. Free-form tags (places, decades, jokes) are left out. When MusicBrainz has no genres for an artist, TrackSeerr keeps only tags that are real genres. Artist tags you add yourself are separate and never changed.
+
+To clean up genres stored before this, open **Tasks > Rebuild artist genres** and press **Dry run**. **Results** shows how many artists would change, a few before and after examples, and any smart collection that uses a genre no artist would have afterwards. Then press **Run now**. It is safe to run twice. The weekly Self-Heal fills in genres for artists that have none.
+
+Popularity is a score from 0 to 100 built from how many ListenBrainz listeners play an artist and how many languages of Wikipedia write about them. It fills in during Self-Heal, shows in the Tracks list, and drives the Popularity filter: Hidden gems (30 or less), Known (40 and up), Popular (60 and up) and Famous (80 and up).
 
 ### Library Self-Heal
 
