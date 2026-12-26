@@ -1,9 +1,10 @@
 import React, { useMemo } from 'react';
+import { X } from 'lucide-react';
 import type { DiscoveryItem, TasteMapArtist, TasteMapWindow } from '@/types/models';
 import type { UseTasteMapReturn } from '@/hooks/useTasteMap';
 import type { CardFeedbackHandler } from '@/hooks/useDiscoverFeedback';
 import { capitalizeGenre } from '@/hooks/useDiscoverFeedback';
-import { CassetteLoader, MachinedCard, SegmentedChoice, TapeDeckButton } from '@/components/ui';
+import { CassetteLoader, MachinedCard, TabStrip, TapeDeckButton } from '@/components/ui';
 import { TasteMapCanvas } from './TasteMapCanvas';
 import { LIBRARY_TASTE_NOTE } from './TasteSetupLine';
 
@@ -87,15 +88,20 @@ export const TasteMapPanel: React.FC<TasteMapPanelProps> = ({
   return (
     <section aria-label="Taste map" className="flex min-h-0 flex-1 flex-col gap-2">
       <div className="flex flex-col gap-1">
-        <SegmentedChoice
-          options={WINDOW_OPTIONS}
-          value={taste.window}
-          onChange={(id) => {
-            if (isWindow(id)) taste.setWindow(id);
-          }}
-          ariaLabel="Map time window"
-          name="taste-map-window"
-        />
+        <TabStrip aria-label="Map time window">
+          {WINDOW_OPTIONS.map(({ id, label }) => (
+            <TapeDeckButton
+              key={id}
+              size="sm"
+              active={taste.window === id}
+              onClick={() => {
+                if (isWindow(id)) taste.setWindow(id);
+              }}
+            >
+              {label}
+            </TapeDeckButton>
+          ))}
+        </TabStrip>
         {data?.profile_source === 'library' && (
           <p className="font-mono text-xs text-[var(--text-secondary)]">{LIBRARY_TASTE_NOTE}</p>
         )}
@@ -141,56 +147,98 @@ export const TasteMapPanel: React.FC<TasteMapPanelProps> = ({
           </div>
         )}
         {(showArtist || showGenre) && (
-          <div className="absolute inset-x-0 bottom-0 p-2 sm:right-auto sm:max-w-sm">
+          <div className="absolute inset-x-0 bottom-0 p-2 sm:right-auto sm:max-w-md">
             <MachinedCard className="space-y-2 p-3 shadow-[0_4px_16px_rgba(0,0,0,0.6)]">
-              {showArtist && (
-                <>
-                  <div className="min-w-0">
-                    <p className="break-words text-sm font-semibold text-white">{showArtist.name}</p>
-                    <p className="text-xs text-[var(--text-secondary)]">
-                      {capitalizeGenre(showArtist.genre)} · {showArtist.owned ? 'In your library' : 'To discover'}
-                      {showArtist.liked ? ' · Liked' : ''}
-                    </p>
-                    {showArtist.reason && <p className="mt-1 break-words text-xs text-[var(--text-muted)]">{showArtist.reason}</p>}
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {showArtist.owned && isAdmin && showArtist.library_artist_id && (
-                      <TapeDeckButton size="sm" variant="amber" onClick={() => onOpenLibrary(String(showArtist.library_artist_id))}>
-                        Open in library
+              {showArtist && (() => {
+                const hasOpenLibrary = Boolean(showArtist.owned && isAdmin && showArtist.library_artist_id);
+                const hasOpenArtist = Boolean(showArtist.discovery_id);
+                const actionCount = 2 + (hasOpenLibrary ? 1 : 0) + (hasOpenArtist ? 1 : 0);
+                return (
+                  <>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <p className="break-words text-sm font-semibold text-white">{showArtist.name}</p>
+                        <p className="text-xs text-[var(--text-secondary)]">
+                          {capitalizeGenre(showArtist.genre)} · {showArtist.owned ? 'In your library' : 'To discover'}
+                          {showArtist.liked ? ' · Liked' : ''}
+                        </p>
+                        {showArtist.reason && <p className="mt-1 break-words text-xs text-[var(--text-muted)]">{showArtist.reason}</p>}
+                      </div>
+                      <TapeDeckButton
+                        size="sm"
+                        onClick={() => setSelection(null)}
+                        aria-label="Close"
+                        icon={<X className="h-4 w-4" />}
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      {hasOpenLibrary && (
+                        <TapeDeckButton
+                          size="sm"
+                          variant="amber"
+                          className="w-full"
+                          onClick={() => onOpenLibrary(String(showArtist.library_artist_id))}
+                        >
+                          Open in library
+                        </TapeDeckButton>
+                      )}
+                      {hasOpenArtist && (
+                        <TapeDeckButton
+                          size="sm"
+                          variant="amber"
+                          className="w-full"
+                          onClick={() => onOpenArtist(String(showArtist.discovery_id))}
+                        >
+                          Open artist
+                        </TapeDeckButton>
+                      )}
+                      <TapeDeckButton
+                        size="sm"
+                        className="w-full"
+                        onClick={() => onFeedback(artistItem(showArtist), 'more_artist')}
+                      >
+                        More like this
                       </TapeDeckButton>
-                    )}
-                    {showArtist.discovery_id && (
-                      <TapeDeckButton size="sm" variant="amber" onClick={() => onOpenArtist(String(showArtist.discovery_id))}>
-                        Open artist
+                      <TapeDeckButton
+                        size="sm"
+                        className={actionCount % 2 === 1 ? 'w-full col-span-2' : 'w-full'}
+                        onClick={() => hideArtist(showArtist)}
+                      >
+                        Not for me
                       </TapeDeckButton>
-                    )}
-                    <TapeDeckButton size="sm" onClick={() => onFeedback(artistItem(showArtist), 'more_artist')}>
-                      More like this
-                    </TapeDeckButton>
-                    <TapeDeckButton size="sm" onClick={() => hideArtist(showArtist)}>
-                      Not for me
-                    </TapeDeckButton>
-                    <TapeDeckButton size="sm" onClick={() => setSelection(null)}>
-                      Close
-                    </TapeDeckButton>
-                  </div>
-                </>
-              )}
+                    </div>
+                  </>
+                );
+              })()}
               {showGenre && (
                 <>
-                  <div className="min-w-0">
-                    <p className="break-words text-sm font-semibold text-white">{capitalizeGenre(showGenre.name)}</p>
-                    <p className="text-xs text-[var(--text-secondary)]">Genre</p>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <p className="break-words text-sm font-semibold text-white">{capitalizeGenre(showGenre.name)}</p>
+                      <p className="text-xs text-[var(--text-secondary)]">Genre</p>
+                    </div>
+                    <TapeDeckButton
+                      size="sm"
+                      onClick={() => setSelection(null)}
+                      aria-label="Close"
+                      icon={<X className="h-4 w-4" />}
+                    />
                   </div>
-                  <div className="flex flex-wrap gap-2">
-                    <TapeDeckButton size="sm" variant="amber" onClick={() => void taste.likeGenre(showGenre.name)}>
+                  <div className="grid grid-cols-2 gap-2">
+                    <TapeDeckButton
+                      size="sm"
+                      variant="amber"
+                      className="w-full"
+                      onClick={() => void taste.likeGenre(showGenre.name)}
+                    >
                       Like
                     </TapeDeckButton>
-                    <TapeDeckButton size="sm" onClick={() => hideGenre(showGenre.name)}>
+                    <TapeDeckButton
+                      size="sm"
+                      className="w-full"
+                      onClick={() => hideGenre(showGenre.name)}
+                    >
                       Hide
-                    </TapeDeckButton>
-                    <TapeDeckButton size="sm" onClick={() => setSelection(null)}>
-                      Close
                     </TapeDeckButton>
                   </div>
                 </>
