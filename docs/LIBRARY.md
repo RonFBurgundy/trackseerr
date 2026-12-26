@@ -24,14 +24,27 @@ This page covers TrackSeerr's own library manager. If Lidarr manages your librar
 |---|---|
 | Artists | Every artist, with album and track counts. Filter by tag or genre. |
 | Albums | Every album, with cover art and how many tracks you have. |
-| Tracks | Every track, with its format and whether it meets your quality cutoff. |
+| Tracks | Your whole library as a list you open up: artists, then their albums, then the songs. |
 | Collections | Your own groups of albums, such as box sets or themes. |
 
 Open an artist to see their whole discography, including releases you do not have. From there you can change monitoring, profiles, and tags, refresh the discography, or search for a release.
 
 Select several artists to change their monitoring, profiles, or tags at once.
 
-The search box does two things. It filters the tab you are on, and it shows a list of matching artists, albums and tracks from the whole library, so you can jump to a track while you are on Artists. If nothing matches, it suggests the closest name, for example Zach Bryan when you type "Zac Brian". In the Tracks list, click an artist or album name to open it.
+The search box does two things. It filters the tab you are on, and it shows a list of matching artists, albums and tracks from the whole library, so you can jump to a track while you are on Artists. If nothing matches, it suggests the closest name, for example Zach Bryan when you type "Zac Brian". In the Tracks list, click an artist or album name to open its page.
+
+### The Tracks list
+
+Tracks shows your library the way iTunes did. Artists are listed A to Z. Open an artist to see their albums, oldest first, and open an album to see its songs in album order. Only one artist is open at a time, so the list stays short, but you can open as many of their albums as you like. While Select is on, or while you search, everything you open stays open.
+
+- **Columns.** The Columns button picks which columns show, such as time, year, genre, format, bitrate, size and date added. It also turns artist photos and album covers on or off. Your choices are remembered in this browser.
+- **Sorting.** Click a column title to sort. Each column sorts its own level: Artist sorts artists, Year sorts the albums inside each artist, and Time or Format sorts the songs inside each album.
+- **Artist photo.** With artist photos on, an open artist's photo grows into a large picture with the name on it, and stays at the top while you scroll through their albums.
+- **Search.** Typing in the search box opens every matching artist and album, so you see the matching songs right away. It shows the first 1,000 matching songs.
+- **Select.** Turn on Select with the box at the left of the column titles, or from the ⋯ menu. Ticking an artist or album selects all of its songs.
+- **Owned elsewhere.** A song you own on a different release shows an Elsewhere badge and a link to that album.
+
+On a phone, opening an artist turns its row into a large photo with its albums below. As you scroll, the photo shrinks into a slim bar at the top. Sorting is in the ⋯ menu, and the Columns button picks which details show under each song.
 
 ### Albums not on MusicBrainz
 

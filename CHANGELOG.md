@@ -12,7 +12,8 @@ heading becomes the version and date.
 ## [Unreleased]
 
 ### Added
-- Library → Tracks on desktop works like an iTunes list: a Show switch for Songs, Albums (songs grouped under each album's cover, collapsible) and Artists (artists you open into albums, then songs); a Columns menu with track number, time, year, genre, format, bitrate, sample rate, size, popularity and date added; an Art switch for small covers; compact striped rows; and click any column title to sort. Your choices are remembered in this browser.
+- Library → Tracks is one list you open up, like iTunes: artists A to Z, then their albums oldest first, then the songs in album order. Pick columns (including artist photos and album covers) from the Columns button, click a column title to sort at its own level, and search opens every match. An open artist's photo grows into a large picture that stays at the top while you scroll their albums. Works on phones too, with a large photo that shrinks into a slim bar as you scroll.
+- On wide screens the navigation deck stays open on the left, with shortcut keys in the header. It collapses to icons with the eject key on its edge.
 - Import your Spotify listening history (from Spotify's privacy page download, no Spotify login) in Account or Make Discovery Yours; it shapes your Discover and taste map right away, and can optionally be added to your own ListenBrainz.
 - Tasks page has a manual "Relink Deezer/iTunes ids" task that switches stored Deezer and iTunes links on requests, issues and track fixes to MusicBrainz when the match is certain (with a dry run, safe to run twice).
 - Artist pages and cards use real artist photos from Wikimedia Commons where available, with album covers as the fallback.
@@ -37,6 +38,10 @@ heading becomes the version and date.
 - Featured artists can now go in file names as "Song (feat. B)" with the new **Add to the title** naming option.
 
 ### Changed
+- Checkboxes everywhere are smaller and cleaner, and the bar that appears when you select items is one slim row with simple choices instead of dropdowns.
+- Every group of tabs, filters and sort keys now sits in one tab strip, including the sort row on Queue, Wanted and History and the source filter on Searches.
+- The Discover map's card has a close button in the corner, evenly sized buttons, and the same size for every artist and genre. Feed and Map sit next to the search bar, and the time choices are one tab strip.
+- On phones, Library sorting moved into the ⋯ menu so the search box has room.
 - Library opens faster: the filter options and library totals are remembered until the library changes, the list loads before everything else, switching between Artists, Albums and Tracks shows the rows you had straight away, and the small covers in the Tracks list are a tenth of the size.
 
 ### Fixed
