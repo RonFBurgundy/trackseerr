@@ -207,3 +207,24 @@ def test_store_rule_falls_back_to_known_tags_then_nothing():
         assert genres_to_store(None) == [] and genres_to_store({}) == []
     finally:
         ag._parents = None
+
+
+def test_store_rule_filters_current_genres_when_no_mb_data():
+    current = "dance-punk, alternative rock, rock, rock and indie, sillyname, warp"
+    assert genres_to_store(None, current) == ["dance-punk", "alternative rock", "rock"]
+    assert genres_to_store({"official_genres": [], "tag_genres": ["relic inn"]}, current) == [
+        "dance-punk", "alternative rock", "rock",
+    ]
+    # MusicBrainz data still wins over the stored list
+    assert genres_to_store({"official_genres": ["jazz"]}, current) == ["jazz"]
+    from trackseerr.artist_genres import genres_text_to_store
+
+    assert genres_text_to_store(None, current) == "dance-punk, alternative rock, rock"
+
+
+def test_store_rule_keeps_current_when_filter_leaves_nothing():
+    from trackseerr.artist_genres import genres_text_to_store
+
+    assert genres_to_store(None, "sillyname, warp") == []
+    assert genres_text_to_store(None, "sillyname, warp") is None  # caller leaves the stored value as it is
+    assert genres_to_store(None, "") == [] and genres_to_store(None, None) == []

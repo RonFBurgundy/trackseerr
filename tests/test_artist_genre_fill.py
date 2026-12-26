@@ -148,7 +148,7 @@ def test_rebuild_task_dry_run_reports_without_writing(db: Database, monkeypatch:
     rebuild = _rebuild(db, monkeypatch, enricher)
     _artist(db, "a", "m-a", genres="rock, pop, relic inn, death by murder")
     _artist(db, "b", "m-b", genres="jazz")
-    _artist(db, "c", "m-c", genres="blues")
+    _artist(db, "c", "m-c", genres="sillyname")
     _artist(db, "d", "m-d")
     monkeypatch.setattr(rebuild, "REBUILD_LOOKUP_BUDGET", 0)
     out = rebuild.run_rebuild(db, dry_run=True, budget=rebuild.FameBudget(0))
@@ -156,7 +156,7 @@ def test_rebuild_task_dry_run_reports_without_writing(db: Database, monkeypatch:
     assert (out["changed"], out["unchanged"], out["no_data"], out["not_looked_up"]) == (1, 1, 1, 1)
     assert out["examples"] == [{"artist": "a", "before": "rock, pop, relic inn, death by murder", "after": "rock, pop"}]
     assert "Dry run" in out["message"]
-    assert _genres(db, "a") == "rock, pop, relic inn, death by murder" and _genres(db, "c") == "blues"
+    assert _genres(db, "a") == "rock, pop, relic inn, death by murder" and _genres(db, "c") == "sillyname"
     assert enricher.live_calls == []
 
 
@@ -166,13 +166,13 @@ def test_rebuild_task_writes_and_is_idempotent(db: Database, monkeypatch: pytest
                             live={"m-d": {"official_genres": ["folk"]}})
     rebuild = _rebuild(db, monkeypatch, enricher)
     _artist(db, "a", "m-a", genres="rock, relic inn")
-    _artist(db, "c", "m-c", genres="blues")
+    _artist(db, "c", "m-c", genres="sillyname")
     _artist(db, "d", "m-d", genres="folk, decade")
     _artist(db, "nombid", None, genres="keepme")
     out = rebuild.run_rebuild(db)
     assert out["changed"] == 2 and out["no_data"] == 1 and out["dry_run"] is False
     assert _genres(db, "a") == "rock, pop, jazz, blues, folk"
-    assert _genres(db, "d") == "folk" and _genres(db, "c") == "blues" and _genres(db, "nombid") == "keepme"
+    assert _genres(db, "d") == "folk" and _genres(db, "c") == "sillyname" and _genres(db, "nombid") == "keepme"
     again = rebuild.run_rebuild(db)
     assert again["changed"] == 0 and again["unchanged"] == 2
     assert _genres(db, "a") == "rock, pop, jazz, blues, folk"
@@ -190,6 +190,27 @@ def test_rebuild_dry_run_lists_affected_smart_collections(db: Database, monkeypa
     assert "Weird" in out["message"]
     real = rebuild.run_rebuild(db)
     assert sorted(real["collections"]) == ["Mixed", "Weird"]
+
+
+def test_rebuild_cleans_artists_without_mb_genres(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    enricher = FakeEnricher({"m-a": {"official_genres": [], "tag_genres": []}, "m-b": {}, "m-c": {}})
+    rebuild = _rebuild(db, monkeypatch, enricher)
+    _artist(db, "a", "m-a", genres="dance-punk, alternative rock, rock, rock and indie, sillyname, warp")
+    _artist(db, "b", "m-b", genres="sillyname, warp")
+    _artist(db, "c", "m-c", genres="rock, jazz")
+    dry = rebuild.run_rebuild(db, dry_run=True)
+    assert (dry["changed"], dry["unchanged"], dry["no_data"]) == (1, 1, 1)
+    assert dry["examples"] == [{
+        "artist": "a", "before": "dance-punk, alternative rock, rock, rock and indie, sillyname, warp",
+        "after": "dance-punk, alternative rock, rock",
+    }]
+    assert _genres(db, "a").endswith("warp")
+    out = rebuild.run_rebuild(db)
+    assert (out["changed"], out["unchanged"], out["no_data"]) == (1, 1, 1)
+    assert _genres(db, "a") == "dance-punk, alternative rock, rock"
+    assert _genres(db, "b") == "sillyname, warp" and _genres(db, "c") == "rock, jazz"
+    again = rebuild.run_rebuild(db)
+    assert again["changed"] == 0 and again["unchanged"] == 2
 
 
 def test_rebuild_task_is_registered_as_a_manual_task() -> None:
