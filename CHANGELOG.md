@@ -12,6 +12,7 @@ heading becomes the version and date.
 ## [Unreleased]
 
 ### Added
+- Queue rows for songs from a torrent pack show the pack's name and the song's file in their details.
 - Library → Tracks is one list you open up, like iTunes: artists A to Z, then their albums oldest first, then the songs in album order. Pick columns (including artist photos and album covers) from the Columns button, click a column title to sort at its own level, and search opens every match. An open artist's photo grows into a large picture that stays at the top while you scroll their albums. Works on phones too, with a large photo that shrinks into a slim bar as you scroll.
 - On wide screens the navigation deck stays open on the left, with shortcut keys in the header. It collapses to icons with the eject key on its edge.
 - Import your Spotify listening history (from Spotify's privacy page download, no Spotify login) in Account or Make Discovery Yours; it shapes your Discover and taste map right away, and can optionally be added to your own ListenBrainz.
@@ -45,6 +46,7 @@ heading becomes the version and date.
 - Library opens faster: the filter options and library totals are remembered until the library changes, the list loads before everything else, switching between Artists, Albums and Tracks shows the rows you had straight away, and the small covers in the Tracks list are a tenth of the size.
 
 ### Fixed
+- Songs picked out of one torrent pack show their own size and progress in the queue instead of the whole pack's (qBittorrent), and their seeding line says the seeding is shared with the pack.
 - Sorting songs by album, artist or year keeps each album's songs in disc and track order, and albums with the same title by different artists no longer mix together.
 - Card lists (Wanted, Activity history, queue and blocklist) no longer squeeze a short value down to a few letters next to a long one, the queue's status line no longer runs under its badges, and Wanted labels its dates (Released, Searched, Added).
 - The log viewer's WARNING label no longer runs into the logger name.
