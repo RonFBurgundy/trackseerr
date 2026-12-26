@@ -167,7 +167,10 @@ LIBRARY_LISTS: dict[str, LibraryListSpec] = {
                 "(SELECT COUNT(*) FROM library_albums x WHERE x.artist_id = a.id)", "count", "albums"
             ),
             "formed": SortDef("COALESCE(CAST(a.begin_year AS TEXT), '')", "date"),
-            "popularity": SortDef("COALESCE(a.popularity, 0)", "count", "fans"),
+            # Stored fame score (0-100); NULL (unknown) already sorts below every score, so no COALESCE is needed
+            # and the index groups keep a clean "Unknown" bucket instead of a fake -1 value.
+            "popularity": SortDef("a.fame", "count", "popularity"),
+            "genre": SortDef("COALESCE(NULLIF(LOWER(TRIM(COALESCE(a.genres, ''))), ''), '~')", "name"),
         },
         default_sort="name",
         clean_columns=("a.search_clean",),
@@ -189,7 +192,7 @@ LIBRARY_LISTS: dict[str, LibraryListSpec] = {
             "artist": SortDef("COALESCE(ar.sort_name, '')", "name"),
             "release_date": SortDef(_ALBUM_DATE, "date"),
             "added_at": SortDef("al.created_at", "event"),
-            "popularity": SortDef("COALESCE(ar.popularity, 0)", "count", "fans"),
+            "popularity": SortDef("ar.fame", "count", "popularity"),
         },
         default_sort="title",
         clean_columns=("al.search_clean", "ar.search_clean"),
@@ -229,7 +232,7 @@ LIBRARY_LISTS: dict[str, LibraryListSpec] = {
                 nulls_last=True,
             ),
             "duration": SortDef("t.duration_seconds", "count", "seconds"),
-            "popularity": SortDef("COALESCE(ar.popularity, 0)", "count", "fans"),
+            "popularity": SortDef("ar.fame", "count", "popularity"),
         },
         default_sort="title",
         clean_columns=("t.search_clean", "al.search_clean", "ar.search_clean"),

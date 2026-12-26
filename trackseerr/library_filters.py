@@ -235,7 +235,7 @@ def _range_clauses(f: LibraryFacetFilter, artist_alias: str) -> tuple[list[str],
     for col_name, val_min, val_max in (
         ("member_count", f.members_min, f.members_max),
         ("begin_year", f.formed_from, f.formed_to),
-        ("popularity", f.popularity_min, f.popularity_max),
+        ("fame", f.popularity_min, f.popularity_max),
     ):
         col_expr = f"{artist_alias}.{col_name}"
         if val_min is not None and val_max is not None:
@@ -390,7 +390,7 @@ def library_facets(db: Any) -> dict[str, Any]:
         row_artists = db.conn.execute(
             "SELECT MIN(CASE WHEN begin_year > 0 THEN begin_year END), "
             "MAX(CASE WHEN begin_year > 0 THEN begin_year END), "
-            "MAX(member_count), MAX(popularity) FROM library_artists"
+            "MAX(member_count), MAX(fame) FROM library_artists"
         ).fetchone()
         formed_min = int(row_artists[0]) if row_artists and row_artists[0] is not None else None
         formed_max = int(row_artists[1]) if row_artists and row_artists[1] is not None else None

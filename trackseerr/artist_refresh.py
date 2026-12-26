@@ -12,6 +12,9 @@ import uuid
 import requests
 
 from trackseerr import art_pipeline
+from trackseerr.artist_fame import fame
+from trackseerr.artist_genre_fill import fame_percent
+from trackseerr.redaction import safe_exc
 from trackseerr.album_titles import is_placeholder_track_title
 from trackseerr.album_years import merge_album_year, merge_release_date, normalize_release_date, plausible_year
 from trackseerr.server_item_store import forget_server_items_for_tracks_cur
@@ -322,6 +325,20 @@ def _apply_mb_artist_details(st: _RefreshState) -> None:
             with st.db._lock:
                 st.db.conn.execute(sql, art_params)
                 st.db.conn.commit()
+        _store_cached_fame(st)
+
+
+def _store_cached_fame(st: _RefreshState) -> None:
+    """Stores the artist's fame score from cached signals only, so a refresh never waits on Wikidata."""
+    try:
+        found = fame(st.db, [str(st.mbid)], allow_network=False).get(str(st.mbid))
+        if found is None:
+            return
+        with st.db._lock:
+            st.db.conn.execute("UPDATE library_artists SET fame = ? WHERE id = ?", (fame_percent(found.score), st.artist_id))
+            st.db.conn.commit()
+    except (sqlite3.Error, requests.RequestException, ValueError, TypeError) as exc:
+        logger.warning("Could not store the fame score for artist %s: %s", st.artist_id, safe_exc(exc))
 
 
 def _update_album_from_release_group(

@@ -301,6 +301,7 @@ class LibraryArtistFields(ApiModel):
     begin_year: Optional[int] = None
     end_year: Optional[int] = None
     popularity: Optional[int] = None
+    fame: Optional[int] = None  # 0-100 popularity score; None when unknown
     excluded: Optional[bool] = None
     exclusion_id: Optional[str] = None
     exclusion_reason: Optional[str] = None

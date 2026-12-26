@@ -9,6 +9,7 @@ from typing import Any, Callable, Optional
 
 from trackseerr.api.routes.library.tagging import apply_renames, retag_library, safe_rename_file_ids
 from trackseerr.album_editions import apply_edition
+from trackseerr.artist_genre_fill import fill_artist_fame, fill_artist_genres
 from trackseerr.library_health import record_edition_mismatch_findings, resolve_confident_weak_findings
 from trackseerr.library_manager import get_library_mode
 from trackseerr.mb_metadata_store import get_shared_enricher
@@ -37,7 +38,7 @@ def run_self_heal(db: Any, config: Any, run: Any) -> None:
     retags files whose changes are all safe and confirmed (edition mismatches become Library Health findings)."""
     from trackseerr.artist_repair import REPAIR_STAGES, run_repair_and_match
 
-    total_stages = len(REPAIR_STAGES) + 3
+    total_stages = len(REPAIR_STAGES) + 4
     run_repair_and_match(db, run, stage_count=total_stages)
     if run.should_stop():
         return
@@ -60,6 +61,16 @@ def run_self_heal(db: Any, config: Any, run: Any) -> None:
         else:
             run.message = f"{run.message or ''}; missing files: removed={int(prune_res.get('removed', 0))}"
 
+    if run.should_stop():
+        return
+
+    run.set_stage(len(REPAIR_STAGES) + 2, total_stages, "Filling artist genres and popularity")
+    if lidarr_mode:
+        run.message = f"{run.message or ''}; genres and popularity: skipped (Lidarr mode)"
+    else:
+        genres_filled = fill_artist_genres(db, should_stop=run.should_stop)
+        popularity_stored = fill_artist_fame(db, should_stop=run.should_stop)
+        run.message = f"{run.message or ''}; genres filled={genres_filled}, popularity={popularity_stored}"
     if run.should_stop():
         return
 
