@@ -82,7 +82,7 @@ def test_rename_error_response_hides_exception_text():
 
     with patch.object(tagging, "validate_media_path", return_value=MagicMock(exists=lambda: True, is_file=lambda: True)), patch.object(
         tagging, "_is_cosmetic_move", return_value=True
-    ), patch.object(tagging, "rename_library_file", side_effect=ValueError(SECRET)), patch.object(
+    ), patch.object(tagging, "rename_library_file", side_effect=RuntimeError(SECRET)), patch.object(
         tagging, "request_library_refresh"
     ):
         db.get_library_track.return_value = {"id": "t1"}
@@ -96,7 +96,7 @@ def test_stored_match_error_hides_exception_text():
 
     db = MagicMock()
     db.get_match_suggestion.return_value = {"candidate": {"recordings": []}}
-    with patch.object(match_suggestions, "apply_match", side_effect=ValueError(SECRET)), patch.object(
+    with patch.object(match_suggestions, "apply_match", side_effect=requests.RequestException(SECRET)), patch.object(
         match_suggestions, "_recordings_from", return_value=[]
     ):
         res = match_suggestions.apply_stored_suggestions(db, MagicMock(), ["alb-1"])

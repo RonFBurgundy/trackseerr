@@ -208,7 +208,7 @@ class MediaCoverService:
     def _confine(self, path: Path) -> Path:
         """Returns the resolved path, or raises ValueError if it falls outside the artwork cache folder."""
         resolved = Path(path).resolve()
-        root = (self.base_dir / "mediacover").resolve()
+        root = Path(os.path.commonpath([self.artists_dir.resolve(), self.albums_dir.resolve()]))
         if not resolved.is_relative_to(root):
             logger.warning("MediaCoverService: Refusing artwork path outside the cache folder: %s", path)
             raise ValueError("Artwork path escapes the cache folder")
