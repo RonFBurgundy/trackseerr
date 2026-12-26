@@ -120,6 +120,7 @@ export * from './useRefreshHandler';
 export * from './usePullToRefresh';
 export * from './useSettingHighlight';
 export * from './useNavSearch';
+export * from './useNavDeckPref';
 export * from './useAlbumStatusFilter';
 export * from './useDiscographyFilter';
 export * from './useHasDownloadClients';

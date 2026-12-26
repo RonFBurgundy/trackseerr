@@ -17,7 +17,7 @@ import {
 import type { DeploymentTier, User, UserQuota } from '@/types/models';
 import type { MainTab } from '@/hooks/useAppRoute';
 import { TapeDeckButton, TapeTransportBay, QuotaBadge } from '@/components/ui';
-import { useSystemActivity } from '@/hooks/useSystemActivity';
+import { useSystemActivity, type UseSystemActivityReturn } from '@/hooks/useSystemActivity';
 import { BrandActivity } from './BrandActivity';
 
 export interface HeaderProps {
@@ -48,6 +48,8 @@ export interface HeaderProps {
   onOpenTasks?: () => void;
   /** Admin only: small badge on the logo when a newer release is available. */
   updateAvailable?: boolean;
+  /** Optional shared task-activity poll from App so Header and pinned NavHub don't double-poll. */
+  activity?: UseSystemActivityReturn;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -69,9 +71,11 @@ export const Header: React.FC<HeaderProps> = ({
   activityEnabled = false,
   onOpenTasks,
   updateAvailable = false,
+  activity: sharedActivity,
 }) => {
-  // One poll shared by the desktop and mobile logos.
-  const activity = useSystemActivity(activityEnabled && user !== null);
+  // One poll shared across logos when App provides it; fallback keeps standalone Header self-contained.
+  const ownActivity = useSystemActivity(sharedActivity === undefined && activityEnabled && user !== null);
+  const activity = sharedActivity ?? ownActivity;
   const showActivity = activityEnabled && user !== null && onOpenTasks !== undefined;
   const isGateway = tier === 'gateway';
   const brandSuffix = isGateway ? <span className="text-white"> Requests</span> : null;
@@ -100,10 +104,10 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <header className="sticky top-0 z-40 w-full flex-shrink-0 bg-[#0a0a0a]/95 backdrop-blur-md border-b border-[#1f1f1f] pt-safe">
-      <div className="max-w-7xl mx-auto px-3 sm:px-6 h-[52px] md:h-16 flex items-center justify-between gap-2 sm:gap-4">
+      <div className="max-w-7xl xl:max-w-[1600px] mx-auto px-3 sm:px-6 h-[52px] md:h-16 flex items-center justify-between gap-2 sm:gap-4">
         {/* Brand / Logo */}
-        {/* Desktop Brand */}
-        <div className="hidden md:flex items-center gap-3 select-none flex-shrink-0">
+        {/* Desktop Brand (hidden at xl when signed in; the pinned deck shows the logo) */}
+        <div className={`hidden md:flex ${user ? 'xl:hidden' : ''} items-center gap-3 select-none flex-shrink-0`}>
           <div className="relative inline-flex items-center">
             {showActivity ? (
               <BrandActivity
@@ -200,7 +204,7 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* Desktop Sticky Navigation Buttons */}
         {user && activeTab && onTabChange && (
-          <div className="hidden md:flex items-center gap-1">
+          <div className="hidden md:flex xl:hidden items-center gap-1">
             <TapeTransportBay className="p-1">
               <div className="flex items-center gap-1">
                 {navItems
@@ -270,7 +274,7 @@ export const Header: React.FC<HeaderProps> = ({
         )}
 
         {/* User Status / Actions (Desktop) */}
-        <div className="hidden md:flex items-center gap-3 flex-shrink-0">
+        <div className="hidden md:flex xl:ml-auto items-center gap-3 flex-shrink-0">
           {user && <QuotaBadge quota={quota} className="hidden sm:inline-flex" />}
 
           {user ? (
@@ -319,9 +323,9 @@ export const Header: React.FC<HeaderProps> = ({
           )}
         </div>
 
-        {/* Hub key (every viewport): right edge on phones, left edge on desktop. Sign In stands in when signed out. */}
+        {/* Hub key (below xl): right edge on phones, left edge on tablet/laptop. Sign In stands in when signed out. */}
         {user ? (
-          <div className="order-last md:order-first ml-auto md:ml-0 flex items-center gap-1.5 flex-shrink-0">
+          <div className="order-last md:order-first ml-auto md:ml-0 xl:hidden flex items-center gap-1.5 flex-shrink-0">
             <TapeDeckButton
               size="sm"
               variant="default"
