@@ -412,8 +412,48 @@ class TestMbidEnricher:
         assert details is not None
         assert details["country"] == "GB"
         assert "alternative rock" in details["genres"]
-        assert "art rock" in details["genres"]
+        assert details["official_genres"] == ["alternative rock"]
+        assert details["genres"] == ["alternative rock"]
         assert details["urls"].get("wikidata") == "https://www.wikidata.org/wiki/Q44190"
+
+    def test_details_split_official_and_tag_genres(self):
+        client = MbidEnricherClient(base_url="https://api.brainzmash.cc")
+        mock_resp = MagicMock(status_code=200)
+        mock_resp.json.return_value = {
+            "id": "art-split",
+            "genres": [{"name": "pop", "count": 3}, {"name": "rock", "count": 9}],
+            "tags": [{"name": "rock", "count": 4}, {"name": "relic inn", "count": 2}],
+        }
+        with patch.object(client._session, "get", return_value=mock_resp):
+            details = client.get_artist_details("art-split")
+        assert details["official_genres"] == ["rock", "pop"]
+        assert details["tag_genres"] == ["relic inn"]
+        assert details["genres"] == ["rock", "pop"]
+
+    def test_details_genres_fall_back_to_known_tag_genres(self):
+        from trackseerr import artist_genres as ag
+
+        ag._set_graph({"post punk": ["rock"], "new wave": ["rock"]})
+        try:
+            client = MbidEnricherClient(base_url="https://api.brainzmash.cc")
+            mock_resp = MagicMock(status_code=200)
+            mock_resp.json.return_value = {
+                "id": "art-tags",
+                "genres": [],
+                "tags": [
+                    {"name": "list", "count": 9},
+                    {"name": "new wave", "count": 5},
+                    {"name": "post-punk", "count": 7},
+                    {"name": "1980s", "count": 4},
+                ],
+            }
+            with patch.object(client._session, "get", return_value=mock_resp):
+                details = client.get_artist_details("art-tags")
+            assert details["official_genres"] == []
+            assert details["tag_genres"] == ["list", "post-punk", "new wave", "1980s"]
+            assert details["genres"] == ["post-punk", "new wave"]
+        finally:
+            ag._parents = None
 
 
 
@@ -907,7 +947,7 @@ class TestCollectionsStorageAndAPI:
             "name": "The Cure",
             "country": "GB",
             "disambiguation": "English rock band formed in 1978",
-            "genres": ["gothic rock", "post-punk"],
+            "official_genres": ["gothic rock", "post-punk"],
             "urls": {},
         }
         mock_disco = [

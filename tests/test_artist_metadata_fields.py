@@ -371,7 +371,7 @@ def test_artist_record_exposes_new_fields(test_db: Database) -> None:
 
 
 def test_artist_details_genres_ordered_by_votes(test_db: Database) -> None:
-    """Genres come back by MusicBrainz vote count (not alphabetically), then tags by count, without repeats."""
+    """Official genres come back by MusicBrainz vote count (not alphabetically); tags are kept apart."""
     client = MbidEnricherClient(base_url="https://api.brainzmash.cc", store=MbMetadataStore(test_db))
     resp = MagicMock(status_code=200)
     resp.json.return_value = {
@@ -392,14 +392,15 @@ def test_artist_details_genres_ordered_by_votes(test_db: Database) -> None:
     with patch.object(client._session, "get", return_value=resp):
         res = client.get_artist_details("a9")
     assert res is not None
-    assert res["genres"] == ["pop", "contemporary r&b", "dance-pop", "afro house", "american", "seen live"]
+    assert res["genres"] == ["pop", "contemporary r&b", "dance-pop", "afro house"]
+    assert res["tag_genres"] == ["american", "seen live"]
 
 
 def _refresh_state(db: Database, stored_genres, fetched):
     from trackseerr.artist_refresh import _RefreshState
 
     enricher = MagicMock()
-    enricher.get_artist_details.return_value = {"genres": fetched}
+    enricher.get_artist_details.return_value = {"official_genres": fetched}
     enricher.source_available.return_value = True
     return _RefreshState(
         artist_id="art-1",

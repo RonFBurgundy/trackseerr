@@ -1,0 +1,235 @@
+"""Admin task: replace artist genres with MusicBrainz's official genres, most-voted first.
+
+Older artist rows hold genres polluted with free-text tags. This recomputes the genres of every owned artist that has
+an MBID with the one stored-genre rule (``artist_genres.genres_to_store``: the top five official genres, else the top
+five tags that are known genres, else leave the artist alone). Cached MusicBrainz details are free; uncached ones are
+looked up live, at most ``GENRE_LOOKUP_BUDGET`` per run, and artists past the budget are left for the next run (the
+lookups already made are cached, so a second run continues where the first stopped). Hand-added artist tags are a
+separate field and are never touched. A dry run changes nothing and reports what would change. Safe to run twice.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import sqlite3
+import threading
+from datetime import datetime, timezone
+from typing import Any, Callable, Optional
+
+import requests
+
+from trackseerr.artist_fame import FameBudget
+from trackseerr.artist_genre_fill import GENRE_LOOKUP_BUDGET, OWNED_SQL, artist_details_within_budget
+from trackseerr.artist_genres import genres_text_to_store
+from trackseerr.mb_metadata_store import get_shared_enricher
+from trackseerr.playlist_policy import SMART_KIND, SMART_SERVICE
+from trackseerr.read_only import is_read_only, log_blocked
+from trackseerr.redaction import safe_exc
+from trackseerr.task_manager import (
+    TRIGGER_MANUAL,
+    record_task_run,
+    register_manual_run,
+    unregister_manual_run,
+)
+from trackseerr.text_fold import genre_key
+
+logger = logging.getLogger(__name__)
+
+TASK_ID = "artist_genre_rebuild"
+EXAMPLE_LIMIT = 10
+
+_REBUILD_ERRORS = (requests.RequestException, sqlite3.Error, ValueError, KeyError, TypeError, AttributeError)
+
+
+def _owned_artists(db: Any) -> list[tuple[str, str, str, str]]:
+    """``(id, name, mbid, current genres)`` of owned artists that have an MBID."""
+    with db._lock:
+        rows = db.conn.execute(
+            f"SELECT a.id, a.name, a.mbid, COALESCE(a.genres, '') FROM library_artists a WHERE {OWNED_SQL}"
+        ).fetchall()
+    return [(str(r[0]), str(r[1] or ""), str(r[2]).strip(), str(r[3]).strip()) for r in rows]
+
+
+def _present_genre_keys(db: Any, overrides: dict[str, str]) -> set[str]:
+    """Every genre key held by an artist (with ``overrides`` replacing the stored text) or an album."""
+    keys: set[str] = set()
+    with db._lock:
+        artist_rows = db.conn.execute("SELECT id, genres FROM library_artists").fetchall()
+        album_rows = db.conn.execute("SELECT genres FROM library_albums").fetchall()
+    texts = [overrides.get(str(r[0]), r[1]) for r in artist_rows] + [r[0] for r in album_rows]
+    for text in texts:
+        keys.update(k for k in (genre_key(g) for g in str(text or "").split(",")) if k)
+    return keys
+
+
+def _collections_losing_genres(db: Any, overrides: dict[str, str]) -> list[str]:
+    """Names of smart collections whose genre filter names a genre that no artist or album would have."""
+    with db._lock:
+        rows = db.conn.execute(
+            "SELECT name, source_ref FROM playlists WHERE service = ? AND source_kind = ?", (SMART_SERVICE, SMART_KIND)
+        ).fetchall()
+    present: Optional[set[str]] = None
+    names: list[str] = []
+    for name, raw in rows:
+        try:
+            rules = json.loads(raw or "")
+        except (TypeError, ValueError):
+            logger.warning("Smart collection '%s' has unreadable rules; skipped in the genre check", name)
+            continue
+        flt = rules.get("filter") if isinstance(rules, dict) else None
+        wanted = flt.get("genres") if isinstance(flt, dict) else None
+        if not isinstance(wanted, list) or not wanted:
+            continue
+        if present is None:
+            present = _present_genre_keys(db, overrides)
+        if any(genre_key(str(g)) not in present for g in wanted):
+            names.append(str(name))
+    return names
+
+
+def _summary(out: dict[str, Any]) -> str:
+    verb = "would change" if out["dry_run"] else "changed"
+    text = (
+        f"{'Dry run: ' if out['dry_run'] else ''}{verb} {out['changed']}, unchanged {out['unchanged']}, "
+        f"no MusicBrainz genre data {out['no_data']}"
+    )
+    if out["not_looked_up"]:
+        text += f", {out['not_looked_up']} not looked up yet (run again to continue)"
+    if out["examples"]:
+        shown = "; ".join(f"{e['artist']}: {e['before'] or '(none)'} -> {e['after']}" for e in out["examples"][:3])
+        text += f". Examples: {shown}"
+    if out["collections"]:
+        text += f". Smart collections that would lose a genre: {', '.join(out['collections'])}"
+    return text
+
+
+def run_rebuild(
+    db: Any,
+    *,
+    dry_run: bool = False,
+    should_stop: Optional[Callable[[], bool]] = None,
+    budget: Optional[FameBudget] = None,
+) -> dict[str, Any]:
+    """One pass over the owned artists with an MBID. ``dry_run`` reports counts, examples and the smart collections
+    that would lose a genre, and writes nothing."""
+    out: dict[str, Any] = {
+        "changed": 0, "unchanged": 0, "no_data": 0, "not_looked_up": 0, "examined": 0,
+        "dry_run": dry_run, "examples": [], "collections": [], "message": "",
+    }
+    if is_read_only():
+        log_blocked("artist genre rebuild")
+        out["message"] = "Skipped: read-only mode"
+        return out
+    budget = budget if budget is not None else FameBudget(GENRE_LOOKUP_BUDGET)
+    enricher = get_shared_enricher(db)
+    overrides: dict[str, str] = {}
+    for artist_id, name, mbid, current in _owned_artists(db):
+        if should_stop is not None and should_stop():
+            break
+        out["examined"] += 1
+        try:
+            details, looked_up = artist_details_within_budget(enricher, mbid, budget)
+        except _REBUILD_ERRORS as exc:
+            logger.warning("Artist genre rebuild: lookup failed for %s: %s", name, safe_exc(exc))
+            out["no_data"] += 1
+            continue
+        if not looked_up:
+            out["not_looked_up"] += 1
+            continue
+        new_text = genres_text_to_store(details)
+        if new_text is None:
+            out["no_data"] += 1
+        elif new_text == current:
+            out["unchanged"] += 1
+        else:
+            out["changed"] += 1
+            overrides[artist_id] = new_text
+            if len(out["examples"]) < EXAMPLE_LIMIT:
+                out["examples"].append({"artist": name, "before": current, "after": new_text})
+    if overrides and not dry_run:
+        _write(db, overrides)
+    out["collections"] = _collections_losing_genres(db, overrides if dry_run else {})
+    out["message"] = _summary(out)
+    logger.info("Artist genre rebuild: %s", out["message"])
+    return out
+
+
+def _write(db: Any, overrides: dict[str, str]) -> None:
+    with db._lock:
+        db.conn.executemany(
+            "UPDATE library_artists SET genres = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+            [(text, artist_id) for artist_id, text in overrides.items()],
+        )
+        db.conn.commit()
+
+
+# ------------------------------------------------------------------------------------------------ manual task
+
+_run_lock = threading.Lock()
+_status_lock = threading.Lock()
+_running = False
+_last_run: dict[str, Any] = {}
+
+
+def get_status() -> dict[str, Any]:
+    with _status_lock:
+        return {"running": _running or _run_lock.locked(), "last_run": dict(_last_run) or None}
+
+
+def _run_locked(db: Any, dry_run: bool, run: Any = None) -> dict[str, Any]:
+    if is_read_only():
+        log_blocked("artist genre rebuild")
+        if run is not None:
+            run.discard = True
+        return {"message": "Skipped: read-only mode"}
+    if not _run_lock.acquire(blocking=False):
+        if run is not None:
+            run.discard = True
+        return {"message": "A genre rebuild is already running"}
+    try:
+        try:
+            result = run_rebuild(db, dry_run=dry_run, should_stop=run.should_stop if run is not None else None)
+        except sqlite3.Error as exc:
+            logger.error("Artist genre rebuild database error: %s", safe_exc(exc))
+            return {"message": f"Database error: {safe_exc(exc)}"}
+        with _status_lock:
+            _last_run.update(finished_at=datetime.now(timezone.utc).isoformat(), summary=result["message"])
+        return result
+    finally:
+        _run_lock.release()
+
+
+def _run_recorded(db: Any, trigger: str, dry_run: bool = False) -> dict[str, Any]:
+    with record_task_run(db, TASK_ID, trigger) as run:
+        register_manual_run(TASK_ID, run)
+        try:
+            result = _run_locked(db, dry_run, run)
+            run.message = str(result.get("message") or "")
+            if run.should_stop() and not run.discard:
+                run.cancelled = True
+        finally:
+            unregister_manual_run(TASK_ID, run)
+        return result
+
+
+def start_artist_genre_rebuild_async(db: Any, dry_run: bool = False) -> bool:
+    """Run one rebuild pass in a background thread. Returns False when one is already running."""
+    global _running
+    with _status_lock:
+        if _running or _run_lock.locked():
+            return False
+        _running = True
+
+    def _go() -> None:
+        global _running
+        try:
+            _run_recorded(db, TRIGGER_MANUAL, dry_run=dry_run)
+        except Exception:
+            logger.exception("Artist genre rebuild failed")
+        finally:
+            with _status_lock:
+                _running = False
+
+    threading.Thread(target=_go, daemon=True, name="ManualArtistGenreRebuildTask").start()
+    return True

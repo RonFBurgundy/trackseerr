@@ -12,6 +12,7 @@ import uuid
 import requests
 
 from trackseerr import art_pipeline
+from trackseerr.artist_genres import genres_text_to_store
 from trackseerr.artist_fame import fame
 from trackseerr.artist_genre_fill import fame_percent
 from trackseerr.redaction import safe_exc
@@ -286,12 +287,7 @@ def _apply_mb_artist_details(st: _RefreshState) -> None:
                 st.db.conn.commit()
 
         country = mb_details.get("country")
-        genres_raw = mb_details.get("genres")
-        genres_str = (
-            ", ".join(genres_raw)
-            if isinstance(genres_raw, (list, tuple))
-            else (str(genres_raw) if genres_raw else None)
-        )
+        genres_str = genres_text_to_store(mb_details)
         bio = mb_details.get("bio") or mb_details.get("disambiguation")
 
         art_updates: list[str] = []

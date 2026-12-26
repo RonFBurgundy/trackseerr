@@ -246,7 +246,7 @@ def test_artist_details_returns_related_artists(db):
         {"mbid": "c1", "name": "Collab", "relation": "collaboration"},
         {"mbid": "al1", "name": "Alias", "relation": "alias"},
     ]
-    row = db.conn.execute("SELECT payload_json FROM mb_metadata_cache WHERE cache_key = 'artist_details:v4:band-1'").fetchone()
+    row = db.conn.execute("SELECT payload_json FROM mb_metadata_cache WHERE cache_key = 'artist_details:v5:band-1'").fetchone()
     assert json.loads(row["payload_json"])["related_artists"][0]["mbid"] == "p1"
 
 

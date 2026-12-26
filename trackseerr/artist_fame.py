@@ -31,6 +31,7 @@ import requests
 
 from trackseerr import __version__
 from trackseerr.artist_popularity import listener_counts
+from trackseerr.clients.mbid_enricher import ARTIST_DETAILS_KEY
 from trackseerr.mb_metadata_store import MbMetadataStore, get_shared_enricher, ttl_with_jitter
 
 logger = logging.getLogger(__name__)
@@ -164,7 +165,7 @@ def _qids_for(
     out: dict[str, str] = {}
     for mbid in mbids:
         clean = store.resolve_redirect(mbid) if store is not None else mbid
-        hit, details = enricher._lookup(f"artist_details:v4:{clean.lower()}")
+        hit, details = enricher._lookup(f"{ARTIST_DETAILS_KEY}{clean.lower()}")
         if not hit:
             if not allow_network or not budget.take():
                 continue

@@ -651,28 +651,38 @@ def _handle_429_503(
     return False
 
 
-def _vote_ordered_names(genres: Any, tags: Any) -> list[str]:
-    """Genre names by MusicBrainz vote count (desc, ties by name), then tag names the same way, no repeats."""
-
-    def ranked(rows: Any) -> list[str]:
-        scored: list[tuple[int, str]] = []
-        for row in rows or []:
-            if isinstance(row, dict) and row.get("name"):
-                try:
-                    count = int(row.get("count") or 0)
-                except (TypeError, ValueError):
-                    count = 0
-                scored.append((count, str(row["name"])))
-            elif isinstance(row, str) and row:
-                scored.append((0, row))
-        scored.sort(key=lambda c: (-c[0], c[1]))
-        return [name for _count, name in scored]
-
-    names = ranked(genres)
-    for name in ranked(tags):
+def _vote_ordered(rows: Any) -> list[str]:
+    """Names from MusicBrainz ``{name, count}`` rows (or bare strings), by vote count desc then name, no repeats."""
+    scored: list[tuple[int, str]] = []
+    for row in rows or []:
+        if isinstance(row, dict) and row.get("name"):
+            try:
+                count = int(row.get("count") or 0)
+            except (TypeError, ValueError):
+                count = 0
+            scored.append((count, str(row["name"])))
+        elif isinstance(row, str) and row:
+            scored.append((0, row))
+    scored.sort(key=lambda c: (-c[0], c[1]))
+    names: list[str] = []
+    for _count, name in scored:
         if name not in names:
             names.append(name)
     return names
+
+
+def split_artist_genres(genres: Any, tags: Any) -> tuple[list[str], list[str], list[str]]:
+    """``(official_genres, tag_genres, genres)`` for an artist: official genres by votes, free-text tags by votes
+    (without the official ones), and the clean list callers read: the official genres, else the tags that are
+    known genres."""
+    from trackseerr.artist_genres import known_genres  # deferred: artist_genres imports this module's store
+
+    official = _vote_ordered(genres)
+    tag_names = [n for n in _vote_ordered(tags) if n not in official]
+    return official, tag_names, (official or known_genres(tag_names))
+
+
+ARTIST_DETAILS_KEY = "artist_details:v5:"
 
 
 def unpack_artist_entry(data: Any) -> tuple[Optional[str], Optional[int]]:
@@ -1506,7 +1516,7 @@ class MbidEnricherClient:
         if self._store is not None:
             clean_mbid = self._store.resolve_redirect(clean_mbid)
 
-        cache_key = f"artist_details:v4:{clean_mbid.lower()}"
+        cache_key = f"{ARTIST_DETAILS_KEY}{clean_mbid.lower()}"
         hit, cached_data = self._lookup(cache_key, force=force)
         if hit:
             return cached_data
@@ -1541,7 +1551,7 @@ class MbidEnricherClient:
             if resp_id and str(resp_id).lower() != clean_mbid.lower() and self._store is not None:
                 self._store.record_redirect(clean_mbid, str(resp_id), "artist")
 
-            genre_names = _vote_ordered_names(data.get("genres"), data.get("tags"))
+            official_genres, tag_genres, genre_names = split_artist_genres(data.get("genres"), data.get("tags"))
 
             urls: dict[str, str] = {}
             current_members: set[str] = set()
@@ -1587,6 +1597,8 @@ class MbidEnricherClient:
                 "disambiguation": data.get("disambiguation"),
                 "bio": data.get("disambiguation"),
                 "genres": genre_names,
+                "official_genres": official_genres,
+                "tag_genres": tag_genres,
                 "urls": urls,
                 "artist_type": artist_type,
                 "member_count": member_count,
@@ -1595,7 +1607,7 @@ class MbidEnricherClient:
                 "related_artists": related_artists,
             }
             if resp_id and str(resp_id).lower() != clean_mbid.lower():
-                self._remember(f"artist_details:v4:{str(resp_id).lower()}", "artist_details", result)
+                self._remember(f"{ARTIST_DETAILS_KEY}{str(resp_id).lower()}", "artist_details", result)
             self._remember(cache_key, "artist_details", result)
             return result
 
