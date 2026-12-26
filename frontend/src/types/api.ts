@@ -11412,6 +11412,8 @@ export interface components {
             exclusion_id?: string | null;
             /** Exclusion Reason */
             exclusion_reason?: string | null;
+            /** Fame */
+            fame?: number | null;
             /** Foreign Artist Id */
             foreign_artist_id?: string | null;
             /** Genres */
@@ -12051,6 +12053,8 @@ export interface components {
             exclusion_id?: string | null;
             /** Exclusion Reason */
             exclusion_reason?: string | null;
+            /** Fame */
+            fame?: number | null;
             /** Foreign Artist Id */
             foreign_artist_id?: string | null;
             /** Genres */
