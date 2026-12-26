@@ -17,7 +17,8 @@ import {
 } from '@/hooks/useTracksOutlineData';
 import { formatFans } from '@/lib';
 import { FlatList, ScrubberRail, formatDateTime, type FlatListColumn } from '@/components/lists';
-import { MonitorLed, SelectionCheckbox, TactileSwitch, deriveStatusLed } from '@/components/ui';
+import { MonitorLed, SelectionCheckbox, StatusChip, TactileSwitch, deriveStatusLed } from '@/components/ui';
+import { getOutlineQualityBadge } from './trackFormat';
 import type { LibraryStatus } from './LibraryStatusControl';
 import { CoverImage } from './CoverImage';
 import { sizedArtUrl } from './artSrc';
@@ -93,6 +94,8 @@ interface OutlineColumnSpec {
 interface AlbumSongsBlockProps {
   artist: ArtistItem;
   album: AlbumItem;
+  albumArt: boolean;
+  onOpenAlbum: (albumId: string) => void;
   preloadedTracks?: ReadonlyArray<TrackItem>;
   getCachedAlbumTracks: (albumId: string) => TrackItem[] | undefined;
   loadAlbumTracks: (albumId: string, signal?: AbortSignal) => Promise<TrackItem[]>;
@@ -116,6 +119,8 @@ const AlbumSongsBlock: React.FC<AlbumSongsBlockProps> = React.memo(
   ({
     artist,
     album,
+    albumArt,
+    onOpenAlbum,
     preloadedTracks,
     getCachedAlbumTracks,
     loadAlbumTracks,
@@ -247,8 +252,48 @@ const AlbumSongsBlock: React.FC<AlbumSongsBlockProps> = React.memo(
                 </div>
               )}
               {outlineColumns.map((col) => {
-                if (col.colKey === 'artist' || col.colKey === 'album' || col.colKey === 'popularity') {
+                if (col.colKey === 'artist' || col.colKey === 'popularity') {
                   return <div key={col.flatCol.key} role="cell" className="min-w-0" />;
+                }
+                if (col.colKey === 'album') {
+                  if (!t.file && !t.has_file && t.owned_elsewhere) {
+                    const otherAlbumTitle = t.owned_elsewhere.album_title ?? 'another release';
+                    const label = `On ${otherAlbumTitle}`;
+                    const otherAlbumId = t.owned_elsewhere.album_id;
+                    return (
+                      <div
+                        key={col.flatCol.key}
+                        role="cell"
+                        className={`min-w-0 ${albumArt ? 'pl-[92px]' : 'pl-[52px]'}`}
+                      >
+                        {otherAlbumId ? (
+                          <button
+                            type="button"
+                            onClick={() => onOpenAlbum(otherAlbumId)}
+                            className="block max-w-full truncate text-left text-xs text-neutral-400 hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
+                            title={label}
+                          >
+                            {label}
+                          </button>
+                        ) : (
+                          <div className="truncate text-xs text-neutral-400" title={label}>
+                            {label}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  }
+                  return <div key={col.flatCol.key} role="cell" className="min-w-0" />;
+                }
+                if (col.colKey === 'format') {
+                  const badge = getOutlineQualityBadge(t, undefined, t.album_collecting === true);
+                  return (
+                    <div key={col.flatCol.key} role="cell" className="min-w-0 font-mono text-compact py-0.5 text-neutral-300">
+                      <StatusChip tone={badge.tone} title={badge.title}>
+                        {badge.label}
+                      </StatusChip>
+                    </div>
+                  );
                 }
                 const value = col.renderTrack(t);
                 return (
@@ -588,6 +633,8 @@ const AlbumRow: React.FC<AlbumRowProps> = React.memo(
           <AlbumSongsBlock
             artist={artist}
             album={effectiveAlbum}
+            albumArt={albumArt}
+            onOpenAlbum={onOpenAlbum}
             preloadedTracks={preloadedTracks}
             getCachedAlbumTracks={getCachedAlbumTracks}
             loadAlbumTracks={loadAlbumTracks}

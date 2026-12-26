@@ -92,6 +92,25 @@ export function getQualityBadge(track: TrackItem, albumMonitored?: boolean, coll
   return { label: 'Missing', tone: 'attention' };
 }
 
+/**
+ * Compact badge for the desktop Tracks outline: owned-elsewhere tracks show a short
+ * "Elsewhere" chip so they fit the narrow Format column without overflowing.
+ */
+export function getOutlineQualityBadge(
+  track: TrackItem,
+  albumMonitored?: boolean,
+  collecting: boolean = false
+): QualityBadge {
+  if (!track.file && !track.has_file && track.owned_elsewhere) {
+    return {
+      label: 'Elsewhere',
+      tone: 'success',
+      title: `Owned on ${track.owned_elsewhere.album_title ?? 'another release'}`,
+    };
+  }
+  return getQualityBadge(track, albumMonitored, collecting);
+}
+
 const QUALITY_LOSSY_RE = /(\d+)\s*k?bps|\b(MP3|AAC|OGG|OPUS|M4A|WMA)\s+(\d+)/i;
 
 /** Numeric rank matching `getQualityBadge` order: lossless hi-res > lossless > lossy by bitrate > missing (-1). */
