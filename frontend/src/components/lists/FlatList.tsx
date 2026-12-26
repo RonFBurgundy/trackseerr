@@ -104,6 +104,8 @@ export interface FlatListProps<T> {
   rowExpansion?: (item: T) => React.ReactNode | null;
   /** Optional overlay rendered inside a loaded row's measured wrapper (spanning row + expansion), receiving the sticky header height. */
   rowOverlay?: (item: T, headerHeight: number) => React.ReactNode | null;
+  /** Desktop table rows: called for a click anywhere on a row (including blank space). The handler filters out controls. */
+  onRowClick?: (item: T, e: React.MouseEvent<HTMLElement>) => void;
   /** Optional minimum height (px) for a loaded row's measured wrapper (row + expansion). */
   rowMinHeight?: (item: T) => number | undefined;
   /** Optional minimum width (CSS length) for the desktop table; enables horizontal scrolling instead of clipping. */
@@ -166,6 +168,7 @@ interface RowProps<T> {
   tone: RowTone;
   density?: 'normal' | 'compact';
   zebra?: boolean;
+  onRowClick?: (item: T, e: React.MouseEvent<HTMLElement>) => void;
   /** Set (below `lg`, compact layout) to render the compact card instead of the grid/stacked row. */
   card: MobileCardLayout<T> | null;
 }
@@ -335,6 +338,7 @@ function RowInner<T>(props: RowProps<T>) {
     density = 'normal',
     zebra = false,
     card,
+    onRowClick,
   } = props;
   if (card) return <CardInner {...props} card={card} />;
   const isCompact = density === 'compact';
@@ -347,7 +351,8 @@ function RowInner<T>(props: RowProps<T>) {
     <div
       role="row"
       aria-selected={selectable ? selected : undefined}
-      className={`${ROW_GRID} ${isCompact ? 'lg:!py-0 lg:min-h-[28px]' : ''} hover:!bg-[#1a1a1a] ${
+      onClick={onRowClick ? (e) => onRowClick(item, e) : undefined}
+      className={`${ROW_GRID} ${onRowClick ? 'cursor-pointer' : ''} ${isCompact ? 'lg:!py-0 lg:min-h-[28px]' : ''} hover:!bg-[#1a1a1a] ${
         tone ? TONE_CLASS[tone] : 'border-l-transparent'
       } ${rowBg}`}
     >
@@ -466,6 +471,7 @@ export function FlatList<T>({
   zebra = false,
   rowExpansion,
   rowOverlay,
+  onRowClick,
   rowMinHeight,
   minTableWidth,
 }: FlatListProps<T>): React.ReactElement {
@@ -801,6 +807,7 @@ export function FlatList<T>({
                             tone={rowTone ? rowTone(item) : null}
                             density={density}
                             zebra={zebra}
+                            onRowClick={onRowClick}
                             card={card}
                           />
                         )

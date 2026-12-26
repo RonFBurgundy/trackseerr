@@ -9,3 +9,4 @@ export * from './ProgressMeter';
 export * from './SourceBadge';
 export * from './formatters';
 export * from './scrollJump';
+export * from './rowClick';

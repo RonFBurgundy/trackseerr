@@ -29,6 +29,7 @@ import {
   cancelJumpsOnUserScroll,
   createScrollJumper,
   formatBytes,
+  isRowToggleClick,
   type ListViewport,
 } from '@/components/lists';
 import {
@@ -39,6 +40,7 @@ import {
   StatusChip,
   TactileSwitch,
   deriveStatusLed,
+  type ListRowAction,
   type ListRowMonitor,
   type OverflowMenuItem,
 } from '@/components/ui';
@@ -609,7 +611,7 @@ const AlbumRowMobile: React.FC<AlbumRowMobileProps> = React.memo(
       <div className="pl-2">
         <div
           onClick={(e) => {
-            if (e.target instanceof Element && e.target.closest('button,a,label,input,select')) return;
+            if (!isRowToggleClick(e)) return;
             onToggleAlbum(albumId);
           }}
           className="cursor-pointer"
@@ -618,7 +620,16 @@ const AlbumRowMobile: React.FC<AlbumRowMobileProps> = React.memo(
             className="border-l-2 border-l-[#2a2a2a] bg-[#131313]"
             tone={isExcluded ? 'dim' : 'default'}
             leading={leading}
-            title={albumTitle}
+            title={
+              <button
+                type="button"
+                onClick={() => onOpenAlbum(albumId)}
+                className="block max-w-full cursor-pointer truncate text-left hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
+                aria-label={`Open album ${albumTitle}`}
+              >
+                {albumTitle}
+              </button>
+            }
             titleText={albumTitle}
             subtitle={subtitle}
             monitor={monitor}
@@ -861,6 +872,7 @@ interface CollapsedArtistRowMobileProps {
   monitored: boolean | null;
   inProgress: boolean;
   onToggleArtist: (artistId: string, sourceEl?: HTMLElement | null) => void;
+  onOpenArtist: (artistId: string) => void;
   onToggleArtistSelection: (artistId: string) => void;
   onToggleArtistMonitored: (artist: ArtistItem, next: boolean) => Promise<void>;
   onArtistChanged: (artistId: string) => void;
@@ -884,6 +896,7 @@ const CollapsedArtistRowMobile: React.FC<CollapsedArtistRowMobileProps> = React.
     monitored,
     inProgress,
     onToggleArtist,
+    onOpenArtist,
     onToggleArtistSelection,
     onToggleArtistMonitored,
     onArtistChanged,
@@ -923,7 +936,18 @@ const CollapsedArtistRowMobile: React.FC<CollapsedArtistRowMobileProps> = React.
     );
 
     const tools = useToolbox('artist', artist, 'tracks-tab', artistHost);
-    const actions = useMemo(() => toRowActions(tools.items), [tools.items]);
+    const actions = useMemo<ListRowAction[]>(
+      () => [
+        {
+          key: 'open-artist',
+          label: 'Open artist',
+          icon: <User className="h-4 w-4" aria-hidden="true" />,
+          onSelect: () => onOpenArtist(artistId),
+        },
+        ...toRowActions(tools.items),
+      ],
+      [tools.items, onOpenArtist, artistId]
+    );
 
     const monitor: ListRowMonitor | undefined = showSwitch
       ? {
@@ -977,7 +1001,7 @@ const CollapsedArtistRowMobile: React.FC<CollapsedArtistRowMobileProps> = React.
       <div
         data-artist-row-id={artistId}
         onClick={(e) => {
-          if (e.target instanceof Element && e.target.closest('button,a,label,input,select')) return;
+          if (!isRowToggleClick(e)) return;
           onToggleArtist(artistId, e.currentTarget);
         }}
         className="cursor-pointer px-1.5 py-0.5"
@@ -985,7 +1009,16 @@ const CollapsedArtistRowMobile: React.FC<CollapsedArtistRowMobileProps> = React.
         <ListRow
           tone={isExcluded ? 'dim' : 'default'}
           leading={leading}
-          title={artist.name}
+          title={
+            <button
+              type="button"
+              onClick={() => onOpenArtist(artistId)}
+              className="block max-w-full cursor-pointer truncate text-left hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
+              aria-label={`Open artist ${artist.name}`}
+            >
+              {artist.name}
+            </button>
+          }
           titleText={artist.name}
           subtitle={`${albumCount} ${albumCount === 1 ? 'album' : 'albums'} · ${trackCount} ${
             trackCount === 1 ? 'song' : 'songs'
@@ -1155,8 +1188,15 @@ const ExpandedArtistHeroMobile: React.FC<ExpandedArtistHeroMobileProps> = React.
     const tools = useToolbox('artist', artist, 'tracks-tab', artistHost);
 
     const heroMenuItems = useMemo<OverflowMenuItem[]>(() => {
-      if (!phone || !showSwitch) return tools.items;
+      const openArtistItem: OverflowMenuItem = {
+        key: 'open-artist',
+        label: 'Open artist',
+        icon: <User className="h-4 w-4" aria-hidden="true" />,
+        onSelect: () => onOpenArtist(artistId),
+      };
+      if (!phone || !showSwitch) return [openArtistItem, ...tools.items];
       return [
+        openArtistItem,
         {
           key: 'monitor',
           label: isExcluded ? 'Excluded' : 'Monitored',
@@ -1169,7 +1209,7 @@ const ExpandedArtistHeroMobile: React.FC<ExpandedArtistHeroMobileProps> = React.
         },
         ...tools.items,
       ];
-    }, [phone, showSwitch, tools.items, isExcluded, monitored, artist, onToggleArtistMonitored]);
+    }, [phone, showSwitch, tools.items, isExcluded, monitored, artist, onToggleArtistMonitored, onOpenArtist, artistId]);
 
     const stickyHeightStyle: React.CSSProperties = !artistArt
       ? { height: HERO_MIN_HEIGHT }
@@ -1192,7 +1232,7 @@ const ExpandedArtistHeroMobile: React.FC<ExpandedArtistHeroMobileProps> = React.
             ref={stickyRef}
             style={stickyHeightStyle}
             onClick={(e) => {
-              if (e.target instanceof Element && e.target.closest('button,a,label,input,select')) return;
+              if (!isRowToggleClick(e)) return;
               onCollapse(artistId, e.currentTarget);
             }}
             className={`sticky top-0 pointer-events-auto w-full overflow-hidden bg-[#121212] border-b border-[#2a2a2a] cursor-pointer ${
@@ -1817,6 +1857,7 @@ export const TracksOutlineMobile: React.FC<TracksOutlineMobileProps> = ({
                           monitored={monitored}
                           inProgress={isArtistActive(artist.id)}
                           onToggleArtist={toggleArtist}
+                          onOpenArtist={onOpenArtist}
                           onToggleArtistSelection={(id) => void handleToggleArtistSelection(id)}
                           onToggleArtistMonitored={handleArtistToggle}
                           onArtistChanged={handleArtistChanged}
