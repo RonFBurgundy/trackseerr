@@ -851,17 +851,16 @@ const AlbumRow: React.FC<AlbumRowProps> = React.memo(
                   <button
                     type="button"
                     onClick={() => onOpenAlbum(albumId)}
-                    className="min-w-0 truncate text-left font-mono text-compact font-bold text-white hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
-                    title={`Open album: ${albumTitle}`}
+                    className="min-w-0 flex-1 truncate text-left font-mono text-compact font-bold text-white hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
+                    title={
+                      typeof trackCount === 'number'
+                        ? `Open album: ${albumTitle} (${trackCount} ${trackCount === 1 ? 'song' : 'songs'})`
+                        : `Open album: ${albumTitle}`
+                    }
                     aria-label={`Open album ${albumTitle}`}
                   >
                     {albumTitle}
                   </button>
-                  {typeof trackCount === 'number' && (
-                    <span className="shrink-0 font-mono text-xs font-normal tabular-nums text-neutral-400">
-                      {trackCount} {trackCount === 1 ? 'song' : 'songs'}
-                    </span>
-                  )}
                 </div>
               );
             }
@@ -878,6 +877,17 @@ const AlbumRow: React.FC<AlbumRowProps> = React.memo(
                   {albumGenre ? (
                     <div className="min-w-0 truncate" title={formatGenre(albumGenre)}>
                       {formatGenre(albumGenre)}
+                    </div>
+                  ) : null}
+                </div>
+              );
+            }
+            if (col.colKey === 'title') {
+              return (
+                <div key={col.flatCol.key} role="cell" className="min-w-0 font-mono text-xs py-0.5 text-neutral-500 tabular-nums">
+                  {typeof trackCount === 'number' ? (
+                    <div className="min-w-0 truncate">
+                      {trackCount} {trackCount === 1 ? 'song' : 'songs'}
                     </div>
                   ) : null}
                 </div>
@@ -1843,16 +1853,12 @@ export const TracksOutline: React.FC<TracksOutlineProps> = ({
                   <button
                     type="button"
                     onClick={() => onOpenArtist(artistId)}
-                    className="min-w-0 truncate text-left font-semibold text-white hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
-                    title={`Open artist: ${artist.name}`}
+                    className="min-w-0 flex-1 truncate text-left font-semibold text-white hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
+                    title={`Open artist: ${artist.name} (${albumCount} ${albumCount === 1 ? 'album' : 'albums'}, ${trackCount} ${trackCount === 1 ? 'song' : 'songs'})`}
                     aria-label={`Open artist ${artist.name}`}
                   >
                     {artist.name}
                   </button>
-                  <span className="shrink-0 font-mono text-xs font-normal tabular-nums text-neutral-400">
-                    {albumCount} {albumCount === 1 ? 'album' : 'albums'} · {trackCount}{' '}
-                    {trackCount === 1 ? 'song' : 'songs'}
-                  </span>
                 </div>
               );
             },
@@ -1877,6 +1883,33 @@ export const TracksOutline: React.FC<TracksOutlineProps> = ({
               artist.popularity != null ? (
                 <span className="tabular-nums text-neutral-400">{formatFans(artist.popularity)}</span>
               ) : null,
+          },
+        });
+        continue;
+      }
+
+      if (colKey === 'title') {
+        specs.push({
+          colKey,
+          trackTruncate: true,
+          renderTrack: (t) => (def.render ? def.render(t, trackColumnDeps) : null),
+          flatCol: {
+            key: sortId,
+            label: def.label,
+            sortable: Boolean(mapped),
+            width: def.width,
+            align: def.align,
+            truncate: true,
+            render: (artist) => {
+              const albumCount = owned ? (artist.owned_album_count ?? 0) : (artist.album_count ?? 0);
+              const trackCount = owned ? (artist.track_file_count ?? 0) : (artist.track_count ?? 0);
+              return (
+                <span className="font-mono text-xs tabular-nums text-neutral-500">
+                  {albumCount} {albumCount === 1 ? 'album' : 'albums'} · {trackCount}{' '}
+                  {trackCount === 1 ? 'song' : 'songs'}
+                </span>
+              );
+            },
           },
         });
         continue;
