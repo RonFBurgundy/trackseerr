@@ -405,19 +405,21 @@ const PinnedNavDeck: React.FC<NavHubProps> = ({
       aria-label="Main navigation"
       className={`relative ${collapsed ? 'w-14' : 'w-64'} shrink-0 h-full bg-[#0c0c0c] border-r border-[#222222] flex flex-col pt-safe pb-safe select-none`}
     >
-      <TapeDeckButton
-        size="sm"
-        onClick={onToggleCollapsed}
-        aria-label={collapsed ? 'Expand navigation' : 'Collapse navigation'}
-        aria-expanded={!collapsed}
-        title={collapsed ? 'Expand navigation' : 'Collapse navigation'}
-        icon={
-          <EjectIcon
-            className={`h-3.5 w-3.5 transition-transform duration-150 ${collapsed ? 'rotate-90' : '-rotate-90'}`}
-          />
-        }
-        className="absolute right-0 top-1/2 translate-x-1/2 -translate-y-1/2 z-30 w-[22px] h-11 !min-h-0 !min-w-0 p-0 rounded-[3px]"
-      />
+      <div className="absolute right-0 top-1/2 z-30 translate-x-1/2 -translate-y-1/2">
+        <TapeDeckButton
+          size="sm"
+          onClick={onToggleCollapsed}
+          aria-label={collapsed ? 'Expand navigation' : 'Collapse navigation'}
+          aria-expanded={!collapsed}
+          title={collapsed ? 'Expand navigation' : 'Collapse navigation'}
+          icon={
+            <EjectIcon
+              className={`h-3.5 w-3.5 transition-transform duration-150 ${collapsed ? 'rotate-90' : '-rotate-90'}`}
+            />
+          }
+          className="w-[22px] h-11 !min-h-0 !min-w-0 p-0 rounded-[3px]"
+        />
+      </div>
       <div className="border-b border-[#1f1f1f] bg-[#121212] shrink-0">
         <div
           className={`flex items-center h-16 ${
