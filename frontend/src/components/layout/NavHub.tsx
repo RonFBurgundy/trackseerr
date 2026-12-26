@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, X, LogOut, Shield, User as UserIcon, Bell, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { ChevronDown, X, LogOut, Shield, User as UserIcon, Bell } from 'lucide-react';
 import type { AppRoute, Navigate } from '@/hooks/useAppRoute';
 import type { UseSystemActivityReturn } from '@/hooks/useSystemActivity';
 import type { DeploymentTier, User, UserQuota } from '@/types/models';
-import { TapeDeckButton, QuotaBadge } from '@/components/ui';
+import { TapeDeckButton, QuotaBadge, EjectIcon } from '@/components/ui';
 import { BrandActivity } from './BrandActivity';
 import { activeAncestorKeys, buildNavTree, collapseSiblingsKeys, findDescendantGroupKeys, routesEqual } from './navTree';
 import type { NavNode } from './navTree';
@@ -79,9 +79,10 @@ interface NodeRowProps {
   expanded: ReadonlySet<string>;
   onToggle: (key: string) => void;
   onGo: (route: AppRoute) => void;
+  pinned?: boolean;
 }
 
-const NodeRow: React.FC<NodeRowProps> = ({ node, depth, route, expanded, onToggle, onGo }) => {
+const NodeRow: React.FC<NodeRowProps> = ({ node, depth, route, expanded, onToggle, onGo, pinned = false }) => {
   const isLeaf = node.route !== undefined && !node.children;
   const normalizedRoute = normalizeForNavMatch(route);
   const here = containsRoute(node, normalizedRoute);
@@ -110,13 +111,34 @@ const NodeRow: React.FC<NodeRowProps> = ({ node, depth, route, expanded, onToggl
         </div>
       )}
       <div className="flex-1 min-w-0">
-        <span
-          className={`block truncate text-compact md:text-xs font-bold uppercase tracking-wider font-mono ${here ? 'text-[#e5a00d]' : 'text-neutral-200'}`}
-        >
-          {node.label}
-        </span>
+        {pinned ? (
+          <div className="flex items-center gap-1">
+            <span
+              className={`text-compact md:text-xs font-bold uppercase tracking-wider font-mono ${here ? 'text-[#e5a00d]' : 'text-neutral-200'}`}
+            >
+              {node.label}
+            </span>
+            {node.children && (
+              <ChevronDown
+                className={`h-3.5 w-3.5 shrink-0 text-neutral-400 transition-transform ${isOpen ? 'rotate-180' : ''}`}
+                aria-hidden="true"
+              />
+            )}
+          </div>
+        ) : (
+          <span
+            className={`block truncate text-compact md:text-xs font-bold uppercase tracking-wider font-mono ${here ? 'text-[#e5a00d]' : 'text-neutral-200'}`}
+          >
+            {node.label}
+          </span>
+        )}
         {depth === 0 && node.description && (
-          <p className="hidden md:block text-tiny text-neutral-400 font-mono truncate">{node.description}</p>
+          <p
+            title={pinned ? node.description : undefined}
+            className={`hidden md:block text-tiny text-neutral-400 font-mono ${pinned ? 'line-clamp-2' : 'truncate'}`}
+          >
+            {node.description}
+          </p>
         )}
       </div>
       {node.badge !== undefined && node.badge > 0 && (
@@ -127,7 +149,7 @@ const NodeRow: React.FC<NodeRowProps> = ({ node, depth, route, expanded, onToggl
       {isCurrent && (
         <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#e5a00d] shadow-[0_0_6px_rgba(229,160,13,0.8)]" aria-hidden="true" />
       )}
-      {node.children && (
+      {!pinned && node.children && (
         <ChevronDown
           className={`h-4 w-4 shrink-0 text-neutral-400 transition-transform ${isOpen ? 'rotate-180' : ''}`}
           aria-hidden="true"
@@ -172,6 +194,7 @@ const NodeRow: React.FC<NodeRowProps> = ({ node, depth, route, expanded, onToggl
               expanded={expanded}
               onToggle={onToggle}
               onGo={onGo}
+              pinned={pinned}
             />
           ))}
         </ul>
@@ -380,8 +403,21 @@ const PinnedNavDeck: React.FC<NavHubProps> = ({
     <nav
       ref={navRef}
       aria-label="Main navigation"
-      className={`${collapsed ? 'w-14' : 'w-60'} shrink-0 h-full bg-[#0c0c0c] border-r border-[#222222] flex flex-col pt-safe pb-safe select-none`}
+      className={`relative ${collapsed ? 'w-14' : 'w-64'} shrink-0 h-full bg-[#0c0c0c] border-r border-[#222222] flex flex-col pt-safe pb-safe select-none`}
     >
+      <TapeDeckButton
+        size="sm"
+        onClick={onToggleCollapsed}
+        aria-label={collapsed ? 'Expand navigation' : 'Collapse navigation'}
+        aria-expanded={!collapsed}
+        title={collapsed ? 'Expand navigation' : 'Collapse navigation'}
+        icon={
+          <EjectIcon
+            className={`h-3.5 w-3.5 transition-transform duration-150 ${collapsed ? 'rotate-90' : '-rotate-90'}`}
+          />
+        }
+        className="absolute right-0 top-1/2 translate-x-1/2 -translate-y-1/2 z-30 w-[22px] h-11 !min-h-0 !min-w-0 p-0 rounded-[3px]"
+      />
       <div className="border-b border-[#1f1f1f] bg-[#121212] shrink-0">
         <div
           className={`flex items-center h-16 ${
@@ -410,14 +446,6 @@ const PinnedNavDeck: React.FC<NavHubProps> = ({
                 onOpenTasks={onOpenTasks}
                 pinned
               />
-              <TapeDeckButton
-                size="sm"
-                onClick={onToggleCollapsed}
-                aria-label="Collapse navigation"
-                title="Collapse navigation"
-                icon={<PanelLeftClose className="h-4 w-4" />}
-                className="w-9 h-9 !min-h-0 p-0 rounded-[3px] shrink-0"
-              />
             </>
           )}
         </div>
@@ -426,16 +454,6 @@ const PinnedNavDeck: React.FC<NavHubProps> = ({
       <div className={`flex-1 min-h-0 overflow-y-auto ${collapsed ? 'py-2.5 px-1.5' : 'p-2.5'}`}>
         {collapsed ? (
           <ul className="flex flex-col items-center gap-1.5">
-            <li>
-              <TapeDeckButton
-                size="sm"
-                onClick={onToggleCollapsed}
-                aria-label="Expand navigation"
-                title="Expand navigation"
-                icon={<PanelLeftOpen className="h-4 w-4" />}
-                className="w-10 h-10 !min-h-0 p-0 rounded-[3px] shrink-0"
-              />
-            </li>
             {tree.map((node) => {
               const here = containsRoute(node, route);
               const target = firstRouteOf(node);
@@ -485,6 +503,7 @@ const PinnedNavDeck: React.FC<NavHubProps> = ({
                       expanded={expanded}
                       onToggle={toggle}
                       onGo={onNavigate}
+                      pinned
                     />
                   ))}
                 </ul>
