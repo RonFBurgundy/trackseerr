@@ -8,6 +8,7 @@ import {
   getOutlineArtistKey,
   prefersReducedMotion,
   sortAlbums,
+  albumGenreText,
   sortTracks,
   useTracksOutlineData,
   type BeforeArtistOpenInfo,
@@ -15,7 +16,6 @@ import {
   type SongSortState,
   type AlbumSortState,
 } from '@/hooks/useTracksOutlineData';
-import { formatFans } from '@/lib';
 import { FlatList, ScrubberRail, formatDateTime, isRowToggleClick, type FlatListColumn } from '@/components/lists';
 import { MonitorLed, SelectionCheckbox, StatusChip, TactileSwitch, deriveStatusLed } from '@/components/ui';
 import { getOutlineQualityBadge } from './trackFormat';
@@ -444,7 +444,7 @@ const AlbumRow: React.FC<AlbumRowProps> = React.memo(
     const trackCount = owned
       ? (album.track_file_count ?? album.track_count ?? album.total_tracks)
       : (album.track_count ?? album.total_tracks);
-    const albumGenre = genreNames(album.genres).join(', ');
+    const albumGenre = albumGenreText(album, artist.genres);
     const isExcluded = album.excluded === true;
     const monitored = resolveAlbumMonitored(album);
     const effectiveAlbum = monitored !== album.monitored ? { ...album, monitored } : album;
@@ -802,8 +802,8 @@ const ArtistAlbumsBlock: React.FC<ArtistAlbumsBlockProps> = React.memo(
     );
 
     const sortedAlbums = useMemo(
-      () => (albums === null ? null : sortAlbums(albums, albumSort)),
-      [albums, albumSort]
+      () => (albums === null ? null : sortAlbums(albums, albumSort, artist.genres)),
+      [albums, albumSort, artist.genres]
     );
 
     if (error) {
@@ -1423,9 +1423,38 @@ export const TracksOutline: React.FC<TracksOutlineProps> = ({
             align: def.align,
             truncate: true,
             render: (artist) =>
-              artist.popularity != null ? (
-                <span className="tabular-nums text-neutral-400">{formatFans(artist.popularity)}</span>
+              artist.fame != null ? (
+                <span className="tabular-nums text-neutral-400" title="Popularity score, 0 to 100">
+                  {Math.round(artist.fame)}
+                </span>
               ) : null,
+          },
+        });
+        continue;
+      }
+
+      if (colKey === 'genre') {
+        specs.push({
+          colKey,
+          trackTruncate: true,
+          renderTrack: (t) => (def.render ? def.render(t, trackColumnDeps) : null),
+          flatCol: {
+            key: sortId,
+            label: def.label,
+            sortable: true,
+            width: def.width,
+            align: def.align,
+            truncate: true,
+            render: (artist) => {
+              const names = genreNames(artist.genres);
+              if (names.length === 0) return null;
+              const shown = formatGenre(names.slice(0, 3).join(', '));
+              return (
+                <span className="text-neutral-400" title={formatGenre(names.join(', '))}>
+                  {shown}
+                </span>
+              );
+            },
           },
         });
         continue;
@@ -1439,7 +1468,7 @@ export const TracksOutline: React.FC<TracksOutlineProps> = ({
           flatCol: {
             key: sortId,
             label: def.label,
-            sortable: Boolean(mapped),
+            sortable: true,
             width: def.width,
             align: def.align,
             truncate: true,
@@ -1465,7 +1494,7 @@ export const TracksOutline: React.FC<TracksOutlineProps> = ({
         flatCol: {
           key: sortId,
           label: def.label,
-          sortable: Boolean(mapped),
+          sortable: true,
           width: def.width,
           align: def.align,
           render: () => null,

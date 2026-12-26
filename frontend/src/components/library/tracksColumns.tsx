@@ -144,6 +144,7 @@ export const TRACK_COLUMN_DEFS: ReadonlyArray<TrackColumnDef> = [
   {
     key: 'track',
     label: '#',
+    sortKey: 'track',
     width: '36px',
     align: 'right',
     render: (t) => <span className="tabular-nums text-neutral-500">{formatTrackNumber(t)}</span>,
@@ -173,12 +174,14 @@ export const TRACK_COLUMN_DEFS: ReadonlyArray<TrackColumnDef> = [
   {
     key: 'genre',
     label: 'Genre',
+    sortKey: 'genre',
     width: 'minmax(70px,0.8fr)',
     render: (t) => <span className="text-neutral-400">{formatGenre(t.genre)}</span>,
   },
   {
     key: 'format',
     label: 'Format',
+    sortKey: 'format',
     width: '84px',
     render: (t) => {
       const badge = getQualityBadge(t, undefined, t.album_collecting === true);
@@ -192,6 +195,7 @@ export const TRACK_COLUMN_DEFS: ReadonlyArray<TrackColumnDef> = [
   {
     key: 'bitrate',
     label: 'Bitrate',
+    sortKey: 'bitrate',
     width: '72px',
     align: 'right',
     render: (t) => <span className="tabular-nums text-neutral-400">{formatBitrate(t.file)}</span>,
@@ -199,6 +203,7 @@ export const TRACK_COLUMN_DEFS: ReadonlyArray<TrackColumnDef> = [
   {
     key: 'sample',
     label: 'Sample',
+    sortKey: 'sample',
     width: '88px',
     render: (t) => <span className="tabular-nums text-neutral-400">{formatSample(t.file)}</span>,
   },
@@ -217,6 +222,7 @@ export const TRACK_COLUMN_DEFS: ReadonlyArray<TrackColumnDef> = [
   {
     key: 'popularity',
     label: 'Popularity',
+    sortKey: 'popularity',
     width: '88px',
     align: 'right',
   },

@@ -172,18 +172,6 @@ function getAlbumTypeLabel(type: string): string {
   return type.charAt(0).toUpperCase() + type.slice(1);
 }
 
-export function formatFans(fans: number): string {
-  if (fans >= 1_000_000) {
-    const m = fans / 1_000_000;
-    return `${Number.isInteger(m) ? m : m.toFixed(1)}M`;
-  }
-  if (fans >= 1_000) {
-    const k = fans / 1_000;
-    return `${Number.isInteger(k) ? k : k.toFixed(1)}k`;
-  }
-  return String(fans);
-}
-
 export function libraryFilterChips(
   filters: LibraryFilters,
   tags?: ReadonlyArray<{ id: number; label: string }>
@@ -268,20 +256,20 @@ export function libraryFilterChips(
 
   if (filters.popularityMin !== null || filters.popularityMax !== null) {
     let label = '';
-    if (filters.popularityMin === null && filters.popularityMax === 10000) {
+    if (filters.popularityMin === null && filters.popularityMax === 30) {
       label = 'Hidden gems';
-    } else if (filters.popularityMin === 1000000 && filters.popularityMax === null) {
-      label = '1M+ fans';
-    } else if (filters.popularityMin === 100000 && filters.popularityMax === null) {
-      label = '100k+ fans';
-    } else if (filters.popularityMin === 10000 && filters.popularityMax === null) {
-      label = '10k+ fans';
+    } else if (filters.popularityMin === 40 && filters.popularityMax === null) {
+      label = 'Known artists';
+    } else if (filters.popularityMin === 60 && filters.popularityMax === null) {
+      label = 'Popular artists';
+    } else if (filters.popularityMin === 80 && filters.popularityMax === null) {
+      label = 'Famous artists';
     } else if (filters.popularityMin !== null && filters.popularityMax !== null) {
-      label = `${formatFans(filters.popularityMin)}–${formatFans(filters.popularityMax)} fans`;
+      label = `Popularity ${filters.popularityMin}–${filters.popularityMax}`;
     } else if (filters.popularityMin !== null) {
-      label = `${formatFans(filters.popularityMin)}+ fans`;
+      label = `Popularity ${filters.popularityMin}+`;
     } else {
-      label = `≤${formatFans(filters.popularityMax!)} fans`;
+      label = `Popularity up to ${filters.popularityMax}`;
     }
     chips.push({ key: 'popularity', label });
   }
