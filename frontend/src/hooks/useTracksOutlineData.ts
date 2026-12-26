@@ -8,6 +8,7 @@ import { useLibraryCatalog, type LibrarySortOption } from './useLibraryCatalog';
 import type { UseGroupIndexReturn } from './useGroupIndex';
 import { useLibraryInProgressView } from './useLibraryInProgress';
 import { useMonitoredOverrides } from './useMonitoredOverrides';
+import { genreNames } from '@/components/library/genres';
 import { qualityRank } from '@/components/library/trackFormat';
 import type { LibraryStatus } from '@/components/library/LibraryStatusControl';
 
@@ -26,10 +27,11 @@ export function prefersReducedMotion(): boolean {
 export const OUTLINE_ARTIST_SORT_OPTIONS: ReadonlyArray<LibrarySortOption> = [
   { key: 'name', label: 'Artist', defaultDir: 'asc' },
   { key: 'popularity', label: 'Popularity', defaultDir: 'desc' },
+  { key: 'genre', label: 'Genre', defaultDir: 'asc' },
 ];
 
 export type SortLevel = 'artist' | 'album' | 'song';
-export type AlbumSortKey = 'album' | 'year';
+export type AlbumSortKey = 'album' | 'year' | 'genre' | 'added_at';
 export type SongSortKey =
   | 'track'
   | 'title'
@@ -38,7 +40,9 @@ export type SongSortKey =
   | 'bitrate'
   | 'sample'
   | 'size_bytes'
-  | 'added_at';
+  | 'added_at'
+  | 'genre'
+  | 'year';
 
 export interface AlbumSortState {
   key: AlbumSortKey;
@@ -59,11 +63,14 @@ export const SONG_DEFAULT_DIR: Readonly<Record<SongSortKey, ListSortDir>> = {
   sample: 'desc',
   size_bytes: 'desc',
   added_at: 'desc',
+  genre: 'asc',
+  year: 'asc',
 };
 
 export const COL_TO_SORT_KEY: Readonly<Record<string, { level: SortLevel; key: string }>> = {
   artist: { level: 'artist', key: 'name' },
   popularity: { level: 'artist', key: 'popularity' },
+  genre: { level: 'artist', key: 'genre' },
   album: { level: 'album', key: 'album' },
   year: { level: 'album', key: 'year' },
   track: { level: 'song', key: 'track' },
@@ -73,11 +80,11 @@ export const COL_TO_SORT_KEY: Readonly<Record<string, { level: SortLevel; key: s
   bitrate: { level: 'song', key: 'bitrate' },
   sample: { level: 'song', key: 'sample' },
   size: { level: 'song', key: 'size_bytes' },
-  added: { level: 'song', key: 'added_at' },
+  added: { level: 'album', key: 'added_at' },
 };
 
 export function isAlbumSortKey(key: string): key is AlbumSortKey {
-  return key === 'album' || key === 'year';
+  return key === 'album' || key === 'year' || key === 'genre' || key === 'added_at';
 }
 
 export function isSongSortKey(key: string): key is SongSortKey {
@@ -89,7 +96,9 @@ export function isSongSortKey(key: string): key is SongSortKey {
     key === 'bitrate' ||
     key === 'sample' ||
     key === 'size_bytes' ||
-    key === 'added_at'
+    key === 'added_at' ||
+    key === 'genre' ||
+    key === 'year'
   );
 }
 
@@ -115,6 +124,24 @@ function compareNullableNumber(
   return dir === 'asc' ? aVal - bVal : bVal - aVal;
 }
 
+function compareNullableString(
+  a: string | null | undefined,
+  b: string | null | undefined,
+  dir: ListSortDir
+): number {
+  const aVal = a?.trim() || null;
+  const bVal = b?.trim() || null;
+  if (aVal === null && bVal === null) return 0;
+  if (aVal === null) return 1;
+  if (bVal === null) return -1;
+  return compareStrings(aVal, bVal, dir);
+}
+
+function albumTimestamp(album: AlbumItem): number | null {
+  const ts = album.created_at ? Date.parse(album.created_at) : NaN;
+  return Number.isFinite(ts) ? ts : null;
+}
+
 function albumDateKey(album: AlbumItem): string | null {
   const raw = album.release_date?.trim();
   if (raw) {
@@ -132,9 +159,27 @@ function albumDateKey(album: AlbumItem): string | null {
   return null;
 }
 
-export function sortAlbums(albums: ReadonlyArray<AlbumItem>, sort: AlbumSortState): AlbumItem[] {
+/** The album's own genre text, or the artist's genres when the album has none. */
+export function albumGenreText(album: AlbumItem, artistGenres?: string | readonly string[] | null): string {
+  const own = genreNames(album.genres);
+  return (own.length > 0 ? own : genreNames(artistGenres).slice(0, 2)).join(', ');
+}
+
+export function sortAlbums(
+  albums: ReadonlyArray<AlbumItem>,
+  sort: AlbumSortState,
+  artistGenres?: string | readonly string[] | null
+): AlbumItem[] {
   const copy = [...albums];
   copy.sort((a, b) => {
+    if (sort.key === 'genre' || sort.key === 'added_at') {
+      const cmp =
+        sort.key === 'genre'
+          ? compareNullableString(albumGenreText(a, artistGenres), albumGenreText(b, artistGenres), sort.dir)
+          : compareNullableNumber(albumTimestamp(a), albumTimestamp(b), sort.dir);
+      if (cmp !== 0) return cmp;
+      return compareStrings(a.sort_title || a.title || '', b.sort_title || b.title || '', 'asc');
+    }
     if (sort.key === 'album') {
       const titleA = a.sort_title || a.title || '';
       const titleB = b.sort_title || b.title || '';
@@ -225,6 +270,12 @@ export function sortTracks(tracks: ReadonlyArray<TrackItem>, sort: SongSortState
           b.file?.size_bytes && b.file.size_bytes > 0 ? b.file.size_bytes : null,
           sort.dir
         );
+        break;
+      case 'genre':
+        cmp = compareNullableString(a.genre, b.genre, sort.dir);
+        break;
+      case 'year':
+        cmp = 0;
         break;
       case 'added_at': {
         const tsA = a.created_at ? Date.parse(a.created_at) : NaN;
@@ -356,13 +407,20 @@ export function sortSearchArtists(
   const copy = [...groups];
   copy.sort((a, b) => {
     if (sortKey === 'popularity') {
-      const cmp = compareNullableNumber(a.artist.popularity, b.artist.popularity, sortDir);
+      const cmp = compareNullableNumber(a.artist.fame, b.artist.fame, sortDir);
+      if (cmp !== 0) return cmp;
+    } else if (sortKey === 'genre') {
+      const cmp = compareNullableString(
+        genreNames(a.artist.genres).join(', '),
+        genreNames(b.artist.genres).join(', '),
+        sortDir
+      );
       if (cmp !== 0) return cmp;
     }
     return compareStrings(
       a.artist.sort_name || a.artist.name || '',
       b.artist.sort_name || b.artist.name || '',
-      sortDir
+      sortKey === 'name' ? sortDir : 'asc'
     );
   });
   return copy;
@@ -1273,7 +1331,7 @@ export function useTracksOutlineData(options: UseTracksOutlineDataOptions): UseT
 
   const handleSortChange = useCallback(
     (key: string): void => {
-      if (key === 'name' || key === 'popularity') {
+      if (key === 'name' || key === 'popularity' || key === 'genre') {
         const nextDir: ListSortDir =
           activeLevel === 'artist' && artistSortKey === key
             ? artistSortDir === 'asc'
@@ -1285,7 +1343,31 @@ export function useTracksOutlineData(options: UseTracksOutlineDataOptions): UseT
         if (artistSortKey !== key || artistSortDir !== nextDir) {
           changeSort(key, nextDir);
         }
+        // Genre sorts every level together; other artist sorts clear a genre sort below them.
+        setAlbumSort((prev) =>
+          key === 'genre'
+            ? { key: 'genre', dir: nextDir }
+            : prev.key === 'genre'
+              ? { key: 'year', dir: 'asc' }
+              : prev
+        );
+        setSongSort((prev) =>
+          key === 'genre'
+            ? { key: 'genre', dir: nextDir }
+            : prev.key === 'genre'
+              ? { key: 'track', dir: 'asc' }
+              : prev
+        );
         setActiveLevel('artist');
+        return;
+      }
+
+      if (key === 'added_at') {
+        const nextDir: ListSortDir =
+          activeLevel === 'album' && albumSort.key === key ? (albumSort.dir === 'asc' ? 'desc' : 'asc') : 'desc';
+        setAlbumSort({ key, dir: nextDir });
+        setSongSort({ key, dir: nextDir });
+        setActiveLevel('album');
         return;
       }
 
@@ -1296,6 +1378,8 @@ export function useTracksOutlineData(options: UseTracksOutlineDataOptions): UseT
           }
           return { key, dir: 'asc' };
         });
+        // Song year equals album year, so songs just follow album order.
+        setSongSort({ key: 'track', dir: 'asc' });
         setActiveLevel('album');
         return;
       }
@@ -1310,7 +1394,7 @@ export function useTracksOutlineData(options: UseTracksOutlineDataOptions): UseT
         setActiveLevel('song');
       }
     },
-    [activeLevel, artistSortKey, artistSortDir, changeSort]
+    [activeLevel, albumSort, artistSortKey, artistSortDir, changeSort]
   );
 
   return {
