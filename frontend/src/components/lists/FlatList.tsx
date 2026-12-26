@@ -6,7 +6,7 @@ import type { ListKey, VirtualPagedList } from '@/hooks/useVirtualPagedList';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useStickyFits } from '@/hooks/useStickyFits';
 import { useFillViewportHeight } from '@/hooks/useFillViewportHeight';
-import { OPEN_TEXT_CLASS, SelectionCheckbox, TapeDeckButton, type OverflowMenuItem } from '@/components/ui';
+import { OPEN_TEXT_CLASS, SelectionCheckbox, TabStrip, TapeDeckButton, type OverflowMenuItem } from '@/components/ui';
 import { ListViewportContext, type ListViewport } from './ListViewportContext';
 import { ListErrorBar, ListStates } from './ListStates';
 import { cancelJumpsOnUserScroll, createScrollJumper } from './scrollJump';
@@ -684,9 +684,9 @@ export function FlatList<T>({
 
               {/* Sort bar (all viewports when layout="card", below lg when layout="table") */}
               {(!hideMobileSortBar || selectable) && (
-              <div className={`${layout === 'card' ? 'flex' : 'lg:hidden flex'} items-center gap-1.5 overflow-x-auto px-2 py-1.5 bg-[#121212] border-b border-[#2a2a2a]`}>
+              <div className={`${layout === 'card' ? 'flex' : 'lg:hidden flex'} items-center gap-2 px-2 ${density === 'compact' ? 'py-1' : 'py-2'} bg-[#121212] border-b border-[#2a2a2a]`}>
                 {selectable && (
-                  <div className="flex items-center gap-1.5 text-micro uppercase font-mono text-neutral-400 shrink-0 min-h-[36px] pr-2">
+                  <div className="flex items-center gap-1.5 text-micro uppercase font-mono text-neutral-400 shrink-0 min-h-[36px] pr-1">
                     <SelectionCheckbox
                       inline
                       name="select-all-loaded"
@@ -698,22 +698,25 @@ export function FlatList<T>({
                     <span>All</span>
                   </div>
                 )}
-                {!hideMobileSortBar &&
-                  columns
-                  .filter((c) => c.sortable)
-                  .map((col) => (
-                    <TapeDeckButton
-                      key={col.key}
-                      size="sm"
-                      active={col.key === sortKey}
-                      onClick={() => handleSort(col)}
-                      className="shrink-0 whitespace-nowrap"
-                      aria-label={`Sort by ${col.label}`}
-                      icon={sortIndicator(col)}
-                    >
-                      {col.label}
-                    </TapeDeckButton>
-                  ))}
+                {!hideMobileSortBar && columns.some((c) => c.sortable) && (
+                  <TabStrip aria-label="Sort by" className="min-w-0 flex-1">
+                    {columns
+                      .filter((c) => c.sortable)
+                      .map((col) => (
+                        <TapeDeckButton
+                          key={col.key}
+                          size="sm"
+                          active={col.key === sortKey}
+                          onClick={() => handleSort(col)}
+                          className="shrink-0 whitespace-nowrap"
+                          aria-label={`Sort by ${col.label}`}
+                          icon={sortIndicator(col)}
+                        >
+                          {col.label}
+                        </TapeDeckButton>
+                      ))}
+                  </TabStrip>
+                )}
               </div>
               )}
             </div>

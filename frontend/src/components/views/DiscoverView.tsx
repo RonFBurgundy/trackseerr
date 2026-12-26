@@ -29,6 +29,7 @@ import { errorMessage } from '@/services/apiClient';
 import {
   SearchBar,
   CassetteLoader,
+  TabStrip,
   TapeDeckButton,
   ToastBanner,
 } from '@/components/ui';
@@ -309,7 +310,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             className="flex-1 min-w-0"
           />
           {discovery.category === 'feed' && !route.forMeRow && (
-            <div className="flex shrink-0 items-stretch gap-1.5" role="group" aria-label="Discover view">
+            <TabStrip aria-label="Discover view" className="shrink-0">
               {VIEW_OPTIONS.map((opt) => (
                 <TapeDeckButton
                   key={opt.id}
@@ -321,7 +322,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                   {opt.label}
                 </TapeDeckButton>
               ))}
-            </div>
+            </TabStrip>
           )}
         </div>
       }

@@ -3,7 +3,7 @@ import { Trash2 } from 'lucide-react';
 import type { ExclusionItem } from '@/services/exclusionsService';
 import { useExclusions, getExclusionKey } from '@/hooks/useExclusions';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
-import { ConfirmDangerButton, SearchBar, StatusChip, TapeDeckButton, type OverflowMenuItem } from '@/components/ui';
+import { ConfirmDangerButton, SearchBar, StatusChip, TabStrip, TapeDeckButton, type OverflowMenuItem } from '@/components/ui';
 import { FlatList, ListPanel, formatDateTime, orDash, type FlatListColumn } from '@/components/lists';
 import type { ActivityPanelProps } from './ActivityQueuePanel';
 
@@ -152,7 +152,7 @@ export const ActivityExclusionsPanel: React.FC<ActivityPanelProps> = ({ onToast 
 
   const toolbar = (
     <div className="flex flex-wrap items-center gap-2">
-      <div role="group" aria-label="Filter exclusions by scope" className="tape-transport-bay flex items-center gap-1">
+      <TabStrip aria-label="Filter exclusions by scope">
         {SCOPES.map((s) => (
           <TapeDeckButton
             key={s.value}
@@ -163,7 +163,7 @@ export const ActivityExclusionsPanel: React.FC<ActivityPanelProps> = ({ onToast 
             {s.label}
           </TapeDeckButton>
         ))}
-      </div>
+      </TabStrip>
       <div className="w-36 sm:w-56">
         <SearchBar
           value={search}

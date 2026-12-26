@@ -414,7 +414,7 @@ export const ManualSearchModal: React.FC<ManualSearchModalProps> = ({ target, on
               <span className="text-xs font-mono text-neutral-400 mr-auto" aria-live="polite">
                 {search.loading ? 'Searching' : `${search.results.length} of ${search.total} releases`}
               </span>
-              <div role="group" aria-label="Filter releases" className="tape-transport-bay flex items-center gap-1">
+              <TabStrip aria-label="Filter releases">
                 {FILTERS.map((f) => (
                   <TapeDeckButton
                     key={f.value}
@@ -425,7 +425,7 @@ export const ManualSearchModal: React.FC<ManualSearchModalProps> = ({ target, on
                     {f.label}
                   </TapeDeckButton>
                 ))}
-              </div>
+              </TabStrip>
               <label htmlFor={sortId} className="sr-only">
                 Sort releases
               </label>

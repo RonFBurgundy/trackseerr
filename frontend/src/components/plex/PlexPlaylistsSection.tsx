@@ -24,7 +24,7 @@ export const PlexPlaylistsSection: React.FC<PlexPlaylistsSectionProps> = ({ isAd
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
-        <TabStrip fill>
+        <TabStrip fill aria-label="Plex sections">
           <TapeDeckButton size="sm" active={subTab === 'playlists'} onClick={() => setSubTab('playlists')}>
             Playlists
           </TapeDeckButton>

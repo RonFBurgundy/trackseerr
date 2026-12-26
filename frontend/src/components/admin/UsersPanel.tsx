@@ -84,7 +84,7 @@ export const UsersPanel: React.FC<UsersPanelProps> = ({ adminHook, currentUserId
   return (
     <div className="space-y-4">
       <div className="flex items-stretch justify-between gap-2 sm:gap-3">
-        <TabStrip className="min-w-0 flex-1 sm:flex-none" fill>
+        <TabStrip aria-label="User management sections" className="min-w-0 flex-1 sm:flex-none" fill>
           <TapeDeckButton size="sm" active={section === 'users'} onClick={() => setSection('users')}>
             Users
           </TapeDeckButton>
@@ -132,7 +132,7 @@ export const UsersPanel: React.FC<UsersPanelProps> = ({ adminHook, currentUserId
               <SearchBar value={search} onChange={setSearch} placeholder="Search users..." />
             </div>
             <div className="flex flex-col sm:flex-row gap-2 sm:gap-3">
-              <TabStrip fill>
+              <TabStrip fill aria-label="Filter users by auth type">
                 {(['all', 'plex', 'local', 'jellyfin'] as const).map((t) => (
                   <TapeDeckButton
                     key={t}
@@ -144,7 +144,7 @@ export const UsersPanel: React.FC<UsersPanelProps> = ({ adminHook, currentUserId
                   </TapeDeckButton>
                 ))}
               </TabStrip>
-              <TabStrip fill>
+              <TabStrip fill aria-label="Filter users by status">
                 {(['all', 'active', 'disabled'] as const).map((s) => (
                   <TapeDeckButton
                     key={s}
