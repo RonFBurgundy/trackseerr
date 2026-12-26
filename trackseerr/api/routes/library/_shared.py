@@ -705,7 +705,7 @@ def _unlink_library_file(db: Database, file_row: dict[str, Any]) -> Optional[str
         result = dispose_for_settings(mm, library_root, path, _client_roots(db, mm))
     except OSError as exc:
         logger.warning("Failed to delete file %s from disk: %s", path, exc)
-        return f"Could not remove the file: {exc}"
+        return "Could not remove the file. See the log for details."
     if result.status == "kept":
         logger.warning("Kept %s on disk: %s", path, result.reason)
         return str(result.reason or "Kept on disk")

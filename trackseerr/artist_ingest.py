@@ -279,8 +279,9 @@ def ingest_artist_native(
     root_folder_str = root_folder or mm.get("root_folder_path") or "/music"
     if root_folder:
         from trackseerr.api.routes.library._shared import validate_media_path
-        validate_media_path(root_folder, db=db)
-    root_path = Path(root_folder_str).resolve()
+        root_path = validate_media_path(root_folder, db=db)
+    else:
+        root_path = Path(root_folder_str).resolve()
     artist_component = sanitize_component(artist_name)
     artist_folder_path = (root_path / artist_component).resolve()
     if not artist_folder_path.is_relative_to(root_path):

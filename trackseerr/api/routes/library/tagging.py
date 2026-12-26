@@ -658,7 +658,8 @@ def apply_renames(db: Database, file_ids: list[str], media_server: Any = None) -
             try:
                 new_path = rename_library_file(db, f, track, media_settings, root_dir)
             except ValueError as exc:
-                errors.append(str(exc))
+                logger.warning("Rename of file ID %s refused: %s", fid, safe_exc(exc, (ValueError,)))
+                errors.append(f"Could not rename file '{fid}'. See the log for details.")
                 continue
 
             if new_path is None:
@@ -670,7 +671,7 @@ def apply_renames(db: Database, file_ids: list[str], media_server: Any = None) -
 
         except Exception as exc:
             logger.exception("Failed to rename file ID %s: %s", fid, redact_text(str(exc)))
-            errors.append(f"Error renaming file '{fid}': {redact_text(str(exc))}")
+            errors.append(f"Could not rename file '{fid}'. See the log for details.")
 
     request_library_refresh(
         as_media_server(media_server),

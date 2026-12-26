@@ -943,7 +943,7 @@ def _commit_manual_import_with_provenance(
             run.results.append({
                 "source_path": source_str,
                 "status": "failed",
-                "error": redact_text(str(exc)),
+                "error": "Could not import this file. See the log for details.",
             })
 
     if body.issue_id and (run.replaced_retired or run.replaced_kept):
