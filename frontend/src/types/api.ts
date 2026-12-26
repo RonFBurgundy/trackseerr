@@ -16042,6 +16042,10 @@ export interface components {
             messages: string[];
             /** Needs Manual Import */
             needs_manual_import: boolean;
+            /** Pack File */
+            pack_file?: string | null;
+            /** Pack Title */
+            pack_title?: string | null;
             /** Peer */
             peer?: string | null;
             /** Progress */

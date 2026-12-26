@@ -8,6 +8,7 @@ than failing the whole page. Free text that originates in a client (Lidarr/downl
 ``redact_text`` before it leaves this module.
 """
 
+import json
 import logging
 import os
 import re
@@ -185,6 +186,37 @@ def _blocklist_guid(row: dict[str, Any]) -> str:
     return str(row["id"])
 
 
+_PACK_TITLE_RE = re.compile(r"\(in pack: (.+)\)$")
+
+
+def _extract_pack_title(title: Optional[str]) -> Optional[str]:
+    if not title:
+        return None
+    match = _PACK_TITLE_RE.search(title)
+    return match.group(1) if match else None
+
+
+def _extract_pack_file(raw_selected: Any) -> Optional[str]:
+    if not raw_selected:
+        return None
+    selected = raw_selected
+    if isinstance(raw_selected, str):
+        try:
+            selected = json.loads(raw_selected)
+        except (ValueError, TypeError) as exc:
+            logger.debug("Failed to parse selected_files: %s", exc)
+            return None
+    if not isinstance(selected, list) or not selected:
+        return None
+    first = selected[0]
+    if not isinstance(first, dict):
+        return None
+    path = first.get("path")
+    if not isinstance(path, str) or not path:
+        return None
+    return os.path.basename(path.replace("\\", "/")) or None
+
+
 def native_queue_record(
     row: dict[str, Any], now: datetime, media_settings: Optional[dict[str, Any]] = None
 ) -> dict[str, Any]:
@@ -219,6 +251,8 @@ def native_queue_record(
         "needs_manual_import": bool(unmatched),
         "unmatched_count": len(unmatched),
         "seeding": native_seeding(row, media_settings),
+        "pack_title": _extract_pack_title(row.get("title")),
+        "pack_file": _extract_pack_file(row.get("selected_files")),
         **_soulseek_details(row),
     }
 

@@ -130,3 +130,37 @@ def test_queue_record_marks_seeding_shared_with_pack():
     )
     assert pack_rec["seeding"]["shared_with_pack"] is True
     assert whole_rec["seeding"]["shared_with_pack"] is False
+
+
+def test_queue_record_pack_title_and_file():
+    now = datetime.now(timezone.utc)
+    row = {
+        "id": "dl-pack-detail",
+        "artist": "Prince",
+        "title": "Prince - 1999 [MP3] (in pack: Essentials Pack - Part 2 0f 4 - Various Artists (MP3))",
+        "status": "downloading",
+        "protocol": "torrent",
+        "progress": 50.0,
+        "size_bytes": 10_000_000,
+        "selected_files": '[{"file_index": 7, "path": "Essentials/Prince - 1999.mp3"}]',
+    }
+    rec = native_queue_record(row, now)
+    assert rec["pack_title"] == "Essentials Pack - Part 2 0f 4 - Various Artists (MP3)"
+    assert rec["pack_file"] == "Prince - 1999.mp3"
+
+
+def test_queue_record_without_pack_has_no_pack_fields():
+    now = datetime.now(timezone.utc)
+    row = {
+        "id": "dl-whole-detail",
+        "artist": "Prince",
+        "title": "Prince - 1999 [FLAC]",
+        "status": "downloading",
+        "protocol": "torrent",
+        "progress": 50.0,
+        "size_bytes": 10_000_000,
+        "selected_files": None,
+    }
+    rec = native_queue_record(row, now)
+    assert rec["pack_title"] is None
+    assert rec["pack_file"] is None
