@@ -659,7 +659,7 @@ def apply_renames(db: Database, file_ids: list[str], media_server: Any = None) -
                 new_path = rename_library_file(db, f, track, media_settings, root_dir)
             except ValueError as exc:
                 logger.warning("Rename of file ID %s refused: %s", fid, safe_exc(exc, (ValueError,)))
-                errors.append(f"Could not rename file '{fid}'. See the log for details.")
+                errors.append(str(exc))
                 continue
 
             if new_path is None:

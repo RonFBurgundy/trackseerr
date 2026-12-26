@@ -937,6 +937,11 @@ def _commit_manual_import_with_provenance(
 
         try:
             _commit_one_item(run, item)
+        except ValueError as exc:
+            # Our own plain-English validation messages are safe to show.
+            logger.warning("Import of %s refused: %s", source_str, redact_text(str(exc)))
+            run.failed_count += 1
+            run.results.append({"source_path": source_str, "status": "failed", "error": str(exc)})
         except Exception as exc:
             logger.exception("Failed to import %s: %s", source_str, redact_text(str(exc)))
             run.failed_count += 1

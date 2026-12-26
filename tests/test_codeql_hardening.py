@@ -82,7 +82,7 @@ def test_rename_error_response_hides_exception_text():
 
     with patch.object(tagging, "validate_media_path", return_value=MagicMock(exists=lambda: True, is_file=lambda: True)), patch.object(
         tagging, "_is_cosmetic_move", return_value=True
-    ), patch.object(tagging, "rename_library_file", side_effect=ValueError(SECRET)), patch.object(
+    ), patch.object(tagging, "rename_library_file", side_effect=RuntimeError(SECRET)), patch.object(
         tagging, "request_library_refresh"
     ):
         db.get_library_track.return_value = {"id": "t1"}
