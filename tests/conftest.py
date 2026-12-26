@@ -512,7 +512,7 @@ def _stub_featured_covers_by_default(request, monkeypatch):
         yield
 
 
-_BANNED_HOSTS = ("musicbrainz.org", "brainzmash.cc", "api.deezer.com", "deezer.com", "coverartarchive.org", "itunes.apple.com", "listenbrainz.org")
+_BANNED_HOSTS = ("audioscrobbler.com", "musicbrainz.org", "brainzmash.cc", "api.deezer.com", "deezer.com", "coverartarchive.org", "itunes.apple.com", "listenbrainz.org")
 _real_getaddrinfo = socket.getaddrinfo
 _network_violations: list[str] = []
 

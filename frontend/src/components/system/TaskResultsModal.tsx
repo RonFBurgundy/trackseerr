@@ -27,6 +27,14 @@ export function resultSummary(taskId: string, result: TaskLastResult): string {
   if (result.not_looked_up > 0) {
     parts.push(`${fmt(result.not_looked_up)} not looked up yet (run again to continue)`);
   }
+  const sources: Array<[number | undefined, string]> = [
+    [result.from_albums, 'filled from album genres'],
+    [result.from_files, 'from file tags'],
+    [result.from_lastfm, 'from Last.fm'],
+  ];
+  for (const [count, label] of sources) {
+    if (count) parts.push(`${fmt(count)} ${label}`);
+  }
   return parts.join(', ');
 }
 

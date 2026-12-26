@@ -2,7 +2,8 @@
 
 Older artist rows hold genres polluted with free-text tags. This recomputes the genres of every owned artist that has
 an MBID (owned artists without one only get their stored genres filtered to real genres, with no lookups) with the one stored-genre rule (``artist_genres.genres_to_store``: the top five official genres, else the top
-five tags that are known genres, else the current genres filtered to known ones, else leave the artist alone). Cached MusicBrainz details are free; uncached ones are
+five tags that are known genres, else the current genres filtered to known ones, else leave the artist alone). An artist that rule leaves without genres gets them from the first fallback source that has some
+(``genre_sources``: MusicBrainz album genres, genre tags in its files, Last.fm top tags). Cached MusicBrainz details are free; uncached ones are
 looked up live, at most ``REBUILD_LOOKUP_BUDGET`` per run, and artists past the budget are left for the next run (the
 lookups already made are cached, so a second run continues where the first stopped). Hand-added artist tags are a
 separate field and are never touched. A dry run changes nothing and reports what would change. Safe to run twice.
@@ -22,6 +23,7 @@ import requests
 from trackseerr.artist_fame import FameBudget
 from trackseerr.artist_genre_fill import OWNED_SQL, artist_details_within_budget
 from trackseerr.artist_genres import genres_text_to_store
+from trackseerr.genre_sources import SOURCE_LABELS, fallback_genres_with_source
 from trackseerr.mb_metadata_store import get_shared_enricher
 from trackseerr.playlist_policy import SMART_KIND, SMART_SERVICE
 from trackseerr.read_only import is_read_only, log_blocked
@@ -53,19 +55,20 @@ def _owned_artists(db: Any) -> list[tuple[str, str, str, str]]:
 
 
 def _unlinked_owned_artists(db: Any) -> list[tuple[str, str, str]]:
-    """``(id, name, current genres)`` of owned artists that have no MBID and still hold genres."""
+    """``(id, name, current genres)`` of owned artists that have no MBID (with or without genres)."""
     with db._lock:
         rows = db.conn.execute(
             "SELECT a.id, a.name, COALESCE(a.genres, '') FROM library_artists a"
             " WHERE EXISTS (SELECT 1 FROM library_tracks t WHERE t.artist_id = a.id AND +t.has_file = 1)"
-            " AND (a.mbid IS NULL OR TRIM(a.mbid) = '') AND TRIM(COALESCE(a.genres, '')) != ''"
+            " AND (a.mbid IS NULL OR TRIM(a.mbid) = '')"
         ).fetchall()
     return [(str(r[0]), str(r[1] or ""), str(r[2]).strip()) for r in rows]
 
 
 def _tally(out: dict[str, Any], overrides: dict[str, str], artist_id: str, name: str, current: str,
-           new_text: Optional[str]) -> None:
-    """Count one artist's outcome and queue its new genres when they differ."""
+           new_text: Optional[str], source: Optional[str] = None) -> None:
+    """Count one artist's outcome and queue its new genres when they differ. ``source`` names the fallback source
+    (albums, files, lastfm) the genres came from, if any."""
     if new_text is None:
         out["no_data"] += 1
     elif new_text == current:
@@ -73,8 +76,27 @@ def _tally(out: dict[str, Any], overrides: dict[str, str], artist_id: str, name:
     else:
         out["changed"] += 1
         overrides[artist_id] = new_text
+        if source:
+            out[f"from_{source}"] += 1
         if len(out["examples"]) < EXAMPLE_LIMIT:
-            out["examples"].append({"artist": name, "before": current, "after": new_text})
+            shown = f"{new_text} (from {SOURCE_LABELS[source]})" if source else new_text
+            out["examples"].append({"artist": name, "before": current, "after": shown})
+
+
+def _rule_or_fallback(
+    db: Any, enricher: Any, budget: FameBudget, artist: dict[str, str], details: Optional[dict[str, Any]], current: str
+) -> tuple[Optional[str], Optional[str]]:
+    """``(new genres text, fallback source)``: the stored-genre rule first; when it finds nothing, the first fallback
+    source (album genres, file tags, Last.fm) that has genres."""
+    text = genres_text_to_store(details, current)
+    if text is not None:
+        return text, None
+    try:
+        found, source = fallback_genres_with_source(db, artist, budget, enricher)
+    except _REBUILD_ERRORS as exc:
+        logger.warning("Artist genre rebuild: fallback failed for %s: %s", artist["name"], safe_exc(exc))
+        return None, None
+    return (", ".join(found), source) if found else (None, None)
 
 
 def _present_genre_keys(db: Any, overrides: dict[str, str]) -> set[str]:
@@ -118,8 +140,16 @@ def _summary(out: dict[str, Any]) -> str:
     verb = "would change" if out["dry_run"] else "changed"
     text = (
         f"{'Dry run: ' if out['dry_run'] else ''}{verb} {out['changed']}, unchanged {out['unchanged']}, "
-        f"no MusicBrainz genre data {out['no_data']}"
+        f"no genre data {out['no_data']}"
     )
+    from_parts = [
+        f"{out[k]} {label}"
+        for k, label in (("from_albums", "from album genres"), ("from_files", "from file tags"),
+                         ("from_lastfm", "from Last.fm"))
+        if out[k]
+    ]
+    if from_parts:
+        text += f" ({', '.join(from_parts)})"
     if out["not_looked_up"]:
         text += f", {out['not_looked_up']} not looked up yet (run again to continue)"
     if out["examples"]:
@@ -142,6 +172,7 @@ def run_rebuild(
     that would lose a genre, and writes nothing."""
     out: dict[str, Any] = {
         "changed": 0, "unchanged": 0, "no_data": 0, "not_looked_up": 0, "examined": 0,
+        "from_albums": 0, "from_files": 0, "from_lastfm": 0,
         "dry_run": dry_run, "examples": [], "collections": [], "message": "",
     }
     if is_read_only():
@@ -164,12 +195,16 @@ def run_rebuild(
         if not looked_up:
             out["not_looked_up"] += 1
             continue
-        _tally(out, overrides, artist_id, name, current, genres_text_to_store(details, current))
+        artist = {"id": artist_id, "name": name, "mbid": mbid}
+        text, source = _rule_or_fallback(db, enricher, budget, artist, details, current)
+        _tally(out, overrides, artist_id, name, current, text, source)
     for artist_id, name, current in _unlinked_owned_artists(db):
         if should_stop is not None and should_stop():
             break
         out["examined"] += 1
-        _tally(out, overrides, artist_id, name, current, genres_text_to_store({}, current))
+        artist = {"id": artist_id, "name": name, "mbid": ""}
+        text, source = _rule_or_fallback(db, enricher, budget, artist, {}, current)
+        _tally(out, overrides, artist_id, name, current, text, source)
     if overrides and not dry_run:
         _write(db, overrides)
     out["collections"] = _collections_losing_genres(db, overrides if dry_run else {})
@@ -214,7 +249,10 @@ def last_result() -> Optional[dict[str, Any]]:
         "changed": int(result.get("changed") or 0),
         "unchanged": int(result.get("unchanged") or 0),
         "unresolved": int(result.get("no_data") or 0),
-        "unresolved_label": "with no MusicBrainz data",
+        "unresolved_label": "with no genre data",
+        "from_albums": int(result.get("from_albums") or 0),
+        "from_files": int(result.get("from_files") or 0),
+        "from_lastfm": int(result.get("from_lastfm") or 0),
         "not_looked_up": int(result.get("not_looked_up") or 0),
         "examples": [
             {"name": str(e.get("artist") or ""), "before": str(e.get("before") or ""), "after": str(e.get("after") or "")}

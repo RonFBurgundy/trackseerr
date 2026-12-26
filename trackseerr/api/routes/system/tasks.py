@@ -111,6 +111,9 @@ class TaskLastResult(ApiModel):
     unresolved: int = 0
     unresolved_label: str = ""
     not_looked_up: int = 0
+    from_albums: int = 0  # genre rebuild: artists filled from their album genres
+    from_files: int = 0  # genre rebuild: artists filled from genre tags in their files
+    from_lastfm: int = 0  # genre rebuild: artists filled from Last.fm top tags
     examples: list[TaskResultExample] = []
     collections: list[str] = []  # smart collections left with a genre nobody has (genre rebuild only)
     has_collections: bool = False

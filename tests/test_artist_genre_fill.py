@@ -27,8 +27,12 @@ class FakeEnricher:
         self.live = live or {}
         self.live_calls: list[str] = []
 
+    def get_artist_release_group_genres(self, mbid: str, force: bool = False) -> Any:
+        return []
+
     def _lookup(self, key: str) -> tuple[bool, Any]:
-        assert key.startswith("artist_details:v5:")
+        if not key.startswith("artist_details:v5:"):
+            return False, None  # fallback-source caches (album genres, Last.fm): nothing cached
         mbid = key.rsplit(":", 1)[-1]
         return (mbid in self.details, self.details.get(mbid))
 
