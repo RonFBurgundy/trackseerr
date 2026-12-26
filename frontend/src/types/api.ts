@@ -17939,6 +17939,21 @@ export interface components {
             /** Finished At */
             finished_at?: string | null;
             /**
+             * From Albums
+             * @default 0
+             */
+            from_albums: number;
+            /**
+             * From Files
+             * @default 0
+             */
+            from_files: number;
+            /**
+             * From Lastfm
+             * @default 0
+             */
+            from_lastfm: number;
+            /**
              * Has Collections
              * @default false
              */

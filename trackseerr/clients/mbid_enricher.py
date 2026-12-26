@@ -683,6 +683,7 @@ def split_artist_genres(genres: Any, tags: Any) -> tuple[list[str], list[str], l
 
 
 ARTIST_DETAILS_KEY = "artist_details:v5:"
+ARTIST_RG_GENRES_KEY = "artist_rg_genres:v1:"
 
 
 def unpack_artist_entry(data: Any) -> tuple[Optional[str], Optional[int]]:
@@ -1741,6 +1742,39 @@ class MbidEnricherClient:
             self._set_cached(cache_key, None)
             return None
         return data
+
+    def get_artist_release_group_genres(self, mbid: str, force: bool = False) -> Optional[list[dict[str, Any]]]:
+        """Genres MusicBrainz holds on an artist's release groups (one browse request, up to 100 groups), as
+        ``[{"name", "count"}]`` with each genre's votes summed across the groups, most votes first (ties by name).
+        Cached under ``artist_rg_genres:v1:<mbid>``; ``[]`` when the groups carry no genres, None when the request
+        failed (nothing is cached then)."""
+        clean = str(mbid or "").strip()
+        if not clean:
+            return None
+        if self._store is not None:
+            clean = self._store.resolve_redirect(clean)
+        cache_key = f"{ARTIST_RG_GENRES_KEY}{clean.lower()}"
+        hit, cached = self._lookup(cache_key, force=force)
+        if hit:
+            return cached if isinstance(cached, list) else None
+        params = {"artist": clean, "inc": "genres", "limit": 100, "fmt": "json"}
+        try:
+            resp = self._request(f"{self.base_url}/ws/2/release-group", params=params)
+            data = resp.json() if resp is not None and resp.status_code == 200 else None
+        except (requests.RequestException, ValueError) as exc:
+            logger.warning("MbidEnricherClient: release group genres failed for '%s': %s", clean, exc)
+            return None
+        if not isinstance(data, dict):
+            return None
+        totals: dict[str, int] = {}
+        for group in data.get("release-groups") or []:
+            for genre in (group.get("genres") or []) if isinstance(group, dict) else []:
+                name = str(genre.get("name") or "").strip() if isinstance(genre, dict) else ""
+                if name:
+                    totals[name] = totals.get(name, 0) + max(0, int(genre.get("count") or 0))
+        result = [{"name": n, "count": c} for n, c in sorted(totals.items(), key=lambda kv: (-kv[1], kv[0]))]
+        self._remember(cache_key, "artist_rg_genres", result)
+        return result
 
     def get_release_group_store_urls(self, rg_mbid: str, force: bool = False) -> list[str]:
         """Return deduplicated purchase/free-download URLs across releases of a release group."""

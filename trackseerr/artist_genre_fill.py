@@ -1,4 +1,4 @@
-"""Fills owned artists' empty genres from MusicBrainz details and stores their fame (popularity) score."""
+"""Fills owned artists' empty genres from MusicBrainz details (or album, file-tag and Last.fm fallbacks) and stores their fame (popularity) score."""
 
 import logging
 import sqlite3
@@ -9,6 +9,7 @@ import requests
 from trackseerr.artist_fame import FameBudget, fame
 from trackseerr.artist_genres import genres_to_store
 from trackseerr.clients.mbid_enricher import ARTIST_DETAILS_KEY
+from trackseerr.genre_sources import SOURCE_ALBUMS, SOURCE_FILES, SOURCE_LASTFM, fallback_genres_with_source
 from trackseerr.mb_metadata_store import get_shared_enricher
 
 logger = logging.getLogger(__name__)
@@ -21,6 +22,9 @@ OWNED_SQL = (
     "EXISTS (SELECT 1 FROM library_tracks t WHERE t.artist_id = a.id AND +t.has_file = 1)"
     " AND a.mbid IS NOT NULL AND TRIM(a.mbid) != ''"
 )
+
+
+OWNED_ANY_SQL = "EXISTS (SELECT 1 FROM library_tracks t WHERE t.artist_id = a.id AND +t.has_file = 1)"
 
 
 def _owned_rows(db: Any, extra: str = "") -> list[tuple[str, str]]:
@@ -46,37 +50,73 @@ def artist_details_within_budget(
     return (found if isinstance(found, dict) else None), True
 
 
-def fill_artist_genres(db: Any, should_stop: Optional[Callable[[], bool]] = None) -> int:
-    """Writes up to five MusicBrainz genres onto owned artists whose genres are empty (cached details first, then
-    up to ``GENRE_LOOKUP_BUDGET`` live lookups a run). Never overwrites; safe to run twice. Returns how many artists
-    were filled."""
+def _empty_owned_artists(db: Any) -> list[dict[str, str]]:
+    """Owned artists (with or without an MBID) whose genres are empty, as ``{id, name, mbid}``."""
+    with db._lock:
+        rows = db.conn.execute(
+            f"SELECT a.id, a.name, COALESCE(a.mbid, '') FROM library_artists a WHERE {OWNED_ANY_SQL}"
+            " AND TRIM(COALESCE(a.genres, '')) = ''"
+        ).fetchall()
+    return [{"id": str(r[0]), "name": str(r[1] or ""), "mbid": str(r[2]).strip()} for r in rows]
+
+
+def _store_empty_genres(db: Any, artist_id: str, genres: list[str]) -> int:
+    with db._lock:
+        cur = db.conn.execute(
+            "UPDATE library_artists SET genres = ?, updated_at = CURRENT_TIMESTAMP "
+            "WHERE id = ? AND TRIM(COALESCE(genres, '')) = ''",
+            (", ".join(genres), artist_id),
+        )
+        db.conn.commit()
+    return cur.rowcount
+
+
+def _fill_one(db: Any, enricher: Any, artist: dict[str, str], budget: FameBudget) -> tuple[int, Optional[str]]:
+    """Fills one empty artist: MusicBrainz genres first, then the fallback sources. ``(rows written, source)`` where
+    source is None for the MusicBrainz rule."""
+    source: Optional[str] = None
+    genres: list[str] = []
+    if artist["mbid"]:
+        details, _looked_up = artist_details_within_budget(enricher, artist["mbid"], budget)
+        genres = genres_to_store(details)
+    if not genres:
+        genres, source = fallback_genres_with_source(db, artist, budget, enricher)
+    if not genres:
+        return 0, None
+    return _store_empty_genres(db, artist["id"], genres), source
+
+
+def fill_artist_genres_detailed(db: Any, should_stop: Optional[Callable[[], bool]] = None) -> dict[str, int]:
+    """Writes up to five genres onto owned artists whose genres are empty: MusicBrainz's own first (cached details
+    free, then live lookups), else the artist's album genres, its file tags, or Last.fm. At most
+    ``GENRE_LOOKUP_BUDGET`` live lookups a run. Never overwrites; safe to run twice. Returns ``filled`` plus how many
+    of those came from ``from_albums``, ``from_files`` and ``from_lastfm``."""
+    counts = {"filled": 0, "from_albums": 0, "from_files": 0, "from_lastfm": 0}
     try:
-        candidates = _owned_rows(db, " AND TRIM(COALESCE(a.genres, '')) = ''")
+        candidates = _empty_owned_artists(db)
         enricher = get_shared_enricher(db) if candidates else None
     except (sqlite3.Error, requests.RequestException, ValueError) as exc:
         logger.warning("Artist genre fill could not start: %s", exc)
-        return 0
+        return counts
     budget = FameBudget(GENRE_LOOKUP_BUDGET)
-    filled = 0
-    for artist_id, mbid in candidates:
+    by_source = {SOURCE_ALBUMS: "from_albums", SOURCE_FILES: "from_files", SOURCE_LASTFM: "from_lastfm"}
+    for artist in candidates:
         if should_stop is not None and should_stop():
             break
         try:
-            details, _looked_up = artist_details_within_budget(enricher, mbid, budget)
-            genres = genres_to_store(details)
-            if not genres:
-                continue
-            with db._lock:
-                cur = db.conn.execute(
-                    "UPDATE library_artists SET genres = ?, updated_at = CURRENT_TIMESTAMP "
-                    "WHERE id = ? AND TRIM(COALESCE(genres, '')) = ''",
-                    (", ".join(genres), artist_id),
-                )
-                db.conn.commit()
-            filled += cur.rowcount
+            written, source = _fill_one(db, enricher, artist, budget)
         except (sqlite3.Error, requests.RequestException, ValueError, KeyError, TypeError) as exc:
-            logger.warning("Artist genre fill failed for artist %s: %s", artist_id, exc)
-    return filled
+            logger.warning("Artist genre fill failed for artist %s: %s", artist["id"], exc)
+            continue
+        counts["filled"] += written
+        if written and source:
+            counts[by_source[source]] += 1
+    return counts
+
+
+def fill_artist_genres(db: Any, should_stop: Optional[Callable[[], bool]] = None) -> int:
+    """``fill_artist_genres_detailed`` reduced to how many artists were filled."""
+    return fill_artist_genres_detailed(db, should_stop)["filled"]
 
 
 def fame_percent(score: float) -> int:
