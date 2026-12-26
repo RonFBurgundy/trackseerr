@@ -147,22 +147,28 @@ export const TasteMapPanel: React.FC<TasteMapPanelProps> = ({
           </div>
         )}
         {(showArtist || showGenre) && (
-          <div className="absolute inset-x-0 bottom-0 p-2 sm:right-auto sm:max-w-md">
-            <MachinedCard className="space-y-2 p-3 shadow-[0_4px_16px_rgba(0,0,0,0.6)]">
+          <div className="absolute inset-x-0 bottom-0 p-2 sm:right-auto sm:w-96">
+            <MachinedCard className="flex h-[13.5rem] flex-col gap-2 p-3 shadow-[0_4px_16px_rgba(0,0,0,0.6)]">
               {showArtist && (() => {
                 const hasOpenLibrary = Boolean(showArtist.owned && isAdmin && showArtist.library_artist_id);
                 const hasOpenArtist = Boolean(showArtist.discovery_id);
                 const actionCount = 2 + (hasOpenLibrary ? 1 : 0) + (hasOpenArtist ? 1 : 0);
+                const artistSubtitle = `${capitalizeGenre(showArtist.genre)} · ${showArtist.owned ? 'In your library' : 'To discover'}${showArtist.liked ? ' · Liked' : ''}`;
                 return (
                   <>
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0 flex-1">
-                        <p className="break-words text-sm font-semibold text-white">{showArtist.name}</p>
-                        <p className="text-xs text-[var(--text-secondary)]">
-                          {capitalizeGenre(showArtist.genre)} · {showArtist.owned ? 'In your library' : 'To discover'}
-                          {showArtist.liked ? ' · Liked' : ''}
+                        <p className="line-clamp-2 break-words text-sm font-semibold text-white" title={showArtist.name}>
+                          {showArtist.name}
                         </p>
-                        {showArtist.reason && <p className="mt-1 break-words text-xs text-[var(--text-muted)]">{showArtist.reason}</p>}
+                        <p className="truncate text-xs text-[var(--text-secondary)]" title={artistSubtitle}>
+                          {artistSubtitle}
+                        </p>
+                        {showArtist.reason && (
+                          <p className="mt-1 line-clamp-2 break-words text-xs text-[var(--text-muted)]" title={showArtist.reason}>
+                            {showArtist.reason}
+                          </p>
+                        )}
                       </div>
                       <TapeDeckButton
                         size="sm"
@@ -171,7 +177,7 @@ export const TasteMapPanel: React.FC<TasteMapPanelProps> = ({
                         icon={<X className="h-4 w-4" />}
                       />
                     </div>
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="mt-auto grid grid-cols-2 gap-2">
                       {hasOpenLibrary && (
                         <TapeDeckButton
                           size="sm"
@@ -210,39 +216,46 @@ export const TasteMapPanel: React.FC<TasteMapPanelProps> = ({
                   </>
                 );
               })()}
-              {showGenre && (
-                <>
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0 flex-1">
-                      <p className="break-words text-sm font-semibold text-white">{capitalizeGenre(showGenre.name)}</p>
-                      <p className="text-xs text-[var(--text-secondary)]">Genre</p>
+              {showGenre && (() => {
+                const genreTitle = capitalizeGenre(showGenre.name);
+                return (
+                  <>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <p className="line-clamp-2 break-words text-sm font-semibold text-white" title={genreTitle}>
+                          {genreTitle}
+                        </p>
+                        <p className="truncate text-xs text-[var(--text-secondary)]" title="Genre">
+                          Genre
+                        </p>
+                      </div>
+                      <TapeDeckButton
+                        size="sm"
+                        onClick={() => setSelection(null)}
+                        aria-label="Close"
+                        icon={<X className="h-4 w-4" />}
+                      />
                     </div>
-                    <TapeDeckButton
-                      size="sm"
-                      onClick={() => setSelection(null)}
-                      aria-label="Close"
-                      icon={<X className="h-4 w-4" />}
-                    />
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <TapeDeckButton
-                      size="sm"
-                      variant="amber"
-                      className="w-full"
-                      onClick={() => void taste.likeGenre(showGenre.name)}
-                    >
-                      Like
-                    </TapeDeckButton>
-                    <TapeDeckButton
-                      size="sm"
-                      className="w-full"
-                      onClick={() => hideGenre(showGenre.name)}
-                    >
-                      Hide
-                    </TapeDeckButton>
-                  </div>
-                </>
-              )}
+                    <div className="mt-auto grid grid-cols-2 gap-2">
+                      <TapeDeckButton
+                        size="sm"
+                        variant="amber"
+                        className="w-full"
+                        onClick={() => void taste.likeGenre(showGenre.name)}
+                      >
+                        Like
+                      </TapeDeckButton>
+                      <TapeDeckButton
+                        size="sm"
+                        className="w-full"
+                        onClick={() => hideGenre(showGenre.name)}
+                      >
+                        Hide
+                      </TapeDeckButton>
+                    </div>
+                  </>
+                );
+              })()}
             </MachinedCard>
           </div>
         )}
