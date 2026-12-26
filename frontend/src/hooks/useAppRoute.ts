@@ -253,7 +253,7 @@ export function parseRouteHash(hash: string): AppRoute | null {
   }
 }
 
-/** OAuth return trips (`?connected`, `?scrobble_error`) land on Settings > Requests > Scrobbling. */
+/** OAuth return trips (`?connected`, `?scrobble_error`, `?lastfm_state`) land on Settings > Account. */
 function readRoute(initial: boolean): AppRoute {
   const fromHash = parseRouteHash(window.location.hash);
   if (fromHash) {
@@ -265,7 +265,7 @@ function readRoute(initial: boolean): AppRoute {
     return fromHash;
   }
   // Only the first load can be an OAuth return trip; later popstate/hashchange must not re-route.
-  // The params are left in place: useScrobbling reads and strips them when the scrobbling page mounts.
+  // The params are left in place: Account's useScrobbling reads and strips them when Account mounts.
   if (initial) {
     if (peekPendingImport()) {
       const canonical = routeToHash({ tab: 'playlists' });
@@ -275,7 +275,7 @@ function readRoute(initial: boolean): AppRoute {
       return { tab: 'playlists' };
     }
     const q = new URLSearchParams(window.location.search);
-    if (q.has('connected') || q.has('scrobble_error') || q.has('lastfm_state')) return settingsRouteFor('requests', 'scrobbling');
+    if (q.has('connected') || q.has('scrobble_error') || q.has('lastfm_state')) return settingsRouteFor('account');
   }
   return defaultRoute('discover');
 }

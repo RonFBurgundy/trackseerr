@@ -25,13 +25,13 @@ export interface ListeningPlaylistModalProps {
 const LB_GROUP_LABELS: Record<string, string> = { created_for: 'Made for you', playlist: 'Your playlists' };
 const itemKey = (item: ListeningSourceItem): string => `${item.kind}:${item.ref}`;
 
-const ScrobblingLink: React.FC<{ onNavigate: () => void }> = ({ onNavigate }) => (
+const AccountLink: React.FC<{ onNavigate: () => void }> = ({ onNavigate }) => (
   <a
-    href={routeToHash(settingsRouteFor('requests', 'scrobbling'))}
+    href={routeToHash(settingsRouteFor('account'))}
     onClick={onNavigate}
     className="text-[var(--accent-amber)] hover:underline"
   >
-    Open Settings &rsaquo; Scrobbling
+    Open Settings &rsaquo; Account
   </a>
 );
 
@@ -79,7 +79,7 @@ const ProviderForm: React.FC<ProviderFormProps> = ({
     return (
       <div className="p-3 bg-[#161616] border border-[#222222] rounded-[3px] space-y-2 text-xs text-neutral-300 font-mono">
         <p>{info.reason ?? `${LISTENING_PROVIDER_LABELS[provider]} is not available.`}</p>
-        {!info.linked && <ScrobblingLink onNavigate={onNavigate} />}
+        {!info.linked && <AccountLink onNavigate={onNavigate} />}
       </div>
     );
   }

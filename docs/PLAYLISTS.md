@@ -56,7 +56,7 @@ On the **1-Click Helper** tab, drag **Send to TrackSeerr** to your browser's boo
 
 ### My Listening
 
-Build a playlist from your own Last.fm or ListenBrainz account: loved tracks, top tracks, or generated playlists such as Weekly Jams. Connect your account first in **Settings > Requests > Scrobbling**.
+Build a playlist from your own Last.fm or ListenBrainz account: loved tracks, top tracks, or generated playlists such as Weekly Jams. Connect your account first in **Account**.
 
 ## Smart collections
 

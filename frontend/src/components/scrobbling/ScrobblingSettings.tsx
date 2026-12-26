@@ -1,9 +1,8 @@
 import React, { useEffect } from 'react';
 import { Check, AlertTriangle } from 'lucide-react';
 import { CassetteLoader } from '@/components/ui';
+import { routeToHash, settingsRouteFor } from '@/hooks/useAppRoute';
 import { useScrobbling } from '@/hooks/useScrobbling';
-import { MusicIdentityCard } from './MusicIdentityCard';
-import { RecentListens } from './RecentListens';
 import { ScrobbleAdminPanel } from './ScrobbleAdminPanel';
 
 export interface ScrobblingSettingsProps {
@@ -12,14 +11,15 @@ export interface ScrobblingSettingsProps {
   hasMediaServer?: boolean;
   /** False when no Plex server is connected (hides Plex-only webhook controls). */
   hasPlex?: boolean;
+  /** Navigates to the Account page where personal listening settings live. */
+  onOpenAccount?: () => void;
 }
-
-const SERVER_SCROBBLING_ID = 'server-scrobbling';
 
 export const ScrobblingSettings: React.FC<ScrobblingSettingsProps> = ({
   isAdmin,
   hasMediaServer = true,
   hasPlex = true,
+  onOpenAccount,
 }) => {
   const s = useScrobbling(isAdmin);
   const { notice, dismissNotice } = s;
@@ -32,6 +32,23 @@ export const ScrobblingSettings: React.FC<ScrobblingSettingsProps> = ({
 
   return (
     <div className="space-y-6">
+      <p className="text-xs font-mono text-neutral-400">
+        Your own ListenBrainz, Last.fm and Spotify history are in{' '}
+        <a
+          href={routeToHash(settingsRouteFor('account'))}
+          onClick={(e) => {
+            if (onOpenAccount) {
+              e.preventDefault();
+              onOpenAccount();
+            }
+          }}
+          className="text-[#e5a00d] hover:underline"
+        >
+          Account
+        </a>
+        .
+      </p>
+
       {notice && (
         <div
           role="status"
@@ -53,38 +70,18 @@ export const ScrobblingSettings: React.FC<ScrobblingSettingsProps> = ({
         </div>
       )}
 
-      {!s.isLoading && s.config && (
-        <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-          <MusicIdentityCard
-            config={s.config}
-            isSaving={s.isSaving}
-            lastfmUnavailable={s.lastfmUnavailable}
-            isAdmin={isAdmin}
-            serverCardId={SERVER_SCROBBLING_ID}
-            onConnectLastfm={s.connectLastfm}
-            onDisconnectLastfm={s.disconnectLastfm}
-            onToggleEnabled={s.setScrobblingEnabled}
-            onSaveListenBrainz={s.saveListenBrainzToken}
-            onUnlinkListenBrainz={s.unlinkListenBrainz}
-          />
-          <RecentListens listens={s.listens} />
-        </div>
-      )}
-
       {!s.isLoading && isAdmin && (
-        <div id={SERVER_SCROBBLING_ID}>
-          <ScrobbleAdminPanel
-            serverConfig={s.serverConfig}
-            webhookUrl={s.webhookUrl}
-            users={s.users}
-            isSaving={s.isSaving}
-            onSaveServerConfig={s.saveServerConfig}
-            onRotateWebhook={s.rotateWebhook}
-            onSaveUser={s.saveUserConfig}
-            showPlayHistory={hasMediaServer}
-            showPlexOptions={hasPlex}
-          />
-        </div>
+        <ScrobbleAdminPanel
+          serverConfig={s.serverConfig}
+          webhookUrl={s.webhookUrl}
+          users={s.users}
+          isSaving={s.isSaving}
+          onSaveServerConfig={s.saveServerConfig}
+          onRotateWebhook={s.rotateWebhook}
+          onSaveUser={s.saveUserConfig}
+          showPlayHistory={hasMediaServer}
+          showPlexOptions={hasPlex}
+        />
       )}
     </div>
   );

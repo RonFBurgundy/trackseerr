@@ -226,12 +226,23 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         />
       )}
 
-      {activeTab === 'scrobbling' && !mfaEnrollmentRequired && (
-        <ScrobblingSettings isAdmin={isAdmin} hasMediaServer={hasMediaServer} hasPlex={hasPlex} />
+      {activeTab === 'scrobbling' && isAdmin && !mfaEnrollmentRequired && (
+        <ScrobblingSettings
+          isAdmin={isAdmin}
+          hasMediaServer={hasMediaServer}
+          hasPlex={hasPlex}
+          onOpenAccount={() => onNavigate(settingsRouteFor('account'))}
+        />
       )}
 
       {activeTab === 'account' && (
-        <AccountPanel accountHook={accountHook} isAdmin={isAdmin} enrollmentBlocking={mfaEnrollmentRequired} onToast={showToast} />
+        <AccountPanel
+          accountHook={accountHook}
+          isAdmin={isAdmin}
+          enrollmentBlocking={mfaEnrollmentRequired}
+          onToast={showToast}
+          onNavigate={onNavigate}
+        />
       )}
 
       {activeTab === 'users' && isAdmin && !mfaEnrollmentRequired && (
