@@ -236,19 +236,11 @@ function useNavDeckState({
   useEffect(() => {
     if (!keepAncestorsExpanded) return;
     const ancestors = activeAncestorKeys(tree, route);
-    if (ancestors.length === 0) return;
     setExpanded((prev) => {
-      let missing = false;
-      for (const k of ancestors) {
-        if (!prev.has(k)) {
-          missing = true;
-          break;
-        }
+      if (prev.size === ancestors.length && ancestors.every((k) => prev.has(k))) {
+        return prev;
       }
-      if (!missing) return prev;
-      const next = new Set(prev);
-      for (const k of ancestors) next.add(k);
-      return next;
+      return new Set(ancestors);
     });
   }, [keepAncestorsExpanded, route, tree]);
 
