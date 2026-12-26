@@ -172,7 +172,7 @@ function getAlbumTypeLabel(type: string): string {
   return type.charAt(0).toUpperCase() + type.slice(1);
 }
 
-function formatFans(fans: number): string {
+export function formatFans(fans: number): string {
   if (fans >= 1_000_000) {
     const m = fans / 1_000_000;
     return `${Number.isInteger(m) ? m : m.toFixed(1)}M`;
