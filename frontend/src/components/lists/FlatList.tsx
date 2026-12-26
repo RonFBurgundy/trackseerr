@@ -102,6 +102,10 @@ export interface FlatListProps<T> {
   zebra?: boolean;
   /** Optional expansion block rendered below a loaded row inside its measured wrapper; return `null` to omit. */
   rowExpansion?: (item: T) => React.ReactNode | null;
+  /** Optional overlay rendered inside a loaded row's measured wrapper (spanning row + expansion), receiving the sticky header height. */
+  rowOverlay?: (item: T, headerHeight: number) => React.ReactNode | null;
+  /** Optional minimum height (px) for a loaded row's measured wrapper (row + expansion). */
+  rowMinHeight?: (item: T) => number | undefined;
   /** Optional minimum width (CSS length) for the desktop table; enables horizontal scrolling instead of clipping. */
   minTableWidth?: string;
 }
@@ -461,6 +465,8 @@ export function FlatList<T>({
   density = 'normal',
   zebra = false,
   rowExpansion,
+  rowOverlay,
+  rowMinHeight,
   minTableWidth,
 }: FlatListProps<T>): React.ReactElement {
   const { total, loading, error, getItem, ensureRange, version, generation, reload, retry, bindScroller } = list;
@@ -747,6 +753,8 @@ export function FlatList<T>({
                   const item = getItem(vi.index);
                   const key = item !== undefined ? getKey(item) : vi.index;
                   const expansion = item !== undefined && rowExpansion ? rowExpansion(item) : null;
+                  const overlay = item !== undefined && rowOverlay ? rowOverlay(item, headerH) : null;
+                  const minHeight = item !== undefined && rowMinHeight ? rowMinHeight(item) : undefined;
                   return (
                     <div
                       key={vi.index}
@@ -754,8 +762,12 @@ export function FlatList<T>({
                       ref={virtualizer.measureElement}
                       aria-rowindex={vi.index + 1}
                       className="absolute left-0 top-0 w-full"
-                      style={{ transform: `translateY(${vi.start - headerH}px)` }}
+                      style={{
+                        transform: `translateY(${vi.start - headerH}px)`,
+                        ...(minHeight !== undefined ? { minHeight } : {}),
+                      }}
                     >
+                      {overlay}
                       {item !== undefined ? (
                         layout === 'card' && cardLayout ? (
                           <ItemCard<T>

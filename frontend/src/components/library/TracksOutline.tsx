@@ -34,6 +34,19 @@ const ACTIONS_WIDTH = '104px';
 const SELECT_COLUMN_WIDTH = '44px';
 const PAGE_SIZE = 200;
 const SEARCH_SONG_CAP = 1000;
+const SHOWCASE_SIZE = 140;
+const SHOWCASE_THUMB_SIZE = 28;
+const SHOWCASE_PAD_Y = 4;
+const EXPANDED_BLOCK_MIN_HEIGHT = SHOWCASE_SIZE + SHOWCASE_PAD_Y * 2;
+const SHOWCASE_ANIMATION_MS = 250;
+
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
+}
 
 const ARTIST_SORT_OPTIONS: ReadonlyArray<LibrarySortOption> = [
   { key: 'name', label: 'Artist', defaultDir: 'asc' },
@@ -988,7 +1001,6 @@ AlbumRow.displayName = 'AlbumRow';
 interface ArtistAlbumsBlockProps {
   artist: ArtistItem;
   owned: boolean;
-  artistArt: boolean;
   albumArt: boolean;
   isSearchMode: boolean;
   isAdmin: boolean;
@@ -1032,7 +1044,6 @@ const ArtistAlbumsBlock: React.FC<ArtistAlbumsBlockProps> = React.memo(
   ({
     artist,
     owned,
-    artistArt,
     albumArt,
     isSearchMode,
     isAdmin,
@@ -1137,39 +1148,6 @@ const ArtistAlbumsBlock: React.FC<ArtistAlbumsBlockProps> = React.memo(
       [albums, albumSort]
     );
 
-    const rowsRef = useRef<HTMLDivElement | null>(null);
-    const artistCellRef = useRef<HTMLDivElement | null>(null);
-    const [showcaseMetrics, setShowcaseMetrics] = useState<{
-      rowsHeight: number;
-      colWidth: number;
-      stickyTop: number;
-    }>({ rowsHeight: 0, colWidth: 0, stickyTop: 28 });
-
-    useLayoutEffect(() => {
-      if (!artistArt) return undefined;
-      const rowsEl = rowsRef.current;
-      if (!rowsEl) return undefined;
-      const scroller = rowsEl.closest('.virtual-scroll');
-      const stickyEl = scroller?.querySelector('.sticky');
-      const measure = (): void => {
-        const rowsHeight = rowsEl.offsetHeight;
-        const colWidth = artistCellRef.current?.clientWidth ?? 0;
-        const stickyTop = stickyEl instanceof HTMLElement ? stickyEl.offsetHeight : 28;
-        setShowcaseMetrics((prev) =>
-          prev.rowsHeight === rowsHeight && prev.colWidth === colWidth && prev.stickyTop === stickyTop
-            ? prev
-            : { rowsHeight, colWidth, stickyTop }
-        );
-      };
-      measure();
-      if (typeof ResizeObserver === 'undefined') return undefined;
-      const observer = new ResizeObserver(measure);
-      observer.observe(rowsEl);
-      if (artistCellRef.current) observer.observe(artistCellRef.current);
-      if (stickyEl instanceof HTMLElement) observer.observe(stickyEl);
-      return () => observer.disconnect();
-    }, [artistArt, sortedAlbums?.length, expandedAlbums]);
-
     if (error) {
       return (
         <div className="border-b border-[#1c1c1c] bg-obsidian-surface pl-12 pr-3 py-2 text-xs text-status-error">
@@ -1194,45 +1172,8 @@ const ArtistAlbumsBlock: React.FC<ArtistAlbumsBlockProps> = React.memo(
       );
     }
 
-    const maxByRows = showcaseMetrics.rowsHeight >= 44 ? showcaseMetrics.rowsHeight - 8 : showcaseMetrics.rowsHeight;
-    const maxByCol = showcaseMetrics.colWidth > 0 ? Math.max(24, showcaseMetrics.colWidth - 80) : 140;
-    const photoSize = Math.max(24, Math.min(140, maxByRows, maxByCol));
-
     return (
-      <div ref={rowsRef} className="relative" style={gridVars}>
-        {artistArt && showcaseMetrics.rowsHeight > 0 && (
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 z-[1] grid [grid-template-columns:var(--cols)] xl:[grid-template-columns:var(--cols-xl)] gap-3 px-3 border-l-2 border-l-transparent"
-          >
-            {canBulkEdit && <div />}
-            <div ref={artistCellRef} className="relative h-full min-w-0">
-              <div className="sticky pl-20" style={{ top: showcaseMetrics.stickyTop }}>
-                <div className={showcaseMetrics.rowsHeight >= 44 ? 'py-1' : ''}>
-                  <CoverImage
-                    src={artist.image_url ? sizedArtUrl(artist.image_url, 250) : null}
-                    alt=""
-                    width={photoSize}
-                    height={photoSize}
-                    loading="lazy"
-                    decoding="async"
-                    style={{ width: photoSize, height: photoSize }}
-                    className="rounded-[4px] object-cover shrink-0"
-                    fallback={
-                      <div
-                        style={{ width: photoSize, height: photoSize }}
-                        className="flex shrink-0 items-center justify-center rounded-[4px] bg-obsidian-elevated text-neutral-600"
-                        aria-hidden="true"
-                      >
-                        <User className="h-1/2 w-1/2" />
-                      </div>
-                    }
-                  />
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
+      <div className="relative" style={gridVars}>
         {sortedAlbums.map((album, idx) => {
           const albumId = String(album.id);
           return (
@@ -1284,6 +1225,91 @@ const ArtistAlbumsBlock: React.FC<ArtistAlbumsBlockProps> = React.memo(
   }
 );
 ArtistAlbumsBlock.displayName = 'ArtistAlbumsBlock';
+
+interface ArtistShowcaseOverlayProps {
+  artist: ArtistItem;
+  artistId: string;
+  albumCount: number;
+  trackCount: number;
+  headerHeight: number;
+  canBulkEdit: boolean;
+  gridVars: React.CSSProperties;
+  closing: boolean;
+  onOpenArtist: (artistId: string) => void;
+}
+
+const ArtistShowcaseOverlay: React.FC<ArtistShowcaseOverlayProps> = React.memo(
+  ({ artist, artistId, albumCount, trackCount, headerHeight, canBulkEdit, gridVars, closing, onOpenArtist }) => {
+    const [grown, setGrown] = useState<boolean>(() => prefersReducedMotion());
+
+    useEffect(() => {
+      if (prefersReducedMotion()) {
+        setGrown(true);
+        return undefined;
+      }
+      const raf = requestAnimationFrame(() => setGrown(true));
+      return () => cancelAnimationFrame(raf);
+    }, []);
+
+    const showExpanded = !closing && grown;
+    const size = showExpanded ? SHOWCASE_SIZE : SHOWCASE_THUMB_SIZE;
+
+    return (
+      <div
+        className="pointer-events-none absolute inset-0 z-[2] grid [grid-template-columns:var(--cols)] xl:[grid-template-columns:var(--cols-xl)] gap-3 px-3 border-l-2 border-l-transparent"
+        style={gridVars}
+      >
+        {canBulkEdit && <div />}
+        <div className="relative h-full min-w-0">
+          <div className="sticky pl-11 py-1" style={{ top: headerHeight }}>
+            <div
+              style={{ width: size, height: size }}
+              className="relative overflow-hidden rounded-[4px] transition-[width,height] duration-[250ms] ease-out motion-reduce:transition-none"
+            >
+              <CoverImage
+                src={artist.image_url ? sizedArtUrl(artist.image_url, 250) : null}
+                alt=""
+                width={SHOWCASE_SIZE}
+                height={SHOWCASE_SIZE}
+                loading="lazy"
+                decoding="async"
+                className="h-full w-full rounded-[4px] object-cover"
+                fallback={
+                  <div
+                    className="flex h-full w-full items-center justify-center rounded-[4px] bg-obsidian-elevated text-neutral-600"
+                    aria-hidden="true"
+                  >
+                    <User className="h-1/2 w-1/2" />
+                  </div>
+                }
+              />
+              <div
+                className={`pointer-events-none absolute inset-x-0 bottom-0 rounded-b-[4px] bg-gradient-to-t from-black/80 to-transparent px-2 pb-1.5 pt-6 transition-[opacity,transform] duration-[250ms] ease-out motion-reduce:transition-none ${
+                  showExpanded ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-1.5'
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenArtist(artistId);
+                  }}
+                  tabIndex={showExpanded ? 0 : -1}
+                  className="pointer-events-auto block w-full truncate text-left text-xs font-bold text-white hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
+                  title={`Open artist: ${artist.name} (${albumCount} ${albumCount === 1 ? 'album' : 'albums'}, ${trackCount} ${trackCount === 1 ? 'song' : 'songs'})`}
+                  aria-label={`Open artist ${artist.name}`}
+                >
+                  {artist.name}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+);
+ArtistShowcaseOverlay.displayName = 'ArtistShowcaseOverlay';
 
 interface ArtistActionsCellProps {
   artist: ArtistItem;
@@ -1448,7 +1474,19 @@ export const TracksOutline: React.FC<TracksOutlineProps> = ({
   const [songSort, setSongSort] = useState<SongSortState>({ key: 'track', dir: 'asc' });
 
   const [expandedArtists, setExpandedArtists] = useState<ReadonlySet<string>>(() => new Set());
+  const [closingArtists, setClosingArtists] = useState<ReadonlySet<string>>(() => new Set());
+  const closingTimersRef = useRef<Map<string, number>>(new Map());
   const [expandedAlbums, setExpandedAlbums] = useState<ReadonlySet<string>>(() => new Set());
+
+  useEffect(() => {
+    const timers = closingTimersRef.current;
+    return () => {
+      for (const timer of timers.values()) {
+        window.clearTimeout(timer);
+      }
+      timers.clear();
+    };
+  }, []);
   const [albumVersion, setAlbumVersion] = useState<number>(0);
   const [trackVersion, setTrackVersion] = useState<number>(0);
   const [selectionCacheVersion, setSelectionCacheVersion] = useState<number>(0);
@@ -1662,24 +1700,85 @@ export const TracksOutline: React.FC<TracksOutlineProps> = ({
     activeList.scrollToOffset(idx);
   }, [expandedArtists, isSearchMode, activeList]);
 
+  const cancelCloseTimer = useCallback((artistId: string): void => {
+    const existing = closingTimersRef.current.get(artistId);
+    if (existing !== undefined) {
+      window.clearTimeout(existing);
+      closingTimersRef.current.delete(artistId);
+    }
+    setClosingArtists((prev) => {
+      if (!prev.has(artistId)) return prev;
+      const next = new Set(prev);
+      next.delete(artistId);
+      return next;
+    });
+  }, []);
+
+  const beginClosingArtist = useCallback(
+    (artistId: string, clearAlbums: boolean): void => {
+      if (!artistArt || prefersReducedMotion()) {
+        cancelCloseTimer(artistId);
+        setExpandedArtists((prev) => {
+          if (!prev.has(artistId)) return prev;
+          const next = new Set(prev);
+          next.delete(artistId);
+          return next;
+        });
+        if (clearAlbums) setExpandedAlbums(new Set());
+        return;
+      }
+      if (closingTimersRef.current.has(artistId)) return;
+      setClosingArtists((prev) => {
+        if (prev.has(artistId)) return prev;
+        const next = new Set(prev);
+        next.add(artistId);
+        return next;
+      });
+      const timer = window.setTimeout(() => {
+        closingTimersRef.current.delete(artistId);
+        setClosingArtists((prev) => {
+          if (!prev.has(artistId)) return prev;
+          const next = new Set(prev);
+          next.delete(artistId);
+          return next;
+        });
+        setExpandedArtists((prev) => {
+          if (!prev.has(artistId)) return prev;
+          const next = new Set(prev);
+          next.delete(artistId);
+          return next;
+        });
+        if (clearAlbums) setExpandedAlbums(new Set());
+      }, SHOWCASE_ANIMATION_MS);
+      closingTimersRef.current.set(artistId, timer);
+    },
+    [artistArt, cancelCloseTimer]
+  );
+
   const toggleArtist = useCallback(
     (artistId: string): void => {
       if (isSearchMode) {
+        if (expandedArtists.has(artistId) && !closingArtists.has(artistId)) {
+          beginClosingArtist(artistId, false);
+          return;
+        }
+        cancelCloseTimer(artistId);
         setExpandedArtists((prev) => {
+          if (prev.has(artistId)) return prev;
           const next = new Set(prev);
-          if (next.has(artistId)) next.delete(artistId);
-          else next.add(artistId);
+          next.add(artistId);
           return next;
         });
         return;
       }
-      if (expandedArtists.has(artistId)) {
-        setExpandedArtists(new Set());
-        setExpandedAlbums(new Set());
+      if (expandedArtists.has(artistId) && !closingArtists.has(artistId)) {
+        beginClosingArtist(artistId, true);
         return;
       }
+      cancelCloseTimer(artistId);
       const prevId = expandedArtists.values().next().value as string | undefined;
       if (prevId && prevId !== artistId) {
+        cancelCloseTimer(prevId);
         let prevIdx = -1;
         let nextIdx = -1;
         for (let i = 0; i < activeList.total; i += 1) {
@@ -1697,7 +1796,7 @@ export const TracksOutline: React.FC<TracksOutlineProps> = ({
       setExpandedArtists(new Set([artistId]));
       setExpandedAlbums(new Set());
     },
-    [isSearchMode, expandedArtists, activeList]
+    [isSearchMode, expandedArtists, closingArtists, beginClosingArtist, cancelCloseTimer, activeList]
   );
 
   const toggleAlbum = useCallback(
@@ -1952,7 +2051,11 @@ export const TracksOutline: React.FC<TracksOutlineProps> = ({
             align: def.align,
             render: (artist) => {
               const artistId = String(artist.id);
-              const expanded = expandedArtists.has(artistId);
+              const isExpanded = expandedArtists.has(artistId);
+              const isClosing = closingArtists.has(artistId);
+              const expanded = isExpanded && !isClosing;
+              const showShowcase = artistArt && isExpanded;
+              const showcaseActive = showShowcase && !isClosing;
               const albumCount = owned ? (artist.owned_album_count ?? 0) : (artist.album_count ?? 0);
               const trackCount = owned ? (artist.track_file_count ?? 0) : (artist.track_count ?? 0);
               return (
@@ -1975,29 +2078,36 @@ export const TracksOutline: React.FC<TracksOutlineProps> = ({
                       aria-hidden="true"
                     />
                   </button>
-                  {artistArt && (
-                    <CoverImage
-                      src={artist.image_url ? sizedArtUrl(artist.image_url, 64) : null}
-                      alt=""
-                      width={28}
-                      height={28}
-                      loading="lazy"
-                      decoding="async"
-                      className="h-7 w-7 shrink-0 rounded-[3px] object-cover"
-                      fallback={
-                        <div
-                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[3px] bg-obsidian-elevated text-neutral-600"
-                          aria-hidden="true"
-                        >
-                          <User className="h-3.5 w-3.5" />
-                        </div>
-                      }
-                    />
-                  )}
+                  {artistArt &&
+                    (showShowcase ? (
+                      <div className="h-7 w-7 shrink-0" aria-hidden="true" />
+                    ) : (
+                      <CoverImage
+                        src={artist.image_url ? sizedArtUrl(artist.image_url, 64) : null}
+                        alt=""
+                        width={SHOWCASE_THUMB_SIZE}
+                        height={SHOWCASE_THUMB_SIZE}
+                        loading="lazy"
+                        decoding="async"
+                        className="h-7 w-7 shrink-0 rounded-[3px] object-cover"
+                        fallback={
+                          <div
+                            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[3px] bg-obsidian-elevated text-neutral-600"
+                            aria-hidden="true"
+                          >
+                            <User className="h-3.5 w-3.5" />
+                          </div>
+                        }
+                      />
+                    ))}
                   <button
                     type="button"
                     onClick={() => onOpenArtist(artistId)}
-                    className="min-w-0 flex-1 truncate text-left font-semibold text-white hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
+                    tabIndex={showcaseActive ? -1 : 0}
+                    aria-hidden={showcaseActive || undefined}
+                    className={`min-w-0 flex-1 truncate text-left font-semibold text-white hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d] transition-opacity duration-[250ms] ease-out motion-reduce:transition-none ${
+                      showcaseActive ? 'pointer-events-none opacity-0' : 'opacity-100'
+                    }`}
                     title={`Open artist: ${artist.name} (${albumCount} ${albumCount === 1 ? 'album' : 'albums'}, ${trackCount} ${trackCount === 1 ? 'song' : 'songs'})`}
                     aria-label={`Open artist ${artist.name}`}
                   >
@@ -2074,7 +2184,7 @@ export const TracksOutline: React.FC<TracksOutlineProps> = ({
       });
     }
     return specs;
-  }, [orderedColumnKeys, expandedArtists, owned, artistArt, toggleArtist, onOpenArtist, trackColumnDeps]);
+  }, [orderedColumnKeys, expandedArtists, closingArtists, owned, artistArt, toggleArtist, onOpenArtist, trackColumnDeps]);
 
   const flatColumns = useMemo<ReadonlyArray<FlatListColumn<ArtistItem>>>(
     () => outlineColumns.map((c) => c.flatCol),
@@ -2368,7 +2478,6 @@ export const TracksOutline: React.FC<TracksOutlineProps> = ({
         <ArtistAlbumsBlock
           artist={artist}
           owned={owned}
-          artistArt={artistArt}
           albumArt={albumArt}
           isSearchMode={isSearchMode}
           isAdmin={isAdmin}
@@ -2414,7 +2523,6 @@ export const TracksOutline: React.FC<TracksOutlineProps> = ({
     [
       expandedArtists,
       owned,
-      artistArt,
       albumArt,
       isSearchMode,
       isAdmin,
@@ -2454,6 +2562,38 @@ export const TracksOutline: React.FC<TracksOutlineProps> = ({
     ]
   );
 
+  const rowOverlay = useCallback(
+    (artist: ArtistItem, headerHeight: number): React.ReactNode | null => {
+      if (!artistArt) return null;
+      const artistId = String(artist.id);
+      if (!expandedArtists.has(artistId)) return null;
+      const albumCount = owned ? (artist.owned_album_count ?? 0) : (artist.album_count ?? 0);
+      const trackCount = owned ? (artist.track_file_count ?? 0) : (artist.track_count ?? 0);
+      return (
+        <ArtistShowcaseOverlay
+          artist={artist}
+          artistId={artistId}
+          albumCount={albumCount}
+          trackCount={trackCount}
+          headerHeight={headerHeight}
+          canBulkEdit={canBulkEdit}
+          gridVars={gridVars}
+          closing={closingArtists.has(artistId)}
+          onOpenArtist={onOpenArtist}
+        />
+      );
+    },
+    [artistArt, expandedArtists, closingArtists, owned, canBulkEdit, gridVars, onOpenArtist]
+  );
+
+  const rowMinHeight = useCallback(
+    (artist: ArtistItem): number | undefined => {
+      if (!artistArt) return undefined;
+      return expandedArtists.has(String(artist.id)) ? EXPANDED_BLOCK_MIN_HEIGHT : undefined;
+    },
+    [artistArt, expandedArtists]
+  );
+
   return (
     <FlatList<ArtistItem>
       ariaLabel="Tracks outline"
@@ -2475,6 +2615,8 @@ export const TracksOutline: React.FC<TracksOutlineProps> = ({
       hideMobileSortBar
       minTableWidth={minTableWidth}
       rowExpansion={rowExpansion}
+      rowOverlay={rowOverlay}
+      rowMinHeight={rowMinHeight}
       emptyMessage={
         isSearchMode
           ? 'No songs, albums or artists match your search.'
