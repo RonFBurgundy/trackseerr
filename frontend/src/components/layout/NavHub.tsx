@@ -232,9 +232,12 @@ function useNavDeckState({
   );
   const [searching, setSearching] = useState<boolean>(false);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set(activeAncestorKeys(tree, route)));
+  const lastRouteRef = useRef<AppRoute | null>(null);
 
   useEffect(() => {
     if (!keepAncestorsExpanded) return;
+    if (lastRouteRef.current !== null && routesEqual(lastRouteRef.current, route)) return;
+    lastRouteRef.current = route;
     const ancestors = activeAncestorKeys(tree, route);
     setExpanded((prev) => {
       if (prev.size === ancestors.length && ancestors.every((k) => prev.has(k))) {
