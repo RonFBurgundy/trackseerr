@@ -100,7 +100,6 @@ export const Header: React.FC<HeaderProps> = ({
     { id: 'wanted', label: 'Wanted', icon: <ListTodo className="h-4 w-4" />, adminOnly: true },
     { id: 'settings', label: 'Settings', icon: <Settings className="h-4 w-4" /> },
   ];
-  const mobileNavItems = navItems.filter((item) => item.id !== 'settings');
 
   return (
     <header className="sticky top-0 z-40 w-full flex-shrink-0 bg-[#0a0a0a]/95 backdrop-blur-md border-b border-[#1f1f1f] pt-safe">
@@ -241,7 +240,7 @@ export const Header: React.FC<HeaderProps> = ({
           <div className="flex md:hidden xl:flex flex-1 min-w-0 justify-center xl:flex-none xl:justify-start">
             <TapeTransportBay className="p-[2px] mx-auto xl:mx-0">
               <div className="flex items-stretch gap-1">
-                {mobileNavItems
+                {navItems
                   .filter((item) => !item.adminOnly || isAdmin)
                   .map((item) => {
                     const isActive = activeTab === item.id;
@@ -252,7 +251,7 @@ export const Header: React.FC<HeaderProps> = ({
                         active={isActive}
                         onClick={() => onTabChange(item.id)}
                         icon={item.icon}
-                        className="w-9 h-9 !min-h-0 p-0 rounded-[3px] shrink-0"
+                        className={`w-9 h-9 !min-h-0 p-0 rounded-[3px] shrink-0 ${item.id === 'settings' ? 'hidden xl:flex' : ''}`}
                         aria-label={item.label}
                         aria-current={isActive ? 'page' : undefined}
                         title={item.label}
