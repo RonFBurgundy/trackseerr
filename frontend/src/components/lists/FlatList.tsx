@@ -53,6 +53,15 @@ export interface FlatListProps<T> {
   /** Selection (over loaded rows) is enabled when both are provided. */
   selectedKeys?: ReadonlySet<ListKey>;
   onSelectedKeysChange?: (next: ReadonlySet<ListKey>) => void;
+  /**
+   * Custom content for the leading desktop header cell. When provided, renders a leading header cell of
+   * `selectColumnWidth` in place of the built-in select-all checkbox (even when `selectedKeys` is omitted).
+   */
+  selectHeader?: React.ReactNode;
+  /** Width of the leading select column on desktop when selection or `selectHeader` is active. Default `'28px'`. */
+  selectColumnWidth?: string;
+  /** Custom leading cell renderer per desktop row when `selectHeader` is used without `selectedKeys`. */
+  selectCell?: (item: T) => React.ReactNode;
   /** Memoize with useCallback. */
   rowActions?: (item: T) => React.ReactNode;
   actionsLabel?: string;
@@ -142,9 +151,11 @@ interface RowProps<T> {
   rowKey: ListKey;
   rowIndex: number;
   columns: ReadonlyArray<FlatListColumn<T>>;
+  hasSelectColumn: boolean;
   selectable: boolean;
   selected: boolean;
   onToggle: (key: ListKey) => void;
+  selectCell?: (item: T) => React.ReactNode;
   rowActions?: (item: T) => React.ReactNode;
   tone: RowTone;
   density?: 'normal' | 'compact';
@@ -308,9 +319,11 @@ function RowInner<T>(props: RowProps<T>) {
     rowKey,
     rowIndex,
     columns,
+    hasSelectColumn,
     selectable,
     selected,
     onToggle,
+    selectCell,
     rowActions,
     tone,
     density = 'normal',
@@ -332,15 +345,19 @@ function RowInner<T>(props: RowProps<T>) {
         tone ? TONE_CLASS[tone] : 'border-l-transparent'
       } ${rowBg}`}
     >
-      {selectable && (
-        <div role="cell" className="flex items-center min-h-[36px] lg:min-h-0">
-          <SelectionCheckbox
-            inline
-            name="select-row"
-            checked={selected}
-            onChange={() => onToggle(rowKey)}
-            label="Select row"
-          />
+      {hasSelectColumn && (
+        <div role="cell" className="flex items-center justify-center min-h-[36px] lg:min-h-0">
+          {selectable ? (
+            <SelectionCheckbox
+              inline
+              name="select-row"
+              checked={selected}
+              onChange={() => onToggle(rowKey)}
+              label="Select row"
+            />
+          ) : selectCell ? (
+            selectCell(item)
+          ) : null}
         </div>
       )}
       {columns.map((col, idx) => (
@@ -417,6 +434,9 @@ export function FlatList<T>({
   onSortChange,
   selectedKeys,
   onSelectedKeysChange,
+  selectHeader,
+  selectColumnWidth = '28px',
+  selectCell,
   rowActions,
   actionsLabel = 'Actions',
   actionsWidth = '170px',
@@ -442,6 +462,7 @@ export function FlatList<T>({
 }: FlatListProps<T>): React.ReactElement {
   const { total, loading, error, getItem, ensureRange, version, generation, reload, retry, bindScroller } = list;
   const selectable = selectedKeys !== undefined && onSelectedKeysChange !== undefined;
+  const hasSelectColumn = selectable || selectHeader !== undefined;
   const headerRef = useRef<HTMLDivElement | null>(null);
   const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
   const [headerH, setHeaderH] = useState<number>(0);
@@ -563,7 +584,7 @@ export function FlatList<T>({
 
   const buildTemplate = (cols: ReadonlyArray<FlatListColumn<T>>): string =>
     [
-      selectable ? '28px' : null,
+      hasSelectColumn ? selectColumnWidth : null,
       ...cols.map((c) => c.width ?? 'minmax(0,1fr)'),
       rowActions ? actionsWidth : null,
     ]
@@ -616,16 +637,20 @@ export function FlatList<T>({
                     density === 'compact' ? 'py-1' : 'py-2'
                   } bg-[#121212] border-b border-[#2a2a2a] text-micro uppercase tracking-wider text-neutral-400 font-mono`}
                 >
-                  {selectable && (
-                    <div role="columnheader">
-                      <SelectionCheckbox
-                        inline
-                        name="select-all-loaded"
-                        checked={allSelected}
-                        onChange={toggleAll}
-                        disabled={loaded.length === 0}
-                        label="Select all loaded rows"
-                      />
+                  {hasSelectColumn && (
+                    <div role="columnheader" className="flex items-center justify-center">
+                      {selectHeader !== undefined ? (
+                        selectHeader
+                      ) : (
+                        <SelectionCheckbox
+                          inline
+                          name="select-all-loaded"
+                          checked={allSelected}
+                          onChange={toggleAll}
+                          disabled={loaded.length === 0}
+                          label="Select all loaded rows"
+                        />
+                      )}
                     </div>
                   )}
                   {columns.map((col) => (
@@ -748,9 +773,11 @@ export function FlatList<T>({
                             rowKey={key}
                             rowIndex={vi.index}
                             columns={columns}
+                            hasSelectColumn={hasSelectColumn}
                             selectable={selectable}
                             selected={selectedKeys?.has(key) ?? false}
                             onToggle={toggleKey}
+                            selectCell={selectCell}
                             rowActions={rowActions}
                             tone={rowTone ? rowTone(item) : null}
                             density={density}

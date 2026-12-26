@@ -736,6 +736,11 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             onSelectActionChange={setSelectAction}
             onOpenArtist={drill.openArtist}
             onOpenAlbum={openAlbumById}
+            onImportAlbum={openAlbumImport}
+            onRenameAlbum={(album) => setRenameScope({ albumId: String(album.id), albumTitle: album.title || undefined })}
+            onRetagAlbum={(album) => setRetagScope({ albumId: String(album.id), albumTitle: album.title || undefined })}
+            onRenameArtist={(artistId) => setRenameScope({ artistId })}
+            onRetagArtist={(artistId) => setRetagScope({ artistId })}
             issues={issuesHook}
           />
         ))}
