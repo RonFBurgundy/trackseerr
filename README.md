@@ -29,7 +29,7 @@ It works with Plex, Jellyfin, and Subsonic servers such as Navidrome. It can dow
 - **Safety.** Backups, a recycle bin, a quarantine for suspicious downloads. Files still seeding are never touched.
 
 <details>
-<summary><strong>More screenshots</strong> (click a picture to see it full size)</summary>
+<summary><strong>More screenshots</strong></summary>
 
 Desktop
 
@@ -105,7 +105,7 @@ Run `docker compose up -d` and open `http://<server-ip>:5250`. Media servers (se
 
 Settings and the API have held steady since 0.7.7, but until 1.0.0 that is not a promise. Updates only play forward: you can't roll back to an older version, so take a backup before you update.
 
-## Everything it does
+## What it Do
 
 <details>
 <summary><strong>Discover and the taste map</strong></summary>
