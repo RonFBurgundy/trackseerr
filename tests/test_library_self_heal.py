@@ -344,10 +344,11 @@ def test_self_heal_records_stages_in_order(db: Database, monkeypatch: pytest.Mon
     run = _RecordingRun()
     run_self_heal(db, _cfg(), run)
 
-    expected_total = len(artist_repair.REPAIR_STAGES) + 3
+    expected_total = len(artist_repair.REPAIR_STAGES) + 4
     assert [s[0] for s in stages] == list(range(1, expected_total + 1))
     assert all(s[1] == expected_total for s in stages)
-    assert stages[-3][2] == "Removing missing file records"
+    assert stages[-4][2] == "Removing missing file records"
+    assert stages[-3][2] == "Filling artist genres and popularity"
     assert stages[-2][2] == "Renaming files"
     assert stages[-1][2] == "Fixing tags"
 
@@ -425,3 +426,21 @@ def test_self_heal_resolves_confident_weak_findings(
     assert db.list_library_health_findings() == []
     assert run.message is not None
     assert "; weak matches resolved=1" in run.message
+
+
+def test_self_heal_runs_genre_and_fame_stage(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    stages: list[str] = []
+    monkeypatch.setattr(artist_repair, "run_repair_and_match", lambda d, run, **kw: None)
+    monkeypatch.setattr(lsh, "safe_rename_file_ids", lambda d: [])
+    monkeypatch.setattr(lsh, "apply_renames", lambda d, ids, s: {"renamed_count": 0, "blocked_count": 0, "errors": []})
+    monkeypatch.setattr(lsh, "get_media_server", lambda cfg: object())
+    monkeypatch.setattr(lsh, "fill_artist_genres", lambda d, should_stop=None: 7)
+    monkeypatch.setattr(lsh, "fill_artist_fame", lambda d, should_stop=None: 9)
+    monkeypatch.setattr(lsh, "_run_retag_stage", lambda *a, **k: None)
+    run = RunHandle()
+    orig = run.set_stage
+    monkeypatch.setattr(run, "set_stage", lambda i, t, label: (stages.append(label), orig(i, t, label))[1])
+    run_self_heal(db, _cfg(), run)
+    assert "Filling artist genres and popularity" in stages
+    assert stages.index("Filling artist genres and popularity") < stages.index("Renaming files")
+    assert "genres filled=7, popularity=9" in (run.message or "")

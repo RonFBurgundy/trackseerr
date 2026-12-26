@@ -6,6 +6,7 @@ BASELINE_VERSION (v71 in storage_common) is the baseline version; SCHEMA_VERSION
 
 from __future__ import annotations
 
+import json
 import logging
 from pathlib import Path
 import secrets
@@ -131,6 +132,7 @@ class MigrationsMixin:
                 (140, self._migration_v140),
                 (141, self._migration_v141),
                 (142, self._migration_v142),
+                (143, self._migration_v143),
             ]
 
             applied = 0
@@ -1012,6 +1014,40 @@ class MigrationsMixin:
         for col in ("deezer_fallback_enabled", "itunes_fallback_enabled"):
             if col not in cols:
                 cur.execute(f"ALTER TABLE media_management_settings ADD COLUMN {col} INTEGER NOT NULL DEFAULT 1")
+
+    def _migration_v143(self, cur: sqlite3.Cursor) -> None:
+        """v143: stored artist fame score (0-100, NULL = unknown) with an index for sorting; safe to run twice."""
+        cur.execute("PRAGMA table_info(library_artists)")
+        if "fame" not in {r[1] for r in cur.fetchall()}:
+            cur.execute("ALTER TABLE library_artists ADD COLUMN fame INTEGER")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_lib_artists_fame ON library_artists(fame)")
+        self._convert_smart_collection_popularity(cur)
+
+    # Deezer-fan presets the filter UI offered, as (min, max) -> the same bands on the 0-100 fame score.
+    _POPULARITY_PRESETS: dict[tuple[Optional[int], Optional[int]], tuple[Optional[int], Optional[int]]] = {
+        (None, 10000): (None, 30),
+        (10000, None): (40, None),
+        (100000, None): (60, None),
+        (1000000, None): (80, None),
+    }
+
+    def _convert_smart_collection_popularity(self, cur: sqlite3.Cursor) -> None:
+        """Rewrites saved smart collections' popularity bounds from Deezer fans to fame; other bounds are cleared."""
+        from trackseerr.playlist_policy import SMART_KIND
+
+        rows = cur.execute("SELECT id, source_ref FROM playlists WHERE source_kind = ?", (SMART_KIND,)).fetchall()
+        for pid, raw in rows:
+            try:
+                rules = json.loads(raw or "")
+            except (TypeError, ValueError):
+                logger.warning("Smart collection %s has unreadable rules; popularity bounds left alone", pid)
+                continue
+            flt = rules.get("filter") if isinstance(rules, dict) else None
+            if not isinstance(flt, dict) or (flt.get("popularity_min") is None and flt.get("popularity_max") is None):
+                continue
+            key = (flt.get("popularity_min"), flt.get("popularity_max"))
+            flt["popularity_min"], flt["popularity_max"] = self._POPULARITY_PRESETS.get(key, (None, None))
+            cur.execute("UPDATE playlists SET source_ref = ? WHERE id = ?", (json.dumps(rules), pid))
 
     def _migration_v142(self, cur: sqlite3.Cursor) -> None:
         """v142: rebuild track sort indexes with album/disc/track tiebreakers and add duration index; safe to run twice."""

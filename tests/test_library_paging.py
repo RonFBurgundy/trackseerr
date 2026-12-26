@@ -1454,3 +1454,31 @@ class TestOwnedArtistsAndYearNulls:
             ]
             assert any("idx_lib_tracks_artist" in r and "hf" in r for r in plan_rows), plan_rows
             assert not any("idx_lib_tracks_hf_" in r for r in plan_rows), plan_rows
+
+
+class TestArtistFameAndGenreSorts:
+    @staticmethod
+    def _seed_fame(db):
+        rows = [("f1", "Alpha", 80, "Rock, Pop"), ("f2", "Bravo", 20, "blues"), ("f3", "Charlie", None, None),
+                ("f4", "Delta", 50, "Ambient")]
+        for aid, name, fame, genres in rows:
+            db.upsert_library_artist({"id": aid, "name": name, "genres": genres})
+            db.upsert_library_album({"id": f"alb-{aid}", "artist_id": aid, "title": "X"})
+            db.conn.execute("UPDATE library_artists SET fame = ? WHERE id = ?", (fame, aid))
+        db.conn.commit()
+
+    def test_artists_sort_by_popularity_uses_fame(self, api, test_db, admin_h):
+        self._seed_fame(test_db)
+        desc = _get(api, admin_h, "/api/library/artists/paged", sort_key="popularity", sort_dir="desc")["records"]
+        assert [r["id"] for r in desc] == ["f1", "f4", "f2", "f3"]
+        assert desc[0]["fame"] == 80 and desc[-1]["fame"] is None
+        asc = _get(api, admin_h, "/api/library/artists/paged", sort_key="popularity", sort_dir="asc")["records"]
+        assert [r["id"] for r in asc][0] == "f3"
+        idx = _get(api, admin_h, "/api/library/artists/index", sort_key="popularity")
+        assert idx["total"] == 4
+
+    def test_artists_sort_by_genre(self, api, test_db, admin_h):
+        self._seed_fame(test_db)
+        recs = _get(api, admin_h, "/api/library/artists/paged", sort_key="genre", sort_dir="asc")["records"]
+        assert [r["id"] for r in recs] == ["f4", "f2", "f1", "f3"]  # ambient, blues, rock; empty last
+        assert _get(api, admin_h, "/api/library/artists/index", sort_key="genre")["total"] == 4
