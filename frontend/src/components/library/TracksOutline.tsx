@@ -16,7 +16,7 @@ import {
   type AlbumSortState,
 } from '@/hooks/useTracksOutlineData';
 import { formatFans } from '@/lib';
-import { FlatList, ScrubberRail, formatDateTime, type FlatListColumn } from '@/components/lists';
+import { FlatList, ScrubberRail, formatDateTime, isRowToggleClick, type FlatListColumn } from '@/components/lists';
 import { MonitorLed, SelectionCheckbox, StatusChip, TactileSwitch, deriveStatusLed } from '@/components/ui';
 import { getOutlineQualityBadge } from './trackFormat';
 import type { LibraryStatus } from './LibraryStatusControl';
@@ -489,7 +489,7 @@ const AlbumRow: React.FC<AlbumRowProps> = React.memo(
         <div
           role="row"
           onClick={(e) => {
-            if (e.target instanceof Element && e.target.closest('button,a,label')) return;
+            if (!isRowToggleClick(e)) return;
             onToggleAlbum(albumId);
           }}
           className={`grid [grid-template-columns:var(--cols)] xl:[grid-template-columns:var(--cols-xl)] gap-3 items-center px-3 min-h-[36px] border-b border-[#1c1c1c] border-l-2 border-l-transparent cursor-pointer hover:bg-[#1a1a1a] ${
@@ -545,10 +545,11 @@ const AlbumRow: React.FC<AlbumRowProps> = React.memo(
                       }
                     />
                   )}
+                  <span className="min-w-0 flex-1">
                   <button
                     type="button"
                     onClick={() => onOpenAlbum(albumId)}
-                    className="min-w-0 flex-1 truncate text-left font-mono text-compact font-bold text-white hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
+                    className="block max-w-full cursor-pointer truncate text-left font-mono text-compact font-bold text-white hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
                     title={
                       typeof trackCount === 'number'
                         ? `Open album: ${albumTitle} (${trackCount} ${trackCount === 1 ? 'song' : 'songs'})`
@@ -558,6 +559,7 @@ const AlbumRow: React.FC<AlbumRowProps> = React.memo(
                   >
                     {albumTitle}
                   </button>
+                  </span>
                 </div>
               );
             }
@@ -1323,14 +1325,7 @@ export const TracksOutline: React.FC<TracksOutlineProps> = ({
               const albumCount = owned ? (artist.owned_album_count ?? 0) : (artist.album_count ?? 0);
               const trackCount = owned ? (artist.track_file_count ?? 0) : (artist.track_count ?? 0);
               return (
-                <div
-                  data-artist-row-id={artistId}
-                  onClick={(e) => {
-                    if (e.target instanceof Element && e.target.closest('button,a,label')) return;
-                    toggleArtist(artistId, e.currentTarget);
-                  }}
-                  className="flex min-h-[36px] min-w-0 cursor-pointer items-center gap-2"
-                >
+                <div data-artist-row-id={artistId} className="flex min-h-[36px] min-w-0 items-center gap-2">
                   <button
                     type="button"
                     onClick={(e) => toggleArtist(artistId, e.currentTarget)}
@@ -1365,12 +1360,13 @@ export const TracksOutline: React.FC<TracksOutlineProps> = ({
                         }
                       />
                     ))}
+                  <span className="min-w-0 flex-1">
                   <button
                     type="button"
                     onClick={() => onOpenArtist(artistId)}
                     tabIndex={showcaseActive ? -1 : 0}
                     aria-hidden={showcaseActive || undefined}
-                    className={`min-w-0 flex-1 truncate text-left font-semibold text-white hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d] transition-opacity duration-[250ms] ease-out motion-reduce:transition-none ${
+                    className={`block max-w-full cursor-pointer truncate text-left font-semibold text-white hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d] transition-opacity duration-[250ms] ease-out motion-reduce:transition-none ${
                       showcaseActive ? 'pointer-events-none opacity-0' : 'opacity-100'
                     }`}
                     title={`Open artist: ${artist.name} (${albumCount} ${albumCount === 1 ? 'album' : 'albums'}, ${trackCount} ${trackCount === 1 ? 'song' : 'songs'})`}
@@ -1378,6 +1374,7 @@ export const TracksOutline: React.FC<TracksOutlineProps> = ({
                   >
                     {artist.name}
                   </button>
+                  </span>
                 </div>
               );
             },
@@ -1654,6 +1651,14 @@ export const TracksOutline: React.FC<TracksOutlineProps> = ({
     ]
   );
 
+  const handleArtistRowClick = useCallback(
+    (artist: ArtistItem, e: React.MouseEvent<HTMLElement>): void => {
+      if (!isRowToggleClick(e)) return;
+      toggleArtist(String(artist.id), e.currentTarget.querySelector<HTMLElement>('[data-artist-row-id]'));
+    },
+    [toggleArtist]
+  );
+
   const rowOverlay = useCallback(
     (artist: ArtistItem, headerHeight: number): React.ReactNode | null => {
       if (!artistArt) return null;
@@ -1708,6 +1713,7 @@ export const TracksOutline: React.FC<TracksOutlineProps> = ({
       minTableWidth={minTableWidth}
       rowExpansion={rowExpansion}
       rowOverlay={rowOverlay}
+      onRowClick={handleArtistRowClick}
       rowMinHeight={rowMinHeight}
       emptyMessage={
         isSearchMode
