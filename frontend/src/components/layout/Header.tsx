@@ -103,7 +103,7 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <header className="sticky top-0 z-40 w-full flex-shrink-0 bg-[#0a0a0a]/95 backdrop-blur-md border-b border-[#1f1f1f] pt-safe">
-      <div className="max-w-7xl xl:max-w-[1600px] mx-auto px-3 sm:px-6 h-[52px] md:h-16 flex items-center justify-between gap-2 sm:gap-4">
+      <div className="max-w-7xl xl:max-w-[1600px] mx-auto px-3 sm:px-6 xl:pl-4 h-[52px] md:h-16 flex items-center justify-between gap-2 sm:gap-4">
         {/* Brand / Logo */}
         {/* Desktop Brand (hidden at xl when signed in; the pinned deck shows the logo) */}
         <div className={`hidden md:flex ${user ? 'xl:hidden' : ''} items-center gap-3 select-none flex-shrink-0`}>

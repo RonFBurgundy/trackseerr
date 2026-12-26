@@ -479,14 +479,14 @@ const MainApp: React.FC = () => {
       >
         <PullRefreshIndicator {...pull} />
         {auth.isLoading ? (
-          <PageFrame className="max-w-7xl xl:max-w-[1600px] mx-auto w-full px-3 sm:px-6" bodyClassName="flex">
+          <PageFrame className="max-w-7xl xl:max-w-[1600px] mx-auto w-full px-3 sm:px-6 xl:pl-4" bodyClassName="flex">
             <div className="m-auto py-8">
               <CassetteLoader size="lg" />
             </div>
           </PageFrame>
         ) : !auth.isAuthenticated ? (
           /* Landing Hero for Unauthenticated Visitors */
-          <PageFrame className="max-w-7xl xl:max-w-[1600px] mx-auto w-full px-3 sm:px-6" bodyClassName="flex">
+          <PageFrame className="max-w-7xl xl:max-w-[1600px] mx-auto w-full px-3 sm:px-6 xl:pl-4" bodyClassName="flex">
           <div className="m-auto p-4 relative flex items-center justify-center w-full">
             <div className="absolute w-72 h-72 bg-[#e5a00d]/10 rounded-full blur-3xl pointer-events-none" />
             <MachinedCard className="max-w-md w-full p-8 text-center space-y-6 border-[#262626] bg-[#121212] relative z-10 shadow-2xl">
@@ -595,7 +595,7 @@ const MainApp: React.FC = () => {
           </PageFrame>
         ) : (
           /* Authenticated Dashboard Views: each view is a PageFrame filling this column. */
-          <div className="max-w-7xl xl:max-w-[1600px] mx-auto w-full px-3 sm:px-6 flex flex-col flex-1 min-h-0">
+          <div className="max-w-7xl xl:max-w-[1600px] mx-auto w-full px-3 sm:px-6 xl:pl-4 flex flex-col flex-1 min-h-0">
             {activeRoute.tab === 'discover' && <RefreshBinding onRefresh={discovery.refresh} />}
             {activeRoute.tab === 'requests' && (
               <RefreshBinding
