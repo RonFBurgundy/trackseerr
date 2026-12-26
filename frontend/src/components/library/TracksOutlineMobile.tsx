@@ -568,23 +568,31 @@ const AlbumRowMobile: React.FC<AlbumRowMobileProps> = React.memo(
             />
           )}
           {albumArt && (
-            <CoverImage
-              src={album.cover_url ? sizedArtUrl(album.cover_url, 64) : null}
-              alt=""
-              width={48}
-              height={48}
-              loading="lazy"
-              decoding="async"
-              className="h-12 w-12 shrink-0 rounded-[3px] object-cover"
-              fallback={
-                <div
-                  className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[3px] bg-obsidian-elevated text-neutral-600"
-                  aria-hidden="true"
-                >
-                  <Disc3 className="h-5 w-5" />
-                </div>
-              }
-            />
+            <button
+              type="button"
+              onClick={() => onOpenAlbum(albumId)}
+              tabIndex={-1}
+              aria-label={`Open album ${albumTitle}`}
+              className="block shrink-0 cursor-pointer rounded-[3px] focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
+            >
+              <CoverImage
+                src={album.cover_url ? sizedArtUrl(album.cover_url, 64) : null}
+                alt=""
+                width={48}
+                height={48}
+                loading="lazy"
+                decoding="async"
+                className="h-12 w-12 shrink-0 rounded-[3px] object-cover"
+                fallback={
+                  <div
+                    className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[3px] bg-obsidian-elevated text-neutral-600"
+                    aria-hidden="true"
+                  >
+                    <Disc3 className="h-5 w-5" />
+                  </div>
+                }
+              />
+            </button>
           )}
         </div>
       ) : undefined;
@@ -976,23 +984,31 @@ const CollapsedArtistRowMobile: React.FC<CollapsedArtistRowMobileProps> = React.
             />
           )}
           {artistArt && (
-            <CoverImage
-              src={artist.image_url ? sizedArtUrl(artist.image_url, 64) : null}
-              alt=""
-              width={40}
-              height={40}
-              loading="lazy"
-              decoding="async"
-              className="h-10 w-10 shrink-0 rounded-[3px] object-cover"
-              fallback={
-                <div
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[3px] bg-obsidian-elevated text-neutral-600"
-                  aria-hidden="true"
-                >
-                  <User className="h-5 w-5" />
-                </div>
-              }
-            />
+            <button
+              type="button"
+              onClick={() => onOpenArtist(artistId)}
+              tabIndex={-1}
+              aria-label={`Open artist ${artist.name}`}
+              className="block shrink-0 cursor-pointer rounded-[3px] focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
+            >
+              <CoverImage
+                src={artist.image_url ? sizedArtUrl(artist.image_url, 64) : null}
+                alt=""
+                width={40}
+                height={40}
+                loading="lazy"
+                decoding="async"
+                className="h-10 w-10 shrink-0 rounded-[3px] object-cover"
+                fallback={
+                  <div
+                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[3px] bg-obsidian-elevated text-neutral-600"
+                    aria-hidden="true"
+                  >
+                    <User className="h-5 w-5" />
+                  </div>
+                }
+              />
+            </button>
           )}
         </div>
       ) : undefined;
@@ -1245,23 +1261,36 @@ const ExpandedArtistHeroMobile: React.FC<ExpandedArtistHeroMobileProps> = React.
                   className="pointer-events-none absolute inset-0"
                   style={{ opacity: 'calc(1 - var(--hero-p, 0))' }}
                 >
-                  <CoverImage
-                    src={artist.image_url ? sizedArtUrl(artist.image_url, 500) : null}
-                    alt=""
-                    width={500}
-                    height={HERO_MAX_HEIGHT}
-                    loading="lazy"
-                    decoding="async"
-                    className="h-full w-full object-cover"
-                    fallback={
-                      <div
-                        className="flex h-full w-full items-center justify-center bg-[#181818] text-neutral-700"
-                        aria-hidden="true"
-                      >
-                        <User className="h-14 w-14" />
-                      </div>
-                    }
-                  />
+                  {/* Hit area shrinks to nothing as the strip collapses, where the small thumbnail takes over. */}
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenArtist(artistId);
+                    }}
+                    tabIndex={-1}
+                    aria-label={`Open artist ${artist.name}`}
+                    style={{ height: 'min(100%, calc(400% * (1 - var(--hero-p, 0))))' }}
+                    className="pointer-events-auto absolute inset-x-0 top-0 block w-full cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
+                  >
+                    <CoverImage
+                      src={artist.image_url ? sizedArtUrl(artist.image_url, 500) : null}
+                      alt=""
+                      width={500}
+                      height={HERO_MAX_HEIGHT}
+                      loading="lazy"
+                      decoding="async"
+                      className="h-full w-full object-cover"
+                      fallback={
+                        <div
+                          className="flex h-full w-full items-center justify-center bg-[#181818] text-neutral-700"
+                          aria-hidden="true"
+                        >
+                          <User className="h-14 w-14" />
+                        </div>
+                      }
+                    />
+                  </button>
                 </div>
                 <div
                   aria-hidden="true"
@@ -1271,10 +1300,10 @@ const ExpandedArtistHeroMobile: React.FC<ExpandedArtistHeroMobileProps> = React.
               </>
             )}
 
-            <div className="relative z-10 flex h-full items-end px-2.5 pb-2 gap-2">
+            <div className="pointer-events-none relative z-10 flex h-full items-end px-2.5 pb-2 gap-2">
               <div className="flex min-w-0 flex-1 items-center min-h-[40px]">
                 {canBulkEdit && selecting && (
-                  <div className="mr-1.5 shrink-0">
+                  <div className="pointer-events-auto mr-1.5 shrink-0">
                     <SelectionCheckbox
                       inline
                       name="select-artist"
@@ -1286,15 +1315,21 @@ const ExpandedArtistHeroMobile: React.FC<ExpandedArtistHeroMobileProps> = React.
                   </div>
                 )}
                 {artistArt && (
-                  <div
-                    className="shrink-0 overflow-hidden rounded-[3px]"
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenArtist(artistId);
+                    }}
+                    tabIndex={-1}
+                    aria-label={`Open artist ${artist.name}`}
+                    className="pointer-events-auto block shrink-0 cursor-pointer overflow-hidden rounded-[3px] focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
                     style={{
                       width: 'calc(32px * var(--hero-p, 0))',
                       height: '32px',
                       marginRight: 'calc(8px * var(--hero-p, 0))',
                       opacity: 'var(--hero-p, 0)',
                     }}
-                    aria-hidden="true"
                   >
                     <CoverImage
                       src={artist.image_url ? sizedArtUrl(artist.image_url, 64) : null}
@@ -1310,7 +1345,7 @@ const ExpandedArtistHeroMobile: React.FC<ExpandedArtistHeroMobileProps> = React.
                         </div>
                       }
                     />
-                  </div>
+                  </button>
                 )}
                 <div className="min-w-0 flex-1">
                   <button
@@ -1319,7 +1354,7 @@ const ExpandedArtistHeroMobile: React.FC<ExpandedArtistHeroMobileProps> = React.
                       e.stopPropagation();
                       onOpenArtist(artistId);
                     }}
-                    className="block max-w-full truncate text-left text-sm font-bold text-white hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
+                    className="pointer-events-auto block max-w-full truncate text-left text-sm font-bold text-white hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
                     title={`Open artist: ${artist.name}`}
                     aria-label={`Open artist ${artist.name}`}
                   >
@@ -1340,7 +1375,7 @@ const ExpandedArtistHeroMobile: React.FC<ExpandedArtistHeroMobileProps> = React.
                 </div>
               </div>
 
-              <div className="flex shrink-0 items-center gap-1.5 min-h-[40px]">
+              <div className="pointer-events-auto flex shrink-0 items-center gap-1.5 min-h-[40px]">
                 <MonitorLed state={ledState} />
                 {showSwitch && (
                   <span className="hidden sm:inline-flex">

@@ -527,23 +527,31 @@ const AlbumRow: React.FC<AlbumRowProps> = React.memo(
                     />
                   </button>
                   {albumArt && (
-                    <CoverImage
-                      src={album.cover_url ? sizedArtUrl(album.cover_url, 64) : null}
-                      alt=""
-                      width={32}
-                      height={32}
-                      loading="lazy"
-                      decoding="async"
-                      className="h-8 w-8 shrink-0 rounded-[3px] object-cover"
-                      fallback={
-                        <div
-                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[3px] bg-obsidian-elevated text-neutral-600"
-                          aria-hidden="true"
-                        >
-                          <Disc3 className="h-4 w-4" />
-                        </div>
-                      }
-                    />
+                    <button
+                      type="button"
+                      onClick={() => onOpenAlbum(albumId)}
+                      tabIndex={-1}
+                      aria-label={`Open album ${albumTitle}`}
+                      className="block shrink-0 cursor-pointer rounded-[3px] focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
+                    >
+                      <CoverImage
+                        src={album.cover_url ? sizedArtUrl(album.cover_url, 64) : null}
+                        alt=""
+                        width={32}
+                        height={32}
+                        loading="lazy"
+                        decoding="async"
+                        className="h-8 w-8 shrink-0 rounded-[3px] object-cover"
+                        fallback={
+                          <div
+                            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[3px] bg-obsidian-elevated text-neutral-600"
+                            aria-hidden="true"
+                          >
+                            <Disc3 className="h-4 w-4" />
+                          </div>
+                        }
+                      />
+                    </button>
                   )}
                   <span className="min-w-0 flex-1">
                   <button
@@ -916,23 +924,34 @@ const ArtistShowcaseOverlay: React.FC<ArtistShowcaseOverlayProps> = React.memo(
               style={{ width: size, height: size }}
               className="relative overflow-hidden rounded-[4px] transition-[width,height] duration-[250ms] ease-out motion-reduce:transition-none"
             >
-              <CoverImage
-                src={artist.image_url ? sizedArtUrl(artist.image_url, 250) : null}
-                alt=""
-                width={SHOWCASE_SIZE}
-                height={SHOWCASE_SIZE}
-                loading="lazy"
-                decoding="async"
-                className="h-full w-full rounded-[4px] object-cover"
-                fallback={
-                  <div
-                    className="flex h-full w-full items-center justify-center rounded-[4px] bg-obsidian-elevated text-neutral-600"
-                    aria-hidden="true"
-                  >
-                    <User className="h-1/2 w-1/2" />
-                  </div>
-                }
-              />
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenArtist(artistId);
+                }}
+                tabIndex={-1}
+                aria-label={`Open artist ${artist.name}`}
+                className="pointer-events-auto block h-full w-full cursor-pointer rounded-[4px] focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
+              >
+                <CoverImage
+                  src={artist.image_url ? sizedArtUrl(artist.image_url, 250) : null}
+                  alt=""
+                  width={SHOWCASE_SIZE}
+                  height={SHOWCASE_SIZE}
+                  loading="lazy"
+                  decoding="async"
+                  className="h-full w-full rounded-[4px] object-cover"
+                  fallback={
+                    <div
+                      className="flex h-full w-full items-center justify-center rounded-[4px] bg-obsidian-elevated text-neutral-600"
+                      aria-hidden="true"
+                    >
+                      <User className="h-1/2 w-1/2" />
+                    </div>
+                  }
+                />
+              </button>
               <div
                 className={`pointer-events-none absolute inset-x-0 bottom-0 rounded-b-[4px] bg-gradient-to-t from-black/80 to-transparent px-2 pb-1.5 pt-6 transition-[opacity,transform] duration-[250ms] ease-out motion-reduce:transition-none ${
                   showExpanded ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-1.5'
@@ -1342,23 +1361,31 @@ export const TracksOutline: React.FC<TracksOutlineProps> = ({
                     (showShowcase ? (
                       <div className="h-7 w-7 shrink-0" aria-hidden="true" />
                     ) : (
-                      <CoverImage
-                        src={artist.image_url ? sizedArtUrl(artist.image_url, 64) : null}
-                        alt=""
-                        width={SHOWCASE_THUMB_SIZE}
-                        height={SHOWCASE_THUMB_SIZE}
-                        loading="lazy"
-                        decoding="async"
-                        className="h-7 w-7 shrink-0 rounded-[3px] object-cover"
-                        fallback={
-                          <div
-                            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[3px] bg-obsidian-elevated text-neutral-600"
-                            aria-hidden="true"
-                          >
-                            <User className="h-3.5 w-3.5" />
-                          </div>
-                        }
-                      />
+                      <button
+                        type="button"
+                        onClick={() => onOpenArtist(artistId)}
+                        tabIndex={-1}
+                        aria-label={`Open artist ${artist.name}`}
+                        className="block shrink-0 cursor-pointer rounded-[3px] focus:outline-none focus-visible:ring-1 focus-visible:ring-[#e5a00d]"
+                      >
+                        <CoverImage
+                          src={artist.image_url ? sizedArtUrl(artist.image_url, 64) : null}
+                          alt=""
+                          width={SHOWCASE_THUMB_SIZE}
+                          height={SHOWCASE_THUMB_SIZE}
+                          loading="lazy"
+                          decoding="async"
+                          className="h-7 w-7 shrink-0 rounded-[3px] object-cover"
+                          fallback={
+                            <div
+                              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[3px] bg-obsidian-elevated text-neutral-600"
+                              aria-hidden="true"
+                            >
+                              <User className="h-3.5 w-3.5" />
+                            </div>
+                          }
+                        />
+                      </button>
                     ))}
                   <span className="min-w-0 flex-1">
                   <button
