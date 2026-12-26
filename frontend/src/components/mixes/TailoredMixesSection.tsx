@@ -14,7 +14,7 @@ import { NewMixForm } from './NewMixForm';
 
 export interface TailoredMixesSectionProps {
   isAdmin: boolean;
-  /** Lets the "not enough listening history" prompt open Settings, Scrobbling. Omit to hide that line. */
+  /** Lets the "not enough listening history" prompt open Settings, Account. Omit to hide that line. */
   onNavigate?: (route: AppRoute) => void;
 }
 
@@ -80,7 +80,7 @@ export const TailoredMixesSection: React.FC<TailoredMixesSectionProps> = ({ isAd
             showPicks={favorites.data !== null && favorites.data.artists.length === 0}
             showListenBrainz={lbConnected === false && Boolean(onNavigate)}
             onPickArtists={() => setPickerOpen(true)}
-            onSetupListenBrainz={() => onNavigate?.(settingsRouteFor('requests', 'scrobbling'))}
+            onSetupListenBrainz={() => onNavigate?.(settingsRouteFor('account'))}
           />
           <p className="text-xs font-mono text-neutral-400">
             This mix needs some listening history first.{' '}

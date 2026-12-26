@@ -85,7 +85,7 @@ Open an album and use **Listen & buy**. It has a link to listen on YouTube Music
 Discover works best when it knows what you play.
 
 - **ListenBrainz.** It unlocks the picks made for you. See [Connect ListenBrainz](USERS_AND_REQUESTS.md#connect-listenbrainz).
-- **Spotify history.** Ask Spotify for your data on its privacy page. It can take up to 30 days to arrive. Then pick the ZIP under **Settings > Scrobbling**, in the Music Identity card. It works on a phone. You can also add the plays to your own ListenBrainz. Details are in [Bring your Spotify history](USERS_AND_REQUESTS.md#connect-listenbrainz).
+- **Spotify history.** Ask Spotify for your data on its privacy page. It can take up to 30 days to arrive. Then pick the ZIP under **Account**, in the Music Identity card. It works on a phone. You can also add the plays to your own ListenBrainz. Details are in [Bring your Spotify history](USERS_AND_REQUESTS.md#connect-listenbrainz).
 - **Media server.** Plays are recorded from your linked media server account. If you see "TrackSeerr isn't seeing your plays yet" on Account, ask an admin to link your account, or connect ListenBrainz. Until then, Discover uses your ListenBrainz listening, or the shared library (the page says so).
 
 ## Search

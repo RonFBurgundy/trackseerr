@@ -39,8 +39,8 @@ interface SettingDef {
 
 /**
  * Individual settings, harvested from the labels of the settings panels. `admin` marks entries that live on
- * admin-only controls inside a page non-admins can open (the scrobbling page); whole admin-only pages are already
- * dropped by resolving each route against the same visibility rules as the navigator.
+ * admin-only controls inside a page non-admins can open (such as Server alerts on Account); whole admin-only pages
+ * are already dropped by resolving each route against the same visibility rules as the navigator.
  */
 const SETTINGS: readonly SettingDef[] = [
   // General
@@ -149,11 +149,7 @@ const SETTINGS: readonly SettingDef[] = [
   { label: 'Quota defaults: discographies per window', section: 'requests', leaf: 'users', anchor: 'Discographies per window', keywords: 'request quota limit default discography' },
   { label: 'Quota window (days)', section: 'requests', leaf: 'users', anchor: 'Window (days)', keywords: 'request quota period rolling days' },
   { label: 'Require MFA for local accounts', section: 'requests', leaf: 'users', keywords: 'two factor 2fa security authentication mandatory' },
-  // Requests > Scrobbling
-  { label: 'Music Identity', section: 'requests', leaf: 'scrobbling', keywords: 'listens profile lastfm listenbrainz scrobble link account' },
-  { label: 'ListenBrainz user token', section: 'requests', leaf: 'scrobbling', anchor: 'ListenBrainz', keywords: 'listenbrainz token scrobble' },
-  { label: 'Scrobbling enabled', section: 'requests', leaf: 'scrobbling', keywords: 'scrobble toggle listens' },
-  { label: 'Recent Listens', section: 'requests', leaf: 'scrobbling', anchor: 'Recent Listens', keywords: 'recent listens history tracks scrobbled played songs' },
+  // Requests > Scrobbling (admin-only server settings)
   { label: 'Server Scrobbling', section: 'requests', leaf: 'scrobbling', admin: true, keywords: 'lastfm server scrobbling admin' },
   { label: 'Last.fm API Key', section: 'requests', leaf: 'scrobbling', admin: true, keywords: 'lastfm last fm key api scrobble' },
   { label: 'Last.fm API Secret', section: 'requests', leaf: 'scrobbling', admin: true, anchor: 'Last.fm API Secret', keywords: 'lastfm last fm secret' },
@@ -197,6 +193,11 @@ const SETTINGS: readonly SettingDef[] = [
   { label: 'Delivery Preferences', section: 'account', anchor: 'Delivery Preferences', keywords: 'delivery preferences notifications inbox push events alerts preferences' },
   { label: 'Server alerts (admins)', section: 'account', admin: true, anchor: 'Server alerts (admins)', keywords: 'server alerts admin notifications system errors warnings health' },
   { label: 'Personal Channels', section: 'account', anchor: 'Personal Channels', keywords: 'personal notification channels discord telegram pushover webhook user alerts' },
+  { label: 'Music Identity', section: 'account', keywords: 'listens profile lastfm listenbrainz scrobble link account' },
+  { label: 'ListenBrainz user token', section: 'account', anchor: 'ListenBrainz', keywords: 'listenbrainz token scrobble' },
+  { label: 'Spotify history import', section: 'account', anchor: 'Bring your Spotify history', keywords: 'spotify history import takeout extended streaming zip listens' },
+  { label: 'Scrobbling enabled', section: 'account', keywords: 'scrobble toggle listens' },
+  { label: 'Recent Listens', section: 'account', anchor: 'Recent Listens', keywords: 'recent listens history tracks scrobbled played songs' },
 ];
 
 const pageLabel = (route: AppRoute, tree: readonly NavNode[], trail: string[] = []): string[] | null => {
@@ -258,13 +259,13 @@ const LEAF_WORDS: Record<string, string> = {
   'settings/media-management/media-server': 'media server plex jellyfin subsonic navidrome connection sync',
   'settings/lidarr': 'lidarr integration url api key trickle auto trickle root folder',
   'settings/requests/users': 'users accounts permissions quotas defaults mfa local user',
-  'settings/requests/scrobbling': 'scrobbling lastfm listenbrainz music identity plex webhook recent listens',
+  'settings/requests/scrobbling': 'scrobbling lastfm server plex webhook users',
   'settings/requests/notifications': 'notification channels discord telegram pushover webhook email alerts',
   'settings/system/status': 'system diagnostics health status version update changelog lidarr health',
   'settings/system/tasks': 'scheduled tasks background workers cron queue resources cpu memory',
   'settings/system/backups': 'database backups restore snapshot retention upload schedule atomic',
   'settings/system/logs': 'application logs live stream log level debug rotation download clear',
-  'settings/account': 'account password change two factor 2fa quota web push delivery preferences personal channels',
+  'settings/account': 'account password change two factor 2fa quota web push delivery preferences personal channels listening music identity listenbrainz lastfm scrobble spotify history import recent listens',
 };
 
 /**

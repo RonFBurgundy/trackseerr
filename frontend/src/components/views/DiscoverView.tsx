@@ -397,7 +397,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             showPickBanner={favorites.data !== null && !favorites.data.onboarding_done}
             onDismissPickBanner={() => void dismissPickBanner()}
             isDismissingPickBanner={dismissingPicks}
-            onSetupListenBrainz={() => onNavigate(settingsRouteFor('requests', 'scrobbling'))}
+            onSetupListenBrainz={() => onNavigate(settingsRouteFor('account'))}
             onOpenTasks={isAdmin ? () => onNavigate(settingsRouteFor('system', 'tasks')) : undefined}
             onViewMore={(key) => onNavigate({ tab: 'discover', forMeRow: key })}
             onLoadMore={(key) => void forMe.loadMore(key)}
