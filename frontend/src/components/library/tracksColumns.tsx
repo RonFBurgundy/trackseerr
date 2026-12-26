@@ -131,14 +131,14 @@ export const TRACK_COLUMN_DEFS: ReadonlyArray<TrackColumnDef> = [
     key: 'artist',
     label: 'Artist',
     sortKey: 'artist',
-    width: 'minmax(130px,1.6fr)',
+    width: 'minmax(220px,1.6fr)',
     render: (t, deps) => linkCell(t.artist_name, t.artist_id, 'artist', deps.onOpenArtist, 'text-neutral-400'),
   },
   {
     key: 'album',
     label: 'Album',
     sortKey: 'album',
-    width: 'minmax(140px,1.7fr)',
+    width: 'minmax(240px,1.7fr)',
     render: (t, deps) => linkCell(t.album_title, t.album_id, 'album', deps.onOpenAlbum, 'text-neutral-400'),
   },
   {
