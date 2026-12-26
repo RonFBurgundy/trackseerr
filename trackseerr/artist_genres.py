@@ -244,20 +244,26 @@ def known_genres(names: Sequence[str]) -> list[str]:
 STORED_GENRES = 5
 
 
-def genres_to_store(details: Optional[dict[str, Any]]) -> list[str]:
+def genres_to_store(details: Optional[dict[str, Any]], current: Optional[str] = None) -> list[str]:
     """The genres to write onto an artist from its MusicBrainz details: the top five official genres by votes, else
-    the top five known-genre tags, else ``[]`` (callers then leave the stored field as it is)."""
-    if not isinstance(details, dict):
-        return []
-    official = clean_genres(details.get("official_genres"), limit=STORED_GENRES)
-    if official:
-        return official
-    return known_genres(details.get("tag_genres") or [])[:STORED_GENRES]
+    the top five known-genre tags, else the artist's ``current`` comma-separated genres filtered to known genres (top
+    five, order kept), else ``[]`` (callers then leave the stored field as it is)."""
+    if isinstance(details, dict):
+        official = clean_genres(details.get("official_genres"), limit=STORED_GENRES)
+        if official:
+            return official
+        tagged = known_genres(details.get("tag_genres") or [])[:STORED_GENRES]
+        if tagged:
+            return tagged
+    if current:
+        names = [part.strip() for part in str(current).split(",") if part.strip()]
+        return known_genres(names)[:STORED_GENRES]
+    return []
 
 
-def genres_text_to_store(details: Optional[dict[str, Any]]) -> Optional[str]:
+def genres_text_to_store(details: Optional[dict[str, Any]], current: Optional[str] = None) -> Optional[str]:
     """``genres_to_store`` as the comma-joined text kept in ``library_artists.genres``; None when there is nothing."""
-    found = genres_to_store(details)
+    found = genres_to_store(details, current)
     return ", ".join(found) if found else None
 
 

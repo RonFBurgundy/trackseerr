@@ -287,7 +287,7 @@ def _apply_mb_artist_details(st: _RefreshState) -> None:
                 st.db.conn.commit()
 
         country = mb_details.get("country")
-        genres_str = genres_text_to_store(mb_details)
+        genres_str = genres_text_to_store(mb_details, st.artist.get("genres"))
         bio = mb_details.get("bio") or mb_details.get("disambiguation")
 
         art_updates: list[str] = []

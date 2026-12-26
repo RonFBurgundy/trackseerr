@@ -2,7 +2,7 @@
 
 Older artist rows hold genres polluted with free-text tags. This recomputes the genres of every owned artist that has
 an MBID with the one stored-genre rule (``artist_genres.genres_to_store``: the top five official genres, else the top
-five tags that are known genres, else leave the artist alone). Cached MusicBrainz details are free; uncached ones are
+five tags that are known genres, else the current genres filtered to known ones, else leave the artist alone). Cached MusicBrainz details are free; uncached ones are
 looked up live, at most ``REBUILD_LOOKUP_BUDGET`` per run, and artists past the budget are left for the next run (the
 lookups already made are cached, so a second run continues where the first stopped). Hand-added artist tags are a
 separate field and are never touched. A dry run changes nothing and reports what would change. Safe to run twice.
@@ -138,7 +138,7 @@ def run_rebuild(
         if not looked_up:
             out["not_looked_up"] += 1
             continue
-        new_text = genres_text_to_store(details)
+        new_text = genres_text_to_store(details, current)
         if new_text is None:
             out["no_data"] += 1
         elif new_text == current:
