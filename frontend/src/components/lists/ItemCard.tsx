@@ -1,5 +1,7 @@
 import React, { useId, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { isRowToggleClick } from './rowClick';
 import { OPEN_TEXT_CLASS, OverflowMenu, SelectionCheckbox, type OverflowMenuItem } from '@/components/ui';
 import type { FlatListColumn, MobileCardLayout, RowTone } from './FlatList';
 import { TONE_CLASS } from './FlatList';
@@ -49,6 +51,7 @@ function ItemCardInner<T>({
   className = '',
 }: ItemCardProps<T>): React.ReactElement | null {
   const detailsId = useId();
+  const isDesktop = useMediaQuery('(min-width: 1024px)');
   const [textOpen, setTextOpen] = useState(false);
   const [clippable, setClippable] = useState(false);
   const textBlockRef = useRef<HTMLDivElement>(null);
@@ -100,7 +103,14 @@ function ItemCardInner<T>({
     <div
       role="row"
       aria-selected={selectable ? selected : undefined}
-      className={`flex items-start gap-2.5 border-b border-[#1c1c1c] border-l-2 hover:bg-[#1a1a1a] px-3 py-2 sm:py-1.5 ${
+      onClick={
+        details != null && isDesktop && onToggleExpand
+          ? (e: React.MouseEvent<HTMLElement>) => {
+              if (isRowToggleClick(e)) onToggleExpand();
+            }
+          : undefined
+      }
+      className={`${details != null && onToggleExpand ? 'lg:cursor-pointer ' : ''}flex items-start gap-2.5 border-b border-[#1c1c1c] border-l-2 hover:bg-[#1a1a1a] px-3 py-2 sm:py-1.5 ${
         tone ? TONE_CLASS[tone] : 'border-l-transparent'
       } ${selected ? 'bg-[#e5a00d]/5' : 'bg-[#141414]'} ${className}`}
     >
@@ -231,7 +241,7 @@ function ItemCardInner<T>({
 
         {/* Expanded details */}
         {expanded && details != null && (
-          <div id={detailsId} className="pt-1 text-tiny font-mono text-neutral-400">
+          <div id={detailsId} data-row-control className="pt-1 text-tiny font-mono text-neutral-400">
             {details}
           </div>
         )}
