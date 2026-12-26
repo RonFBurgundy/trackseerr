@@ -170,7 +170,7 @@ def test_rebuild_task_writes_and_is_idempotent(db: Database, monkeypatch: pytest
     _artist(db, "d", "m-d", genres="folk, decade")
     _artist(db, "nombid", None, genres="keepme")
     out = rebuild.run_rebuild(db)
-    assert out["changed"] == 2 and out["no_data"] == 1 and out["dry_run"] is False
+    assert out["changed"] == 2 and out["no_data"] == 2 and out["dry_run"] is False  # c + unlinked nombid
     assert _genres(db, "a") == "rock, pop, jazz, blues, folk"
     assert _genres(db, "d") == "folk" and _genres(db, "c") == "sillyname" and _genres(db, "nombid") == "keepme"
     again = rebuild.run_rebuild(db)
@@ -211,6 +211,23 @@ def test_rebuild_cleans_artists_without_mb_genres(db: Database, monkeypatch: pyt
     assert _genres(db, "b") == "sillyname, warp" and _genres(db, "c") == "rock, jazz"
     again = rebuild.run_rebuild(db)
     assert again["changed"] == 0 and again["unchanged"] == 2
+
+
+def test_rebuild_cleans_unlinked_artists_without_lookups(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    enricher = FakeEnricher({})
+    rebuild = _rebuild(db, monkeypatch, enricher)
+    _artist(db, "bang", None, genres="dance-punk, alternative rock, rock, rock and indie, sillyname, warp")
+    _artist(db, "junk", "", genres="sillyname, warp")
+    _artist(db, "clean", None, genres="rock, jazz")
+    dry = rebuild.run_rebuild(db, dry_run=True, budget=rebuild.FameBudget(0))
+    assert (dry["changed"], dry["unchanged"], dry["no_data"], dry["not_looked_up"]) == (1, 1, 1, 0)
+    assert dry["examples"][0]["artist"] == "bang" and dry["examples"][0]["after"] == "dance-punk, alternative rock, rock"
+    assert _genres(db, "bang").endswith("warp")
+    out = rebuild.run_rebuild(db)
+    assert (out["changed"], out["unchanged"], out["no_data"]) == (1, 1, 1)
+    assert _genres(db, "bang") == "dance-punk, alternative rock, rock"
+    assert _genres(db, "junk") == "sillyname, warp" and _genres(db, "clean") == "rock, jazz"
+    assert enricher.live_calls == []
 
 
 def test_rebuild_task_is_registered_as_a_manual_task() -> None:
