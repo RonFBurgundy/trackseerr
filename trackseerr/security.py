@@ -229,7 +229,10 @@ def sanitize_text(text: Optional[str]) -> str:
     if not isinstance(text, str):
         return ""
     # Strip HTML tags
-    cleaned = _HTML_TAG_RE.sub("", text)
+    # A '<' with no later '>' makes `<[^>]*>` rescan the tail from every '<' (quadratic), so only the
+    # part up to the last '>' can hold a tag; the tail is kept as-is. Same output as scanning it all.
+    end = text.rfind(">") + 1
+    cleaned = _HTML_TAG_RE.sub("", text[:end]) + text[end:]
     # Strip control characters (Unicode category C: Cc, Cf, Cs, Co, Cn)
     return "".join(ch for ch in cleaned if unicodedata.category(ch)[0] != "C")
 
