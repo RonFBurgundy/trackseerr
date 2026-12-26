@@ -49,7 +49,7 @@ export function linkCell(
   );
 }
 
-function formatTrackNumber(track: TrackItem): string {
+export function formatTrackNumber(track: TrackItem): string {
   if (track.track_number == null) return '—';
   if (track.disc_number != null && track.disc_number > 1) {
     return `${track.disc_number}-${String(track.track_number).padStart(2, '0')}`;
@@ -57,7 +57,7 @@ function formatTrackNumber(track: TrackItem): string {
   return String(track.track_number);
 }
 
-function formatBitrate(file: TrackItem['file']): string {
+export function formatBitrate(file: TrackItem['file']): string {
   if (!file?.bitrate || file.bitrate <= 0) return '—';
   return `${Math.round(file.bitrate / 1000).toLocaleString()} kbps`;
 }
@@ -75,7 +75,7 @@ function formatSample(file: TrackItem['file']): string {
   return parts.length > 0 ? parts.join(' / ') : '—';
 }
 
-function formatTrackTime(seconds: number | null | undefined): string {
+export function formatTrackTime(seconds: number | null | undefined): string {
   if (seconds == null || seconds <= 0 || !Number.isFinite(seconds)) return '—';
   const total = Math.round(seconds);
   const h = Math.floor(total / 3600);

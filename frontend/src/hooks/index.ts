@@ -146,6 +146,7 @@ export * from './useManualSearch';
 export * from './useRenameRelink';
 export * from './useLibraryOwnedOnly';
 export * from './useTracksViewPrefs';
+export * from './useTracksOutlineData';
 export * from './useAddArtist';
 export * from './useMbSubmit';
 export * from './useMatchSuggestions';
