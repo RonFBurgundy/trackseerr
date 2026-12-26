@@ -96,7 +96,7 @@ def test_stored_match_error_hides_exception_text():
 
     db = MagicMock()
     db.get_match_suggestion.return_value = {"candidate": {"recordings": []}}
-    with patch.object(match_suggestions, "apply_match", side_effect=ValueError(SECRET)), patch.object(
+    with patch.object(match_suggestions, "apply_match", side_effect=requests.RequestException(SECRET)), patch.object(
         match_suggestions, "_recordings_from", return_value=[]
     ):
         res = match_suggestions.apply_stored_suggestions(db, MagicMock(), ["alb-1"])
