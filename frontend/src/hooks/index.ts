@@ -166,6 +166,7 @@ export * from './useFavoriteArtists';
 export * from './useTasteSettings';
 export * from './useDiscoverFeedback';
 export * from './useTasteMap';
+export * from './useTasteMapTimeline';
 export * from './useGemEvents';
 export * from './useSpotifyHistoryImport';
 export * from './waitForIdle';

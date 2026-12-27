@@ -20,6 +20,7 @@ import { useDiscoveryTrack } from '@/hooks/useDiscoveryTrack';
 import { useForMe } from '@/hooks/useForMe';
 import { useDiscoverFeedback } from '@/hooks/useDiscoverFeedback';
 import { useDiscoverViewMode, useTasteMap } from '@/hooks/useTasteMap';
+import { useTasteMapTimeline } from '@/hooks/useTasteMapTimeline';
 import { useFavoriteArtists } from '@/hooks/useFavoriteArtists';
 import { useNearbyShows } from '@/hooks/useConcerts';
 import { useToast } from '@/hooks/useToast';
@@ -104,7 +105,9 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   const { hiddenArtists, hiddenGenres, sendFeedback, unhide } = useDiscoverFeedback(showToast);
   const viewMode = useDiscoverViewMode(currentUserId);
   const showMap = viewMode.mode === 'map';
-  const taste = useTasteMap(showMap && discovery.category === 'feed' && !route.artistId && !route.forMeRow, showToast);
+  const tasteMapActive = showMap && discovery.category === 'feed' && !route.artistId && !route.forMeRow;
+  const taste = useTasteMap(tasteMapActive, showToast);
+  const timeline = useTasteMapTimeline(tasteMapActive && taste.window === 'all', currentUserId);
   const forMe = useForMe(discovery.category === 'feed' && !route.artistId && !route.forMeRow, onDropOptimistic);
 
   const { category, query, refresh: refreshDiscovery } = discovery;
@@ -360,6 +363,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
         ) : showMap ? (
           <TasteMapPanel
             taste={taste}
+            timeline={timeline}
             hiddenArtists={hiddenArtists}
             hiddenGenres={hiddenGenres}
             isAdmin={isAdmin}

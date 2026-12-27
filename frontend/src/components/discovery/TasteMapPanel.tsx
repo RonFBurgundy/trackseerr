@@ -1,12 +1,28 @@
-import React, { useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { X } from 'lucide-react';
+import type { GroupIndexGroup } from '@/types/activity';
 import type { DiscoveryItem, TasteMapArtist, TasteMapWindow } from '@/types/models';
 import type { UseTasteMapReturn } from '@/hooks/useTasteMap';
+import type { UseTasteMapTimelineReturn } from '@/hooks/useTasteMapTimeline';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import type { CardFeedbackHandler } from '@/hooks/useDiscoverFeedback';
 import { capitalizeGenre } from '@/hooks/useDiscoverFeedback';
 import { CassetteLoader, MachinedCard, TabStrip, TapeDeckButton } from '@/components/ui';
+import { ListViewportContext, type ListViewport } from '@/components/lists/ListViewportContext';
+import { ScrubberRail } from '@/components/lists/ScrubberRail';
+import { genreFeedbackKey } from './CustomizeRowsModal';
 import { TasteMapCanvas } from './TasteMapCanvas';
 import { LIBRARY_TASTE_NOTE } from './TasteSetupLine';
+
+const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
+
+/** Formats `"2023-03"` as `"Mar 2023"` without timezone drift. */
+function formatTimelineMonth(ym: string): string {
+  const [yearStr, monthStr] = ym.split('-');
+  const monthIdx = Number(monthStr) - 1;
+  const monthName = MONTH_NAMES[monthIdx];
+  return monthName && yearStr ? `${monthName} ${yearStr}` : ym;
+}
 
 const WINDOW_OPTIONS: ReadonlyArray<{ id: TasteMapWindow; label: string }> = [
   { id: '30d', label: '30 days' },
@@ -25,6 +41,7 @@ function artistItem(artist: TasteMapArtist): DiscoveryItem {
 
 export interface TasteMapPanelProps {
   taste: UseTasteMapReturn;
+  timeline: UseTasteMapTimelineReturn;
   /** Lowercased names / genres hidden this session; their lights and islands disappear at once. */
   hiddenArtists: ReadonlySet<string>;
   hiddenGenres: ReadonlySet<string>;
@@ -38,6 +55,7 @@ export interface TasteMapPanelProps {
 /** Discover's Map view: window switch, legend, the canvas, and the card for what you tapped. */
 export const TasteMapPanel: React.FC<TasteMapPanelProps> = ({
   taste,
+  timeline,
   hiddenArtists,
   hiddenGenres,
   isAdmin,
@@ -46,6 +64,21 @@ export const TasteMapPanel: React.FC<TasteMapPanelProps> = ({
   onFeedback,
 }) => {
   const { data, selection, setSelection, selectedArtist, selectedGenre } = taste;
+  const [mapEl, setMapEl] = useState<HTMLDivElement | null>(null);
+  const [selectedMonth, setSelectedMonth] = useState<number | null>(null);
+  const overlayRail = useMediaQuery('(max-width: 1023px)');
+
+  // Leaving All Time exits time travel; returning to All Time starts at now.
+  useEffect(() => {
+    if (taste.window !== 'all') setSelectedMonth(null);
+  }, [taste.window]);
+
+  const months = useMemo(
+    () => (timeline.data?.status === 'ready' ? timeline.data.months : []),
+    [timeline.data],
+  );
+  const activeMonthIndex = months.length > 0 ? Math.min(selectedMonth ?? months.length - 1, months.length - 1) : 0;
+  const isTimeTravel = taste.window === 'all' && months.length >= 2 && activeMonthIndex < months.length - 1;
 
   const genres = useMemo(
     () => (data?.genres ?? []).filter((g) => !hiddenGenres.has(g.name.trim().toLowerCase())),
@@ -58,6 +91,54 @@ export const TasteMapPanel: React.FC<TasteMapPanelProps> = ({
     );
   }, [data, genres, hiddenArtists]);
   const links = data?.links ?? [];
+
+  const targetGenreWeights = useMemo<ReadonlyMap<string, number> | null>(() => {
+    if (!isTimeTravel || !timeline.data) return null;
+    const weights = new Map<string, number>();
+    for (const g of genres) {
+      const series = timeline.data.genres[genreFeedbackKey(g.name)];
+      weights.set(g.name, series?.[activeMonthIndex] ?? 0);
+    }
+    return weights;
+  }, [isTimeTravel, timeline.data, genres, activeMonthIndex]);
+
+  const targetArtistWeights = useMemo<ReadonlyMap<string, number> | null>(() => {
+    if (!isTimeTravel || !timeline.data) return null;
+    const weights = new Map<string, number>();
+    for (const a of artists) {
+      const series = timeline.data.artists[a.key];
+      weights.set(a.key, series?.[activeMonthIndex] ?? 0);
+    }
+    return weights;
+  }, [isTimeTravel, timeline.data, artists, activeMonthIndex]);
+
+  const timelineGroups = useMemo<GroupIndexGroup[]>(
+    () => months.map((ym, i) => ({ offset: i, count: 1, label: formatTimelineMonth(ym) })),
+    [months],
+  );
+
+  const scrollToMonth = useCallback(
+    (index: number): void => {
+      if (months.length === 0) return;
+      const clamped = Math.max(0, Math.min(index, months.length - 1));
+      setSelectedMonth(clamped >= months.length - 1 ? null : clamped);
+    },
+    [months.length],
+  );
+
+  const syntheticViewport = useMemo<ListViewport>(
+    () => ({
+      scrollElement: mapEl,
+      topIndex: activeMonthIndex,
+      atEnd: activeMonthIndex === months.length - 1,
+      overlayRail,
+      total: months.length,
+      loading: false,
+      fits: false,
+      scrollToOffset: scrollToMonth,
+    }),
+    [mapEl, activeMonthIndex, months.length, overlayRail, scrollToMonth],
+  );
 
   const ariaLabel = useMemo(() => {
     const top = [...genres]
@@ -73,6 +154,7 @@ export const TasteMapPanel: React.FC<TasteMapPanelProps> = ({
   const showGenre = selectedGenre && genres.some((g) => g.name === selectedGenre.name) ? selectedGenre : null;
   const isBuilding = taste.isBuilding;
   const isEmpty = data !== null && !isBuilding && genres.length === 0;
+  const showScrubber = taste.window === 'all' && months.length >= 2 && data !== null && !isBuilding && !isEmpty;
 
   const hideArtist = (artist: TasteMapArtist): void => {
     onFeedback(artistItem(artist), 'hide_artist');
@@ -105,21 +187,31 @@ export const TasteMapPanel: React.FC<TasteMapPanelProps> = ({
         {data?.profile_source === 'library' && (
           <p className="font-mono text-xs text-[var(--text-secondary)]">{LIBRARY_TASTE_NOTE}</p>
         )}
-      </div>
-      <div className="relative min-h-[320px] flex-1 overflow-hidden rounded-[4px] border border-[#222222] bg-[var(--bg-canvas)]">
-        {data !== null && !isBuilding && !isEmpty && (
-          <>
-            <TasteMapCanvas
-              genres={genres}
-              artists={artists}
-              links={links}
-              selection={selection}
-              onSelect={setSelection}
-              ariaLabel={ariaLabel}
-            />
-            <span className="sr-only">The feed lists the same recommendations.</span>
-          </>
+        {isTimeTravel && (
+          <p className="font-mono text-xs text-[var(--text-secondary)]">
+            Showing the 12 months ending {formatTimelineMonth(months[activeMonthIndex])}.
+          </p>
         )}
+      </div>
+      <ListViewportContext.Provider value={syntheticViewport}>
+        <div className="relative flex min-h-[320px] flex-1 overflow-hidden rounded-[4px] border border-[#222222] bg-[var(--bg-canvas)]">
+          <div ref={setMapEl} className="relative min-w-0 flex-1">
+            {data !== null && !isBuilding && !isEmpty && (
+              <>
+                <TasteMapCanvas
+                  genres={genres}
+                  artists={artists}
+                  links={links}
+                  selection={selection}
+                  onSelect={setSelection}
+                  ariaLabel={ariaLabel}
+                  genreWeights={targetGenreWeights}
+                  artistWeights={targetArtistWeights}
+                  timeTravel={isTimeTravel}
+                />
+                <span className="sr-only">The feed lists the same recommendations.</span>
+              </>
+            )}
         {(isBuilding || (data === null && taste.isLoading)) && (
           <div className="flex h-full flex-col items-center gap-3 p-3">
             <p className="font-mono text-xs text-[var(--text-secondary)]">Your first map can take a few minutes.</p>
@@ -147,7 +239,7 @@ export const TasteMapPanel: React.FC<TasteMapPanelProps> = ({
           </div>
         )}
         {(showArtist || showGenre) && (
-          <div className="absolute inset-x-0 bottom-0 p-2 sm:right-auto sm:w-96">
+          <div className="absolute inset-x-0 bottom-0 z-30 p-2 sm:right-auto sm:w-96">
             <MachinedCard className="flex h-[13.5rem] flex-col gap-2 p-3 shadow-[0_4px_16px_rgba(0,0,0,0.6)]">
               {showArtist && (() => {
                 const hasOpenLibrary = Boolean(showArtist.owned && isAdmin && showArtist.library_artist_id);
@@ -259,7 +351,14 @@ export const TasteMapPanel: React.FC<TasteMapPanelProps> = ({
             </MachinedCard>
           </div>
         )}
-      </div>
+          </div>
+          {showScrubber && (
+            <aside className={overlayRail ? 'absolute right-px inset-y-px z-20' : 'shrink-0 self-stretch'}>
+              <ScrubberRail groups={timelineGroups} ariaLabel="Scrub through time" />
+            </aside>
+          )}
+        </div>
+      </ListViewportContext.Provider>
       <footer
         aria-label="Map legend"
         className="rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 font-mono"
