@@ -133,6 +133,10 @@ contributions. Priority: P1 = user-facing bug or data risk, P2 = noticeable fric
        rows, genre focus for mixes, a plain reason line per card (no % scores); ListenBrainz step in onboarding.
     5. **Shows**: support acts on bills with artists you play, local shows in your genres.
 
+## Watching
+
+- **Artist skipped by the genre rebuild and popularity fill (2026-12-27).** On the live box, "!!!" keeps its old genres ("dance-punk, alternative rock, rock, rock and indie, sillyname, warp") and has no popularity score after two rebuilds and a Self-Heal, with no error logged. The same code against MusicBrainz gives "dance-punk, alternative rock, rock". Likely a bad cached MusicBrainz entry for that artist, or something keyed on its cleaned name, which is empty for "!!!". Left alone for now; if another artist shows the same thing, compare the two and add a per-artist refresh that skips the cache.
+
 ## Done
 
 Shipped items, one line each. Details are in the commit and in `CHANGELOG.md`.
