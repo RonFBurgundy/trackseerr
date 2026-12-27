@@ -3,6 +3,7 @@
 import logging
 import os
 import sqlite3
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Iterator, Optional
@@ -480,7 +481,7 @@ def rename_relink(
 ) -> Any:
     """Relinks a file to the track its audio really is; a target that already has a file needs a ``conflict`` choice."""
     try:
-        return relink_file(db, body.file_id, body.target_track_id, body.conflict)
+        result = relink_file(db, body.file_id, body.target_track_id, body.conflict)
     except LookupError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
     except ValueError as exc:
@@ -495,6 +496,8 @@ def rename_relink(
     except OSError as exc:
         logger.error("Relink of %s failed: %s", body.file_id, safe_exc(exc))
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=redact_text(str(exc)))
+    retag_files_in_background(db, [body.file_id])
+    return result
 
 
 @router.post(
@@ -508,7 +511,15 @@ def rename_relink_batch(
     _admin: dict[str, Any] = Depends(require_admin),
 ) -> Any:
     """Batch-relinks up to 500 files to their target tracks."""
-    return relink_files(db, body.items, body.conflict)
+    result = relink_files(db, body.items, body.conflict)
+    relinked_ids = [
+        str(entry["file_id"])
+        for entry in result.get("results", [])
+        if entry.get("status") not in {"ambiguous_target", "conflict_skipped", "error"} and entry.get("file_id")
+    ]
+    if relinked_ids:
+        retag_files_in_background(db, relinked_ids)
+    return result
 
 
 def _is_art_file(p: Path) -> bool:
@@ -1689,6 +1700,44 @@ def retag_file_ids(db: Database, plex_client: Optional[Any], file_ids: list[str]
             counts[outcome] += 1
     _finish_retag(run)
     return counts
+
+
+def retag_files_in_background(db: Database, file_ids: list[str]) -> None:
+    """Writes catalog tags for the given file IDs on a daemon thread without blocking the request."""
+    ids = [str(fid) for fid in file_ids if fid]
+    if not ids:
+        return
+
+    def _run() -> None:
+        try:
+            counts = retag_file_ids(db, None, ids)
+            logger.info(
+                "Background retag for %d file(s) finished: %d retagged, %d skipped, %d errors",
+                len(ids),
+                counts.get("retagged", 0),
+                counts.get("skipped", 0),
+                counts.get("errors", 0),
+            )
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            logger.warning("Background retag for %s failed: %s", ids, safe_exc(exc))
+
+    threading.Thread(target=_run, daemon=True, name="retag-files").start()
+
+
+def retag_album_files_in_background(db: Database, album_id: str) -> None:
+    """Collects an album's file IDs and retags them on a daemon thread."""
+    aid = str(album_id)
+    with db.reader() as conn:
+        rows = conn.execute(
+            "SELECT f.id FROM library_files f "
+            "JOIN library_tracks t ON t.id = f.track_id "
+            "WHERE t.album_id = ?",
+            (aid,),
+        ).fetchall()
+    file_ids = [str(row[0]) for row in rows if row[0]]
+    if not file_ids:
+        return
+    retag_files_in_background(db, file_ids)
 
 
 @router.post(

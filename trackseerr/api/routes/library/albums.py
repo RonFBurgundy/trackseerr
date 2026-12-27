@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 from trackseerr import album_editions as album_editions_service
 from trackseerr import art_pipeline
 from trackseerr import lidarr_library
+from trackseerr.api.routes.library.tagging import retag_album_files_in_background
 from trackseerr.match_suggestions import MIN_SUGGEST_CONFIDENCE
 from trackseerr.api.dependencies import (
     get_config,
@@ -877,18 +878,21 @@ def apply_unlinked_album_match(
     enricher: MbidEnricherClient = Depends(get_mbid_enricher),
     _admin: dict[str, Any] = Depends(require_admin),
 ) -> dict[str, Any]:
-    """Links an unlinked album to the release group the admin picked; files on disk are not touched."""
+    """Links an unlinked album to the release group the admin picked and retags its files in the background."""
     album = db.get_library_album(album_id)
     if album is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Album not found")
     if str(album.get("mb_release_group_id") or "").strip():
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Album already has a MusicBrainz release group")
     try:
-        return match_suggestions.apply_match(
+        result = match_suggestions.apply_match(
             db, enricher, album_id, body.release_group.model_dump(), body.track_recordings
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc))
+    final_album_id = str(result.get("album_id") or album_id)
+    retag_album_files_in_background(db, final_album_id)
+    return result
 
 
 @router.get(
@@ -1005,10 +1009,12 @@ def apply_album_edition(
 ) -> dict[str, Any]:
     """Applies a MusicBrainz edition to an album and pins it."""
     try:
-        return album_editions_service.apply_edition(
+        result = album_editions_service.apply_edition(
             db, enricher, album_id, body.release_id, actor_user_id=actor_id(admin)
         )
     except ValueError as exc:
         raise _edition_http_error(exc)
+    retag_album_files_in_background(db, album_id)
+    return result
 
 

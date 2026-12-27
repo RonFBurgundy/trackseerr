@@ -487,6 +487,43 @@ def test_apply_route_links_album(app_and_client, test_db, test_config, seeded_us
     assert test_db.get_library_album("alb-un")["mb_release_group_id"] == "rg-hits"
 
 
+def test_apply_match_route_retags_final_album(app_and_client, test_db, test_config, seeded_users, tmp_path: Path, monkeypatch):  # noqa: F811
+    app, client = app_and_client
+    admin_h = _auth_headers(seeded_users["admin"], test_db, test_config)
+    _route_setup(app, test_db, tmp_path)
+
+    calls: list[str] = []
+    monkeypatch.setattr(
+        "trackseerr.api.routes.library.albums.retag_album_files_in_background",
+        lambda _db, aid: calls.append(aid),
+    )
+    payload = {
+        "release_group": {"id": "rg-hits", "title": "Hits", "primary_type": "Album", "is_various": False},
+        "track_recordings": {"alb-un-1": "rec-bob"},
+    }
+    res = client.post("/api/library/musicbrainz/unlinked/alb-un/apply", json=payload, headers=admin_h)
+    assert res.status_code == 200
+    assert calls == ["alb-un"]
+
+
+def test_auto_match_does_not_retag(db: Database, tmp_path: Path, monkeypatch) -> None:
+    from trackseerr import match_suggestions
+
+    _seed_album(db, tmp_path, "alb-auto", "Hits", [{"num": 1, "title": "Could I Be In Love", "rec_id": "rec-bob"}])
+    enricher = _enricher({"rec-bob": [HITS]}, {"rg-hits": HITS_TRACKS})
+    calls: list[str] = []
+    monkeypatch.setattr(
+        "trackseerr.api.routes.library.albums.retag_album_files_in_background",
+        lambda _db, aid: calls.append(aid),
+    )
+    monkeypatch.setattr(
+        "trackseerr.api.routes.library.tagging.retag_album_files_in_background",
+        lambda _db, aid: calls.append(aid),
+    )
+    match_suggestions.auto_match_unlinked(db, enricher)
+    assert calls == []
+
+
 def test_apply_match_rejects_placeholder_album(db: Database, tmp_path: Path) -> None:
     _seed_album(db, tmp_path, "alb-ph", "Unknown Album", [{"num": 1, "title": "Could I Be In Love", "rec_id": "rec-bob"}])
     enricher = _enricher({"rec-bob": [HITS]}, {"rg-hits": HITS_TRACKS})

@@ -470,6 +470,31 @@ def test_routes_list_preview_apply_and_404(db: Database, config: Config, headers
     assert db.get_library_album("alb-1")["edition_pinned"] is True
 
 
+def test_change_edition_starts_background_retag(
+    db: Database, config: Config, headers: dict[str, str], monkeypatch
+) -> None:
+    _seed_album(db, rg_id="rg-1", release_id="rel-std")
+    std = _make_release("rel-std", discs=[_std_tracks(12)])
+    dlx = _make_release("rel-dlx", discs=[_std_tracks(12), _deluxe_bonus_tracks(4)])
+    enricher = FakeEnricher({"rg-1": [std, dlx]})
+    client = _make_client(db, config, enricher)
+
+    calls: list[str] = []
+    monkeypatch.setattr(
+        "trackseerr.api.routes.library.albums.retag_album_files_in_background",
+        lambda _db, aid: calls.append(aid),
+    )
+
+    resp = client.post("/api/library/albums/alb-1/edition", json={"release_id": "rel-dlx"}, headers=headers)
+    assert resp.status_code == 200
+    assert calls == ["alb-1"]
+
+    calls.clear()
+    bad = client.post("/api/library/albums/missing/edition", json={"release_id": "rel-dlx"}, headers=headers)
+    assert bad.status_code == 404
+    assert calls == []
+
+
 def test_apply_edition_respects_artist_monitor_option_existing(db: Database) -> None:
     db.upsert_library_artist(
         LibraryArtist(id="art-1", name="Kendrick Lamar", mbid="mbid-kl", monitored=True, monitor_option="existing")
