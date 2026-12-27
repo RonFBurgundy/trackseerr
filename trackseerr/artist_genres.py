@@ -230,14 +230,17 @@ def genre_neighbours(genre: str) -> frozenset[str]:
 
 
 def known_genres(names: Sequence[str]) -> list[str]:
-    """The names whose ``genre_key`` is a real genre in the genre graph (as a genre or a parent), in input order."""
+    """The canonical graph genres (``genre_key``) for ``names`` that exist in the genre graph (as a genre or a
+    parent), deduplicated after folding, in input order."""
     _load_graph()
     parents, kids = _parents or {}, _children
     out: list[str] = []
+    seen: set[str] = set()
     for name in names:
         key = genre_key(name)
-        if key and (key in parents or key in kids) and name not in out:
-            out.append(name)
+        if key and (key in parents or key in kids) and key not in seen:
+            seen.add(key)
+            out.append(key)
     return out
 
 

@@ -21,7 +21,12 @@ from typing import Any, Callable, Optional
 import requests
 
 from trackseerr.artist_fame import FameBudget
-from trackseerr.artist_genre_fill import OWNED_SQL, artist_details_within_budget
+from trackseerr.artist_genre_fill import (
+    OWNED_SQL,
+    artist_details_within_budget,
+    compilation_artist_folder,
+    is_special_purpose_artist,
+)
 from trackseerr.artist_genres import genres_text_to_store
 from trackseerr.genre_sources import SOURCE_LABELS, fallback_genres_with_source
 from trackseerr.mb_metadata_store import get_shared_enricher
@@ -181,11 +186,15 @@ def run_rebuild(
         return out
     budget = budget if budget is not None else FameBudget(REBUILD_LOOKUP_BUDGET)
     enricher = get_shared_enricher(db)
+    comp_folder = compilation_artist_folder(db)
     overrides: dict[str, str] = {}
     for artist_id, name, mbid, current in _owned_artists(db):
         if should_stop is not None and should_stop():
             break
         out["examined"] += 1
+        if is_special_purpose_artist(mbid, name, comp_folder):
+            out["unchanged"] += 1
+            continue
         try:
             details, looked_up = artist_details_within_budget(enricher, mbid, budget)
         except _REBUILD_ERRORS as exc:
@@ -202,6 +211,9 @@ def run_rebuild(
         if should_stop is not None and should_stop():
             break
         out["examined"] += 1
+        if is_special_purpose_artist("", name, comp_folder):
+            out["unchanged"] += 1
+            continue
         artist = {"id": artist_id, "name": name, "mbid": ""}
         text, source = _rule_or_fallback(db, enricher, budget, artist, {}, current)
         _tally(out, overrides, artist_id, name, current, text, source)
