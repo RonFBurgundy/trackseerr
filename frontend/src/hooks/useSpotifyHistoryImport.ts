@@ -58,7 +58,7 @@ async function sendBatch(jobId: string, plays: CompactPlay[], batchNo: number): 
   }
 }
 
-/** Reads a Spotify history download on this device, sends the plays in small batches and follows the finish. */
+/** Reads a Spotify or YouTube Music history download on this device, sends the plays in small batches and follows the finish. */
 export function useSpotifyHistoryImport(): UseSpotifyHistoryImportReturn {
   const [stage, setStage] = useState<SpotifyImportStage>('idle');
   const [jobId, setJobId] = useState<string | null>(null);
@@ -93,10 +93,14 @@ export function useSpotifyHistoryImport(): UseSpotifyHistoryImportReturn {
       setTotal(parsed.plays.length);
       setSkippedShort(parsed.skippedShort);
       if (parsed.plays.length === 0) {
-        throw new HistoryParseError('No plays of 30 seconds or longer were found in that file.');
+        throw new HistoryParseError(
+          parsed.service === 'ytmusic'
+            ? 'No YouTube Music plays were found in that file.'
+            : 'No plays of 30 seconds or longer were found in that file.'
+        );
       }
       setStage('sending');
-      const job = await createSpotifyHistoryJob(sendToListenBrainz, parsed.plays.length);
+      const job = await createSpotifyHistoryJob(sendToListenBrainz, parsed.plays.length, parsed.service);
       sendingJob.current = job.job_id;
       let done = 0;
       let refused = 0;
