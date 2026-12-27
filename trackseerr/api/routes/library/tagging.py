@@ -1476,15 +1476,12 @@ def _finalize_edition_findings(
             and on_linked == 0
         )
         item["relink_release_id"] = next(iter(ids)) if can_relink else None
-        if can_relink:
-            item["stray_file_ids"] = []
-        else:
-            album_stray = on_linked >= 1 or len(ids) > 1 or bool(entry["edition_pinned"])
-            item["stray_file_ids"] = [
-                hf["file_id"]
-                for hf in (entry.get("_held_files") or [])
-                if hf.get("confirmed") and (album_stray or hf.get("source") == "download")
-            ]
+        album_stray = on_linked >= 1 or len(ids) > 1 or bool(entry["edition_pinned"])
+        item["stray_file_ids"] = [
+            hf["file_id"]
+            for hf in (entry.get("_held_files") or [])
+            if hf.get("confirmed") and (album_stray or hf.get("source") == "download")
+        ]
         out.append(item)
     return out
 

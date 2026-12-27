@@ -135,19 +135,6 @@ def _relink_confirmed_editions(db: Any, findings: list[dict[str, Any]]) -> tuple
     return remaining, relinked
 
 
-def _downloaded_album_file_ids(db: Any, album_id: Optional[str]) -> list[str]:
-    conn = getattr(db, "conn", None)
-    if conn is None or not album_id:
-        return []
-    rows = conn.execute(
-        "SELECT lf.id FROM library_files lf "
-        "JOIN library_tracks lt ON lf.track_id = lt.id "
-        "WHERE lt.album_id = ? AND lf.source = 'download'",
-        (str(album_id),),
-    ).fetchall()
-    return [str(r[0]) for r in rows]
-
-
 def _retag_stray_files(
     db: Any, media_server: Any, findings: list[dict[str, Any]]
 ) -> tuple[list[dict[str, Any]], int]:
@@ -157,8 +144,6 @@ def _retag_stray_files(
     for finding in findings:
         album_id = finding.get("album_id")
         stray_ids = list(finding.get("stray_file_ids") or [])
-        if not stray_ids and finding.get("relink_release_id"):
-            stray_ids = _downloaded_album_file_ids(db, album_id)
         if not stray_ids:
             remaining.append(finding)
             continue

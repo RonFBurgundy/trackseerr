@@ -523,10 +523,15 @@ def test_finalize_sets_stray_file_ids() -> None:
         assert "_held_files" not in finding
         return finding
 
-    # can_relink True -> stray_file_ids == []
+    # can_relink True with download file -> stray_file_ids includes confirmed download file
     f_relink = _run_case(files=[("f1", "B", True, "download")])
     assert f_relink["relink_release_id"] == "B"
-    assert f_relink["stray_file_ids"] == []
+    assert f_relink["stray_file_ids"] == ["f1"]
+
+    # can_relink True with user file -> stray_file_ids == [] (no stray condition applies)
+    f_relink_user = _run_case(files=[("f1", "B", True, None)])
+    assert f_relink_user["relink_release_id"] == "B"
+    assert f_relink_user["stray_file_ids"] == []
 
     # (a) on_linked >= 1
     f_a = _run_case(on_linked=1, files=[("f1", "B", True, None), ("f2", "B", False, None)])
@@ -544,3 +549,23 @@ def test_finalize_sets_stray_file_ids() -> None:
     f_d = _run_case(files=[("f1", "B", True, "download"), ("f2", "B", False, None)])
     assert f_d["relink_release_id"] is None
     assert f_d["stray_file_ids"] == ["f1"]
+
+
+def test_review_held_download_file_not_retagged_after_rejected_relink(
+    db: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    p1 = _seed_tagged(db, tmp_path)
+    p2 = _add_second_track_file(db, p1.parent, idx=2)
+    db.conn.execute("UPDATE library_files SET source = 'download' WHERE id IN ('fl-1', 'fl-2')")
+    db.conn.commit()
+    _patch_heal(monkeypatch)
+    _heal_with_group(monkeypatch, ["different-group-only"])
+    _edit(p1, musicbrainz_albumid="other-release")
+    _edit(p2, title="Custom Review Title")
+
+    run = RunHandle()
+    run_self_heal(db, _cfg(), run)
+
+    assert _read(p1, "musicbrainz_albumid") == ["mbid-album-1"]
+    assert _read(p2, "title") == ["Custom Review Title"]
+    assert "strays_fixed=1" in (run.message or "")
