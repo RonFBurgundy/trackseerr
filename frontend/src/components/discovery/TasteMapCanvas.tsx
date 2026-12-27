@@ -210,7 +210,16 @@ export const TasteMapCanvas: React.FC<TasteMapCanvasProps> = ({
 
   // Smoothly blend weights when scrubbing through timeline months; jump immediately under reduced motion.
   useEffect(() => {
-    if (!timeTravel && curGenreWeightsRef.current.size === 0 && curArtistWeightsRef.current.size === 0) {
+    if (!genreWeights || !artistWeights) {
+      if (blendFrameRef.current !== null) {
+        window.cancelAnimationFrame(blendFrameRef.current);
+        blendFrameRef.current = null;
+      }
+      if (curGenreWeightsRef.current.size > 0 || curArtistWeightsRef.current.size > 0) {
+        curGenreWeightsRef.current.clear();
+        curArtistWeightsRef.current.clear();
+        schedule();
+      }
       return;
     }
     if (prefersReducedMotion()) {
@@ -218,21 +227,22 @@ export const TasteMapCanvas: React.FC<TasteMapCanvasProps> = ({
         window.cancelAnimationFrame(blendFrameRef.current);
         blendFrameRef.current = null;
       }
-      if (timeTravel && genreWeights && artistWeights) {
-        curGenreWeightsRef.current = new Map(genreWeights);
-        curArtistWeightsRef.current = new Map(artistWeights);
-      } else {
-        curGenreWeightsRef.current.clear();
-        curArtistWeightsRef.current.clear();
-      }
+      curGenreWeightsRef.current = new Map(genreWeights);
+      curArtistWeightsRef.current = new Map(artistWeights);
+      schedule();
+      return;
+    }
+    if (curGenreWeightsRef.current.size === 0 && curArtistWeightsRef.current.size === 0) {
+      curGenreWeightsRef.current = new Map(genreWeights);
+      curArtistWeightsRef.current = new Map(artistWeights);
       schedule();
       return;
     }
     if (curGenreWeightsRef.current.size === 0) {
-      for (const g of genresRef.current) curGenreWeightsRef.current.set(g.name, g.weight);
+      curGenreWeightsRef.current = new Map(genreWeights);
     }
     if (curArtistWeightsRef.current.size === 0) {
-      for (const a of artistsRef.current) curArtistWeightsRef.current.set(a.key, a.weight);
+      curArtistWeightsRef.current = new Map(artistWeights);
     }
     if (blendFrameRef.current !== null) return;
     lastBlendAtRef.current = performance.now();
@@ -242,17 +252,21 @@ export const TasteMapCanvas: React.FC<TasteMapCanvasProps> = ({
       const alpha = 1 - Math.exp(-dt * 16);
       const tGenres = targetGenreWeightsRef.current;
       const tArtists = targetArtistWeightsRef.current;
+      if (!tGenres || !tArtists) {
+        blendFrameRef.current = null;
+        return;
+      }
       let settled = true;
       for (const g of genresRef.current) {
-        const target = tGenres ? (tGenres.get(g.name) ?? 0) : g.weight;
-        const cur = curGenreWeightsRef.current.get(g.name) ?? g.weight;
+        const target = tGenres.get(g.name) ?? 0;
+        const cur = curGenreWeightsRef.current.get(g.name) ?? target;
         const next = Math.abs(target - cur) < 0.002 ? target : cur + (target - cur) * alpha;
         if (next !== target) settled = false;
         curGenreWeightsRef.current.set(g.name, next);
       }
       for (const a of artistsRef.current) {
-        const target = tArtists ? (tArtists.get(a.key) ?? 0) : a.weight;
-        const cur = curArtistWeightsRef.current.get(a.key) ?? a.weight;
+        const target = tArtists.get(a.key) ?? 0;
+        const cur = curArtistWeightsRef.current.get(a.key) ?? target;
         const next = Math.abs(target - cur) < 0.002 ? target : cur + (target - cur) * alpha;
         if (next !== target) settled = false;
         curArtistWeightsRef.current.set(a.key, next);
@@ -262,17 +276,12 @@ export const TasteMapCanvas: React.FC<TasteMapCanvasProps> = ({
       if (ctx && input) drawMap(ctx, input);
       if (settled) {
         blendFrameRef.current = null;
-        if (!timeTravelRef.current) {
-          curGenreWeightsRef.current.clear();
-          curArtistWeightsRef.current.clear();
-          schedule();
-        }
       } else {
         blendFrameRef.current = window.requestAnimationFrame(step);
       }
     };
     blendFrameRef.current = window.requestAnimationFrame(step);
-  }, [genreWeights, artistWeights, timeTravel, schedule]);
+  }, [genreWeights, artistWeights, schedule]);
 
   // Reset any in-flight time-travel weights if the underlying map dataset changes outside time travel.
   useEffect(() => {
