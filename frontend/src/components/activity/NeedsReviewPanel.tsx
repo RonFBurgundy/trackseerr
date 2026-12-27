@@ -20,7 +20,7 @@ import { ReviewOrphans } from './ReviewOrphans';
 import { ReviewSeeding } from './ReviewSeeding';
 import { ReviewSlskdChallenges } from './ReviewSlskdChallenges';
 import { ReviewCleanupFailed } from './ReviewCleanupFailed';
-import { NeedsReviewAlbumOverlay } from './NeedsReviewAlbumOverlay';
+import { AlbumOverlay } from '@/components/library';
 import { SeedCleanupStrip } from './SeedCleanupStrip';
 import { fileName, weakMatchInfo } from './reviewCauses';
 import { isSeedCleanupKind } from './seedCleanupInfo';
@@ -222,8 +222,9 @@ export const NeedsReviewPanel: React.FC<NeedsReviewPanelProps> = ({ onToast, onC
         )}
       </div>
 
-      <NeedsReviewAlbumOverlay
+      <AlbumOverlay
         albumId={openAlbumId}
+        isAdmin
         issuesHook={issuesHook}
         onToggleTrackMonitored={onToggleTrackMonitored}
         onToast={onToast}

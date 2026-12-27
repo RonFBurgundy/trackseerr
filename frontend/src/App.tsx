@@ -634,6 +634,8 @@ const MainApp: React.FC = () => {
                   isAdmin={auth.canUseAdminUi}
                   canManageRequests={auth.canManageRequests}
                   issuesHook={issuesHook}
+                  onToggleTrackMonitored={libraryHook.toggleTrackMonitored}
+                  onNavigate={handleNavigate}
                   issuesOpenCount={issueCounts.open}
                   issuesUnreadCount={issueCounts.unread}
                   issueId={activeRoute.issueId}
@@ -711,6 +713,8 @@ const MainApp: React.FC = () => {
                   sub={activeRoute.sub}
                   onSubChange={(sub, o) => handleNavigate({ tab: 'wanted', sub }, o)}
                   onNavigate={handleNavigate}
+                  issuesHook={issuesHook}
+                  onToggleTrackMonitored={libraryHook.toggleTrackMonitored}
                 />
               )}
 

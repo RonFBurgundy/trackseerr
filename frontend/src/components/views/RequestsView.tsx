@@ -25,7 +25,7 @@ import type { UseIssuesReturn } from '@/hooks/useIssues';
 import type { AccountInfo } from '@/types/account';
 import type { ManualSearchTarget } from '@/types/manualSearch';
 import { QuotaBars } from '@/components/account';
-import type { RequestsSub, NavigateOptions } from '@/hooks/useAppRoute';
+import type { Navigate, RequestsSub, NavigateOptions } from '@/hooks/useAppRoute';
 
 const noop = (): void => undefined;
 const isInfoNote = (r: RequestItem): boolean =>
@@ -39,6 +39,9 @@ export interface RequestsViewProps {
   isAdmin?: boolean;
   canManageRequests?: boolean;
   issuesHook: UseIssuesReturn;
+  /** Album modal tools opened from the admin issue queue. */
+  onToggleTrackMonitored: (trackId: number | string, monitored: boolean) => Promise<void>;
+  onNavigate: Navigate;
   /** Open + in-progress issue count, shown on the Issues key for admins. */
   issuesOpenCount?: number;
   /** Own issues with unseen admin activity; badge on the My issues key for non-admins. */
@@ -59,6 +62,8 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
   isAdmin = false,
   canManageRequests = false,
   issuesHook,
+  onToggleTrackMonitored,
+  onNavigate,
   issuesOpenCount = 0,
   issuesUnreadCount = 0,
   issueId,
@@ -646,6 +651,9 @@ export const RequestsView: React.FC<RequestsViewProps> = ({
             onOpenIssue={onOpenIssue}
             onCloseIssue={onCloseIssue}
             onToast={showToast}
+            issuesHook={issuesHook}
+            onToggleTrackMonitored={onToggleTrackMonitored}
+            onNavigate={onNavigate}
           />
         ) : (
           <MyIssuesList issuesHook={issuesHook} currentUserId={currentUserId} />

@@ -1,11 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import {
-  AlbumDetailModal,
-  RenameModal,
-  RetagModal,
-  type RenameScope,
-  type RetagScope,
-} from '@/components/library';
+import { AlbumDetailModal } from './AlbumDetailModal';
+import { RenameModal, type RenameScope } from './RenameModal';
+import { RetagModal, type RetagScope } from './RetagModal';
 import { ManualImportModal } from '@/components/manualImport';
 import { errorMessage } from '@/services/apiClient';
 import { getAlbumDetail } from '@/services/libraryService';
@@ -15,26 +11,28 @@ import type { Navigate } from '@/hooks/useAppRoute';
 import type { AlbumItem } from '@/types/models';
 import type { ManualImportScope } from '@/types/manualImport';
 
-export interface NeedsReviewAlbumOverlayProps {
+export interface AlbumOverlayProps {
   /** Album to show; null keeps everything closed. */
   albumId: string | null;
+  isAdmin: boolean;
   issuesHook: UseIssuesReturn;
   onToggleTrackMonitored: (trackId: number | string, monitored: boolean) => Promise<void>;
   onToast: (msg: string, tone?: 'ok' | 'error') => void;
-  /** Deliberate jumps out of Needs review (artist page, a different album). */
+  /** Deliberate jumps out of the list underneath (artist page, a different album). */
   onNavigate: Navigate;
   /** The album modal was dismissed. */
   onClose: () => void;
-  /** A tool changed files or the album, so the findings list must reload. */
+  /** A tool changed files or the album, so the list underneath must reload. */
   onChanged: () => void;
 }
 
 /**
- * The library's album modal, opened on top of Needs review. Rename, Retag and Manual import are the same
+ * The library's album modal, opened on top of a work queue (Needs review, Wanted, Issues). Rename, Retag and Manual import are the same
  * components Library uses; the list underneath stays mounted so scroll position survives.
  */
-export const NeedsReviewAlbumOverlay: React.FC<NeedsReviewAlbumOverlayProps> = ({
+export const AlbumOverlay: React.FC<AlbumOverlayProps> = ({
   albumId,
+  isAdmin,
   issuesHook,
   onToggleTrackMonitored,
   onToast,
@@ -46,8 +44,7 @@ export const NeedsReviewAlbumOverlay: React.FC<NeedsReviewAlbumOverlayProps> = (
   const [importScope, setImportScope] = useState<ManualImportScope | null>(null);
   const [renameScope, setRenameScope] = useState<RenameScope | null>(null);
   const [retagScope, setRetagScope] = useState<RetagScope | null>(null);
-  // Needs review is admin-only, so the manager status is always requested.
-  const manager = useLibraryManager(true);
+  const manager = useLibraryManager(isAdmin);
   const lidarrMode = manager.state?.mode === 'lidarr';
 
   useEffect(() => {
@@ -87,7 +84,7 @@ export const NeedsReviewAlbumOverlay: React.FC<NeedsReviewAlbumOverlayProps> = (
     <>
       <AlbumDetailModal
         album={albumId === null ? null : album}
-        isAdmin
+        isAdmin={isAdmin}
         issuesHook={issuesHook}
         canCollect={!lidarrMode}
         lidarrMode={lidarrMode}

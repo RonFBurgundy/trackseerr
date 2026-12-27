@@ -6,6 +6,7 @@ import { WantedPanel } from '@/components/wanted';
 import { useToast } from '@/hooks/useToast';
 import { useRefreshHandler } from '@/hooks/useRefreshHandler';
 import type { WantedSub, AppRoute, NavigateOptions } from '@/hooks/useAppRoute';
+import type { UseIssuesReturn } from '@/hooks/useIssues';
 import { CalendarView } from './CalendarView';
 
 const TABS: Array<{ id: WantedSub; label: string; icon: React.ReactNode }> = [
@@ -19,9 +20,18 @@ export interface WantedViewProps {
   sub: WantedSub;
   onSubChange: (sub: WantedSub, options?: NavigateOptions) => void;
   onNavigate: (route: AppRoute, options?: NavigateOptions) => void;
+  /** Album modal tools opened from a Wanted row. */
+  issuesHook: UseIssuesReturn;
+  onToggleTrackMonitored: (trackId: number | string, monitored: boolean) => Promise<void>;
 }
 
-export const WantedView: React.FC<WantedViewProps> = ({ sub, onSubChange, onNavigate }) => {
+export const WantedView: React.FC<WantedViewProps> = ({
+  sub,
+  onSubChange,
+  onNavigate,
+  issuesHook,
+  onToggleTrackMonitored,
+}) => {
   const { toast, showToast } = useToast();
   const [reloadKey, setReloadKey] = useState<number>(0);
   useRefreshHandler(() => setReloadKey((k) => k + 1));
@@ -50,7 +60,14 @@ export const WantedView: React.FC<WantedViewProps> = ({ sub, onSubChange, onNavi
         </>
       }
     >
-      <WantedPanel key={`${sub}:${reloadKey}`} list={sub} onToast={showToast} />
+      <WantedPanel
+        key={`${sub}:${reloadKey}`}
+        list={sub}
+        onToast={showToast}
+        issuesHook={issuesHook}
+        onToggleTrackMonitored={onToggleTrackMonitored}
+        onNavigate={onNavigate}
+      />
     </PageFrame>
   );
 };
