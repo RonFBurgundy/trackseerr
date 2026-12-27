@@ -113,7 +113,7 @@ def test_file_tag_genres_split_filtered_ranked(db: Database, monkeypatch: pytest
     monkeypatch.setattr(gs, "inspect_audio_file", fake_inspect)
     found = gs.file_tag_genres(db, "x")
     assert found[0].lower() == "house"
-    assert set(found) <= {"House", "Deep House", "house", "ambient", "techno"}
+    assert set(found) <= {"house", "deep house", "ambient", "techno"}
     assert not any("zorblax" in g.lower() for g in found)
     assert len(found) <= 5
 
@@ -190,3 +190,10 @@ def test_rebuild_dry_run_shows_fallback_source_in_examples(db: Database, monkeyp
     assert _genres(db, "alb") in (None, "")  # dry run writes nothing
     real = rebuild.run_rebuild(db)
     assert _genres(db, "alb") == "house, deep house" and real["from_albums"] == 1
+
+
+def test_file_tag_genres_stored_lower_case_canonical(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    _artist(db, "files", "m-files")
+    monkeypatch.setattr(gs, "_sample_files", lambda _db, _aid: ["/tmp/f1.flac"])
+    monkeypatch.setattr(gs, "inspect_audio_file", lambda _p: {"genre": "Deep House; House; Hip-Hop"})
+    assert set(gs.file_tag_genres(db, "files")) == {"deep house", "house", "hip hop"}

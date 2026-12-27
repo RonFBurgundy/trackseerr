@@ -8,9 +8,10 @@ import requests
 
 from trackseerr.artist_fame import FameBudget, fame
 from trackseerr.artist_genres import genres_to_store
-from trackseerr.clients.mbid_enricher import ARTIST_DETAILS_KEY
+from trackseerr.clients.mbid_enricher import ARTIST_DETAILS_KEY, VARIOUS_ARTISTS_MBID
 from trackseerr.genre_sources import SOURCE_ALBUMS, SOURCE_FILES, SOURCE_LASTFM, fallback_genres_with_source
 from trackseerr.mb_metadata_store import get_shared_enricher
+from trackseerr.storage_common import clean_library_name
 
 logger = logging.getLogger(__name__)
 
@@ -25,6 +26,42 @@ OWNED_SQL = (
 
 
 OWNED_ANY_SQL = "EXISTS (SELECT 1 FROM library_tracks t WHERE t.artist_id = a.id AND +t.has_file = 1)"
+
+SPECIAL_PURPOSE_ARTIST_MBIDS: frozenset[str] = frozenset({
+    VARIOUS_ARTISTS_MBID,                      # Various Artists
+    "125ec42a-7229-4250-afc5-e057484327fe",    # [unknown]
+    "f731ccc4-e22a-43af-a747-64213329e088",    # [anonymous]
+    "eec63d3c-3b81-4ad4-b1e4-7c147d4d2b61",    # [no artist]
+    "9be7f096-97ec-4615-8957-8d40b5dcbc41",    # [traditional]
+    "33cf029c-63b0-41a0-9855-be2a3665fb3b",    # [data]
+    "314e1c25-dde7-4e4d-b2f4-0a7b9f7c56dc",    # [dialogue]
+})
+
+
+def compilation_artist_folder(db: Any) -> str:
+    """Configured compilation artist folder name, defaulting to ``Various Artists``."""
+    getter = getattr(db, "get_media_management_settings", None)
+    if callable(getter):
+        try:
+            settings = getter()
+            if isinstance(settings, dict):
+                return str(settings.get("compilation_artist_folder") or "").strip() or "Various Artists"
+        except (sqlite3.Error, ValueError, TypeError, AttributeError):
+            pass
+    return "Various Artists"
+
+
+def is_special_purpose_artist(mbid: str, name: str, compilation_folder: str = "Various Artists") -> bool:
+    """True for MusicBrainz special-purpose artists (Various Artists, [unknown], etc.) or unlinked artists whose
+    cleaned name matches ``various artists`` or the configured compilation artist folder."""
+    clean_mbid = str(mbid or "").strip().lower()
+    if clean_mbid:
+        return clean_mbid in SPECIAL_PURPOSE_ARTIST_MBIDS
+    targets = {"various artists"}
+    folder_clean = clean_library_name(compilation_folder)
+    if folder_clean:
+        targets.add(folder_clean)
+    return clean_library_name(name) in targets
 
 
 def _owned_rows(db: Any, extra: str = "") -> list[tuple[str, str]]:
@@ -99,10 +136,13 @@ def fill_artist_genres_detailed(db: Any, should_stop: Optional[Callable[[], bool
         logger.warning("Artist genre fill could not start: %s", exc)
         return counts
     budget = FameBudget(GENRE_LOOKUP_BUDGET)
+    comp_folder = compilation_artist_folder(db)
     by_source = {SOURCE_ALBUMS: "from_albums", SOURCE_FILES: "from_files", SOURCE_LASTFM: "from_lastfm"}
     for artist in candidates:
         if should_stop is not None and should_stop():
             break
+        if is_special_purpose_artist(artist["mbid"], artist["name"], comp_folder):
+            continue
         try:
             written, source = _fill_one(db, enricher, artist, budget)
         except (sqlite3.Error, requests.RequestException, ValueError, KeyError, TypeError) as exc:

@@ -206,12 +206,12 @@ def test_rebuild_cleans_artists_without_mb_genres(db: Database, monkeypatch: pyt
     assert (dry["changed"], dry["unchanged"], dry["no_data"]) == (1, 1, 1)
     assert dry["examples"] == [{
         "artist": "a", "before": "dance-punk, alternative rock, rock, rock and indie, sillyname, warp",
-        "after": "dance-punk, alternative rock, rock",
+        "after": "dance punk, alternative rock, rock",
     }]
     assert _genres(db, "a").endswith("warp")
     out = rebuild.run_rebuild(db)
     assert (out["changed"], out["unchanged"], out["no_data"]) == (1, 1, 1)
-    assert _genres(db, "a") == "dance-punk, alternative rock, rock"
+    assert _genres(db, "a") == "dance punk, alternative rock, rock"
     assert _genres(db, "b") == "sillyname, warp" and _genres(db, "c") == "rock, jazz"
     again = rebuild.run_rebuild(db)
     assert again["changed"] == 0 and again["unchanged"] == 2
@@ -225,11 +225,11 @@ def test_rebuild_cleans_unlinked_artists_without_lookups(db: Database, monkeypat
     _artist(db, "clean", None, genres="rock, jazz")
     dry = rebuild.run_rebuild(db, dry_run=True, budget=rebuild.FameBudget(0))
     assert (dry["changed"], dry["unchanged"], dry["no_data"], dry["not_looked_up"]) == (1, 1, 1, 0)
-    assert dry["examples"][0]["artist"] == "bang" and dry["examples"][0]["after"] == "dance-punk, alternative rock, rock"
+    assert dry["examples"][0]["artist"] == "bang" and dry["examples"][0]["after"] == "dance punk, alternative rock, rock"
     assert _genres(db, "bang").endswith("warp")
     out = rebuild.run_rebuild(db)
     assert (out["changed"], out["unchanged"], out["no_data"]) == (1, 1, 1)
-    assert _genres(db, "bang") == "dance-punk, alternative rock, rock"
+    assert _genres(db, "bang") == "dance punk, alternative rock, rock"
     assert _genres(db, "junk") == "sillyname, warp" and _genres(db, "clean") == "rock, jazz"
     assert enricher.live_calls == []
 
@@ -310,3 +310,42 @@ def test_genre_rebuild_last_result_kept_after_dry_run(db: Database, monkeypatch:
     assert real is not None and real["dry_run"] is False and real["changed"] == 1
     assert _genres(db, "a") == "rock, pop"
     assert rebuild.REBUILD_LOOKUP_BUDGET == 2500 and fill.GENRE_LOOKUP_BUDGET == 300
+
+
+def test_rebuild_skips_various_artists(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    from trackseerr.clients.mbid_enricher import VARIOUS_ARTISTS_MBID
+
+    enricher = FakeEnricher({VARIOUS_ARTISTS_MBID: {"official_genres": ["pop", "jazz"]}})
+    rebuild = _rebuild(db, monkeypatch, enricher)
+    _artist(db, "va_mbid", VARIOUS_ARTISTS_MBID, genres="keep me")
+    _artist(db, "va_unlinked", "", genres="")
+    with db._lock:
+        db.conn.execute("UPDATE library_artists SET name = 'Various Artists', clean_name = 'various artists' WHERE id = 'va_unlinked'")
+        db.conn.commit()
+    result = rebuild.run_rebuild(db)
+    assert result["unchanged"] == 2
+    assert result["changed"] == 0
+    assert result["examples"] == []
+    assert _genres(db, "va_mbid") == "keep me"
+    assert _genres(db, "va_unlinked") == ""
+    assert enricher.live_calls == []
+
+
+def test_fill_skips_special_purpose_artists(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    from trackseerr.clients.mbid_enricher import VARIOUS_ARTISTS_MBID
+
+    enricher = FakeEnricher({}, live={
+        VARIOUS_ARTISTS_MBID: {"official_genres": ["pop"]},
+        "125ec42a-7229-4250-afc5-e057484327fe": {"official_genres": ["rock"]},
+        "m-real": {"official_genres": ["jazz"]},
+    })
+    monkeypatch.setattr(fill, "get_shared_enricher", lambda _db: enricher)
+    _artist(db, "va", VARIOUS_ARTISTS_MBID)
+    _artist(db, "unk", "125ec42a-7229-4250-afc5-e057484327fe")
+    _artist(db, "real", "m-real")
+    counts = fill.fill_artist_genres_detailed(db)
+    assert counts["filled"] == 1
+    assert _genres(db, "va") in (None, "")
+    assert _genres(db, "unk") in (None, "")
+    assert _genres(db, "real") == "jazz"
+    assert enricher.live_calls == ["m-real"]
