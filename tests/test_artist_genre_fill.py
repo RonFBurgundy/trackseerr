@@ -206,12 +206,12 @@ def test_rebuild_cleans_artists_without_mb_genres(db: Database, monkeypatch: pyt
     assert (dry["changed"], dry["unchanged"], dry["no_data"]) == (1, 1, 1)
     assert dry["examples"] == [{
         "artist": "a", "before": "dance-punk, alternative rock, rock, rock and indie, sillyname, warp",
-        "after": "dance punk, alternative rock, rock",
+        "after": "dance-punk, alternative rock, rock",
     }]
     assert _genres(db, "a").endswith("warp")
     out = rebuild.run_rebuild(db)
     assert (out["changed"], out["unchanged"], out["no_data"]) == (1, 1, 1)
-    assert _genres(db, "a") == "dance punk, alternative rock, rock"
+    assert _genres(db, "a") == "dance-punk, alternative rock, rock"
     assert _genres(db, "b") == "sillyname, warp" and _genres(db, "c") == "rock, jazz"
     again = rebuild.run_rebuild(db)
     assert again["changed"] == 0 and again["unchanged"] == 2
@@ -225,11 +225,11 @@ def test_rebuild_cleans_unlinked_artists_without_lookups(db: Database, monkeypat
     _artist(db, "clean", None, genres="rock, jazz")
     dry = rebuild.run_rebuild(db, dry_run=True, budget=rebuild.FameBudget(0))
     assert (dry["changed"], dry["unchanged"], dry["no_data"], dry["not_looked_up"]) == (1, 1, 1, 0)
-    assert dry["examples"][0]["artist"] == "bang" and dry["examples"][0]["after"] == "dance punk, alternative rock, rock"
+    assert dry["examples"][0]["artist"] == "bang" and dry["examples"][0]["after"] == "dance-punk, alternative rock, rock"
     assert _genres(db, "bang").endswith("warp")
     out = rebuild.run_rebuild(db)
     assert (out["changed"], out["unchanged"], out["no_data"]) == (1, 1, 1)
-    assert _genres(db, "bang") == "dance punk, alternative rock, rock"
+    assert _genres(db, "bang") == "dance-punk, alternative rock, rock"
     assert _genres(db, "junk") == "sillyname, warp" and _genres(db, "clean") == "rock, jazz"
     assert enricher.live_calls == []
 

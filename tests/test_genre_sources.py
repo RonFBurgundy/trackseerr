@@ -196,4 +196,4 @@ def test_file_tag_genres_stored_lower_case_canonical(db: Database, monkeypatch: 
     _artist(db, "files", "m-files")
     monkeypatch.setattr(gs, "_sample_files", lambda _db, _aid: ["/tmp/f1.flac"])
     monkeypatch.setattr(gs, "inspect_audio_file", lambda _p: {"genre": "Deep House; House; Hip-Hop"})
-    assert set(gs.file_tag_genres(db, "files")) == {"deep house", "house", "hip hop"}
+    assert set(gs.file_tag_genres(db, "files")) == {"deep house", "house", "hip-hop"}

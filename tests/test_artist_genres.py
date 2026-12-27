@@ -184,7 +184,7 @@ def test_known_genres_keeps_graph_genres_in_order():
     from trackseerr import artist_genres as ag
 
     ag._set_graph({"post punk": ["punk rock"], "punk rock": ["rock"]})
-    assert known_genres(["Relic Inn", "Post-Punk", "rock", "1980s", "Post-Punk"]) == ["post punk", "rock"]
+    assert known_genres(["Relic Inn", "Post-Punk", "rock", "1980s", "Post-Punk"]) == ["post-punk", "rock"]
     assert known_genres([]) == []
     ag._parents = None  # reload the real graph for later tests
 
@@ -202,7 +202,7 @@ def test_store_rule_falls_back_to_known_tags_then_nothing():
 
     ag._set_graph({"post punk": ["rock"]})
     try:
-        assert genres_to_store({"official_genres": [], "tag_genres": ["relic inn", "post-punk", "1980s"]}) == ["post punk"]
+        assert genres_to_store({"official_genres": [], "tag_genres": ["relic inn", "post-punk", "1980s"]}) == ["post-punk"]
         assert genres_to_store({"official_genres": [], "tag_genres": ["relic inn"]}) == []
         assert genres_to_store(None) == [] and genres_to_store({}) == []
     finally:
@@ -211,15 +211,15 @@ def test_store_rule_falls_back_to_known_tags_then_nothing():
 
 def test_store_rule_filters_current_genres_when_no_mb_data():
     current = "dance-punk, alternative rock, rock, rock and indie, sillyname, warp"
-    assert genres_to_store(None, current) == ["dance punk", "alternative rock", "rock"]
+    assert genres_to_store(None, current) == ["dance-punk", "alternative rock", "rock"]
     assert genres_to_store({"official_genres": [], "tag_genres": ["relic inn"]}, current) == [
-        "dance punk", "alternative rock", "rock",
+        "dance-punk", "alternative rock", "rock",
     ]
     # MusicBrainz data still wins over the stored list
     assert genres_to_store({"official_genres": ["jazz"]}, current) == ["jazz"]
     from trackseerr.artist_genres import genres_text_to_store
 
-    assert genres_text_to_store(None, current) == "dance punk, alternative rock, rock"
+    assert genres_text_to_store(None, current) == "dance-punk, alternative rock, rock"
 
 
 def test_store_rule_keeps_current_when_filter_leaves_nothing():
@@ -236,5 +236,5 @@ def test_known_genres_dedupes_case_variants():
     assert known_genres(["House", "house", "Deep House", "Hip-Hop", "hip hop"]) == [
         "house",
         "deep house",
-        "hip hop",
+        "hip-hop",
     ]
