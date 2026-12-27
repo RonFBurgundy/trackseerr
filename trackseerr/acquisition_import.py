@@ -1904,18 +1904,13 @@ class ImportPipelineMixin(ImportCatalogMixin):
         """Hold a single-track file whose tags or source folder indicate a different recording version."""
         if track is None or job.item.get("item_type") != "track":
             return False
-        req_title, req_album, wanted_duration = self._request_target(job.db, job)
+        req_title, req_album, _wanted_duration = self._request_target(job.db, job)
         wanted_title = req_title or str(track.get("title") or "")
         file_title = str(metadata.get("title") or "")
         file_album = str(metadata.get("album") or "")
-        file_duration = metadata.get("duration") or metadata.get("duration_seconds")
-        is_extra = self._has_extra_recording_version(
+        if not self._has_extra_recording_version(
             job, file_album, wanted_title, req_album, af, file_title=file_title
-        )
-        duration_conflict = wanted_duration is not None and _durations_conflict(
-            file_duration, wanted_duration
-        )
-        if not is_extra and not duration_conflict:
+        ):
             return False
         job.held_files.append(str(af))
         job.held_meta[str(af)] = metadata
