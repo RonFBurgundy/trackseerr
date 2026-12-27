@@ -655,8 +655,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Upload Spotify History
-         * @description Body = the raw bytes of one Spotify history ``.json`` file or the ZIP Spotify sends.
+         * Import Spotify or YouTube Music Takeout listening history
+         * @description Body = the raw bytes of one Spotify history ``.json`` file, a YouTube Music Takeout ``watch-history.json``, or a ZIP of either.
          *
          *     Starts a background import of the plays as this user's listens and returns the job id to poll. With
          *     ``send_to_listenbrainz`` the plays are also added to the user's own ListenBrainz account (needs their token).
@@ -17565,6 +17565,13 @@ export interface components {
              */
             send_to_listenbrainz: boolean;
             /**
+             * Service
+             * @description Which history the plays come from. YouTube Music plays have no length and are filed as such.
+             * @default spotify
+             * @enum {string}
+             */
+            service: "spotify" | "ytmusic";
+            /**
              * Total Plays
              * @default 0
              */
@@ -17600,6 +17607,7 @@ export interface components {
          * @description Rows are checked one by one on the server (a bad row is counted as rejected, not a failed request).
          *
          *     Each row: ``a`` artist, ``t`` title, ``l`` album, ``p`` start time (ISO, UTC), ``ms`` milliseconds played.
+         *     For a YouTube Music job ``ms`` is optional (the history has no play length) and ``v`` may carry the video id.
          *     ``batch_no`` numbers the batch so a retried call is not stored twice.
          */
         SpotifyPlaysBatch: {
