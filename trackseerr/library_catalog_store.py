@@ -196,7 +196,12 @@ class LibraryCatalogStoreMixin:
         if release_group_id is None:
             if require_unique and len(rows) > 1:
                 return None
-            return rows[0]
+            return min(
+                rows,
+                key=lambda row: (
+                    0 if row["mb_release_id"] else (1 if row["mb_release_group_id"] else 2)
+                ),
+            )
         rg = str(release_group_id)
         same_rg = [row for row in rows if row["mb_release_group_id"] and str(row["mb_release_group_id"]) == rg]
         if same_rg:

@@ -574,7 +574,8 @@ def fingerprint_verdict(
 
 
 
-def _album_sort_preference(db: Database, alb: dict[str, Any]) -> tuple[int, int]:
+def _album_sort_preference(db: Database, alb: dict[str, Any]) -> tuple[int, int, int, int]:
+    linked = 1 if alb.get("mb_release_id") or alb.get("mb_release_group_id") else 0
     is_album = 1 if alb.get("album_type") == "album" else 0
     track_count = 0
     total = alb.get("total_tracks")
@@ -585,7 +586,8 @@ def _album_sort_preference(db: Database, alb: dict[str, Any]) -> tuple[int, int]
             track_count = 0
     if track_count <= 0 and alb.get("id"):
         track_count = len(db.list_library_tracks(album_id=str(alb["id"]), limit=1000))
-    return (is_album, track_count)
+    has_tracks = 1 if track_count > 0 else 0
+    return (linked, has_tracks, is_album, track_count)
 
 
 def _resolve_candidate_artist_id(

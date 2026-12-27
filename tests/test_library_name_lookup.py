@@ -190,3 +190,39 @@ def test_album_lookup_ignores_year_and_single_suffix(db: Database):
     hit_with_year = db.get_library_album_by_title(artist["id"], "Fashion Nugget (1996)")
     assert hit_with_year is not None and hit_with_year["id"] == plain["id"]
 
+
+def test_get_library_album_by_title_prefers_linked_row(db: Database):
+    artist = db.upsert_library_artist(LibraryArtist(id="a-ss", name="Stealing Sheep"))
+    db.upsert_library_album(
+        LibraryAlbum(
+            id="alb-unlinked",
+            artist_id=artist["id"],
+            title="Shut Eye",
+            mb_release_id=None,
+            mb_release_group_id=None,
+        )
+    )
+    rg_only = db.upsert_library_album(
+        LibraryAlbum(
+            id="alb-rg-only",
+            artist_id=artist["id"],
+            title="Shut Eye",
+            mb_release_id=None,
+            mb_release_group_id="rg-1",
+        )
+    )
+    hit_rg = db.get_library_album_by_title(artist["id"], "Shut Eye")
+    assert hit_rg is not None and hit_rg["id"] == rg_only["id"]
+
+    rel_linked = db.upsert_library_album(
+        LibraryAlbum(
+            id="alb-rel-linked",
+            artist_id=artist["id"],
+            title="Shut Eye",
+            mb_release_id="rel-1",
+            mb_release_group_id="rg-1",
+        )
+    )
+    hit_rel = db.get_library_album_by_title(artist["id"], "Shut Eye")
+    assert hit_rel is not None and hit_rel["id"] == rel_linked["id"]
+

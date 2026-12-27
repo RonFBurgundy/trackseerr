@@ -1039,3 +1039,48 @@ def test_bug13_rematch_preserves_source_and_source_store(tmp_path, db, client, h
     assert f1_rematched is not None
     assert (f1_rematched["source"], f1_rematched["source_store"]) == (None, None)
 
+
+def test_manual_import_clears_source_release_ids(tmp_path, db):
+    from types import SimpleNamespace
+    from trackseerr.api.routes.library.manual_import import _manual_import_tags
+
+    artist = db.upsert_library_artist(LibraryArtist(id="art-ss", name="Stealing Sheep", mbid="cat-art-ss"))
+    album = db.upsert_library_album(
+        LibraryAlbum(
+            id="alb-ss",
+            artist_id=artist["id"],
+            title="Shut Eye",
+            album_type="single",
+            mb_release_id=None,
+            mb_release_group_id=None,
+            total_tracks=None,
+        )
+    )
+    track = db.upsert_library_track(
+        LibraryTrack(
+            id="trk-ss",
+            album_id=album["id"],
+            artist_id=artist["id"],
+            title="Shut Eye",
+            track_number=1,
+            disc_number=1,
+            mb_recording_id=None,
+        )
+    )
+    run = SimpleNamespace(db=db, media_settings=db.get_media_management_settings())
+    meta = {
+        "title": "Shut Eye",
+        "artist": "Stealing Sheep",
+        "album": "Shut Eye",
+        "track_number": 1,
+        "total_tracks": 11,
+        "musicbrainz_albumid": "src-rel-lp",
+        "musicbrainz_releasegroupid": "src-rg-lp",
+        "musicbrainz_trackid": "src-rec-lp",
+    }
+    tags = _manual_import_tags(run, meta, artist, album, track)  # type: ignore[arg-type]
+    assert tags["musicbrainz_albumid"] == ""
+    assert tags["musicbrainz_releasegroupid"] == ""
+    assert tags["musicbrainz_trackid"] == ""
+    assert tags["totaltracks"] == ""
+

@@ -769,7 +769,11 @@ def _write_flac_tags(  # noqa: C901
         audio["date"] = [str(vals.date)]
     if vals.track is not None:
         audio["tracknumber"] = [str(vals.track)]
-    if vals.total_tracks is not None:
+    if vals.total_tracks == "":
+        for key in ("totaltracks", "tracktotal"):
+            if key in audio:
+                del audio[key]
+    elif vals.total_tracks is not None:
         audio["totaltracks"] = [str(vals.total_tracks)]
         audio["tracktotal"] = [str(vals.total_tracks)]
     if vals.disc is not None:
@@ -784,11 +788,20 @@ def _write_flac_tags(  # noqa: C901
             del audio["musicbrainz_albumartistid"]
     elif vals.mb_albumartist is not None:
         audio["musicbrainz_albumartistid"] = [str(vals.mb_albumartist)]
-    if vals.mb_album is not None:
+    if vals.mb_album == "":
+        if "musicbrainz_albumid" in audio:
+            del audio["musicbrainz_albumid"]
+    elif vals.mb_album is not None:
         audio["musicbrainz_albumid"] = [str(vals.mb_album)]
-    if vals.mb_releasegroup is not None:
+    if vals.mb_releasegroup == "":
+        if "musicbrainz_releasegroupid" in audio:
+            del audio["musicbrainz_releasegroupid"]
+    elif vals.mb_releasegroup is not None:
         audio["musicbrainz_releasegroupid"] = [str(vals.mb_releasegroup)]
-    if vals.mb_track is not None:
+    if vals.mb_track == "":
+        if "musicbrainz_trackid" in audio:
+            del audio["musicbrainz_trackid"]
+    elif vals.mb_track is not None:
         audio["musicbrainz_trackid"] = [str(vals.mb_track)]
     if vals.acoustid_id is not None:
         audio["acoustid_id"] = [str(vals.acoustid_id)]
@@ -807,6 +820,22 @@ def _write_flac_tags(  # noqa: C901
 
     audio.save()
     return True
+
+
+def _write_mp3_trck(tags: Any, vals: _TagValues) -> None:
+    """Write or clear the TRCK frame (including the total-tracks part)."""
+    if vals.track is not None:
+        track_val = f"{vals.track}/{vals.total_tracks}" if vals.total_tracks else str(vals.track)
+        tags.setall("TRCK", [TRCK(encoding=3, text=[track_val])])
+    elif vals.total_tracks == "":
+        existing_trck = tags.getall("TRCK")
+        if existing_trck:
+            raw_trck = str(existing_trck[0].text[0]) if existing_trck[0].text else ""
+            track_part = raw_trck.split("/", 1)[0].strip()
+            if track_part:
+                tags.setall("TRCK", [TRCK(encoding=3, text=[track_part])])
+            else:
+                tags.delall("TRCK")
 
 
 def _write_mp3_tags(
@@ -829,9 +858,7 @@ def _write_mp3_tags(
     ):
         if val is not None:
             audio.tags.setall(frame_id, [frame_cls(encoding=3, text=[str(val)])])
-    if vals.track is not None:
-        track_val = f"{vals.track}/{vals.total_tracks}" if vals.total_tracks else str(vals.track)
-        audio.tags.setall("TRCK", [TRCK(encoding=3, text=[track_val])])
+    _write_mp3_trck(audio.tags, vals)
     if vals.disc is not None:
         disc_val = f"{vals.disc}/{vals.total_discs}" if vals.total_discs else str(vals.disc)
         audio.tags.setall("TPOS", [TPOS(encoding=3, text=[disc_val])])
@@ -847,7 +874,9 @@ def _write_mp3_tags(
             audio.tags.delall(tag_id)
         elif val is not None:
             audio.tags.setall(tag_id, [TXXX(encoding=3, desc=desc, text=[str(val)])])
-    if vals.mb_track is not None:
+    if vals.mb_track == "":
+        audio.tags.delall("UFID:http://musicbrainz.org")
+    elif vals.mb_track is not None:
         audio.tags.setall(
             "UFID:http://musicbrainz.org",
             [UFID(owner="http://musicbrainz.org", data=str(vals.mb_track).encode("ascii"))],
@@ -902,6 +931,8 @@ def _write_mp4_tags(  # noqa: C901
             audio["trkn"] = [(trkn_num, trkn_total)]
         except (ValueError, TypeError):
             pass
+    elif vals.total_tracks == "" and "trkn" in audio and audio["trkn"]:
+        audio["trkn"] = [(audio["trkn"][0][0], 0)]
 
     if vals.disc is not None:
         try:
@@ -918,12 +949,16 @@ def _write_mp4_tags(  # noqa: C901
             del audio["----:com.apple.iTunes:MusicBrainz Album Artist Id"]
     elif vals.mb_albumartist is not None:
         audio["----:com.apple.iTunes:MusicBrainz Album Artist Id"] = [str(vals.mb_albumartist).encode("utf-8")]
-    if vals.mb_album is not None:
-        audio["----:com.apple.iTunes:MusicBrainz Album Id"] = [str(vals.mb_album).encode("utf-8")]
-    if vals.mb_releasegroup is not None:
-        audio["----:com.apple.iTunes:MusicBrainz Release Group Id"] = [str(vals.mb_releasegroup).encode("utf-8")]
-    if vals.mb_track is not None:
-        audio["----:com.apple.iTunes:MusicBrainz Track Id"] = [str(vals.mb_track).encode("utf-8")]
+    for mp4_key, val in (
+        ("----:com.apple.iTunes:MusicBrainz Album Id", vals.mb_album),
+        ("----:com.apple.iTunes:MusicBrainz Release Group Id", vals.mb_releasegroup),
+        ("----:com.apple.iTunes:MusicBrainz Track Id", vals.mb_track),
+    ):
+        if val == "":
+            if mp4_key in audio:
+                del audio[mp4_key]
+        elif val is not None:
+            audio[mp4_key] = [str(val).encode("utf-8")]
     if vals.acoustid_id is not None:
         audio["----:com.apple.iTunes:Acoustid Id"] = [str(vals.acoustid_id).encode("utf-8")]
     if vals.isrc is not None:
@@ -969,7 +1004,11 @@ def _write_ogg_tags(  # noqa: C901
         audio["date"] = [str(vals.date)]
     if vals.track is not None:
         audio["tracknumber"] = [str(vals.track)]
-    if vals.total_tracks is not None:
+    if vals.total_tracks == "":
+        for key in ("totaltracks", "tracktotal"):
+            if key in audio:
+                del audio[key]
+    elif vals.total_tracks is not None:
         audio["totaltracks"] = [str(vals.total_tracks)]
         audio["tracktotal"] = [str(vals.total_tracks)]
     if vals.disc is not None:
@@ -984,11 +1023,20 @@ def _write_ogg_tags(  # noqa: C901
             del audio["musicbrainz_albumartistid"]
     elif vals.mb_albumartist is not None:
         audio["musicbrainz_albumartistid"] = [str(vals.mb_albumartist)]
-    if vals.mb_album is not None:
+    if vals.mb_album == "":
+        if "musicbrainz_albumid" in audio:
+            del audio["musicbrainz_albumid"]
+    elif vals.mb_album is not None:
         audio["musicbrainz_albumid"] = [str(vals.mb_album)]
-    if vals.mb_releasegroup is not None:
+    if vals.mb_releasegroup == "":
+        if "musicbrainz_releasegroupid" in audio:
+            del audio["musicbrainz_releasegroupid"]
+    elif vals.mb_releasegroup is not None:
         audio["musicbrainz_releasegroupid"] = [str(vals.mb_releasegroup)]
-    if vals.mb_track is not None:
+    if vals.mb_track == "":
+        if "musicbrainz_trackid" in audio:
+            del audio["musicbrainz_trackid"]
+    elif vals.mb_track is not None:
         audio["musicbrainz_trackid"] = [str(vals.mb_track)]
     if vals.acoustid_id is not None:
         audio["acoustid_id"] = [str(vals.acoustid_id)]
@@ -1035,7 +1083,9 @@ def write_audio_tags(
         t_album_artist = tags.get("albumartist") or tags.get("album_artist") or tags.get("artist")
         t_date = tags.get("date") or tags.get("release_date") or tags.get("year")
         t_track = tags.get("tracknumber") or tags.get("track_number")
-        t_total_tracks = tags.get("totaltracks") or tags.get("total_tracks")
+        t_total_tracks = tags.get("totaltracks")
+        if t_total_tracks is None:
+            t_total_tracks = tags.get("total_tracks")
         t_disc = tags.get("discnumber") or tags.get("disc_number")
         t_total_discs = tags.get("totaldiscs") or tags.get("total_discs")
         mb_artist = tags.get("musicbrainz_artistid")
