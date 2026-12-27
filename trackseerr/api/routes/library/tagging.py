@@ -1343,7 +1343,7 @@ def _retag_confirmed(
         if verdict is not None:
             if verdict["status"] == VERIFIED:
                 return True
-            if verdict["status"] == MISMATCH:
+            if verdict["status"] in (MISMATCH, SAME_SONG):
                 return False
     has_recording = bool(t.get("mb_recording_id"))
     return has_recording and not any(d.get("field") == "musicbrainz_trackid" for d in diffs)

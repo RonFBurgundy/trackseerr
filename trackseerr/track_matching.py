@@ -24,6 +24,7 @@ from trackseerr.lidarr_release import (
     strip_dash_noise_parts,
     titles_match,
 )
+from trackseerr.media_servers.song_scoring import version_words
 from trackseerr.rename_verification import _same_song
 from trackseerr.search_terms import primary_artist, title_core
 from trackseerr.storage import Database, clean_library_name
@@ -483,6 +484,39 @@ def _fingerprint_fallback_match(
     )[0]
 
 
+def _has_extra_version_word(matched_title: str, track_title: str) -> bool:
+    """True when the matched title contains an identity version word absent from the catalog title."""
+    return bool(set(version_words(matched_title)) - set(version_words(track_title)))
+
+
+def _durations_differ_too_much(file_duration: Any, catalog_duration: Any) -> bool:
+    """True when both durations are positive numbers differing by more than max(12s, 5% of catalog)."""
+    if file_duration is None or catalog_duration is None:
+        return False
+    try:
+        f_dur = float(file_duration)
+        c_dur = float(catalog_duration)
+    except (TypeError, ValueError):
+        return False
+    if f_dur <= 0 or c_dur <= 0:
+        return False
+    return abs(f_dur - c_dur) > max(12.0, 0.05 * c_dur)
+
+
+def _different_version_result(match: dict[str, Any]) -> dict[str, Any]:
+    """Build a fingerprint_verdict rejection payload marked as different_version."""
+    return {
+        "wrong_song": {
+            "title": match["title"],
+            "artist": match.get("artist"),
+            "score": match["score"],
+            "recording_id": match.get("recording_id"),
+            "different_version": True,
+        },
+        "acoustid_id": None,
+    }
+
+
 def fingerprint_verdict(
     file_path: Path,
     media_settings: dict[str, Any],
@@ -534,6 +568,16 @@ def fingerprint_verdict(
         None,
     )
     if title_match is not None:
+        if track_rec_id and (
+            _has_extra_version_word(title_match.get("title") or "", track_title)
+            or _durations_differ_too_much(file_duration, track.get("duration_seconds"))
+        ):
+            logger.info(
+                "Import match for %s rejected as different version: audio is %s",
+                Path(file_path).name,
+                title_match["title"],
+            )
+            return _different_version_result(title_match)
         return {"wrong_song": None, "acoustid_id": title_match.get("acoustid_id")}
 
     if _durations_within(file_duration, track.get("duration_seconds"), 10.0):
@@ -542,6 +586,7 @@ def fingerprint_verdict(
                 m
                 for m in good
                 if _same_artist_related_title(m.get("artist"), artist_name, m.get("title"), track_title)
+                and not (track_rec_id and _has_extra_version_word(m.get("title") or "", track_title))
             ),
             None,
         )
@@ -561,6 +606,17 @@ def fingerprint_verdict(
             track_title,
         )
         return {"wrong_song": None, "acoustid_id": None}
+    if (
+        track_rec_id
+        and _has_extra_version_word(best["title"], track_title)
+        and same_song_title(title_core(best["title"]), title_core(track_title))
+    ):
+        logger.info(
+            "Import match for %s rejected as different version: audio is %s",
+            Path(file_path).name,
+            best["title"],
+        )
+        return _different_version_result(best)
     logger.info("Import match for %s rejected by fingerprint: audio is %s", Path(file_path).name, best["title"])
     return {
         "wrong_song": {

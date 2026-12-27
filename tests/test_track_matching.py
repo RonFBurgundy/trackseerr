@@ -376,4 +376,132 @@ def test_full_album_beats_linked_single(tmp_path: Path) -> None:
     db.close()
 
 
+def test_same_title_other_recording_long_duration_is_different_version(tmp_path: Path) -> None:
+    from unittest.mock import patch
+    from trackseerr.track_matching import fingerprint_verdict
+
+    audio = tmp_path / "tongues_live.flac"
+    audio.write_bytes(b"fLaC")
+    track = {
+        "id": "t-tt",
+        "title": "Tongues & Teeth",
+        "duration_seconds": 221.0,
+        "mb_recording_id": "7f38f4fe-0000-0000-0000-000000000001",
+    }
+    fp_result = {
+        "status": "ok",
+        "matches": [
+            {
+                "acoustid_id": "aid-live",
+                "recording_id": "bdd91dee-0000-0000-0000-000000000002",
+                "title": "Tongues & Teeth",
+                "artist": "The Crane Wives",
+                "score": 1.0,
+            }
+        ],
+    }
+    settings = {"import_fingerprint": "all", "acoustid_api_key": "k"}
+    with patch("trackseerr.track_matching.fingerprint_and_lookup", return_value=fp_result):
+        verdict = fingerprint_verdict(audio, settings, track, file_duration=236.0)
+    assert verdict is not None
+    assert verdict["acoustid_id"] is None
+    assert verdict["wrong_song"] is not None
+    assert verdict["wrong_song"]["different_version"] is True
+    assert verdict["wrong_song"]["title"] == "Tongues & Teeth"
+
+
+def test_same_title_other_recording_close_duration_accepted(tmp_path: Path) -> None:
+    from unittest.mock import patch
+    from trackseerr.track_matching import fingerprint_verdict
+
+    audio = tmp_path / "tongues_studio.flac"
+    audio.write_bytes(b"fLaC")
+    track = {
+        "id": "t-tt",
+        "title": "Tongues & Teeth",
+        "duration_seconds": 221.0,
+        "mb_recording_id": "7f38f4fe-0000-0000-0000-000000000001",
+    }
+    fp_result = {
+        "status": "ok",
+        "matches": [
+            {
+                "acoustid_id": "aid-dup",
+                "recording_id": "bdd91dee-0000-0000-0000-000000000002",
+                "title": "Tongues & Teeth",
+                "artist": "The Crane Wives",
+                "score": 1.0,
+            }
+        ],
+    }
+    settings = {"import_fingerprint": "all", "acoustid_api_key": "k"}
+    with patch("trackseerr.track_matching.fingerprint_and_lookup", return_value=fp_result):
+        verdict = fingerprint_verdict(audio, settings, track, file_duration=224.0)
+    assert verdict == {"wrong_song": None, "acoustid_id": "aid-dup"}
+
+
+def test_same_title_other_recording_live_title_is_different_version(tmp_path: Path) -> None:
+    from unittest.mock import patch
+    from trackseerr.track_matching import fingerprint_verdict
+
+    audio = tmp_path / "song_live_title.flac"
+    audio.write_bytes(b"fLaC")
+    track = {
+        "id": "t-song",
+        "title": "Song",
+        "duration_seconds": 200.0,
+        "mb_recording_id": "rec-studio-1",
+    }
+    fp_result = {
+        "status": "ok",
+        "matches": [
+            {
+                "acoustid_id": "aid-live",
+                "recording_id": "rec-live-2",
+                "title": "Song (Live)",
+                "artist": "Artist",
+                "score": 0.98,
+            }
+        ],
+    }
+    settings = {"import_fingerprint": "all", "acoustid_api_key": "k"}
+    with patch("trackseerr.track_matching.fingerprint_and_lookup", return_value=fp_result):
+        verdict = fingerprint_verdict(audio, settings, track, file_duration=201.0)
+    assert verdict is not None
+    assert verdict["acoustid_id"] is None
+    assert verdict["wrong_song"] is not None
+    assert verdict["wrong_song"]["different_version"] is True
+
+
+def test_no_catalog_recording_unchanged(tmp_path: Path) -> None:
+    from unittest.mock import patch
+    from trackseerr.track_matching import fingerprint_verdict
+
+    audio = tmp_path / "no_rec.flac"
+    audio.write_bytes(b"fLaC")
+    track = {
+        "id": "t-norec",
+        "title": "Song",
+        "duration_seconds": 200.0,
+        "mb_recording_id": None,
+    }
+    fp_result = {
+        "status": "ok",
+        "matches": [
+            {
+                "acoustid_id": "aid-other",
+                "recording_id": "rec-live-2",
+                "title": "Song",
+                "artist": "Artist",
+                "score": 0.98,
+            }
+        ],
+    }
+    settings = {"import_fingerprint": "all", "acoustid_api_key": "k"}
+    with patch("trackseerr.track_matching.fingerprint_and_lookup", return_value=fp_result):
+        verdict = fingerprint_verdict(audio, settings, track, file_duration=250.0)
+    assert verdict == {"wrong_song": None, "acoustid_id": "aid-other"}
+
+
+
 

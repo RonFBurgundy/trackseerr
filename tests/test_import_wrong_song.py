@@ -1082,3 +1082,97 @@ def test_fingerprint_cross_script_no_duration_still_wrong(tmp_path: Path) -> Non
 
 def test_fingerprint_same_script_different_title_still_wrong(tmp_path: Path) -> None:
     assert _cross_script_verdict(tmp_path, "Other Song", 181)["wrong_song"] is not None
+
+
+def test_live_recording_held_as_different_version_and_retried(db: Database, tmp_path: Path) -> None:
+    music, staging = _init_env(db, tmp_path)
+    db.upsert_library_artist(LibraryArtist(id="art-cw", name="The Crane Wives"))
+    db.upsert_library_album(
+        LibraryAlbum(id="alb-cw", artist_id="art-cw", title="Foxlore", year=2016)
+    )
+    db.upsert_library_track(
+        LibraryTrack(
+            id="trk-cw",
+            album_id="alb-cw",
+            artist_id="art-cw",
+            title="Tongues & Teeth",
+            duration_seconds=221.0,
+            track_number=1,
+            disc_number=1,
+            monitored=True,
+            mb_recording_id=REC_1,
+        )
+    )
+    db.create_request(
+        MusicRequest(
+            id="req-cw",
+            user_id="u1",
+            item_type="track",
+            title="Tongues & Teeth",
+            artist="The Crane Wives",
+            album="Foxlore",
+            status=RequestStatus.APPROVED,
+        )
+    )
+    db.set_request_catalog("req-cw", status="seeded", album_id="alb-cw", track_id="trk-cw")
+    db.create_active_download(
+        ActiveDownload(
+            id="dl-cw",
+            client_id="c1",
+            request_id="req-cw",
+            title="The Crane Wives - Tongues & Teeth [FLAC]",
+            artist="The Crane Wives",
+            item_type="track",
+            status=DownloadStatus.DOWNLOADING.value,
+            download_hash="h-cw",
+            album_id="alb-cw",
+            track_id="trk-cw",
+        )
+    )
+
+    dl = staging / "The Crane Wives - Tongues & Teeth [FLAC]"
+    _flac(dl / "01 - Tongues & Teeth.flac")
+
+    mock_retry = MagicMock()
+    fp_result = {
+        "status": "ok",
+        "matches": [
+            {
+                "acoustid_id": ACOUSTID_2,
+                "recording_id": REC_2,
+                "title": "Tongues & Teeth",
+                "artist": "The Crane Wives",
+                "score": 1.0,
+            }
+        ],
+    }
+
+    with patch("trackseerr.acquisition_import.threading.Thread", _InlineThread), \
+         patch("trackseerr.acquisition_import.activity_service.native_retry_queue_item", mock_retry):
+        stats, _ = _run_worker(
+            db,
+            dl,
+            staging,
+            {
+                "01 - Tongues & Teeth.flac": {
+                    "title": "Tongues & Teeth",
+                    "album": "Foxlore",
+                    "track_number": 1,
+                    "duration": 236.0,
+                }
+            },
+            artist="The Crane Wives",
+            album="Foxlore",
+            fp_return_value=fp_result,
+        )
+
+    assert stats["imported"] == 0
+    assert db.get_library_file_for_track("trk-cw") is None
+    assert not any(music.rglob("*.flac"))
+
+    row = db.get_active_download("dl-cw")
+    assert row is not None
+    assert row["status"] == DownloadStatus.WARNING.value
+    assert (row.get("error_message") or "").startswith("Different version")
+    mock_retry.assert_called_once()
+    assert mock_retry.call_args.kwargs.get("blocklist") is True
