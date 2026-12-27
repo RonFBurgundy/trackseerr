@@ -957,3 +957,48 @@ def test_retag_library_read_only(
         "held_edition": 0, "held_review": 0, "unconfirmed": 0, "edition_findings": [],
     }
     assert _read(path, "originaldate") == []
+
+
+def test_same_song_verdict_not_confirmed_even_with_matching_tag(
+    db: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import os
+    from trackseerr.api.routes.library import tagging as tg
+    from trackseerr.rename_verification import SAME_SONG, verdict_for
+
+    path = _seed_tagged(db, tmp_path)
+    t = db.get_library_track("trk-1")
+    f = db.get_library_file("fl-1")
+    assert t is not None and f is not None
+
+    st = os.stat(path)
+    db.upsert_file_fingerprint({
+        "file_id": "fl-1",
+        "file_path": str(path),
+        "size_bytes": st.st_size,
+        "mtime_ns": st.st_mtime_ns,
+        "status": "ok",
+        "duration": 100.0,
+        "fingerprint": "fp",
+        "error": None,
+        "matches": [
+            {
+                "recording_id": "99999999-9999-9999-9999-999999999999",
+                "title": t["title"],
+                "artist": "Daft Punk",
+                "score": 0.99,
+            }
+        ],
+    })
+    fp_row = db.get_file_fingerprint("fl-1")
+    assert fp_row is not None
+    verdict = verdict_for(db, fp_row, t, str(path))
+    assert verdict is not None and verdict["status"] == SAME_SONG
+
+    assert tg._retag_confirmed(db, f, t, [], fp_row) is False
+
+    _patch_heal(monkeypatch)
+    _edit(path, musicbrainz_albumid="other-release")
+    run = RunHandle()
+    run_self_heal(db, _cfg(), run)
+    assert _read(path, "musicbrainz_albumid") == ["other-release"]

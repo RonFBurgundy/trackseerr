@@ -1889,9 +1889,19 @@ class ImportPipelineMixin(ImportCatalogMixin):
         job.wrong_song_files[str(af)] = verdict
         if not job.held_msg:
             title = verdict.get("title") or "unknown"
-            artist = verdict.get("artist") or "unknown"
-            wanted = track.get("title") or ""
-            job.held_msg = f'Wrong song: the audio is "{title}" by {artist}, not "{wanted}"'
+            if verdict.get("different_version"):
+                if file_duration is not None:
+                    try:
+                        dur_str = f"{round(float(file_duration))}s"
+                    except (TypeError, ValueError):
+                        dur_str = "?s"
+                else:
+                    dur_str = "?s"
+                job.held_msg = f'Different version: the audio is "{title}" ({dur_str}), not the requested one'
+            else:
+                artist = verdict.get("artist") or "unknown"
+                wanted = track.get("title") or ""
+                job.held_msg = f'Wrong song: the audio is "{title}" by {artist}, not "{wanted}"'
         return True
 
     def _hold_if_different_version(
@@ -2060,7 +2070,7 @@ class ImportPipelineMixin(ImportCatalogMixin):
         file_title = str(first_meta.get("title") or Path(first_path).stem)
         file_album = str(first_meta.get("album") or "")
         wrong_verdict = job.wrong_song_files.get(first_path)
-        if wrong_verdict:
+        if wrong_verdict and not wrong_verdict.get("different_version"):
             fp_title = wrong_verdict.get("title") or file_title
             fp_artist = wrong_verdict.get("artist") or "unknown"
             msg = f"Wrong song ({fp_title} / {fp_artist}); blocklisted and searching again"
