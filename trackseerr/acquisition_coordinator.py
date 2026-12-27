@@ -124,10 +124,28 @@ def _length_mismatch(
 _FOLDER_VERSION_WORDS = frozenset(
     {"live", "unplugged", "acoustic", "karaoke", "instrumental", "acapella", "cappella", "demo"}
 )
+_DISC_FOLDER_RE = re.compile(r"^(?:cd|disc|disk)\s*\d+$", re.IGNORECASE)
+_LIVE_MARKER_PHRASES = (
+    "live at",
+    "live from",
+    "live in",
+    "unplugged",
+    "acoustic session",
+    "karaoke",
+)
+
+
+def _has_live_marker_phrase(folder: str) -> bool:
+    """Return True if ``folder`` contains an explicit live/unplugged/karaoke marker phrase."""
+    lowered = folder.casefold()
+    return any(phrase in lowered for phrase in _LIVE_MARKER_PHRASES)
 
 
 def _folder_version_mismatch(
-    cand: AcquisitionSearchResult, wanted_title: Optional[str], wanted_album: Optional[str]
+    cand: AcquisitionSearchResult,
+    wanted_title: Optional[str],
+    wanted_album: Optional[str],
+    wanted_artist: Optional[str] = None,
 ) -> Optional[str]:
     """Reason a Soulseek track's parent folder is a live/acoustic/etc. release not requested, else ``None``."""
     if cand.source != "slskd" or cand.item_type != "track" or not wanted_title:
@@ -137,14 +155,20 @@ def _folder_version_mismatch(
     if len(parts) < 2:
         return None
     folder = parts[-2]
+    if _DISC_FOLDER_RE.match(folder.strip()) and len(parts) >= 3:
+        folder = parts[-3]
+    if wanted_artist and folder.strip().casefold() == wanted_artist.strip().casefold():
+        return None
     folder_words = [w for w in version_words(folder) if w in _FOLDER_VERSION_WORDS]
     if not folder_words:
         return None
-    wanted_words = set(version_words(f"{wanted_title or ''} {wanted_album or ''}"))
-    for word in folder_words:
-        if word not in wanted_words:
-            return f"folder '{folder}' is a {word} release"
-    return None
+    wanted_words = set(version_words(f"{wanted_title or ''} {wanted_album or ''} {wanted_artist or ''}"))
+    missing = [w for w in folder_words if w not in wanted_words]
+    if not missing:
+        return None
+    if not wanted_album and not _has_live_marker_phrase(folder):
+        return None
+    return f"folder '{folder}' is a {missing[0]} release"
 
 
 def _wanted_track_album(db: Any, track_id: Optional[str]) -> Optional[str]:
@@ -206,6 +230,7 @@ def _skip_reason(
     tracks: list[tuple[int, int, str]],
     wanted_title: Optional[str] = None,
     wanted_album: Optional[str] = None,
+    wanted_artist: Optional[str] = None,
 ) -> Optional[str]:
     """Why a Soulseek candidate must be skipped (wrong kind, folder off the tracklist, wrong length), else ``None``."""
     if _slskd_kind_mismatch(cand, item_type):
@@ -214,7 +239,7 @@ def _skip_reason(
     if reason:
         return reason
     if item_type == "track":
-        return _folder_version_mismatch(cand, wanted_title, wanted_album)
+        return _folder_version_mismatch(cand, wanted_title, wanted_album, wanted_artist)
     return None
 
 
@@ -476,12 +501,13 @@ def _record_valid_dropped(
     dropped: set[str] | None,
     wanted_title: Optional[str] = None,
     wanted_album: Optional[str] = None,
+    wanted_artist: Optional[str] = None,
 ) -> None:
     """Records relevant dropped candidates that also pass kind/folder/duration skip checks."""
     if not dropped_candidates:
         return
     for cand in dropped_candidates:
-        if _skip_reason(cand, item_type, duration, tracks, wanted_title, wanted_album):
+        if _skip_reason(cand, item_type, duration, tracks, wanted_title, wanted_album, wanted_artist):
             continue
         _record_dropped_source(eval_dropped, cand)
         _record_dropped_source(dropped, cand)
@@ -1655,6 +1681,9 @@ class AcquisitionCoordinator:
         artist_tags: Optional[list[str]] = None,
         dropped: Optional[set[str]] = None,
         dropped_candidates: list[AcquisitionSearchResult] | None = None,
+        wanted_title_hint: Optional[str] = None,
+        wanted_album_hint: Optional[str] = None,
+        wanted_artist: Optional[str] = None,
     ) -> list[tuple[AcquisitionSearchResult, EvaluationResult]]:
         """Evaluates candidates against the QualityProfile and ranks the acceptable ones.
 
@@ -1678,8 +1707,8 @@ class AcquisitionCoordinator:
             self._wanted_track_title(db, None, track_id)
             if item_type == "track" and db is not None
             else None
-        )
-        wanted_album = _wanted_track_album(db, track_id) if item_type == "track" else None
+        ) or wanted_title_hint
+        wanted_album = (_wanted_track_album(db, track_id) if item_type == "track" else None) or wanted_album_hint
         tracks: list[tuple[int, int, str]] = []
         if item_type == "album" and album_id and db is not None:
             try:
@@ -1689,11 +1718,21 @@ class AcquisitionCoordinator:
         ranked: list[tuple[AcquisitionSearchResult, EvaluationResult]] = []
         eval_dropped: set[str] = set(dropped) if dropped else set()
         _record_valid_dropped(
-            dropped_candidates, item_type, duration, tracks, eval_dropped, dropped, wanted_title, wanted_album
+            dropped_candidates,
+            item_type,
+            duration,
+            tracks,
+            eval_dropped,
+            dropped,
+            wanted_title,
+            wanted_album,
+            wanted_artist,
         )
 
         for candidate in candidates:
-            skip = _skip_reason(candidate, item_type, duration, tracks, wanted_title, wanted_album)
+            skip = _skip_reason(
+                candidate, item_type, duration, tracks, wanted_title, wanted_album, wanted_artist
+            )
             if skip:
                 if _slskd_kind_mismatch(candidate, item_type):
                     logger.debug("Skipping Soulseek result '%s': %s", candidate.title, skip)
@@ -2000,6 +2039,9 @@ class AcquisitionCoordinator:
             artist_tags=tags,
             dropped=dropped_sources,
             dropped_candidates=dropped_candidates,
+            wanted_title_hint=title if item_type == "track" else None,
+            wanted_album_hint=album if item_type == "track" else None,
+            wanted_artist=artist,
         )
         if min_score is not None:
             ranked = [item for item in ranked if item[1].score > min_score]
