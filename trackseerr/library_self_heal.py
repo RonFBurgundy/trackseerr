@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from trackseerr.api.routes.library.tagging import apply_renames, retag_library, safe_rename_file_ids
+from trackseerr.api.routes.library.tagging import apply_renames, retag_file_ids, retag_library, safe_rename_file_ids
 from trackseerr.album_editions import apply_edition
 from trackseerr.artist_genre_fill import fill_artist_fame, fill_artist_genres
 from trackseerr.library_health import record_edition_mismatch_findings, resolve_confident_weak_findings
@@ -135,6 +135,54 @@ def _relink_confirmed_editions(db: Any, findings: list[dict[str, Any]]) -> tuple
     return remaining, relinked
 
 
+def _downloaded_album_file_ids(db: Any, album_id: Optional[str]) -> list[str]:
+    conn = getattr(db, "conn", None)
+    if conn is None or not album_id:
+        return []
+    rows = conn.execute(
+        "SELECT lf.id FROM library_files lf "
+        "JOIN library_tracks lt ON lf.track_id = lt.id "
+        "WHERE lt.album_id = ? AND lf.source = 'download'",
+        (str(album_id),),
+    ).fetchall()
+    return [str(r[0]) for r in rows]
+
+
+def _retag_stray_files(
+    db: Any, media_server: Any, findings: list[dict[str, Any]]
+) -> tuple[list[dict[str, Any]], int]:
+    """Retags confirmed stray files back to the album's linked edition; drops findings fully resolved."""
+    remaining: list[dict[str, Any]] = []
+    strays_fixed = 0
+    for finding in findings:
+        album_id = finding.get("album_id")
+        stray_ids = list(finding.get("stray_file_ids") or [])
+        if not stray_ids and finding.get("relink_release_id"):
+            stray_ids = _downloaded_album_file_ids(db, album_id)
+        if not stray_ids:
+            remaining.append(finding)
+            continue
+        try:
+            res = retag_file_ids(db, media_server, stray_ids)
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            logger.warning("LibrarySelfHeal could not retag stray files for album %s: %s", album_id, safe_exc(exc))
+            remaining.append(finding)
+            continue
+        retagged = int(res.get("retagged", 0))
+        errors = int(res.get("errors", 0))
+        strays_fixed += retagged
+        if retagged > 0:
+            logger.info(
+                "LibrarySelfHeal retagged %d stray file(s) on %r to the linked edition",
+                retagged,
+                finding.get("album_title"),
+            )
+        if len(stray_ids) == finding.get("file_count") and errors == 0:
+            continue
+        remaining.append(finding)
+    return remaining, strays_fixed
+
+
 def _run_retag_stage(db: Any, config: Any, run: Any, stage: int, total: int) -> None:
     """Final stage: safe, confirmed retags; edition mismatches are recorded as Library Health findings."""
     run.set_stage(stage, total, "Fixing tags")
@@ -152,6 +200,7 @@ def _run_retag_stage(db: Any, config: Any, run: Any, stage: int, total: int) -> 
         run.message = f"{run.message or ''}; retags: stopped early (findings left unchanged)"
         return
     findings, relinked = _relink_confirmed_editions(db, list(res.get("edition_findings") or []))
+    findings, strays_fixed = _retag_stray_files(db, media_server, findings)
     try:
         record_edition_mismatch_findings(db, findings, started)
     except sqlite3.Error as exc:
@@ -160,7 +209,7 @@ def _run_retag_stage(db: Any, config: Any, run: Any, stage: int, total: int) -> 
         f"{run.message or ''}; retags: fixed={int(res.get('retagged', 0))} "
         f"held_edition={int(res.get('held_edition', 0))} held_review={int(res.get('held_review', 0))} "
         f"unconfirmed={int(res.get('unconfirmed', 0))} errors={int(res.get('errors', 0))} "
-        f"relinked_editions={relinked}"
+        f"relinked_editions={relinked} strays_fixed={strays_fixed}"
     )
 
 
