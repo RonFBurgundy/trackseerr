@@ -57,6 +57,7 @@ heading becomes the version and date.
 - Library opens faster: the filter options and library totals are remembered until the library changes, the list loads before everything else, switching between Artists, Albums and Tracks shows the rows you had straight away, and the small covers in the Tracks list are a tenth of the size.
 
 ### Fixed
+- A Retag that fixes an album now clears its Needs review item right away instead of waiting for the next weekly Self-Heal.
 - Edition items in Needs review no longer show a Dismiss folder button that did nothing; Dismiss file covers the album.
 - Retag and Self-Heal no longer swap the artist name in your files for an older credit when the MusicBrainz artist is the same and your files already use the name your library has for that artist (for example an artist who changed their name), so those albums stop landing in Needs review. Misspelled or different names still go to Needs review.
 - Library Self-Heal now fixes the tags on songs that clearly belong to the album's chosen edition (for example a downloaded single song, or a song Self-Heal itself moved when it merged two albums) instead of listing them in Needs review. Songs with a different title or artist, and your own complete copy of another edition, still go to Needs review.
