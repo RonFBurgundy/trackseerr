@@ -1427,6 +1427,31 @@ def _retag_outcome(run: _RetagRun, idx: int, fid: str) -> str:
     return "skipped" if run.skipped_count > prev[2] else ""
 
 
+_MOVED_ALBUM_FIELDS = frozenset({
+    "album",
+    "albumartist",
+    "musicbrainz_albumartistid",
+    "musicbrainz_albumid",
+    "musicbrainz_releasegroupid",
+    "musicbrainz_trackid",
+    "date",
+    "tracknumber",
+    "totaltracks",
+    "discnumber",
+    "totaldiscs",
+})
+
+
+def _moved_file_writable(diffs: list[dict[str, Any]], same_release: bool) -> bool:
+    """True when every non-safe diff is an album/release-level field expected after Self-Heal moved the file."""
+    for diff in diffs:
+        field = str(diff.get("field") or "")
+        cls = _field_class(field, _text(diff.get("current")), _text(diff.get("proposed")), same_release)
+        if cls != VERDICT_SAFE and field not in _MOVED_ALBUM_FIELDS:
+            return False
+    return True
+
+
 def _safe_to_write(
     db: Database,
     t: dict[str, Any],
@@ -1435,12 +1460,15 @@ def _safe_to_write(
     res: dict[str, Any],
     held: dict[str, int],
     edition_albums: dict[str, dict[str, Any]],
+    moved_file_ids: Optional[set[str]] = None,
 ) -> bool:
     """True when every change is safe and the song is confirmed; otherwise counts the hold (and groups edition ones)."""
     confirmed = _retag_confirmed(db, f, t, res["diffs"], fp_row)
     same_release = bool(res["album"].get("mb_release_id")) and not any(
         d.get("field") == "musicbrainz_albumid" for d in res["diffs"]
     )
+    if confirmed and moved_file_ids and str(f["id"]) in moved_file_ids and _moved_file_writable(res["diffs"], same_release):
+        return True
     verdict, reason_fields = classify_retag(res["diffs"], confirmed=confirmed, same_release=same_release)
     if verdict == VERDICT_SAFE:
         return True
@@ -1512,6 +1540,7 @@ def retag_library(
     should_stop: Optional[Callable[[], bool]] = None,
     on_progress: Optional[Callable[[int, Optional[int]], None]] = None,
     safe_only: bool = False,
+    moved_file_ids: Optional[set[str]] = None,
 ) -> dict[str, Any]:
     """Iterates through all library files, computes tag diffs, and writes tags for files that differ from the catalog.
 
@@ -1601,7 +1630,7 @@ def retag_library(
             unchanged += 1
             continue
 
-        if safe_only and not _safe_to_write(db, t, f, fp_row, res, held, edition_albums):
+        if safe_only and not _safe_to_write(db, t, f, fp_row, res, held, edition_albums, moved_file_ids):
             continue
 
         outcome = _retag_outcome(run, scanned - 1, str(f["id"]))

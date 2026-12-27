@@ -40,10 +40,14 @@ def run_self_heal(db: Any, config: Any, run: Any) -> None:
     if is_read_only():
         log_blocked("library self-heal")
         return
-    from trackseerr.artist_repair import REPAIR_STAGES, run_repair_and_match
+    from trackseerr.artist_repair import REPAIR_STAGES, run_repair_and_match, start_move_tracking, stop_move_tracking
 
     total_stages = len(REPAIR_STAGES) + 4
-    run_repair_and_match(db, run, stage_count=total_stages)
+    token = start_move_tracking()
+    try:
+        run_repair_and_match(db, run, stage_count=total_stages)
+    finally:
+        moved = stop_move_tracking(token)
     if run.should_stop():
         return
 
@@ -101,7 +105,7 @@ def run_self_heal(db: Any, config: Any, run: Any) -> None:
         logger.warning("LibrarySelfHeal rename error: %s", redact_text(str(err)))
     if run.should_stop():
         return
-    _run_retag_stage(db, config, run, total_stages, total_stages)
+    _run_retag_stage(db, config, run, total_stages, total_stages, moved_file_ids=moved)
 
 
 def _relink_confirmed_editions(db: Any, findings: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int]:
@@ -178,7 +182,14 @@ def _retag_stray_files(
     return remaining, strays_fixed
 
 
-def _run_retag_stage(db: Any, config: Any, run: Any, stage: int, total: int) -> None:
+def _run_retag_stage(
+    db: Any,
+    config: Any,
+    run: Any,
+    stage: int,
+    total: int,
+    moved_file_ids: Optional[set[str]] = None,
+) -> None:
     """Final stage: safe, confirmed retags; edition mismatches are recorded as Library Health findings."""
     run.set_stage(stage, total, "Fixing tags")
     media_settings = db.get_media_management_settings() or {}
@@ -190,7 +201,13 @@ def _run_retag_stage(db: Any, config: Any, run: Any, stage: int, total: int) -> 
         return
     media_server = get_media_server(config) if config is not None else None
     started = datetime.now(timezone.utc).isoformat()
-    res = retag_library(db, media_server, should_stop=run.should_stop, safe_only=True)
+    res = retag_library(
+        db,
+        media_server,
+        should_stop=run.should_stop,
+        safe_only=True,
+        moved_file_ids=moved_file_ids,
+    )
     if run.should_stop():
         run.message = f"{run.message or ''}; retags: stopped early (findings left unchanged)"
         return
@@ -200,11 +217,12 @@ def _run_retag_stage(db: Any, config: Any, run: Any, stage: int, total: int) -> 
         record_edition_mismatch_findings(db, findings, started)
     except sqlite3.Error as exc:
         logger.warning("LibrarySelfHeal could not record edition findings: %s", safe_exc(exc))
+    moved_count = len(moved_file_ids) if moved_file_ids else 0
     run.message = (
         f"{run.message or ''}; retags: fixed={int(res.get('retagged', 0))} "
         f"held_edition={int(res.get('held_edition', 0))} held_review={int(res.get('held_review', 0))} "
         f"unconfirmed={int(res.get('unconfirmed', 0))} errors={int(res.get('errors', 0))} "
-        f"relinked_editions={relinked} strays_fixed={strays_fixed}"
+        f"relinked_editions={relinked} strays_fixed={strays_fixed} moved_files={moved_count}"
     )
 
 
