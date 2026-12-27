@@ -517,6 +517,27 @@ def _catalog_mbid_tags(
     return tags
 
 
+def _fill_text_lookup_mbids(
+    tags: dict[str, Any],
+    resolved: dict[str, Any],
+    catalog_album: bool,
+) -> None:
+    """Fill missing MBIDs from a text-search lookup; never guess release IDs for a catalog album."""
+    keys = (
+        ("musicbrainz_artistid", "musicbrainz_trackid")
+        if catalog_album
+        else (
+            "musicbrainz_artistid",
+            "musicbrainz_albumid",
+            "musicbrainz_releasegroupid",
+            "musicbrainz_trackid",
+        )
+    )
+    for mb_key in keys:
+        if resolved.get(mb_key) and not tags.get(mb_key):
+            tags[mb_key] = resolved[mb_key]
+
+
 def _recipe_tags_for_match(
     db: Database,
     media_settings: dict[str, Any],
@@ -2616,14 +2637,11 @@ class ImportPipelineMixin(ImportCatalogMixin):
                     artist_query, album_query, title_query, isrc=track_isrc
                 )
                 if resolved_mbids:
-                    for mb_key in (
-                        "musicbrainz_artistid",
-                        "musicbrainz_albumid",
-                        "musicbrainz_releasegroupid",
-                        "musicbrainz_trackid",
-                    ):
-                        if resolved_mbids.get(mb_key) and not tags_to_write.get(mb_key):
-                            tags_to_write[mb_key] = resolved_mbids[mb_key]
+                    _fill_text_lookup_mbids(
+                        tags_to_write,
+                        resolved_mbids,
+                        catalog_album=bool(target_album_for_file),
+                    )
 
                 if not job.cover_bytes and (ctx.embed_art or ctx.save_cover):
                     rg_id = resolved_mbids.get("musicbrainz_releasegroupid") if resolved_mbids else None
