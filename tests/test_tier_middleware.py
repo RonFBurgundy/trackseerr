@@ -87,3 +87,10 @@ def test_gateway_tier_denies_track_alias_routes(gateway_client: TestClient):
         ("DELETE", "/api/missing/aliases/1"),
     ]:
         assert gateway_client.request(method, path).status_code in (401, 403, 404), (method, path)
+
+
+def test_gateway_allows_taste_map_timeline():
+    """Gateway forwards signed-in GET /api/discovery/map/timeline and refuses non-GET methods."""
+    assert tm._allowed(tm.GATEWAY_FORWARD_ALLOWLIST, "GET", "/api/discovery/map/timeline")
+    for method in ("POST", "PUT", "PATCH", "DELETE"):
+        assert not tm._allowed(tm.GATEWAY_FORWARD_ALLOWLIST, method, "/api/discovery/map/timeline")
