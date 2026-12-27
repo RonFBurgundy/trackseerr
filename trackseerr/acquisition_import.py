@@ -51,7 +51,11 @@ from trackseerr.library import (
     write_audio_tags,
 )
 from trackseerr.tag_profile import id3_version_for, tag_extras
-from trackseerr.tag_recipe import catalog_tags_for_import, import_enricher
+from trackseerr.tag_recipe import (
+    catalog_tags_for_import,
+    clear_unlinked_catalog_tags,
+    import_enricher,
+)
 from trackseerr.track_credits import tag_credit_style
 from trackseerr.models import (
     DownloadStatus,
@@ -540,9 +544,9 @@ def _fill_text_lookup_mbids(
     resolved: dict[str, Any],
     catalog_album: bool,
 ) -> None:
-    """Fill missing MBIDs from a text-search lookup; never guess release IDs for a catalog album."""
+    """Fill missing MBIDs from a text-search lookup; never guess release or track IDs for a catalog album."""
     keys = (
-        ("musicbrainz_artistid", "musicbrainz_trackid")
+        ("musicbrainz_artistid",)
         if catalog_album
         else (
             "musicbrainz_artistid",
@@ -552,7 +556,7 @@ def _fill_text_lookup_mbids(
         )
     )
     for mb_key in keys:
-        if resolved.get(mb_key) and not tags.get(mb_key):
+        if resolved.get(mb_key) and tags.get(mb_key) is None:
             tags[mb_key] = resolved[mb_key]
 
 
@@ -2770,6 +2774,7 @@ class ImportPipelineMixin(ImportCatalogMixin):
         if recipe_tags is not None:
             # Matched to a catalog track: the same dict Retag proposes; acoustid_id (import-only) is kept.
             tags_to_write.update({k: v for k, v in recipe_tags.items() if v is not None})
+            clear_unlinked_catalog_tags(tags_to_write, recipe_tags)
         else:
             _apply_legacy_catalog_tags(
                 db, ctx, tags_to_write, target_album_for_file, matched_expected_track, album_artist_row, credited_mbid
@@ -2794,8 +2799,14 @@ class ImportPipelineMixin(ImportCatalogMixin):
                     )
 
                 if not job.cover_bytes and (ctx.embed_art or ctx.save_cover):
-                    rg_id = resolved_mbids.get("musicbrainz_releasegroupid") if resolved_mbids else None
-                    rel_id = resolved_mbids.get("musicbrainz_albumid") if resolved_mbids else None
+                    rg_id = (
+                        (target_album_for_file.get("mb_release_group_id") if target_album_for_file else None)
+                        or (resolved_mbids.get("musicbrainz_releasegroupid") if resolved_mbids else None)
+                    )
+                    rel_id = (
+                        (target_album_for_file.get("mb_release_id") if target_album_for_file else None)
+                        or (resolved_mbids.get("musicbrainz_albumid") if resolved_mbids else None)
+                    )
                     resolved_cover_url = enricher.get_cover_art_url(release_group_id=rg_id, release_id=rel_id)
                     if resolved_cover_url and _is_safe_cover_url(resolved_cover_url):
                         try:

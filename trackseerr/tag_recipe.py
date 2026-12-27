@@ -132,6 +132,24 @@ def catalog_tags(
     return tags
 
 
+CATALOG_CLEARED_TAG_KEYS = (
+    "musicbrainz_albumid",
+    "musicbrainz_releasegroupid",
+    "musicbrainz_trackid",
+    "totaltracks",
+)
+
+
+def clear_unlinked_catalog_tags(
+    tags: dict[str, Any],
+    recipe_tags: dict[str, Any],
+) -> None:
+    """Clear source release/recording IDs and totaltracks when the matched catalog recipe has none."""
+    for key in CATALOG_CLEARED_TAG_KEYS:
+        if not recipe_tags.get(key):
+            tags[key] = ""
+
+
 def catalog_tags_for_import(
     db: Any,
     album: dict[str, Any],

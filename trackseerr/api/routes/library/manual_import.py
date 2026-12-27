@@ -83,7 +83,7 @@ from trackseerr.library import (
 from trackseerr.naming import build_track_path
 from trackseerr.artist_folders import resolve_artist_folder
 from trackseerr.tag_profile import id3_version_for
-from trackseerr.tag_recipe import catalog_tags_for_import
+from trackseerr.tag_recipe import catalog_tags_for_import, clear_unlinked_catalog_tags
 from trackseerr.track_credits import naming_credits
 from trackseerr.quality import evaluate_release, parse_release_title
 from trackseerr.recycle_bin import (
@@ -706,15 +706,17 @@ def _manual_import_tags(
         if album.get("artist_id") and album["artist_id"] != artist.get("id")
         else None
     ) or artist
+    recipe_tags = catalog_tags_for_import(
+        run.db, album, album_artist, track, run.media_settings
+    )
     tags.update(
         {
             key: value
-            for key, value in catalog_tags_for_import(
-                run.db, album, album_artist, track, run.media_settings
-            ).items()
+            for key, value in recipe_tags.items()
             if value is not None
         }
     )
+    clear_unlinked_catalog_tags(tags, recipe_tags)
     if run.media_settings.get("tag_sort_names"):
         # An empty string clears the sort tag; a missing key would leave the source file's stale value.
         for key in ("artistsort", "albumartistsort", "albumsort"):
