@@ -283,7 +283,11 @@ def _attach_verification(db: Database, rows: list[dict[str, Any]]) -> None:
         track = db.get_library_track(row["track_id"]) if fp_row else None
         if not fp_row or not track:
             continue
-        verdict = verdict_for(db, fp_row, track, row["current_path"])
+        size_bytes = row.get("size_bytes")
+        if size_bytes is None:
+            file_row = db.get_library_file(row["file_id"])
+            size_bytes = file_row.get("size_bytes") if file_row else None
+        verdict = verdict_for(db, fp_row, track, row["current_path"], current_size=size_bytes)
         if verdict is None:
             continue
         row["verification"] = verdict
@@ -560,7 +564,14 @@ def _tidy_old_folder(old_parent: Path, new_parent: Path, root_dir: Path) -> None
 
 def _mismatch_block(db: Database, fid: str, track: dict[str, Any], current_path_str: str) -> Optional[str]:
     """An error message when the cached AcoustID verdict says the file's audio is not the track it is linked to."""
-    verdict = verdict_for(db, db.get_file_fingerprint(fid), track, current_path_str)
+    file_row = db.get_library_file(fid)
+    verdict = verdict_for(
+        db,
+        db.get_file_fingerprint(fid),
+        track,
+        current_path_str,
+        current_size=file_row.get("size_bytes") if file_row else None,
+    )
     if not verdict or verdict["status"] != MISMATCH:
         return None
     actual = verdict.get("actual_title") or "a different track"
@@ -1336,7 +1347,7 @@ def _retag_confirmed(
     catalog recording id. Cached fingerprint rows only; AcoustID is never called from here."""
     if fp_row is not None:
         try:
-            verdict = verdict_for(db, fp_row, t, str(f.get("file_path") or ""))
+            verdict = verdict_for(db, fp_row, t, str(f.get("file_path") or ""), current_size=f.get("size_bytes"))
         except sqlite3.Error as exc:
             logger.warning("Retag confirmation lookup failed for file %s: %s", f.get("id"), exc)
             verdict = None
