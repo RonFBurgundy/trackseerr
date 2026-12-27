@@ -343,4 +343,37 @@ def test_album_sort_prefers_linked_single_over_empty_unlinked_album(tmp_path: Pa
     db.close()
 
 
+def test_full_album_beats_linked_single(tmp_path: Path) -> None:
+    from trackseerr.track_matching import _album_sort_preference
+
+    db = Database(str(tmp_path / "full_album_sort.db"))
+    artist = db.upsert_library_artist(LibraryArtist(id="art-ss", name="Stealing Sheep"))
+    full_album = db.upsert_library_album(
+        LibraryAlbum(
+            id="alb-full",
+            artist_id=artist["id"],
+            title="Shut Eye",
+            album_type="album",
+            mb_release_id=None,
+            mb_release_group_id=None,
+            total_tracks=12,
+        )
+    )
+    linked_single = db.upsert_library_album(
+        LibraryAlbum(
+            id="alb-single",
+            artist_id=artist["id"],
+            title="Shut Eye",
+            album_type="single",
+            mb_release_id="rel-single-1",
+            mb_release_group_id="rg-single-1",
+            total_tracks=1,
+        )
+    )
+    candidates = [linked_single, full_album]
+    candidates.sort(key=lambda a: _album_sort_preference(db, a), reverse=True)
+    assert candidates[0]["id"] == full_album["id"]
+    db.close()
+
+
 

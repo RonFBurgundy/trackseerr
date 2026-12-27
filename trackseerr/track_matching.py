@@ -587,7 +587,7 @@ def _album_sort_preference(db: Database, alb: dict[str, Any]) -> tuple[int, int,
     if track_count <= 0 and alb.get("id"):
         track_count = len(db.list_library_tracks(album_id=str(alb["id"]), limit=1000))
     has_tracks = 1 if track_count > 0 else 0
-    return (linked, has_tracks, is_album, track_count)
+    return (has_tracks, is_album, linked, track_count)
 
 
 def _resolve_candidate_artist_id(

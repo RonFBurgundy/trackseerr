@@ -226,3 +226,59 @@ def test_get_library_album_by_title_prefers_linked_row(db: Database):
     hit_rel = db.get_library_album_by_title(artist["id"], "Shut Eye")
     assert hit_rel is not None and hit_rel["id"] == rel_linked["id"]
 
+
+def test_pick_prefers_album_with_tracks_over_linked_single(db: Database):
+    artist = db.upsert_library_artist(LibraryArtist(id="a-pick-1", name="Stealing Sheep"))
+    full_album = db.upsert_library_album(
+        LibraryAlbum(
+            id="alb-full",
+            artist_id=artist["id"],
+            title="Shut Eye",
+            album_type="album",
+            total_tracks=12,
+            mb_release_id=None,
+            mb_release_group_id=None,
+        )
+    )
+    db.upsert_library_album(
+        LibraryAlbum(
+            id="alb-single-linked",
+            artist_id=artist["id"],
+            title="Shut Eye",
+            album_type="single",
+            total_tracks=1,
+            mb_release_id="rel-single-1",
+            mb_release_group_id="rg-single-1",
+        )
+    )
+    hit = db.get_library_album_by_title(artist["id"], "Shut Eye")
+    assert hit is not None and hit["id"] == full_album["id"]
+
+
+def test_pick_prefers_linked_single_over_empty_album(db: Database):
+    artist = db.upsert_library_artist(LibraryArtist(id="a-pick-2", name="Stealing Sheep"))
+    db.upsert_library_album(
+        LibraryAlbum(
+            id="alb-empty",
+            artist_id=artist["id"],
+            title="Shut Eye",
+            album_type="album",
+            total_tracks=None,
+            mb_release_id=None,
+            mb_release_group_id=None,
+        )
+    )
+    linked_single = db.upsert_library_album(
+        LibraryAlbum(
+            id="alb-single-linked",
+            artist_id=artist["id"],
+            title="Shut Eye",
+            album_type="single",
+            total_tracks=2,
+            mb_release_id="rel-single-1",
+            mb_release_group_id="rg-single-1",
+        )
+    )
+    hit = db.get_library_album_by_title(artist["id"], "Shut Eye")
+    assert hit is not None and hit["id"] == linked_single["id"]
+

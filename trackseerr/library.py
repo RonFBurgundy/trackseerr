@@ -781,7 +781,10 @@ def _write_flac_tags(  # noqa: C901
     if vals.total_discs is not None:
         audio["totaldiscs"] = [str(vals.total_discs)]
         audio["disctotal"] = [str(vals.total_discs)]
-    if vals.mb_artist is not None:
+    if vals.mb_artist == "":
+        if "musicbrainz_artistid" in audio:
+            del audio["musicbrainz_artistid"]
+    elif vals.mb_artist is not None:
         audio["musicbrainz_artistid"] = [str(vals.mb_artist)]
     if vals.mb_albumartist == "":
         if "musicbrainz_albumartistid" in audio:
@@ -942,7 +945,10 @@ def _write_mp4_tags(  # noqa: C901
         except (ValueError, TypeError):
             pass
 
-    if vals.mb_artist is not None:
+    if vals.mb_artist == "":
+        if "----:com.apple.iTunes:MusicBrainz Artist Id" in audio:
+            del audio["----:com.apple.iTunes:MusicBrainz Artist Id"]
+    elif vals.mb_artist is not None:
         audio["----:com.apple.iTunes:MusicBrainz Artist Id"] = [str(vals.mb_artist).encode("utf-8")]
     if vals.mb_albumartist == "":
         if "----:com.apple.iTunes:MusicBrainz Album Artist Id" in audio:
@@ -1016,7 +1022,10 @@ def _write_ogg_tags(  # noqa: C901
     if vals.total_discs is not None:
         audio["totaldiscs"] = [str(vals.total_discs)]
         audio["disctotal"] = [str(vals.total_discs)]
-    if vals.mb_artist is not None:
+    if vals.mb_artist == "":
+        if "musicbrainz_artistid" in audio:
+            del audio["musicbrainz_artistid"]
+    elif vals.mb_artist is not None:
         audio["musicbrainz_artistid"] = [str(vals.mb_artist)]
     if vals.mb_albumartist == "":
         if "musicbrainz_albumartistid" in audio:

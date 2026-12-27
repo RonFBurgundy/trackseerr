@@ -882,12 +882,13 @@ def test_merge_album_rows_records_moved_files(db: Database, tmp_path: Path) -> N
         with db._lock:
             cur = db.conn.cursor()
             dupe_row = cur.execute("SELECT * FROM library_albums WHERE id = 'dupe'").fetchone()
-            artist_repair._merge_album_rows(cur, "keep", dupe_row, "a1")
+            moved_ids = artist_repair._merge_album_rows(cur, "keep", dupe_row, "a1")
             db.conn.commit()
     finally:
-        moved = artist_repair.stop_move_tracking(token)
+        noted = artist_repair.stop_move_tracking(token)
 
-    assert moved == {"file-dupe-1", "file-dupe-2"}
+    assert set(moved_ids) == {"file-dupe-1", "file-dupe-2"}
+    assert noted == set()
 
 
 def test_merge_single_album_into_records_moved_files(db: Database, tmp_path: Path) -> None:
@@ -957,3 +958,30 @@ def test_tracking_inactive_records_nothing(db: Database, tmp_path: Path) -> None
     assert artist_repair._moved_file_ids.get() is None
     assert artist_repair.move_track_into_album(db, "src-1", "hold") == "merged"
     assert artist_repair._moved_file_ids.get() is None
+
+
+def test_rolled_back_artist_merge_records_no_moves(db: Database, tmp_path: Path) -> None:
+    import sqlite3
+
+    _artist(db, "a1", "Artist")
+    _artist(db, "a2", "Artist")
+    _album(db, "keep-alb", "a1", "Album")
+    _album(db, "dupe-alb", "a2", "Album")
+    _tracks(db, tmp_path, "dupe-alb", "a2", 2, with_file=True)
+
+    with db._lock:
+        db.conn.execute(
+            "CREATE TRIGGER abort_artist_delete BEFORE DELETE ON library_artists "
+            "BEGIN SELECT RAISE(ABORT, 'simulated failure'); END"
+        )
+        db.conn.commit()
+
+    token = artist_repair.start_move_tracking()
+    try:
+        with pytest.raises(sqlite3.Error):
+            artist_repair._merge_artist_into(db, "a1", "a2")
+    finally:
+        moved = artist_repair.stop_move_tracking(token)
+
+    assert moved == set()
+    assert _count(db, "SELECT COUNT(*) FROM library_artists WHERE id = 'a2'") == 1
