@@ -69,7 +69,13 @@ from trackseerr.retag_policy import (
     classify_retag,
 )
 from trackseerr.tag_profile import id3_version_for
-from trackseerr.tag_recipe import catalog_tags, resolve_album_artist, resolve_album_artist_mbid, resolve_track_credit
+from trackseerr.tag_recipe import (
+    catalog_tags,
+    keep_credited_artist_names,
+    resolve_album_artist,
+    resolve_album_artist_mbid,
+    resolve_track_credit,
+)
 from trackseerr.job_tracker import track_job
 from trackseerr.task_manager import TRIGGER_MANUAL, record_task_run
 from trackseerr.naming import build_track_path
@@ -896,6 +902,7 @@ def _evaluate_file_retag(
         album_artist_mbid=album_artist_mbid,
         edition_cache=edition_cache,
     )
+    proposed_tags = keep_credited_artist_names(current_meta, proposed_tags)
 
     target_id3 = (media_settings or {}).get("id3_version") or "2.4"
     diffs = _compute_tag_diffs(current_meta, proposed_tags, id3_version=target_id3)
@@ -1123,6 +1130,38 @@ def _record_retag_skip(run: _RetagRun, fid: str, skip_msg: str) -> None:
     run.skipped_count += 1
 
 
+def _tags_for_write(
+    run: _RetagRun,
+    album: dict[str, Any],
+    artist: dict[str, Any],
+    track: dict[str, Any],
+    p: Path,
+) -> dict[str, Any]:
+    try:
+        current_meta: Optional[dict[str, Any]] = inspect_audio_file(p)
+    except (OSError, ValueError, MutagenError) as exc:
+        logger.debug("Inspect before retag write failed for %s: %s", p, safe_exc(exc))
+        current_meta = None
+    total_discs = _album_total_discs(run.db, track["album_id"])
+    album_artist_mbid = _resolve_retag_album_artist_mbid(run.db, album, artist)
+    album_artist_name, album_artist_mbid = _resolve_retag_album_artist(
+        run.db, run.enricher, album, artist, run.media_settings, album_artist_mbid
+    )
+    tags_to_write = _retag_tags(
+        run.db,
+        run.enricher,
+        album,
+        artist,
+        track,
+        run.media_settings,
+        total_discs=total_discs,
+        album_artist_name=album_artist_name,
+        album_artist_mbid=album_artist_mbid,
+        edition_cache=run.edition_cache,
+    )
+    return keep_credited_artist_names(current_meta, tags_to_write)
+
+
 def _retag_one_file(
     run: _RetagRun,
     idx: int,
@@ -1173,23 +1212,7 @@ def _retag_one_file(
             _record_retag_skip(run, fid, "write_audio_tags disabled in media management settings")
             return
 
-        total_discs = _album_total_discs(run.db, track["album_id"])
-        album_artist_mbid = _resolve_retag_album_artist_mbid(run.db, album, artist)
-        album_artist_name, album_artist_mbid = _resolve_retag_album_artist(
-            run.db, run.enricher, album, artist, run.media_settings, album_artist_mbid
-        )
-        tags_to_write = _retag_tags(
-            run.db,
-            run.enricher,
-            album,
-            artist,
-            track,
-            run.media_settings,
-            total_discs=total_discs,
-            album_artist_name=album_artist_name,
-            album_artist_mbid=album_artist_mbid,
-            edition_cache=run.edition_cache,
-        )
+        tags_to_write = _tags_for_write(run, album, artist, track, p)
 
         cover_bytes = _album_cover_bytes(album, file_path=p) if run.embed_art_requested else None
 
@@ -1733,6 +1756,7 @@ def _retag_file_has_diff(run: _RetagRun, track: dict[str, Any], p: Path) -> Opti
         album_artist_mbid=album_artist_mbid,
         edition_cache=run.edition_cache,
     )
+    tags_to_write = keep_credited_artist_names(current_meta, tags_to_write)
     target_id3 = (run.media_settings or {}).get("id3_version") or "2.4"
     return bool(_compute_tag_diffs(current_meta, tags_to_write, id3_version=target_id3))
 

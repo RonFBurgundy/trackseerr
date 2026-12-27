@@ -1561,7 +1561,7 @@ def test_retag_preview_uses_compilation_album_artist_when_series_label_enabled(
         )
         assert resp_various.status_code == 200
         diffs_various = {d["field"]: d for d in resp_various.json()[0]["diffs"]}
-        assert diffs_various["albumartist"]["proposed"] == "Various Artists"
+        assert "albumartist" not in diffs_various
         assert diffs_various["artist"]["proposed"] == "Wilkinson"
         assert "musicbrainz_albumartistid" not in diffs_various
 
