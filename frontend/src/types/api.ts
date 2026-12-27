@@ -1984,6 +1984,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/discovery/map/timeline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Taste Map Timeline
+         * @description Monthly rolling-12-month genre and artist weights for scrubbing this user's taste map through time.
+         */
+        get: operations["get_taste_map_timeline_api_discovery_map_timeline_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/discovery/new-releases": {
         parameters: {
             query?: never;
@@ -18180,6 +18200,33 @@ export interface components {
             /** Score */
             score: number;
         };
+        /**
+         * TasteMapTimeline
+         * @description Monthly rolling-12-month taste weights for scrubbing the taste map through time.
+         *
+         *     ``genres`` is keyed by ``genre_key(name)`` (the layout identity, as ``TasteMapGenre`` has no key field).
+         *     ``artists`` is keyed by ``TasteMapArtist.key`` (clean artist name) for familiar all-time map artists only.
+         */
+        TasteMapTimeline: {
+            /** Artists */
+            artists: {
+                [key: string]: number[];
+            };
+            /** Built At */
+            built_at: string;
+            /** Genres */
+            genres: {
+                [key: string]: number[];
+            };
+            /** Months */
+            months: string[];
+            /**
+             * Status
+             * @default ready
+             * @enum {string}
+             */
+            status: "ready" | "building";
+        };
         /** TasteSettings */
         TasteSettings: {
             /** Hidden Artists */
@@ -22319,6 +22366,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_taste_map_timeline_api_discovery_map_timeline_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TasteMapTimeline"];
                 };
             };
         };

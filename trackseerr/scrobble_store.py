@@ -367,17 +367,36 @@ class ScrobbleStoreMixin:
             )
             self.conn.commit()
 
-    def top_artists(self, user_id: str, since_iso: str, limit: int = 10) -> list[dict[str, Any]]:
+    def top_artists(
+        self,
+        user_id: str,
+        since_iso: str,
+        limit: int = 10,
+        until_iso: Optional[str] = None,
+    ) -> list[dict[str, Any]]:
         since = self._normalize_played_at(since_iso)
         with self._lock:
-            rows = self.conn.execute(
-                """
-                SELECT MIN(artist) AS artist, COUNT(*) AS plays FROM user_listens
-                WHERE user_id = ? AND julianday(played_at) >= julianday(?)
-                GROUP BY lower(artist) ORDER BY plays DESC, lower(artist) ASC LIMIT ?
-                """,
-                (str(user_id), since, int(limit)),
-            ).fetchall()
+            if until_iso is not None:
+                until = self._normalize_played_at(until_iso)
+                rows = self.conn.execute(
+                    """
+                    SELECT MIN(artist) AS artist, COUNT(*) AS plays FROM user_listens
+                    WHERE user_id = ?
+                      AND julianday(played_at) >= julianday(?)
+                      AND julianday(played_at) <= julianday(?)
+                    GROUP BY lower(artist) ORDER BY plays DESC, lower(artist) ASC LIMIT ?
+                    """,
+                    (str(user_id), since, until, int(limit)),
+                ).fetchall()
+            else:
+                rows = self.conn.execute(
+                    """
+                    SELECT MIN(artist) AS artist, COUNT(*) AS plays FROM user_listens
+                    WHERE user_id = ? AND julianday(played_at) >= julianday(?)
+                    GROUP BY lower(artist) ORDER BY plays DESC, lower(artist) ASC LIMIT ?
+                    """,
+                    (str(user_id), since, int(limit)),
+                ).fetchall()
             return [{"artist": r["artist"], "plays": int(r["plays"])} for r in rows]
 
     def top_tracks(self, user_id: str, since_iso: str, limit: int = 50) -> list[dict[str, Any]]:
