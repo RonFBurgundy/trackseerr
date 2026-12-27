@@ -4,6 +4,8 @@
  * `fflate` is loaded on demand so it never lands in the main bundle.
  */
 
+import { addTakeoutRows, isTakeoutHistory } from './ytmusicHistoryParse';
+
 export const MIN_PLAY_MS = 30_000;
 /** A single history file larger than this is refused (a real one is a few tens of MB at most). */
 export const MAX_MEMBER_BYTES = 48 * 1024 * 1024;
@@ -14,16 +16,21 @@ const DAY_MS = 86_400_000;
 const INTEGER_TEXT = /^\s*[+-]?\d+\s*$/;
 const READ_CHUNK_BYTES = 1024 * 1024;
 
-/** One play on the wire: artist, title, album, start time (ISO, UTC) and milliseconds played. */
+/** One play on the wire: artist, title, album, start time (ISO, UTC) and milliseconds played (YouTube Music has none). */
 export interface CompactPlay {
   a: string;
   t: string;
   l: string | null;
   p: string;
-  ms: number;
+  ms?: number;
+  /** YouTube Music video id. */
+  v?: string;
 }
 
+export type HistoryService = 'spotify' | 'ytmusic';
+
 export interface ParsedHistory {
+  service: HistoryService;
   plays: CompactPlay[];
   rowsSeen: number;
   skippedShort: number;
@@ -34,6 +41,7 @@ export interface ParsedHistory {
 export interface ParseProgress {
   filesRead: number;
   playsFound: number;
+  service: HistoryService;
 }
 
 export class HistoryParseError extends Error {
@@ -43,8 +51,13 @@ export class HistoryParseError extends Error {
   }
 }
 
-const MEMBER_NAME = /^(streaminghistory[^/]*|streaming_history_audio[^/]*|endsong[^/]*)\.json$/i;
+const MEMBER_NAME = /^(streaminghistory[^/]*|streaming_history_audio[^/]*|endsong[^/]*|watch-history)\.json$/i;
 const VIDEO_NAME = /video/i;
+const HTML_START = /^[\s\uFEFF]*</;
+const HTML_MESSAGE =
+  "That's the HTML version of your Google Takeout history. Export it again and choose JSON as the format for YouTube history.";
+const NOT_HISTORY_MESSAGE = "That doesn't look like a Spotify or YouTube Music history file.";
+const MIXED_MESSAGE = 'Pick Spotify files or YouTube Music files, not both at once.';
 const HAS_ZONE = /(z|[+-]\d{2}:?\d{2})$/i;
 
 /** True for a ZIP member holding streaming music history (any folder depth; video history is ignored). */
@@ -53,11 +66,11 @@ export function isHistoryMember(name: string): boolean {
   return MEMBER_NAME.test(base) && !VIDEO_NAME.test(base);
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function clean(value: unknown): string {
+export function clean(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
@@ -113,14 +126,22 @@ export function rowToPlay(row: Record<string, unknown>): { play: CompactPlay | n
 }
 
 export function emptyParsed(): ParsedHistory {
-  return { plays: [], rowsSeen: 0, skippedShort: 0, skippedOther: 0, filesRead: 0 };
+  return { service: 'spotify', plays: [], rowsSeen: 0, skippedShort: 0, skippedOther: 0, filesRead: 0 };
 }
 
 /** Adds the plays of one parsed JSON document to `out`. */
 export function addRows(rows: unknown, out: ParsedHistory): void {
   if (!Array.isArray(rows)) {
-    throw new HistoryParseError('That does not look like a Spotify streaming history file.');
+    throw new HistoryParseError(NOT_HISTORY_MESSAGE);
   }
+  if (isTakeoutHistory(rows)) {
+    if (out.plays.length > 0 && out.service !== 'ytmusic') throw new HistoryParseError(MIXED_MESSAGE);
+    out.service = 'ytmusic';
+    addTakeoutRows(rows, out);
+    out.filesRead += 1;
+    return;
+  }
+  if (out.plays.length > 0 && out.service !== 'spotify') throw new HistoryParseError(MIXED_MESSAGE);
   for (const row of rows) {
     if (!isRecord(row)) {
       out.skippedOther += 1;
@@ -137,6 +158,7 @@ export function addRows(rows: unknown, out: ParsedHistory): void {
 
 /** Parses the text of one history JSON file into `out`. */
 export function addJsonText(text: string, out: ParsedHistory): void {
+  if (HTML_START.test(text)) throw new HistoryParseError(HTML_MESSAGE);
   let rows: unknown;
   try {
     rows = JSON.parse(text);
@@ -170,10 +192,12 @@ async function parseZip(file: File, out: ParsedHistory, onProgress: (p: ParsePro
   const { Unzip, UnzipInflate, UnzipPassThrough } = await import('fflate');
   const decoder = new TextDecoder('utf-8');
   let failure: Error | null = null;
+  let sawHtml = false;
   const unzipper = new Unzip();
   unzipper.register(UnzipInflate);
   unzipper.register(UnzipPassThrough);
   unzipper.onfile = (entry) => {
+    if (/(^|[\\/])watch-history\.html$/i.test(entry.name)) sawHtml = true;
     if (!isHistoryMember(entry.name)) return;
     const chunks: Uint8Array[] = [];
     let size = 0;
@@ -197,7 +221,7 @@ async function parseZip(file: File, out: ParsedHistory, onProgress: (p: ParsePro
         failure = e instanceof Error ? e : new HistoryParseError('A file in the ZIP could not be read.');
       }
       chunks.length = 0;
-      onProgress({ filesRead: out.filesRead, playsFound: out.plays.length });
+      onProgress({ filesRead: out.filesRead, playsFound: out.plays.length, service: out.service });
     };
     entry.start();
   };
@@ -211,11 +235,13 @@ async function parseZip(file: File, out: ParsedHistory, onProgress: (p: ParsePro
     if (failure) throw failure;
   }
   if (out.filesRead === 0) {
-    throw new HistoryParseError('No Spotify streaming history files were found in that ZIP.');
+    throw new HistoryParseError(
+      sawHtml ? HTML_MESSAGE : 'No Spotify or YouTube Music history files were found in that ZIP.'
+    );
   }
 }
 
-/** Reads a Spotify history ZIP or JSON file and returns every music play of 30 s or more. */
+/** Reads a Spotify or YouTube Music history ZIP or JSON file; the content decides which. Spotify plays under 30 s are dropped. */
 export async function parseHistoryFile(
   file: File,
   onProgress: (p: ParseProgress) => void = () => undefined
@@ -226,7 +252,7 @@ export async function parseHistoryFile(
   } else {
     if (file.size > MAX_MEMBER_BYTES) throw new HistoryParseError('This file is too large to read on this device.');
     addJsonText(await file.text(), out);
-    onProgress({ filesRead: out.filesRead, playsFound: out.plays.length });
+    onProgress({ filesRead: out.filesRead, playsFound: out.plays.length, service: out.service });
   }
   return out;
 }

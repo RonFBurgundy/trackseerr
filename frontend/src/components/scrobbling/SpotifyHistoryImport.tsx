@@ -32,9 +32,17 @@ export const SpotifyHistoryImport: React.FC<SpotifyHistoryImportProps> = ({ idPr
 
   return (
     <div className="space-y-3">
-      <div className="text-xs uppercase font-mono tracking-wider text-neutral-400">Bring your Spotify history</div>
+      <div className="text-xs uppercase font-mono tracking-wider text-neutral-400">Bring your Spotify or YouTube Music history</div>
       <p className="text-xs text-neutral-400">
-        Download your listening history from Spotify&apos;s privacy page, then pick the ZIP (or a JSON file) here. It is read on this device and only the plays are sent. No Spotify login.
+        Spotify: download your listening history from Spotify&apos;s privacy page, then pick the ZIP (or a JSON file) here.
+        It is read on this device and only the plays are sent. No Spotify login.
+      </p>
+      <p className="text-xs text-neutral-400">
+        YouTube Music: on takeout.google.com pick only YouTube and YouTube Music &rarr; history, and set History to JSON
+        under Multiple formats. Then pick the ZIP Google sends you.
+      </p>
+      <p className="text-xs text-neutral-500">
+        YouTube Music doesn&apos;t record how long a song played, so skips count as listens.
       </p>
       {imp.error && <StatusMessage variant="error">{imp.error}</StatusMessage>}
       {listenBrainzConnected && (
@@ -55,7 +63,7 @@ export const SpotifyHistoryImport: React.FC<SpotifyHistoryImportProps> = ({ idPr
         ref={fileRef}
         id={`${idPrefix}-spotify-history-file`}
         name="spotify-history-file"
-        aria-label="Spotify history file"
+        aria-label="History file"
         type="file"
         accept=".zip,.json,application/zip,application/json"
         className="hidden"
@@ -80,7 +88,7 @@ export const SpotifyHistoryImport: React.FC<SpotifyHistoryImportProps> = ({ idPr
       </p>
       {imp.stage === 'reading' && imp.reading && (
         <div className="text-xs font-mono text-neutral-300" role="status">
-          Reading. {n(imp.reading.filesRead)} {imp.reading.filesRead === 1 ? 'file' : 'files'}, {n(imp.reading.playsFound)} plays found.
+          Reading. {n(imp.reading.filesRead)} {imp.reading.filesRead === 1 ? 'file' : 'files'}, {n(imp.reading.playsFound)} plays found{imp.reading.service === 'ytmusic' ? ' (YouTube Music)' : ''}.
         </div>
       )}
       {imp.stage === 'reading' && !imp.reading && (

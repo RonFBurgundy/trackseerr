@@ -1,7 +1,7 @@
 import type { Schema } from '@/types/apiSchema';
 import type { SpotifyHistoryProgress } from '@/types/spotifyHistory';
 import { ApiError, apiRequest } from './apiClient';
-import type { CompactPlay } from '@/lib/spotifyHistoryParse';
+import type { CompactPlay, HistoryService } from '@/lib/spotifyHistoryParse';
 
 export const TOO_BIG_MESSAGE =
   'The server refused that batch as too large. Try again, or ask your admin to import the file on your home network.';
@@ -10,11 +10,12 @@ const BASE = '/api/account/spotify-history';
 /** Starts an import whose plays this device parsed and will send in small batches. */
 export async function createSpotifyHistoryJob(
   sendToListenBrainz: boolean,
-  totalPlays: number
+  totalPlays: number,
+  service: HistoryService = 'spotify'
 ): Promise<Schema<'SpotifyHistoryJob'>> {
   return apiRequest<Schema<'SpotifyHistoryJob'>>(`${BASE}/jobs`, {
     method: 'POST',
-    body: { send_to_listenbrainz: sendToListenBrainz, total_plays: totalPlays },
+    body: { send_to_listenbrainz: sendToListenBrainz, total_plays: totalPlays, service },
   });
 }
 

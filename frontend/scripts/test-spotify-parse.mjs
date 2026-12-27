@@ -3,16 +3,14 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import ts from 'typescript';
+import { buildSync } from 'esbuild';
 import { zipSync, strToU8 } from 'fflate';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const outDir = path.join(root, 'node_modules', '.cache', 'spotify-parse-test');
 mkdirSync(outDir, { recursive: true });
-const src = readFileSync(path.join(root, 'src/lib/spotifyHistoryParse.ts'), 'utf8');
-const js = ts.transpileModule(src, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
 const target = path.join(outDir, 'spotifyHistoryParse.mjs');
-writeFileSync(target, js);
+buildSync({ entryPoints: [path.join(root, 'src/lib/spotifyHistoryParse.ts')], outfile: target, bundle: true, packages: 'external', format: 'esm', logLevel: 'error' });
 const lib = await import(pathToFileURL(target).href);
 
 const account = [
@@ -59,8 +57,8 @@ assert.equal(out.plays.length, 2);
 
 // failures
 await assert.rejects(lib.parseHistoryFile(asFile('x.json', 'nope')), /not valid JSON/);
-await assert.rejects(lib.parseHistoryFile(asFile('x.json', '{"a":1}')), /does not look like/);
-await assert.rejects(lib.parseHistoryFile(asFile('x.zip', zipSync({ 'a.txt': strToU8('hi') }))), /No Spotify streaming history/);
+await assert.rejects(lib.parseHistoryFile(asFile('x.json', '{"a":1}')), /doesn't look like a Spotify or YouTube Music/);
+await assert.rejects(lib.parseHistoryFile(asFile('x.zip', zipSync({ 'a.txt': strToU8('hi') }))), /No Spotify or YouTube Music history files/);
 
 // helpers
 assert.equal(lib.isHistoryMember('a/b/endsong_0.json'), true);
@@ -89,3 +87,18 @@ for (const b of batches) {
   assert.ok(new Blob([JSON.stringify({ plays: b })]).size < 800 * 1024);
 }
 console.log(`spotifyHistoryParse: all checks passed (${batches.length} batches for 12000 plays)`);
+
+// YouTube Music takeout: detected from content, no ms, video id kept, HTML refused
+const takeout = [
+  { header: 'YouTube Music', title: 'Watched Tongues & Teeth', titleUrl: 'https://music.youtube.com/watch?v=abc_-123', time: '2024-03-01T18:22:05.123Z', subtitles: [{ name: 'The Crane Wives - Topic' }] },
+  { header: 'YouTube', title: 'Watched Cat', titleUrl: 'https://www.youtube.com/watch?v=x', time: '2024-03-01T18:30:00Z', subtitles: [{ name: 'Cats' }] },
+];
+out = await lib.parseHistoryFile(asFile('watch-history.json', JSON.stringify(takeout)));
+assert.equal(out.service, 'ytmusic');
+assert.deepEqual(out.plays, [{ a: 'The Crane Wives', t: 'Tongues & Teeth', l: null, p: '2024-03-01T18:22:05Z', v: 'abc_-123' }]);
+out = await lib.parseHistoryFile(asFile('t.zip', zipSync({ 'Takeout/YouTube and YouTube Music/history/Watch-History.json': strToU8(JSON.stringify(takeout)) })));
+assert.equal(out.plays.length, 1);
+await assert.rejects(lib.parseHistoryFile(asFile('watch-history.html', '\uFEFF  <html></html>')), /choose JSON/);
+await assert.rejects(lib.parseHistoryFile(asFile('t.zip', zipSync({ 'h/watch-history.html': strToU8('<html></html>') }))), /choose JSON/);
+out = await lib.parseHistoryFile(asFile('Streaming_History_Audio_2024.json', JSON.stringify(extended)));
+assert.equal(out.service, 'spotify');
