@@ -1070,3 +1070,78 @@ def test_moved_file_size_changed_not_confirmed(db: Database, tmp_path: Path) -> 
     assert fp_row is not None
     assert verdict_for(db, fp_row, t_no_rec, str(path), current_size=f.get("size_bytes")) is None
     assert tg._retag_confirmed(db, f, t_no_rec, [], fp_row) is False
+
+
+def test_retag_clears_edition_finding_when_fixed(db: Database, tmp_path: Path) -> None:
+    from trackseerr.api.routes.library.tagging import retag_file_ids
+    from trackseerr.library_health import record_edition_mismatch_findings
+
+    path = _seed_tagged(db, tmp_path)
+    _edit(path, musicbrainz_albumid="other-release")
+    assert record_edition_mismatch_findings(
+        db,
+        [
+            {
+                "album_id": "alb-1",
+                "album_title": "Discovery",
+                "artist_name": "Daft Punk",
+                "album_path": str(path.parent),
+                "file_count": 1,
+                "fields": ["musicbrainz_albumid"],
+                "sample": [],
+            }
+        ],
+        "2026-01-01T00:00:00+00:00",
+    ) == 1
+
+    res = retag_file_ids(db, None, ["fl-1"])
+
+    assert res == {"retagged": 1, "errors": 0, "skipped": 0}
+    assert db.list_library_health_findings() == []
+    assert _read(path, "musicbrainz_albumid") == ["mbid-album-1"]
+
+
+def test_retag_keeps_finding_when_other_file_still_differs(db: Database, tmp_path: Path) -> None:
+    from trackseerr.api.routes.library.tagging import retag_file_ids
+    from trackseerr.library_health import record_edition_mismatch_findings
+
+    p1 = _seed_tagged(db, tmp_path)
+    p2 = _add_second_track_file(db, p1.parent, idx=2)
+    _edit(p1, musicbrainz_albumid="other-release")
+    _edit(p2, musicbrainz_albumid="other-release")
+    assert record_edition_mismatch_findings(
+        db,
+        [
+            {
+                "album_id": "alb-1",
+                "album_title": "Discovery",
+                "artist_name": "Daft Punk",
+                "album_path": str(p1.parent),
+                "file_count": 2,
+                "fields": ["musicbrainz_albumid"],
+                "sample": [],
+            }
+        ],
+        "2026-01-01T00:00:00+00:00",
+    ) == 1
+
+    res = retag_file_ids(db, None, ["fl-1"])
+
+    assert res == {"retagged": 1, "errors": 0, "skipped": 0}
+    findings = db.list_library_health_findings()
+    assert len(findings) == 1
+    assert findings[0]["kind"] == KIND_EDITION_MISMATCH
+    assert _read(p1, "musicbrainz_albumid") == ["mbid-album-1"]
+    assert _read(p2, "musicbrainz_albumid") == ["other-release"]
+
+
+def test_retag_with_no_finding_is_unaffected(db: Database, tmp_path: Path) -> None:
+    from trackseerr.api.routes.library.tagging import retag_file_ids
+
+    path = _seed_tagged(db, tmp_path)
+    _edit(path, musicbrainz_albumid="other-release")
+
+    res = retag_file_ids(db, None, ["fl-1"])
+
+    assert res == {"retagged": 1, "errors": 0, "skipped": 0}
+    assert db.list_library_health_findings() == []

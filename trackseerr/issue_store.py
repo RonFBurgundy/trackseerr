@@ -225,6 +225,21 @@ class IssueStoreMixin:
             self.conn.commit()
             return cur.rowcount
 
+    def get_library_health_finding_by_group(self, kind: str, group_key: str) -> Optional[dict[str, Any]]:
+        with self.reader() as conn:
+            row = conn.execute(
+                "SELECT * FROM library_health_findings WHERE kind = ? AND group_key = ? AND dismissed = 0",
+                (str(kind), str(group_key)),
+            ).fetchone()
+        if row is None:
+            return None
+        d = dict(row)
+        try:
+            d["detail"] = json.loads(d.pop("detail_json") or "null")
+        except (TypeError, ValueError):
+            d["detail"] = None
+        return d
+
     def delete_library_health_findings_under(self, folder: str) -> int:
         """Delete findings at ``folder`` or beneath it (literal prefix match on a path boundary)."""
         folder = str(folder).rstrip("/") or "/"
