@@ -1637,6 +1637,87 @@ def test_slskd_length_mismatch_rejected(test_db):
     assert _ids(ranked) == ["ok"]
 
 
+def _slsk_with_filename(cid: str, filename: str) -> AcquisitionSearchResult:
+    return AcquisitionSearchResult(
+        download_id=cid,
+        title=_FLAC,
+        artist="A",
+        source="slskd",
+        protocol="slskd",
+        item_type="track",
+        extra={"peer": {"has_free_slot": True, "queue_length": 0, "upload_speed": 1000}, "filename": filename},
+    )
+
+
+def test_slskd_live_folder_skipped_for_studio_track(test_db):
+    cand = _slsk_with_filename(
+        "live-folder", r"user\music\Band\Here I Am_ Live from the Listening Room\20 Song.flac"
+    )
+    with patch.object(AcquisitionCoordinator, "_wanted_track_title", return_value="Song"), patch.object(
+        test_db, "get_library_track", return_value={"id": "t1", "album_id": "a1"}
+    ), patch.object(test_db, "get_library_album", return_value={"id": "a1", "title": "Studio"}):
+        ranked = AcquisitionCoordinator().evaluate_and_rank(
+            [cand], _slsk_profile(), db=test_db, track_id="t1", item_type="track"
+        )
+    assert _ids(ranked) == []
+
+
+def test_slskd_live_folder_kept_when_request_is_live(test_db):
+    cand = _slsk_with_filename(
+        "live-folder", r"user\music\Band\Here I Am_ Live from the Listening Room\20 Song.flac"
+    )
+    with patch.object(AcquisitionCoordinator, "_wanted_track_title", return_value="Song (Live)"), patch.object(
+        test_db, "get_library_track", return_value={"id": "t1", "album_id": "a1"}
+    ), patch.object(test_db, "get_library_album", return_value={"id": "a1", "title": "Studio"}):
+        ranked = AcquisitionCoordinator().evaluate_and_rank(
+            [cand], _slsk_profile(), db=test_db, track_id="t1", item_type="track"
+        )
+    assert _ids(ranked) == ["live-folder"]
+
+
+def test_slskd_live_folder_kept_when_album_is_live(test_db):
+    cand = _slsk_with_filename(
+        "live-folder", r"user\music\Band\Here I Am_ Live from the Listening Room\20 Song.flac"
+    )
+    with patch.object(AcquisitionCoordinator, "_wanted_track_title", return_value="Song"), patch.object(
+        test_db, "get_library_track", return_value={"id": "t1", "album_id": "a1"}
+    ), patch.object(test_db, "get_library_album", return_value={"id": "a1", "title": "Live at X"}):
+        ranked = AcquisitionCoordinator().evaluate_and_rank(
+            [cand], _slsk_profile(), db=test_db, track_id="t1", item_type="track"
+        )
+    assert _ids(ranked) == ["live-folder"]
+
+
+def test_slskd_mix_folder_not_skipped(test_db):
+    cand = _slsk_with_filename("mix-folder", r"user\music\Band\Cottagecore Mix\20 Song.flac")
+    with patch.object(AcquisitionCoordinator, "_wanted_track_title", return_value="Song"), patch.object(
+        test_db, "get_library_track", return_value={"id": "t1", "album_id": "a1"}
+    ), patch.object(test_db, "get_library_album", return_value={"id": "a1", "title": "Studio"}):
+        ranked = AcquisitionCoordinator().evaluate_and_rank(
+            [cand], _slsk_profile(), db=test_db, track_id="t1", item_type="track"
+        )
+    assert _ids(ranked) == ["mix-folder"]
+
+
+def test_folder_version_mismatch_unit():
+    from trackseerr.acquisition_coordinator import _folder_version_mismatch
+
+    fwd = _slsk_with_filename("fwd", "user/music/Band/Live at Red Rocks/20 Song.flac")
+    assert _folder_version_mismatch(fwd, "Song", "Studio") == "folder 'Live at Red Rocks' is a live release"
+    assert _folder_version_mismatch(fwd, "Song (Live)", "Studio") is None
+
+    tor = AcquisitionSearchResult(
+        download_id="tor1",
+        title=_FLAC,
+        artist="A",
+        source="torznab",
+        protocol="torrent",
+        item_type="track",
+        extra={"filename": "user/music/Band/Live at Red Rocks/20 Song.flac"},
+    )
+    assert _folder_version_mismatch(tor, "Song", "Studio") is None
+
+
 def test_length_check_skipped_for_estimated_or_album(test_db):
     from trackseerr.decision_engine import DurationInfo
 
