@@ -846,3 +846,48 @@ def test_write_audio_tags_deletes_release_ids_and_totaltracks_on_empty_string(
     assert cleared["musicbrainz_trackid"] is None
     assert cleared["total_tracks"] is None
     assert cleared["track_number"] == 1
+
+
+@pytest.mark.parametrize("fmt", ["flac", "m4a", "ogg"])
+def test_empty_artist_id_deletes_tag_flac_m4a_ogg(tmp_path: Path, fmt: str) -> None:
+    import shutil
+    import subprocess
+    from trackseerr.library import inspect_audio_file, write_audio_tags
+
+    path = tmp_path / f"artist_clear.{fmt}"
+    if fmt == "flac":
+        write_flac(path)
+    else:
+        ffmpeg = shutil.which("ffmpeg")
+        if not ffmpeg:
+            pytest.skip(f"ffmpeg not available to build {fmt} fixture")
+        codec = "aac" if fmt == "m4a" else "libvorbis"
+        subprocess.run(
+            [ffmpeg, "-y", "-loglevel", "error", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono", "-t", "0.1", "-c:a", codec, str(path)],
+            check=True,
+        )
+
+    assert write_audio_tags(
+        path,
+        {
+            "title": "Shut Eye",
+            "artist": "Stealing Sheep",
+            "album": "Shut Eye",
+            "musicbrainz_artistid": "art-mbid-1",
+            "musicbrainz_albumartistid": "aart-mbid-1",
+        },
+    )
+    seeded = inspect_audio_file(path)
+    assert seeded["musicbrainz_artistid"] == "art-mbid-1"
+    assert seeded["musicbrainz_albumartistid"] == "aart-mbid-1"
+
+    assert write_audio_tags(
+        path,
+        {
+            "musicbrainz_artistid": "",
+            "musicbrainz_albumartistid": "",
+        },
+    )
+    cleared = inspect_audio_file(path)
+    assert cleared["musicbrainz_artistid"] is None
+    assert cleared["musicbrainz_albumartistid"] is None

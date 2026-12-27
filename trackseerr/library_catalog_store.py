@@ -199,7 +199,9 @@ class LibraryCatalogStoreMixin:
             return min(
                 rows,
                 key=lambda row: (
-                    0 if row["mb_release_id"] else (1 if row["mb_release_group_id"] else 2)
+                    0 if (row["total_tracks"] or 0) > 0 else 1,
+                    0 if row["album_type"] == "album" else 1,
+                    0 if row["mb_release_id"] else (1 if row["mb_release_group_id"] else 2),
                 ),
             )
         rg = str(release_group_id)
