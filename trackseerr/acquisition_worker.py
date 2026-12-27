@@ -1668,7 +1668,7 @@ class AcquisitionWorker(ImportPipelineMixin):
 
         # If completed or ready to import
         is_ready = cur_status == DownloadStatus.COMPLETED.value or item.get("status") == DownloadStatus.COMPLETED.value
-        already_imported = bool(item.get("target_path"))
+        already_imported = bool(item.get("target_path")) or bool(item.get("hidden_from_queue"))
 
         if already_imported and is_ready:
             # Torrent already imported, currently seeding under governance

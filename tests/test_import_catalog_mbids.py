@@ -484,9 +484,9 @@ def test_text_lookup_release_ids_skipped_for_catalog_album_without_release(
 
     assert len(captured_tags) == 1
     written = captured_tags[0]
-    assert written["musicbrainz_albumid"] == ""
-    assert written["musicbrainz_releasegroupid"] == ""
-    assert written["musicbrainz_trackid"] == ""
+    assert not written.get("musicbrainz_albumid")
+    assert not written.get("musicbrainz_releasegroupid")
+    assert not written.get("musicbrainz_trackid")
     assert written["musicbrainz_artistid"] == "lookup-art-999"
 
 
@@ -615,7 +615,7 @@ def test_catalog_import_clears_source_release_ids_when_catalog_has_none(
         {
             "title": "Shut Eye",
             "artist": "Stealing Sheep",
-            "album": "Shut Eye",
+            "album": "Not Real",
             "tracknumber": 1,
             "totaltracks": 11,
             "musicbrainz_albumid": "src-rel-lp",
@@ -891,3 +891,155 @@ def test_empty_artist_id_deletes_tag_flac_m4a_ogg(tmp_path: Path, fmt: str) -> N
     cleared = inspect_audio_file(path)
     assert cleared["musicbrainz_artistid"] is None
     assert cleared["musicbrainz_albumartistid"] is None
+
+
+def _seed_unlinked_shut_eye_import(
+    test_db: Database,
+    downloads_dir: Path,
+    music_dir: Path,
+    *,
+    source_album: str,
+    suffix: str,
+) -> Path:
+    from trackseerr.library import write_audio_tags
+
+    test_db.update_media_management_settings(
+        {
+            "root_folder_path": str(music_dir),
+            "library_mode": "native",
+            "staging_folder_path": str(downloads_dir),
+            "enrich_mbids": False,
+            "write_audio_tags": True,
+            "embed_artwork": False,
+        }
+    )
+    test_db.upsert_library_artist(
+        LibraryArtist(id=f"art-ss-{suffix}", name="Stealing Sheep", mbid="cat-art-ss", monitored=True)
+    )
+    test_db.upsert_library_album(
+        LibraryAlbum(
+            id=f"alb-se-{suffix}",
+            artist_id=f"art-ss-{suffix}",
+            title="Shut Eye",
+            album_type="single",
+            monitored=True,
+            mb_release_id=None,
+            mb_release_group_id=None,
+            total_tracks=None,
+        )
+    )
+    test_db.upsert_library_track(
+        LibraryTrack(
+            id=f"trk-se-{suffix}",
+            album_id=f"alb-se-{suffix}",
+            artist_id=f"art-ss-{suffix}",
+            title="Shut Eye",
+            track_number=1,
+            disc_number=1,
+            monitored=True,
+            mb_recording_id=None,
+        )
+    )
+    test_db.create_download_client(
+        DownloadClientConfig(
+            id=f"client-qbit-{suffix}",
+            name="Test Qbit",
+            driver_type=DownloadDriverType.QBITTORRENT,
+            host_url="http://qbit:8080",
+        )
+    )
+
+    download_folder = downloads_dir / f"Stealing_Sheep_{suffix}"
+    download_folder.mkdir(parents=True, exist_ok=True)
+    audio_file = download_folder / "01_Shut_Eye.flac"
+    write_flac(audio_file)
+    assert write_audio_tags(
+        audio_file,
+        {
+            "title": "Shut Eye",
+            "artist": "Stealing Sheep",
+            "album": source_album,
+            "tracknumber": 1,
+            "totaltracks": 11,
+            "musicbrainz_albumid": "src-rel-id",
+            "musicbrainz_releasegroupid": "src-rg-id",
+            "musicbrainz_trackid": "src-rec-id",
+        },
+    )
+    test_db.create_active_download(
+        ActiveDownload(
+            id=f"dl-ss-{suffix}",
+            client_id=f"client-qbit-{suffix}",
+            title="Stealing Sheep - Shut Eye",
+            artist="Stealing Sheep",
+            item_type="track",
+            track_id=f"trk-se-{suffix}",
+            album_id=f"alb-se-{suffix}",
+            status=DownloadStatus.COMPLETED.value,
+            download_hash=f"hash-ss-{suffix}",
+            size_bytes=audio_file.stat().st_size,
+        )
+    )
+    return audio_file
+
+
+def test_same_album_import_keeps_source_totaltracks_and_ids(test_db: Database, workspace_dirs):
+    """A same-album import keeps source totaltracks and MBIDs when the catalog album has none."""
+    from trackseerr.library import inspect_audio_file
+
+    downloads_dir, music_dir = workspace_dirs
+    audio_file = _seed_unlinked_shut_eye_import(
+        test_db, downloads_dir, music_dir, source_album="Shut Eye", suffix="same"
+    )
+    mock_driver = MagicMock()
+    mock_driver.get_status.return_value = {
+        "status": DownloadStatus.COMPLETED.value,
+        "progress": 100.0,
+        "size_bytes": audio_file.stat().st_size,
+        "source_path": str(audio_file),
+    }
+
+    worker = AcquisitionWorker()
+    worker.staging_dir = str(downloads_dir)
+    with patch("trackseerr.acquisition_worker.get_acquisition_driver", return_value=mock_driver):
+        stats = worker.poll_once(db=test_db, staging_dir=str(downloads_dir))
+        assert stats["imported"] == 1
+
+    placed = list(music_dir.rglob("*.flac"))
+    assert len(placed) == 1
+    written_meta = inspect_audio_file(placed[0])
+    assert written_meta["total_tracks"] == 11
+    assert written_meta["musicbrainz_albumid"] == "src-rel-id"
+    assert written_meta["musicbrainz_releasegroupid"] == "src-rg-id"
+    assert written_meta["musicbrainz_trackid"] == "src-rec-id"
+
+
+def test_different_album_import_clears_source_ids(test_db: Database, workspace_dirs):
+    """A different-album import clears source totaltracks and MBIDs when the catalog album has none."""
+    from trackseerr.library import inspect_audio_file
+
+    downloads_dir, music_dir = workspace_dirs
+    audio_file = _seed_unlinked_shut_eye_import(
+        test_db, downloads_dir, music_dir, source_album="Not Real", suffix="diff"
+    )
+    mock_driver = MagicMock()
+    mock_driver.get_status.return_value = {
+        "status": DownloadStatus.COMPLETED.value,
+        "progress": 100.0,
+        "size_bytes": audio_file.stat().st_size,
+        "source_path": str(audio_file),
+    }
+
+    worker = AcquisitionWorker()
+    worker.staging_dir = str(downloads_dir)
+    with patch("trackseerr.acquisition_worker.get_acquisition_driver", return_value=mock_driver):
+        stats = worker.poll_once(db=test_db, staging_dir=str(downloads_dir))
+        assert stats["imported"] == 1
+
+    placed = list(music_dir.rglob("*.flac"))
+    assert len(placed) == 1
+    written_meta = inspect_audio_file(placed[0])
+    assert written_meta["total_tracks"] is None
+    assert written_meta["musicbrainz_albumid"] is None
+    assert written_meta["musicbrainz_releasegroupid"] is None
+    assert written_meta["musicbrainz_trackid"] is None

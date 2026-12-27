@@ -70,11 +70,12 @@ from trackseerr.storage import Database
 
 
 def _pending_active_downloads(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Exclude completed downloads that have already been imported (still seeding)."""
+    """Exclude completed downloads that have already been imported or retired from the queue (still seeding)."""
     return [
         row
         for row in rows
-        if not (row.get("status") == DownloadStatus.COMPLETED.value and row.get("placed_files"))
+        if not row.get("hidden_from_queue")
+        and not (row.get("status") == DownloadStatus.COMPLETED.value and row.get("placed_files"))
     ]
 from trackseerr.track_matching import find_owned_for_item
 

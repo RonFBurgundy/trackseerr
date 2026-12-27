@@ -683,12 +683,17 @@ def _upsert_commit_file_row(
     return file_id
 
 
+_UNSET_SOURCE_ALBUM: Any = object()
+
+
 def _manual_import_tags(
     run: _CommitRun,
     meta: dict[str, Any],
     artist: dict[str, Any],
     album: dict[str, Any],
     track: dict[str, Any],
+    *,
+    source_album: Any = _UNSET_SOURCE_ALBUM,
 ) -> dict[str, Any]:
     """Build the tag dict for manual import without mutating naming ``meta``.
 
@@ -716,7 +721,13 @@ def _manual_import_tags(
             if value is not None
         }
     )
-    clear_unlinked_catalog_tags(tags, recipe_tags)
+    effective_source_album = meta.get("album") if source_album is _UNSET_SOURCE_ALBUM else source_album
+    clear_unlinked_catalog_tags(
+        tags,
+        recipe_tags,
+        source_album=effective_source_album,
+        catalog_album_title=str(album.get("title") or ""),
+    )
     if run.media_settings.get("tag_sort_names"):
         # An empty string clears the sort tag; a missing key would leave the source file's stale value.
         for key in ("artistsort", "albumartistsort", "albumsort"):
@@ -739,6 +750,8 @@ def _record_commit_file(
     is_rematch: bool,
     newly_placed: bool,
     pre_recycled: Optional[tuple[Any, dict[str, Any]]],
+    *,
+    source_album: Optional[str] = None,
 ) -> str:
     """Tagging, library file upsert, superseded retirement, rematch bookkeeping, album path backfill."""
     artist_id = artist["id"]
@@ -754,7 +767,9 @@ def _record_commit_file(
         write_tags = False
     if write_tags:
         try:
-            tags = _manual_import_tags(run, meta, artist, album, track)
+            tags = _manual_import_tags(
+                run, meta, artist, album, track, source_album=source_album
+            )
             write_audio_tags(
                 placed_file,
                 tags,
@@ -884,7 +899,8 @@ def _commit_one_item(run: _CommitRun, item: ManualImportItem) -> None:
 
     file_id = _record_commit_file(
         run, item, source_path, placed_file, meta, quality_name, cutoff_met,
-        artist, album, track, source_row, is_rematch, newly_placed, pre_recycled
+        artist, album, track, source_row, is_rematch, newly_placed, pre_recycled,
+        source_album=inspected.get("album"),
     )
 
     run.imported_count += 1
