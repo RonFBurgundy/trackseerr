@@ -15,6 +15,7 @@ from trackseerr.library_manager import get_library_mode
 from trackseerr.mb_metadata_store import get_shared_enricher
 from trackseerr.media_servers import get_media_server
 from trackseerr.missing_file_cleanup import prune_missing_file_records
+from trackseerr.read_only import is_read_only, log_blocked
 from trackseerr.redaction import redact_text, safe_exc
 from trackseerr.task_manager import (
     TRIGGER_SCHEDULED,
@@ -36,6 +37,9 @@ WORKER_WAKE_SECONDS = 3600.0
 def run_self_heal(db: Any, config: Any, run: Any) -> None:
     """Runs catalog repair + release matching, removes missing file records, then applies safe library-wide renames and
     retags files whose changes are all safe and confirmed (edition mismatches become Library Health findings)."""
+    if is_read_only():
+        log_blocked("library self-heal")
+        return
     from trackseerr.artist_repair import REPAIR_STAGES, run_repair_and_match
 
     total_stages = len(REPAIR_STAGES) + 4
@@ -118,9 +122,11 @@ def _relink_confirmed_editions(db: Any, findings: list[dict[str, Any]]) -> tuple
                 enricher = get_shared_enricher(db)
             if group_id not in group_cache:
                 group_cache[group_id] = {
-                    str(r.get("id") or "") for r in (enricher.get_release_group_releases(group_id) or [])
+                    str(r["id"]) for r in (enricher.get_release_group_releases(group_id) or []) if r.get("id")
                 }
             if release_id not in group_cache[group_id]:
+                if group_cache[group_id]:
+                    finding["relink_rejected"] = True
                 remaining.append(finding)
                 continue
             apply_edition(db, enricher, str(finding["album_id"]), str(release_id), trigger="self_heal", monitor_added=False)
@@ -143,6 +149,9 @@ def _retag_stray_files(
     strays_fixed = 0
     for finding in findings:
         album_id = finding.get("album_id")
+        if finding.get("relink_release_id") and not finding.get("relink_rejected"):
+            remaining.append(finding)
+            continue
         stray_ids = list(finding.get("stray_file_ids") or [])
         if not stray_ids:
             remaining.append(finding)
@@ -155,6 +164,7 @@ def _retag_stray_files(
             continue
         retagged = int(res.get("retagged", 0))
         errors = int(res.get("errors", 0))
+        skipped = int(res.get("skipped", 0))
         strays_fixed += retagged
         if retagged > 0:
             logger.info(
@@ -162,7 +172,7 @@ def _retag_stray_files(
                 retagged,
                 finding.get("album_title"),
             )
-        if len(stray_ids) == finding.get("file_count") and errors == 0:
+        if retagged == finding.get("file_count") and errors == 0 and skipped == 0:
             continue
         remaining.append(finding)
     return remaining, strays_fixed

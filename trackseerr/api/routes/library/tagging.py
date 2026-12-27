@@ -56,11 +56,14 @@ from trackseerr.library import (
     resolve_collision,
     write_audio_tags,
 )
+from trackseerr.read_only import is_read_only, log_blocked
 from trackseerr.retag_policy import (
     VERDICT_EDITION,
     VERDICT_REVIEW,
     VERDICT_SAFE,
     VERDICT_UNCONFIRMED,
+    _field_class,
+    _text,
     classify_retag,
 )
 from trackseerr.tag_profile import id3_version_for
@@ -1353,6 +1356,7 @@ def _note_edition_hold(
     reason_fields: list[str],
     confirmed: bool = False,
     file_row: Optional[dict[str, Any]] = None,
+    has_review: bool = False,
 ) -> None:
     """Groups a held file under its album for the edition-mismatch finding."""
     album = res["album"]
@@ -1389,6 +1393,7 @@ def _note_edition_hold(
                 "file_id": str(file_row["id"]),
                 "confirmed": confirmed,
                 "source": file_row.get("source"),
+                "has_review": has_review,
             }
         )
     if len(entry["sample"]) < 3:
@@ -1441,7 +1446,17 @@ def _safe_to_write(
         return True
     held[verdict] += 1
     if verdict == VERDICT_EDITION:
-        _note_edition_hold(edition_albums, res, reason_fields, confirmed, file_row=f)
+        has_review = any(
+            _field_class(
+                str(d.get("field") or ""),
+                _text(d.get("current")),
+                _text(d.get("proposed")),
+                same_release,
+            )
+            == VERDICT_REVIEW
+            for d in res["diffs"]
+        )
+        _note_edition_hold(edition_albums, res, reason_fields, confirmed, file_row=f, has_review=has_review)
     return False
 
 
@@ -1452,7 +1467,11 @@ def _count_album_file(album_files: dict[str, dict[str, int]], res: dict[str, Any
         return
     counts = album_files.setdefault(str(album["id"]), {"scanned": 0, "on_linked": 0})
     counts["scanned"] += 1
-    if album.get("mb_release_id") and not any(d.get("field") == "musicbrainz_albumid" for d in res.get("diffs") or []):
+    if (
+        not res.get("skipped_reason")
+        and album.get("mb_release_id")
+        and not any(d.get("field") == "musicbrainz_albumid" for d in res.get("diffs") or [])
+    ):
         counts["on_linked"] += 1
 
 
@@ -1464,6 +1483,7 @@ def _finalize_edition_findings(
         item = {k: v for k, v in entry.items() if not k.startswith("_")}
         item["fields"] = sorted(entry["_fields"])
         ids = entry["_release_ids"]
+        non_null = {r for r in ids if r}
         counts = album_files.get(str(entry["album_id"]), {})
         scanned_all = entry["file_count"] == counts.get("scanned", -1)
         on_linked = counts.get("on_linked", 0)
@@ -1476,11 +1496,11 @@ def _finalize_edition_findings(
             and on_linked == 0
         )
         item["relink_release_id"] = next(iter(ids)) if can_relink else None
-        album_stray = on_linked >= 1 or len(ids) > 1 or bool(entry["edition_pinned"])
+        album_stray = on_linked >= 1 or len(non_null) > 1 or bool(entry["edition_pinned"])
         item["stray_file_ids"] = [
             hf["file_id"]
             for hf in (entry.get("_held_files") or [])
-            if hf.get("confirmed") and (album_stray or hf.get("source") == "download")
+            if hf.get("confirmed") and not hf.get("has_review") and (album_stray or hf.get("source") == "download")
         ]
         out.append(item)
     return out
@@ -1615,6 +1635,9 @@ def retag_library(
 
 def retag_file_ids(db: Database, plex_client: Optional[Any], file_ids: list[str]) -> dict[str, int]:
     """Writes full catalog tags for the given library file IDs."""
+    if is_read_only():
+        log_blocked("file retag")
+        return {"retagged": 0, "errors": 0, "skipped": 0}
     media_settings = db.get_media_management_settings()
     if not bool(media_settings.get("write_audio_tags", True)):
         logger.info("write_audio_tags disabled in media management settings; skipping file retag")
