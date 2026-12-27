@@ -383,18 +383,14 @@ function drawLights(ctx: CanvasRenderingContext2D, input: DrawInput, shown: read
   ctx.globalCompositeOperation = 'lighter';
   for (const a of shown) {
     if (!a.owned) continue;
-    const w = effectiveArtistWeight(input, a);
+    const w = Math.max(0, Math.min(1, effectiveArtistWeight(input, a)));
     const { sx, sy } = toScreen(input.cam, input.view, a.x, a.y);
     const diameter = lightRadius(w, zoom) * 6 * (a.liked ? 1.25 : 1);
     const sprite = pickSprite(a.liked ? input.hotSprites : input.sprites, diameter * dpr);
     if (!sprite) continue;
-    ctx.globalAlpha = input.timeTravel
-      ? a.liked
-        ? 0.22 + 0.78 * w
-        : 0.12 + 0.88 * w
-      : a.liked
-        ? 0.6 + 0.4 * w
-        : 0.3 + 0.7 * w;
+    const normalAlpha = a.liked ? 0.6 + 0.4 * w : 0.3 + 0.7 * w;
+    const travelAlpha = a.liked ? 0.22 + 0.78 * w : 0.12 + 0.88 * w;
+    ctx.globalAlpha = input.timeTravel ? Math.min(travelAlpha, normalAlpha) : normalAlpha;
     ctx.drawImage(sprite, sx - diameter / 2, sy - diameter / 2, diameter, diameter);
   }
   ctx.globalAlpha = 1;

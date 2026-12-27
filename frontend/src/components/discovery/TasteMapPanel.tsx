@@ -77,8 +77,9 @@ export const TasteMapPanel: React.FC<TasteMapPanelProps> = ({
     () => (timeline.data?.status === 'ready' ? timeline.data.months : []),
     [timeline.data],
   );
+  const hasTimeline = taste.window === 'all' && months.length >= 2;
   const activeMonthIndex = months.length > 0 ? Math.min(selectedMonth ?? months.length - 1, months.length - 1) : 0;
-  const isTimeTravel = taste.window === 'all' && months.length >= 2 && activeMonthIndex < months.length - 1;
+  const isTimeTravel = hasTimeline && activeMonthIndex < months.length - 1;
 
   const genres = useMemo(
     () => (data?.genres ?? []).filter((g) => !hiddenGenres.has(g.name.trim().toLowerCase())),
@@ -92,25 +93,93 @@ export const TasteMapPanel: React.FC<TasteMapPanelProps> = ({
   }, [data, genres, hiddenArtists]);
   const links = data?.links ?? [];
 
-  const targetGenreWeights = useMemo<ReadonlyMap<string, number> | null>(() => {
-    if (!isTimeTravel || !timeline.data) return null;
-    const weights = new Map<string, number>();
+  const { nowGenreWeights, nowArtistWeights, totalNowGenres, totalNowArtists } = useMemo(() => {
+    const genreMap = new Map<string, number>();
+    const artistMap = new Map<string, number>();
+    let maxGenre = 0;
     for (const g of genres) {
-      const series = timeline.data.genres[genreFeedbackKey(g.name)];
-      weights.set(g.name, series?.[activeMonthIndex] ?? 0);
+      if (g.weight > maxGenre) maxGenre = g.weight;
     }
-    return weights;
-  }, [isTimeTravel, timeline.data, genres, activeMonthIndex]);
-
-  const targetArtistWeights = useMemo<ReadonlyMap<string, number> | null>(() => {
-    if (!isTimeTravel || !timeline.data) return null;
-    const weights = new Map<string, number>();
+    let genreTotal = 0;
+    for (const g of genres) {
+      const w = maxGenre > 0 ? g.weight / maxGenre : 0;
+      genreMap.set(g.name, w);
+      genreTotal += w;
+    }
+    let maxOwned = 0;
     for (const a of artists) {
-      const series = timeline.data.artists[a.key];
-      weights.set(a.key, series?.[activeMonthIndex] ?? 0);
+      if (a.owned && a.weight > maxOwned) maxOwned = a.weight;
     }
-    return weights;
-  }, [isTimeTravel, timeline.data, artists, activeMonthIndex]);
+    let ownedTotal = 0;
+    for (const a of artists) {
+      const w = maxOwned > 0 ? Math.min(1, a.weight / maxOwned) : 0;
+      artistMap.set(a.key, w);
+      if (a.owned) ownedTotal += w;
+    }
+    return {
+      nowGenreWeights: genreMap,
+      nowArtistWeights: artistMap,
+      totalNowGenres: genreTotal,
+      totalNowArtists: ownedTotal,
+    };
+  }, [genres, artists]);
+
+  const { targetGenreWeights, targetArtistWeights, isThinMonth } = useMemo<{
+    targetGenreWeights: ReadonlyMap<string, number> | null;
+    targetArtistWeights: ReadonlyMap<string, number> | null;
+    isThinMonth: boolean;
+  }>(() => {
+    if (!hasTimeline) {
+      return { targetGenreWeights: null, targetArtistWeights: null, isThinMonth: false };
+    }
+    if (!isTimeTravel || !timeline.data) {
+      return {
+        targetGenreWeights: nowGenreWeights,
+        targetArtistWeights: nowArtistWeights,
+        isThinMonth: false,
+      };
+    }
+
+    let monthGenreTotal = 0;
+    for (const g of genres) {
+      monthGenreTotal += timeline.data.genres[genreFeedbackKey(g.name)]?.[activeMonthIndex] ?? 0;
+    }
+    const genreScale = monthGenreTotal > 0 ? Math.min(1, totalNowGenres / monthGenreTotal) : 1;
+    const gWeights = new Map<string, number>();
+    for (const g of genres) {
+      const raw = timeline.data.genres[genreFeedbackKey(g.name)]?.[activeMonthIndex] ?? 0;
+      gWeights.set(g.name, Math.min(1, raw * genreScale));
+    }
+
+    let monthArtistTotal = 0;
+    for (const a of artists) {
+      if (a.owned) monthArtistTotal += timeline.data.artists[a.key]?.[activeMonthIndex] ?? 0;
+    }
+    const artistScale = monthArtistTotal > 0 ? Math.min(1, totalNowArtists / monthArtistTotal) : 1;
+    const aWeights = new Map<string, number>();
+    for (const a of artists) {
+      const raw = timeline.data.artists[a.key]?.[activeMonthIndex] ?? 0;
+      aWeights.set(a.key, Math.min(1, raw * artistScale));
+    }
+
+    const thin =
+      totalNowArtists > 0
+        ? monthArtistTotal < totalNowArtists * 0.05
+        : totalNowGenres > 0 && monthGenreTotal < totalNowGenres * 0.05;
+
+    return { targetGenreWeights: gWeights, targetArtistWeights: aWeights, isThinMonth: thin };
+  }, [
+    hasTimeline,
+    isTimeTravel,
+    timeline.data,
+    genres,
+    artists,
+    activeMonthIndex,
+    nowGenreWeights,
+    nowArtistWeights,
+    totalNowGenres,
+    totalNowArtists,
+  ]);
 
   const timelineGroups = useMemo<GroupIndexGroup[]>(
     () => months.map((ym, i) => ({ offset: i, count: 1, label: formatTimelineMonth(ym) })),
@@ -184,13 +253,20 @@ export const TasteMapPanel: React.FC<TasteMapPanelProps> = ({
             </TapeDeckButton>
           ))}
         </TabStrip>
-        {data?.profile_source === 'library' && (
-          <p className="font-mono text-xs text-[var(--text-secondary)]">{LIBRARY_TASTE_NOTE}</p>
-        )}
-        {isTimeTravel && (
-          <p className="font-mono text-xs text-[var(--text-secondary)]">
-            Showing the 12 months ending {formatTimelineMonth(months[activeMonthIndex])}.
+        {taste.window === 'all' ? (
+          <p className="h-[1.35em] truncate font-mono text-xs leading-[1.35em] text-[var(--text-secondary)]">
+            {isTimeTravel
+              ? isThinMonth
+                ? `Not much listening recorded in the 12 months ending ${formatTimelineMonth(months[activeMonthIndex])}.`
+                : `Showing the 12 months ending ${formatTimelineMonth(months[activeMonthIndex])}.`
+              : data?.profile_source === 'library'
+                ? LIBRARY_TASTE_NOTE
+                : 'Showing all your listening.'}
           </p>
+        ) : (
+          data?.profile_source === 'library' && (
+            <p className="truncate font-mono text-xs text-[var(--text-secondary)]">{LIBRARY_TASTE_NOTE}</p>
+          )
         )}
       </div>
       <ListViewportContext.Provider value={syntheticViewport}>
