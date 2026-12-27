@@ -7,6 +7,7 @@ picture stays put between visits and between time windows; only brightness (weig
 
 from __future__ import annotations
 
+import calendar
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import hashlib
@@ -481,3 +482,222 @@ def get_taste_map(
         return {**cached, "status": "ready"}
     start_taste_map_build(db, discovery, user_id, window, config)
     return _empty_map(window)
+
+
+# --------------------------------------------------------------------------------------------------------------
+# Monthly taste-map timeline (rolling 12-month snapshots keyed by the all-time map's islands & familiar artists)
+# --------------------------------------------------------------------------------------------------------------
+
+TIMELINE_WINDOWS: tuple[tuple[int, float], ...] = ((365, 1.0),)
+_TIMELINE_BUILDING: set[str] = set()
+
+
+def _listens_summary(db: Any, user_id: str) -> tuple[int, Optional[str], Optional[str]]:
+    """``(count, first_played_at, newest_played_at)`` for the user's recorded listens."""
+    try:
+        with db._lock:
+            row = db.conn.execute(
+                "SELECT COUNT(*), MIN(played_at), MAX(played_at) FROM user_listens WHERE user_id = ?",
+                (str(user_id),),
+            ).fetchone()
+    except sqlite3.Error as exc:
+        logger.warning("Taste map timeline could not read listens summary for user %s: %s", user_id, exc)
+        return 0, None, None
+    if not row:
+        return 0, None, None
+    return int(row[0] or 0), (str(row[1]) if row[1] else None), (str(row[2]) if row[2] else None)
+
+
+def _listens_stamp(db: Any, user_id: str) -> str:
+    """12-hex digest of the user's listen count and newest listen time; changes on any import or new play."""
+    count, _first, newest = _listens_summary(db, user_id)
+    return hashlib.sha1(f"{count}:{newest or ''}".encode("utf-8")).hexdigest()[:12]
+
+
+def _timeline_cache_key(db: Any, user_id: str) -> str:
+    return f"taste_map_timeline:v1:{user_id}:{_feedback_stamp(db, user_id)}:{_listens_stamp(db, user_id)}"
+
+
+def _empty_timeline(status: str = "building") -> dict[str, Any]:
+    return {
+        "months": [],
+        "genres": {},
+        "artists": {},
+        "built_at": datetime.now(timezone.utc).isoformat(),
+        "status": status,
+    }
+
+
+def _parse_utc(value: str) -> Optional[datetime]:
+    text = value.strip()
+    if not text:
+        return None
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def _month_ends(start: datetime, end: datetime) -> list[tuple[str, datetime]]:
+    """Every ``("YYYY-MM", end_of_month_utc)`` from ``start``'s month through ``end``'s month inclusive."""
+    y, m = start.year, start.month
+    end_ym = (end.year, end.month)
+    out: list[tuple[str, datetime]] = []
+    while (y, m) <= end_ym:
+        last_day = calendar.monthrange(y, m)[1]
+        out.append((f"{y:04d}-{m:02d}", datetime(y, m, last_day, 23, 59, 59, tzinfo=timezone.utc)))
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    return out
+
+
+def _append_normalised(series: dict[str, list[float]], raw: dict[str, float], keys: list[str]) -> None:
+    """Append one snapshot's weights normalised to [0, 1] against the largest present weight, rounded to 3 decimals."""
+    vals = {k: max(raw.get(k, 0.0), 0.0) for k in keys}
+    best = max(vals.values(), default=0.0)
+    for key in keys:
+        weight = vals[key]
+        series[key].append(round(weight / best, 3) if best > 0.0 and weight > 0.0 else 0.0)
+
+
+def _all_time_keys(all_map: dict[str, Any]) -> tuple[list[str], list[str]]:
+    """``(genre_keys, familiar_artist_keys)`` from an all-time map payload (discover-only artists excluded).
+
+    ``TasteMapGenre`` carries ``name`` with no separate key field, so genres are keyed by ``genre_key(name)`` —
+    the exact identity ``_layout_islands`` uses.
+    """
+    genre_keys: list[str] = []
+    seen_genres: set[str] = set()
+    for genre in all_map.get("genres") or []:
+        key = genre_key(genre.get("name"))
+        if key and key not in seen_genres:
+            seen_genres.add(key)
+            genre_keys.append(key)
+    artist_keys: list[str] = []
+    seen_artists: set[str] = set()
+    for artist in all_map.get("artists") or []:
+        if artist.get("reason") is not None:
+            continue
+        key = str(artist.get("key") or "")
+        if key and key not in seen_artists:
+            seen_artists.add(key)
+            artist_keys.append(key)
+    return genre_keys, artist_keys
+
+
+def _compute_timeline(
+    db: Any,
+    discovery: Any,
+    user_id: str,
+    config: Optional[Any] = None,
+    now: Optional[datetime] = None,
+) -> dict[str, Any]:
+    """Monthly rolling-12-month taste weights for every island and familiar artist on the user's all-time map."""
+    count, first_iso, _newest = _listens_summary(db, user_id)
+    first_dt = _parse_utc(first_iso) if count > 0 and first_iso else None
+    if first_dt is None:
+        return _empty_timeline("ready")
+    month_ends = _month_ends(first_dt, now or datetime.now(timezone.utc))
+    if not month_ends:
+        return _empty_timeline("ready")
+    all_map = build_taste_map(db, discovery, user_id, "all", config)
+    genre_keys, artist_keys = _all_time_keys(all_map)
+    genre_series: dict[str, list[float]] = {k: [] for k in genre_keys}
+    artist_series: dict[str, list[float]] = {k: [] for k in artist_keys}
+    view = load_feedback(db, user_id)
+    genre_memo: dict[str, list[str]] = {}
+    for _label, end_of_month in month_ends:
+        profile = build_taste_profile(
+            db,
+            user_id,
+            view,
+            now=end_of_month,
+            windows=TIMELINE_WINDOWS,
+            fetch_remote=False,
+            listens_only=True,
+            genre_memo=genre_memo,
+        )
+        genre_raw = {genre_key(name): weight for name, weight in profile.genres}
+        artist_raw = {clean_library_name(name): weight for name, weight in profile.artists}
+        _append_normalised(genre_series, genre_raw, genre_keys)
+        _append_normalised(artist_series, artist_raw, artist_keys)
+    return {
+        "months": [label for label, _dt in month_ends],
+        "genres": genre_series,
+        "artists": artist_series,
+        "built_at": datetime.now(timezone.utc).isoformat(),
+        "status": "ready",
+    }
+
+
+def _build_and_store_timeline(
+    db: Any,
+    discovery: Any,
+    user_id: str,
+    cache_key: str,
+    config: Optional[Any] = None,
+    now: Optional[datetime] = None,
+) -> dict[str, Any]:
+    result = _compute_timeline(db, discovery, user_id, config, now=now)
+    MbMetadataStore(db).put(cache_key, "taste_map_timeline", result, CACHE_TTL_SECONDS)
+    return result
+
+
+def build_taste_map_timeline(
+    db: Any,
+    discovery: Any,
+    user_id: str,
+    config: Optional[Any] = None,
+    now: Optional[datetime] = None,
+) -> dict[str, Any]:
+    """The user's monthly taste-map timeline; cached until their feedback or listens change."""
+    user_id = str(user_id)
+    cache_key = _timeline_cache_key(db, user_id)
+    hit, cached = MbMetadataStore(db).get(cache_key)
+    if hit and isinstance(cached, dict):
+        return cached
+    return _build_and_store_timeline(db, discovery, user_id, cache_key, config, now=now)
+
+
+def start_taste_map_timeline_build(
+    db: Any, discovery: Any, user_id: str, config: Optional[Any] = None
+) -> bool:
+    """Starts one single-flight background timeline build; False when already running or cached."""
+    user_id = str(user_id)
+    cache_key = _timeline_cache_key(db, user_id)
+    hit, cached = MbMetadataStore(db).get(cache_key)
+    if hit and isinstance(cached, dict):
+        return False
+    with _BUILDING_LOCK:
+        if user_id in _TIMELINE_BUILDING:
+            return False
+        _TIMELINE_BUILDING.add(user_id)
+
+    def _run() -> None:
+        try:
+            _build_and_store_timeline(db, discovery, user_id, cache_key, config)
+        except _BUILD_ERRORS as exc:
+            logger.warning("Taste map timeline build failed for user %s: %s", user_id, exc)
+        finally:
+            with _BUILDING_LOCK:
+                _TIMELINE_BUILDING.discard(user_id)
+
+    threading.Thread(target=_run, name=f"taste-map-timeline-{user_id}", daemon=True).start()
+    return True
+
+
+def get_taste_map_timeline(
+    db: Any, discovery: Any, user_id: str, config: Optional[Any] = None
+) -> dict[str, Any]:
+    """Cached timeline when ready; otherwise starts one single-flight background build and says ``building``."""
+    user_id = str(user_id)
+    cache_key = _timeline_cache_key(db, user_id)
+    hit, cached = MbMetadataStore(db).get(cache_key)
+    if hit and isinstance(cached, dict):
+        return {**cached, "status": "ready"}
+    start_taste_map_timeline_build(db, discovery, user_id, config)
+    return _empty_timeline("building")

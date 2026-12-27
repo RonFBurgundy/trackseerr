@@ -10,7 +10,7 @@ import sqlite3
 from typing import Any, Optional
 
 from trackseerr import listenbrainz_user_stats
-from trackseerr.artist_genres import artist_genres
+from trackseerr.artist_genres import artist_genres, memo_artist_genres
 from trackseerr.discovery_feedback import FeedbackView, load_feedback
 from trackseerr.storage_common import clean_library_name
 from trackseerr.text_fold import genre_key
@@ -67,10 +67,11 @@ class _Weights:
 def _add_listens(
     db: Any, user_id: str, now: datetime, acc: _Weights, windows: tuple[tuple[int, float], ...] = _LISTEN_WINDOWS
 ) -> None:
+    until = now.isoformat()
     for days, factor in windows:
         since = (now - timedelta(days=days)).isoformat()
         try:
-            rows = db.top_artists(user_id, since, limit=_LISTEN_LIMIT)
+            rows = db.top_artists(user_id, since, limit=_LISTEN_LIMIT, until_iso=until)
         except sqlite3.Error as exc:
             logger.warning("Taste profile could not read listens for user %s: %s", user_id, exc)
             return
@@ -154,18 +155,20 @@ def _artist_weights(
     now: datetime,
     windows: tuple[tuple[int, float], ...] = _LISTEN_WINDOWS,
     fetch_remote: bool = False,
+    listens_only: bool = False,
 ) -> _Weights:
     acc = _Weights()
     _add_listens(db, user_id, now, acc, windows)
-    _add_listenbrainz(db, user_id, acc, windows, fetch_remote)
-    fav_weights = _add_favorites(db, user_id, acc)
-    _add_saved_shows(db, user_id, now, acc)
-    for name in view.more_artists:
-        # More like this also makes a favourite; keep the larger of the two weights rather than adding both.
-        acc.add(name, max(0.0, _MORE_LIKE_THIS_BONUS - fav_weights.get(clean_library_name(name), 0.0)))
-    if not acc.weights:
-        _library_fallback(db, acc)
-        acc.from_library = bool(acc.weights)
+    if not listens_only:
+        _add_listenbrainz(db, user_id, acc, windows, fetch_remote)
+        fav_weights = _add_favorites(db, user_id, acc)
+        _add_saved_shows(db, user_id, now, acc)
+        for name in view.more_artists:
+            # More like this also makes a favourite; keep the larger of the two weights rather than adding both.
+            acc.add(name, max(0.0, _MORE_LIKE_THIS_BONUS - fav_weights.get(clean_library_name(name), 0.0)))
+        if not acc.weights:
+            _library_fallback(db, acc)
+            acc.from_library = bool(acc.weights)
     for clean in view.hidden_artists:
         acc.remove(clean)
     return acc
@@ -186,11 +189,12 @@ def _genre_weights(
     liked: list[tuple[str, str]],
     hidden: frozenset[str],
     library_only: bool = False,
+    genre_memo: Optional[dict[str, list[str]]] = None,
 ) -> list[tuple[str, float]]:
     totals: dict[str, float] = {}
     names: dict[str, str] = {}
     for name, weight in artists[:_GENRE_ARTISTS]:
-        found = artist_genres(db, name, library_only=True) if library_only else artist_genres(db, name)
+        found = memo_artist_genres(genre_memo, db, name, library_only=library_only, lookup=artist_genres)
         genres = found[: len(_GENRE_POSITION_FACTORS)]
         for genre, factor in zip(genres, _GENRE_POSITION_FACTORS):
             key = genre_key(genre)
@@ -214,19 +218,26 @@ def build_taste_profile(
     windows: Optional[tuple[tuple[int, float], ...]] = None,
     library_genres_only: bool = False,
     fetch_remote: bool = False,
+    listens_only: bool = False,
+    genre_memo: Optional[dict[str, list[str]]] = None,
 ) -> TasteProfile:
     """Weighted artists and genres for ``user_id``; hidden artists and genres are left out.
 
     ``windows`` overrides the listen windows (days, factor); None keeps the Discover default.
     ``library_genres_only`` reads genres from the library only (no MusicBrainz calls).
     ``fetch_remote`` lets the profile request the user's ListenBrainz stats; without it only cached stats count.
+    ``listens_only`` restricts weights to recorded local listens (no undated favorites, shows, ListenBrainz or fallback),
+    for historical point-in-time snapshots.
     """
     user_id = str(user_id)
     view = view if view is not None else load_feedback(db, user_id)
     now = now or datetime.now(timezone.utc)
-    weights = _artist_weights(db, user_id, view, now, windows or _LISTEN_WINDOWS, fetch_remote)
+    weights = _artist_weights(
+        db, user_id, view, now, windows or _LISTEN_WINDOWS, fetch_remote, listens_only=listens_only
+    )
     artists = weights.ranked()
-    genres = _genre_weights(db, artists, _liked_genres(db, user_id), view.hidden_genres, library_genres_only)
+    liked = [] if listens_only else _liked_genres(db, user_id)
+    genres = _genre_weights(db, artists, liked, view.hidden_genres, library_genres_only, genre_memo)
     return TasteProfile(
         artists=tuple((n, round(w, 3)) for n, w in artists),
         genres=tuple(genres),

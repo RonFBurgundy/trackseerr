@@ -251,7 +251,7 @@ def store_plays(
 
 
 def invalidate_user_discovery(db: Any, user_id: str) -> None:
-    """Drop the user's Discover snapshot and cached taste maps so both rebuild from the new listens."""
+    """Drop the user's Discover snapshot, cached taste maps and map timeline so they rebuild from new listens."""
     uid = str(user_id)
     escaped = uid.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     with db._lock:
@@ -260,6 +260,10 @@ def invalidate_user_discovery(db: Any, user_id: str) -> None:
             db.conn.execute(
                 "DELETE FROM mb_metadata_cache WHERE kind = 'taste_map' AND cache_key LIKE ? ESCAPE '\\'",
                 (f"taste_map:%:{escaped}:%",),
+            )
+            db.conn.execute(
+                "DELETE FROM mb_metadata_cache WHERE kind = 'taste_map_timeline' AND cache_key LIKE ? ESCAPE '\\'",
+                (f"taste_map_timeline:%:{escaped}:%",),
             )
             db.conn.commit()
         except sqlite3.Error:

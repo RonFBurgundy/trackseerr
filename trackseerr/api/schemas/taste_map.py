@@ -44,3 +44,17 @@ class TasteMap(ApiModel):
     built_at: str
     status: Literal["ready", "building"] = "ready"
     profile_source: Literal["personal", "library"] = "personal"
+
+
+class TasteMapTimeline(ApiModel):
+    """Monthly rolling-12-month taste weights for scrubbing the taste map through time.
+
+    ``genres`` is keyed by ``genre_key(name)`` (the layout identity, as ``TasteMapGenre`` has no key field).
+    ``artists`` is keyed by ``TasteMapArtist.key`` (clean artist name) for familiar all-time map artists only.
+    """
+
+    months: list[str]
+    genres: dict[str, list[float]]
+    artists: dict[str, list[float]]
+    built_at: str
+    status: Literal["ready", "building"] = "ready"
