@@ -3,7 +3,10 @@ import { MessageSquare } from 'lucide-react';
 import { ConfirmDialog, MachinedCard, SearchBar, CassetteLoader } from '@/components/ui';
 import { PageActionsPortal } from '@/components/layout';
 import { ManualImportModal } from '@/components/manualImport';
+import { AlbumOverlay } from '@/components/library';
 import type { ManualImportScope } from '@/types/manualImport';
+import type { UseIssuesReturn } from '@/hooks/useIssues';
+import type { Navigate } from '@/hooks/useAppRoute';
 import { useIssueQueue } from '@/hooks/useIssueQueue';
 import type { IssueStatusFilter, IssueTypeFilter } from '@/hooks/useIssueQueue';
 import { notifyIssuesChanged, updateIssue } from '@/services/issueService';
@@ -34,16 +37,36 @@ export interface AdminIssuesPanelProps {
   onOpenIssue: (id: string) => void;
   onCloseIssue: () => void;
   onToast: (message: string, tone?: 'ok' | 'error') => void;
+  /** Album modal tools opened from an issue (report keys, track monitoring) and jumps out of the queue. */
+  issuesHook: UseIssuesReturn;
+  onToggleTrackMonitored: (trackId: number | string, monitored: boolean) => Promise<void>;
+  onNavigate: Navigate;
 }
 
 /** Admin issue queue (Requests > Issues). The open issue lives in the URL so Back closes it. */
-export const AdminIssuesPanel: React.FC<AdminIssuesPanelProps> = ({ issueId, onOpenIssue, onCloseIssue, onToast }) => {
+export const AdminIssuesPanel: React.FC<AdminIssuesPanelProps> = ({
+  issueId,
+  onOpenIssue,
+  onCloseIssue,
+  onToast,
+  issuesHook,
+  onToggleTrackMonitored,
+  onNavigate,
+}) => {
   const queue = useIssueQueue(true);
   const statusId = useId();
   const typeId = useId();
   const [importScope, setImportScope] = useState<ManualImportScope | null>(null);
   const [rematching, setRematching] = useState<Issue | null>(null);
   const [offerResolve, setOfferResolve] = useState<Issue | null>(null);
+  const [openAlbumId, setOpenAlbumId] = useState<string | null>(null);
+  const [issueRefresh, setIssueRefresh] = useState<number>(0);
+
+  // An album tool or edit may have changed what the issue shows (its actions, status): re-read it and the queue.
+  const albumChanged = (): void => {
+    setIssueRefresh((n) => n + 1);
+    void queue.refresh();
+  };
 
   const parseStatusFilter = (value: string): IssueStatusFilter => {
     if (value === 'all' || value === 'active') return value;
@@ -193,6 +216,22 @@ export const AdminIssuesPanel: React.FC<AdminIssuesPanelProps> = ({ issueId, onO
         }}
         onRematch={startRematch}
         onToast={onToast}
+        onOpenAlbum={setOpenAlbumId}
+        refreshSignal={issueRefresh}
+      />
+      {/* Rendered after the issue modal: both portal at z-50, so the later mount stacks on top. */}
+      <AlbumOverlay
+        albumId={openAlbumId}
+        isAdmin
+        issuesHook={issuesHook}
+        onToggleTrackMonitored={onToggleTrackMonitored}
+        onToast={onToast}
+        onNavigate={onNavigate}
+        onClose={() => {
+          setOpenAlbumId(null);
+          albumChanged();
+        }}
+        onChanged={albumChanged}
       />
       <ManualImportModal
         scope={importScope}

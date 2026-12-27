@@ -20,10 +20,12 @@ export interface AdminIssueControlsProps {
   onDelete: () => void;
   /** Fired after a playlist track match was approved or rejected, so the issue and thread reload. */
   onAliasDecided?: () => void;
+  /** When given, the library album link opens the album on top of the queue instead of navigating away. */
+  onOpenAlbum?: (albumId: string) => void;
 }
 
 /** Admin-only panel: status control, the fix actions the server offers for this issue, library/request links, delete. */
-export const AdminIssueControls: React.FC<AdminIssueControlsProps> = ({ issue, busy, runningAction, onStatus, onAction, onDelete, onAliasDecided }) => {
+export const AdminIssueControls: React.FC<AdminIssueControlsProps> = ({ issue, busy, runningAction, onStatus, onAction, onDelete, onAliasDecided, onOpenAlbum }) => {
   const [confirmAction, setConfirmAction] = useState<IssueAction | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<boolean>(false);
   const offered = issue.available_actions ?? [];
@@ -113,7 +115,16 @@ export const AdminIssueControls: React.FC<AdminIssueControlsProps> = ({ issue, b
               <ExternalLink className="h-3 w-3" aria-hidden="true" /> Request #{issue.request_id}
             </a>
           )}
-          {issue.album_id && (
+          {issue.album_id && onOpenAlbum && (
+            <button
+              type="button"
+              onClick={() => onOpenAlbum(issue.album_id ?? '')}
+              className="inline-flex items-center gap-1 text-[var(--accent-amber)] hover:underline"
+            >
+              <ExternalLink className="h-3 w-3" aria-hidden="true" /> Library album
+            </button>
+          )}
+          {issue.album_id && !onOpenAlbum && (
             <a
               href={routeToHash({ tab: 'library', sub: 'albums', detail: { albumId: issue.album_id } })}
               className="inline-flex items-center gap-1 text-[var(--accent-amber)] hover:underline"

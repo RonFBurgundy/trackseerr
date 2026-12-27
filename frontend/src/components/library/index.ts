@@ -58,3 +58,4 @@ export * from './WrongFilesModal';
 export * from './physical';
 export * from './AtHomeModal';
 export * from './toolbox';
+export * from './AlbumOverlay';

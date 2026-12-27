@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { RotateCcw, CheckCheck } from 'lucide-react';
 import { ObsidianModal, TapeDeckButton, CassetteLoader } from '@/components/ui';
 import { useIssueActions } from '@/hooks/useIssueActions';
@@ -28,6 +28,10 @@ export interface IssueDetailModalProps {
   onToast?: (message: string, tone?: 'ok' | 'error') => void;
   /** Pass false when the open state is already carried by the URL (admin queue). */
   historyBacked?: boolean;
+  /** Admin only: opens the issue's album on top instead of linking to Library. */
+  onOpenAlbum?: (albumId: string) => void;
+  /** Bump to re-read the open issue (an album tool changed something behind it). */
+  refreshSignal?: number;
 }
 
 /** One issue: header, details, thread, composer, and per-role controls. Opening marks it seen for the reporter. */
@@ -40,6 +44,8 @@ export const IssueDetailModal: React.FC<IssueDetailModalProps> = ({
   onRematch,
   onToast,
   historyBacked = true,
+  onOpenAlbum,
+  refreshSignal = 0,
 }) => {
   const detail = useIssueDetail(issueId, isAdmin, (changed) => {
     notifyIssuesChanged();
@@ -66,6 +72,15 @@ export const IssueDetailModal: React.FC<IssueDetailModalProps> = ({
       toast(errorMessage(err, 'Failed to refresh the issue'), 'error');
     }
   };
+
+  const refreshIssueRef = useRef(refreshIssue);
+  refreshIssueRef.current = refreshIssue;
+  const lastSignalRef = useRef<number>(refreshSignal);
+  useEffect(() => {
+    if (lastSignalRef.current === refreshSignal) return;
+    lastSignalRef.current = refreshSignal;
+    void refreshIssueRef.current();
+  }, [refreshSignal]);
 
   const runAction = async (action: IssueAction): Promise<void> => {
     if (!issue) return;
@@ -165,6 +180,7 @@ export const IssueDetailModal: React.FC<IssueDetailModalProps> = ({
               onAction={(a) => void runAction(a)}
               onDelete={() => void remove()}
               onAliasDecided={() => void refreshIssue()}
+              onOpenAlbum={onOpenAlbum}
             />
           )}
 

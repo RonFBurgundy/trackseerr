@@ -84,15 +84,17 @@ export const ReviewGroupList: React.FC<ReviewGroupListProps> = React.memo(({ gro
                       )}
                     </span>
                   </button>
-                  <TapeDeckButton
-                    size="sm"
-                    disabled={busy}
-                    onClick={() => void onDismiss(folder, 'folder')}
-                    icon={<FolderX className="h-3.5 w-3.5" />}
-                    title={`Dismiss everything under ${folder}`}
-                  >
-                    Dismiss folder
-                  </TapeDeckButton>
+                  {g.kind !== 'edition_mismatch' && (
+                    <TapeDeckButton
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => void onDismiss(folder, 'folder')}
+                      icon={<FolderX className="h-3.5 w-3.5" />}
+                      title={`Dismiss everything under ${folder}`}
+                    >
+                      Dismiss folder
+                    </TapeDeckButton>
+                  )}
                 </div>
                 {isOpen && (
                   <ul className="border-t border-[var(--border-subtle)] pt-2 space-y-1">
