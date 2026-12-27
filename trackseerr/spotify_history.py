@@ -32,6 +32,12 @@ from trackseerr.library import ARCHIVE_RATIO_MIN_COMPRESSED, MAX_ARCHIVE_RATIO, 
 logger = logging.getLogger(__name__)
 
 SOURCE = "spotify_import"
+YTMUSIC_SOURCE = "ytmusic_import"
+NOT_HISTORY_MESSAGE = "That does not look like a Spotify or YouTube Music history file."
+HTML_EXPORT_MESSAGE = (
+    "That is the HTML version of your Google Takeout history. Export it again and choose JSON as the format "
+    "for YouTube history."
+)
 MIN_PLAY_MS = 30_000
 MAX_ZIP_BYTES = 200 * 1024 * 1024
 MAX_ZIP_MEMBERS = 50
@@ -49,6 +55,9 @@ _MEMBER_NAME = re.compile(
     r"^(streaminghistory[^/]*|streaming_history_audio[^/]*|endsong[^/]*)\.json$", re.IGNORECASE
 )
 _VIDEO_NAME = re.compile(r"video", re.IGNORECASE)
+_TAKEOUT_JSON_NAME = "watch-history.json"
+_TAKEOUT_HTML_NAME = "watch-history.html"
+_VIDEO_ID = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
 _TRACK_URI = re.compile(r"^spotify:track:([A-Za-z0-9]+)$")
 
 
@@ -64,6 +73,9 @@ class Play:
     played_at: datetime
     ms_played: int
     spotify_id: Optional[str] = None
+    # ms_played == 0 means the length is unknown (YouTube Music history has none)
+    source: str = SOURCE
+    video_id: Optional[str] = None
 
 
 @dataclass
@@ -77,6 +89,8 @@ class ParsedHistory:
 def is_history_member(name: str) -> bool:
     """True for a ZIP member holding streaming history (any folder depth; video history is not music)."""
     base = PurePosixPath(name.replace("\\", "/")).name
+    if base.lower() == _TAKEOUT_JSON_NAME:
+        return True
     return bool(_MEMBER_NAME.match(base)) and not _VIDEO_NAME.search(base)
 
 
@@ -132,12 +146,19 @@ def _row_to_play(row: dict[str, Any]) -> tuple[Optional[Play], bool]:
 
 
 def _parse_json_bytes(data: bytes, out: ParsedHistory) -> None:
+    if data.lstrip(b"\xef\xbb\xbf \t\r\n").startswith(b"<"):
+        raise HistoryImportError(HTML_EXPORT_MESSAGE)
     try:
         rows = json.loads(data)
     except (ValueError, UnicodeDecodeError, RecursionError) as exc:
         raise HistoryImportError("That file is not valid JSON.") from exc
     if not isinstance(rows, list):
-        raise HistoryImportError("That does not look like a Spotify streaming history file.")
+        raise HistoryImportError(NOT_HISTORY_MESSAGE)
+    from trackseerr import ytmusic_history  # lazy: that module imports this one
+
+    if ytmusic_history.is_takeout_history(rows):
+        ytmusic_history.parse_watch_history(rows, out)
+        return
     for row in rows:
         if not isinstance(row, dict):
             out.skipped_other += 1
@@ -172,6 +193,12 @@ def _read_zip(path: Path, out: ParsedHistory) -> None:
                 ):
                     raise ArchiveLimitError(f"zip member {member.filename} compression ratio is too high")
             if not wanted:
+                if any(
+                    not m.is_dir()
+                    and PurePosixPath(m.filename.replace("\\", "/")).name.lower() == _TAKEOUT_HTML_NAME
+                    for m in infos
+                ):
+                    raise HistoryImportError(HTML_EXPORT_MESSAGE)
                 raise HistoryImportError("No streaming history files were found in that ZIP.")
             for member in wanted:
                 with zf.open(member) as fh:
@@ -233,7 +260,7 @@ def store_plays(
                         WHERE user_id = ? AND artist = ? AND title = ? AND played_at = ?
                     )
                     """,
-                    (uid, play.artist, play.title, play.album, play.ms_played, played, SOURCE,
+                    (uid, play.artist, play.title, play.album, play.ms_played or None, played, play.source,
                      uid, play.artist, play.title, played),
                 )
                 if cur.rowcount:
@@ -244,7 +271,7 @@ def store_plays(
                     duplicates += 1
             db.conn.commit()
         except Exception:
-            logger.exception("Storing Spotify plays for %s failed; rolling back", uid)
+            logger.exception("Storing imported plays for %s failed; rolling back", uid)
             db.conn.rollback()
             raise
     return imported, duplicates
@@ -280,7 +307,11 @@ def _lb_payload(plays: list[Play]) -> list[dict[str, Any]]:
     payload: list[dict[str, Any]] = []
     for play in plays:
         info: dict[str, Any] = {"submission_client": "TrackSeerr", "music_service": "spotify.com"}
-        if play.spotify_id:
+        if play.source == YTMUSIC_SOURCE:
+            info["music_service"] = "music.youtube.com"
+            if play.video_id:
+                info["origin_url"] = f"https://music.youtube.com/watch?v={play.video_id}"
+        elif play.spotify_id:
             info["spotify_id"] = f"https://open.spotify.com/track/{play.spotify_id}"
         meta: dict[str, Any] = {"artist_name": play.artist, "track_name": play.title, "additional_info": info}
         if play.album:
@@ -384,7 +415,12 @@ def _check_daily_limit(user_id: str, now: float) -> list[float]:
 
 
 def start_job(
-    user_id: str, *, batch: bool = False, send_to_listenbrainz: bool = False, total_plays: int = 0
+    user_id: str,
+    *,
+    batch: bool = False,
+    send_to_listenbrainz: bool = False,
+    total_plays: int = 0,
+    service: str = "spotify",
 ) -> Optional[str]:
     """Register a new job for the user; None when they already have one running.
 
@@ -392,6 +428,9 @@ def start_job(
     A new batch job replaces the user's own open batch job (a failed or abandoned upload must not lock them out for
     hours), but never one that is finishing or pushing, and never a raw-upload job.
     """
+    sources = {"spotify": SOURCE, "ytmusic": YTMUSIC_SOURCE}
+    if service not in sources:
+        raise BatchJobError(422, "Unknown history service")
     now = time.time()
     uid = str(user_id)
     with _JOBS_LOCK:
@@ -420,6 +459,7 @@ def start_job(
             "started": now,
             "progress": progress,
             "batch": batch,
+            "source": sources[service],
             "send_to_listenbrainz": bool(send_to_listenbrainz),
             "closing": False,
             "inflight": 0,
@@ -481,14 +521,14 @@ def run_import(
             try:
                 path.unlink()
             except OSError as exc:
-                logger.warning("Could not remove Spotify history upload %s: %s", path, exc)
+                logger.warning("Could not remove history upload %s: %s", path, exc)
         _update(job_id, parsed=len(parsed.plays), skipped_short=parsed.skipped_short)
         imported, duplicates = store_plays(db, user_id, parsed.plays)
         _update(job_id, imported=imported, duplicates=duplicates)
         try:
             invalidate_user_discovery(db, user_id)
         except sqlite3.Error as exc:
-            logger.warning("Could not refresh discovery caches for %s after a Spotify import: %s", user_id, exc)
+            logger.warning("Could not refresh discovery caches for %s after a history import: %s", user_id, exc)
         message: Optional[str] = None
         token = str((db.get_scrobble_config(user_id) or {}).get("listenbrainz_token") or "").strip()
         if send_to_listenbrainz and parsed.plays:
@@ -503,19 +543,19 @@ def run_import(
                         lambda n: _update(job_id, sent_to_listenbrainz=n),
                     )
                 except ListenBrainzError as exc:
-                    logger.warning("Spotify history push to ListenBrainz stopped for %s: %s", user_id, exc)
+                    logger.warning("History push to ListenBrainz stopped for %s: %s", user_id, exc)
                     message = f"Imported here, but sending to ListenBrainz stopped early ({exc.message})."
         _finish(job_id, "completed", message)
     except HistoryImportError as exc:
         _finish(job_id, "failed", str(exc))
     except sqlite3.Error as exc:
-        logger.error("Spotify history import failed for %s: %s", user_id, exc)
+        logger.error("Listening history import failed for %s: %s", user_id, exc)
         _finish(job_id, "failed", "The import could not be saved. Try again.")
     except OSError as exc:
-        logger.error("Spotify history import could not read the upload for %s: %s", user_id, exc)
+        logger.error("Listening history import could not read the upload for %s: %s", user_id, exc)
         _finish(job_id, "failed", "The upload could not be read. Try again.")
     except Exception:  # noqa: BLE001 - last resort so the job never stays unfinished and blocks the user
-        logger.exception("Spotify history import crashed for %s", user_id)
+        logger.exception("Listening history import crashed for %s", user_id)
         _finish(job_id, "failed", "Import failed")
 
 
@@ -549,26 +589,42 @@ def _encodable(*values: Optional[str]) -> bool:
     return True
 
 
-def _batch_row_to_play(row: Any, latest: datetime) -> Optional[Play]:
+def _batch_ms(row: dict[str, Any], source: str) -> Optional[int]:
+    """The row's play length, or None when it is not acceptable for this service."""
+    ms = row.get("ms")
+    if source == YTMUSIC_SOURCE:
+        if ms is None:
+            return 0
+        if not isinstance(ms, int) or isinstance(ms, bool) or ms < 0 or ms > MAX_MS_PLAYED:
+            return None
+        return ms
+    if not isinstance(ms, int) or isinstance(ms, bool) or ms < MIN_PLAY_MS or ms > MAX_MS_PLAYED:
+        return None
+    return ms
+
+
+def _batch_row_to_play(row: Any, latest: datetime, source: str = SOURCE) -> Optional[Play]:
     """One wire row to a play, or None when anything about it is wrong (wrong types included)."""
     if not isinstance(row, dict):
         return None
     artist = _clean(row.get("a"))
     title = _clean(row.get("t"))
     album = _clean(row.get("l")) or None
-    ms = row.get("ms")
     if not artist or not title or len(artist) > MAX_TEXT_LEN or len(title) > MAX_TEXT_LEN:
         return None
     if album is not None and len(album) > MAX_TEXT_LEN:
         return None
     if not _encodable(artist, title, album):
         return None
-    if not isinstance(ms, int) or isinstance(ms, bool) or ms < MIN_PLAY_MS or ms > MAX_MS_PLAYED:
+    ms = _batch_ms(row, source)
+    if ms is None:
         return None
     played = _parse_time(row.get("p"))
     if played is None or played < MIN_PLAYED_AT or played > latest:
         return None
-    return Play(artist, title, album, played, ms)
+    video = row.get("v")
+    video_id = video if source == YTMUSIC_SOURCE and isinstance(video, str) and _VIDEO_ID.match(video) else None
+    return Play(artist, title, album, played, ms, source=source, video_id=video_id)
 
 
 def _owned_open_batch_job(job_id: str, user_id: str) -> dict[str, Any]:
@@ -616,7 +672,7 @@ def _job_start_id(db: Any, job: dict[str, Any]) -> None:
 
 def _store_batch(db: Any, job: dict[str, Any], user_id: str, rows: list[Any]) -> dict[str, int]:
     latest = datetime.now(timezone.utc) + timedelta(days=1)
-    plays = [p for p in (_batch_row_to_play(row, latest) for row in rows) if p is not None]
+    plays = [p for p in (_batch_row_to_play(row, latest, job["source"]) for row in rows) if p is not None]
     with _JOBS_LOCK:
         if job["accepted_total"] + len(plays) > MAX_JOB_PLAYS:
             raise BatchJobError(413, "This import is larger than TrackSeerr accepts")
@@ -684,16 +740,17 @@ def finish_batch(
         _JOBS_COND.wait_for(lambda: job["inflight"] == 0, timeout=60)
         want_push = bool(job["send_to_listenbrainz"]) and job["min_id"] is not None
         min_id = int(job["min_id"] or 0)
+        source = str(job["source"])
     try:
         invalidate_user_discovery(db, user_id)
     except sqlite3.Error as exc:
-        logger.warning("Could not refresh discovery caches for %s after a Spotify import: %s", user_id, exc)
+        logger.warning("Could not refresh discovery caches for %s after a history import: %s", user_id, exc)
     token = str((db.get_scrobble_config(user_id) or {}).get("listenbrainz_token") or "").strip()
     if want_push and token:
         threading.Thread(
             target=_push_job,
-            args=(db, job_id, user_id, token, min_id, client),
-            name=f"spotify-history-lb-{job_id[:8]}",
+            args=(db, job_id, user_id, token, min_id, source, client),
+            name=f"history-lb-{job_id[:8]}",
             daemon=True,
         ).start()
     else:
@@ -704,7 +761,7 @@ def finish_batch(
     return get_job(job_id, user_id) or {}
 
 
-def _job_play_pages(db: Any, user_id: str, min_id: int) -> Iterator[list[Play]]:
+def _job_play_pages(db: Any, user_id: str, min_id: int, source: str = SOURCE) -> Iterator[list[Play]]:
     """The listens this import stored (newer than ``min_id``), read from the database a page at a time."""
     last = min_id
     while True:
@@ -712,7 +769,7 @@ def _job_play_pages(db: Any, user_id: str, min_id: int) -> Iterator[list[Play]]:
             rows = db.conn.execute(
                 "SELECT id, artist, title, album, duration_ms, played_at FROM user_listens "
                 "WHERE user_id = ? AND source = ? AND id > ? ORDER BY id LIMIT ?",
-                (str(user_id), SOURCE, last, LB_BATCH_SIZE),
+                (str(user_id), source, last, LB_BATCH_SIZE),
             ).fetchall()
         if not rows:
             return
@@ -720,7 +777,7 @@ def _job_play_pages(db: Any, user_id: str, min_id: int) -> Iterator[list[Play]]:
         for row in rows:
             played = _parse_time(row[5])
             if played is not None:
-                page.append(Play(row[1], row[2], row[3], played, int(row[4] or 0)))
+                page.append(Play(row[1], row[2], row[3], played, int(row[4] or 0), source=source))
         last = int(rows[-1][0])
         if page:
             yield page
@@ -732,6 +789,7 @@ def _push_job(
     user_id: str,
     token: str,
     min_id: int,
+    source: str,
     client: Optional[ListenBrainzClient],
 ) -> None:
     message: Optional[str] = None
@@ -739,13 +797,13 @@ def _push_job(
         push_pages(
             client or ListenBrainzClient(timeout=30),
             token,
-            _job_play_pages(db, user_id, min_id),
+            _job_play_pages(db, user_id, min_id, source),
             lambda n: _update(job_id, sent_to_listenbrainz=n),
         )
     except ListenBrainzError as exc:
-        logger.warning("Spotify history push to ListenBrainz stopped for %s: %s", user_id, exc)
+        logger.warning("History push to ListenBrainz stopped for %s: %s", user_id, exc)
         message = f"Imported here, but sending to ListenBrainz stopped early ({exc.message})."
     except Exception:  # noqa: BLE001 - last resort so the job never stays unfinished and blocks the user
-        logger.exception("Spotify history push crashed for %s", user_id)
+        logger.exception("History push crashed for %s", user_id)
         message = "Imported here, but sending to ListenBrainz failed."
     _finish(job_id, "completed", message)

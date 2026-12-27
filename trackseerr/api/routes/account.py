@@ -838,6 +838,7 @@ def favorite_artist_suggestions(
 
 @router.post(
     "/spotify-history",
+    summary="Import Spotify or YouTube Music Takeout listening history",
     response_model=SpotifyHistoryJob,
     response_model_exclude_unset=True,
     status_code=status.HTTP_202_ACCEPTED,
@@ -849,7 +850,7 @@ async def upload_spotify_history(
     config: Config = Depends(get_config),
     current_user: dict[str, Any] = Depends(account_user_or_acting_key),
 ) -> dict[str, str]:
-    """Body = the raw bytes of one Spotify history ``.json`` file or the ZIP Spotify sends.
+    """Body = the raw bytes of one Spotify history ``.json`` file, a YouTube Music Takeout ``watch-history.json``, or a ZIP of either.
 
     Starts a background import of the plays as this user's listens and returns the job id to poll. With
     ``send_to_listenbrainz`` the plays are also added to the user's own ListenBrainz account (needs their token).
@@ -927,6 +928,7 @@ def create_spotify_history_job(
             batch=True,
             send_to_listenbrainz=body.send_to_listenbrainz,
             total_plays=body.total_plays,
+            service=body.service,
         )
     except spotify_history.BatchJobError as exc:
         raise HTTPException(status_code=exc.status, detail=exc.message) from exc

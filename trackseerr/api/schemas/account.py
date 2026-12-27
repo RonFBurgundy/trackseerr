@@ -206,12 +206,17 @@ class SpotifyHistoryJob(ApiModel):
 class SpotifyHistoryJobCreate(BaseModel):
     send_to_listenbrainz: bool = False
     total_plays: int = Field(0, ge=0, le=50_000_000)
+    service: Literal["spotify", "ytmusic"] = Field(
+        "spotify",
+        description="Which history the plays come from. YouTube Music plays have no length and are filed as such.",
+    )
 
 
 class SpotifyPlaysBatch(BaseModel):
     """Rows are checked one by one on the server (a bad row is counted as rejected, not a failed request).
 
     Each row: ``a`` artist, ``t`` title, ``l`` album, ``p`` start time (ISO, UTC), ``ms`` milliseconds played.
+    For a YouTube Music job ``ms`` is optional (the history has no play length) and ``v`` may carry the video id.
     ``batch_no`` numbers the batch so a retried call is not stored twice.
     """
 
