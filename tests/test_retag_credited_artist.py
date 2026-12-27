@@ -14,7 +14,7 @@ from trackseerr.api.routes.library.tagging import retag_library
 from trackseerr.config import Config
 from trackseerr.library_self_heal import run_self_heal
 from trackseerr.storage import Database
-from trackseerr.tag_recipe import keep_credited_artist_names
+from trackseerr.tag_recipe import VARIOUS_ARTISTS_MBID, keep_credited_artist_names
 from trackseerr.task_manager import RunHandle
 
 
@@ -140,6 +140,16 @@ def test_album_artist_kept_when_albumartist_id_matches() -> None:
 
     assert result["albumartist"] == "Elio Mei"
     assert result["albumartistsort"] == "Mei, Elio"
+
+
+def test_various_artists_id_never_keeps_file_name() -> None:
+    current_album = {"albumartist": "Old Album Artist", "musicbrainz_albumartistid": VARIOUS_ARTISTS_MBID}
+    tags_album = {"albumartist": "Various Artists", "musicbrainz_albumartistid": VARIOUS_ARTISTS_MBID}
+    assert keep_credited_artist_names(current_album, tags_album)["albumartist"] == "Various Artists"
+
+    current_artist = {"artist": "Old Artist", "musicbrainz_artistid": VARIOUS_ARTISTS_MBID}
+    tags_artist = {"artist": "Various Artists", "musicbrainz_artistid": VARIOUS_ARTISTS_MBID}
+    assert keep_credited_artist_names(current_artist, tags_artist)["artist"] == "Various Artists"
 
 
 def test_retag_preview_no_artist_diff_for_renamed_artist(db: Database, tmp_path: Path) -> None:

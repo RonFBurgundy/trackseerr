@@ -157,6 +157,8 @@ def keep_credited_artist_names(
         proposed_id = str(out.get(id_key) or "").strip()
         if not current_name or not current_id or current_id.casefold() != proposed_id.casefold():
             continue
+        if current_id.casefold() == VARIOUS_ARTISTS_MBID.casefold():
+            continue
         proposed_name = str(out.get(tag_key) or "").strip()
         if primary_artist(current_name).casefold() == primary_artist(proposed_name).casefold():
             continue
