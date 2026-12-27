@@ -249,6 +249,24 @@ def record_import_events(
 
 _download_artist_id = download_artist_id
 
+_RECORDING_VERSION_WORDS = frozenset({
+    "live",
+    "unplugged",
+    "acoustic",
+    "karaoke",
+    "instrumental",
+    "acapella",
+    "cappella",
+    "demo",
+})
+_DISC_DIR_RE = re.compile(r"^(cd|disc|disk)\s*\d+$", re.IGNORECASE)
+_LIVE_QUALIFIER_RE = re.compile(
+    r"(?:\(\s*live\b|\[\s*live\b|[-:]\s*live\b"
+    r"|\blive\s+(?:at|in|from|on|sessions?|album|recording|version|concert|bootleg)\b"
+    r"|\blive(?:\s+(?:flac|mp3|wav|alac|aac|ogg|opus))?\s*$)",
+    re.IGNORECASE,
+)
+
 
 @dataclass(frozen=True)
 class _PollContext:
@@ -1681,6 +1699,11 @@ class ImportPipelineMixin(ImportCatalogMixin):
         if track is None and cat_id is not None:
             track = db.get_library_track(str(cat_id))
 
+        if not req_album and track and track.get("album_id") is not None:
+            alb = db.get_library_album(str(track["album_id"]))
+            if alb and alb.get("title"):
+                req_album = str(alb["title"])
+
         wanted_duration: Optional[float] = None
         if track and track.get("title"):
             track_title = str(track["title"])
@@ -1692,11 +1715,67 @@ class ImportPipelineMixin(ImportCatalogMixin):
                     wanted_duration = None
         return wanted_title, req_album, wanted_duration
 
+    @staticmethod
+    def _request_or_catalog_artist(job: _ImportJob) -> str:
+        """Resolve the request or catalog artist name for version-word checks."""
+        artist = str((job.req.get("artist") if job.req else None) or job.item.get("artist") or "")
+        if not artist and job.target_album and job.target_album.get("artist_id") and job.db is not None:
+            art_row = job.db.get_library_artist(str(job.target_album["artist_id"]))
+            if art_row and art_row.get("name"):
+                artist = str(art_row["name"])
+        return artist
+
+    @staticmethod
+    def _text_has_extra_recording_version(
+        text: str,
+        allowed: set[str],
+        *,
+        strict_live: bool = False,
+    ) -> bool:
+        """True when text contains a recording version word not present in allowed."""
+        words = [w for w in version_words(text) if w in _RECORDING_VERSION_WORDS and w not in allowed]
+        if not words:
+            return False
+        if any(w != "live" for w in words):
+            return True
+        if strict_live:
+            return True
+        normalized = re.sub(r"[._]+", " ", text).strip()
+        return bool(_LIVE_QUALIFIER_RE.search(normalized))
+
+    def _has_extra_recording_version(
+        self,
+        job: _ImportJob,
+        file_album: str,
+        wanted_title: str,
+        req_album: str,
+        af: Optional[Path],
+        *,
+        file_title: str = "",
+    ) -> bool:
+        """True when file tags or source folder add a live/acoustic/etc. qualifier not in the target."""
+        artist = self._request_or_catalog_artist(job)
+        allowed = set(version_words(f"{wanted_title} {req_album} {artist}"))
+        if file_title and self._text_has_extra_recording_version(file_title, allowed, strict_live=True):
+            return True
+        if self._text_has_extra_recording_version(file_album, allowed):
+            return True
+        if af is not None:
+            folder = Path(af).parent
+            if _DISC_DIR_RE.match(folder.name) and folder.parent != folder:
+                folder = folder.parent
+            folder_name = folder.name
+            if not (artist and folder_name.casefold() == artist.strip().casefold()):
+                if self._text_has_extra_recording_version(folder_name, allowed):
+                    return True
+        return False
+
     def _is_different_version(
         self,
         job: _ImportJob,
         metadata: dict[str, Any],
         wanted_title: str,
+        af: Optional[Path] = None,
     ) -> bool:
         """True when version qualifiers or duration indicate a different recording from the request."""
         _, req_album, wanted_duration = self._request_target(job.db, job)
@@ -1706,6 +1785,8 @@ class ImportPipelineMixin(ImportCatalogMixin):
             if version_words(f"{file_title} {file_album}") != version_words(f"{wanted_title} {req_album}"):
                 return True
         elif version_words(file_title) != version_words(wanted_title):
+            return True
+        if self._has_extra_recording_version(job, file_album, wanted_title, req_album, af):
             return True
         file_duration = metadata.get("duration") or metadata.get("duration_seconds")
         if wanted_duration is not None and _durations_conflict(file_duration, wanted_duration):
@@ -1731,7 +1812,7 @@ class ImportPipelineMixin(ImportCatalogMixin):
             return None, False
         if _durations_conflict(duration, owned.get("duration_seconds")):
             return None, False
-        if self._is_different_version(job, metadata, owned_title):
+        if self._is_different_version(job, metadata, owned_title, af=af):
             return None, False
         trk = db.get_library_track(str(owned["id"]))
         if not trk:
@@ -1802,6 +1883,36 @@ class ImportPipelineMixin(ImportCatalogMixin):
             job.held_msg = f'Wrong song: the audio is "{title}" by {artist}, not "{wanted}"'
         return True
 
+    def _hold_if_different_version(
+        self,
+        job: _ImportJob,
+        af: Path,
+        metadata: dict[str, Any],
+        track: Optional[dict[str, Any]],
+    ) -> bool:
+        """Hold a single-track file whose tags or source folder indicate a different recording version."""
+        if track is None or job.item.get("item_type") != "track":
+            return False
+        wanted_title = str(track.get("title") or "")
+        _, req_album, wanted_duration = self._request_target(job.db, job)
+        file_title = str(metadata.get("title") or "")
+        file_album = str(metadata.get("album") or "")
+        file_duration = metadata.get("duration") or metadata.get("duration_seconds")
+        is_extra = self._has_extra_recording_version(
+            job, file_album, wanted_title, req_album, af, file_title=file_title
+        )
+        duration_conflict = wanted_duration is not None and _durations_conflict(
+            file_duration, wanted_duration
+        )
+        if not is_extra and not duration_conflict:
+            return False
+        job.held_files.append(str(af))
+        job.held_meta[str(af)] = metadata
+        if not job.held_msg:
+            display_title = file_title or af.stem
+            job.held_msg = f"Different version ({display_title} / {file_album})"
+        return True
+
     def _is_wrong_version_hold(self, db: Database, job: _ImportJob) -> bool:
         """True when an automated single-track download held only files for a different song or version."""
         if job.item.get("item_type") != "track":
@@ -1825,10 +1936,46 @@ class ImportPipelineMixin(ImportCatalogMixin):
                 return False
             file_title = str(metadata.get("title") or "")
             if same_song_title(file_title, wanted_title) and not self._is_different_version(
-                job, metadata, wanted_title
+                job, metadata, wanted_title, af=Path(path)
             ):
                 return False
         return True
+
+    @staticmethod
+    def _mark_wrong_version_warning(db: Database, job: _ImportJob, msg: str) -> None:
+        """Mark download WARNING and pin finished torrent progress to 100% to protect seeding data."""
+        db.update_download_status(
+            job.download_id, status=DownloadStatus.WARNING.value, error_message=msg
+        )
+        if is_torrent_driver_type(job.driver_type):
+            db.update_download_progress(job.download_id, 100.0)
+
+    def _cleanup_held_wrong_version_sources(self, job: _ImportJob) -> None:
+        """Delete non-hardlinked Soulseek/move held files and prune empty parent dirs on retry."""
+        if is_torrent_driver_type(job.driver_type):
+            return
+        if job.driver_type != "slskd" and job.import_mode != "move":
+            return
+        deleted: list[str] = []
+        for raw in job.held_files:
+            p = Path(raw)
+            try:
+                st = p.stat()
+            except FileNotFoundError:
+                continue
+            except OSError as exc:
+                logger.warning("Failed to stat held wrong-version file %s: %s", raw, exc)
+                continue
+            if st.st_nlink != 1:
+                logger.info("Keeping hardlinked held file %s (st_nlink=%d)", raw, st.st_nlink)
+                continue
+            try:
+                p.unlink(missing_ok=True)
+                deleted.append(raw)
+            except OSError as exc:
+                logger.warning("Failed to delete held wrong-version file %s: %s", raw, exc)
+        if deleted:
+            self._prune_source_dirs(job, deleted, allow_held=True)
 
     def _handle_wrong_version_hold(self, db: Database, job: _ImportJob) -> bool:
         """Auto-blocklists and retries wrong-version track holds up to 3 times per request or track."""
@@ -1852,9 +1999,7 @@ class ImportPipelineMixin(ImportCatalogMixin):
                 "Retried import: "
             ):
                 msg = f"Retried import: {msg}"
-            db.update_download_status(
-                job.download_id, status=DownloadStatus.WARNING.value, error_message=msg
-            )
+            self._mark_wrong_version_warning(db, job, msg)
             return True
 
         db.set_kv(kv_key, str(reject_count + 1))
@@ -1873,15 +2018,14 @@ class ImportPipelineMixin(ImportCatalogMixin):
             "Retried import: "
         ):
             msg = f"Retried import: {msg}"
-        db.update_download_status(
-            job.download_id, status=DownloadStatus.WARNING.value, error_message=msg
-        )
+        self._mark_wrong_version_warning(db, job, msg)
         db.record_download_event(
             "auto_blocklisted",
             download_id=str(job.download_id),
             message=msg,
         )
         logger.info("Download %s: %s", job.download_id, msg)
+        self._cleanup_held_wrong_version_sources(job)
 
         download_id = str(job.download_id)
 
@@ -2365,6 +2509,8 @@ class ImportPipelineMixin(ImportCatalogMixin):
                 }
             if self._reject_wrong_song(job, af, metadata, matched_expected_track, ctx):
                 return
+            if self._hold_if_different_version(job, af, metadata, matched_expected_track):
+                return
             if matched_expected_track and self._existing_file_blocks_placement(
                 db, job, af, metadata, matched_expected_track
             ):
@@ -2425,6 +2571,8 @@ class ImportPipelineMixin(ImportCatalogMixin):
                 if af.resolve() == sel_path.resolve():
                     if self._reject_wrong_song(job, af, metadata, sel_track, ctx):
                         return
+                    if self._hold_if_different_version(job, af, metadata, sel_track):
+                        return
                     matched_expected_track = sel_track
                     if self._existing_file_blocks_placement(
                         db, job, af, metadata, matched_expected_track
@@ -2452,6 +2600,8 @@ class ImportPipelineMixin(ImportCatalogMixin):
                     job.held_meta[str(af)] = metadata
                     return
                 if self._reject_wrong_song(job, af, metadata, matched_expected_track, ctx):
+                    return
+                if self._hold_if_different_version(job, af, metadata, matched_expected_track):
                     return
 
         # Disc 1 of a multi-disc release must use the multi-disc format only when owned files span multiple discs.
@@ -3154,10 +3304,16 @@ class ImportPipelineMixin(ImportCatalogMixin):
             except Exception as ex:
                 logger.warning("Error evaluating release quality for request %s: %s", job.item.get("request_id"), ex)
 
-    def _prune_source_dirs(self, job: _ImportJob, files: Optional[list[str]] = None) -> int:
+    def _prune_source_dirs(
+        self,
+        job: _ImportJob,
+        files: Optional[list[str]] = None,
+        *,
+        allow_held: bool = False,
+    ) -> int:
         """Removes empty folders left in the client's download root after files were moved or deleted."""
         roots = getattr(self, "allowed_roots", None)
-        if job.held_files or roots is None:
+        if (job.held_files and not allow_held) or roots is None:
             return 0
         grouped: dict[Path, list[str]] = {}
         for raw in files if files is not None else job.audio_files:
@@ -3169,6 +3325,16 @@ class ImportPipelineMixin(ImportCatalogMixin):
             if root is not None:
                 grouped.setdefault(root, []).append(str(raw))
         return sum(prune_empty_parents(paths, root) for root, paths in grouped.items())
+
+    @staticmethod
+    def _clear_auto_reject_counters(db: Database, job: _ImportJob) -> None:
+        """Clear wrong-version auto-reject strike counters once a download imports cleanly."""
+        req_id = job.item.get("request_id")
+        if req_id:
+            db.delete_kv(f"auto_reject:{req_id}")
+        track_id = job.item.get("track_id")
+        if track_id:
+            db.delete_kv(f"auto_reject:track:{track_id}")
 
     def _settle_download(
         self,
@@ -3226,6 +3392,9 @@ class ImportPipelineMixin(ImportCatalogMixin):
                 status=DownloadStatus.IMPORTED.value,
                 target_path=job.target_summary,
             )
+
+        if not job.held_files:
+            self._clear_auto_reject_counters(db, job)
 
         stats["imported"] += 1
 
