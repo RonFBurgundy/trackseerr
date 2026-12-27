@@ -12,6 +12,7 @@ import logging
 import sqlite3
 from typing import Any, Optional
 
+from trackseerr.album_titles import album_titles_match
 from trackseerr.clients.mbid_enricher import VARIOUS_ARTISTS_MBID
 from trackseerr.compilation_artist import compilation_display_artist
 from trackseerr.library import build_tags_to_write
@@ -143,8 +144,14 @@ CATALOG_CLEARED_TAG_KEYS = (
 def clear_unlinked_catalog_tags(
     tags: dict[str, Any],
     recipe_tags: dict[str, Any],
+    source_album: Optional[str] = None,
+    catalog_album_title: str = "",
 ) -> None:
-    """Clear source release/recording IDs and totaltracks when the matched catalog recipe has none."""
+    """Clear source release/recording IDs and totaltracks when the catalog recipe has none and the
+    source file came from a different (or untagged) album."""
+    src = (source_album or "").strip()
+    if src and catalog_album_title and album_titles_match(src, catalog_album_title):
+        return
     for key in CATALOG_CLEARED_TAG_KEYS:
         if not recipe_tags.get(key):
             tags[key] = ""
