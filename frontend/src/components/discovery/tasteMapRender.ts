@@ -163,10 +163,24 @@ export interface DrawInput {
   hotSprites: readonly HTMLCanvasElement[];
   /** Text size multiplier from Account > Display (1 = 100%). */
   textScale: number;
+  /** Optional per-genre weights (keyed by genre name) used while scrubbing through time. */
+  genreWeights?: ReadonlyMap<string, number>;
+  /** Optional per-artist weights (keyed by artist key) used while scrubbing through time. */
+  artistWeights?: ReadonlyMap<string, number>;
+  /** True when rendering a historical month rather than the live window. */
+  timeTravel?: boolean;
   /** Artist whose light or name is under a held pointer; drawn with a faint preview ring. */
   pressedKey?: string | null;
   /** Filled by drawMap with the label rects drawn this frame, so taps on names can be resolved. */
   labelsOut?: DrawnLabels;
+}
+
+function effectiveGenreWeight(input: DrawInput, g: TasteMapGenre): number {
+  return input.genreWeights?.get(g.name) ?? g.weight;
+}
+
+function effectiveArtistWeight(input: DrawInput, a: TasteMapArtist): number {
+  return input.artistWeights?.get(a.key) ?? a.weight;
 }
 
 export interface DrawnArtistLabel extends LabelRect {
@@ -268,6 +282,7 @@ interface GenreLabelItem {
   text: string;
   candidate: LabelCandidate;
   liked: boolean;
+  weight: number;
 }
 
 function setGenreFont(ctx: CanvasRenderingContext2D, input: DrawInput): number {
@@ -286,10 +301,11 @@ function genreLabelItems(ctx: CanvasRenderingContext2D, input: DrawInput): Genre
     const { sx, sy } = toScreen(input.cam, input.view, g.x, g.y);
     if (!anchorOnScreen(sx, sy, input.view)) return;
     const text = g.name.toUpperCase();
-    const w = ctx.measureText(text).width;
-    const x = clampLabelX(sx, w, input.view.width);
+    const w = effectiveGenreWeight(input, g);
+    const labelW = ctx.measureText(text).width;
+    const x = clampLabelX(sx, labelW, input.view.width);
     if (x === null) return;
-    items.push({ text, candidate: { key: String(i), x, y: sy - px / 2, w, h: px, priority: g.weight + (g.liked ? 1 : 0) }, liked: g.liked });
+    items.push({ text, candidate: { key: String(i), x, y: sy - px / 2, w: labelW, h: px, priority: w + (g.liked ? 1 : 0) }, liked: g.liked, weight: w });
   });
   return items;
 }
@@ -302,10 +318,11 @@ function drawGenreLabels(
 ): void {
   setGenreFont(ctx, input);
   const zoomedIn = input.cam.scale / input.fitScale >= NAMES_ZOOM;
-  ctx.globalAlpha = zoomedIn ? 0.8 : 1;
+  const baseAlpha = zoomedIn ? 0.8 : 1;
   for (const it of items) {
     if (!kept.has(it.candidate.key)) continue;
     const c = it.candidate;
+    ctx.globalAlpha = input.timeTravel ? baseAlpha * (0.35 + 0.65 * it.weight) : baseAlpha;
     ctx.fillStyle = it.liked ? `rgba(${HOT}, 0.95)` : 'rgba(200, 200, 200, 0.85)';
     haloText(ctx, it.text, c.x, c.y);
   }
@@ -319,18 +336,20 @@ function rectOf(c: LabelCandidate): LabelRect {
 function drawHaze(ctx: CanvasRenderingContext2D, input: DrawInput): void {
   for (const g of input.genres) {
     const { sx, sy } = toScreen(input.cam, input.view, g.x, g.y);
-    const r = g.radius * input.cam.scale;
+    const w = effectiveGenreWeight(input, g);
+    const r = (input.timeTravel ? g.radius * (0.35 + 0.65 * w) : g.radius) * input.cam.scale;
+    const dim = input.timeTravel ? 0.25 + 0.75 * w : 1;
     const picked = g.name === input.selectedGenre;
     ctx.beginPath();
     ctx.arc(sx, sy, r, 0, Math.PI * 2);
     if (g.liked) {
-      ctx.fillStyle = `rgba(${HOT}, ${picked ? 0.14 : 0.1})`;
+      ctx.fillStyle = `rgba(${HOT}, ${(picked ? 0.14 : 0.1) * dim})`;
     } else {
-      ctx.fillStyle = `rgba(${AMBER}, ${picked ? 0.08 : 0.04})`;
+      ctx.fillStyle = `rgba(${AMBER}, ${(picked ? 0.08 : 0.04) * dim})`;
     }
     ctx.fill();
     if (g.liked || picked) {
-      ctx.strokeStyle = g.liked ? `rgba(${HOT}, 0.35)` : `rgba(${AMBER}, 0.25)`;
+      ctx.strokeStyle = g.liked ? `rgba(${HOT}, ${0.35 * dim})` : `rgba(${AMBER}, ${0.25 * dim})`;
       ctx.lineWidth = 1;
       ctx.stroke();
     }
@@ -364,21 +383,31 @@ function drawLights(ctx: CanvasRenderingContext2D, input: DrawInput, shown: read
   ctx.globalCompositeOperation = 'lighter';
   for (const a of shown) {
     if (!a.owned) continue;
+    const w = effectiveArtistWeight(input, a);
     const { sx, sy } = toScreen(input.cam, input.view, a.x, a.y);
-    const diameter = lightRadius(a.weight, zoom) * 6 * (a.liked ? 1.25 : 1);
+    const diameter = lightRadius(w, zoom) * 6 * (a.liked ? 1.25 : 1);
     const sprite = pickSprite(a.liked ? input.hotSprites : input.sprites, diameter * dpr);
     if (!sprite) continue;
-    ctx.globalAlpha = a.liked ? 0.6 + 0.4 * a.weight : 0.3 + 0.7 * a.weight;
+    ctx.globalAlpha = input.timeTravel
+      ? a.liked
+        ? 0.22 + 0.78 * w
+        : 0.12 + 0.88 * w
+      : a.liked
+        ? 0.6 + 0.4 * w
+        : 0.3 + 0.7 * w;
     ctx.drawImage(sprite, sx - diameter / 2, sy - diameter / 2, diameter, diameter);
   }
   ctx.globalAlpha = 1;
   ctx.globalCompositeOperation = 'source-over';
   for (const a of shown) {
     if (a.owned) continue;
+    const w = effectiveArtistWeight(input, a);
     const { sx, sy } = toScreen(input.cam, input.view, a.x, a.y);
     ctx.beginPath();
-    ctx.arc(sx, sy, (1 + a.weight * 1.2) * 1.35, 0, Math.PI * 2);
-    ctx.fillStyle = a.liked ? `rgba(${HOT}, 0.95)` : `rgba(${WHITE}, ${0.55 + 0.4 * a.weight})`;
+    ctx.arc(sx, sy, (1 + w * 1.2) * 1.35, 0, Math.PI * 2);
+    ctx.fillStyle = a.liked
+      ? `rgba(${HOT}, ${input.timeTravel ? 0.3 + 0.65 * w : 0.95})`
+      : `rgba(${WHITE}, ${input.timeTravel ? 0.2 + 0.75 * w : 0.55 + 0.4 * w})`;
     ctx.fill();
   }
 }
@@ -413,7 +442,8 @@ function nameEntries(ctx: CanvasRenderingContext2D, input: DrawInput, shown: rea
     if (!picked && zoom < NAMES_ZOOM) continue;
     const { sx, sy } = toScreen(input.cam, input.view, a.x, a.y);
     if (!picked && !anchorOnScreen(sx, sy, input.view)) continue;
-    const r = lightRadius(a.weight, zoom);
+    const aw = effectiveArtistWeight(input, a);
+    const r = lightRadius(aw, zoom);
     const ty = sy + r + 7;
     const w = ctx.measureText(a.name).width;
     const lx = clampLabelX(sx, w, input.view.width);
@@ -434,7 +464,7 @@ function nameEntries(ctx: CanvasRenderingContext2D, input: DrawInput, shown: rea
         y: ty,
         w,
         h: px,
-        priority: picked ? Infinity : (a.owned ? 2 + a.weight : a.weight) + (a.liked ? 1 : 0),
+        priority: picked ? Infinity : (a.owned ? 2 + aw : aw) + (a.liked ? 1 : 0),
       },
     });
   }
@@ -465,7 +495,7 @@ function drawPressedRing(ctx: CanvasRenderingContext2D, input: DrawInput, shown:
   const zoom = input.cam.scale / input.fitScale;
   const { sx, sy } = toScreen(input.cam, input.view, a.x, a.y);
   ctx.beginPath();
-  ctx.arc(sx, sy, lightRadius(a.weight, zoom) + 5, 0, Math.PI * 2);
+  ctx.arc(sx, sy, lightRadius(effectiveArtistWeight(input, a), zoom) + 5, 0, Math.PI * 2);
   ctx.strokeStyle = `rgba(${AMBER}, 0.54)`;
   ctx.lineWidth = 1;
   ctx.stroke();
@@ -533,7 +563,7 @@ export function hitTest(input: DrawInput, sx: number, sy: number, pointer: Point
     const p = toScreen(input.cam, input.view, a.x, a.y);
     const dist = Math.hypot(p.sx - sx, p.sy - sy);
     distByKey.set(a.key, dist);
-    const reach = Math.max(baseReach, lightRadius(a.weight, zoom));
+    const reach = Math.max(baseReach, lightRadius(effectiveArtistWeight(input, a), zoom));
     if (dist <= reach && (!best || dist < best.dist)) best = { key: a.key, dist };
   }
   // Zoomed out, only genre names are drawn: a tap inside one selects the genre unless it lands directly on a light's dot.
@@ -542,7 +572,7 @@ export function hitTest(input: DrawInput, sx: number, sy: number, pointer: Point
     if (genre) {
       const onDot = visibleArtists(input).some((a) => {
         const p = toScreen(input.cam, input.view, a.x, a.y);
-        return Math.hypot(p.sx - sx, p.sy - sy) <= lightRadius(a.weight, zoom);
+        return Math.hypot(p.sx - sx, p.sy - sy) <= lightRadius(effectiveArtistWeight(input, a), zoom);
       });
       if (!onDot) return { kind: 'genre', name: genre.name };
     }

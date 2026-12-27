@@ -13,6 +13,7 @@ import type {
   ForMeRow,
   ForMeRowPage,
   TasteMap,
+  TasteMapTimeline,
   TasteMapWindow,
 } from '@/types/models';
 import { isDiscoveryStatus } from '@/types/models';
@@ -129,4 +130,9 @@ export async function getArtistProfile(target: ArtistProfileTarget): Promise<Art
 /** The signed-in user's taste map (genre islands, artist lights, similarity links) for one profile window. */
 export async function getTasteMap(window: TasteMapWindow): Promise<TasteMap> {
   return apiRequest<Schema<'TasteMap'>>(`/api/discovery/map?window=${window}`);
+}
+
+/** Monthly rolling-12-month taste weights for scrubbing the user's All Time taste map through time. */
+export async function getTasteMapTimeline(): Promise<TasteMapTimeline> {
+  return apiRequest<Schema<'TasteMapTimeline'>>('/api/discovery/map/timeline');
 }
