@@ -716,3 +716,97 @@ def test_read_only_blocks_self_heal_retag(
     run_self_heal(db, _cfg(), run)
     assert _read(path, "originaldate") == []
     assert run.message is None
+
+
+def test_moved_file_album_fields_written(db: Database, tmp_path: Path) -> None:
+    path = _seed_tagged(db, tmp_path)
+    _edit(
+        path,
+        album="Discovery (Special Edition)",
+        date="2005",
+        musicbrainz_albumid="other-release",
+    )
+
+    res = retag_library(db, safe_only=True, moved_file_ids={"fl-1"})
+
+    assert res["retagged"] == 1
+    assert res["held_edition"] == 0
+    assert res["held_review"] == 0
+    assert _read(path, "album") == ["Discovery"]
+    assert _read(path, "musicbrainz_albumid") == ["mbid-album-1"]
+
+
+def test_moved_file_title_diff_held(db: Database, tmp_path: Path) -> None:
+    path = _seed_tagged(db, tmp_path)
+    _edit(
+        path,
+        title="Completely Different Song",
+        album="Discovery (Special Edition)",
+        musicbrainz_albumid="other-release",
+    )
+
+    res = retag_library(db, safe_only=True, moved_file_ids={"fl-1"})
+
+    assert res["retagged"] == 0
+    assert res["held_edition"] == 1
+    assert _read(path, "title") == ["Completely Different Song"]
+    assert _read(path, "album") == ["Discovery (Special Edition)"]
+
+
+def test_unconfirmed_moved_file_held(db: Database, tmp_path: Path) -> None:
+    path = _seed_tagged(db, tmp_path, recording_id=False)
+    _edit(
+        path,
+        album="Discovery (Special Edition)",
+        date="2005",
+        musicbrainz_albumid="other-release",
+    )
+
+    res = retag_library(db, safe_only=True, moved_file_ids={"fl-1"})
+
+    assert res["retagged"] == 0
+    assert res["held_edition"] == 1
+    assert _read(path, "album") == ["Discovery (Special Edition)"]
+
+
+def test_not_moved_file_unchanged_behavior(db: Database, tmp_path: Path) -> None:
+    path = _seed_tagged(db, tmp_path)
+    _edit(
+        path,
+        album="Discovery (Special Edition)",
+        date="2005",
+        musicbrainz_albumid="other-release",
+    )
+
+    res = retag_library(db, safe_only=True)
+
+    assert res["retagged"] == 0
+    assert res["held_edition"] == 1
+    assert _read(path, "album") == ["Discovery (Special Edition)"]
+
+
+def test_run_self_heal_retags_moved_file_from_repair_stage(
+    db: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _seed_tagged(db, tmp_path)
+    _edit(
+        path,
+        album="Discovery (Special Edition)",
+        date="2005",
+        musicbrainz_albumid="other-release",
+    )
+    _patch_heal(monkeypatch)
+
+    def _repair_that_moves(d: Database, run: RunHandle, **kw: Any) -> None:
+        artist_repair._note_moved(["fl-1"])
+        run.message = "repair"
+
+    monkeypatch.setattr(artist_repair, "run_repair_and_match", _repair_that_moves)
+
+    run = RunHandle()
+    run_self_heal(db, _cfg(), run)
+
+    assert _read(path, "album") == ["Discovery"]
+    assert _read(path, "musicbrainz_albumid") == ["mbid-album-1"]
+    assert db.list_library_health_findings() == []
+    assert "moved_files=1" in (run.message or "")
