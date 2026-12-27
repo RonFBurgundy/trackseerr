@@ -12,6 +12,7 @@ heading becomes the version and date.
 ## [Unreleased]
 
 ### Added
+- Import your YouTube Music listening history from Google Takeout (history only, JSON format), through the same upload as Spotify history. Plays are matched from the song and channel names; skips count as listens because YouTube Music doesn't record play length.
 - Each song's menu now has Rename file, Retag file and Delete file, which open the usual windows for just that song instead of the whole album.
 - The Discover taste map can travel back in time: on All time, drag the rail on the map's right edge to see your taste over any 12 months since your listening began, with genres and artists growing and fading as you go.
 - Artists have a popularity score from 0 to 100, based on ListenBrainz listeners and how many languages of Wikipedia cover them. It shows in the Tracks list, sorts, and drives the Popularity filter (Hidden gems, Known, Popular, Famous) and the smart collection popularity sort. Deezer fan counts are no longer used.
