@@ -16,6 +16,8 @@ from trackseerr.album_titles import album_titles_match
 from trackseerr.clients.mbid_enricher import VARIOUS_ARTISTS_MBID
 from trackseerr.compilation_artist import compilation_display_artist
 from trackseerr.library import build_tags_to_write, primary_artist
+from trackseerr.redaction import safe_exc
+from trackseerr.storage_common import clean_library_name
 from trackseerr.tag_profile import tag_extras
 from trackseerr.track_credits import tag_credit_style
 
@@ -133,11 +135,34 @@ def catalog_tags(
     return tags
 
 
+def _library_name_for_mbid(
+    db: Any,
+    mbid: str,
+    name_cache: Optional[dict[str, Optional[str]]],
+) -> Optional[str]:
+    """The library's name for an artist MBID (cached per id), or None when there is none."""
+    key = mbid.casefold()
+    if name_cache is not None and key in name_cache:
+        return name_cache[key]
+    name: Optional[str] = None
+    try:
+        row = db.get_library_artist_by_mbid(mbid)
+        if row and str(row.get("name") or "").strip():
+            name = str(row["name"]).strip()
+    except sqlite3.Error as exc:
+        logger.warning("Library artist lookup for MBID %s failed: %s", mbid, safe_exc(exc))
+    if name_cache is not None:
+        name_cache[key] = name
+    return name
+
+
 def keep_credited_artist_names(
+    db: Any,
     current_meta: Optional[dict[str, Any]],
     tags: dict[str, Any],
+    name_cache: Optional[dict[str, Optional[str]]] = None,
 ) -> dict[str, Any]:
-    """Keep the file's artist and album artist names when their MusicBrainz IDs match."""
+    """Keep the file's artist or album artist name when the MusicBrainz id matches and the name is what the library already calls that artist."""
     out = dict(tags)
     if not current_meta:
         return out
@@ -161,6 +186,11 @@ def keep_credited_artist_names(
             continue
         proposed_name = str(out.get(tag_key) or "").strip()
         if primary_artist(current_name).casefold() == primary_artist(proposed_name).casefold():
+            continue
+        library_name = _library_name_for_mbid(db, current_id, name_cache)
+        if not library_name:
+            continue
+        if clean_library_name(primary_artist(current_name)) != clean_library_name(library_name):
             continue
         out[tag_key] = current_name
         current_sort = str(current_meta.get(sort_key) or "").strip()

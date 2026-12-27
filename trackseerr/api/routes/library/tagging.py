@@ -850,6 +850,7 @@ def _evaluate_file_retag(
     media_settings: Optional[dict[str, Any]] = None,
     enricher: Optional[Any] = None,
     edition_cache: Optional[dict[Any, Optional[str]]] = None,
+    name_cache: Optional[dict[str, Optional[str]]] = None,
 ) -> Optional[dict[str, Any]]:
     current_path_str = f.get("file_path")
     if not current_path_str:
@@ -902,7 +903,7 @@ def _evaluate_file_retag(
         album_artist_mbid=album_artist_mbid,
         edition_cache=edition_cache,
     )
-    proposed_tags = keep_credited_artist_names(current_meta, proposed_tags)
+    proposed_tags = keep_credited_artist_names(db, current_meta, proposed_tags, name_cache=name_cache)
 
     target_id3 = (media_settings or {}).get("id3_version") or "2.4"
     diffs = _compute_tag_diffs(current_meta, proposed_tags, id3_version=target_id3)
@@ -1047,6 +1048,7 @@ def retag_preview(  # noqa: C901, PLR0915
     album_cache: dict[str, dict[str, Any]] = {}
     discs_cache: dict[str, int] = {}
     edition_cache: dict[Any, Optional[str]] = {}
+    name_cache: dict[str, Optional[str]] = {}
     enricher = get_shared_enricher(db)
 
     preview_items: list[dict[str, Any]] = []
@@ -1069,6 +1071,7 @@ def retag_preview(  # noqa: C901, PLR0915
             media_settings=media_settings,
             enricher=enricher,
             edition_cache=edition_cache,
+            name_cache=name_cache,
         )
         if not res:
             continue
@@ -1104,6 +1107,7 @@ class _RetagRun:
     error_count: int = 0
     album_retagged_files: dict[str, list[str]] = field(default_factory=dict)
     edition_cache: dict[Any, Optional[str]] = field(default_factory=dict)
+    name_cache: dict[str, Optional[str]] = field(default_factory=dict)
 
 
 def _update_retag_progress(
@@ -1159,7 +1163,7 @@ def _tags_for_write(
         album_artist_mbid=album_artist_mbid,
         edition_cache=run.edition_cache,
     )
-    return keep_credited_artist_names(current_meta, tags_to_write)
+    return keep_credited_artist_names(run.db, current_meta, tags_to_write, name_cache=run.name_cache)
 
 
 def _retag_one_file(
@@ -1676,6 +1680,7 @@ def retag_library(
             media_settings=media_settings,
             enricher=enricher,
             edition_cache=run.edition_cache,
+            name_cache=run.name_cache,
         )
 
         if not res:
@@ -1756,7 +1761,7 @@ def _retag_file_has_diff(run: _RetagRun, track: dict[str, Any], p: Path) -> Opti
         album_artist_mbid=album_artist_mbid,
         edition_cache=run.edition_cache,
     )
-    tags_to_write = keep_credited_artist_names(current_meta, tags_to_write)
+    tags_to_write = keep_credited_artist_names(run.db, current_meta, tags_to_write, name_cache=run.name_cache)
     target_id3 = (run.media_settings or {}).get("id3_version") or "2.4"
     return bool(_compute_tag_diffs(current_meta, tags_to_write, id3_version=target_id3))
 
