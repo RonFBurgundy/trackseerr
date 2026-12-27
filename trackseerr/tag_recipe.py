@@ -15,7 +15,7 @@ from typing import Any, Optional
 from trackseerr.album_titles import album_titles_match
 from trackseerr.clients.mbid_enricher import VARIOUS_ARTISTS_MBID
 from trackseerr.compilation_artist import compilation_display_artist
-from trackseerr.library import build_tags_to_write
+from trackseerr.library import build_tags_to_write, primary_artist
 from trackseerr.tag_profile import tag_extras
 from trackseerr.track_credits import tag_credit_style
 
@@ -131,6 +131,42 @@ def catalog_tags(
         )
     )
     return tags
+
+
+def keep_credited_artist_names(
+    current_meta: Optional[dict[str, Any]],
+    tags: dict[str, Any],
+) -> dict[str, Any]:
+    """Keep the file's artist and album artist names when their MusicBrainz IDs match."""
+    out = dict(tags)
+    if not current_meta:
+        return out
+
+    pairs = (
+        ("artist", current_meta.get("artist"), "musicbrainz_artistid", "artistsort"),
+        (
+            "albumartist",
+            current_meta.get("album_artist") or current_meta.get("albumartist"),
+            "musicbrainz_albumartistid",
+            "albumartistsort",
+        ),
+    )
+    for tag_key, raw_current_name, id_key, sort_key in pairs:
+        current_name = str(raw_current_name or "").strip()
+        current_id = str(current_meta.get(id_key) or "").strip()
+        proposed_id = str(out.get(id_key) or "").strip()
+        if not current_name or not current_id or current_id.casefold() != proposed_id.casefold():
+            continue
+        if current_id.casefold() == VARIOUS_ARTISTS_MBID.casefold():
+            continue
+        proposed_name = str(out.get(tag_key) or "").strip()
+        if primary_artist(current_name).casefold() == primary_artist(proposed_name).casefold():
+            continue
+        out[tag_key] = current_name
+        current_sort = str(current_meta.get(sort_key) or "").strip()
+        if current_sort:
+            out[sort_key] = current_sort
+    return out
 
 
 CATALOG_CLEARED_TAG_KEYS = (
