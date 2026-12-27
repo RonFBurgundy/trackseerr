@@ -7,9 +7,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+from mutagen import MutagenError
+
 from trackseerr.api.routes.library.tagging import apply_renames, retag_file_ids, retag_library, safe_rename_file_ids
 from trackseerr.album_editions import apply_edition
 from trackseerr.artist_genre_fill import fill_artist_fame, fill_artist_genres
+from trackseerr.library import inspect_audio_file
 from trackseerr.library_health import record_edition_mismatch_findings, resolve_confident_weak_findings
 from trackseerr.library_manager import get_library_mode
 from trackseerr.mb_metadata_store import get_shared_enricher
@@ -145,6 +148,56 @@ def _relink_confirmed_editions(db: Any, findings: list[dict[str, Any]]) -> tuple
     return remaining, relinked
 
 
+def _file_sample_paths(file_row: dict[str, Any], root_dir: Path) -> set[str]:
+    paths: set[str] = set()
+    raw = str(file_row.get("file_path") or "")
+    rel = str(file_row.get("relative_path") or "")
+    if raw:
+        paths.add(raw)
+        try:
+            resolved = Path(raw).resolve()
+            paths.add(str(resolved))
+            paths.add(str(resolved.relative_to(root_dir)))
+        except ValueError:
+            if not rel:
+                paths.add(Path(raw).name)
+        except OSError:
+            pass
+    if rel:
+        paths.add(rel)
+    return paths
+
+
+def _retagged_sample_paths(
+    db: Any, finding: dict[str, Any], stray_ids: list[str], retagged: int
+) -> set[str]:
+    """Path strings matching ``finding['sample'][i]['path']`` for stray files that were actually retagged."""
+    if retagged <= 0:
+        return set()
+    media_settings = db.get_media_management_settings() or {}
+    root_dir = Path(media_settings.get("root_folder_path") or "/music").resolve()
+    partial = retagged < len(stray_ids)
+    album = db.get_library_album(str(finding.get("album_id") or "")) if partial else None
+    linked_release = str((album or {}).get("mb_release_id") or "").strip()
+
+    paths: set[str] = set()
+    for fid in stray_ids:
+        row = db.get_library_file(fid)
+        if not row:
+            continue
+        if partial:
+            if not linked_release:
+                continue
+            try:
+                meta = inspect_audio_file(str(row.get("file_path") or ""))
+            except (OSError, ValueError, MutagenError):
+                continue
+            if str(meta.get("musicbrainz_albumid") or "").strip() != linked_release:
+                continue
+        paths.update(_file_sample_paths(row, root_dir))
+    return paths
+
+
 def _retag_stray_files(
     db: Any, media_server: Any, findings: list[dict[str, Any]]
 ) -> tuple[list[dict[str, Any]], int]:
@@ -178,6 +231,13 @@ def _retag_stray_files(
             )
         if retagged == finding.get("file_count") and errors == 0 and skipped == 0:
             continue
+        if retagged > 0:
+            finding["file_count"] = max(0, int(finding.get("file_count") or 0) - retagged)
+            retagged_paths = _retagged_sample_paths(db, finding, stray_ids, retagged)
+            if retagged_paths and finding.get("sample"):
+                finding["sample"] = [
+                    entry for entry in finding["sample"] if str(entry.get("path") or "") not in retagged_paths
+                ]
         remaining.append(finding)
     return remaining, strays_fixed
 

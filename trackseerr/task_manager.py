@@ -555,6 +555,7 @@ NON_TASK_THREADS: dict[str, str] = {
     "lb-discover-charts": "request-driven cache refresh of ListenBrainz discover charts, not a scheduled job",
     "apple-charts": "on-demand, single-flight cache warmer for Apple Music chart rows, not a scheduled job",
     "deezer-cover-warm": "on-demand, single-flight cache warmer for Deezer chart covers, not a scheduled job",
+    "retag-files": "short background retag after a manual album/file action",
 }
 
 

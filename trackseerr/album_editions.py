@@ -522,4 +522,14 @@ def apply_edition(
             message=_edition_event_message(preview["edition"], len(rel_tracks)),
             details=summary,
         )
-        return {"album_id": album_id, "release_id": release_id, "summary": summary}
+        matched_track_ids = [
+            str(row["track_id"])
+            for row in preview["rows"]
+            if row["action"] in ("same", "update") and row.get("track_id")
+        ]
+        return {
+            "album_id": album_id,
+            "release_id": release_id,
+            "summary": summary,
+            "matched_track_ids": matched_track_ids,
+        }

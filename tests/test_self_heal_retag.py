@@ -324,7 +324,10 @@ def test_relink_requires_all_files_in_finding() -> None:
     edition_albums: dict[str, dict[str, Any]] = {}
     album_files: dict[str, dict[str, int]] = {}
     for _ in range(11):  # already on the linked release: no albumid diff, nothing held
-        tg._count_album_file(album_files, {"album": album, "diffs": []})
+        tg._count_album_file(
+            album_files,
+            {"album": album, "diffs": [], "current_meta": {"musicbrainz_albumid": album["mb_release_id"]}},
+        )
     stray = {
         "album": album,
         "artist": artist,
@@ -507,7 +510,10 @@ def test_finalize_sets_stray_file_ids() -> None:
         edition_albums: dict[str, dict[str, Any]] = {}
         album_files: dict[str, dict[str, int]] = {}
         for _ in range(on_linked):
-            tg._count_album_file(album_files, {"album": alb, "diffs": []})
+            tg._count_album_file(
+                album_files,
+                {"album": alb, "diffs": [], "current_meta": {"musicbrainz_albumid": alb["mb_release_id"]}},
+            )
         for fid, rel, confirmed, source in files:
             res = {
                 "album": alb,
@@ -810,3 +816,144 @@ def test_run_self_heal_retags_moved_file_from_repair_stage(
     assert _read(path, "musicbrainz_albumid") == ["mbid-album-1"]
     assert db.list_library_health_findings() == []
     assert "moved_files=1" in (run.message or "")
+
+
+def _cache_mismatch_fp(db: Database, fid: str, path: Path, other_rec: str = "99999999-9999-9999-9999-999999999999") -> None:
+    import os
+
+    st = os.stat(path)
+    db.upsert_file_fingerprint({
+        "file_id": fid,
+        "file_path": str(path),
+        "size_bytes": st.st_size,
+        "mtime_ns": st.st_mtime_ns,
+        "status": "ok",
+        "duration": 100.0,
+        "fingerprint": "fp",
+        "error": None,
+        "matches": [{"recording_id": other_rec, "title": "Wrong Song", "artist": "Other Artist", "score": 0.95}],
+    })
+
+
+def test_retag_file_ids_skips_acoustid_mismatch(
+    db: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from trackseerr.api.routes.library import tagging as tg
+
+    path = _seed_tagged(db, tmp_path)
+    _edit(path, originaldate=None, originalyear=None)
+    _cache_mismatch_fp(db, "fl-1", path)
+
+    writes: list[Any] = []
+    monkeypatch.setattr(tg, "write_audio_tags", lambda *a, **kw: writes.append(a) or True)
+
+    res = tg.retag_file_ids(db, None, ["fl-1"])
+
+    assert res == {"retagged": 0, "errors": 0, "skipped": 1}
+    assert writes == []
+    assert _read(path, "originaldate") == []
+
+
+def test_retag_file_ids_skips_no_diff_file(
+    db: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import os
+    from trackseerr.api.routes.library import tagging as tg
+
+    path = _seed_tagged(db, tmp_path)
+    sibling = path.with_name("seed_hardlink.flac")
+    os.link(path, sibling)
+    orig_inode = path.stat().st_ino
+    assert path.stat().st_nlink == 2
+
+    writes: list[Any] = []
+    prepares: list[Any] = []
+    monkeypatch.setattr(tg, "write_audio_tags", lambda *a, **kw: writes.append(a) or True)
+    monkeypatch.setattr(tg, "prepare_file_for_tagging", lambda *a, **kw: prepares.append(a) or True)
+
+    res = tg.retag_file_ids(db, None, ["fl-1"])
+
+    assert res == {"retagged": 0, "errors": 0, "skipped": 1}
+    assert writes == []
+    assert prepares == []
+    assert path.stat().st_ino == orig_inode == sibling.stat().st_ino
+
+
+def test_untagged_file_not_counted_on_linked() -> None:
+    from trackseerr.api.routes.library import tagging as tg
+
+    album = {"id": "alb-1", "title": "D", "mb_release_id": "rel-A", "mb_release_group_id": "rg"}
+    album_files: dict[str, dict[str, int]] = {}
+
+    tg._count_album_file(album_files, {"album": album, "diffs": [], "current_meta": {}})
+    tg._count_album_file(album_files, {"album": album, "diffs": [], "current_meta": {"codec": "FLAC"}})
+    tg._count_album_file(
+        album_files, {"album": album, "diffs": [], "current_meta": {"musicbrainz_albumid": "rel-B"}}
+    )
+    assert album_files["alb-1"] == {"scanned": 3, "on_linked": 0}
+
+    tg._count_album_file(
+        album_files, {"album": album, "diffs": [], "current_meta": {"musicbrainz_albumid": "rel-A"}}
+    )
+    assert album_files["alb-1"] == {"scanned": 4, "on_linked": 1}
+
+
+def test_mismatch_verdict_not_confirmed(db: Database, tmp_path: Path) -> None:
+    from trackseerr.api.routes.library import tagging as tg
+
+    path = _seed_tagged(db, tmp_path)
+    _edit(path, originaldate=None, originalyear=None)
+    _cache_mismatch_fp(db, "fl-1", path)
+
+    f = db.get_library_file("fl-1")
+    t = db.get_library_track("trk-1")
+    fp_row = db.get_file_fingerprint("fl-1")
+    assert f is not None and t is not None and fp_row is not None
+    assert tg._retag_confirmed(db, f, t, [], fp_row) is False
+
+    res = retag_library(db, safe_only=True)
+    assert res["retagged"] == 0
+    assert res["unconfirmed"] == 1
+    assert _read(path, "originaldate") == []
+
+
+def test_partial_stray_updates_finding_count_and_sample(
+    db: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    p1 = _seed_tagged(db, tmp_path)
+    p2 = _add_second_track_file(db, p1.parent, idx=2, recording_id=True)
+    p3 = _add_second_track_file(db, p1.parent, idx=3, recording_id=False)
+    _patch_heal(monkeypatch)
+    _edit(p2, musicbrainz_albumid="other-release")
+    _edit(p3, musicbrainz_albumid="other-release")
+
+    run = RunHandle()
+    run_self_heal(db, _cfg(), run)
+
+    assert _read(p2, "musicbrainz_albumid") == ["mbid-album-1"]
+    assert _read(p3, "musicbrainz_albumid") == ["other-release"]
+    (finding,) = db.list_library_health_findings()
+    assert finding["detail"]["file_count"] == 1
+    sample_paths = [entry["path"] for entry in finding["detail"]["sample"]]
+    assert len(sample_paths) == 1
+    assert "track_3.flac" in sample_paths[0]
+    assert not any("track_2.flac" in sp for sp in sample_paths)
+
+
+def test_retag_library_read_only(
+    db: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from trackseerr.api.routes.library import tagging as tg
+
+    path = _seed_tagged(db, tmp_path)
+    _edit(path, originaldate=None, originalyear=None)
+    monkeypatch.setattr(tg, "is_read_only", lambda: True)
+
+    assert retag_library(db, safe_only=False) == {
+        "scanned": 0, "retagged": 0, "unchanged": 0, "skipped": 0, "errors": 0,
+    }
+    assert retag_library(db, safe_only=True) == {
+        "scanned": 0, "retagged": 0, "unchanged": 0, "skipped": 0, "errors": 0,
+        "held_edition": 0, "held_review": 0, "unconfirmed": 0, "edition_findings": [],
+    }
+    assert _read(path, "originaldate") == []
