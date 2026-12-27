@@ -1352,6 +1352,7 @@ def _note_edition_hold(
     res: dict[str, Any],
     reason_fields: list[str],
     confirmed: bool = False,
+    file_row: Optional[dict[str, Any]] = None,
 ) -> None:
     """Groups a held file under its album for the edition-mismatch finding."""
     album = res["album"]
@@ -1371,6 +1372,7 @@ def _note_edition_hold(
             "_fields": set(),
             "_release_ids": set(),
             "_all_confirmed": True,
+            "_held_files": [],
             "sample": [],
         }
         edition_albums[str(album["id"])] = entry
@@ -1381,6 +1383,14 @@ def _note_edition_hold(
     )
     entry["_release_ids"].add(current_release or None)
     entry["_all_confirmed"] = entry["_all_confirmed"] and confirmed
+    if file_row is not None and file_row.get("id") is not None:
+        entry["_held_files"].append(
+            {
+                "file_id": str(file_row["id"]),
+                "confirmed": confirmed,
+                "source": file_row.get("source"),
+            }
+        )
     if len(entry["sample"]) < 3:
         wanted = next((d for d in res["diffs"] if d["field"] in reason_fields), None)
         if wanted is not None:
@@ -1431,7 +1441,7 @@ def _safe_to_write(
         return True
     held[verdict] += 1
     if verdict == VERDICT_EDITION:
-        _note_edition_hold(edition_albums, res, reason_fields, confirmed)
+        _note_edition_hold(edition_albums, res, reason_fields, confirmed, file_row=f)
     return False
 
 
@@ -1466,6 +1476,12 @@ def _finalize_edition_findings(
             and on_linked == 0
         )
         item["relink_release_id"] = next(iter(ids)) if can_relink else None
+        album_stray = on_linked >= 1 or len(ids) > 1 or bool(entry["edition_pinned"])
+        item["stray_file_ids"] = [
+            hf["file_id"]
+            for hf in (entry.get("_held_files") or [])
+            if hf.get("confirmed") and (album_stray or hf.get("source") == "download")
+        ]
         out.append(item)
     return out
 
@@ -1595,6 +1611,32 @@ def retag_library(
             }
         )
     return summary
+
+
+def retag_file_ids(db: Database, plex_client: Optional[Any], file_ids: list[str]) -> dict[str, int]:
+    """Writes full catalog tags for the given library file IDs."""
+    media_settings = db.get_media_management_settings()
+    if not bool(media_settings.get("write_audio_tags", True)):
+        logger.info("write_audio_tags disabled in media management settings; skipping file retag")
+        return {"retagged": 0, "errors": 0, "skipped": 0}
+
+    run = _RetagRun(
+        db=db,
+        plex_client=plex_client,
+        body=RetagApplyRequest(file_ids=file_ids, embed_art=False),
+        media_settings=media_settings,
+        write_tags_setting=True,
+        embed_art_requested=False,
+        total=len(file_ids),
+        enricher=get_shared_enricher(db),
+    )
+    counts = {"retagged": 0, "errors": 0, "skipped": 0}
+    for idx, fid in enumerate(file_ids):
+        outcome = _retag_outcome(run, idx, fid)
+        if outcome in counts:
+            counts[outcome] += 1
+    _finish_retag(run)
+    return counts
 
 
 @router.post(

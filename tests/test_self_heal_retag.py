@@ -312,7 +312,8 @@ def test_relink_skips_pinned_album(db: Database, tmp_path: Path, monkeypatch: py
     _edit(path, musicbrainz_albumid="other-release")
     run_self_heal(db, _cfg(), RunHandle())
     assert calls == []
-    assert len(db.list_library_health_findings()) == 1
+    assert db.list_library_health_findings() == []
+    assert _read(path, "musicbrainz_albumid") == ["mbid-album-1"]
 
 
 def test_relink_requires_all_files_in_finding() -> None:
@@ -349,3 +350,222 @@ def test_relink_history_trigger_self_heal(db: Database, tmp_path: Path, monkeypa
     import inspect
 
     assert inspect.signature(ae.apply_edition).parameters["trigger"].default == "manual"
+
+
+def _add_second_track_file(
+    db: Database,
+    music_dir: Path,
+    *,
+    idx: int = 2,
+    recording_id: bool = True,
+    source: str | None = None,
+) -> Path:
+    from tests.test_retag import _create_minimal_flac
+
+    file_name = f"track_{idx}.flac"
+    file_path = music_dir / file_name
+    _create_minimal_flac(file_path)
+    db.upsert_library_track({
+        "id": f"trk-{idx}",
+        "album_id": "alb-1",
+        "artist_id": "art-1",
+        "title": f"Aerodynamic {idx}",
+        "track_number": idx,
+        "disc_number": 1,
+        "mb_recording_id": f"mbid-trk-{idx}" if recording_id else None,
+        "monitored": True,
+    })
+    db.upsert_library_file({
+        "id": f"fl-{idx}",
+        "track_id": f"trk-{idx}",
+        "file_path": str(file_path),
+        "relative_path": file_name,
+        "codec": "FLAC",
+        "source": source,
+    })
+    res = retag_library(db)
+    assert res["errors"] == 0
+    return file_path
+
+
+def test_stray_file_with_sibling_on_linked_release_is_retagged(
+    db: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    p1 = _seed_tagged(db, tmp_path)
+    p2 = _add_second_track_file(db, p1.parent, idx=2)
+    _patch_heal(monkeypatch)
+    _edit(p2, musicbrainz_albumid="other-release")
+
+    run = RunHandle()
+    run_self_heal(db, _cfg(), run)
+
+    assert _read(p1, "musicbrainz_albumid") == ["mbid-album-1"]
+    assert _read(p2, "musicbrainz_albumid") == ["mbid-album-1"]
+    assert db.list_library_health_findings() == []
+    assert "strays_fixed=1" in (run.message or "")
+
+
+def test_downloaded_sole_file_on_other_edition_is_retagged(
+    db: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _seed_tagged(db, tmp_path)
+    db.conn.execute("UPDATE library_files SET source = 'download' WHERE id = 'fl-1'")
+    db.conn.commit()
+    _patch_heal(monkeypatch)
+    _heal_with_group(monkeypatch, ["different-group-only"])
+    _edit(path, musicbrainz_albumid="other-release")
+
+    run = RunHandle()
+    run_self_heal(db, _cfg(), run)
+
+    assert _read(path, "musicbrainz_albumid") == ["mbid-album-1"]
+    assert db.list_library_health_findings() == []
+    assert "strays_fixed=1" in (run.message or "")
+
+
+def test_user_sole_file_on_other_edition_still_reported(
+    db: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _seed_tagged(db, tmp_path)
+    _patch_heal(monkeypatch)
+    _heal_with_group(monkeypatch, ["different-group-only"])
+    _edit(path, musicbrainz_albumid="other-release")
+
+    run = RunHandle()
+    run_self_heal(db, _cfg(), run)
+
+    assert _read(path, "musicbrainz_albumid") == ["other-release"]
+    assert len(db.list_library_health_findings()) == 1
+    assert "strays_fixed=0" in (run.message or "")
+
+
+def test_user_complete_other_edition_not_retagged(
+    db: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    p1 = _seed_tagged(db, tmp_path)
+    p2 = _add_second_track_file(db, p1.parent, idx=2)
+    _patch_heal(monkeypatch)
+    _heal_with_group(monkeypatch, ["different-group-only"])
+    _edit(p1, musicbrainz_albumid="other-release")
+    _edit(p2, musicbrainz_albumid="other-release")
+
+    run = RunHandle()
+    run_self_heal(db, _cfg(), run)
+
+    assert _read(p1, "musicbrainz_albumid") == ["other-release"]
+    assert _read(p2, "musicbrainz_albumid") == ["other-release"]
+    assert len(db.list_library_health_findings()) == 1
+    assert "strays_fixed=0" in (run.message or "")
+
+
+def test_unconfirmed_stray_not_retagged(
+    db: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    p1 = _seed_tagged(db, tmp_path)
+    p2 = _add_second_track_file(db, p1.parent, idx=2, recording_id=False)
+    _patch_heal(monkeypatch)
+    _edit(p2, musicbrainz_albumid="other-release")
+
+    run = RunHandle()
+    run_self_heal(db, _cfg(), run)
+
+    assert _read(p2, "musicbrainz_albumid") == ["other-release"]
+    assert len(db.list_library_health_findings()) == 1
+    assert "strays_fixed=0" in (run.message or "")
+
+
+def test_stray_retag_error_keeps_finding(
+    db: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    p1 = _seed_tagged(db, tmp_path)
+    p2 = _add_second_track_file(db, p1.parent, idx=2)
+    _patch_heal(monkeypatch)
+    _edit(p2, musicbrainz_albumid="other-release")
+    monkeypatch.setattr(lsh, "retag_file_ids", lambda d, srv, ids: {"retagged": 0, "errors": 1, "skipped": 0})
+
+    run = RunHandle()
+    run_self_heal(db, _cfg(), run)
+
+    assert _read(p2, "musicbrainz_albumid") == ["other-release"]
+    assert len(db.list_library_health_findings()) == 1
+    assert "strays_fixed=0" in (run.message or "")
+
+
+def test_finalize_sets_stray_file_ids() -> None:
+    from trackseerr.api.routes.library import tagging as tg
+
+    album = {"id": "alb-1", "title": "D", "mb_release_id": "A", "mb_release_group_id": "rg"}
+    artist = {"name": "X"}
+
+    def _run_case(
+        *,
+        on_linked: int = 0,
+        pinned: bool = False,
+        files: list[tuple[str, str, bool, str | None]],
+    ) -> dict[str, Any]:
+        alb = {**album, "edition_pinned": pinned}
+        edition_albums: dict[str, dict[str, Any]] = {}
+        album_files: dict[str, dict[str, int]] = {}
+        for _ in range(on_linked):
+            tg._count_album_file(album_files, {"album": alb, "diffs": []})
+        for fid, rel, confirmed, source in files:
+            res = {
+                "album": alb,
+                "artist": artist,
+                "path": f"/m/x/{fid}.flac",
+                "diffs": [{"field": "musicbrainz_albumid", "current": rel, "proposed": "A"}],
+            }
+            tg._count_album_file(album_files, res)
+            tg._note_edition_hold(
+                edition_albums, res, ["musicbrainz_albumid"], confirmed, file_row={"id": fid, "source": source}
+            )
+        (finding,) = tg._finalize_edition_findings(edition_albums, album_files)
+        assert "_held_files" not in finding
+        return finding
+
+    # can_relink True with download file -> stray_file_ids includes confirmed download file
+    f_relink = _run_case(files=[("f1", "B", True, "download")])
+    assert f_relink["relink_release_id"] == "B"
+    assert f_relink["stray_file_ids"] == ["f1"]
+
+    # can_relink True with user file -> stray_file_ids == [] (no stray condition applies)
+    f_relink_user = _run_case(files=[("f1", "B", True, None)])
+    assert f_relink_user["relink_release_id"] == "B"
+    assert f_relink_user["stray_file_ids"] == []
+
+    # (a) on_linked >= 1
+    f_a = _run_case(on_linked=1, files=[("f1", "B", True, None), ("f2", "B", False, None)])
+    assert f_a["stray_file_ids"] == ["f1"]
+
+    # (b) len(ids) > 1 (held files disagree)
+    f_b = _run_case(files=[("f1", "B", True, None), ("f2", "C", True, None)])
+    assert f_b["stray_file_ids"] == ["f1", "f2"]
+
+    # (c) edition_pinned True
+    f_c = _run_case(pinned=True, files=[("f1", "B", True, None)])
+    assert f_c["stray_file_ids"] == ["f1"]
+
+    # (d) source == "download" when not relinkable (e.g. unconfirmed sibling prevents can_relink)
+    f_d = _run_case(files=[("f1", "B", True, "download"), ("f2", "B", False, None)])
+    assert f_d["relink_release_id"] is None
+    assert f_d["stray_file_ids"] == ["f1"]
+
+
+def test_review_held_download_file_not_retagged_after_rejected_relink(
+    db: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    p1 = _seed_tagged(db, tmp_path)
+    p2 = _add_second_track_file(db, p1.parent, idx=2)
+    db.conn.execute("UPDATE library_files SET source = 'download' WHERE id IN ('fl-1', 'fl-2')")
+    db.conn.commit()
+    _patch_heal(monkeypatch)
+    _heal_with_group(monkeypatch, ["different-group-only"])
+    _edit(p1, musicbrainz_albumid="other-release")
+    _edit(p2, title="Custom Review Title")
+
+    run = RunHandle()
+    run_self_heal(db, _cfg(), run)
+
+    assert _read(p1, "musicbrainz_albumid") == ["mbid-album-1"]
+    assert _read(p2, "title") == ["Custom Review Title"]
+    assert "strays_fixed=1" in (run.message or "")
