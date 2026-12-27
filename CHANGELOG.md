@@ -12,6 +12,7 @@ heading becomes the version and date.
 ## [Unreleased]
 
 ### Added
+- Each song's menu now has Rename file, Retag file and Delete file, which open the usual windows for just that song instead of the whole album.
 - The Discover taste map can travel back in time: on All time, drag the rail on the map's right edge to see your taste over any 12 months since your listening began, with genres and artists growing and fading as you go.
 - Artists have a popularity score from 0 to 100, based on ListenBrainz listeners and how many languages of Wikipedia cover them. It shows in the Tracks list, sorts, and drives the Popularity filter (Hidden gems, Known, Popular, Famous) and the smart collection popularity sort. Deezer fan counts are no longer used.
 - Tasks has a "Rebuild artist genres" task that replaces artist genres with MusicBrainz's official genres, most-voted first, and drops junk tags. Run the dry run first: Tasks shows how many artists would change, examples, and any smart collection affected. Artists with no MusicBrainz genres keep only the entries that are real genres. Artists with no genre at all get one from the genres on their MusicBrainz albums, the genre tags in your files, or Last.fm, in that order.
@@ -44,6 +45,7 @@ heading becomes the version and date.
 - Featured artists can now go in file names as "Song (feat. B)" with the new **Add to the title** naming option.
 
 ### Changed
+- Opening an album from Needs review, Wanted (Missing and Cutoff unmet) or an issue now shows it on top of the list. Fix it, close it, and you're back where you were with the list refreshed.
 - Your own listening settings (ListenBrainz, Last.fm, scrobbling on or off, Spotify history import and Recent Listens) moved to Account, for admins and users alike. Settings → Scrobbling now holds only the server-wide scrobbling settings, and each page links to the other.
 - The Tracks list shows up to three genres per artist, and every column title sorts. Clicking an artist photo or album cover opens its page; clicking anywhere else on the row opens or closes it.
 - Artists with no genre get one from MusicBrainz during the weekly Self-Heal, and new genres are always MusicBrainz's official genres instead of free-form tags.
@@ -54,6 +56,7 @@ heading becomes the version and date.
 - Library opens faster: the filter options and library totals are remembered until the library changes, the list loads before everything else, switching between Artists, Albums and Tracks shows the rows you had straight away, and the small covers in the Tracks list are a tenth of the size.
 
 ### Fixed
+- Edition items in Needs review no longer show a Dismiss folder button that did nothing; Dismiss file covers the album.
 - Retag and Self-Heal no longer swap the artist name in your files for an older credit when the MusicBrainz artist is the same and your files already use the name your library has for that artist (for example an artist who changed their name), so those albums stop landing in Needs review. Misspelled or different names still go to Needs review.
 - Library Self-Heal now fixes the tags on songs that clearly belong to the album's chosen edition (for example a downloaded single song, or a song Self-Heal itself moved when it merged two albums) instead of listing them in Needs review. Songs with a different title or artist, and your own complete copy of another edition, still go to Needs review.
 - Change edition, Apply match (single or bulk), linking an album to MusicBrainz, and Relink now fix the affected songs' tags right away instead of waiting for the weekly Self-Heal. Songs AcoustID says are a different song are left alone.
