@@ -54,9 +54,13 @@ heading becomes the version and date.
 - Library opens faster: the filter options and library totals are remembered until the library changes, the list loads before everything else, switching between Artists, Albums and Tracks shows the rows you had straight away, and the small covers in the Tracks list are a tenth of the size.
 
 ### Fixed
-- Library Self-Heal now fixes the tags on songs that clearly belong to the album's chosen edition (for example a downloaded single song, or a song moved in when two albums were merged) instead of listing them in Needs review. Your own complete copy of another edition still goes to Needs review.
-- Downloaded songs no longer get a guessed MusicBrainz release written into their tags, which later made them show up in Needs review as a different edition.
-- A single-song Soulseek search no longer takes a file from a live, acoustic, karaoke, instrumental or demo album when you asked for the studio song.
+- Library Self-Heal now fixes the tags on songs that clearly belong to the album's chosen edition (for example a downloaded single song, or a song Self-Heal itself moved when it merged two albums) instead of listing them in Needs review. Songs with a different title or artist, and your own complete copy of another edition, still go to Needs review.
+- Change edition, Apply match (single or bulk), linking an album to MusicBrainz, and Relink now fix the affected songs' tags right away instead of waiting for the weekly Self-Heal. Songs AcoustID says are a different song are left alone.
+- Downloaded songs no longer keep the uploader's MusicBrainz release, recording id or track count when they're filed under an album from another release, which later made them show up in Needs review. A song from the same album keeps its tags.
+- A single-song search no longer takes a live, acoustic, karaoke, instrumental or demo version when you asked for the studio song: Soulseek results from such folders are skipped, and a file that slips through is caught at import (by its title, album tag, folder or length), blocklisted and searched again. Asking for that version on purpose still works.
+- A wrong song or version from Soulseek is now deleted from the downloads folder when it's blocklisted and searched again, instead of being left behind. Torrents and hardlinked files are never touched.
+- A torrent held as the wrong version is no longer imported again on the next check, so it stays in seed cleanup and the song can be searched again.
+- When two albums share a title, imports now pick the full album over a single, and a linked album over an empty duplicate.
 - Security hardening from code scanning: artwork files can only be read and written inside their own folders, unexpected errors no longer show internal details in replies, concert service keys are kept out of the logs, and title and file-name patterns can no longer be slowed down by very long input.
 - The dry run of "Relink Deezer/iTunes ids" actually runs as a dry run (before, it could only be started as a real run).
 - Songs picked out of one torrent pack show their own size and progress in the queue instead of the whole pack's (qBittorrent), and their seeding line says the seeding is shared with the pack.
