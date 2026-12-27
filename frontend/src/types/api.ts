@@ -16341,6 +16341,8 @@ export interface components {
              * @default 200
              */
             limit: number;
+            /** Track Id */
+            track_id?: string | null;
         };
         /** RenamePreviewResponse */
         RenamePreviewResponse: {
@@ -16713,6 +16715,8 @@ export interface components {
              * @default 0
              */
             offset: number;
+            /** Track Id */
+            track_id?: string | null;
         };
         /** RetryFailedResponse */
         RetryFailedResponse: {

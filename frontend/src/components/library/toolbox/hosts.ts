@@ -146,4 +146,7 @@ export type ToolboxDialogKind =
   | 'exclude'
   | 'remove-exclusion'
   | 'report'
-  | 'view-report';
+  | 'view-report'
+  | 'rename-file'
+  | 'retag-file'
+  | 'delete-file';

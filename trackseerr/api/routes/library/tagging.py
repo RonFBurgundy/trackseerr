@@ -350,8 +350,13 @@ def rename_preview(
     media_settings = db.get_media_management_settings()
     caches: dict[str, dict[Any, Any]] = {}
 
-    if req.file_ids is not None:
-        preview_diffs = _preview_targeted_files(db, req.file_ids, media_settings, caches)
+    target_file_ids = req.file_ids
+    if target_file_ids is None and req.track_id:
+        track_file = db.get_library_file_for_track(req.track_id)
+        target_file_ids = [str(track_file["id"])] if track_file else []
+
+    if target_file_ids is not None:
+        preview_diffs = _preview_targeted_files(db, target_file_ids, media_settings, caches)
         _flag_collisions(preview_diffs)
         _attach_verification(db, preview_diffs)
         return {"items": preview_diffs, "total": len(preview_diffs), "truncated": False}
@@ -1031,7 +1036,10 @@ def retag_preview(  # noqa: C901, PLR0915
     limit = min(max(req.limit or 200, 1), 200)
     offset = max(req.offset or 0, 0)
 
-    if req.album_id:
+    if req.track_id:
+        single_track = db.get_library_track(req.track_id)
+        tracks = [single_track] if single_track else []
+    elif req.album_id:
         tracks = db.list_library_tracks(album_id=req.album_id, limit=limit, offset=offset)
     elif req.artist_id:
         tracks = db.list_library_tracks(artist_id=req.artist_id, limit=limit, offset=offset)

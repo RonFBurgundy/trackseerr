@@ -10,6 +10,8 @@ import { getQualityBadge } from './trackFormat';
 export interface DeleteFilesModalProps {
   isOpen: boolean;
   albumId: number | string | null;
+  /** Limit the window to this song's file (ticked at first). */
+  trackId?: number | string;
   onClose: () => void;
   /** Fires after the files went to the recycle bin. */
   onDeleted: () => void;
@@ -34,7 +36,7 @@ function trackLabel(track: TrackItem): string {
 }
 
 /** Pick which of an album's files go to the recycle bin (all ticked at first). Shared by the album card and window. */
-export const DeleteFilesModal: React.FC<DeleteFilesModalProps> = ({ isOpen, albumId, onClose, onDeleted, onToast }) => {
+export const DeleteFilesModal: React.FC<DeleteFilesModalProps> = ({ isOpen, albumId, trackId, onClose, onDeleted, onToast }) => {
   const { tracks, loading, error } = useAlbumTracks(isOpen ? albumId : null);
   const { busy, deleteFiles } = useAlbumDeleteFiles({ onToast });
   const [unticked, setUnticked] = useState<Set<string>>(new Set());
@@ -54,8 +56,12 @@ export const DeleteFilesModal: React.FC<DeleteFilesModalProps> = ({ isOpen, albu
 
   const rows = useMemo<FileRow[]>(
     () =>
-      tracks.flatMap((track) => (track.file && track.file.id ? [{ fileId: track.file.id, track }] : [])),
-    [tracks]
+      tracks.flatMap((track) =>
+        track.file && track.file.id && (trackId === undefined || String(track.id) === String(trackId))
+          ? [{ fileId: track.file.id, track }]
+          : []
+      ),
+    [tracks, trackId]
   );
   const selectedIds = useMemo(() => rows.map((r) => r.fileId).filter((id) => !unticked.has(id)), [rows, unticked]);
   const count = selectedIds.length;
@@ -132,7 +138,7 @@ export const DeleteFilesModal: React.FC<DeleteFilesModalProps> = ({ isOpen, albu
           )}
           {!loading && error && <p className="py-6 text-center text-sm text-[var(--status-error)]">{error}</p>}
           {!loading && !error && rows.length === 0 && (
-            <p className="py-6 text-center text-sm text-[var(--text-secondary)]">This album has no files.</p>
+            <p className="py-6 text-center text-sm text-[var(--text-secondary)]">{trackId === undefined ? 'This album has no files.' : 'This song has no file.'}</p>
           )}
           {!loading && !error && rows.length > 0 && (
             <>
