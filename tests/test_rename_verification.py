@@ -465,3 +465,23 @@ def test_run_verification_parallel_counts_all_files(lib: Database, tmp_path: Pat
     assert counts["verified"] == 10
     assert counts["errors"] == 0
     assert elapsed < 10 * 0.05
+
+
+def test_moving_file_updates_fingerprint_path(lib: Database, tmp_path: Path) -> None:
+    f = _file(lib, tmp_path)
+    fake = _fake_acoustid([(0.95, R1, "Song", "Artist")])
+    with patch.dict("sys.modules", {"acoustid": fake}):
+        rv.verify_file(lib, f, "k")
+
+    old_path = f["file_path"]
+    new_path = str(tmp_path / "moved" / "Song.flac")
+    updated = lib.repoint_library_files_under(old_path, new_path, str(tmp_path))
+    assert updated == 1
+
+    fp_row = lib.get_file_fingerprint(f["id"])
+    assert fp_row is not None
+    assert fp_row["file_path"] == new_path
+    track = lib.get_library_track(f["track_id"])
+    assert track is not None
+    verdict = rv.verdict_for(lib, fp_row, track, new_path)
+    assert verdict is not None and verdict["status"] == rv.VERIFIED

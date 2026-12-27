@@ -1002,3 +1002,71 @@ def test_same_song_verdict_not_confirmed_even_with_matching_tag(
     run = RunHandle()
     run_self_heal(db, _cfg(), run)
     assert _read(path, "musicbrainz_albumid") == ["other-release"]
+
+
+def test_moved_file_keeps_acoustid_confirmation(db: Database, tmp_path: Path) -> None:
+    from trackseerr.api.routes.library import tagging as tg
+    from trackseerr.rename_verification import VERIFIED, verdict_for
+
+    path = _seed_tagged(db, tmp_path)
+    f = db.get_library_file("fl-1")
+    t = db.get_library_track("trk-1")
+    assert f is not None and t is not None
+    st = path.stat()
+    db.upsert_file_fingerprint({
+        "file_id": "fl-1",
+        "file_path": str(tmp_path / "old-folder" / path.name),
+        "size_bytes": st.st_size,
+        "mtime_ns": st.st_mtime_ns,
+        "status": "ok",
+        "duration": 100.0,
+        "fingerprint": "fp",
+        "error": None,
+        "matches": [
+            {
+                "recording_id": t["mb_recording_id"],
+                "title": t["title"],
+                "artist": "Daft Punk",
+                "score": 0.99,
+            }
+        ],
+    })
+    fp_row = db.get_file_fingerprint("fl-1")
+    assert fp_row is not None
+    verdict = verdict_for(db, fp_row, t, str(path), current_size=f.get("size_bytes"))
+    assert verdict is not None and verdict["status"] == VERIFIED
+    assert tg._retag_confirmed(db, f, t, [], fp_row) is True
+
+
+def test_moved_file_size_changed_not_confirmed(db: Database, tmp_path: Path) -> None:
+    from trackseerr.api.routes.library import tagging as tg
+    from trackseerr.rename_verification import verdict_for
+
+    path = _seed_tagged(db, tmp_path)
+    f = db.get_library_file("fl-1")
+    t = db.get_library_track("trk-1")
+    assert f is not None and t is not None
+    t_no_rec = {**t, "mb_recording_id": None}
+    st = path.stat()
+    db.upsert_file_fingerprint({
+        "file_id": "fl-1",
+        "file_path": str(tmp_path / "old-folder" / path.name),
+        "size_bytes": st.st_size + 123,
+        "mtime_ns": st.st_mtime_ns,
+        "status": "ok",
+        "duration": 100.0,
+        "fingerprint": "fp",
+        "error": None,
+        "matches": [
+            {
+                "recording_id": t["mb_recording_id"],
+                "title": t["title"],
+                "artist": "Daft Punk",
+                "score": 0.99,
+            }
+        ],
+    })
+    fp_row = db.get_file_fingerprint("fl-1")
+    assert fp_row is not None
+    assert verdict_for(db, fp_row, t_no_rec, str(path), current_size=f.get("size_bytes")) is None
+    assert tg._retag_confirmed(db, f, t_no_rec, [], fp_row) is False

@@ -58,7 +58,7 @@ class FingerprintStoreMixin:
         with self._lock:
             rows = self.conn.execute(
                 f"""
-                SELECT {fp_cols}, f.track_id, f.file_path AS current_path, f.relative_path
+                SELECT {fp_cols}, f.track_id, f.file_path AS current_path, f.relative_path, f.size_bytes AS current_size
                 FROM file_fingerprints fp
                 JOIN library_files f ON f.id = fp.file_id
                 JOIN library_tracks t ON t.id = f.track_id

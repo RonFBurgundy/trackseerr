@@ -117,10 +117,19 @@ def _verdict_for_confirmed_song(
     return _verdict(UNKNOWN, None)
 
 
-def verdict_for(db: Any, fp_row: Optional[dict[str, Any]], track: dict[str, Any], current_path: str) -> Optional[dict[str, Any]]:
+def verdict_for(
+    db: Any,
+    fp_row: Optional[dict[str, Any]],
+    track: dict[str, Any],
+    current_path: str,
+    current_size: Optional[int] = None,
+) -> Optional[dict[str, Any]]:
     """Compares a cached fingerprint row with the linked track. None when there is no usable (current) row."""
-    if fp_row is None or fp_row.get("file_path") != current_path:
+    if fp_row is None:
         return None
+    if fp_row.get("file_path") != current_path:
+        if current_size is None or fp_row.get("size_bytes") != current_size:
+            return None
     matches = fp_row.get("matches") or []
     if fp_row.get("status") != "ok" or not matches:
         return _verdict(UNKNOWN, None)
@@ -255,7 +264,7 @@ def _verify_one(db: Any, file_id: str, api_key: str) -> Optional[dict[str, Any]]
     if fp_row.get("status") == "error":
         _bump(errors=1, done=1)
         return fp_row
-    verdict = verdict_for(db, fp_row, track, file_row["file_path"])
+    verdict = verdict_for(db, fp_row, track, file_row["file_path"], current_size=file_row.get("size_bytes"))
     counter = _VERDICT_COUNTER.get(verdict["status"] if verdict else UNKNOWN, "unknown")
     _bump(**{counter: 1, "done": 1, "cached": 1 if fp_row.get("cached") else 0})
     return fp_row

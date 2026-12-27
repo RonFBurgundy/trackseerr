@@ -2328,6 +2328,10 @@ class LibraryCatalogStoreMixin:
                 "UPDATE library_files SET file_path = ?, relative_path = ? WHERE id = ?",
                 updates,
             )
+            self.conn.executemany(
+                "UPDATE file_fingerprints SET file_path = ? WHERE file_id = ?",
+                [(new_path, fid) for new_path, _rel, fid in updates],
+            )
             self.conn.commit()
             return len(updates)
 
