@@ -1276,6 +1276,91 @@ def _retag_one_file(
         _record_retag_error(run, fid, f"Error retagging file '{fid}': {redact_text(str(exc))}")
 
 
+def _retag_eval_context(media_settings: dict[str, Any]) -> tuple[Path, bool, bool]:
+    root_folder_str = media_settings.get("root_folder_path") or "/music"
+    root_dir = Path(root_folder_str).resolve()
+    write_tags_enabled = bool(media_settings.get("write_audio_tags", True))
+    keep_hardlinks = str(media_settings.get("torrent_hardlink_tags") or "copy_and_tag") == "keep_hardlink"
+    return root_dir, write_tags_enabled, keep_hardlinks
+
+
+def _album_still_has_edition_diff(
+    db: Database,
+    album_id: str,
+    fields: set[str],
+    run: _RetagRun,
+    root_dir: Path,
+    write_tags_enabled: bool,
+    keep_hardlinks: bool,
+    artist_cache: dict[str, dict[str, Any]],
+    album_cache: dict[str, dict[str, Any]],
+    discs_cache: dict[str, int],
+) -> bool:
+    tracks = db.list_library_tracks(album_id=album_id, limit=10000)
+    if not tracks:
+        return True
+    for t in tracks:
+        f = db.get_library_file_for_track(str(t["id"]))
+        if not f:
+            continue
+        res = _evaluate_file_retag(
+            db=db,
+            t=t,
+            f=f,
+            root_dir=root_dir,
+            write_tags_enabled=write_tags_enabled,
+            keep_hardlinks=keep_hardlinks,
+            artist_cache=artist_cache,
+            album_cache=album_cache,
+            discs_cache=discs_cache,
+            media_settings=run.media_settings,
+            enricher=run.enricher,
+            edition_cache=run.edition_cache,
+            name_cache=run.name_cache,
+        )
+        if not res or res.get("skipped_reason"):
+            return True
+        if any(d.get("field") in fields for d in (res.get("diffs") or [])):
+            return True
+    return False
+
+
+def _clear_fixed_edition_findings(db: Database, album_ids: set[str], run: _RetagRun) -> None:
+    if not album_ids:
+        return
+    try:
+        root_dir, write_tags_enabled, keep_hardlinks = _retag_eval_context(run.media_settings)
+        artist_cache: dict[str, dict[str, Any]] = {}
+        album_cache: dict[str, dict[str, Any]] = {}
+        discs_cache: dict[str, int] = {}
+
+        for album_id in album_ids:
+            finding = db.get_library_health_finding_by_group("edition_mismatch", f"album:{album_id}")
+            if not finding:
+                continue
+            detail = finding.get("detail") or {}
+            fields = set(detail.get("fields") or [])
+            if not fields:
+                continue
+            if _album_still_has_edition_diff(
+                db,
+                album_id,
+                fields,
+                run,
+                root_dir,
+                write_tags_enabled,
+                keep_hardlinks,
+                artist_cache,
+                album_cache,
+                discs_cache,
+            ):
+                continue
+            db.delete_library_health_finding_by_path(finding["path"], kind="edition_mismatch")
+            logger.info("Retag fixed album %s; cleared its edition finding", album_id)
+    except (sqlite3.Error, OSError, ValueError) as exc:
+        logger.warning("Failed to clear fixed edition findings after retag: %s", safe_exc(exc))
+
+
 def _finish_retag(
     run: _RetagRun,
     run_handle: Optional[Any] = None,
@@ -1292,6 +1377,7 @@ def _finish_retag(
         )
 
     if run.retagged_count > 0:
+        _clear_fixed_edition_findings(run.db, set(run.album_retagged_files), run)
         paths = [p for files in run.album_retagged_files.values() for p in files]
         request_library_refresh(
             as_media_server(run.plex_client),
@@ -1623,7 +1709,7 @@ def retag_library(
         log_blocked("library retag")
         return _empty_retag_summary(safe_only)
     media_settings = db.get_media_management_settings()
-    write_tags_enabled = bool(media_settings.get("write_audio_tags", True))
+    root_dir, write_tags_enabled, keep_hardlinks = _retag_eval_context(media_settings)
     if not write_tags_enabled:
         logger.info("write_audio_tags disabled in media management settings; skipping library retag")
         return _empty_retag_summary(safe_only)
@@ -1632,10 +1718,6 @@ def retag_library(
     if on_progress is not None:
         total = db.count_library_files_with_track()
         on_progress(0, total)
-
-    root_folder_str = media_settings.get("root_folder_path") or "/music"
-    root_dir = Path(root_folder_str).resolve()
-    keep_hardlinks = str(media_settings.get("torrent_hardlink_tags") or "copy_and_tag") == "keep_hardlink"
 
     artist_cache: dict[str, dict[str, Any]] = {}
     album_cache: dict[str, dict[str, Any]] = {}
