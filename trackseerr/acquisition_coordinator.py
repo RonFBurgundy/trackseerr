@@ -45,6 +45,7 @@ from trackseerr.item_history import (
     trigger_kwargs,
 )
 from trackseerr.library_manager import MODE_NATIVE, ModeChanged, work_guard
+from trackseerr.media_servers.song_scoring import version_words
 from trackseerr import slskd_reconnect
 from trackseerr.read_only import ReadOnlyBlocked, is_read_only, log_blocked
 from trackseerr.redaction import redact_text
@@ -120,6 +121,47 @@ def _length_mismatch(
     return f"length {actual}s vs expected {expected:.0f}s"
 
 
+_FOLDER_VERSION_WORDS = frozenset(
+    {"live", "unplugged", "acoustic", "karaoke", "instrumental", "acapella", "cappella", "demo"}
+)
+
+
+def _folder_version_mismatch(
+    cand: AcquisitionSearchResult, wanted_title: Optional[str], wanted_album: Optional[str]
+) -> Optional[str]:
+    """Reason a Soulseek track's parent folder is a live/acoustic/etc. release not requested, else ``None``."""
+    if cand.source != "slskd" or cand.item_type != "track" or not wanted_title:
+        return None
+    filename = str((cand.extra or {}).get("filename") or "")
+    parts = [p for p in filename.replace("\\", "/").split("/") if p]
+    if len(parts) < 2:
+        return None
+    folder = parts[-2]
+    folder_words = [w for w in version_words(folder) if w in _FOLDER_VERSION_WORDS]
+    if not folder_words:
+        return None
+    wanted_words = set(version_words(f"{wanted_title or ''} {wanted_album or ''}"))
+    for word in folder_words:
+        if word not in wanted_words:
+            return f"folder '{folder}' is a {word} release"
+    return None
+
+
+def _wanted_track_album(db: Any, track_id: Optional[str]) -> Optional[str]:
+    """Return the library album title for ``track_id``, or ``None`` if unavailable."""
+    if not track_id or db is None:
+        return None
+    try:
+        lib_track = db.get_library_track(str(track_id))
+        if lib_track and lib_track.get("album_id"):
+            lib_album = db.get_library_album(str(lib_track["album_id"]))
+            if lib_album:
+                return lib_album.get("title")
+    except sqlite3.Error as e:
+        logger.warning("Could not load album for track %s: %s", track_id, e)
+    return None
+
+
 def _slskd_kind_mismatch(cand: AcquisitionSearchResult, item_type: Optional[str]) -> bool:
     """True when a Soulseek result is the wrong kind: album requests take folders, everything else takes files."""
     if cand.protocol != "slskd":
@@ -162,11 +204,18 @@ def _skip_reason(
     item_type: Optional[str],
     duration: Optional[DurationInfo],
     tracks: list[tuple[int, int, str]],
+    wanted_title: Optional[str] = None,
+    wanted_album: Optional[str] = None,
 ) -> Optional[str]:
     """Why a Soulseek candidate must be skipped (wrong kind, folder off the tracklist, wrong length), else ``None``."""
     if _slskd_kind_mismatch(cand, item_type):
         return f"{cand.item_type} result does not fit a {item_type or 'track'} request"
-    return _folder_mismatch(cand, tracks, duration) or _length_mismatch(cand, duration, item_type)
+    reason = _folder_mismatch(cand, tracks, duration) or _length_mismatch(cand, duration, item_type)
+    if reason:
+        return reason
+    if item_type == "track":
+        return _folder_version_mismatch(cand, wanted_title, wanted_album)
+    return None
 
 
 def candidate_rank(
@@ -425,12 +474,14 @@ def _record_valid_dropped(
     tracks: list[tuple[int, int, str]],
     eval_dropped: set[str],
     dropped: set[str] | None,
+    wanted_title: Optional[str] = None,
+    wanted_album: Optional[str] = None,
 ) -> None:
     """Records relevant dropped candidates that also pass kind/folder/duration skip checks."""
     if not dropped_candidates:
         return
     for cand in dropped_candidates:
-        if _skip_reason(cand, item_type, duration, tracks):
+        if _skip_reason(cand, item_type, duration, tracks, wanted_title, wanted_album):
             continue
         _record_dropped_source(eval_dropped, cand)
         _record_dropped_source(dropped, cand)
@@ -1628,6 +1679,7 @@ class AcquisitionCoordinator:
             if item_type == "track" and db is not None
             else None
         )
+        wanted_album = _wanted_track_album(db, track_id) if item_type == "track" else None
         tracks: list[tuple[int, int, str]] = []
         if item_type == "album" and album_id and db is not None:
             try:
@@ -1636,10 +1688,12 @@ class AcquisitionCoordinator:
                 logger.warning("Could not load tracklist for album %s: %s", album_id, e)
         ranked: list[tuple[AcquisitionSearchResult, EvaluationResult]] = []
         eval_dropped: set[str] = set(dropped) if dropped else set()
-        _record_valid_dropped(dropped_candidates, item_type, duration, tracks, eval_dropped, dropped)
+        _record_valid_dropped(
+            dropped_candidates, item_type, duration, tracks, eval_dropped, dropped, wanted_title, wanted_album
+        )
 
         for candidate in candidates:
-            skip = _skip_reason(candidate, item_type, duration, tracks)
+            skip = _skip_reason(candidate, item_type, duration, tracks, wanted_title, wanted_album)
             if skip:
                 if _slskd_kind_mismatch(candidate, item_type):
                     logger.debug("Skipping Soulseek result '%s': %s", candidate.title, skip)
