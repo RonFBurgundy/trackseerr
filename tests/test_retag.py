@@ -1951,3 +1951,83 @@ def test_retag_mp3_v23_second_preview_empty(
     p2 = client.post("/api/library/retag/preview", json={"album_id": "alb-1"}, headers=admin_headers)
     assert p2.status_code == 200
     assert p2.json() == []
+
+
+# ---------------------------------------------------------------------------
+# Single-song scope (track_id)
+# ---------------------------------------------------------------------------
+
+
+def _add_second_track(test_db: Database, music_dir: Path) -> None:
+    second = music_dir / "02 - Second.flac"
+    _create_minimal_flac(second)
+    test_db.upsert_library_track({
+        "id": "trk-2", "album_id": "alb-1", "artist_id": "art-1",
+        "title": "Second", "track_number": 2, "disc_number": 1, "monitored": True,
+    })
+    test_db.upsert_library_file({
+        "id": "fl-2", "track_id": "trk-2", "file_path": str(second),
+        "relative_path": "02 - Second.flac", "codec": "FLAC",
+    })
+
+
+def test_retag_preview_track_id_returns_only_that_song(
+    app_and_client, test_db: Database, test_config: Config, seeded_users, tmp_path: Path
+):
+    app, client = app_and_client
+    headers = _auth_headers(seeded_users["admin"], test_db, test_config)
+    music_dir = tmp_path / "music"
+    _setup_library_track(test_db, music_dir, initial_tags={"artist": "Old", "title": "Wrong"})
+    _add_second_track(test_db, music_dir)
+
+    both = client.post("/api/library/retag/preview", json={"album_id": "alb-1"}, headers=headers)
+    assert {i["file_id"] for i in both.json()} == {"fl-1", "fl-2"}
+
+    resp = client.post(
+        "/api/library/retag/preview",
+        json={"album_id": "alb-1", "track_id": "trk-2"},
+        headers=headers,
+    )
+    assert resp.status_code == 200
+    assert [i["file_id"] for i in resp.json()] == ["fl-2"]
+
+
+def test_retag_preview_unknown_track_id_is_empty(
+    app_and_client, test_db: Database, test_config: Config, seeded_users, tmp_path: Path
+):
+    app, client = app_and_client
+    headers = _auth_headers(seeded_users["admin"], test_db, test_config)
+    _setup_library_track(test_db, tmp_path / "music", initial_tags={"artist": "Old"})
+
+    resp = client.post("/api/library/retag/preview", json={"track_id": "nope"}, headers=headers)
+    assert resp.status_code == 200
+    assert resp.json() == []
+
+
+def test_rename_preview_track_id_returns_only_that_song(
+    app_and_client, test_db: Database, test_config: Config, seeded_users, tmp_path: Path
+):
+    app, client = app_and_client
+    headers = _auth_headers(seeded_users["admin"], test_db, test_config)
+    music_dir = tmp_path / "music"
+    _setup_library_track(test_db, music_dir, initial_tags={"artist": "Old"})
+    _add_second_track(test_db, music_dir)
+
+    resp = client.post("/api/library/rename/preview", json={"track_id": "trk-2"}, headers=headers)
+    assert resp.status_code == 200
+    body = resp.json()
+    assert [i["file_id"] for i in body["items"]] == ["fl-2"]
+    assert body["total"] == 1
+    assert body["truncated"] is False
+
+
+def test_rename_preview_unknown_track_id_is_empty(
+    app_and_client, test_db: Database, test_config: Config, seeded_users, tmp_path: Path
+):
+    app, client = app_and_client
+    headers = _auth_headers(seeded_users["admin"], test_db, test_config)
+    _setup_library_track(test_db, tmp_path / "music", initial_tags={"artist": "Old"})
+
+    resp = client.post("/api/library/rename/preview", json={"track_id": "nope"}, headers=headers)
+    assert resp.status_code == 200
+    assert resp.json() == {"items": [], "total": 0, "truncated": False}

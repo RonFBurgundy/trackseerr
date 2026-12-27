@@ -131,6 +131,9 @@ export type ArtistToolId =
 export type TrackToolId =
   | 'monitored'
   | 'manual-search'
+  | 'rename-file'
+  | 'retag-file'
+  | 'delete-file'
   | 'history'
   | 'report'
   | 'exclude'
@@ -663,6 +666,11 @@ export function trackArtistName(track: TrackItem, host: TrackToolboxHost): strin
   return host.parent?.artistName || track.artist_name || 'Unknown Artist';
 }
 
+/** The file tools need a file to act on. */
+function songFileEnabled(track: TrackItem): ToolEnabled {
+  return track.has_file || track.file ? { disabled: false } : { disabled: true, reason: 'This song has no file' };
+}
+
 /** Every song tool, in menu order within each section. */
 export const TRACK_TOOLS: readonly TrackToolDef[] = [
   {
@@ -701,6 +709,45 @@ export const TRACK_TOOLS: readonly TrackToolDef[] = [
     destructive: false,
     view: () => ({ title: 'Search indexers and pick a release' }),
     act: { kind: 'dialog', dialog: 'manual-search' },
+  },
+  {
+    id: 'rename-file',
+    entity: 'track',
+    section: 'files',
+    label: 'Rename file…',
+    icon: <FileText className={ICON} />,
+    adminOnly: true,
+    nativeOnly: true,
+    destructive: false,
+    isEnabled: songFileEnabled,
+    view: () => ({ title: 'Rename this song\'s file based on the naming pattern' }),
+    act: { kind: 'dialog', dialog: 'rename-file' },
+  },
+  {
+    id: 'retag-file',
+    entity: 'track',
+    section: 'files',
+    label: 'Retag file…',
+    icon: <Tag className={ICON} />,
+    adminOnly: true,
+    nativeOnly: true,
+    destructive: false,
+    isEnabled: songFileEnabled,
+    view: () => ({ title: 'Retag this song\'s file' }),
+    act: { kind: 'dialog', dialog: 'retag-file' },
+  },
+  {
+    id: 'delete-file',
+    entity: 'track',
+    section: 'files',
+    label: 'Delete file…',
+    icon: <Trash2 className={`${ICON} text-red-400`} />,
+    adminOnly: true,
+    nativeOnly: true,
+    destructive: true,
+    isEnabled: songFileEnabled,
+    view: () => ({ title: 'Move this song\'s file to the recycle bin' }),
+    act: { kind: 'dialog', dialog: 'delete-file' },
   },
   {
     id: 'history',

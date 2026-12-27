@@ -14,6 +14,7 @@ const isMismatch = (item: RenamePreviewItem): boolean => item.verification?.stat
 export interface UseRenamePreviewOptions {
   artistId?: string | null;
   albumId?: string | null;
+  trackId?: string | null;
   enabled?: boolean;
 }
 
@@ -55,6 +56,7 @@ export interface UseRenamePreviewReturn {
 export function useRenamePreview({
   artistId,
   albumId,
+  trackId,
   enabled = true,
 }: UseRenamePreviewOptions): UseRenamePreviewReturn {
   const [allPreviewItems, setAllPreviewItems] = useState<RenamePreviewItem[]>([]);
@@ -84,6 +86,7 @@ export function useRenamePreview({
       const data = await getRenamePreview({
         artist_id: artistId ?? undefined,
         album_id: albumId ?? undefined,
+        track_id: trackId ?? undefined,
         limit: 5000,
       });
       setAllPreviewItems(data.items);
@@ -107,7 +110,7 @@ export function useRenamePreview({
       await safetyPromise;
       setLoading(false);
     }
-  }, [artistId, albumId, enabled]);
+  }, [artistId, albumId, trackId, enabled]);
 
   useEffect(() => {
     void reload();
