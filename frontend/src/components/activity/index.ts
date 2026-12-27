@@ -6,4 +6,5 @@ export * from './ActivityBlocklistPanel';
 export * from './ActivityExclusionsPanel';
 export * from './ActivitySearchesPanel';
 export * from './NeedsReviewPanel';
+export * from './NeedsReviewAlbumOverlay';
 export * from './ReviewSlskdChallenges';

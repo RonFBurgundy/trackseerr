@@ -1,0 +1,112 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  AlbumDetailModal,
+  RenameModal,
+  RetagModal,
+  type RenameScope,
+  type RetagScope,
+} from '@/components/library';
+import { ManualImportModal } from '@/components/manualImport';
+import { errorMessage } from '@/services/apiClient';
+import { getAlbumDetail } from '@/services/libraryService';
+import { useLibraryManager } from '@/hooks/useLibraryManager';
+import type { UseIssuesReturn } from '@/hooks/useIssues';
+import type { Navigate } from '@/hooks/useAppRoute';
+import type { AlbumItem } from '@/types/models';
+import type { ManualImportScope } from '@/types/manualImport';
+
+export interface NeedsReviewAlbumOverlayProps {
+  /** Album to show; null keeps everything closed. */
+  albumId: string | null;
+  issuesHook: UseIssuesReturn;
+  onToggleTrackMonitored: (trackId: number | string, monitored: boolean) => Promise<void>;
+  onToast: (msg: string, tone?: 'ok' | 'error') => void;
+  /** Deliberate jumps out of Needs review (artist page, a different album). */
+  onNavigate: Navigate;
+  /** The album modal was dismissed. */
+  onClose: () => void;
+  /** A tool changed files or the album, so the findings list must reload. */
+  onChanged: () => void;
+}
+
+/**
+ * The library's album modal, opened on top of Needs review. Rename, Retag and Manual import are the same
+ * components Library uses; the list underneath stays mounted so scroll position survives.
+ */
+export const NeedsReviewAlbumOverlay: React.FC<NeedsReviewAlbumOverlayProps> = ({
+  albumId,
+  issuesHook,
+  onToggleTrackMonitored,
+  onToast,
+  onNavigate,
+  onClose,
+  onChanged,
+}) => {
+  const [album, setAlbum] = useState<AlbumItem | null>(null);
+  const [importScope, setImportScope] = useState<ManualImportScope | null>(null);
+  const [renameScope, setRenameScope] = useState<RenameScope | null>(null);
+  const [retagScope, setRetagScope] = useState<RetagScope | null>(null);
+  // Needs review is admin-only, so the manager status is always requested.
+  const manager = useLibraryManager(true);
+  const lidarrMode = manager.state?.mode === 'lidarr';
+
+  useEffect(() => {
+    if (albumId === null) {
+      setAlbum(null);
+      return undefined;
+    }
+    let cancelled = false;
+    getAlbumDetail(albumId)
+      .then((detail) => {
+        if (!cancelled) setAlbum(detail);
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        onToast(errorMessage(err, 'Album not found'), 'error');
+        onClose();
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [albumId, onToast, onClose]);
+
+  const toolDone = useCallback(
+    (message: string): void => {
+      onToast(message);
+      onChanged();
+    },
+    [onToast, onChanged]
+  );
+
+  const goToArtist = useCallback(
+    (artistId: number | string): void => onNavigate({ tab: 'library', sub: 'artists', detail: { artistId: String(artistId) } }),
+    [onNavigate]
+  );
+
+  return (
+    <>
+      <AlbumDetailModal
+        album={albumId === null ? null : album}
+        isAdmin
+        issuesHook={issuesHook}
+        canCollect={!lidarrMode}
+        lidarrMode={lidarrMode}
+        onClose={onClose}
+        onGoToArtist={goToArtist}
+        onImportFiles={(a) => setImportScope({ kind: 'album', albumId: String(a.id), title: a.title ?? '' })}
+        onRenameFiles={(a) => setRenameScope({ albumId: String(a.id), albumTitle: a.title || undefined })}
+        onRetagFiles={(a) => setRetagScope({ albumId: String(a.id), albumTitle: a.title || undefined })}
+        onToggleTrackMonitored={onToggleTrackMonitored}
+        onAlbumUpdated={(updated) => {
+          setAlbum(updated);
+          onChanged();
+        }}
+        onToast={onToast}
+        onOpenAlbum={(id) => onNavigate({ tab: 'library', sub: 'albums', detail: { albumId: id } })}
+      />
+      <ManualImportModal scope={importScope} onClose={() => setImportScope(null)} onImported={() => toolDone('Files imported')} />
+      <RenameModal scope={renameScope} onClose={() => setRenameScope(null)} onRenamed={() => toolDone('Files renamed')} />
+      <RetagModal scope={retagScope} onClose={() => setRetagScope(null)} onRetagged={() => toolDone('Files retagged')} />
+    </>
+  );
+};
