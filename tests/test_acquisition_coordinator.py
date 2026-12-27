@@ -1718,6 +1718,48 @@ def test_folder_version_mismatch_unit():
     assert _folder_version_mismatch(tor, "Song", "Studio") is None
 
 
+def test_folder_guard_disc_subfolder_under_live_album():
+    from trackseerr.acquisition_coordinator import _folder_version_mismatch
+
+    cand = _slsk_with_filename(
+        "disc1", "user/music/Artist/Here I Am_ Live from the Listening Room/CD1/20 Song.flac"
+    )
+    assert _folder_version_mismatch(cand, "Song", "Here I Am") is not None
+
+
+def test_folder_guard_runs_for_request_without_track_id(test_db):
+    live = _slsk_with_filename("live", "user/music/Band/Live at Red Rocks/20 Song.flac")
+    studio = _slsk_with_filename("studio", "user/music/Band/Studio Album/01 Song.flac")
+    ranked = AcquisitionCoordinator().evaluate_and_rank(
+        [live, studio],
+        _slsk_profile(),
+        db=test_db,
+        track_id=None,
+        item_type="track",
+        wanted_title_hint="Song",
+        wanted_album_hint="Studio Album",
+        wanted_artist="Band",
+    )
+    assert _ids(ranked) == ["studio"]
+
+
+def test_folder_guard_band_named_live():
+    from trackseerr.acquisition_coordinator import _folder_version_mismatch
+
+    cand = _slsk_with_filename("live_band", "user/music/Live/01 Lightning Crashes.flac")
+    assert _folder_version_mismatch(cand, "Lightning Crashes", "Throwing Copper", wanted_artist="Live") is None
+
+
+def test_folder_guard_studio_album_live_through_this_unknown_album():
+    from trackseerr.acquisition_coordinator import _folder_version_mismatch
+
+    studio_cand = _slsk_with_filename("hole", "user/music/Hole/Live Through This/01 Violet.flac")
+    assert _folder_version_mismatch(studio_cand, "Violet", None, wanted_artist="Hole") is None
+
+    live_cand = _slsk_with_filename("reading", "user/music/Hole/Live at Reading/01 Violet.flac")
+    assert _folder_version_mismatch(live_cand, "Violet", None, wanted_artist="Hole") is not None
+
+
 def test_length_check_skipped_for_estimated_or_album(test_db):
     from trackseerr.decision_engine import DurationInfo
 
