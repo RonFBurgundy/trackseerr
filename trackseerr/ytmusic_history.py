@@ -14,6 +14,7 @@ from typing import Any, Optional
 from urllib.parse import parse_qs, urlparse
 
 from trackseerr import spotify_history
+from trackseerr.storage_common import clean_library_name
 from trackseerr.spotify_history import ParsedHistory, Play
 
 SOURCE = spotify_history.YTMUSIC_SOURCE
@@ -58,7 +59,9 @@ _TRAILING_TAG = re.compile(
     re.IGNORECASE,
 )
 _TOPIC_SUFFIX = " - Topic"
-_SPLIT_DASHES = (" - ", " – ")
+_SPLIT_DASHES = (" - ", " – ", " — ")
+_PIPE_SEPARATORS = (" || ", " | ")
+_QUOTE_PAIRS = (("\"", "\""), ("\u201c", "\u201d"), ("'", "'"))
 
 
 def is_takeout_history(rows: list[Any]) -> bool:
@@ -184,15 +187,55 @@ def _split_artist_title(title: str) -> Optional[tuple[str, str]]:
     return (left, right) if left and right else None
 
 
+def _channel_artist(channel: str) -> str:
+    """The channel name with a trailing "VEVO" removed."""
+    if channel.upper().endswith("VEVO") and len(channel) > 4:
+        return channel[:-4].strip()
+    return channel
+
+
+def _same_name(a: str, b: str) -> bool:
+    folded = clean_library_name(a)
+    return bool(folded) and folded == clean_library_name(b)
+
+
+def _pipe_split(channel: str, title: str) -> Optional[tuple[str, str]]:
+    """Split "Channel || Title" only when the left side is the channel (pipes also appear inside real titles)."""
+    for sep in _PIPE_SEPARATORS:
+        left, found, right = title.partition(sep)
+        if found and right.strip() and _same_name(left, channel):
+            return left.strip(), right.strip()
+    return None
+
+
+def _unquote(title: str) -> str:
+    for opening, closing in _QUOTE_PAIRS:
+        if len(title) > 2 and title.startswith(opening) and title.endswith(closing):
+            return title[1:-1].strip()
+    return title
+
+
+def _split_for_channel(channel: str, title: str) -> Optional[tuple[str, str]]:
+    base = _channel_artist(channel)
+    piped = _pipe_split(base, title)
+    if piped is not None:
+        return piped
+    split = _split_artist_title(title)
+    if split is None:
+        return None
+    left, right = split
+    if _same_name(right, base) and not _same_name(left, base):
+        return right, left
+    return split
+
+
 def _artist_and_title(channel: str, title: str) -> tuple[str, str]:
     if channel.endswith(_TOPIC_SUFFIX):
         return channel[: -len(_TOPIC_SUFFIX)].strip(), title
-    split = _split_artist_title(title)
+    split = _split_for_channel(channel, title)
     if split is not None:
-        return split
-    if channel.upper().endswith("VEVO") and len(channel) > 4:
-        return channel[:-4].strip(), title
-    return channel, title
+        return split[0], _unquote(split[1])
+    return _channel_artist(channel), _unquote(title)
 
 
 def _candidate_rows(rows: list[Any], out: ParsedHistory) -> list[tuple[dict[str, Any], str, str]]:

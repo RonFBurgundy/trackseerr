@@ -129,6 +129,32 @@ def test_stacked_tags_and_en_dash_split(tmp_path: Path) -> None:
     assert (play.artist, play.title) == ("Artist", "Name")
 
 
+def test_split_swaps_when_channel_is_right_side(tmp_path: Path) -> None:
+    play = _one(tmp_path, _entry("MAKEherSAY - Connor Gilbert", "Connor Gilbert"))
+    assert (play.artist, play.title) == ("Connor Gilbert", "MAKEherSAY")
+    other = _one(tmp_path, _entry("ASHS - 3AM (lyrics)", "MrSuicideSheep"))
+    assert (other.artist, other.title) == ("ASHS", "3AM")
+
+
+def test_em_dash_split(tmp_path: Path) -> None:
+    play = _one(tmp_path, _entry("L'Impératrice \u2014 SONATE PACIFIQUE", "L'Impératrice"))
+    assert (play.artist, play.title) == ("L'Impératrice", "SONATE PACIFIQUE")
+
+
+def test_pipe_split_only_when_left_is_channel(tmp_path: Path) -> None:
+    play = _one(tmp_path, _entry("Great Mountain Fire || CAROLINE [OFFICIAL VIDEO]", "Great Mountain Fire"))
+    assert (play.artist, play.title) == ("Great Mountain Fire", "CAROLINE")
+    grease = _one(tmp_path, _entry("Summer Nights | Grease | CLIP", "Paramount Movies"))
+    assert (grease.artist, grease.title) == ("Paramount Movies", "Summer Nights | Grease | CLIP")
+
+
+def test_surrounding_quotes_removed(tmp_path: Path) -> None:
+    play = _one(tmp_path, _entry('Deca - "Mammon\'s Mantra"', "Deca Music"))
+    assert (play.artist, play.title) == ("Deca", "Mammon's Mantra")
+    curly = _one(tmp_path, _entry("Deca - \u201cMammon\u2019s Mantra\u201d", "Deca Music"))
+    assert curly.title == "Mammon\u2019s Mantra"
+
+
 def test_vevo_fallback_when_no_split(tmp_path: Path) -> None:
     play = _one(tmp_path, _entry("Shake It Off", "TaylorSwiftVEVO"))
     assert (play.artist, play.title) == ("TaylorSwift", "Shake It Off")
