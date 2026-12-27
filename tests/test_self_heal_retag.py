@@ -118,7 +118,7 @@ def test_unconfirmed_file_not_written(db: Database, tmp_path: Path) -> None:
 
 def test_review_change_not_written(db: Database, tmp_path: Path) -> None:
     path = _seed_tagged(db, tmp_path)
-    _edit(path, artist="Someone Else", musicbrainz_artistid=None, originaldate=None, originalyear=None)
+    _edit(path, artist="Someone Else", originaldate=None, originalyear=None)
 
     res = retag_library(db, safe_only=True)
 
