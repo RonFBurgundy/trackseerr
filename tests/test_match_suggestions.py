@@ -495,7 +495,7 @@ def test_apply_match_route_retags_final_album(app_and_client, test_db, test_conf
     calls: list[str] = []
     monkeypatch.setattr(
         "trackseerr.api.routes.library.albums.retag_album_files_in_background",
-        lambda _db, aid: calls.append(aid),
+        lambda _db, aid, **_kw: calls.append(aid),
     )
     payload = {
         "release_group": {"id": "rg-hits", "title": "Hits", "primary_type": "Album", "is_various": False},
@@ -514,11 +514,11 @@ def test_auto_match_does_not_retag(db: Database, tmp_path: Path, monkeypatch) ->
     calls: list[str] = []
     monkeypatch.setattr(
         "trackseerr.api.routes.library.albums.retag_album_files_in_background",
-        lambda _db, aid: calls.append(aid),
+        lambda _db, aid, **_kw: calls.append(aid),
     )
     monkeypatch.setattr(
         "trackseerr.api.routes.library.tagging.retag_album_files_in_background",
-        lambda _db, aid: calls.append(aid),
+        lambda _db, aid, **_kw: calls.append(aid),
     )
     match_suggestions.auto_match_unlinked(db, enricher)
     assert calls == []
@@ -635,3 +635,185 @@ def test_suggest_matches_still_lists_compilations_for_find_match(db: Database, t
     res = suggest_matches(db, enricher, "alb-one")
 
     assert [c["id"] for c in res["candidates"]] == ["rg-now44"]
+
+
+def test_apply_match_conflict_no_retag(
+    app_and_client, test_db, test_config, seeded_users, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:  # noqa: F811
+    app, client = app_and_client
+    admin_h = _auth_headers(seeded_users["admin"], test_db, test_config)
+    _seed_album(test_db, tmp_path, "alb-un", "Hits", [{"num": 1, "title": "Could I Be In Love", "rec_id": None}])
+    _seed_album(
+        test_db, tmp_path, "alb-home", "Hits", [{"num": 1, "title": "Could I Be In Love", "rec_id": "rec-bob"}],
+        rg_id="rg-hits",
+    )
+    enricher = _enricher(rg_tracks={"rg-hits": HITS_TRACKS})
+    app.dependency_overrides[get_mbid_enricher] = lambda: enricher
+
+    album_calls: list[str] = []
+    file_calls: list[list[str]] = []
+    monkeypatch.setattr(
+        "trackseerr.api.routes.library.albums.retag_album_files_in_background",
+        lambda _db, aid, **_kw: album_calls.append(aid),
+    )
+    monkeypatch.setattr(
+        "trackseerr.api.routes.library.albums.retag_files_in_background",
+        lambda _db, fids, **_kw: file_calls.append(list(fids)),
+    )
+
+    payload = {
+        "release_group": {"id": "rg-hits", "title": "Hits", "primary_type": "Album", "is_various": False},
+        "track_recordings": {"alb-un-1": "rec-bob"},
+    }
+    res = client.post("/api/library/musicbrainz/unlinked/alb-un/apply", json=payload, headers=admin_h)
+    assert res.status_code == 200
+    assert res.json() == {"album_id": "alb-un", "merged": False, "conflict": True}
+    assert album_calls == []
+    assert file_calls == []
+
+
+def test_apply_match_merge_retags_only_source_files(
+    app_and_client, test_db, test_config, seeded_users, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:  # noqa: F811
+    app, client = app_and_client
+    admin_h = _auth_headers(seeded_users["admin"], test_db, test_config)
+    _seed_album(
+        test_db, tmp_path, "alb-home", "Hits",
+        [
+            {"num": 1, "title": "Could I Be In Love", "rec_id": "rec-bob", "file": True},
+            {"num": 2, "title": "Jamming", "rec_id": "rec-jam", "file": False},
+        ],
+        rg_id="rg-hits",
+    )
+    _seed_album(
+        test_db, tmp_path, "alb-un", "Hits",
+        [{"num": 2, "title": "Jamming", "rec_id": None, "file": True}],
+    )
+    enricher = _enricher(rg_tracks={"rg-hits": HITS_TRACKS})
+    app.dependency_overrides[get_mbid_enricher] = lambda: enricher
+
+    album_calls: list[str] = []
+    file_calls: list[list[str]] = []
+    monkeypatch.setattr(
+        "trackseerr.api.routes.library.albums.retag_album_files_in_background",
+        lambda _db, aid, **_kw: album_calls.append(aid),
+    )
+    monkeypatch.setattr(
+        "trackseerr.api.routes.library.albums.retag_files_in_background",
+        lambda _db, fids, **_kw: file_calls.append(list(fids)),
+    )
+
+    payload = {
+        "release_group": {"id": "rg-hits", "title": "Hits", "primary_type": "Album", "is_various": False},
+        "track_recordings": {"alb-un-2": "rec-jam"},
+    }
+    res = client.post("/api/library/musicbrainz/unlinked/alb-un/apply", json=payload, headers=admin_h)
+    assert res.status_code == 200
+    assert res.json() == {"album_id": "alb-home", "merged": True, "conflict": False}
+    assert album_calls == []
+    assert file_calls == [["file-alb-un-2"]]
+
+
+def test_bulk_apply_retags_applied_only(
+    app_and_client, test_db, test_config, seeded_users, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:  # noqa: F811
+    app, client = app_and_client
+    admin_h = _auth_headers(seeded_users["admin"], test_db, test_config)
+
+    # 1. Clean in-place apply
+    rg_ok = _group("rg-ok", "Clean Album", date="2002-01-01")
+    _seed_album(test_db, tmp_path, "alb-ok", "Clean Album", [{"num": 1, "title": "Song A", "rec_id": None}])
+    test_db.save_match_suggestion(
+        "alb-ok",
+        {**rg_ok, "confidence": 85, "track_map": [{"track_id": "alb-ok-1", "recording_id": "rec-a"}]},
+        1,
+        1,
+    )
+
+    # 2. Merge into existing holder (holder already has track 1's file; source has track 2's file)
+    _seed_album(
+        test_db, tmp_path, "alb-home", "Hits",
+        [
+            {"num": 1, "title": "Could I Be In Love", "rec_id": "rec-bob", "file": True},
+            {"num": 2, "title": "Jamming", "rec_id": "rec-jam", "file": False},
+        ],
+        rg_id="rg-hits",
+    )
+    _seed_album(test_db, tmp_path, "alb-merge", "Hits", [{"num": 2, "title": "Jamming", "rec_id": None}])
+    test_db.save_match_suggestion(
+        "alb-merge",
+        {**HITS, "confidence": 85, "track_map": [{"track_id": "alb-merge-2", "recording_id": "rec-jam"}]},
+        1,
+        1,
+    )
+
+    # 3. Conflict (holder already has track 1's file)
+    _seed_album(test_db, tmp_path, "alb-conf", "Hits", [{"num": 1, "title": "Could I Be In Love", "rec_id": None}])
+    test_db.save_match_suggestion(
+        "alb-conf",
+        {**HITS, "confidence": 85, "track_map": [{"track_id": "alb-conf-1", "recording_id": "rec-bob"}]},
+        1,
+        1,
+    )
+
+    enricher = _enricher(
+        rg_tracks={
+            "rg-ok": [_rt("Song A", 1, "rec-a")],
+            "rg-hits": HITS_TRACKS,
+        }
+    )
+    app.dependency_overrides[get_mbid_enricher] = lambda: enricher
+
+    file_calls: list[list[str]] = []
+    monkeypatch.setattr(
+        "trackseerr.api.routes.library.albums.retag_files_in_background",
+        lambda _db, fids, **_kw: file_calls.append(list(fids)),
+    )
+
+    res = client.post(
+        "/api/library/musicbrainz/suggestions/apply",
+        json={"album_ids": ["alb-ok", "alb-merge", "alb-conf", "alb-missing"]},
+        headers=admin_h,
+    )
+    assert res.status_code == 200
+    statuses = {entry["album_id"]: entry["status"] for entry in res.json()["results"]}
+    assert statuses == {
+        "alb-ok": "applied",
+        "alb-merge": "applied",
+        "alb-conf": "conflict",
+        "alb-missing": "missing",
+    }
+    assert file_calls == [["file-alb-ok-1", "file-alb-merge-2"]]
+
+
+def test_musicbrainz_link_retags(
+    app_and_client, test_db, test_config, seeded_users, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:  # noqa: F811
+    app, client = app_and_client
+    admin_h = _auth_headers(seeded_users["admin"], test_db, test_config)
+    enricher = _route_setup(app, test_db, tmp_path)
+    enricher.lookup_release_group_for_release.return_value = "rg-hits"
+
+    calls: list[str] = []
+    monkeypatch.setattr(
+        "trackseerr.api.routes.library.albums.retag_album_files_in_background",
+        lambda _db, aid, **_kw: calls.append(aid),
+    )
+
+    rel_mbid = "11111111-1111-1111-1111-111111111111"
+    res = client.post(
+        "/api/library/albums/alb-un/musicbrainz-link",
+        json={"release_mbid": rel_mbid},
+        headers=admin_h,
+    )
+    assert res.status_code == 200
+    assert calls == ["alb-un"]
+
+    calls.clear()
+    bad = client.post(
+        "/api/library/albums/alb-un/musicbrainz-link",
+        json={"release_mbid": "not-a-uuid"},
+        headers=admin_h,
+    )
+    assert bad.status_code == 422
+    assert calls == []
