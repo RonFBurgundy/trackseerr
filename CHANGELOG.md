@@ -54,6 +54,7 @@ heading becomes the version and date.
 - Library opens faster: the filter options and library totals are remembered until the library changes, the list loads before everything else, switching between Artists, Albums and Tracks shows the rows you had straight away, and the small covers in the Tracks list are a tenth of the size.
 
 ### Fixed
+- Retag and Self-Heal no longer swap the artist name in your files for an older or different credit when the MusicBrainz artist is the same (for example an artist who changed their name), so those albums stop landing in Needs review.
 - Library Self-Heal now fixes the tags on songs that clearly belong to the album's chosen edition (for example a downloaded single song, or a song Self-Heal itself moved when it merged two albums) instead of listing them in Needs review. Songs with a different title or artist, and your own complete copy of another edition, still go to Needs review.
 - Change edition, Apply match (single or bulk), linking an album to MusicBrainz, and Relink now fix the affected songs' tags right away instead of waiting for the weekly Self-Heal. Songs AcoustID says are a different song are left alone.
 - Downloaded songs no longer keep the uploader's MusicBrainz release, recording id or track count when they're filed under an album from another release, which later made them show up in Needs review. A song from the same album keeps its tags.
