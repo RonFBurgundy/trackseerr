@@ -4079,7 +4079,7 @@ export interface paths {
         put?: never;
         /**
          * Apply Stored Match Suggestions
-         * @description Applies the stored suggestion of each chosen album; files on disk are not touched.
+         * @description Applies the stored suggestion of each chosen album and retags applied files in the background.
          */
         post: operations["apply_stored_match_suggestions_api_library_musicbrainz_suggestions_apply_post"];
         delete?: never;
@@ -4119,7 +4119,7 @@ export interface paths {
         put?: never;
         /**
          * Apply Unlinked Album Match
-         * @description Links an unlinked album to the release group the admin picked; files on disk are not touched.
+         * @description Links an unlinked album to the release group the admin picked and retags its files in the background.
          */
         post: operations["apply_unlinked_album_match_api_library_musicbrainz_unlinked__album_id__apply_post"];
         delete?: never;
