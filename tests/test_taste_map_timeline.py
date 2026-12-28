@@ -40,6 +40,8 @@ GENRES = {
     "New Metal": ["Metal"],
     "Old Jazz": ["Jazz"],
     "Nu Artist": ["Nu-Disco"],
+    "Era Folk": ["Indie Folk"],
+    "Era HipHop": ["Hip Hop"],
 }
 SIMILAR = {
     "Alpha": [("New Rock", 0.9), ("Gamma", 0.5), ("New Metal", 0.8), ("Beta", 0.7)],
@@ -121,32 +123,32 @@ def test_timeline_months_span_first_listen_to_now(db: Database) -> None:
         assert len(series) == len(result["months"])
 
 
-def test_timeline_snapshot_is_rolling_twelve_months(db: Database) -> None:
+def test_timeline_snapshot_is_trailing_three_months(db: Database) -> None:
     uid = _user(db, "u1")
     anchor = datetime(2026, 12, 15, 12, 0, tzinfo=timezone.utc)
-    # Alpha played in Jan 2025 (13+ months before Feb 2026 end) and again recently so it stays on the all-time map.
-    _listen_at(db, uid, "Alpha", 6, datetime(2025, 1, 10, 12, 0, tzinfo=timezone.utc))
-    _listen_at(db, uid, "Gamma", 6, datetime(2026, 2, 10, 12, 0, tzinfo=timezone.utc))
+    # Alpha played 100+ days before 2026-06-30; Gamma played ~80 days before 2026-06-30.
+    _listen_at(db, uid, "Alpha", 6, datetime(2026, 3, 22, 12, 0, tzinfo=timezone.utc))
+    _listen_at(db, uid, "Gamma", 6, datetime(2026, 4, 11, 12, 0, tzinfo=timezone.utc))
     _listen_at(db, uid, "Alpha", 6, NOW - timedelta(days=5))
 
     result = taste_map.build_taste_map_timeline(db, MagicMock(), uid, now=anchor)
     idx = {m: i for i, m in enumerate(result["months"])}
 
-    # In 2025-01: Alpha was played; Gamma (2026-02) is in the future and must not leak backwards.
-    assert result["artists"]["alpha"][idx["2025-01"]] == pytest.approx(1.0)
-    assert result["artists"]["gamma"][idx["2025-01"]] == pytest.approx(0.0)
-    assert result["genres"]["rock"][idx["2025-01"]] == pytest.approx(1.0)
-    assert result["genres"]["jazz"][idx["2025-01"]] == pytest.approx(0.0)
+    # In 2026-03: Alpha was played; Gamma (2026-04) is in the future and must not leak backwards.
+    assert result["artists"]["alpha"][idx["2026-03"]] == pytest.approx(1.0)
+    assert result["artists"]["gamma"][idx["2026-03"]] == pytest.approx(0.0)
+    assert result["genres"]["rock"][idx["2026-03"]] == pytest.approx(1.0)
+    assert result["genres"]["jazz"][idx["2026-03"]] == pytest.approx(0.0)
 
-    # In 2025-12: Jan 2025 play is still inside the 365-day window ending 2025-12-31.
-    assert result["artists"]["alpha"][idx["2025-12"]] == pytest.approx(1.0)
-    assert result["artists"]["gamma"][idx["2025-12"]] == pytest.approx(0.0)
+    # In 2026-04: both Alpha and Gamma are inside the trailing 90-day window.
+    assert result["artists"]["alpha"][idx["2026-04"]] == pytest.approx(1.0)
+    assert result["artists"]["gamma"][idx["2026-04"]] == pytest.approx(1.0)
 
-    # In 2026-02: Jan 2025 play is 13 months before 2026-02-28 -> must NOT count; Gamma does count.
-    assert result["artists"]["alpha"][idx["2026-02"]] == pytest.approx(0.0)
-    assert result["genres"]["rock"][idx["2026-02"]] == pytest.approx(0.0)
-    assert result["artists"]["gamma"][idx["2026-02"]] == pytest.approx(1.0)
-    assert result["genres"]["jazz"][idx["2026-02"]] == pytest.approx(1.0)
+    # In 2026-06: Alpha's March play is 100 days before 2026-06-30 -> excluded; Gamma (80 days) -> included.
+    assert result["artists"]["alpha"][idx["2026-06"]] == pytest.approx(0.0)
+    assert result["genres"]["rock"][idx["2026-06"]] == pytest.approx(0.0)
+    assert result["artists"]["gamma"][idx["2026-06"]] == pytest.approx(1.0)
+    assert result["genres"]["jazz"][idx["2026-06"]] == pytest.approx(1.0)
 
 
 def test_timeline_weights_normalised_per_snapshot(db: Database) -> None:
@@ -193,7 +195,7 @@ def test_timeline_weights_normalised_per_snapshot(db: Database) -> None:
     assert 0.0 < result["genres"]["jazz"][i_now] < 1.0
 
 
-def test_timeline_keys_match_all_time_map(db: Database) -> None:
+def test_timeline_keys_match_time_map(db: Database) -> None:
     uid = _user(db, "u1")
     _listen_at(db, uid, "Alpha", 8, NOW - timedelta(days=3))
     _listen_at(db, uid, "Beta", 4, NOW - timedelta(days=5))
@@ -201,17 +203,52 @@ def test_timeline_keys_match_all_time_map(db: Database) -> None:
     _listen_at(db, uid, "Nu Artist", 5, NOW - timedelta(days=10))
 
     all_map = taste_map.build_taste_map(db, MagicMock(), uid, "all")
+    time_map = taste_map.build_taste_map(db, MagicMock(), uid, "time")
     timeline = taste_map.build_taste_map_timeline(db, MagicMock(), uid, now=NOW)
 
-    expected_genres = {genre_key(g["name"]) for g in all_map["genres"]}
-    expected_familiar = {a["key"] for a in all_map["artists"] if a["reason"] is None}
+    expected_genres = {genre_key(g["name"]) for g in time_map["genres"]}
+    expected_artists = {a["key"] for a in time_map["artists"]}
     discover_only = {a["key"] for a in all_map["artists"] if a["reason"] is not None}
 
     assert "nu disco" in expected_genres  # verifies genre_key normalisation ("Nu-Disco" -> "nu disco")
     assert discover_only  # sanity: all-time map actually has discover-only artists
     assert set(timeline["genres"]) == expected_genres
-    assert set(timeline["artists"]) == expected_familiar
+    assert set(timeline["artists"]) == expected_artists
     assert discover_only.isdisjoint(timeline["artists"])
+
+
+def test_time_map_islands_cover_every_era(db: Database) -> None:
+    uid = _user(db, "u1")
+    _listen_at(db, uid, "Era Folk", 6, datetime(2019, 6, 15, 12, 0, tzinfo=timezone.utc))
+    _listen_at(db, uid, "Era HipHop", 6, NOW - timedelta(days=5))
+
+    time_map = taste_map.build_taste_map(db, MagicMock(), uid, "time")
+    timeline = taste_map.build_taste_map_timeline(db, MagicMock(), uid, now=NOW)
+    idx = {m: i for i, m in enumerate(timeline["months"])}
+    now_ym = f"{NOW.year:04d}-{NOW.month:02d}"
+
+    assert {"indie folk", "hip hop"} <= {genre_key(g["name"]) for g in time_map["genres"]}
+    assert timeline["genres"]["indie folk"][idx["2019-06"]] > 0.0
+    assert timeline["genres"]["indie folk"][idx[now_ym]] == pytest.approx(0.0)
+    assert timeline["genres"]["hip hop"][idx["2019-06"]] == pytest.approx(0.0)
+    assert timeline["genres"]["hip hop"][idx[now_ym]] > 0.0
+
+
+def test_time_map_positions_stable(db: Database) -> None:
+    uid = _user(db, "u1")
+    _listen_at(db, uid, "Era Folk", 6, datetime(2019, 6, 15, 12, 0, tzinfo=timezone.utc))
+    _listen_at(db, uid, "Alpha", 5, datetime(2024, 3, 10, 12, 0, tzinfo=timezone.utc))
+    _listen_at(db, uid, "Gamma", 4, datetime(2024, 8, 10, 12, 0, tzinfo=timezone.utc))
+
+    first = taste_map.build_taste_map(db, MagicMock(), uid, "time")
+    again = taste_map.build_taste_map(db, MagicMock(), uid, "time")
+    early_now = taste_map._compute_time_map(db, uid, None, now=datetime(2025, 6, 15, tzinfo=timezone.utc))
+    late_now = taste_map._compute_time_map(db, uid, None, now=datetime(2026, 12, 15, tzinfo=timezone.utc))
+
+    pos_first = {g["name"]: (g["x"], g["y"]) for g in first["genres"]}
+    assert pos_first == {g["name"]: (g["x"], g["y"]) for g in again["genres"]}
+    assert pos_first == {g["name"]: (g["x"], g["y"]) for g in early_now["genres"]}
+    assert pos_first == {g["name"]: (g["x"], g["y"]) for g in late_now["genres"]}
 
 
 def test_timeline_building_then_ready(db: Database) -> None:

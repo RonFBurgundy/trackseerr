@@ -19,7 +19,7 @@ router = APIRouter()
 
 @router.get("", response_model=TasteMap)
 def get_taste_map(
-    window: Literal["30d", "365d", "all"] = "365d",
+    window: Literal["30d", "365d", "all", "time"] = "365d",
     db: Database = Depends(get_db),
     config: Config = Depends(get_config),
     discovery: DiscoveryClient = Depends(get_discovery_client),
@@ -36,5 +36,5 @@ def get_taste_map_timeline(
     discovery: DiscoveryClient = Depends(get_discovery_client),
     user: dict[str, Any] = Depends(account_user_or_acting_key),
 ) -> dict[str, Any]:
-    """Monthly rolling-12-month genre and artist weights for scrubbing this user's taste map through time."""
+    """Monthly snapshots of the trailing three months, keyed to the Through time map (window=time)."""
     return taste_map.get_taste_map_timeline(db, discovery, str(user["id"]), config)
