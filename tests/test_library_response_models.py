@@ -162,7 +162,7 @@ def test_ingest_existing_artist(client, admin, seeded):
 def test_refresh_and_search_native(client, admin, seeded):
     result = {"success": True, "artist_id": "art-1", "refreshed_at": "2026-01-01T00:00:00"}
     with patch("trackseerr.api.routes.library.artists.refresh_single_artist", return_value=result):
-        assert _ok(client.post(f"{PREFIX}/artists/art-1/refresh", headers=admin)) == result
+        assert _ok(client.post(f"{PREFIX}/artists/art-1/refresh", headers=admin)) == {**result, "refreshed_at": "2026-01-01T00:00:00Z"}
     failed = {"success": False, "message": "Artist is a system folder; skipped", "artist_id": "art-1"}
     with patch("trackseerr.api.routes.library.artists.refresh_single_artist", return_value=failed):
         assert _ok(client.post(f"{PREFIX}/artists/art-1/refresh", headers=admin)) == failed
