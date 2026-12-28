@@ -390,6 +390,38 @@ def _index(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {"sort_key": key, "sort_dir": sort_dir, "total": total, "groups": groups}
 
+
+def _lite(
+    kind: str,
+    sort_key: Optional[str],
+    sort_dir: str,
+    q: Optional[str],
+    monitored_only: bool,
+    artist_id: Optional[str],
+    album_id: Optional[str],
+    db: Database,
+    facets: Optional[LibraryFacetFilter] = None,
+    has_file: Optional[bool] = None,
+    status: Optional[str] = None,
+) -> dict[str, Any]:
+    key = _library_sort_key(kind, sort_key)
+    try:
+        total, rows, capped = paging.lite_library(
+            db,
+            kind,
+            key,
+            sort_dir,
+            q,
+            monitored_only,
+            _library_filters(kind, artist_id, album_id),
+            facets=facets,
+            has_file=has_file,
+            status=status,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {"total": total, "capped": capped, "rows": rows}
+
 def facet_query(
     genre: list[str] = Query(default=[]),
     exclude_genre: list[str] = Query(default=[]),
