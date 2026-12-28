@@ -1050,10 +1050,12 @@ class MigrationsMixin:
                 logger.warning("Smart collection %s has unreadable rules; popularity bounds left alone", pid)
                 continue
             flt = rules.get("filter") if isinstance(rules, dict) else None
-            if not isinstance(flt, dict) or (flt.get("popularity_min") is None and flt.get("popularity_max") is None):
+            if not isinstance(flt, dict):
                 continue
-            key = (flt.get("popularity_min"), flt.get("popularity_max"))
-            flt["popularity_min"], flt["popularity_max"] = self._POPULARITY_PRESETS.get(key, (None, None))
+            pmin, pmax = flt.get("popularity_min"), flt.get("popularity_max")
+            if (pmin is None or 0 <= pmin <= 100) and (pmax is None or 0 <= pmax <= 100):
+                continue
+            flt["popularity_min"], flt["popularity_max"] = self._POPULARITY_PRESETS.get((pmin, pmax), (None, None))
             cur.execute("UPDATE playlists SET source_ref = ? WHERE id = ?", (json.dumps(rules), pid))
 
     def _migration_v142(self, cur: sqlite3.Cursor) -> None:

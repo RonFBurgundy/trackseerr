@@ -114,7 +114,9 @@ def _fill_one(db: Any, enricher: Any, artist: dict[str, str], budget: FameBudget
     source: Optional[str] = None
     genres: list[str] = []
     if artist["mbid"]:
-        details, _looked_up = artist_details_within_budget(enricher, artist["mbid"], budget)
+        details, looked_up = artist_details_within_budget(enricher, artist["mbid"], budget)
+        if not looked_up:
+            return 0, None
         genres = genres_to_store(details)
     if not genres:
         genres, source = fallback_genres_with_source(db, artist, budget, enricher)

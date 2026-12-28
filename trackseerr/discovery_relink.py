@@ -184,13 +184,14 @@ class _Resolver:
             return None
         with self._db._lock:
             rows = self._db.conn.execute(
-                "SELECT title, foreign_track_id FROM library_tracks WHERE artist_id = ?", (record["id"],)
+                "SELECT title, mb_recording_id, foreign_track_id FROM library_tracks WHERE artist_id = ?",
+                (record["id"],),
             ).fetchall()
         found = {
             mbid
             for row in rows
             if titles_match(row["title"], title)
-            for mbid in [extract_mbid(row["foreign_track_id"])]
+            for mbid in [extract_mbid(row["mb_recording_id"], row["foreign_track_id"])]
             if mbid
         }
         return self._only(found)

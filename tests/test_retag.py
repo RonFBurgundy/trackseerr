@@ -2031,3 +2031,89 @@ def test_rename_preview_unknown_track_id_is_empty(
     resp = client.post("/api/library/rename/preview", json={"track_id": "nope"}, headers=headers)
     assert resp.status_code == 200
     assert resp.json() == {"items": [], "total": 0, "truncated": False}
+
+
+def test_retag_does_not_break_hardlink_when_no_tags_or_art_to_write(
+    app_and_client, test_db: Database, test_config: Config, seeded_users, tmp_path: Path
+):
+    _, client = app_and_client
+    headers = _auth_headers(seeded_users["admin"], test_db, test_config)
+    music_dir = tmp_path / "music"
+    seed_dir = tmp_path / "seed"
+    seed_dir.mkdir(parents=True)
+
+    _, lib_file = _setup_library_track(test_db, music_dir, initial_tags={"artist": "Old", "title": "Wrong"})
+    seed_file = seed_dir / lib_file.name
+    seed_file.unlink(missing_ok=True)
+    os.link(lib_file, seed_file)
+    assert lib_file.stat().st_nlink == 2
+
+    test_db.update_media_management_settings({
+        "write_audio_tags": False,
+        "torrent_hardlink_tags": "copy_and_tag",
+    })
+
+    resp = client.post(
+        "/api/library/retag/apply",
+        json={"file_ids": ["fl-1"], "embed_art": True},
+        headers=headers,
+    )
+    assert resp.status_code == 200
+    assert resp.json()["skipped_count"] == 1
+    assert lib_file.stat().st_nlink == 2
+
+
+def test_retag_library_skips_fingerprint_mismatch_when_safe_only_false(
+    test_db: Database, tmp_path: Path
+):
+    from trackseerr.api.routes.library.tagging import retag_library
+
+    music_dir = tmp_path / "music"
+    _, lib_file = _setup_library_track(test_db, music_dir, initial_tags={"artist": "Wrong Artist", "title": "Wrong Title"})
+
+    # Second track in the library that the cached fingerprint actually matches -> MISMATCH for fl-1
+    test_db.upsert_library_track({
+        "id": "trk-2", "album_id": "alb-1", "artist_id": "art-1",
+        "title": "Completely Different Song", "track_number": 2, "disc_number": 1,
+        "mb_recording_id": "99999999-9999-4999-8999-999999999999", "monitored": True,
+    })
+    st = lib_file.stat()
+    test_db.upsert_file_fingerprint({
+        "file_id": "fl-1",
+        "file_path": str(lib_file),
+        "size_bytes": st.st_size,
+        "mtime_ns": st.st_mtime_ns,
+        "status": "ok",
+        "matches": [{
+            "recording_id": "99999999-9999-4999-8999-999999999999",
+            "title": "Completely Different Song",
+            "artist": "Daft Punk",
+            "score": 0.96,
+        }],
+    })
+
+    summary = retag_library(test_db, safe_only=False)
+    assert summary["retagged"] == 0
+    assert summary["skipped"] >= 1
+    meta = inspect_audio_file(lib_file)
+    assert meta.get("title") == "Wrong Title"
+
+
+def test_inspect_retag_file_logs_exception(test_db: Database, tmp_path: Path, caplog: pytest.LogCaptureFixture):
+    import logging
+    from trackseerr.api.routes.library.tagging import _inspect_retag_file
+
+    test_db.update_media_management_settings({"root_folder_path": str(tmp_path)})
+    bad = tmp_path / "corrupt.flac"
+    bad.write_bytes(b"not a real flac")
+    with caplog.at_level(logging.WARNING, logger="trackseerr.api.routes.library.tagging"):
+        _p, _rel, skipped_reason, _meta = _inspect_retag_file(
+            str(bad),
+            tmp_path,
+            test_db,
+            True,
+            False,
+            {"file_path": str(bad), "relative_path": "corrupt.flac"},
+        )
+    assert skipped_reason is not None and skipped_reason.startswith("unreadable:")
+    assert any("Could not inspect" in rec.message for rec in caplog.records)

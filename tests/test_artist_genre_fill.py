@@ -349,3 +349,28 @@ def test_fill_skips_special_purpose_artists(db: Database, monkeypatch: pytest.Mo
     assert _genres(db, "unk") in (None, "")
     assert _genres(db, "real") == "jazz"
     assert enricher.live_calls == ["m-real"]
+
+
+def test_genre_fill_skips_fallbacks_when_budget_exhausted(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    enricher = FakeEnricher({}, live={
+        "m-1": {"official_genres": ["rock"]},
+        "m-2": {"official_genres": ["jazz"]},
+    })
+    monkeypatch.setattr(fill, "get_shared_enricher", lambda _db: enricher)
+    monkeypatch.setattr(fill, "GENRE_LOOKUP_BUDGET", 1)
+    fallback_calls: list[str] = []
+
+    def _forbid_fallback(_db: Any, artist: dict[str, str], *_args: Any) -> tuple[list[str], None]:
+        fallback_calls.append(artist["id"])
+        return ["pop"], None
+
+    monkeypatch.setattr(fill, "fallback_genres_with_source", _forbid_fallback)
+    _artist(db, "a1", "m-1")
+    _artist(db, "a2", "m-2")
+
+    counts = fill.fill_artist_genres_detailed(db)
+    assert counts["filled"] == 1
+    assert _genres(db, "a1") == "rock"
+    assert _genres(db, "a2") in (None, "")
+    assert fallback_calls == []
+    assert enricher.live_calls == ["m-1"]

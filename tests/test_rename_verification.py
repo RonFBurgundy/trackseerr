@@ -485,3 +485,56 @@ def test_moving_file_updates_fingerprint_path(lib: Database, tmp_path: Path) -> 
     assert track is not None
     verdict = rv.verdict_for(lib, fp_row, track, new_path)
     assert verdict is not None and verdict["status"] == rv.VERIFIED
+
+
+def test_rename_then_retag_preserves_fingerprint_verdict(lib: Database, tmp_path: Path) -> None:
+    import struct
+    from trackseerr.api.routes.library.tagging import rename_library_file, retag_file_ids
+
+    music_dir = tmp_path / "music"
+    music_dir.mkdir()
+    src = music_dir / "old_name.flac"
+    sr_chan = struct.pack(">BBBBBI", 0x0A, 0xC4, 0x42, 0xF0, 0x00, 44100)
+    streaminfo = struct.pack(">HH3s3s", 4096, 4096, b"\x00\x00\x00", b"\x00\x00\x00") + sr_chan + b"\x00" * 16
+    src.write_bytes(b"fLaC\x80\x00\x00\x22" + streaminfo)
+
+    lib.update_media_management_settings({
+        "root_folder_path": str(music_dir),
+        "rename_tracks": True,
+        "write_audio_tags": True,
+        "standard_track_format": "{Artist Name}/{Album Title}/{Track Number:00} - {Track Title}",
+    })
+    lib.upsert_library_artist({"id": "ar1", "name": "Daft Punk", "mbid": "ar-mbid"})
+    lib.upsert_library_album({"id": "al1", "artist_id": "ar1", "title": "Discovery", "release_date": "2001-03-12"})
+    lib.upsert_library_track({
+        "id": "tr1", "album_id": "al1", "artist_id": "ar1",
+        "title": "One More Time", "track_number": 1, "disc_number": 1, "mb_recording_id": R1,
+    })
+    lib.upsert_library_file({
+        "id": "fl1", "track_id": "tr1", "file_path": str(src),
+        "relative_path": src.name, "size_bytes": src.stat().st_size,
+    })
+
+    f = lib.get_library_file("fl1")
+    assert f is not None
+    with patch.dict("sys.modules", {"acoustid": _fake_acoustid([(0.95, R1, "One More Time", "Daft Punk")])}):
+        rv.verify_file(lib, f, "k")
+
+    track = lib.get_library_track("tr1")
+    assert track is not None
+    new_path = rename_library_file(lib, f, track, lib.get_media_management_settings(), music_dir)
+    assert new_path is not None and new_path.exists()
+
+    fp_after_rename = lib.get_file_fingerprint("fl1")
+    assert fp_after_rename is not None and fp_after_rename["file_path"] == str(new_path)
+
+    res = retag_file_ids(lib, None, ["fl1"])
+    assert res["retagged"] == 1
+
+    fp_after_retag = lib.get_file_fingerprint("fl1")
+    assert fp_after_retag is not None
+    assert fp_after_retag["file_path"] == str(new_path)
+    assert fp_after_retag["size_bytes"] == new_path.stat().st_size
+    assert fp_after_retag["mtime_ns"] == new_path.stat().st_mtime_ns
+    verdict = rv.verdict_for(lib, fp_after_retag, track, str(new_path), current_size=new_path.stat().st_size)
+    assert verdict is not None and verdict["status"] == rv.VERIFIED

@@ -643,6 +643,12 @@ def rename_library_file(
         "size_bytes": new_path.stat().st_size if new_path.exists() else f.get("size_bytes", 0),
         "cutoff_met": f.get("cutoff_met", True),
     })
+    with db._lock:
+        db.conn.execute(
+            "UPDATE file_fingerprints SET file_path = ? WHERE file_id = ?",
+            (str(new_path), str(f["id"])),
+        )
+        db.conn.commit()
     emit(
         db,
         "renamed" if new_path.parent == old_parent else "moved",
@@ -789,6 +795,7 @@ def _inspect_retag_file(
     try:
         current_meta = inspect_audio_file(p)
     except Exception as exc:
+        logger.warning("Could not inspect %s for retag: %s", p, safe_exc(exc))
         skipped_reason = f"unreadable: {safe_exc(exc)}"
 
     if skipped_reason is None and keep_hardlinks:
@@ -1174,6 +1181,34 @@ def _tags_for_write(
     return keep_credited_artist_names(run.db, current_meta, tags_to_write, name_cache=run.name_cache)
 
 
+def _update_retagged_file_stats(db: Database, fid: str, f: dict[str, Any], p: Path) -> None:
+    """Refreshes ``library_files`` and ``file_fingerprints`` size/mtime after a successful tag write."""
+    try:
+        st = p.stat() if p.exists() else None
+        db.upsert_library_file({
+            "id": fid,
+            "track_id": f["track_id"],
+            "file_path": str(p),
+            "relative_path": f.get("relative_path"),
+            "codec": f.get("codec"),
+            "bitrate": f.get("bitrate"),
+            "sample_rate": f.get("sample_rate"),
+            "bits_per_sample": f.get("bits_per_sample"),
+            "quality_name": f.get("quality_name"),
+            "size_bytes": st.st_size if st else f.get("size_bytes", 0),
+            "cutoff_met": f.get("cutoff_met", True),
+        })
+        if st is not None:
+            with db._lock:
+                db.conn.execute(
+                    "UPDATE file_fingerprints SET size_bytes = ?, mtime_ns = ? WHERE file_id = ?",
+                    (st.st_size, st.st_mtime_ns, str(fid)),
+                )
+                db.conn.commit()
+    except Exception as exc:
+        logger.warning("Could not update library file stats after retag for %s: %s", fid, exc)
+
+
 def _retag_one_file(
     run: _RetagRun,
     idx: int,
@@ -1214,12 +1249,7 @@ def _retag_one_file(
             _record_retag_error(run, fid, f"Album or artist not found for track '{track['id']}'")
             return
 
-        # Hard rule: Seeding safety check
-        if not prepare_file_for_tagging(p, run.media_settings):
-            _record_retag_skip(run, fid, "hardlink keep")
-            return
-
-        # Check write tags vs embed art settings
+        # Check write tags vs embed art settings before splitting any seeding hardlink
         if not run.write_tags_setting and not run.embed_art_requested:
             _record_retag_skip(run, fid, "write_audio_tags disabled in media management settings")
             return
@@ -1230,6 +1260,11 @@ def _retag_one_file(
 
         if not run.write_tags_setting and run.embed_art_requested and not cover_bytes:
             _record_retag_skip(run, fid, "no album cover art available to embed")
+            return
+
+        # Hard rule: Seeding safety check
+        if not prepare_file_for_tagging(p, run.media_settings):
+            _record_retag_skip(run, fid, "hardlink keep")
             return
 
         ok = False
@@ -1249,23 +1284,7 @@ def _retag_one_file(
             _record_retag_error(run, fid, err)
             return
 
-        # Update size on catalog file
-        try:
-            run.db.upsert_library_file({
-                "id": fid,
-                "track_id": f["track_id"],
-                "file_path": str(p),
-                "relative_path": f.get("relative_path"),
-                "codec": f.get("codec"),
-                "bitrate": f.get("bitrate"),
-                "sample_rate": f.get("sample_rate"),
-                "bits_per_sample": f.get("bits_per_sample"),
-                "quality_name": f.get("quality_name"),
-                "size_bytes": p.stat().st_size if p.exists() else f.get("size_bytes", 0),
-                "cutoff_met": f.get("cutoff_met", True),
-            })
-        except Exception as exc:
-            logger.warning("Could not update library file stats after retag for %s: %s", fid, exc)
+        _update_retagged_file_stats(run.db, fid, f, p)
 
         run.album_retagged_files.setdefault(str(album["id"]), []).append(str(p))
         run.retagged_count += 1
@@ -1789,6 +1808,10 @@ def retag_library(
             continue
 
         if safe_only and not _safe_to_write(db, t, f, fp_row, res, held, edition_albums, moved_file_ids):
+            continue
+
+        if not safe_only and _mismatch_block(db, str(f["id"]), t, str(f.get("file_path") or "")):
+            skipped += 1
             continue
 
         outcome = _retag_outcome(run, scanned - 1, str(f["id"]))

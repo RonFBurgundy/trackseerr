@@ -190,3 +190,20 @@ def test_manual_dry_run_keeps_last_result_and_writes_nothing(db: Database, enric
     ]
     assert _foreign(db, "r1") == "deezer:album:123"
     dr._last_run.clear()
+
+
+def test_relinks_track_via_mb_recording_id_when_foreign_track_id_missing(db: Database, enricher: MagicMock) -> None:
+    rec_mbid = "44444444-4444-4444-8444-444444444444"
+    _library_album(db, "Radiohead", "OK Computer", RG_MBID)
+    db.conn.execute(
+        "INSERT INTO library_tracks (id, album_id, artist_id, title, clean_title, mb_recording_id, foreign_track_id) "
+        "VALUES ('t1', 'al1', 'a1', 'Paranoid Android', ?, ?, NULL)",
+        (dr.clean_library_name("Paranoid Android"), rec_mbid),
+    )
+    db.conn.commit()
+    _request(db, "r1", "deezer:track:123", "Radiohead", "Paranoid Android", item_type="track")
+
+    out = dr.run_relink(db)
+    assert out["relinked"] == 1 and out["left"] == 0
+    assert _foreign(db, "r1") == f"musicbrainz:recording:{rec_mbid}"
+    enricher.search_recordings.assert_not_called()
