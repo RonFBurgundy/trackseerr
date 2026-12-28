@@ -37,6 +37,9 @@ heading becomes the version and date.
 - Upcoming shows on Discover are ordered by your taste and list support acts.
 
 ### Changed
+- **Library lists are instant.** Artists, Albums and Tracks load every row's text with the first page and fill in the rest in the background, so scrubbing never shows a blank row: text, status lights, monitor switches and the ⋯ menu are there at once, and artwork follows as soon as you stop. Switching back to a recent sort or filter is instant too.
+- Tracks loads artwork much faster: small thumbnails are made ahead of time instead of while you wait.
+- On phones, Tracks rows can show Genre, Popularity, Track # and Sample rate, and sorting by Genre or Popularity shows that value on each row.
 - **MusicBrainz and ListenBrainz first.** Discover search, song search, similar artists, artist and album pages, trending ("Top on ListenBrainz") and new releases all come from MusicBrainz and ListenBrainz, answer within two seconds, and use Deezer or iTunes only as a fallback. Last.fm is a last resort if you set a key. This keeps Discover working when Deezer's public API shuts down.
 - **Where to buy is now Listen & buy**: Listen on YouTube Music, the real store links MusicBrainz knows, searches on Bandcamp, Qobuz, Apple Music, Beatport, 7digital, Juno and Amazon, a headphones icon on stores that play samples, and it appears on single songs too.
 - Discover, the map and mixes share one scoring model: artists several favourites point to rank higher, picks stay in your genres, related genres fill thin rows (nu disco next to deep house), at most two picks per artist on chart rows, and very famous names, soundtrack cast and fictional characters stay out.
@@ -50,6 +53,13 @@ heading becomes the version and date.
 - The MusicBrainz mirror is used at up to 10 requests a second, and artist and album pages jump ahead of background lookups.
 
 ### Fixed
+- Imports, Manual Import and Inbox now follow the same tag rules as Retag (credited artist names, sort tags, edition dates, compilation album artist), so new files no longer show up in Needs review.
+- Self-Heal no longer gives artists genres from file tags when it simply ran out of MusicBrainz lookups for the week; they get MusicBrainz genres on the next run.
+- A file's AcoustID check is no longer forgotten after Rename or Retag moves or rewrites it, and Retag library skips files AcoustID says are a different song.
+- Discover album covers and links use MusicBrainz results, the "Top on ListenBrainz" rows keep their order on later pages, and the Top artists row works with the Deezer fallback turned off.
+- Importing listening history no longer double-counts plays you already have from Plex or Jellyfin, and importing the same file twice sends nothing new to ListenBrainz.
+- The Timeline rail's month labels no longer hide behind the bubble, phone map names stay clear of the rail, the rail bubble no longer adds a scrollbar at the bottom, and list pages no longer show a second scrollbar at 80% or 90% browser zoom.
+- Tracks placeholder rows are the same size as real rows, so nothing jumps when they fill in.
 - Times on Searches, Blocklist, Exclusions, Requests, Playlists, the library, Users, Settings, System events and Logs were shown in UTC or server time instead of your time.
 - Plays from Plex play history were saved hours off (by the server's time zone) and sent to ListenBrainz with the wrong time.
 - A single-song search no longer takes a live, acoustic, karaoke, instrumental or demo version when you asked for the studio song: such Soulseek folders are skipped, and a file that slips through is caught at import (title, album tag, folder, or AcoustID), blocklisted and searched again. Asking for that version on purpose still works.
