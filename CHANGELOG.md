@@ -47,6 +47,9 @@ heading becomes the version and date.
 - Featured artists can now go in file names as "Song (feat. B)" with the new **Add to the title** naming option.
 
 ### Changed
+- The Discover map's All time view is now **Lifetime**: every play you've ever recorded, each counted once. Bigger islands are where you've spent the most listening, and the brightest artists are your most played.
+- The map scrubber moved to a new **Timeline** view. Each step shows the three months ending that month, so you can watch genres from years ago rise and fade. Islands from every era are on the map, in fixed places.
+- Lifetime and Timeline now refresh with the scheduled Discover warm-up every 6 hours, so newly learned genres show up without opening the map first.
 - Opening an album from Needs review, Wanted (Missing and Cutoff unmet) or an issue now shows it on top of the list. Fix it, close it, and you're back where you were with the list refreshed.
 - Your own listening settings (ListenBrainz, Last.fm, scrobbling on or off, Spotify history import and Recent Listens) moved to Account, for admins and users alike. Settings → Scrobbling now holds only the server-wide scrobbling settings, and each page links to the other.
 - The Tracks list shows up to three genres per artist, and every column title sorts. Clicking an artist photo or album cover opens its page; clicking anywhere else on the row opens or closes it.
