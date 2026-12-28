@@ -107,7 +107,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   const showMap = viewMode.mode === 'map';
   const tasteMapActive = showMap && discovery.category === 'feed' && !route.artistId && !route.forMeRow;
   const taste = useTasteMap(tasteMapActive, showToast);
-  const timeline = useTasteMapTimeline(tasteMapActive && taste.window === 'all', currentUserId);
+  const timeline = useTasteMapTimeline(tasteMapActive && taste.window === 'time', currentUserId);
   const forMe = useForMe(discovery.category === 'feed' && !route.artistId && !route.forMeRow, onDropOptimistic);
 
   const { category, query, refresh: refreshDiscovery } = discovery;
