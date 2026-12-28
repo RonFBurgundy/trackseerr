@@ -360,6 +360,14 @@ class LibraryIndexResponse(ApiModel):
     groups: list[IndexGroup]
 
 
+class LibraryLiteResponse(ApiModel):
+    """Compact ``[id, title, subtitle]`` rows for every item in a filtered/sorted native library list."""
+
+    total: int
+    capped: bool
+    rows: list[list[str]]
+
+
 class FacetCount(ApiModel):
     value: str
     count: int

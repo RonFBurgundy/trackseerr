@@ -2861,6 +2861,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/library/albums/lite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Albums Lite
+         * @description Compact ``[id, title, subtitle]`` rows for every album in the filtered/sorted list.
+         */
+        get: operations["albums_lite_api_library_albums_lite_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/library/albums/paged": {
         parameters: {
             query?: never;
@@ -3272,6 +3292,26 @@ export interface paths {
          *     ``quality_profile_id`` and ``monitored`` are ignored there. An artist Lidarr already has is never modified.
          */
         post: operations["ingest_artist_api_library_artists_ingest_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/artists/lite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Artists Lite
+         * @description Compact ``[id, title, subtitle]`` rows for every artist in the filtered/sorted list.
+         */
+        get: operations["artists_lite_api_library_artists_lite_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4557,6 +4597,26 @@ export interface paths {
          * @description Scrubber groups for the tracks list, in its order.
          */
         get: operations["tracks_index_api_library_tracks_index_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/tracks/lite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Tracks Lite
+         * @description Compact ``[id, title, subtitle]`` rows for every track in the filtered/sorted list.
+         */
+        get: operations["tracks_lite_api_library_tracks_lite_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -12454,6 +12514,18 @@ export interface components {
             sort_dir: string;
             /** Sort Key */
             sort_key: string;
+            /** Total */
+            total: number;
+        };
+        /**
+         * LibraryLiteResponse
+         * @description Compact ``[id, title, subtitle]`` rows for every item in a filtered/sorted native library list.
+         */
+        LibraryLiteResponse: {
+            /** Capped */
+            capped: boolean;
+            /** Rows */
+            rows: string[][];
             /** Total */
             total: number;
         };
@@ -24005,6 +24077,61 @@ export interface operations {
             };
         };
     };
+    albums_lite_api_library_albums_lite_get: {
+        parameters: {
+            query?: {
+                sort_key?: string | null;
+                sort_dir?: string;
+                q?: string | null;
+                monitored_only?: boolean;
+                artist_id?: string | null;
+                /** @description true: only albums with at least one library file; false: only albums without */
+                has_file?: boolean | null;
+                /** @description Status-light filter: monitored, unmonitored, collecting, missing, upgrade, done, active, upcoming; artists also ended */
+                status?: string | null;
+                genre?: string[];
+                exclude_genre?: string[];
+                country?: string[];
+                year_from?: number | null;
+                year_to?: number | null;
+                album_type?: string[];
+                artist_type?: string[];
+                members_min?: number | null;
+                members_max?: number | null;
+                formed_from?: number | null;
+                formed_to?: number | null;
+                popularity_min?: number | null;
+                popularity_max?: number | null;
+                tag?: number[];
+                physical_format?: string[];
+                source?: string[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryLiteResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     paged_albums_api_library_albums_paged_get: {
         parameters: {
             query?: {
@@ -24739,6 +24866,60 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IngestArtistResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    artists_lite_api_library_artists_lite_get: {
+        parameters: {
+            query?: {
+                sort_key?: string | null;
+                sort_dir?: string;
+                q?: string | null;
+                monitored_only?: boolean;
+                /** @description true: only artists with at least one library file */
+                has_file?: boolean | null;
+                /** @description Status-light filter: monitored, unmonitored, collecting, missing, upgrade, done, active, upcoming; artists also ended */
+                status?: string | null;
+                genre?: string[];
+                exclude_genre?: string[];
+                country?: string[];
+                year_from?: number | null;
+                year_to?: number | null;
+                album_type?: string[];
+                artist_type?: string[];
+                members_min?: number | null;
+                members_max?: number | null;
+                formed_from?: number | null;
+                formed_to?: number | null;
+                popularity_min?: number | null;
+                popularity_max?: number | null;
+                tag?: number[];
+                physical_format?: string[];
+                source?: string[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryLiteResponse"];
                 };
             };
             /** @description Validation Error */
@@ -26889,6 +27070,62 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LibraryIndexResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    tracks_lite_api_library_tracks_lite_get: {
+        parameters: {
+            query?: {
+                sort_key?: string | null;
+                sort_dir?: string;
+                q?: string | null;
+                monitored_only?: boolean;
+                artist_id?: string | null;
+                album_id?: string | null;
+                /** @description true: only tracks with a library file; false: only tracks without */
+                has_file?: boolean | null;
+                /** @description Status-light filter: monitored, unmonitored, collecting, missing, upgrade, done, active, upcoming; artists also ended */
+                status?: string | null;
+                genre?: string[];
+                exclude_genre?: string[];
+                country?: string[];
+                year_from?: number | null;
+                year_to?: number | null;
+                album_type?: string[];
+                artist_type?: string[];
+                members_min?: number | null;
+                members_max?: number | null;
+                formed_from?: number | null;
+                formed_to?: number | null;
+                popularity_min?: number | null;
+                popularity_max?: number | null;
+                tag?: number[];
+                physical_format?: string[];
+                source?: string[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryLiteResponse"];
                 };
             };
             /** @description Validation Error */
