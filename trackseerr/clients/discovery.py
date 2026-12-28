@@ -375,7 +375,7 @@ class DiscoveryClient:
 
         if listenbrainz_auth.cooling_down():
             return []
-        return fetch_sitewide(kind)
+        return fetch_sitewide(kind, db=getattr(self._store, "db", None))
 
     def _lb_fresh_releases(self) -> list[dict[str, Any]]:
         """Raw ListenBrainz fresh-release rows for the past 14 days; [] on any failure or while cooling down."""
@@ -1079,6 +1079,8 @@ class DiscoveryClient:
     def _get_deezer_track_details(self, num_id: str) -> Optional[dict[str, Any]]:  # noqa: C901
         """Deezer ``/track/{id}``; label/genres come from the (cached) album lookup and are omitted on failure."""
         if not num_id.isdigit():
+            return None
+        if not fallback_sources.deezer_enabled(self._db):
             return None
         try:
             resp = self._deezer_get(f"https://api.deezer.com/track/{num_id}")

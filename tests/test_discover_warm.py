@@ -139,19 +139,19 @@ def test_history_maps_skipped_without_listens(db: Database, monkeypatch: pytest.
     assert result["maps_built"] == 1
 
 
-def test_history_maps_skipped_for_shareable_fallback_users(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_finding_13_history_maps_warmed_for_shareable_fallback_users(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
     _user(db, "u1")
     windows: list[str] = []
     timeline_calls: list[str] = []
     monkeypatch.setattr(for_me, "load_snapshot", lambda _db, uid: None)
     monkeypatch.setattr(for_me, "get_or_build", lambda *a, **k: None)
-    monkeypatch.setattr(taste_map, "_listens_summary", lambda _db, _uid: (5, "2020-01-01T00:00:00+00:00", "2026-12-01T00:00:00+00:00"))
+    monkeypatch.setattr(taste_map, "_listens_summary", lambda _db, _uid: (5, "2020-01-01T00:00:00+00:00", "2024-01-01T00:00:00+00:00"))
     monkeypatch.setattr(dw.taste_profile, "profile_source", lambda _db, _uid: "library")
     monkeypatch.setattr(taste_map, "warm_taste_map", lambda _db, _d, _u, window, _c: windows.append(window) or True)
     monkeypatch.setattr(taste_map, "build_taste_map_timeline", lambda _db, _d, uid, _c: timeline_calls.append(uid))
     dw.run_discover_warm(db, MagicMock())
-    assert windows == ["365d"]
-    assert timeline_calls == []
+    assert windows == ["365d", "all", "time"]
+    assert timeline_calls == ["u1"]
 
 
 def test_read_only_run_is_skipped(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -265,3 +265,30 @@ def test_fallback_share_skipped_for_users_with_feedback(db: Database, monkeypatc
     assert for_me.load_snapshot(db, "c") is not None
     cands = {c.user["id"]: c for c in dw._ordered_candidates(db, db.list_users())}
     assert not cands["b"].shareable and cands["a"].shareable and cands["c"].shareable
+
+
+def test_finding_7_admin_never_shareable(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    db.upsert_user("admin-1", "admin-1", "admin@x.test", is_admin=True)
+    _user(db, "u1")
+    built = _fallback(monkeypatch)
+    dw.run_discover_warm(db, MagicMock())
+    cands = {c.user["id"]: c for c in dw._ordered_candidates(db, db.list_users())}
+    assert not cands["admin-1"].shareable
+    assert cands["u1"].shareable
+    assert sorted(built) == ["admin-1", "u1"]
+
+
+def test_finding_14_discover_warm_uses_utc_date(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    from datetime import datetime, timezone
+
+    class _FakeDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 6, 15, 23, 30, tzinfo=tz or timezone.utc)
+
+    monkeypatch.setattr(dw, "datetime", _FakeDatetime)
+    seen_from_dates: list[str | None] = []
+    monkeypatch.setattr(db, "list_saved_concert_shows", lambda _uid, from_date=None: seen_from_dates.append(from_date) or [])
+    _user(db, "u1")
+    dw._has_personal_data(db, "u1")
+    assert seen_from_dates == ["2026-06-15"]

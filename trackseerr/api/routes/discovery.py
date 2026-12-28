@@ -784,8 +784,10 @@ def _build_chart_row(
     raw_items = chart_personal.shape_chart(db, discovery, key, raw_items, str(user["id"]))
     if key == "trending" and str(raw_items[0].get("id") or "").startswith("musicbrainz:"):
         title = "Top on ListenBrainz"
-    total = len(raw_items)
-    window = raw_items[slice_offset : slice_offset + slice_limit] if slice_limit is not None else raw_items
+    kept = _filter_chart_rows(db, user, [{"key": key, "title": title, "kind": kind, "items": raw_items}])
+    items = list(kept[0]["items"]) if kept else []
+    total = len(items)
+    window = items[slice_offset : slice_offset + slice_limit] if slice_limit is not None else items
     annotated = _annotate_chart_items(window, db, plex_client, config, user, context=context)
     if window and not annotated:
         logger.warning("Skipping chart row %s because no items remained after annotation", key)
@@ -1102,12 +1104,15 @@ def get_for_me_row(
         row = hot[0]
         page_items, total = row["items"], row["total"]
     elif key.startswith("lb_"):
-        from trackseerr import discover_charts
+        from trackseerr import chart_personal, discover_charts
 
         row = discover_charts.get_row(discovery, key)
         if row is None or not row.get("items"):
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No such row")
-        filtered = _filter_chart_rows(db, user, [row])
+        shaped_items = chart_personal.shape_chart(
+            db, discovery, key, list(row["items"]), str(user["id"])
+        )
+        filtered = _filter_chart_rows(db, user, [{**row, "items": shaped_items}])
         raw_items = list(filtered[0]["items"]) if filtered else []
         total = len(raw_items)
         page_items = _annotate_chart_items(

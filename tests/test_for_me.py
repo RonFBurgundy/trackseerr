@@ -2037,3 +2037,104 @@ def test_snapshot_from_older_version_is_stale(db: Database, user: dict) -> None:
     fresh["meta"]["version"] = for_me.SNAPSHOT_VERSION - 1
     assert for_me.is_stale(fresh, now=t0 + timedelta(hours=1)) is True
     assert for_me.is_stale({"rows": [], "built_at": t0.isoformat(), "meta": {}}, now=t0) is True
+
+
+def test_finding_2_resolve_album_discovery_accepts_musicbrainz_release_group() -> None:
+    discovery = MagicMock()
+    mb_card = {
+        "id": "musicbrainz:release-group:rg-123",
+        "item_type": "album",
+        "artist": "Boards of Canada",
+        "title": "Geogaddi",
+        "cover_url": "https://coverartarchive.org/release-group/rg-123/front-250",
+    }
+    discovery.search.return_value = [mb_card]
+    matched = for_me.resolve_album_discovery(discovery, "Boards of Canada", "Geogaddi")
+    assert matched == mb_card
+    assert for_me.resolve_album_discovery_id(discovery, "Boards of Canada", "Geogaddi") == "musicbrainz:release-group:rg-123"
+
+
+def test_finding_8_discover_charts_honors_lb_auth_and_mbid_artist(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    from trackseerr import discover_charts, listenbrainz_auth
+    from trackseerr.clients.import_lists.base import ImportListError
+
+    monkeypatch.setattr(listenbrainz_auth, "cooling_down", lambda: True)
+    called: list[str] = []
+    monkeypatch.setattr(discover_charts, "get_json", lambda url, **_kw: called.append(url))
+    assert discover_charts.fetch_sitewide("artists", db=db) == []
+    assert called == []
+
+    monkeypatch.setattr(listenbrainz_auth, "cooling_down", lambda: False)
+    monkeypatch.setattr(listenbrainz_auth, "service_headers", lambda _db: {"Authorization": "Token abc"})
+    seen_headers: list[dict] = []
+    noted: list[int | None] = []
+    monkeypatch.setattr(listenbrainz_auth, "note_failure", lambda status: noted.append(status))
+
+    def boom(_url, **kwargs):
+        seen_headers.append(kwargs.get("headers") or {})
+        raise ImportListError("rate limited", status=429)
+
+    monkeypatch.setattr(discover_charts, "get_json", boom)
+    assert discover_charts.fetch_sitewide("artists", db=db) == []
+    assert seen_headers == [{"Authorization": "Token abc"}]
+    assert noted == [429]
+
+    discovery = MagicMock()
+    discovery._store = MagicMock(db=db)
+    monkeypatch.setattr(discover_charts, "artist_photo", lambda *_a, **_kw: "https://img.test/rh.jpg")
+    card = discover_charts._resolve_artist(discovery, {"artist_name": "Radiohead", "artist_mbid": "mbid-rh"})
+    assert card is not None
+    assert card["id"] == "musicbrainz:artist:mbid-rh"
+    assert card["cover_url"] == "https://img.test/rh.jpg"
+    discovery.search_artist.assert_not_called()
+
+
+def test_finding_10_deezer_track_details_returns_none_when_disabled(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    from trackseerr import fallback_sources
+
+    monkeypatch.setattr(fallback_sources, "deezer_enabled", lambda _db: False)
+    client = DiscoveryClient(db=db)
+    assert client.get_track_details("deezer:track:12345") is None
+
+
+def test_finding_14_hidden_gems_uses_utc_date(db: Database, config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+    import datetime as dt
+    from trackseerr import hidden_gems
+    from trackseerr.similar_artists import SimilarArtist
+    from trackseerr.taste_profile import TasteProfile
+
+    class _FakeDatetime(dt.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return dt.datetime(2026, 6, 15, 23, 30, tzinfo=tz or dt.timezone.utc)
+
+    monkeypatch.setattr(hidden_gems.datetime, "datetime", _FakeDatetime)
+    seen_dates: list[dt.date] = []
+
+    class _FakeFloor:
+        def __init__(self, *_a, **_kw) -> None:
+            pass
+
+        def is_new(self, _pick, today):
+            seen_dates.append(today)
+            return False
+
+    monkeypatch.setattr(hidden_gems, "_QualityFloor", _FakeFloor)
+    monkeypatch.setattr(hidden_gems, "niche_seeds", lambda *_a: ([("Seed", 1.0)], {"seed": 100}))
+    monkeypatch.setattr(hidden_gems, "_own_artists", lambda *_a: [("Seed", 1.0)])
+    monkeypatch.setattr(hidden_gems, "listener_counts", lambda *_a: {})
+    monkeypatch.setattr(hidden_gems, "_cached_mbid", lambda *_a: None)
+    monkeypatch.setattr(hidden_gems, "_gem_scores", lambda *_a: [(1.0, SimilarArtist(name="Gem", mbid="m1", score=1.0, source="lb"))])
+    monkeypatch.setattr(hidden_gems, "_reason", lambda _p: "reason")
+    monkeypatch.setattr(hidden_gems, "_select", lambda scored, *_a: (scored, 25000))
+    monkeypatch.setattr(hidden_gems, "_heard_of", lambda *_a: set())
+    monkeypatch.setattr(hidden_gems, "_library_clean_names", lambda *_a, **_kw: set())
+    monkeypatch.setattr(hidden_gems, "_wildcard", lambda *_a: None)
+    monkeypatch.setattr(hidden_gems, "_assemble", lambda pool, _wc, _lim: pool)
+    monkeypatch.setattr(hidden_gems, "_as_rel", lambda g: {"name": g.pick.name})
+
+    profile = TasteProfile(artists=(("Seed", 1.0),), genres=(("indie", 1.0),))
+    view = for_me.FeedbackView()
+    ctx = for_me._RowCtx(profile_genres=[("indie", 1.0)], view=view, config=config, cache_only=True)
+    hidden_gems.build_gems(db, MagicMock(), "user-1", profile, view, ctx, seen_clean=set(), limit=5)
+    assert seen_dates == [dt.date(2026, 6, 15)]
