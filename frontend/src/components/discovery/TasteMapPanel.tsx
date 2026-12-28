@@ -403,10 +403,12 @@ export const TasteMapPanel: React.FC<TasteMapPanelProps> = ({
             />
             liked
           </span>
-          <span className="inline-flex items-center gap-1">
-            <span aria-hidden="true" className="h-2 w-2 rounded-full" style={{ backgroundColor: 'rgb(244, 241, 232)' }} />
-            to discover
-          </span>
+          {(taste.window === '30d' || taste.window === '365d') && (
+            <span className="inline-flex items-center gap-1">
+              <span aria-hidden="true" className="h-2 w-2 rounded-full" style={{ backgroundColor: 'rgb(244, 241, 232)' }} />
+              to discover
+            </span>
+          )}
         </p>
       </footer>
     </section>
