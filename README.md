@@ -16,7 +16,7 @@ TrackSeerr is a self-hosted music request and library manager. Your users find m
 It works with Plex, Jellyfin, and Subsonic servers such as Navidrome. It can download music on its own, or hand the work to Lidarr if you already use it.
 
 <p align="center">
-  <a href="docs/screenshots/desktop-discover-map-zoom.png"><img src="docs/screenshots/desktop-discover-map-zoom.png" width="720" alt="The Discover taste map, zoomed in: genres as islands of lights with artist names"></a>
+  <a href="docs/screenshots/desktop-discover-map-zoom.png"><img src="docs/screenshots/desktop-discover-map-zoom.png" width="720" alt="The Discover taste map for the last 30 days: genres as islands of lights with artist names"></a>
 </p>
 
 ## Highlights
@@ -35,7 +35,7 @@ Desktop
 
 <p>
   <a href="docs/screenshots/desktop-discover.png"><img src="docs/screenshots/desktop-discover.png" width="260" alt="Discover feed" title="Discover feed"></a>
-  <a href="docs/screenshots/desktop-discover-map.png"><img src="docs/screenshots/desktop-discover-map.png" width="260" alt="Taste map" title="Taste map"></a>
+  <a href="docs/screenshots/desktop-discover-map.png"><img src="docs/screenshots/desktop-discover-map.png" width="260" alt="Taste map, Timeline view" title="Taste map, Timeline view"></a>
   <a href="docs/screenshots/desktop-artist.png"><img src="docs/screenshots/desktop-artist.png" width="260" alt="Artist page" title="Artist page"></a>
   <a href="docs/screenshots/desktop-library-albums.png"><img src="docs/screenshots/desktop-library-albums.png" width="260" alt="Library albums" title="Library albums"></a>
   <a href="docs/screenshots/desktop-tracks.png"><img src="docs/screenshots/desktop-tracks.png" width="260" alt="Tracks list with an artist open" title="Tracks list with an artist open"></a>
@@ -48,7 +48,7 @@ Phone
 
 <p>
   <a href="docs/screenshots/mobile-discover.png"><img src="docs/screenshots/mobile-discover.png" width="140" alt="Discover feed" title="Discover feed"></a>
-  <a href="docs/screenshots/mobile-discover-map.png"><img src="docs/screenshots/mobile-discover-map.png" width="140" alt="Taste map" title="Taste map"></a>
+  <a href="docs/screenshots/mobile-discover-map.png"><img src="docs/screenshots/mobile-discover-map.png" width="140" alt="Taste map, Timeline view" title="Taste map, Timeline view"></a>
   <a href="docs/screenshots/mobile-discover-map-zoom.png"><img src="docs/screenshots/mobile-discover-map-zoom.png" width="140" alt="Taste map, zoomed in" title="Taste map, zoomed in"></a>
   <a href="docs/screenshots/mobile-artist.png"><img src="docs/screenshots/mobile-artist.png" width="140" alt="Artist page" title="Artist page"></a>
   <a href="docs/screenshots/mobile-tracks.png"><img src="docs/screenshots/mobile-tracks.png" width="140" alt="Tracks on a phone" title="Tracks on a phone"></a>

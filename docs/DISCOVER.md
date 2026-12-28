@@ -62,8 +62,8 @@ A short message after each tap says how many picks moved. To undo any of these, 
 Press **Map** at the top of Discover to see your taste drawn as a city at night. Press **Feed** to go back to the rows. Each genre is an island, and bigger islands are genres you play more.
 
 <p>
-  <a href="screenshots/desktop-discover-map.png"><img src="screenshots/desktop-discover-map.png" width="420" alt="The taste map, zoomed out: one island per genre"></a>
-  <a href="screenshots/desktop-discover-map-zoom.png"><img src="screenshots/desktop-discover-map-zoom.png" width="420" alt="The taste map, zoomed in: artist names appear"></a>
+  <a href="screenshots/desktop-discover-map.png"><img src="screenshots/desktop-discover-map.png" width="420" alt="The taste map on Timeline: one island per genre, with the rail on the right to move through time"></a>
+  <a href="screenshots/desktop-discover-map-zoom.png"><img src="screenshots/desktop-discover-map-zoom.png" width="420" alt="The taste map for the last 30 days, zoomed in: artist names appear"></a>
 </p>
 
 - Amber lights are artists you listen to.
