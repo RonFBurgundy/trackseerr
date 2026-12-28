@@ -107,6 +107,53 @@ def test_map_warmed_after_discover(db: Database, monkeypatch: pytest.MonkeyPatch
     assert order == ["discover", "map"]
 
 
+def test_history_maps_warmed_for_users_with_listens(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    _user(db, "u1")
+    windows: list[str] = []
+    timeline_calls: list[str] = []
+    monkeypatch.setattr(for_me, "load_snapshot", lambda _db, uid: None)
+    monkeypatch.setattr(for_me, "get_or_build", lambda *a, **k: None)
+    monkeypatch.setattr(
+        taste_map, "_listens_summary", lambda _db, _uid: (5, "2020-01-01T00:00:00+00:00", "2026-12-01T00:00:00+00:00")
+    )
+    monkeypatch.setattr(taste_map, "warm_taste_map", lambda _db, _d, _u, window, _c: windows.append(window) or True)
+    monkeypatch.setattr(taste_map, "build_taste_map_timeline", lambda _db, _d, uid, _c: timeline_calls.append(uid))
+    result = dw.run_discover_warm(db, MagicMock())
+    assert windows == ["365d", "all", "time"]
+    assert timeline_calls == ["u1"]
+    assert result["maps_built"] == 3
+
+
+def test_history_maps_skipped_without_listens(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    _user(db, "u1")
+    windows: list[str] = []
+    timeline_calls: list[str] = []
+    monkeypatch.setattr(for_me, "load_snapshot", lambda _db, uid: None)
+    monkeypatch.setattr(for_me, "get_or_build", lambda *a, **k: None)
+    monkeypatch.setattr(taste_map, "_listens_summary", lambda _db, _uid: (0, None, None))
+    monkeypatch.setattr(taste_map, "warm_taste_map", lambda _db, _d, _u, window, _c: windows.append(window) or True)
+    monkeypatch.setattr(taste_map, "build_taste_map_timeline", lambda _db, _d, uid, _c: timeline_calls.append(uid))
+    result = dw.run_discover_warm(db, MagicMock())
+    assert windows == ["365d"]
+    assert timeline_calls == []
+    assert result["maps_built"] == 1
+
+
+def test_history_maps_skipped_for_shareable_fallback_users(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    _user(db, "u1")
+    windows: list[str] = []
+    timeline_calls: list[str] = []
+    monkeypatch.setattr(for_me, "load_snapshot", lambda _db, uid: None)
+    monkeypatch.setattr(for_me, "get_or_build", lambda *a, **k: None)
+    monkeypatch.setattr(taste_map, "_listens_summary", lambda _db, _uid: (5, "2020-01-01T00:00:00+00:00", "2026-12-01T00:00:00+00:00"))
+    monkeypatch.setattr(dw.taste_profile, "profile_source", lambda _db, _uid: "library")
+    monkeypatch.setattr(taste_map, "warm_taste_map", lambda _db, _d, _u, window, _c: windows.append(window) or True)
+    monkeypatch.setattr(taste_map, "build_taste_map_timeline", lambda _db, _d, uid, _c: timeline_calls.append(uid))
+    dw.run_discover_warm(db, MagicMock())
+    assert windows == ["365d"]
+    assert timeline_calls == []
+
+
 def test_read_only_run_is_skipped(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
     _user(db, "u1")
     built, maps = _patch(monkeypatch)
