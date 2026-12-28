@@ -1,7 +1,8 @@
 """Admin task: replace artist genres with MusicBrainz's official genres, most-voted first.
 
 Older artist rows hold genres polluted with free-text tags. This recomputes the genres of every owned artist that has
-an MBID (owned artists without one only get their stored genres filtered to real genres, with no lookups) with the one stored-genre rule (``artist_genres.genres_to_store``: the top five official genres, else the top
+an MBID (owned artists without one have their stored genres filtered to real genres and, if empty, fall back to
+file tags or Last.fm) with the one stored-genre rule (``artist_genres.genres_to_store``: the top five official genres, else the top
 five tags that are known genres, else the current genres filtered to known ones, else leave the artist alone). An artist that rule leaves without genres gets them from the first fallback source that has some
 (``genre_sources``: MusicBrainz album genres, genre tags in its files, Last.fm top tags). Cached MusicBrainz details are free; uncached ones are
 looked up live, at most ``REBUILD_LOOKUP_BUDGET`` per run, and artists past the budget are left for the next run (the
@@ -172,9 +173,9 @@ def run_rebuild(
     should_stop: Optional[Callable[[], bool]] = None,
     budget: Optional[FameBudget] = None,
 ) -> dict[str, Any]:
-    """One pass over the owned artists: those with an MBID first (MusicBrainz data), then those without one (only the
-    stored genres filtered to real genres, no lookups). ``dry_run`` reports counts, examples and the smart collections
-    that would lose a genre, and writes nothing."""
+    """One pass over the owned artists: those with an MBID first (MusicBrainz data), then those without one (stored
+    genres filtered to real genres, with file-tag and Last.fm fallbacks when empty). ``dry_run`` reports counts,
+    examples and the smart collections that would lose a genre, and writes nothing."""
     out: dict[str, Any] = {
         "changed": 0, "unchanged": 0, "no_data": 0, "not_looked_up": 0, "examined": 0,
         "from_albums": 0, "from_files": 0, "from_lastfm": 0,

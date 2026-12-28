@@ -47,3 +47,29 @@ def test_migration_converts_smart_collection_popularity_presets(tmp_path: Path) 
                 assert (got.get("popularity_min"), got.get("popularity_max")) == want
     finally:
         db.close()
+
+
+def test_migration_v143_popularity_conversion_is_idempotent(tmp_path: Path) -> None:
+    db = Database(str(tmp_path / "v143_idem.db"))
+    try:
+        cases = {
+            "p1": ({"popularity_max": 10000}, (None, 30)),
+            "p2": ({"popularity_min": 10000}, (40, None)),
+            "p3": ({"popularity_min": 100000}, (60, None)),
+            "p4": ({"popularity_min": 1000000}, (80, None)),
+        }
+        for pid, (flt, _) in cases.items():
+            db.conn.execute(
+                "INSERT INTO playlists (id, name, source_kind, source_ref) VALUES (?, ?, ?, ?)",
+                (pid, pid, SMART_KIND, json.dumps({"filter": flt, "sort": "random", "limit": 10})),
+            )
+        db.conn.commit()
+        cur = db.conn.cursor()
+        db._convert_smart_collection_popularity(cur)
+        db._convert_smart_collection_popularity(cur)
+        db.conn.commit()
+        for pid, (_, want) in cases.items():
+            got = json.loads(db.conn.execute("SELECT source_ref FROM playlists WHERE id = ?", (pid,)).fetchone()[0])["filter"]
+            assert (got.get("popularity_min"), got.get("popularity_max")) == want
+    finally:
+        db.close()
