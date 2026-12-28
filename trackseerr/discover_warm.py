@@ -31,6 +31,7 @@ logger = logging.getLogger(__name__)
 WORKER_INTERVAL_SECONDS = 6 * 3600.0
 WORKER_INITIAL_DELAY_SECONDS = 120.0
 MAP_WINDOW = "365d"
+HISTORY_WINDOWS = ("all", "time")
 
 _WARM_ERRORS = (
     requests.RequestException,
@@ -180,6 +181,15 @@ def _warm_discover(
         shared.donor_id = user_id
 
 
+def _warm_history(db: Any, discovery: Any, user_id: str, config: Any, result: WarmResult) -> None:
+    if taste_map._listens_summary(db, user_id)[0] <= 0:
+        return
+    for window in HISTORY_WINDOWS:
+        if taste_map.warm_taste_map(db, discovery, user_id, window, config):
+            result.maps_built += 1
+    taste_map.build_taste_map_timeline(db, discovery, user_id, config)
+
+
 def _warm_user(
     db: Any, config: Any, discovery: Any, cand: _Candidate, shared: _SharedBuild, result: WarmResult
 ) -> None:
@@ -192,6 +202,8 @@ def _warm_user(
             result.maps_built += 1
             if cand.shareable and shared.donor_id is None:
                 shared.donor_id = user_id
+        if not cand.shareable:
+            _warm_history(db, discovery, user_id, config, result)
     except _WARM_ERRORS as exc:
         result.failed += 1
         logger.warning("Discover warm-up failed for user %s: %s", user_id, safe_exc(exc))
