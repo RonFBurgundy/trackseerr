@@ -144,14 +144,17 @@ def test_artists_unresolved_are_skipped(monkeypatch):
             return {
                 "payload": {
                     "artists": [
-                        {"artist_name": "Massive Attack", "artist_mbid": "art-1", "listen_count": 300},
-                        {"artist_name": "Ghost Band", "artist_mbid": "art-2", "listen_count": 200},
+                        {"artist_name": "Massive Attack", "listen_count": 300},
+                        {"artist_name": "Ghost Band", "listen_count": 200},
+                        {"artist_name": "Boards of Canada", "artist_mbid": "art-3", "listen_count": 150},
                     ]
                 }
             }
         return {"payload": {}}
 
     monkeypatch.setattr(discover_charts, "get_json", fake_get_json)
+    monkeypatch.setattr(discover_charts, "artist_photo", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(discover_charts, "artist_picture", lambda *_args, **_kwargs: None)
 
     discovery = MagicMock()
     discovery.search_artist.side_effect = [
@@ -161,7 +164,7 @@ def test_artists_unresolved_are_skipped(monkeypatch):
 
     items = discover_charts._build_row_items(discovery, "lb_artists", "artists")
 
-    assert len(items) == 1
+    assert len(items) == 2
     assert items[0] == {
         "id": "deezer:artist:42",
         "item_type": "artist",
@@ -169,6 +172,14 @@ def test_artists_unresolved_are_skipped(monkeypatch):
         "artist": "Massive Attack",
         "cover_url": "https://img.example/ma.jpg",
         "artist_discovery_id": "deezer:artist:42",
+    }
+    assert items[1] == {
+        "id": "musicbrainz:artist:art-3",
+        "item_type": "artist",
+        "title": "Boards of Canada",
+        "artist": "Boards of Canada",
+        "cover_url": None,
+        "artist_discovery_id": "musicbrainz:artist:art-3",
     }
 
 
@@ -265,7 +276,7 @@ def test_expired_rows_served_while_rebuilding(monkeypatch):
 
 
 def test_duplicate_catalog_ids_dropped(monkeypatch):
-    def fake_fetch(lb_kind: str):
+    def fake_fetch(lb_kind: str, db=None):
         if lb_kind == "release_groups":
             return [
                 {"artist_name": "Portishead", "release_group_name": "Dummy", "release_group_mbid": "rg-1"},
@@ -289,7 +300,7 @@ def test_duplicate_catalog_ids_dropped(monkeypatch):
 
 
 def test_at_most_two_per_artist_in_song_and_album_rows(monkeypatch):
-    def fake_fetch(lb_kind: str):
+    def fake_fetch(lb_kind: str, db=None):
         if lb_kind == "recordings":
             return [
                 {"artist_name": "Radiohead", "track_name": "Track 1"},
@@ -331,7 +342,7 @@ def test_at_most_two_per_artist_in_song_and_album_rows(monkeypatch):
 
 
 def test_artist_row_not_capped(monkeypatch):
-    def fake_fetch(lb_kind: str):
+    def fake_fetch(lb_kind: str, db=None):
         if lb_kind == "artists":
             return [
                 {"artist_name": "Artist 1"},

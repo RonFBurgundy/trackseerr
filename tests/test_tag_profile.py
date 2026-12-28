@@ -219,7 +219,8 @@ def test_id3_version_for() -> None:
     assert id3_version_for(None) == 4
 
 
-def test_manual_import_tags_builds_separate_dict_and_falls_back_in_edition_mode() -> None:
+def test_manual_import_tags_builds_separate_dict_and_falls_back_in_edition_mode(monkeypatch) -> None:
+    monkeypatch.setattr("trackseerr.api.routes.library.manual_import.import_enricher", lambda *_a, **_k: None)
     run = SimpleNamespace(
         media_settings={
             "tag_date_source": "edition",
