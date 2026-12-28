@@ -1,3 +1,4 @@
+import { setDisplayTimeZone } from '@/lib/time';
 import { apiRequest, setAuthToken } from './apiClient';
 import type { Schema } from '@/types/apiSchema';
 import type { AuthPinResponse, AuthVerifyResponse, DeploymentTier, User } from '@/types/models';
@@ -39,6 +40,7 @@ export async function getCurrentUser(): Promise<User | null> {
   try {
     const res = await apiRequest<Schema<'MeResponse'>>('/api/auth/me');
     if (!res?.user) return null;
+    setDisplayTimeZone(res.display_timezone);
     const tier = toDeploymentTier(res.tier);
     return tier ? { ...res.user, tier } : res.user;
   } catch {
@@ -51,5 +53,6 @@ export async function logout(): Promise<void> {
     await apiRequest<void>('/api/auth/logout', { method: 'POST' });
   } finally {
     setAuthToken(null);
+    setDisplayTimeZone(undefined);
   }
 }

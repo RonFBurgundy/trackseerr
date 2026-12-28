@@ -1,3 +1,4 @@
+import { getDisplayTimeZone, parseServerTime, zonedDayKey } from '@/lib/time';
 import type { ItemHistoryEvent, ItemHistoryOrigin } from '@/types/itemHistory';
 
 export type HistoryCategory = 'acquisition' | 'failure' | 'file' | 'monitoring' | 'issues' | 'health';
@@ -124,23 +125,28 @@ export function originCaption(origin: ItemHistoryOrigin): string | null {
 }
 
 export function shortDate(iso: string | null | undefined): string {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  const sameYear = d.getFullYear() === new Date().getFullYear();
-  return d.toLocaleDateString(undefined, sameYear ? { month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric', year: 'numeric' });
+  const d = parseServerTime(iso);
+  if (!d) return '';
+  const timeZone = getDisplayTimeZone();
+  const sameYear = zonedDayKey(d).slice(0, 4) === zonedDayKey(new Date()).slice(0, 4);
+  return d.toLocaleDateString(
+    undefined,
+    sameYear
+      ? { timeZone, month: 'short', day: 'numeric' }
+      : { timeZone, month: 'short', day: 'numeric', year: 'numeric' }
+  );
 }
 
 export function absoluteTime(iso: string | null | undefined): string {
   if (!iso) return '';
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString();
+  const d = parseServerTime(iso);
+  return d ? d.toLocaleString(undefined, { timeZone: getDisplayTimeZone() }) : iso;
 }
 
 export function historyRelativeTime(iso: string | null | undefined, now: number = Date.now()): string {
-  if (!iso) return '';
-  const t = new Date(iso).getTime();
-  if (Number.isNaN(t)) return '';
+  const d = parseServerTime(iso);
+  if (!d) return '';
+  const t = d.getTime();
   const secs = Math.round((now - t) / 1000);
   if (secs < 45) return 'just now';
   const mins = Math.round(secs / 60);
