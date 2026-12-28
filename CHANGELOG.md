@@ -12,117 +12,70 @@ heading becomes the version and date.
 ## [Unreleased]
 
 ### Added
-- Settings > General has a Display time zone. Every time in TrackSeerr is shown in that zone, whatever your browser reports. Leave it empty to use the server's TZ.
-- The listening-history import (Settings > Account > Music identity, and the Discover setup step) now also takes your YouTube Music history from Google Takeout: pick only YouTube and YouTube Music history in JSON format, then choose the ZIP with the same button as Spotify. TrackSeerr tells the two apart on its own. Skips count as listens because YouTube Music doesn't record play length.
-- Each song's menu now has Rename file, Retag file and Delete file, which open the usual windows for just that song instead of the whole album.
-- The Discover taste map can travel back in time: on All time, drag the rail on the map's right edge to see your taste over any 12 months since your listening began, with genres and artists growing and fading as you go.
-- Artists have a popularity score from 0 to 100, based on ListenBrainz listeners and how many languages of Wikipedia cover them. It shows in the Tracks list, sorts, and drives the Popularity filter (Hidden gems, Known, Popular, Famous) and the smart collection popularity sort. Deezer fan counts are no longer used.
-- Tasks has a "Rebuild artist genres" task that replaces artist genres with MusicBrainz's official genres, most-voted first, and drops junk tags. Run the dry run first: Tasks shows how many artists would change, examples, and any smart collection affected. Artists with no MusicBrainz genres keep only the entries that are real genres. Artists with no genre at all get one from the genres on their MusicBrainz albums, the genre tags in your files, or Last.fm, in that order.
-- Tasks that support it have a Dry run button and a Results view.
-- Settings → Users marks users whose media server account isn't linked, can filter to them, and has a "Check against Plex" action that lists users no longer on your Plex server so you can disable or delete them. The health warning names the unlinked users.
-- Queue rows for songs from a torrent pack show the pack's name and the song's file in their details.
-- Library → Tracks is one list you open up, like iTunes: artists A to Z, then their albums oldest first, then the songs in album order. Pick columns (including artist photos and album covers) from the Columns button, click a column title to sort at its own level, and search opens every match. An open artist's photo grows into a large picture that stays at the top while you scroll their albums. Works on phones too, with a large photo that shrinks into a slim bar as you scroll.
-- On wide screens the navigation deck stays open on the left, with shortcut keys in the header. It collapses to icons with the eject key on its edge.
-- Import your Spotify listening history (from Spotify's privacy page download, no Spotify login) in Account or Make Discovery Yours; it shapes your Discover and taste map right away, and can optionally be added to your own ListenBrainz.
-- Tasks page has a manual "Relink Deezer/iTunes ids" task that switches stored Deezer and iTunes links on requests, issues and track fixes to MusicBrainz when the match is certain (with a dry run, safe to run twice).
-- Artist pages and cards use real artist photos from Wikimedia Commons where available, with album covers as the fallback.
-- Discover has What's hot and Hot songs rows from Apple Music's charts for the country of the city you set for concerts (United States if none).
-- Settings → Metadata Sources has switches for the Deezer and iTunes fallbacks, and the system status page warns when no ListenBrainz token is saved. The user guide explains what a ListenBrainz token unlocks.
-- Discover has a Further out row: artists similar to your best picks, a step further from what you already know but still close to your genres.
-- Tailored mixes add songs picked by ListenBrainz listeners with taste like yours, artist radio adds songs people play alongside the artist's best-known tracks, and mixes include deeper cuts instead of only each artist's top five.
-- Hidden gems is now its own engine: it starts from your least-known favourite artists, favours artists that small audiences share, goes one step further through gems you might like, keeps a few slots for new artists and one wildcard from a neighbouring genre, adds artists loved by ListenBrainz listeners with taste like yours, and learns from the gems you open, request or hide. It only shows real artists you have never heard.
-- "Where to buy" is now "Listen & buy": a Listen on YouTube Music link, the real store links MusicBrainz knows for the album, searches on Bandcamp, Qobuz, Apple Music, Beatport, 7digital, Juno and Amazon, a headphones icon on stores whose pages play samples, and it also appears on single tracks.
-- Discover has a Hidden gems row: lesser-known artists that fit your genres, based on ListenBrainz listener counts.
-- Discover Warm-up task: each user's Discover page and taste map are built ahead of time, so they open ready instead of loading for minutes on the first visit.
-- Discover and Tailored Mixes now find similar artists through ListenBrainz and MusicBrainz first, so they keep working when Deezer's public API shuts down. Last.fm is only used as a last resort, and only if you've set a Last.fm key.
-- "Make Discovery Yours" now has three steps: pick artists, pick the genres you like or want hidden, and connect ListenBrainz. You can change all three later in Account.
-- Every Discover card has a ⋯ menu: **More like {artist}**, **Not for me**, and **Hide {genre}**. Hidden artists and genres disappear from your Discover and your mixes only, and never block searching or requesting. Undo them under **Customize rows**.
-- Discover has new rows built from your genres ("Because you listen to post-punk"), and each card says why it's there, such as "Like Radiohead" or "Member of Radiohead".
-- Tailored mixes can focus on genres or leave genres out, from the new **Genres** section on each mix.
-- Discover has a **Map** view: your taste drawn as a city at night, with each genre an island, amber lights for your artists and white points for artists to discover. Switch between 30 days, this year and all time, and tap a light or an island to open it, like it or hide it.
-- Artist and album pages now open from MusicBrainz too, so Discover recommendations work without Deezer or iTunes.
-- Upcoming shows on Discover are ordered by your taste, say why each one is there, and list support acts when the listing has them.
-- New tag options under Settings > Media Management > Audio Tagging: year tag from the first release or from your edition, featured artists in the artist or the title, genre tags from MusicBrainz, sort tags (The Smiths under S), and ID3v2.3 for older iPods and car stereos. The original release date is now always saved too.
-- Library Self-Heal now fixes tags it is sure about each week, such as the original release date and the featured-artist style, on files AcoustID has confirmed. Albums whose files come from a different edition are listed in Needs review instead. Turn it off with **Let Self-Heal fix tags**.
-- Featured artists can now go in file names as "Song (feat. B)" with the new **Add to the title** naming option.
+- **Discover, rebuilt around your taste.** New rows built from your genres ("Because you listen to post-punk"), a Further out row, What's hot and Hot songs from Apple Music's charts (for the country of your concert city), and a reason on every card ("Like Radiohead", "Member of Radiohead"). Rows start close to your taste and explore further as you scroll; artists you keep scrolling past rest for two weeks.
+- **Hidden gems**: lesser-known artists with a small ListenBrainz audience that fit your genres. It starts from your least-known favourites, follows what small audiences share, keeps a few slots for new artists and one wildcard from a neighbouring genre, and learns from the gems you open, request or hide. Only real artists you have never heard.
+- **Picked by listeners like you** (formerly "Recommended for you"): artists and songs that ListenBrainz listeners with taste like yours play. Tailored mixes and artist radio use them too, and mixes dig past each artist's top five.
+- **Tune your Discover**: every card has a ⋯ menu with More like {artist}, Not for me and Hide {genre}. More like this also favourites the artist (and rates them on your media server if you share ratings) and nudges similar artists; hidden artists and genres leave your Discover and mixes only, never search or requests. Undo under Customize rows.
+- **Make Discovery Yours** has three steps: pick artists, pick genres you like or want hidden, connect ListenBrainz. Change them later in Account.
+- **Taste map**: Discover's Map view draws your taste as a city at night, each genre an island, amber lights for your artists and white points for artists to discover. Choose 30 days, this year, **Lifetime** (every play you've recorded; bigger islands and brighter artists are what you play most) or **Timeline** (drag the rail to watch genres from years ago rise and fade, three months at a time). Tap a light or island to open, like or hide it.
+- **Listening history import**: bring in your Spotify history (from Spotify's privacy download) or your YouTube Music history (Google Takeout, JSON) from Account or Make Discovery Yours. It shapes Discover and the map right away and can optionally be added to your ListenBrainz. Large exports are sent in small pieces, so they work on phones and through the internet-facing site.
+- **Discover Warm-up** task builds everyone's Discover page and taste map ahead of time (every 6 hours, and right after an update, people with their own listening first), so pages open ready.
+- **Display time zone** under Settings > General: every time in TrackSeerr shows in that zone. Leave it empty to use the server's TZ.
+- **Artist popularity score** (0-100) from ListenBrainz listeners and how many Wikipedia languages cover the artist. It shows and sorts in Tracks and drives the Popularity filter and smart collection sort. Deezer fan counts are no longer used; saved smart collections are converted.
+- **Artist genres from MusicBrainz**: "Rebuild artist genres" (Tasks) replaces genres with MusicBrainz's official genres, most-voted first, and drops junk tags. Artists with no MusicBrainz genre get one from their albums, your file tags or Last.fm; the weekly Self-Heal fills new ones. Run the dry run first.
+- **Dry run and Results** for every task that supports them on the Tasks page.
+- **Tag options** under Settings > Media Management > Audio Tagging: year from the first release or your edition, featured artists in the artist or the title, MusicBrainz genre tags, sort tags (The Smiths under S) and ID3v2.3 for older iPods and car stereos. The original release date is always saved. File names can use "Song (feat. B)" with the **Add to the title** naming option. Imports write exactly the tags Retag would.
+- **Self-Heal fixes tags it is sure about** each week on files AcoustID has confirmed (original date, featured-artist style, track numbers and counts, MusicBrainz ids), retags songs it moves between albums, and switches an album to the edition its files come from when every file agrees. Albums from a different edition go to Needs review instead. Turn it off with **Let Self-Heal fix tags**.
+- **Rename, Retag and Delete for one song** from its menu.
+- **Library > Tracks as one outline**, like iTunes: artists A to Z, their albums oldest first, then songs in album order. Pick columns (photos, covers, up to three genres, popularity), sort by any column title, search opens every match, and an open artist's photo stays pinned while you scroll. Works on phones too.
+- **Pinned navigation deck** on wide screens, with header shortcuts; collapses to icons with the eject key.
+- **Users** marks accounts not linked to your media server, and "Check against Plex" lists users no longer on your Plex server. The Account page tells people when their plays aren't being recorded.
+- **Relink Deezer/iTunes ids** task switches stored Deezer and iTunes links to MusicBrainz when the match is certain (dry run, safe to run twice).
+- **Metadata Sources** switches for the Deezer and iTunes fallbacks, and a health warning when no ListenBrainz token is saved.
+- Artist photos from Wikimedia Commons, with album covers as the fallback.
+- Tailored mixes can focus on genres or leave genres out.
+- Upcoming shows on Discover are ordered by your taste and list support acts.
 
 ### Changed
-- The Discover map's All time view is now **Lifetime**: every play you've ever recorded, each counted once. Bigger islands are where you've spent the most listening, and the brightest artists are your most played.
-- The map scrubber moved to a new **Timeline** view. Each step shows the three months ending that month, so you can watch genres from years ago rise and fade. Islands from every era are on the map, in fixed places.
-- Lifetime and Timeline now refresh with the scheduled Discover warm-up every 6 hours, so newly learned genres show up without opening the map first.
-- Opening an album from Needs review, Wanted (Missing and Cutoff unmet) or an issue now shows it on top of the list. Fix it, close it, and you're back where you were with the list refreshed.
-- Your own listening settings (ListenBrainz, Last.fm, scrobbling on or off, Spotify history import and Recent Listens) moved to Account, for admins and users alike. Settings → Scrobbling now holds only the server-wide scrobbling settings, and each page links to the other.
-- The Tracks list shows up to three genres per artist, and every column title sorts. Clicking an artist photo or album cover opens its page; clicking anywhere else on the row opens or closes it.
-- Artists with no genre get one from MusicBrainz during the weekly Self-Heal, and new genres are always MusicBrainz's official genres instead of free-form tags.
-- Checkboxes everywhere are smaller and cleaner, and the bar that appears when you select items is one slim row with simple choices instead of dropdowns.
-- Every group of tabs, filters and sort keys now sits in one tab strip, including the sort row on Queue, Wanted and History and the source filter on Searches.
-- The Discover map's card has a close button in the corner, evenly sized buttons, and the same size for every artist and genre. Feed and Map sit next to the search bar, and the time choices are one tab strip.
-- On phones, Library sorting moved into the ⋯ menu so the search box has room.
-- Library opens faster: the filter options and library totals are remembered until the library changes, the list loads before everything else, switching between Artists, Albums and Tracks shows the rows you had straight away, and the small covers in the Tracks list are a tenth of the size.
+- **MusicBrainz and ListenBrainz first.** Discover search, song search, similar artists, artist and album pages, trending ("Top on ListenBrainz") and new releases all come from MusicBrainz and ListenBrainz, answer within two seconds, and use Deezer or iTunes only as a fallback. Last.fm is a last resort if you set a key. This keeps Discover working when Deezer's public API shuts down.
+- **Where to buy is now Listen & buy**: Listen on YouTube Music, the real store links MusicBrainz knows, searches on Bandcamp, Qobuz, Apple Music, Beatport, 7digital, Juno and Amazon, a headphones icon on stores that play samples, and it appears on single songs too.
+- Discover, the map and mixes share one scoring model: artists several favourites point to rank higher, picks stay in your genres, related genres fill thin rows (nu disco next to deep house), at most two picks per artist on chart rows, and very famous names, soundtrack cast and fictional characters stay out.
+- Your own listening settings (ListenBrainz, Last.fm, scrobbling, history import, Recent Listens) moved to Account. Settings > Scrobbling holds only server-wide settings.
+- Discover uses your own ListenBrainz listening when TrackSeerr hasn't recorded plays for you, instead of the shared library, and says so when it does fall back.
+- Opening an album from Needs review, Wanted or an issue shows it on top of the list; close it and you're back where you were.
+- Smaller checkboxes and a slim one-row selection bar; every group of tabs, filters and sort keys uses one tab strip; on phones, Library sorting lives in the ⋯ menu.
+- Library opens faster: filter options and totals are cached until the library changes, the list loads first, tab switches show your rows straight away, and Tracks thumbnails are a tenth of the size.
+- Seeding items in the queue show a compact "Seeding" badge, with full details behind the chevron.
+- Artist pages are the same wherever you open them, and top tracks show the songs you already own.
+- The MusicBrainz mirror is used at up to 10 requests a second, and artist and album pages jump ahead of background lookups.
 
 ### Fixed
-- Times on Searches, Blocklist, Exclusions, Requests, Playlists, the library, Users, Settings and System events were shown hours off (in UTC instead of your time). The Logs page also showed server time. All of them now show your local time.
-- Plays read from Plex play history were saved several hours off (by the server's time zone offset) and sent to ListenBrainz with the wrong time. New plays now get the right time.
-- A Retag that fixes an album now clears its Needs review item right away instead of waiting for the next weekly Self-Heal.
-- Edition items in Needs review no longer show a Dismiss folder button that did nothing; Dismiss file covers the album.
-- Retag and Self-Heal no longer swap the artist name in your files for an older credit when the MusicBrainz artist is the same and your files already use the name your library has for that artist (for example an artist who changed their name), so those albums stop landing in Needs review. Misspelled or different names still go to Needs review.
-- Library Self-Heal now fixes the tags on songs that clearly belong to the album's chosen edition (for example a downloaded single song, or a song Self-Heal itself moved when it merged two albums) instead of listing them in Needs review. Songs with a different title or artist, and your own complete copy of another edition, still go to Needs review.
-- Change edition, Apply match (single or bulk), linking an album to MusicBrainz, and Relink now fix the affected songs' tags right away instead of waiting for the weekly Self-Heal. Songs AcoustID says are a different song are left alone.
-- Downloaded songs no longer keep the uploader's MusicBrainz release, recording id or track count when they're filed under an album from another release, which later made them show up in Needs review. A song from the same album keeps its tags.
-- A single-song search no longer takes a live, acoustic, karaoke, instrumental or demo version when you asked for the studio song: Soulseek results from such folders are skipped, and a file that slips through is caught at import (by its title, album tag or folder, or when AcoustID says it's a different recording of the song, such as a live take), blocklisted and searched again. Asking for that version on purpose still works.
-- A wrong song or version from Soulseek is now deleted from the downloads folder when it's blocklisted and searched again, instead of being left behind. Torrents and hardlinked files are never touched.
-- A torrent held as the wrong version is no longer imported again on the next check, so it stays in seed cleanup and the song can be searched again.
-- When two albums share a title, imports now pick the one that actually has songs, preferring a full album over a single.
-- Security hardening from code scanning: artwork files can only be read and written inside their own folders, unexpected errors no longer show internal details in replies, concert service keys are kept out of the logs, and title and file-name patterns can no longer be slowed down by very long input.
-- The dry run of "Relink Deezer/iTunes ids" actually runs as a dry run (before, it could only be started as a real run).
-- Songs picked out of one torrent pack show their own size and progress in the queue instead of the whole pack's (qBittorrent), and their seeding line says the seeding is shared with the pack.
-- Sorting songs by album, artist or year keeps each album's songs in disc and track order, and albums with the same title by different artists no longer mix together.
-- Card lists (Wanted, Activity history, queue and blocklist) no longer squeeze a short value down to a few letters next to a long one, the queue's status line no longer runs under its badges, and Wanted labels its dates (Released, Searched, Added).
+- Times on Searches, Blocklist, Exclusions, Requests, Playlists, the library, Users, Settings, System events and Logs were shown in UTC or server time instead of your time.
+- Plays from Plex play history were saved hours off (by the server's time zone) and sent to ListenBrainz with the wrong time.
+- A single-song search no longer takes a live, acoustic, karaoke, instrumental or demo version when you asked for the studio song: such Soulseek folders are skipped, and a file that slips through is caught at import (title, album tag, folder, or AcoustID), blocklisted and searched again. Asking for that version on purpose still works.
+- A wrong song or version from Soulseek is deleted from downloads when it's blocklisted. Torrents and hardlinked files are never touched.
+- A torrent held as the wrong version is no longer imported again on the next check.
+- Downloaded songs filed under another release no longer keep the uploader's MusicBrainz ids or track count.
+- When two albums share a title, imports pick the one that has songs, preferring a full album over a single.
+- Change edition, Apply match, linking to MusicBrainz and Relink fix the affected songs' tags right away, and a Retag clears the album's Needs review item right away.
+- Retag and Self-Heal no longer swap your files' artist name for an older credit when your files already use your library's name for that artist.
+- With the default featured-artist setting, featured artists were left out of file names and tags. Pick **Add to the title** or **Add to the artist** to keep them.
+- An artist's genres were kept alphabetically instead of by votes.
+- The "excluded genres" setting on tailored mixes was saved but never applied.
+- When Soulseek disconnects, sweeps and manual searches keep using your torrent and usenet indexers, and TrackSeerr presses Connect for you (at most every 10 minutes), alerting the admin only after an hour offline (System > Health thresholds). Needs an slskd API key allowed to connect.
+- Deezer playlist import says plainly when Deezer no longer allows it, and one private playlist no longer pauses Deezer syncing.
+- Artwork and artist pages work when ListenBrainz limits anonymous requests: your saved token is sent and refusals pause lookups.
+- Concert refresh and ListenBrainz lookups back off quietly when MusicBrainz or ListenBrainz is busy.
+- Library Self-Heal no longer slows to hours when many saved MusicBrainz lookups expire at once.
+- Songs from one torrent pack show their own size and progress in the queue, with the pack and file named in the details.
+- Sorting songs by album, artist or year keeps disc and track order, and same-titled albums by different artists no longer mix.
+- Card lists no longer squeeze short values to a few letters, long titles wrap when you open a row, and Wanted labels its dates.
+- Custom format names show again next to their scores in quality profiles.
 - The log viewer's WARNING label no longer runs into the logger name.
-- When Soulseek disconnects, backlog sweeps and manual searches keep searching your torrent and usenet indexers instead of stopping after the first song, and a search that finds Soulseek just reconnected tries again right away.
-- When slskd drops off the Soulseek network, TrackSeerr now presses Connect for you (at most every 10 minutes, disconnecting first if a plain reconnect does not work) and alerts the admin only if it stays offline for an hour. Change the hour under System → Health thresholds ("Soulseek offline for"). Reconnecting needs an slskd API key that is allowed to connect.
-- After an update, the Discover warm-up rebuilds people with their own listening first, and people without any share one library build, so personal pages catch up much sooner.
-- Spotify history imports are read on your phone or computer and sent in small pieces, so large exports work everywhere, including through the internet-facing site and on mobile.
-- Song search in Discover leads with MusicBrainz too, with the same two-second answer and Deezer or iTunes only when MusicBrainz has no good match.
-- Discover and the taste map use each person's own ListenBrainz listening (for example Spotify scrobbles) when TrackSeerr hasn't recorded plays for them, instead of falling back to the shared library; when the shared library is used, the page says so.
-- The Account page tells you when TrackSeerr isn't seeing your plays (no linked media server account), and System status counts users whose plays aren't recorded.
-- Artist and album search in Discover leads with MusicBrainz (better album matches and typo handling), answers within two seconds, and only blends in Deezer or iTunes when MusicBrainz has no good match.
-- Concert refresh and ListenBrainz lookups back off quietly instead of filling the log when MusicBrainz or ListenBrainz is busy.
-- Discover rebuilds for everyone after an update, so new rows show up right away instead of after 12 hours.
-- The Top songs, albums and artists on ListenBrainz rows show at most two picks per artist and put your library and genres first.
-- Deezer playlist import says plainly when Deezer no longer allows it, and a single private playlist no longer pauses Deezer playlist syncing.
-- Trending (now "Top on ListenBrainz") and New releases come from ListenBrainz, ranked for your library and genres, with at most two picks per artist and no compilation filler; the New and Soon release rows no longer wait on Deezer.
-- Artist pages are the same wherever you open them (Discover, the map, the library), and top tracks show the songs you already own instead of offering to request them.
-- The "In Library · N albums" badge on artist pages stays on one line with three-digit album counts.
-- Popularity now uses how many Wikipedia languages have an article about an artist as well as ListenBrainz listeners, so Hidden gems and Further out leave out famous artists in every genre.
-- "More like this" adds the artist to your favourites and, if you share ratings, rates them on your media server; "Not for me" removes the favourite. A short message after each tap says how your picks were tuned.
-- Taste map: when zoomed out, tapping a genre name selects the genre instead of a nearby artist light.
-- "Recommended for you" is now "Picked by listeners like you" and leaves out artists and genres you hid.
-- "More like this" and "Not for me" also move similar artists, Discover rows start close to your taste and explore further as you scroll, and artists you keep scrolling past are rested for two weeks while new picks get a small boost.
-- Taste map: tapping an artist's name or a genre label selects it, lights have a bigger touch area on phones, and a faint ring shows what you are about to pick.
-- Discover genre rows fill up with closely related genres (for example nu disco next to deep house), using a genre family tree from Wikidata.
-- Soundtrack and TV-show artists no longer bring voice actors and cast into Discover.
-- Hidden gems only shows artists with a small ListenBrainz audience.
-- Discover builds fetch fewer artist pictures when a cached album cover will do.
-- Discover, the taste map and tailored mixes pick artists with one scoring model: artists several of your favourites point to rank higher, picks stay in your genres, and very famous names no longer crowd "Similar to your library".
-- Recommendations no longer suggest fictional characters from soundtracks (for example cartoon characters credited as artists).
-- Artwork and artist pages on Discover work again when ListenBrainz limits anonymous requests: TrackSeerr sends your saved ListenBrainz token, pauses after a refusal instead of retrying every page, and falls back to album covers for artist pictures.
-- Imported files get exactly the tags Retag would write, so new imports no longer show up in Self-Heal or Needs review. Torrent hardlinks are handled as before.
-- Taste map: artists and genres you liked glow gold, and the white points for artists to discover are brighter and larger.
-- Artist and album pages from Discover open faster: they jump ahead of background MusicBrainz work, and the MusicBrainz mirror is used at a higher rate (10 requests a second by default).
-- Taste map: zooms in further, labels are larger, lighter and follow the Text size setting, and names no longer pile on top of each other.
-- Taste map: the loading screen keeps its rotating messages, and the colour key moved to a legend at the bottom like Library's.
-- Library Self-Heal listed hundreds of albums as "edition mismatch" when only track numbers, track counts or MusicBrainz track IDs were out of date. With **Let Self-Heal fix tags** on, it now fixes those itself, and switches an album to the edition its files come from when every file agrees and AcoustID has confirmed them (same album only). What's left stays in Needs review and no longer counts toward the attention badge.
-- An artist's genres were kept in alphabetical order instead of by how many MusicBrainz voters chose them, so the "primary genre" tag option could write the wrong genre. Genres are now ranked by votes; library artists pick up the new order on their next metadata refresh, and Retag writes it to files.
-- Tapping a row to read its full text now wraps long titles onto more lines instead of running off the screen (download queue and every other list using the same rows).
-- The "excluded genres" setting on tailored mixes was saved but never applied; it works now.
-- With the default featured-artist setting, featured artists were left out of file names and tags, because MusicBrainz lists them in the artist credit rather than the song title. Pick **Add to the title** or **Add to the artist** to keep them.
-- Library Self-Heal no longer slows to hours when a batch of saved MusicBrainz lookups expires at once; those lookups are now kept for 90-180 days.
-- Custom format names show again next to their scores when editing a quality profile.
-- Seeding items in the download queue show a compact "Seeding" percentage badge instead of a long ratio-and-time line, with the full details behind the chevron.
+- Security hardening from code scanning: artwork stays inside its folders, errors don't show internal details, concert service keys stay out of logs, and long input can't slow title patterns.
 
 ### Removed
-- In-app song previews (they depended on iTunes and Deezer, which are unreliable or shutting down). Use Listen on YouTube Music or a store with a headphones icon in Listen & buy.
+- In-app song previews (they depended on iTunes and Deezer). Use Listen on YouTube Music or a store with a headphones icon in Listen & buy.
 
 ## [0.12.0] - 2026-12-19
 
