@@ -99,6 +99,20 @@ TrackSeerr doesn't rip CDs itself. Use any ripper you like and save its output t
 
 For an accurate rip, set the drive's read offset in the ripper and turn on AccurateRip checks. Every ripper above supports both.
 
+## YouTube downloads
+
+TrackSeerr doesn't download from YouTube, and it isn't planned. YouTube audio is lossy and fairly low quality (usually around 128 to 160 kbps AAC or Opus), and the videos carry no MusicBrainz or release information. Imports from it are often messy and fail to match albums far more than Soulseek, Usenet or torrent downloads do.
+
+If you want YouTube anyway, there are two ways to add it yourself.
+
+**With the inbox (TrackSeerr's own library).** Use yt-dlp, or any tool built on it, and save the audio into the inbox folder, one album per folder. TrackSeerr imports it like a CD rip: a folder that clearly matches one album in your library is imported on its own, and anything else waits for **Manual import**. To keep the audio as YouTube sent it rather than converting it again, use yt-dlp's `-x` option without `--audio-format`.
+
+**With Lidarr.** If you use Lidarr as the library manager, TrackSeerr hands requests to Lidarr, and a community Lidarr plugin or companion app can fetch missing albums from YouTube there. Tubifarry (a Lidarr plugin) and LidaTube are two that people use.
+
+Either way, YouTube files count as lossy. They show as below your quality cutoff, so TrackSeerr keeps looking for a better copy and replaces them when one turns up.
+
+The tools above are made by other people. We haven't tested them with TrackSeerr, so check their own instructions and expect to set them up yourself. Some yt-dlp projects present themselves to other apps as a qBittorrent download client. We haven't verified any of them with TrackSeerr either.
+
 ## What's next
 
 Planned for later: reading rip logs to show whether a rip checked out against AccurateRip, picking the exact CD release from the disc's table of contents, and importing your Discogs collection and wantlist.
