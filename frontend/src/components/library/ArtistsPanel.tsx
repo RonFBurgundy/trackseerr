@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo } from 'react';
 import { Plus } from 'lucide-react';
 import type { ArtistItem } from '@/types/models';
-import { getArtistsIndex, getArtistsPaged } from '@/services/libraryService';
+import { getArtistsIndex, getArtistsLite, getArtistsPaged } from '@/services/libraryService';
 import { pagedFetcher } from '@/hooks/useVirtualPagedList';
 import { useLibraryCatalog, type LibrarySortOption } from '@/hooks/useLibraryCatalog';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
@@ -84,6 +84,9 @@ export const ArtistsPanel: React.FC<ArtistsPanelProps> = ({
   const { list, index, sortKey, sortDir, changeSort } = useLibraryCatalog<ArtistItem>({
     fetchPage: fetchArtists,
     fetchIndex: getArtistsIndex,
+    fetchLite: getArtistsLite,
+    fillAll: 12000,
+    pageSize: 200,
     getKey,
     sortOptions: SORT_OPTIONS,
     query,

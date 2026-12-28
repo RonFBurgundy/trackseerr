@@ -1,6 +1,12 @@
 import { useCallback, useMemo, useState } from 'react';
 import type { IndexFetcher, ListSortDir } from '@/types/activity';
-import { useVirtualPagedList, type FetchPage, type ListKey, type VirtualPagedList } from './useVirtualPagedList';
+import {
+  useVirtualPagedList,
+  type FetchLite,
+  type FetchPage,
+  type ListKey,
+  type VirtualPagedList,
+} from './useVirtualPagedList';
 import { useGroupIndex, type UseGroupIndexReturn } from './useGroupIndex';
 
 export interface LibrarySortOption {
@@ -24,6 +30,12 @@ export interface UseLibraryCatalogOptions<T> {
   extraFilters?: Readonly<Record<string, string | readonly string[]>>;
   /** Optional key for persisting the loaded page cache across unmounts. */
   persistKey?: string;
+  /** Optional lite-row endpoint fetched in parallel with page 1 on every reset. */
+  fetchLite?: FetchLite;
+  /** Max total rows to eagerly fill in the background after page 1 lands. */
+  fillAll?: number;
+  /** Page size for paged requests. */
+  pageSize?: number;
 }
 
 export interface UseLibraryCatalogReturn<T> {
@@ -47,6 +59,9 @@ export function useLibraryCatalog<T>(options: UseLibraryCatalogOptions<T>): UseL
     enabled = true,
     extraFilters,
     persistKey,
+    fetchLite,
+    fillAll,
+    pageSize,
   } = options;
   const [sort, setSort] = useState<{ key: string; dir: ListSortDir }>({
     key: sortOptions[0].key,
@@ -69,6 +84,9 @@ export function useLibraryCatalog<T>(options: UseLibraryCatalogOptions<T>): UseL
     getKey,
     enabled,
     persistKey,
+    fetchLite,
+    fillAll,
+    pageSize,
   });
   const index = useGroupIndex(fetchIndex, {
     sortKey: sort.key,

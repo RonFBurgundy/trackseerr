@@ -18,8 +18,8 @@ import type {
 } from '@/types/models';
 import { apiRequest } from './apiClient';
 import type { RenameVerifyStatus } from './renameService';
-import { buildIndexUrl, buildListUrl } from './listUrl';
-import type { GroupIndexResponse, IndexQuery, ListQuery, PagedResponse } from '@/types/activity';
+import { buildIndexUrl, buildListUrl, buildLiteUrl } from './listUrl';
+import type { GroupIndexResponse, IndexQuery, ListQuery, LiteQuery, PagedResponse } from '@/types/activity';
 import type {
   ArtistItem,
   AlbumItem,
@@ -322,6 +322,20 @@ export function getAlbumsPaged(q: ListQuery, signal?: AbortSignal): Promise<Page
 
 export function getTracksPaged(q: ListQuery, signal?: AbortSignal): Promise<PagedResponse<TrackItem>> {
   return apiRequest<PagedResponse<TrackItem>>(buildListUrl('/api/library/tracks/paged', q), { signal });
+}
+
+export type LibraryLiteResponse = Schema<'LibraryLiteResponse'>;
+
+export function getArtistsLite(q: LiteQuery, signal?: AbortSignal): Promise<LibraryLiteResponse> {
+  return apiRequest<LibraryLiteResponse>(buildLiteUrl('/api/library/artists/lite', q), { signal });
+}
+
+export function getAlbumsLite(q: LiteQuery, signal?: AbortSignal): Promise<LibraryLiteResponse> {
+  return apiRequest<LibraryLiteResponse>(buildLiteUrl('/api/library/albums/lite', q), { signal });
+}
+
+export function getTracksLite(q: LiteQuery, signal?: AbortSignal): Promise<LibraryLiteResponse> {
+  return apiRequest<LibraryLiteResponse>(buildLiteUrl('/api/library/tracks/lite', q), { signal });
 }
 
 export function getArtistsIndex(q: IndexQuery, signal?: AbortSignal): Promise<GroupIndexResponse> {

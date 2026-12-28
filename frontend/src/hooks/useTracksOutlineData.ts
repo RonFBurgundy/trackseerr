@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ListSortDir } from '@/types/activity';
 import type { AlbumItem, ArtistItem, TrackItem } from '@/types/models';
-import { getAlbumsPaged, getArtistsIndex, getArtistsPaged, getTracksPaged } from '@/services/libraryService';
+import { getAlbumsPaged, getArtistsIndex, getArtistsLite, getArtistsPaged, getTracksPaged } from '@/services/libraryService';
 import { errorMessage } from '@/services/apiClient';
 import { pagedFetcher, type ListKey, type VirtualPagedList } from './useVirtualPagedList';
 import { useLibraryCatalog, type LibrarySortOption } from './useLibraryCatalog';
@@ -561,6 +561,9 @@ export function useTracksOutlineData(options: UseTracksOutlineDataOptions): UseT
   } = useLibraryCatalog<ArtistItem>({
     fetchPage: fetchArtists,
     fetchIndex: getArtistsIndex,
+    fetchLite: getArtistsLite,
+    fillAll: 12000,
+    pageSize: OUTLINE_PAGE_SIZE,
     getKey: getOutlineArtistKey,
     sortOptions: OUTLINE_ARTIST_SORT_OPTIONS,
     query,
@@ -745,6 +748,7 @@ export function useTracksOutlineData(options: UseTracksOutlineDataOptions): UseT
       version: searchState.generation,
       generation: searchState.generation,
       getItem: (idx) => searchArtists[idx],
+      getLite: () => undefined,
       getLoadedItems: () => searchArtists,
       ensureRange: () => {},
       scrollToOffset: (idx) => searchScrollerRef.current?.(idx),
