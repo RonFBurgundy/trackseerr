@@ -14,6 +14,7 @@ from trackseerr.config import Config
 logger = logging.getLogger(__name__)
 
 CACHE_SECONDS = 60.0
+FAILURE_BACKOFF_SECONDS = 15.0
 
 _lock = threading.Lock()
 _cache_expires_at: float = 0.0
@@ -53,8 +54,10 @@ def _log_failure(msg: str, *args: Any) -> None:
     logger.warning(msg, *args)
 
 
-def _last_good_copy() -> dict[str, Any] | None:
+def _record_failure_and_last_good() -> dict[str, Any] | None:
+    global _cache_expires_at
     with _lock:
+        _cache_expires_at = time.monotonic() + FAILURE_BACKOFF_SECONDS
         return dict(_last_good) if _last_good is not None else None
 
 
@@ -62,7 +65,8 @@ def get_shared_settings(config: Config | None = None) -> dict[str, Any] | None:
     """Fetch Core's shared settings on the gateway, cached for 60 s.
 
     Returns ``None`` on non-gateway roles, or on failure when no prior value exists.
-    Never raises: on failure logs at most once per minute and returns the last good value if any.
+    Never raises: on failure logs at most once per minute, backs off for 15 s,
+    and returns the last good value if any.
     """
     global _cache_expires_at, _last_good
     if not _is_gateway(config):
@@ -70,23 +74,23 @@ def get_shared_settings(config: Config | None = None) -> dict[str, Any] | None:
 
     now = time.monotonic()
     with _lock:
-        if _last_good is not None and _cache_expires_at > now:
-            return dict(_last_good)
+        if _cache_expires_at > now:
+            return dict(_last_good) if _last_good is not None else None
 
     core_url, secret = _core_credentials(config)
     if not core_url or not secret:
         _log_failure("Gateway cannot fetch shared settings: TRACKSEERR_CORE_URL / INTERNAL_CORE_SECRET not set")
-        return _last_good_copy()
+        return _record_failure_and_last_good()
 
     try:
         code, body = CoreClient(core_url=core_url, secret=secret).shared_settings()
     except Exception as exc:  # noqa: BLE001 - shared settings must fail open to local defaults
         _log_failure("Gateway shared-settings fetch failed (%s): %s", type(exc).__name__, exc)
-        return _last_good_copy()
+        return _record_failure_and_last_good()
 
     if code != 200 or not isinstance(body, dict) or not body:
         _log_failure("Core returned unexpected status %s for shared-settings", code)
-        return _last_good_copy()
+        return _record_failure_and_last_good()
 
     with _lock:
         _last_good = dict(body)
