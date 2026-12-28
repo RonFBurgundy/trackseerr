@@ -57,6 +57,7 @@ heading becomes the version and date.
 - Library opens faster: the filter options and library totals are remembered until the library changes, the list loads before everything else, switching between Artists, Albums and Tracks shows the rows you had straight away, and the small covers in the Tracks list are a tenth of the size.
 
 ### Fixed
+- Plays read from Plex play history were saved several hours off (by the server's time zone offset) and sent to ListenBrainz with the wrong time. New plays now get the right time.
 - A Retag that fixes an album now clears its Needs review item right away instead of waiting for the next weekly Self-Heal.
 - Edition items in Needs review no longer show a Dismiss folder button that did nothing; Dismiss file covers the album.
 - Retag and Self-Heal no longer swap the artist name in your files for an older credit when the MusicBrainz artist is the same and your files already use the name your library has for that artist (for example an artist who changed their name), so those albums stop landing in Needs review. Misspelled or different names still go to Needs review.
