@@ -115,6 +115,14 @@ def test_me_logout_admin_and_user(client, admin, alice):
     assert _ok(client.post("/api/auth/logout", headers=alice)) == {"status": "success", "message": "Successfully logged out"}
 
 
+def test_me_includes_display_timezone(client, admin, alice, monkeypatch):
+    monkeypatch.setenv("TZ", "America/Toronto")
+    assert _ok(client.get("/api/auth/me", headers=alice))["display_timezone"] == "America/Toronto"
+
+    _ok(client.post("/api/settings/general", json={"display_timezone": "America/Regina"}, headers=admin))
+    assert _ok(client.get("/api/auth/me", headers=alice))["display_timezone"] == "America/Regina"
+
+
 def test_local_invite_and_login_flow(client, db, admin):
     created = _ok(client.post("/api/admin/users", json={"username": "dave", "email": "d@x.tv"}, headers=admin), 201)
     token = created["invite_url"].rsplit("/", 1)[1]

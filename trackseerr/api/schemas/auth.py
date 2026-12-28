@@ -29,6 +29,7 @@ class LogoutResponse(ApiModel):
 class MeResponse(ApiModel):
     user: UserRecord
     tier: str
+    display_timezone: str = ""
 
 
 class LocalLoginUser(ApiModel):

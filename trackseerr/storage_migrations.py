@@ -133,6 +133,7 @@ class MigrationsMixin:
                 (141, self._migration_v141),
                 (142, self._migration_v142),
                 (143, self._migration_v143),
+                (144, self._migration_v144),
             ]
 
             applied = 0
@@ -1022,6 +1023,12 @@ class MigrationsMixin:
             cur.execute("ALTER TABLE library_artists ADD COLUMN fame INTEGER")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_lib_artists_fame ON library_artists(fame)")
         self._convert_smart_collection_popularity(cur)
+
+    def _migration_v144(self, cur: sqlite3.Cursor) -> None:
+        """v144: Add general_settings.display_timezone (IANA time zone override for UI timestamps)."""
+        cur.execute("PRAGMA table_info(general_settings)")
+        if "display_timezone" not in {row[1] for row in cur.fetchall()}:
+            cur.execute("ALTER TABLE general_settings ADD COLUMN display_timezone TEXT NOT NULL DEFAULT ''")
 
     # Deezer-fan presets the filter UI offered, as (min, max) -> the same bands on the 0-100 fame score.
     _POPULARITY_PRESETS: dict[tuple[Optional[int], Optional[int]], tuple[Optional[int], Optional[int]]] = {

@@ -724,6 +724,42 @@ class TestGeneralSettingsAPI:
         assert resp.status_code == 200
         assert resp.json()["application_url"] == ""
 
+    def test_post_general_settings_display_timezone_saved(self, app_and_client, test_db, test_config, seeded_users):
+        _, client = app_and_client
+        admin_headers = _auth_headers(seeded_users["admin"], test_db, test_config)
+
+        resp = client.post("/api/settings/general", json={"display_timezone": "  America/Regina  "}, headers=admin_headers)
+        assert resp.status_code == 200
+        assert resp.json()["display_timezone"] == "America/Regina"
+        assert test_db.get_general_settings()["display_timezone"] == "America/Regina"
+
+    def test_post_general_settings_display_timezone_invalid_400(self, app_and_client, test_db, test_config, seeded_users):
+        _, client = app_and_client
+        admin_headers = _auth_headers(seeded_users["admin"], test_db, test_config)
+
+        resp = client.post("/api/settings/general", json={"display_timezone": "Mars/Olympus"}, headers=admin_headers)
+        assert resp.status_code == 400
+        assert "Unknown time zone" in resp.json()["detail"]
+
+    def test_post_general_settings_display_timezone_clear(self, app_and_client, test_db, test_config, seeded_users):
+        _, client = app_and_client
+        admin_headers = _auth_headers(seeded_users["admin"], test_db, test_config)
+
+        test_db.update_general_settings({"display_timezone": "America/Regina"})
+        resp = client.post("/api/settings/general", json={"display_timezone": ""}, headers=admin_headers)
+        assert resp.status_code == 200
+        assert resp.json()["display_timezone"] == ""
+        assert test_db.get_general_settings()["display_timezone"] == ""
+
+    def test_get_general_settings_reports_server_timezone(self, app_and_client, test_db, test_config, seeded_users, monkeypatch):
+        _, client = app_and_client
+        admin_headers = _auth_headers(seeded_users["admin"], test_db, test_config)
+
+        monkeypatch.setenv("TZ", "Europe/London")
+        resp = client.get("/api/settings/general", headers=admin_headers)
+        assert resp.status_code == 200
+        assert resp.json()["server_timezone"] == "Europe/London"
+
 
 def test_normalize_mb_mirror_url_unparseable_is_kept_and_logged(caplog):
     """Verify that unparseable mirror URLs return unchanged and log a warning."""

@@ -53,6 +53,7 @@ from trackseerr.auth import (
 )
 from trackseerr.clients.plex import PlexClient
 from trackseerr.config import MEDIA_SERVER_PLEX, Config
+from trackseerr.display_timezone import resolve_display_timezone
 from trackseerr.media_server import MediaServerUnavailable
 from trackseerr.storage import Database
 from trackseerr.redaction import redact_text
@@ -373,11 +374,21 @@ def get_me(
     response: Response,
     current_user: dict[str, Any] = Depends(get_current_user),
     config: Config = Depends(get_config),
+    db: Database = Depends(get_db),
 ) -> dict[str, Any]:
     """Returns current user info, role and the deployment tier."""
     resync_session_cookie(request, response, request_session_token(request))
     public = {k: v for k, v in current_user.items() if not str(k).startswith("_")}
-    return {"user": public, "tier": tier_of(config)}
+    stored_tz: str | None = None
+    try:
+        stored_tz = db.get_general_settings().get("display_timezone")
+    except sqlite3.Error as e:
+        logger.warning("Failed to read display_timezone for /me (%s)", type(e).__name__)
+    return {
+        "user": public,
+        "tier": tier_of(config),
+        "display_timezone": resolve_display_timezone(stored_tz),
+    }
 
 
 # --------------------------------------------------------------------------- local (password) accounts
