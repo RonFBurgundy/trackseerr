@@ -202,16 +202,16 @@ def test_timeline_keys_match_time_map(db: Database) -> None:
     _listen_at(db, uid, "Gamma", 6, NOW - timedelta(days=100))
     _listen_at(db, uid, "Nu Artist", 5, NOW - timedelta(days=10))
 
-    all_map = taste_map.build_taste_map(db, MagicMock(), uid, "all")
+    recent_map = taste_map.build_taste_map(db, MagicMock(), uid, "365d")
     time_map = taste_map.build_taste_map(db, MagicMock(), uid, "time")
     timeline = taste_map.build_taste_map_timeline(db, MagicMock(), uid, now=NOW)
 
     expected_genres = {genre_key(g["name"]) for g in time_map["genres"]}
     expected_artists = {a["key"] for a in time_map["artists"]}
-    discover_only = {a["key"] for a in all_map["artists"] if a["reason"] is not None}
+    discover_only = {a["key"] for a in recent_map["artists"] if a["reason"] is not None}
 
     assert "nu disco" in expected_genres  # verifies genre_key normalisation ("Nu-Disco" -> "nu disco")
-    assert discover_only  # sanity: all-time map actually has discover-only artists
+    assert discover_only  # sanity: 365d map actually has discover-only artists
     assert set(timeline["genres"]) == expected_genres
     assert set(timeline["artists"]) == expected_artists
     assert discover_only.isdisjoint(timeline["artists"])

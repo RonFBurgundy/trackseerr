@@ -20,7 +20,7 @@ from typing import Any, Callable, Optional
 import httpx
 import requests
 
-from trackseerr.artist_genres import artist_genres
+from trackseerr.artist_genres import artist_genres, memo_artist_genres
 from trackseerr.clients.import_lists.base import ImportListError
 from trackseerr.discovery_feedback import FeedbackView, load_feedback
 from trackseerr.mb_metadata_store import MbMetadataStore
@@ -45,6 +45,8 @@ MAX_TIME_GENRES = 32
 SEASON_TOP_GENRES = 6
 SEASON_TOP_ARTISTS = 8
 MAX_FAMILIAR = 250
+LIFETIME_ARTISTS = 1000
+LIFETIME_LOOKUPS = 300
 SEED_ARTISTS = 15
 SIMILAR_LIMIT = 60
 MAX_DISCOVER = 150
@@ -438,10 +440,74 @@ def _compute_time_map(
     return _map_payload(islands, liked_genres, artists, [], "time", "personal", False)
 
 
+def _lifetime_genre_totals(
+    db: Any,
+    rows: list[dict[str, Any]],
+    view: FeedbackView,
+) -> tuple[list[tuple[str, float]], list[tuple[str, str, str, float]]]:
+    """Aggregate play counts by primary genre and collect eligible lifetime artist rows."""
+    memo: dict[str, list[str]] = {}
+    genre_plays: dict[str, float] = {}
+    genre_names: dict[str, str] = {}
+    candidates: list[tuple[str, str, str, float]] = []
+    seen_artists: set[str] = set()
+    for i, row in enumerate(rows):
+        name = str(row.get("artist") or "")
+        plays = float(row.get("plays") or 0)
+        clean = clean_library_name(name)
+        if not clean or plays <= 0 or clean in view.hidden_artists or clean in seen_artists:
+            continue
+        genres = memo_artist_genres(
+            memo, db, name, library_only=i >= LIFETIME_LOOKUPS, lookup=artist_genres
+        )[:GENRES_PER_ARTIST]
+        keys = [genre_key(g) for g in genres]
+        if not genres or not keys[0] or any(k in view.hidden_genres for k in keys):
+            continue
+        seen_artists.add(clean)
+        pkey = keys[0]
+        genre_plays[pkey] = genre_plays.get(pkey, 0.0) + plays
+        genre_names.setdefault(pkey, genres[0])
+        candidates.append((clean, name, pkey, plays))
+    ranked = sorted(genre_plays.items(), key=lambda kv: (-kv[1], kv[0]))[:MAX_GENRES]
+    return [(genre_names[k], plays) for k, plays in ranked], candidates
+
+
+def _lifetime_artists(
+    candidates: list[tuple[str, str, str, float]],
+    islands: dict[str, _Island],
+) -> dict[str, dict[str, Any]]:
+    """Place the top lifetime artists whose primary genre is on the map on a sqrt play-count curve."""
+    selected = [c for c in candidates if c[2] in islands][:MAX_FAMILIAR]
+    max_plays = max((plays for _clean, _name, _pkey, plays in selected), default=0.0) or 1.0
+    out: dict[str, dict[str, Any]] = {}
+    for clean, name, pkey, plays in selected:
+        island = islands[pkey]
+        x, y = _place(island, clean, True)
+        out[clean] = _artist_row(clean, name, island, x, y, round(math.sqrt(plays / max_plays), 4))
+    return out
+
+
+def _compute_lifetime(
+    db: Any,
+    user_id: str,
+    view: FeedbackView,
+    config: Optional[Any] = None,
+) -> dict[str, Any]:
+    """Play-count heat map of the user's whole listen history (no discover artists or links)."""
+    rows = db.top_artists(user_id, "1970-01-01T00:00:00+00:00", limit=LIFETIME_ARTISTS)
+    genres, candidates = _lifetime_genre_totals(db, rows, view)
+    islands = _layout_islands(genres, genres)
+    artists = _lifetime_artists(candidates, islands)
+    liked_genres = _decorate_artists(db, user_id, view, artists, set(artists), config)
+    return _map_payload(islands, liked_genres, artists, [], "all", "personal", False)
+
+
 def _compute(db: Any, discovery: Any, user_id: str, window: str, config: Optional[Any] = None) -> dict[str, Any]:
     if window == "time":
         return _compute_time_map(db, user_id, config)
     view = load_feedback(db, user_id)
+    if window == "all" and _listens_summary(db, user_id)[0] > 0:
+        return _compute_lifetime(db, user_id, view, config)
     all_profile = _all_profile(db, user_id, view)
     profile = (
         all_profile
@@ -468,8 +534,8 @@ def _compute(db: Any, discovery: Any, user_id: str, window: str, config: Optiona
 
 
 def _cache_key(db: Any, user_id: str, window: str) -> str:
-    key = f"taste_map:v5:{user_id}:{window}:{_feedback_stamp(db, user_id)}"
-    return f"{key}:{_listens_stamp(db, user_id)}" if window == "time" else key
+    key = f"taste_map:v6:{user_id}:{window}:{_feedback_stamp(db, user_id)}"
+    return f"{key}:{_listens_stamp(db, user_id)}" if window in ("all", "time") else key
 
 
 def _build_and_store(
