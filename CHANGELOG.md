@@ -37,6 +37,7 @@ heading becomes the version and date.
 - Upcoming shows on Discover are ordered by your taste and list support acts.
 
 ### Changed
+- Discover opens into Feed and Map in the navigation, like Library, and searching for "map" in Jump to a page finds the taste map.
 - **Library lists are instant.** Artists, Albums and Tracks load every row's text with the first page and fill in the rest in the background, so scrubbing never shows a blank row: text, status lights, monitor switches and the ⋯ menu are there at once, and artwork follows as soon as you stop. Switching back to a recent sort or filter is instant too.
 - Tracks loads artwork much faster: small thumbnails are made ahead of time instead of while you wait.
 - On phones, Tracks rows can show Genre, Popularity, Track # and Sample rate, and sorting by Genre or Popularity shows that value on each row.
@@ -53,6 +54,7 @@ heading becomes the version and date.
 - The MusicBrainz mirror is used at up to 10 requests a second, and artist and album pages jump ahead of background lookups.
 
 ### Fixed
+- On a split Core and Requests setup, the Requests site now follows the Display time zone and the Deezer and iTunes fallback switches saved on Core.
 - Imports, Manual Import and Inbox now follow the same tag rules as Retag (credited artist names, sort tags, edition dates, compilation album artist), so new files no longer show up in Needs review.
 - Self-Heal no longer gives artists genres from file tags when it simply ran out of MusicBrainz lookups for the week; they get MusicBrainz genres on the next run.
 - A file's AcoustID check is no longer forgotten after Rename or Retag moves or rewrites it, and Retag library skips files AcoustID says are a different song.
