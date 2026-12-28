@@ -1188,3 +1188,49 @@ def test_manual_import_same_album_keeps_totaltracks(tmp_path, db, client, header
     assert written["musicbrainz_releasegroupid"] == "src-rg-same"
     assert written["musicbrainz_trackid"] == "src-rec-same"
 
+
+def test_finding_1_manual_import_passes_enricher_for_series_label(db: Database) -> None:
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+    from trackseerr.api.routes.library.manual_import import _manual_import_tags
+    from trackseerr.tag_recipe import VARIOUS_ARTISTS_MBID
+
+    db.update_media_management_settings({"compilation_album_artist": "series_label"})
+    va = db.upsert_library_artist(
+        LibraryArtist(id="va-1", name="Various Artists", mbid=VARIOUS_ARTISTS_MBID)
+    )
+    alb = db.upsert_library_album(
+        LibraryAlbum(
+            id="alb-va",
+            artist_id="va-1",
+            title="Some Compilation Vol. 1",
+            mb_release_group_id="rg-va-1",
+        )
+    )
+    trk = db.upsert_library_track(
+        LibraryTrack(
+            id="trk-va-1",
+            album_id="alb-va",
+            artist_id="va-1",
+            title="Track One",
+            track_number=1,
+            disc_number=1,
+        )
+    )
+    fake_enricher = MagicMock()
+    fake_enricher.get_release_group_identity.return_value = {
+        "complete": True,
+        "series": ["Now That's What I Call Music Series"],
+        "labels": [],
+    }
+    run = SimpleNamespace(db=db, media_settings=db.get_media_management_settings())
+    meta = {"title": "Track One", "artist": "Artist A", "album": "Some Compilation Vol. 1"}
+
+    with patch("trackseerr.mb_metadata_store.get_shared_enricher", return_value=fake_enricher):
+        tags = _manual_import_tags(run, meta, va, alb, trk)  # type: ignore[arg-type]
+
+    assert tags["albumartist"] == "Now That's What I Call Music"
+    reloaded = db.get_library_album("alb-va")
+    assert reloaded is not None
+    assert reloaded["compilation_artist"] == "Now That's What I Call Music"
+

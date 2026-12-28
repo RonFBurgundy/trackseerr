@@ -657,3 +657,34 @@ def test_populate_various_compilation_artists_fills_null_va_albums(tmp_path: Pat
         assert db.get_library_album("alb-ukf")["compilation_artist"] == "UKF Drum & Bass"
     finally:
         db.close()
+
+
+def test_finding_1_enricher_none_does_not_cache_empty_compilation_artist(tmp_path: Path) -> None:
+    worked, complete = work_out_compilation_artist(
+        None,
+        {"title": "Some Compilation", "mb_release_group_id": "rg-va-1"},
+    )
+    assert (worked, complete) == ("", False)
+
+    db = Database(str(tmp_path / "va_none.db"))
+    try:
+        va = db.upsert_library_artist(
+            LibraryArtist(id="va-1", name="Various Artists", mbid=VARIOUS_ARTISTS_MBID, monitored=True)
+        )
+        alb = db.upsert_library_album(
+            LibraryAlbum(
+                id="alb-va",
+                artist_id="va-1",
+                title="Some Compilation",
+                mb_release_group_id="rg-va-1",
+            )
+        )
+        result = compilation_display_artist(
+            db, None, alb, va, {"compilation_album_artist": "series_label"}
+        )
+        assert result is None
+        reloaded = db.get_library_album("alb-va")
+        assert reloaded is not None
+        assert reloaded["compilation_artist"] is None
+    finally:
+        db.close()
