@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo } from 'react';
 import type { AlbumItem } from '@/types/models';
-import { getAlbumsIndex, getAlbumsPaged } from '@/services/libraryService';
+import { getAlbumsIndex, getAlbumsLite, getAlbumsPaged } from '@/services/libraryService';
 import { pagedFetcher } from '@/hooks/useVirtualPagedList';
 import { useLibraryCatalog, type LibrarySortOption } from '@/hooks/useLibraryCatalog';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
@@ -88,6 +88,9 @@ export const AlbumsPanel: React.FC<AlbumsPanelProps> = ({
   const { list, index, sortKey, sortDir, changeSort } = useLibraryCatalog<AlbumItem>({
     fetchPage: fetchAlbums,
     fetchIndex: getAlbumsIndex,
+    fetchLite: getAlbumsLite,
+    fillAll: 12000,
+    pageSize: 200,
     getKey,
     sortOptions: SORT_OPTIONS,
     query,
