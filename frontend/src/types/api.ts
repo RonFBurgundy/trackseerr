@@ -1993,7 +1993,7 @@ export interface paths {
         };
         /**
          * Get Taste Map Timeline
-         * @description Monthly rolling-12-month genre and artist weights for scrubbing this user's taste map through time.
+         * @description Monthly snapshots of the trailing three months, keyed to the Through time map (window=time).
          */
         get: operations["get_taste_map_timeline_api_discovery_map_timeline_get"];
         put?: never;
@@ -18236,10 +18236,10 @@ export interface components {
         };
         /**
          * TasteMapTimeline
-         * @description Monthly rolling-12-month taste weights for scrubbing the taste map through time.
+         * @description Monthly snapshots of the trailing three months, keyed to the Through time map (window=time).
          *
          *     ``genres`` is keyed by ``genre_key(name)`` (the layout identity, as ``TasteMapGenre`` has no key field).
-         *     ``artists`` is keyed by ``TasteMapArtist.key`` (clean artist name) for familiar all-time map artists only.
+         *     ``artists`` is keyed by ``TasteMapArtist.key`` (clean artist name) for artists on the ``time`` map.
          */
         TasteMapTimeline: {
             /** Artists */
@@ -22376,7 +22376,7 @@ export interface operations {
     get_taste_map_api_discovery_map_get: {
         parameters: {
             query?: {
-                window?: "30d" | "365d" | "all";
+                window?: "30d" | "365d" | "all" | "time";
             };
             header?: never;
             path?: never;

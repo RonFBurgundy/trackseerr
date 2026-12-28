@@ -15,7 +15,8 @@ import os
 import re
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, SerializerFunctionWrapHandler, model_serializer
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict
 
 _TRUTHY = {"1", "true", "yes", "on"}
 _NAIVE_TS_RE = re.compile(r"^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(\.\d+)?$")
@@ -55,6 +56,9 @@ class ApiModel(BaseModel):
 
     model_config = ConfigDict(extra=_EXTRA, from_attributes=True)
 
-    @model_serializer(mode="wrap")
-    def _serialize_with_utc_markers(self, handler: SerializerFunctionWrapHandler) -> Any:
-        return _mark_naive_timestamps(handler(self))
+
+class UtcJSONResponse(JSONResponse):
+    """SQLite CURRENT_TIMESTAMP values are UTC without a zone; browsers read zone-less times as local, so every JSON response marks them."""
+
+    def render(self, content: Any) -> bytes:
+        return super().render(_mark_naive_timestamps(content))
