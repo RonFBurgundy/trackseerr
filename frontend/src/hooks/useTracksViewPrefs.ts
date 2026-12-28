@@ -12,7 +12,17 @@ export const DEFAULT_TRACK_COLUMNS: ReadonlyArray<string> = [
   'format',
 ];
 
-export type PhoneDetailKey = 'time' | 'format' | 'year' | 'size' | 'bitrate' | 'added';
+export type PhoneDetailKey =
+  | 'time'
+  | 'format'
+  | 'year'
+  | 'genre'
+  | 'popularity'
+  | 'track'
+  | 'sample'
+  | 'size'
+  | 'bitrate'
+  | 'added';
 
 export const DEFAULT_PHONE_DETAILS: ReadonlyArray<PhoneDetailKey> = ['time', 'format'];
 
@@ -20,6 +30,10 @@ export const PHONE_DETAIL_OPTIONS: ReadonlyArray<{ key: PhoneDetailKey; label: s
   { key: 'time', label: 'Time' },
   { key: 'format', label: 'Format' },
   { key: 'year', label: 'Year' },
+  { key: 'genre', label: 'Genre' },
+  { key: 'popularity', label: 'Popularity' },
+  { key: 'track', label: 'Track #' },
+  { key: 'sample', label: 'Sample rate' },
   { key: 'size', label: 'Size' },
   { key: 'bitrate', label: 'Bitrate' },
   { key: 'added', label: 'Added' },

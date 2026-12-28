@@ -63,7 +63,7 @@ export function formatBitrate(file: TrackItem['file']): string {
   return `${Math.round(file.bitrate / 1000).toLocaleString()} kbps`;
 }
 
-function formatSample(file: TrackItem['file']): string {
+export function formatSample(file: TrackItem['file']): string {
   if (!file) return '—';
   const parts: string[] = [];
   if (file.bits_per_sample != null && file.bits_per_sample > 0) {

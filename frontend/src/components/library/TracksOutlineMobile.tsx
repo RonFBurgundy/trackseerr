@@ -12,6 +12,7 @@ import { useTrackScrollSpeed } from '@/hooks/useScrollSettled';
 import type { PhoneDetailKey } from '@/hooks/useTracksViewPrefs';
 import {
   SHOWCASE_ANIMATION_MS,
+  albumGenreText,
   getOutlineArtistKey,
   prefersReducedMotion,
   sortAlbums,
@@ -50,9 +51,12 @@ import { CoverImage } from './CoverImage';
 import { sizedArtUrl } from './artSrc';
 import { deriveAlbumLed } from './albumLed';
 import { getQualityBadge } from './trackFormat';
+import { genreNames } from './genres';
 import {
   formatAddedDate,
   formatBitrate,
+  formatGenre,
+  formatSample,
   formatTrackNumber,
   formatTrackTime,
 } from './tracksColumns';
@@ -117,10 +121,19 @@ export interface TracksOutlineMobileProps {
   onTotalChange?: (total: number) => void;
 }
 
-function buildPhoneTrackSubtitle(track: TrackItem, details: ReadonlyArray<PhoneDetailKey>): string | undefined {
+function buildPhoneTrackSubtitle(
+  track: TrackItem,
+  details: ReadonlyArray<PhoneDetailKey>,
+  albumGenre?: string | null
+): string | undefined {
   const parts: string[] = [];
   for (const key of details) {
     switch (key) {
+      case 'track': {
+        const val = formatTrackNumber(track);
+        if (val !== '—') parts.push(`#${val}`);
+        break;
+      }
       case 'time': {
         const val = formatTrackTime(track.duration_seconds);
         if (val !== '—') parts.push(val);
@@ -128,6 +141,16 @@ function buildPhoneTrackSubtitle(track: TrackItem, details: ReadonlyArray<PhoneD
       }
       case 'year': {
         if (track.year) parts.push(String(track.year));
+        break;
+      }
+      case 'genre': {
+        const val = formatGenre(track.genre || albumGenre);
+        if (val !== '—') parts.push(val);
+        break;
+      }
+      case 'sample': {
+        const val = formatSample(track.file);
+        if (val !== '—') parts.push(val);
         break;
       }
       case 'size': {
@@ -144,15 +167,38 @@ function buildPhoneTrackSubtitle(track: TrackItem, details: ReadonlyArray<PhoneD
         break;
       }
       case 'format':
+      case 'popularity':
         break;
     }
   }
   return parts.length > 0 ? parts.join(' · ') : undefined;
 }
 
+function buildPhoneArtistSubtitle(
+  artist: ArtistItem,
+  albumCount: number,
+  trackCount: number,
+  details: ReadonlyArray<PhoneDetailKey>
+): string {
+  const parts: string[] = [
+    `${albumCount} ${albumCount === 1 ? 'album' : 'albums'}`,
+    `${trackCount} ${trackCount === 1 ? 'song' : 'songs'}`,
+  ];
+  if (details.includes('genre')) {
+    const names = genreNames(artist.genres);
+    const genre = formatGenre(names.slice(0, 3).join(', '));
+    if (genre !== '—') parts.push(genre);
+  }
+  if (details.includes('popularity') && artist.fame != null) {
+    parts.push(String(Math.round(artist.fame)));
+  }
+  return parts.join(' · ');
+}
+
 interface TrackRowMobileProps {
   track: TrackItem;
   albumId: string;
+  albumGenre?: string | null;
   phoneDetails: ReadonlyArray<PhoneDetailKey>;
   isAdmin: boolean;
   canBulkEdit: boolean;
@@ -169,6 +215,7 @@ const TrackRowMobile: React.FC<TrackRowMobileProps> = React.memo(
   ({
     track: t,
     albumId,
+    albumGenre,
     phoneDetails,
     isAdmin,
     canBulkEdit,
@@ -195,7 +242,7 @@ const TrackRowMobile: React.FC<TrackRowMobileProps> = React.memo(
     });
     const showFormat = phoneDetails.includes('format');
     const badge = showFormat ? getQualityBadge(t, undefined, t.album_collecting === true) : null;
-    const subtitle = buildPhoneTrackSubtitle(t, phoneDetails);
+    const subtitle = buildPhoneTrackSubtitle(t, phoneDetails, albumGenre);
     const title = t.title || 'Untitled';
     const exclusionTooltip = isExcluded
       ? `${t.exclusion_reason || 'Excluded'}. Remove the exclusion to monitor it.`
@@ -500,10 +547,15 @@ const AlbumRowMobile: React.FC<AlbumRowMobileProps> = React.memo(
     const albumChecked = isAlbumSelected(albumId, preloadedTracks);
     const ledState = deriveAlbumLed(effectiveAlbum, isAlbumActive(album.id));
 
+    const albumGenre = albumGenreText(album, artist.genres);
     const subtitleParts: string[] = [];
     if (year) subtitleParts.push(String(year));
     if (typeof trackCount === 'number') {
       subtitleParts.push(`${trackCount} ${trackCount === 1 ? 'song' : 'songs'}`);
+    }
+    if (phoneDetails.includes('genre')) {
+      const formattedGenre = formatGenre(albumGenre);
+      if (formattedGenre !== '—') subtitleParts.push(formattedGenre);
     }
     const subtitle = subtitleParts.join(' · ') || undefined;
 
@@ -876,6 +928,7 @@ interface CollapsedArtistRowMobileProps {
   artist: ArtistItem;
   owned: boolean;
   artistArt: boolean;
+  phoneDetails: ReadonlyArray<PhoneDetailKey>;
   isAdmin: boolean;
   lidarrMode: boolean;
   canBulkEdit: boolean;
@@ -900,6 +953,7 @@ const CollapsedArtistRowMobile: React.FC<CollapsedArtistRowMobileProps> = React.
     artist,
     owned,
     artistArt,
+    phoneDetails,
     isAdmin,
     lidarrMode,
     canBulkEdit,
@@ -1041,9 +1095,7 @@ const CollapsedArtistRowMobile: React.FC<CollapsedArtistRowMobileProps> = React.
             </button>
           }
           titleText={artist.name}
-          subtitle={`${albumCount} ${albumCount === 1 ? 'album' : 'albums'} · ${trackCount} ${
-            trackCount === 1 ? 'song' : 'songs'
-          }`}
+          subtitle={buildPhoneArtistSubtitle(artist, albumCount, trackCount, phoneDetails)}
           monitor={monitor}
           trailing={!showSwitch ? <MonitorLed state={ledState} /> : undefined}
           actions={actions.length > 0 ? actions : undefined}
@@ -1059,6 +1111,7 @@ interface ExpandedArtistHeroMobileProps {
   artist: ArtistItem;
   owned: boolean;
   artistArt: boolean;
+  phoneDetails: ReadonlyArray<PhoneDetailKey>;
   closing: boolean;
   scrollElement: HTMLElement | null;
   isAdmin: boolean;
@@ -1086,6 +1139,7 @@ const ExpandedArtistHeroMobile: React.FC<ExpandedArtistHeroMobileProps> = React.
     artist,
     owned,
     artistArt,
+    phoneDetails,
     closing,
     scrollElement,
     isAdmin,
@@ -1373,8 +1427,7 @@ const ExpandedArtistHeroMobile: React.FC<ExpandedArtistHeroMobileProps> = React.
                         maxHeight: 'calc(18px * (1 - var(--hero-p, 0)))',
                       }}
                     >
-                      {albumCount} {albumCount === 1 ? 'album' : 'albums'} · {trackCount}{' '}
-                      {trackCount === 1 ? 'song' : 'songs'}
+                      {buildPhoneArtistSubtitle(artist, albumCount, trackCount, phoneDetails)}
                     </div>
                   )}
                 </div>
@@ -1502,6 +1555,17 @@ export const TracksOutlineMobile: React.FC<TracksOutlineMobileProps> = ({
   footer,
   onTotalChange,
 }) => {
+  const effectivePhoneDetails = useMemo<ReadonlyArray<PhoneDetailKey>>(() => {
+    const extra: PhoneDetailKey[] = [];
+    if (artistSort.key === 'genre' && !phoneDetails.includes('genre')) {
+      extra.push('genre');
+    }
+    if (artistSort.key === 'popularity' && !phoneDetails.includes('popularity')) {
+      extra.push('popularity');
+    }
+    return extra.length > 0 ? [...phoneDetails, ...extra] : phoneDetails;
+  }, [phoneDetails, artistSort.key]);
+
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
   useTrackScrollSpeed(scrollEl);
@@ -1848,6 +1912,7 @@ export const TracksOutlineMobile: React.FC<TracksOutlineMobileProps> = ({
                           artist={artist}
                           owned={owned}
                           artistArt={artistArt}
+                          phoneDetails={effectivePhoneDetails}
                           closing={isClosing}
                           scrollElement={scrollEl}
                           isAdmin={isAdmin}
@@ -1872,7 +1937,7 @@ export const TracksOutlineMobile: React.FC<TracksOutlineMobileProps> = ({
                             artist={artist}
                             owned={owned}
                             albumArt={albumArt}
-                            phoneDetails={phoneDetails}
+                            phoneDetails={effectivePhoneDetails}
                             isAdmin={isAdmin}
                             lidarrMode={lidarrMode}
                             canBulkEdit={canBulkEdit}
@@ -1915,6 +1980,7 @@ export const TracksOutlineMobile: React.FC<TracksOutlineMobileProps> = ({
                           artist={artist}
                           owned={owned}
                           artistArt={artistArt}
+                          phoneDetails={effectivePhoneDetails}
                           isAdmin={isAdmin}
                           lidarrMode={lidarrMode}
                           canBulkEdit={canBulkEdit}
