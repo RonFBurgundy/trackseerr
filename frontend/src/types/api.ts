@@ -2467,6 +2467,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/internal/shared-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Shared Settings
+         * @description Returns Core's shared display_timezone and fallback switches. Service principal only; 404 for everyone else.
+         */
+        get: operations["shared_settings_api_internal_shared_settings_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/issues": {
         parameters: {
             query?: never;
@@ -17432,6 +17452,15 @@ export interface components {
             /** Valid */
             valid: boolean;
         };
+        /** SharedSettingsResponse */
+        SharedSettingsResponse: {
+            /** Deezer Fallback Enabled */
+            deezer_fallback_enabled: boolean;
+            /** Display Timezone */
+            display_timezone: string;
+            /** Itunes Fallback Enabled */
+            itunes_fallback_enabled: boolean;
+        };
         /** SlskdChallenge */
         SlskdChallenge: {
             /** Client Id */
@@ -23309,6 +23338,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PlexIdentityResponse"];
+                };
+            };
+        };
+    };
+    shared_settings_api_internal_shared_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedSettingsResponse"];
                 };
             };
         };
