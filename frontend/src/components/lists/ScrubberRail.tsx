@@ -46,6 +46,12 @@ export function groupIndexForOffset(groups: readonly GroupIndexGroup[], index: n
   return found;
 }
 
+/** Clamps the balloon's top offset so it stays within `[0, railHeight - balloonHeight]`. */
+function clampBalloonY(centerY: number, railHeight: number, balloonHeight: number): number {
+  const maxY = Math.max(0, railHeight - balloonHeight);
+  return Math.max(0, Math.min(maxY, centerY - balloonHeight / 2));
+}
+
 const DESKTOP_WIDTH_PX = 28;
 /** Width the desktop rail's slot keeps while a list loads, so rows do not reflow when the rail appears. */
 export const SCRUBBER_RESERVED_WIDTH_PX = DESKTOP_WIDTH_PX;
@@ -275,7 +281,10 @@ const GroupRail: React.FC<RailProps> = ({ groups, viewport, touch, ariaLabel }) 
     const frac = clamp(f - i, 0, 0.999);
 
     const balloon = balloonRef.current;
-    if (balloon) balloon.style.transform = `translateY(${(y - balloon.offsetHeight / 2).toFixed(1)}px)`;
+    if (balloon) {
+      const balloonY = clampBalloonY(y, rect.height, balloon.offsetHeight);
+      balloon.style.transform = `translateY(${balloonY.toFixed(1)}px)`;
+    }
     applyFisheye(y);
 
     if (lastIndexRef.current !== i) {
@@ -515,7 +524,10 @@ const GroupRail: React.FC<RailProps> = ({ groups, viewport, touch, ariaLabel }) 
                     FISHEYE_GAIN
                 )),
           // Pointer interaction positions the balloon imperatively (rAF); the keyboard path parks it at the marker.
-          transform: pointerIndex === null ? `translateY(${(markerY + markerHeight / 2 - 22).toFixed(1)}px)` : undefined,
+          transform:
+            pointerIndex === null
+              ? `translateY(${clampBalloonY(markerY + markerHeight / 2, height, balloonRef.current?.offsetHeight ?? 44).toFixed(1)}px)`
+              : undefined,
           opacity: balloonIndex === null ? 0 : 1,
           visibility: balloonIndex === null ? 'hidden' : 'visible',
         }}
