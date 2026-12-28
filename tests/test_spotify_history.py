@@ -964,6 +964,44 @@ def test_finding_1a_store_plays_dedups_case_and_ten_min_window(db: Database, uid
     assert new_plays[0].played_at == t0 + timedelta(minutes=15)
 
 
+def test_store_plays_dedupe_finds_space_format_row(db: Database, uid: str) -> None:
+    with db._lock:
+        db.conn.execute(
+            """
+            INSERT INTO user_listens
+                (user_id, artist, title, album, duration_ms, played_at, source,
+                 lastfm_status, listenbrainz_status)
+            VALUES (?, 'Daft Punk', 'One More Time', NULL, 180000, '2025-01-10 12:00:05+00:00',
+                    'spotify_import', 'skipped', 'skipped')
+            """,
+            (uid,),
+        )
+        db.conn.commit()
+    t1 = datetime(2025, 1, 10, 12, 3, 5, tzinfo=timezone.utc)
+    play = spotify_history.Play("daft punk", "one more time", None, t1, 180_000)
+    assert spotify_history.store_plays(db, uid, [play]) == (0, 1)
+
+
+def test_store_plays_dedupe_query_uses_played_at_index(db: Database, uid: str) -> None:
+    t0 = datetime(2025, 1, 10, 12, 0, 5, tzinfo=timezone.utc)
+    played = t0.isoformat(timespec="seconds")
+    lo = (t0 - timedelta(minutes=11)).isoformat(timespec="seconds")
+    hi = (t0 + timedelta(minutes=11)).isoformat(timespec="seconds")
+    rows = db.conn.execute(
+        """
+        EXPLAIN QUERY PLAN
+        SELECT 1 FROM user_listens
+        WHERE user_id = ?
+          AND (played_at BETWEEN ? AND ? OR played_at BETWEEN ? AND ?)
+          AND lower(artist) = lower(?) AND lower(title) = lower(?)
+          AND ABS(julianday(played_at) - julianday(?)) * 1440.0 <= 10.0
+        """,
+        (uid, lo, hi, lo.replace("T", " "), hi.replace("T", " "), "Daft Punk", "One More Time", played),
+    ).fetchall()
+    plan = " ".join(str(r[-1]) for r in rows)
+    assert "idx_user_listens_lookup" in plan
+
+
 def test_finding_1b_run_import_pushes_only_new_plays(
     db: Database, uid: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

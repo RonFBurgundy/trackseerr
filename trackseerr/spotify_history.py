@@ -264,6 +264,10 @@ def store_plays(
         try:
             for play in plays:
                 played = play.played_at.isoformat(timespec="seconds")
+                lo = (play.played_at - timedelta(minutes=11)).isoformat(timespec="seconds")
+                hi = (play.played_at + timedelta(minutes=11)).isoformat(timespec="seconds")
+                lo_sp = lo.replace("T", " ")
+                hi_sp = hi.replace("T", " ")
                 cur = db.conn.execute(
                     """
                     INSERT INTO user_listens
@@ -272,12 +276,14 @@ def store_plays(
                     SELECT ?, ?, ?, ?, ?, ?, ?, 'skipped', 'skipped'
                     WHERE NOT EXISTS (
                         SELECT 1 FROM user_listens
-                        WHERE user_id = ? AND lower(artist) = lower(?) AND lower(title) = lower(?)
+                        WHERE user_id = ?
+                          AND (played_at BETWEEN ? AND ? OR played_at BETWEEN ? AND ?)
+                          AND lower(artist) = lower(?) AND lower(title) = lower(?)
                           AND ABS(julianday(played_at) - julianday(?)) * 1440.0 <= 10.0
                     )
                     """,
                     (uid, play.artist, play.title, play.album, play.ms_played or None, played, play.source,
-                     uid, play.artist, play.title, played),
+                     uid, lo, hi, lo_sp, hi_sp, play.artist, play.title, played),
                 )
                 if cur.rowcount:
                     imported += 1
