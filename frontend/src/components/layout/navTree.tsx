@@ -90,7 +90,10 @@ export function buildNavTree({ isAdmin, mfaEnrollmentRequired, reviewCount = 0, 
       label: 'Discover',
       description: 'Trending picks and search',
       icon: <Compass className={ico} />,
-      route: defaultRoute('discover'),
+      children: [
+        leaf('discover/feed', 'Feed', { tab: 'discover', sub: 'feed' }),
+        leaf('discover/map', 'Map', { tab: 'discover', sub: 'map' }),
+      ],
     },
     {
       key: 'requests',
@@ -168,9 +171,15 @@ export function buildNavTree({ isAdmin, mfaEnrollmentRequired, reviewCount = 0, 
 
 /** Keys of every group on the path to the active leaf (so the hub opens with the current page visible). */
 export function activeAncestorKeys(nodes: NavNode[], route: AppRoute): string[] {
+  const normalized =
+    route.tab === 'library'
+      ? { tab: 'library' as const, sub: route.sub }
+      : route.tab === 'discover'
+        ? { tab: 'discover' as const, sub: route.sub ?? 'feed' }
+        : route;
   const walk = (list: NavNode[], trail: string[]): string[] | null => {
     for (const node of list) {
-      if (node.route && routesEqual(node.route, route.tab === 'library' ? { tab: 'library', sub: route.sub } : route.tab === 'discover' ? { tab: 'discover' } : route)) return trail;
+      if (node.route && routesEqual(node.route, normalized)) return trail;
       if (node.children) {
         const found = walk(node.children, [...trail, node.key]);
         if (found) return found;

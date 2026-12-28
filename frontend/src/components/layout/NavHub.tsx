@@ -47,7 +47,7 @@ const FOCUSABLE = 'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1
 
 const normalizeForNavMatch = (route: AppRoute): AppRoute => {
   if (route.tab === 'library') return { tab: 'library', sub: route.sub };
-  if (route.tab === 'discover') return { tab: 'discover' };
+  if (route.tab === 'discover') return { tab: 'discover', sub: route.sub ?? 'feed' };
   return route;
 };
 
