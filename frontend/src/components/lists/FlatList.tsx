@@ -2,10 +2,11 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import type { ListSortDir } from '@/types/activity';
-import type { ListKey, VirtualPagedList } from '@/hooks/useVirtualPagedList';
+import type { ListKey, LiteRow, VirtualPagedList } from '@/hooks/useVirtualPagedList';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useStickyFits } from '@/hooks/useStickyFits';
 import { useFillViewportHeight } from '@/hooks/useFillViewportHeight';
+import { useTrackScrollSpeed } from '@/hooks/useScrollSettled';
 import { OPEN_TEXT_CLASS, SelectionCheckbox, TabStrip, TapeDeckButton, type OverflowMenuItem } from '@/components/ui';
 import { ListViewportContext, type ListViewport } from './ListViewportContext';
 import { ListErrorBar, ListStates } from './ListStates';
@@ -110,6 +111,10 @@ export interface FlatListProps<T> {
   rowMinHeight?: (item: T) => number | undefined;
   /** Optional minimum width (CSS length) for the desktop table; enables horizontal scrolling instead of clipping. */
   minTableWidth?: string;
+  /** Optional custom placeholder for a row whose full record has not arrived yet. */
+  renderPlaceholder?: (index: number, lite: LiteRow | undefined) => React.ReactNode;
+  /** Optional fixed height (px) for unloaded placeholder rows and virtualizer estimate. */
+  placeholderHeight?: number;
 }
 
 export interface MobileCardLayout<T> {
@@ -414,20 +419,52 @@ function RowInner<T>(props: RowProps<T>) {
 
 const Row = React.memo(RowInner) as typeof RowInner;
 
-/** Skeleton for a row whose page has not arrived. Fixed height so it never fights the virtualizer's measurement. */
-const PlaceholderRow: React.FC<{ height: number }> = React.memo(({ height }) => (
-  <div
-    role="row"
-    aria-busy="true"
-    className="flex items-center px-3 border-b border-[#1c1c1c] border-l-2 border-l-transparent bg-[#141414]"
-    style={{ height }}
-  >
-    <div className="w-full space-y-2">
-      <div className="h-2.5 w-2/5 rounded-[2px] bg-[#1d1d1d] animate-pulse" />
-      <div className="h-2 w-3/5 rounded-[2px] bg-[#191919] animate-pulse lg:hidden" />
+/** Placeholder for a row whose full record has not arrived. Fixed height so it never fights the virtualizer's measurement. */
+const PlaceholderRow: React.FC<{
+  height: number;
+  lite?: LiteRow;
+  density?: 'normal' | 'compact';
+  zebra?: boolean;
+  rowIndex?: number;
+}> = React.memo(({ height, lite, density = 'normal', zebra = false, rowIndex = 0 }) => {
+  const rowBg = zebra && rowIndex % 2 === 0 ? 'bg-[#111111]' : 'bg-[#141414]';
+  if (lite && (lite.title || lite.subtitle)) {
+    return (
+      <div
+        role="row"
+        aria-busy="true"
+        className={`flex items-center px-3 border-b border-[#1c1c1c] border-l-2 border-l-transparent overflow-hidden ${rowBg}`}
+        style={{ height }}
+      >
+        <div className="min-w-0 flex-1 font-mono">
+          <div
+            className={`truncate font-bold text-white ${
+              density === 'compact' ? 'text-sm lg:text-compact' : 'text-sm lg:text-xs'
+            }`}
+          >
+            {lite.title}
+          </div>
+          {lite.subtitle && (
+            <div className="truncate text-xs leading-4 text-neutral-400">{lite.subtitle}</div>
+          )}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div
+      role="row"
+      aria-busy="true"
+      className={`flex items-center px-3 border-b border-[#1c1c1c] border-l-2 border-l-transparent ${rowBg}`}
+      style={{ height }}
+    >
+      <div className="w-full space-y-2">
+        <div className="h-2.5 w-2/5 rounded-[2px] bg-[#1d1d1d] animate-pulse" />
+        <div className="h-2 w-3/5 rounded-[2px] bg-[#191919] animate-pulse lg:hidden" />
+      </div>
     </div>
-  </div>
-));
+  );
+});
 PlaceholderRow.displayName = 'PlaceholderRow';
 
 /**
@@ -474,12 +511,15 @@ export function FlatList<T>({
   onRowClick,
   rowMinHeight,
   minTableWidth,
+  renderPlaceholder,
+  placeholderHeight,
 }: FlatListProps<T>): React.ReactElement {
-  const { total, loading, error, getItem, ensureRange, version, generation, reload, retry, bindScroller } = list;
+  const { total, loading, error, getItem, getLite, ensureRange, version, generation, reload, retry, bindScroller } = list;
   const selectable = selectedKeys !== undefined && onSelectedKeysChange !== undefined;
   const hasSelectColumn = selectable || selectHeader !== undefined;
   const headerRef = useRef<HTMLDivElement | null>(null);
   const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
+  useTrackScrollSpeed(scrollEl);
   const [headerH, setHeaderH] = useState<number>(0);
   const isDesktop = useMediaQuery('(min-width: 1024px)');
   const wrapperRef = useRef<HTMLDivElement | null>(null);
@@ -509,6 +549,7 @@ export function FlatList<T>({
   }, []);
 
   const estimate = useMemo((): number => {
+    if (placeholderHeight !== undefined) return placeholderHeight;
     if (isCard) {
       return cardLayout?.meta.length ? COMPACT_ROW_META_PX : COMPACT_ROW_PX;
     }
@@ -516,7 +557,7 @@ export function FlatList<T>({
     if (card) return card.meta.length > 0 ? COMPACT_ROW_META_PX : COMPACT_ROW_PX;
     const mobileCols = columns.filter((c) => !c.hideOnMobile).length;
     return 22 + mobileCols * 24 + (rowActions ? 44 : 0) + (selectable ? 44 : 0);
-  }, [isCard, cardLayout, isDesktop, density, card, columns, rowActions, selectable]);
+  }, [placeholderHeight, isCard, cardLayout, isDesktop, density, card, columns, rowActions, selectable]);
 
   const virtualizer = useVirtualizer({
     count: total,
@@ -811,8 +852,16 @@ export function FlatList<T>({
                             card={card}
                           />
                         )
+                      ) : renderPlaceholder ? (
+                        renderPlaceholder(vi.index, getLite(vi.index))
                       ) : (
-                        <PlaceholderRow height={estimate} />
+                        <PlaceholderRow
+                          height={placeholderHeight ?? estimate}
+                          lite={getLite(vi.index)}
+                          density={density}
+                          zebra={zebra}
+                          rowIndex={vi.index}
+                        />
                       )}
                       {expansion}
                     </div>

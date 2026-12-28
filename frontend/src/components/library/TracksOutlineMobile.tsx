@@ -4,10 +4,11 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import type { ListSortDir } from '@/types/activity';
 import type { AlbumItem, ArtistItem, TrackItem } from '@/types/models';
 import { errorMessage } from '@/services/apiClient';
-import { type ListKey } from '@/hooks/useVirtualPagedList';
+import { type ListKey, type LiteRow } from '@/hooks/useVirtualPagedList';
 import { useFillViewportHeight } from '@/hooks/useFillViewportHeight';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useStickyFits } from '@/hooks/useStickyFits';
+import { useTrackScrollSpeed } from '@/hooks/useScrollSettled';
 import type { PhoneDetailKey } from '@/hooks/useTracksViewPrefs';
 import {
   SHOWCASE_ANIMATION_MS,
@@ -66,7 +67,11 @@ import {
 
 const FALLBACK_MAX_HEIGHT = 'clamp(360px, calc(100dvh - 240px), 1000px)';
 const BOX_BORDER_PX = 2;
-const COLLAPSED_ROW_ESTIMATE_PX = 60;
+// Real CollapsedArtistRowMobile height: wrapper py-0.5 (4px) + ListRow border (2px) + ListRow py-1.5 (12px)
+// + inner content (h-10 art = 40px when artistArt is on; text-sm 20px + text-xs 16px = 36px when off).
+const COLLAPSED_ROW_CHROME_PX = 4 + 2 + 12;
+const COLLAPSED_ROW_ESTIMATE_PX = COLLAPSED_ROW_CHROME_PX + 40; // 58px with artistArt
+const COLLAPSED_ROW_NO_ART_PX = COLLAPSED_ROW_CHROME_PX + 36; // 54px without artistArt
 const OVERSCAN_ROWS = 6;
 const HERO_MAX_HEIGHT = 160;
 const HERO_MIN_HEIGHT = 56;
@@ -1428,17 +1433,33 @@ const ExpandedArtistHeroMobile: React.FC<ExpandedArtistHeroMobileProps> = React.
 );
 ExpandedArtistHeroMobile.displayName = 'ExpandedArtistHeroMobile';
 
-const PlaceholderArtistRow: React.FC = React.memo(() => (
-  <div
-    role="listitem"
-    aria-busy="true"
-    className="flex items-center gap-2.5 px-3 border-b border-[#1c1c1c] bg-[#141414]"
-    style={{ height: COLLAPSED_ROW_ESTIMATE_PX }}
-  >
-    <div className="h-10 w-10 shrink-0 rounded-[3px] bg-[#1a1a1a] animate-pulse" />
-    <div className="min-w-0 flex-1 space-y-2">
-      <div className="h-3 w-2/5 rounded-[2px] bg-[#1d1d1d] animate-pulse" />
-      <div className="h-2.5 w-3/5 rounded-[2px] bg-[#191919] animate-pulse" />
+interface PlaceholderArtistRowProps {
+  lite?: LiteRow;
+  artistArt: boolean;
+  height: number;
+}
+
+const PlaceholderArtistRow: React.FC<PlaceholderArtistRowProps> = React.memo(({ lite, artistArt, height }) => (
+  <div role="listitem" aria-busy="true" className="px-1.5 py-0.5" style={{ height }}>
+    <div className="rounded-[3px] border border-[#222222] bg-[#141414] min-w-0 h-full flex items-center">
+      <div className="flex items-center gap-2 sm:gap-3 px-2.5 py-1.5 min-w-0 w-full">
+        {artistArt && (
+          <div className="h-10 w-10 shrink-0 rounded-[3px] bg-obsidian-elevated" aria-hidden="true" />
+        )}
+        {lite && (lite.title || lite.subtitle) ? (
+          <div className="min-w-0 flex-1">
+            <p className="text-sm text-white truncate">{lite.title}</p>
+            <div className="flex items-center min-w-0">
+              <span className="text-xs text-neutral-400 truncate">{lite.subtitle || '\u00A0'}</span>
+            </div>
+          </div>
+        ) : (
+          <div className="min-w-0 flex-1 space-y-2">
+            <div className="h-3 w-2/5 rounded-[2px] bg-[#1d1d1d] animate-pulse" />
+            <div className="h-2.5 w-3/5 rounded-[2px] bg-[#191919] animate-pulse" />
+          </div>
+        )}
+      </div>
     </div>
   </div>
 ));
@@ -1483,6 +1504,7 @@ export const TracksOutlineMobile: React.FC<TracksOutlineMobileProps> = ({
 }) => {
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
+  useTrackScrollSpeed(scrollEl);
   const fillHeight = useFillViewportHeight(wrapperRef);
   const overlayRail = useMediaQuery('(max-width: 1023px)');
   const jumperRef = useRef(createScrollJumper());
@@ -1579,7 +1601,7 @@ export const TracksOutlineMobile: React.FC<TracksOutlineMobileProps> = ({
     isTrackActive,
   } = data;
 
-  const { total, loading, error, getItem, ensureRange, version, generation, reload, retry, bindScroller } =
+  const { total, loading, error, getItem, getLite, ensureRange, version, generation, reload, retry, bindScroller } =
     activeList;
 
   useLayoutEffect(() => {
@@ -1684,12 +1706,18 @@ export const TracksOutlineMobile: React.FC<TracksOutlineMobileProps> = ({
     [scrollEl, dataCollapseArtist]
   );
 
+  const collapsedRowHeight = artistArt ? COLLAPSED_ROW_ESTIMATE_PX : COLLAPSED_ROW_NO_ART_PX;
+
   const virtualizer = useVirtualizer({
     count: total,
     getScrollElement: () => scrollEl,
-    estimateSize: () => COLLAPSED_ROW_ESTIMATE_PX,
+    estimateSize: () => collapsedRowHeight,
     overscan: OVERSCAN_ROWS,
   });
+
+  useEffect(() => {
+    virtualizer.measure();
+  }, [virtualizer, collapsedRowHeight]);
 
   const scrollToOffset = useCallback(
     (idx: number): void => {
@@ -1721,7 +1749,7 @@ export const TracksOutlineMobile: React.FC<TracksOutlineMobileProps> = ({
   const viewportHeight = virtualizer.scrollRect?.height ?? 0;
   const scrollOffset = virtualizer.scrollOffset ?? 0;
   const contentHeight = virtualizer.getTotalSize();
-  const fits = useStickyFits(contentHeight, viewportHeight, COLLAPSED_ROW_ESTIMATE_PX);
+  const fits = useStickyFits(contentHeight, viewportHeight, collapsedRowHeight);
   const atEnd = !fits && scrollOffset + viewportHeight >= contentHeight - 2;
   const topRow = virtualItems.find((vi) => vi.end > scrollOffset + 1);
   const topIndex = topRow ? topRow.index : 0;
@@ -1792,7 +1820,11 @@ export const TracksOutlineMobile: React.FC<TracksOutlineMobileProps> = ({
                         className="absolute left-0 w-full"
                         style={{ top: vi.start }}
                       >
-                        <PlaceholderArtistRow />
+                        <PlaceholderArtistRow
+                          lite={getLite(vi.index)}
+                          artistArt={artistArt}
+                          height={collapsedRowHeight}
+                        />
                       </div>
                     );
                   }

@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import type { ListKey, VirtualPagedList } from '@/hooks/useVirtualPagedList';
+import type { ListKey, LiteRow, VirtualPagedList } from '@/hooks/useVirtualPagedList';
 import { useFillViewportHeight } from '@/hooks/useFillViewportHeight';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useStickyFits } from '@/hooks/useStickyFits';
+import { useTrackScrollSpeed } from '@/hooks/useScrollSettled';
 import { ListViewportContext, type ListViewport } from './ListViewportContext';
 import { ListErrorBar, ListStates } from './ListStates';
 import { cancelJumpsOnUserScroll, createScrollJumper } from './scrollJump';
@@ -14,8 +15,8 @@ export interface VirtualGridProps<T> {
   getKey: (item: T) => ListKey;
   /** Renders one loaded tile. It fills the tile box; keep it memoized-friendly (stable callback). */
   renderItem: (item: T, index: number) => React.ReactNode;
-  /** Renders a tile whose page has not arrived. Default: a square skeleton with two caption bars. */
-  renderPlaceholder?: (index: number) => React.ReactNode;
+  /** Renders a tile whose page has not arrived. Default: lite text tile (or square skeleton when lite is unavailable). */
+  renderPlaceholder?: (index: number, lite?: LiteRow) => React.ReactNode;
   /** Narrowest a tile may get (px); the column count is the most that fit the container width. Default 150. */
   minTileWidth?: number;
   /** Forces the column count (e.g. 3 on phones) instead of deriving it from `minTileWidth`. */
@@ -42,13 +43,31 @@ const PAD = 12;
 const FALLBACK_MAX_HEIGHT = 'clamp(360px, calc(100dvh - 240px), 1000px)';
 /** Border of the list box (1px each side) that the scroll area sits inside. */
 const BOX_BORDER_PX = 2;
-const DEFAULT_PLACEHOLDER = (): React.ReactNode => (
-  <div className="w-full space-y-2" aria-hidden="true">
-    <div className="aspect-square w-full rounded-[4px] bg-[#1a1a1a] animate-pulse" />
-    <div className="h-2.5 w-4/5 rounded-[2px] bg-[#1d1d1d] animate-pulse" />
-    <div className="h-2 w-3/5 rounded-[2px] bg-[#191919] animate-pulse" />
-  </div>
-);
+const DEFAULT_PLACEHOLDER = (_index: number, lite?: LiteRow): React.ReactNode => {
+  if (lite && (lite.title || lite.subtitle)) {
+    return (
+      <div
+        aria-busy="true"
+        className="w-full rounded-[4px] border border-[#222222] bg-[#141414] overflow-hidden"
+      >
+        <div className="aspect-square w-full bg-[var(--bg-surface-elevated)]" aria-hidden="true" />
+        <div className="p-1.5 space-y-0.5">
+          <div className="font-bold text-xs leading-4 text-white truncate">{lite.title}</div>
+          <div className="text-micro leading-[14px] text-neutral-400 font-mono truncate">
+            {lite.subtitle || '\u00A0'}
+          </div>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="w-full space-y-2" aria-hidden="true">
+      <div className="aspect-square w-full rounded-[4px] bg-[#1a1a1a] animate-pulse" />
+      <div className="h-2.5 w-4/5 rounded-[2px] bg-[#1d1d1d] animate-pulse" />
+      <div className="h-2 w-3/5 rounded-[2px] bg-[#191919] animate-pulse" />
+    </div>
+  );
+};
 
 /**
  * Virtualized cover grid over a sparsely paged source. The column count follows the container width; each virtual
@@ -73,8 +92,9 @@ export function VirtualGrid<T>({
   maxHeight,
   footer,
 }: VirtualGridProps<T>): React.ReactElement {
-  const { total, loading, error, getItem, ensureRange, version, generation, reload, retry, bindScroller } = list;
+  const { total, loading, error, getItem, getLite, ensureRange, version, generation, reload, retry, bindScroller } = list;
   const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
+  useTrackScrollSpeed(scrollEl);
   const [width, setWidth] = useState<number>(0);
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const fillHeight = useFillViewportHeight(wrapperRef);
@@ -204,7 +224,7 @@ export function VirtualGrid<T>({
                         className="min-w-0 overflow-hidden"
                         style={{ height: rowHeight }}
                       >
-                        {item !== undefined ? renderItem(item, i) : placeholder(i)}
+                        {item !== undefined ? renderItem(item, i) : placeholder(i, getLite(i))}
                       </div>
                     );
                   }
