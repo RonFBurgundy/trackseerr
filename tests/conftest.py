@@ -168,17 +168,20 @@ def _gateway_session_status_allows_by_default(request, monkeypatch):
     Opt out with ``@pytest.mark.real_core_client`` (module-level ``pytestmark`` works too); the real
     ``CoreClient.session_status`` then runs. The session-status cache is still cleared around the test.
     """
+    from trackseerr import core_shared_settings
     from trackseerr.api import dependencies
     from trackseerr.clients.core_client import CoreClient
 
     dependencies.clear_session_status_cache()
     dependencies.clear_plex_identity_cache()
+    core_shared_settings.clear_cache()
     if request.node.get_closest_marker("real_core_client") is None:
         monkeypatch.setattr(CoreClient, "session_status", lambda self, user_id, issued, **kw: (200, {"valid": True}))
         monkeypatch.setattr(CoreClient, "plex_identity", lambda self: (200, {"machine_identifier": "m1"}))
     yield
     dependencies.clear_session_status_cache()
     dependencies.clear_plex_identity_cache()
+    core_shared_settings.clear_cache()
 
 
 @pytest.fixture(autouse=True)

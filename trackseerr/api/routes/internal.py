@@ -6,16 +6,18 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 
-from trackseerr import __version__
+from trackseerr import __version__, fallback_sources
 from trackseerr.api.dependencies import get_config, get_db, get_plex_client, require_service_principal, tier_of
 from trackseerr.api.schemas.internal import (
     HeartbeatResponse,
     HelloResponse,
     PlexIdentityResponse,
     SessionStatusResponse,
+    SharedSettingsResponse,
     VerifyLocalResponse,
 )
 from trackseerr.config import Config
+from trackseerr.display_timezone import resolve_display_timezone
 from trackseerr.gateway_link import record_heartbeat
 from trackseerr.internal_auth import PROTOCOL_VERSION
 from trackseerr.models import UserPermission
@@ -151,3 +153,17 @@ def gateway_heartbeat(
     """Records the gateway's liveness (in memory and in the ``gateway_status`` kv row)."""
     record_heartbeat(db, req.model_dump())
     return {"ok": True, "protocol": PROTOCOL_VERSION, "version": __version__}
+
+
+@router.get("/shared-settings", response_model=SharedSettingsResponse, response_model_exclude_unset=True)
+def shared_settings(
+    db: Database = Depends(get_db),
+    _principal: dict[str, Any] = Depends(require_service_principal),
+) -> dict[str, Any]:
+    """Returns Core's shared display_timezone and fallback switches. Service principal only; 404 for everyone else."""
+    stored_tz = db.get_general_settings().get("display_timezone")
+    return {
+        "display_timezone": resolve_display_timezone(stored_tz),
+        "deezer_fallback_enabled": fallback_sources.deezer_enabled(db),
+        "itunes_fallback_enabled": fallback_sources.itunes_enabled(db),
+    }

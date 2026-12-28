@@ -13,6 +13,8 @@ import time
 import weakref
 from typing import Any, Optional
 
+from trackseerr import core_shared_settings
+
 logger = logging.getLogger(__name__)
 
 CACHE_SECONDS = 60.0
@@ -43,12 +45,17 @@ def reset_cache() -> None:
     """Forget cached switch values (used by tests and after a settings save)."""
     with _lock:
         _cache.clear()
+    core_shared_settings.clear_cache()
 
 
 def _enabled(db: Optional[Any], key: str, env_name: str) -> bool:
     forced = env_fallback_override(env_name)
     if forced is not None:
         return forced
+    if os.getenv("ROLE", "").lower().strip() == "gateway":
+        shared = core_shared_settings.get_shared_settings()
+        if shared is not None and isinstance(shared.get(key), bool):
+            return shared[key]
     if db is None:
         return True
     now = time.monotonic()

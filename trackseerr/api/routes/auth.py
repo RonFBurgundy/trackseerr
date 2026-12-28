@@ -35,6 +35,7 @@ from trackseerr.api.schemas.auth import (
 )
 from trackseerr.api.sessions import request_session_token, resync_session_cookie, start_session
 from trackseerr.clients.core_client import CoreClient
+from trackseerr.core_shared_settings import get_shared_settings
 from trackseerr.local_login import (
     DETAIL_INVALID,
     DETAIL_THROTTLED,
@@ -379,15 +380,23 @@ def get_me(
     """Returns current user info, role and the deployment tier."""
     resync_session_cookie(request, response, request_session_token(request))
     public = {k: v for k, v in current_user.items() if not str(k).startswith("_")}
-    stored_tz: str | None = None
-    try:
-        stored_tz = db.get_general_settings().get("display_timezone")
-    except sqlite3.Error as e:
-        logger.warning("Failed to read display_timezone for /me (%s)", type(e).__name__)
+    tier = tier_of(config)
+    display_tz: Optional[str] = None
+    if tier == "gateway":
+        shared = get_shared_settings(config)
+        if shared is not None and isinstance(shared.get("display_timezone"), str):
+            display_tz = shared["display_timezone"]
+    if display_tz is None:
+        stored_tz: str | None = None
+        try:
+            stored_tz = db.get_general_settings().get("display_timezone")
+        except sqlite3.Error as e:
+            logger.warning("Failed to read display_timezone for /me (%s)", type(e).__name__)
+        display_tz = resolve_display_timezone(stored_tz)
     return {
         "user": public,
-        "tier": tier_of(config),
-        "display_timezone": resolve_display_timezone(stored_tz),
+        "tier": tier,
+        "display_timezone": display_tz,
     }
 
 
