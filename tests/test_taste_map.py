@@ -115,8 +115,11 @@ def test_genres_on_spiral_and_hidden_excluded(db: Database) -> None:
 def test_positions_stable_between_calls_and_windows(db: Database) -> None:
     uid = _user(db, "u1")
     _seed(db, uid)
-    first = taste_map.build_taste_map(db, MagicMock(), uid, "all")
-    again = taste_map.build_taste_map(db, MagicMock(), uid, "all")
+    assert taste_map.build_taste_map(db, MagicMock(), uid, "all") == taste_map.build_taste_map(
+        db, MagicMock(), uid, "all"
+    )
+    first = taste_map.build_taste_map(db, MagicMock(), uid, "365d")
+    again = taste_map.build_taste_map(db, MagicMock(), uid, "365d")
     recent = taste_map.build_taste_map(db, MagicMock(), uid, "30d")
     assert first == again
     all_genres = {g["name"]: (g["x"], g["y"]) for g in first["genres"]}
@@ -131,7 +134,7 @@ def test_positions_stable_between_calls_and_windows(db: Database) -> None:
 def test_familiar_in_core_discover_at_edges(db: Database) -> None:
     uid = _user(db, "u1")
     _seed(db, uid)
-    result = taste_map.build_taste_map(db, MagicMock(), uid, "all")
+    result = taste_map.build_taste_map(db, MagicMock(), uid, "365d")
     islands = {g["name"]: g for g in result["genres"]}
     for art in result["artists"]:
         island = islands[art["genre"]]
@@ -161,7 +164,7 @@ def test_discover_excludes_library_and_hidden(db: Database) -> None:
     _seed(db, uid)
     _library(db, "lib-newrock", "New Rock")
     db.add_discovery_feedback(uid, "hide_artist", "New Jazz")
-    arts = _by_key(taste_map.build_taste_map(db, MagicMock(), uid, "all"))
+    arts = _by_key(taste_map.build_taste_map(db, MagicMock(), uid, "365d"))
     assert "new rock" not in arts and "new jazz" not in arts
     assert arts["old jazz"]["reason"] == "Like Gamma" and arts["old jazz"]["owned"] is False
     # Familiar artists are never repeated as discoveries.
@@ -171,7 +174,7 @@ def test_discover_excludes_library_and_hidden(db: Database) -> None:
 def test_links_only_between_map_artists(db: Database) -> None:
     uid = _user(db, "u1")
     _seed(db, uid)
-    result = taste_map.build_taste_map(db, MagicMock(), uid, "all")
+    result = taste_map.build_taste_map(db, MagicMock(), uid, "365d")
     keys = set(_by_key(result))
     assert result["links"], "expected links from Alpha's similar list"
     for link in result["links"]:
@@ -194,13 +197,13 @@ def test_cache_busted_by_feedback(db: Database) -> None:
         return _similar(*args, **kwargs)
 
     with patch.object(taste_map, "similar_artists", counting):
-        taste_map.build_taste_map(db, MagicMock(), uid, "all")
+        taste_map.build_taste_map(db, MagicMock(), uid, "365d")
         n = len(calls)
         assert n > 0
-        taste_map.build_taste_map(db, MagicMock(), uid, "all")
+        taste_map.build_taste_map(db, MagicMock(), uid, "365d")
         assert len(calls) == n  # served from the cache
         db.add_discovery_feedback(uid, "hide_artist", "New Rock")
-        result = taste_map.build_taste_map(db, MagicMock(), uid, "all")
+        result = taste_map.build_taste_map(db, MagicMock(), uid, "365d")
         assert len(calls) > n
     assert "new rock" not in _by_key(result)
 
@@ -290,7 +293,7 @@ def test_degraded_map_cached_for_fifteen_minutes(db: Database) -> None:
     with patch.object(taste_map, "similar_artists", lambda *a, **k: []), patch.object(
         taste_map.MbMetadataStore, "put"
     ) as put:
-        taste_map.build_taste_map(db, MagicMock(), uid, "all")
+        taste_map.build_taste_map(db, MagicMock(), uid, "365d")
     assert put.call_args.args[3] == taste_map.DEGRADED_TTL_SECONDS
 
 
@@ -319,7 +322,7 @@ def test_audit_11_discover_deezer_fallback_and_familiar_discovery_id(db: Databas
         return []
 
     with patch.object(taste_map, "similar_artists", sim):
-        arts = _by_key(taste_map.build_taste_map(db, MagicMock(), uid, "all"))
+        arts = _by_key(taste_map.build_taste_map(db, MagicMock(), uid, "365d"))
     assert arts["new rock"]["discovery_id"] == "deezer:artist:42"
     assert arts["alpha"]["discovery_id"] == "musicbrainz:artist:mb-alpha"
     assert arts["beta"]["discovery_id"] == "deezer:artist:77"
@@ -368,7 +371,7 @@ def test_audit_19_config_reaches_similar_and_library_lookup(db: Database) -> Non
     with patch.object(taste_map, "similar_artists", sim), patch(
         "trackseerr.for_me._library_clean_names", return_value=set()
     ) as lookup:
-        taste_map.build_taste_map(db, MagicMock(), uid, "all", cfg)
+        taste_map.build_taste_map(db, MagicMock(), uid, "365d", cfg)
     assert seen and all(c is cfg for c in seen)
     assert all(call.kwargs.get("config") is cfg for call in lookup.call_args_list)
 
@@ -433,7 +436,7 @@ def test_more_like_artist_marked_liked(db: Database) -> None:
     uid = _user(db, "u1")
     _seed(db, uid)
     db.add_discovery_feedback(uid, "more_artist", "New Rock")
-    by = _by_key(taste_map.build_taste_map(db, MagicMock(), uid, "all"))
+    by = _by_key(taste_map.build_taste_map(db, MagicMock(), uid, "365d"))
     assert by["new rock"]["liked"] is True
     assert by["alpha"]["liked"] is False
 
@@ -467,13 +470,14 @@ def test_feedback_read_error_marks_nothing(db: Database) -> None:
         assert taste_map._liked_keys(db, uid, view) == (set(), set())
 
 
-def test_map_cache_key_v5(db: Database) -> None:
+def test_map_cache_key_v6(db: Database) -> None:
     uid = _user(db, "u1")
-    all_key = taste_map._cache_key(db, uid, "all")
+    all_key_before = taste_map._cache_key(db, uid, "all")
     time_key_before = taste_map._cache_key(db, uid, "time")
-    assert all_key.startswith("taste_map:v5:")
-    assert time_key_before.startswith("taste_map:v5:")
+    assert all_key_before.startswith("taste_map:v6:")
+    assert time_key_before.startswith("taste_map:v6:")
     _listen(db, uid, "Alpha", 1, 1)
+    assert taste_map._cache_key(db, uid, "all") != all_key_before
     assert taste_map._cache_key(db, uid, "time") != time_key_before
 
 
@@ -488,7 +492,7 @@ def test_map_discover_points_follow_scorer_order(db: Database) -> None:
     _seed(db, uid)
     picks = [_pick("New Jazz", 90.0, ("Alpha", "Gamma")), _pick("New Rock", 45.0, ("Alpha",)), _pick("New Metal", 30.0, ("Alpha",))]
     with patch.object(taste_map, "score_candidates", return_value=picks) as scorer:
-        result = taste_map.build_taste_map(db, MagicMock(), uid, "all")
+        result = taste_map.build_taste_map(db, MagicMock(), uid, "365d")
     by = _by_key(result)
     assert by["new jazz"]["weight"] == pytest.approx(taste_map.DISCOVER_FACTOR)
     assert by["new rock"]["weight"] == pytest.approx(0.5 * taste_map.DISCOVER_FACTOR)
@@ -506,7 +510,7 @@ def test_map_real_scorer_keeps_owned_and_familiar_out(db: Database) -> None:
     uid = _user(db, "u1")
     _seed(db, uid)
     _library(db, "L1", "New Rock")
-    by = _by_key(taste_map.build_taste_map(db, MagicMock(), uid, "all"))
+    by = _by_key(taste_map.build_taste_map(db, MagicMock(), uid, "365d"))
     assert "new rock" not in by or by["new rock"]["owned"] is False
     assert "new jazz" in by and by["new jazz"]["reason"].startswith("Like ")
     assert by["alpha"]["reason"] is None
@@ -565,3 +569,69 @@ def test_time_map_has_no_links_or_discover(db: Database) -> None:
     assert result["links"] == []
     assert result["artists"]
     assert all(a["reason"] is None for a in result["artists"])
+
+
+def test_lifetime_island_size_follows_total_plays(db: Database) -> None:
+    uid = _user(db, "u1")
+    _listen(db, uid, "Alpha", 200, 10)
+    _listen(db, uid, "Beta", 100, 20)
+    _listen(db, uid, "Gamma", 30, 30)
+
+    result = taste_map.build_taste_map(db, MagicMock(), uid, "all")
+    by_genre = {g["name"]: g for g in result["genres"]}
+    assert by_genre["Rock"]["weight"] == pytest.approx(300.0)
+    assert by_genre["Jazz"]["weight"] == pytest.approx(30.0)
+    assert by_genre["Rock"]["radius"] > by_genre["Jazz"]["radius"]
+    assert result["links"] == []
+    assert result["profile_source"] == "personal"
+    assert result["window"] == "all"
+    assert all(a["reason"] is None for a in result["artists"])
+
+
+def test_lifetime_counts_every_play_equally(db: Database) -> None:
+    uid = _user(db, "u1")
+    db.insert_listen(uid, "Alpha", "Old", played_at=datetime(2019, 6, 1, 12, 0, tzinfo=timezone.utc))
+    db.insert_listen(uid, "Alpha", "New", played_at=datetime(2026, 6, 1, 12, 0, tzinfo=timezone.utc))
+
+    result = taste_map.build_taste_map(db, MagicMock(), uid, "all")
+    rock = next(g for g in result["genres"] if g["name"] == "Rock")
+    assert rock["weight"] == pytest.approx(2.0)
+
+
+def test_lifetime_artist_brightness_is_sqrt(db: Database) -> None:
+    uid = _user(db, "u1")
+    _listen(db, uid, "Alpha", 400, 5)
+    _listen(db, uid, "Beta", 100, 10)
+
+    arts = _by_key(taste_map.build_taste_map(db, MagicMock(), uid, "all"))
+    assert arts["alpha"]["weight"] == pytest.approx(1.0)
+    assert arts["beta"]["weight"] == pytest.approx(0.5)
+
+
+def test_lifetime_beyond_lookup_rank_is_library_only(db: Database) -> None:
+    uid = _user(db, "u1")
+    _listen(db, uid, "Alpha", 10, 1)
+    _listen(db, uid, "Gamma", 5, 2)
+    seen: list[tuple[str, bool]] = []
+
+    def spy_genres(_db, name, mbid=None, library_only=False):
+        seen.append((name, library_only))
+        return list(GENRES.get(name, []))
+
+    with patch.object(taste_map, "LIFETIME_LOOKUPS", 1), patch.object(taste_map, "artist_genres", spy_genres):
+        taste_map.build_taste_map(db, MagicMock(), uid, "all")
+
+    assert seen == [("Alpha", False), ("Gamma", True)]
+
+
+def test_lifetime_hidden_genre_and_artist_skipped(db: Database) -> None:
+    uid = _user(db, "u1")
+    _listen(db, uid, "Alpha", 10, 1)
+    _listen(db, uid, "Beta", 8, 2)
+    _listen(db, uid, "Gamma", 6, 3)
+    db.add_discovery_feedback(uid, "hide_artist", "Alpha")
+    db.add_discovery_feedback(uid, "hide_genre", "Jazz")
+
+    result = taste_map.build_taste_map(db, MagicMock(), uid, "all")
+    assert [g["name"] for g in result["genres"]] == ["Rock"]
+    assert list(_by_key(result)) == ["beta"]
