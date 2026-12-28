@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { CheckSquare, ChevronDown, Disc3, User } from 'lucide-react';
 import type { AlbumItem, ArtistItem, TrackItem } from '@/types/models';
 import { errorMessage } from '@/services/apiClient';
-import { type ListKey } from '@/hooks/useVirtualPagedList';
+import { type ListKey, type LiteRow } from '@/hooks/useVirtualPagedList';
 import {
   COL_TO_SORT_KEY,
   getOutlineArtistKey,
@@ -43,6 +43,12 @@ const SHOWCASE_SIZE = 140;
 const SHOWCASE_THUMB_SIZE = 28;
 const SHOWCASE_PAD_Y = 4;
 const EXPANDED_BLOCK_MIN_HEIGHT = SHOWCASE_SIZE + SHOWCASE_PAD_Y * 2;
+// Real collapsed artist row height on desktop: h-9 / min-h-[36px] inner + FlatList compact cell lg:py-0.5 (2px * 2) + border-b (1px).
+const ARTIST_ROW_INNER_HEIGHT = 36;
+const ARTIST_ROW_CELL_PAD_Y = 2;
+const ARTIST_ROW_BORDER_B = 1;
+const COLLAPSED_ARTIST_ROW_HEIGHT =
+  ARTIST_ROW_INNER_HEIGHT + ARTIST_ROW_CELL_PAD_Y * 2 + ARTIST_ROW_BORDER_B;
 
 export interface TracksOutlineProps {
   query: string;
@@ -1747,6 +1753,75 @@ export const TracksOutline: React.FC<TracksOutlineProps> = ({
     [artistArt, expandedArtists]
   );
 
+  const renderPlaceholder = useCallback(
+    (rowIndex: number, lite: LiteRow | undefined): React.ReactNode => {
+      const rowBg = rowIndex % 2 === 0 ? 'bg-[#111111]' : 'bg-[#141414]';
+      return (
+        <div
+          role="row"
+          aria-busy="true"
+          style={{ ...gridVars, height: COLLAPSED_ARTIST_ROW_HEIGHT }}
+          className={`grid [grid-template-columns:var(--cols)] xl:[grid-template-columns:var(--cols-xl)] gap-3 items-center px-3 border-b border-[#1c1c1c] border-l-2 border-l-transparent overflow-hidden ${rowBg}`}
+        >
+          {canBulkEdit && <div role="cell" />}
+          {outlineColumns.map((col, idx) => {
+            if (col.colKey === 'artist') {
+              return (
+                <div
+                  key={col.flatCol.key}
+                  role="cell"
+                  className="min-w-0 font-mono text-xs lg:text-compact lg:py-0.5 text-white font-bold text-sm lg:text-compact"
+                >
+                  <div className="flex min-h-[36px] min-w-0 items-center gap-2">
+                    <div className="h-9 w-9 shrink-0" aria-hidden="true" />
+                    {artistArt && (
+                      <div
+                        className="h-7 w-7 shrink-0 rounded-[3px] bg-obsidian-elevated"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span className="min-w-0 flex-1">
+                      {lite?.title ? (
+                        <span className="block max-w-full truncate text-left font-semibold text-white">
+                          {lite.title}
+                        </span>
+                      ) : (
+                        <span
+                          className="block h-2.5 w-32 rounded-[2px] bg-[#1d1d1d] animate-pulse"
+                          aria-hidden="true"
+                        />
+                      )}
+                    </span>
+                  </div>
+                </div>
+              );
+            }
+            if (col.colKey === 'title' && lite?.subtitle) {
+              return (
+                <div
+                  key={col.flatCol.key}
+                  role="cell"
+                  className="min-w-0 font-mono text-xs lg:text-compact lg:py-0.5 text-neutral-300 truncate"
+                >
+                  <span className="font-mono text-xs tabular-nums text-neutral-500">{lite.subtitle}</span>
+                </div>
+              );
+            }
+            return (
+              <div
+                key={col.flatCol.key}
+                role="cell"
+                className={idx !== 0 && col.flatCol.xlOnly ? 'hidden xl:block min-w-0' : 'min-w-0'}
+              />
+            );
+          })}
+          <div role="cell" />
+        </div>
+      );
+    },
+    [gridVars, canBulkEdit, outlineColumns, artistArt]
+  );
+
   return (
     <FlatList<ArtistItem>
       ariaLabel="Tracks outline"
@@ -1771,6 +1846,8 @@ export const TracksOutline: React.FC<TracksOutlineProps> = ({
       rowOverlay={rowOverlay}
       onRowClick={handleArtistRowClick}
       rowMinHeight={rowMinHeight}
+      renderPlaceholder={renderPlaceholder}
+      placeholderHeight={COLLAPSED_ARTIST_ROW_HEIGHT}
       emptyMessage={
         isSearchMode
           ? 'No songs, albums or artists match your search.'

@@ -169,4 +169,5 @@ export * from './useTasteMap';
 export * from './useTasteMapTimeline';
 export * from './useGemEvents';
 export * from './useSpotifyHistoryImport';
+export * from './useScrollSettled';
 export * from './waitForIdle';
