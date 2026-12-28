@@ -125,20 +125,34 @@ _FOLDER_VERSION_WORDS = frozenset(
     {"live", "unplugged", "acoustic", "karaoke", "instrumental", "acapella", "cappella", "demo"}
 )
 _DISC_FOLDER_RE = re.compile(r"^(?:cd|disc|disk)\s*\d+$", re.IGNORECASE)
-_LIVE_MARKER_PHRASES = (
-    "live at",
-    "live from",
-    "live in",
-    "unplugged",
-    "acoustic session",
-    "karaoke",
+_LIVE_QUALIFIER_RE = re.compile(
+    r"(?:\(\s*live\b|\[\s*live\b|[-:]\s*live\b"
+    r"|\blive\s+(?:at|in|from|on|sessions?|album|recording|version|concert|bootleg)\b"
+    r"|\blive(?:\s+(?:flac|mp3|wav|alac|aac|ogg|opus))?\s*$)",
+    re.IGNORECASE,
 )
 
 
-def _has_live_marker_phrase(folder: str) -> bool:
-    """Return True if ``folder`` contains an explicit live/unplugged/karaoke marker phrase."""
-    lowered = folder.casefold()
-    return any(phrase in lowered for phrase in _LIVE_MARKER_PHRASES)
+def _text_has_extra_recording_version(
+    text: str,
+    allowed: set[str],
+    *,
+    strict_live: bool = False,
+) -> bool:
+    """True when text contains a recording version word not present in allowed."""
+    effective_allowed = allowed | {"live"} if "unplugged" in allowed else allowed
+    words = [
+        w for w in version_words(text)
+        if w in _FOLDER_VERSION_WORDS and w not in effective_allowed
+    ]
+    if not words:
+        return False
+    if any(w != "live" for w in words):
+        return True
+    if strict_live:
+        return True
+    normalized = re.sub(r"[._]+", " ", text).strip()
+    return bool(_LIVE_QUALIFIER_RE.search(normalized))
 
 
 def _folder_version_mismatch(
@@ -166,7 +180,7 @@ def _folder_version_mismatch(
     missing = [w for w in folder_words if w not in wanted_words]
     if not missing:
         return None
-    if not wanted_album and not _has_live_marker_phrase(folder):
+    if not wanted_album and not _text_has_extra_recording_version(folder, wanted_words):
         return None
     return f"folder '{folder}' is a {missing[0]} release"
 

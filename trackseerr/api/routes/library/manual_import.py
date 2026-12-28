@@ -83,7 +83,12 @@ from trackseerr.library import (
 from trackseerr.naming import build_track_path
 from trackseerr.artist_folders import resolve_artist_folder
 from trackseerr.tag_profile import id3_version_for
-from trackseerr.tag_recipe import catalog_tags_for_import, clear_unlinked_catalog_tags
+from trackseerr.tag_recipe import (
+    catalog_tags_for_import,
+    clear_unlinked_catalog_tags,
+    import_enricher,
+    keep_credited_artist_names,
+)
 from trackseerr.track_credits import naming_credits
 from trackseerr.quality import evaluate_release, parse_release_title
 from trackseerr.recycle_bin import (
@@ -697,9 +702,7 @@ def _manual_import_tags(
 ) -> dict[str, Any]:
     """Build the tag dict for manual import without mutating naming ``meta``.
 
-    Built by the shared tag recipe (``tag_recipe``) so Retag finds nothing to change. No enricher is
-    passed so manual import never waits on the network; when ``tag_date_source`` is ``"edition"``,
-    dates fall back to the original date.
+    Built by the shared tag recipe (``tag_recipe``) so Retag finds nothing to change.
     """
     tags = dict(meta)
     # Values read from the source file belong to whatever artist it was tagged as; the matched catalog rows decide.
@@ -712,8 +715,14 @@ def _manual_import_tags(
         else None
     ) or artist
     recipe_tags = catalog_tags_for_import(
-        run.db, album, album_artist, track, run.media_settings
+        run.db,
+        album,
+        album_artist,
+        track,
+        run.media_settings,
+        enricher=import_enricher(run.db, run.media_settings),
     )
+    recipe_tags = keep_credited_artist_names(run.db, meta, recipe_tags)
     tags.update(
         {
             key: value

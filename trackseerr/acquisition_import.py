@@ -19,7 +19,10 @@ import httpx
 
 from trackseerr import activity_service, delay_gate
 from trackseerr.held_song_catalog import add_wanted_song_from_musicbrainz
-from trackseerr.acquisition_coordinator import _to_quality_profile
+from trackseerr.acquisition_coordinator import (
+    _text_has_extra_recording_version as _shared_text_has_extra_recording_version,
+    _to_quality_profile,
+)
 from trackseerr.clients.acquisition import is_torrent_driver_type
 from trackseerr.clients.mbid_enricher import VARIOUS_ARTISTS_MBID
 from trackseerr.mb_metadata_store import get_shared_enricher
@@ -55,6 +58,7 @@ from trackseerr.tag_recipe import (
     catalog_tags_for_import,
     clear_unlinked_catalog_tags,
     import_enricher,
+    keep_credited_artist_names,
 )
 from trackseerr.track_credits import tag_credit_style
 from trackseerr.models import (
@@ -254,23 +258,7 @@ def record_import_events(
 
 _download_artist_id = download_artist_id
 
-_RECORDING_VERSION_WORDS = frozenset({
-    "live",
-    "unplugged",
-    "acoustic",
-    "karaoke",
-    "instrumental",
-    "acapella",
-    "cappella",
-    "demo",
-})
 _DISC_DIR_RE = re.compile(r"^(cd|disc|disk)\s*\d+$", re.IGNORECASE)
-_LIVE_QUALIFIER_RE = re.compile(
-    r"(?:\(\s*live\b|\[\s*live\b|[-:]\s*live\b"
-    r"|\blive\s+(?:at|in|from|on|sessions?|album|recording|version|concert|bootleg)\b"
-    r"|\blive(?:\s+(?:flac|mp3|wav|alac|aac|ogg|opus))?\s*$)",
-    re.IGNORECASE,
-)
 
 
 @dataclass(frozen=True)
@@ -1738,19 +1726,7 @@ class ImportPipelineMixin(ImportCatalogMixin):
         strict_live: bool = False,
     ) -> bool:
         """True when text contains a recording version word not present in allowed."""
-        effective_allowed = allowed | {"live"} if "unplugged" in allowed else allowed
-        words = [
-            w for w in version_words(text)
-            if w in _RECORDING_VERSION_WORDS and w not in effective_allowed
-        ]
-        if not words:
-            return False
-        if any(w != "live" for w in words):
-            return True
-        if strict_live:
-            return True
-        normalized = re.sub(r"[._]+", " ", text).strip()
-        return bool(_LIVE_QUALIFIER_RE.search(normalized))
+        return _shared_text_has_extra_recording_version(text, allowed, strict_live=strict_live)
 
     def _has_extra_recording_version(
         self,
@@ -2829,6 +2805,7 @@ class ImportPipelineMixin(ImportCatalogMixin):
         )
         if recipe_tags is not None:
             # Matched to a catalog track: the same dict Retag proposes; acoustid_id (import-only) is kept.
+            recipe_tags = keep_credited_artist_names(db, orig_meta, recipe_tags)
             tags_to_write.update({k: v for k, v in recipe_tags.items() if v is not None})
             clear_unlinked_catalog_tags(
                 tags_to_write,
@@ -2836,6 +2813,9 @@ class ImportPipelineMixin(ImportCatalogMixin):
                 source_album=source_album,
                 catalog_album_title=str((target_album_for_file or {}).get("title") or ""),
             )
+            if ctx.media_settings.get("tag_sort_names"):
+                for key in ("artistsort", "albumartistsort", "albumsort"):
+                    tags_to_write.setdefault(key, "")
         else:
             _apply_legacy_catalog_tags(
                 db, ctx, tags_to_write, target_album_for_file, matched_expected_track, album_artist_row, credited_mbid

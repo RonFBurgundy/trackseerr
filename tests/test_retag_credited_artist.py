@@ -242,3 +242,27 @@ def test_self_heal_retags_stray_with_old_artist_credit(
     assert _read(path, "artist") == ["Elio Mei"]
     assert db.list_library_health_findings() == []
     assert "strays_fixed=1" in (run.message or "")
+
+
+def test_finding_3_manual_import_keeps_credited_artist_name(db: Database, tmp_path: Path) -> None:
+    from types import SimpleNamespace
+    from trackseerr.api.routes.library.manual_import import _manual_import_tags
+
+    _seed_tagged(db, tmp_path)
+    _credit_track_to_other_name(db)
+    artist = db.get_library_artist("art-1")
+    album = db.get_library_album("alb-1")
+    track = db.get_library_track("trk-1")
+    assert artist is not None and album is not None and track is not None
+
+    run = SimpleNamespace(db=db, media_settings=db.get_media_management_settings())
+    meta = {
+        "title": track["title"],
+        "artist": "Elio Mei",
+        "artistsort": "Mei, Elio",
+        "musicbrainz_artistid": "mbid-artist-1",
+        "album": album["title"],
+    }
+    tags = _manual_import_tags(run, meta, artist, album, track)  # type: ignore[arg-type]
+    assert tags["artist"] == "Elio Mei"
+    assert tags["artistsort"] == "Mei, Elio"

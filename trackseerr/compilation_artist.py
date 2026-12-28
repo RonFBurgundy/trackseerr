@@ -101,7 +101,7 @@ def work_out_compilation_artist(enricher: Any, album: dict[str, Any]) -> tuple[s
     identity: dict[str, Any] = (
         enricher.get_release_group_identity(rg_id) if (rg_id and enricher is not None) else {}
     ) or {}
-    complete = not rg_id or bool(identity.get("complete", True))
+    complete = not rg_id or (enricher is not None and bool(identity.get("complete", True)))
 
     is_soundtrack = local_soundtrack or any(
         str(t).strip().casefold() == "soundtrack" for t in identity.get("secondary_types") or []
