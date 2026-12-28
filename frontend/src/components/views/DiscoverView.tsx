@@ -104,7 +104,12 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   }, [skipFavorites, showToast, favorites.error]);
   const { hiddenArtists, hiddenGenres, sendFeedback, unhide } = useDiscoverFeedback(showToast);
   const viewMode = useDiscoverViewMode(currentUserId);
-  const showMap = viewMode.mode === 'map';
+  const { mode: rememberedMode, setMode: setRememberedMode } = viewMode;
+  useEffect(() => {
+    if (route.sub && route.sub !== rememberedMode) setRememberedMode(route.sub);
+  }, [route.sub, rememberedMode, setRememberedMode]);
+  const activeMode = route.sub ?? rememberedMode;
+  const showMap = activeMode === 'map';
   const tasteMapActive = showMap && discovery.category === 'feed' && !route.artistId && !route.forMeRow;
   const taste = useTasteMap(tasteMapActive, showToast);
   const timeline = useTasteMapTimeline(tasteMapActive && taste.window === 'time', currentUserId);
@@ -318,9 +323,13 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
                 <TapeDeckButton
                   key={opt.id}
                   size="sm"
-                  active={viewMode.mode === opt.id}
-                  aria-pressed={viewMode.mode === opt.id}
-                  onClick={() => viewMode.setMode(opt.id === 'map' ? 'map' : 'feed')}
+                  active={activeMode === opt.id}
+                  aria-pressed={activeMode === opt.id}
+                  onClick={() => {
+                    const next = opt.id === 'map' ? 'map' : 'feed';
+                    setRememberedMode(next);
+                    onNavigate({ tab: 'discover', sub: next }, { replace: true });
+                  }}
                 >
                   {opt.label}
                 </TapeDeckButton>

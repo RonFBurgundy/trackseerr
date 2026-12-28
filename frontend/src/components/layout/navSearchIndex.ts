@@ -229,6 +229,8 @@ const DESCRIPTION_WORDS: Record<string, string> = {
 };
 
 const LEAF_WORDS: Record<string, string> = {
+  'discover/feed': 'for me picks recommendations',
+  'discover/map': 'taste map genres islands timeline lifetime',
   'requests/all': 'all requests queue browse filter',
   'requests/pending': 'pending requests approval review unapproved',
   'requests/approved': 'approved requests processing queued downloading',
