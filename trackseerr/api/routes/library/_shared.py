@@ -283,26 +283,43 @@ def artist_tile_image_url(artist: dict[str, Any]) -> str:
 def _art_media_type(path: Path) -> str:
     return "image/png" if path.suffix.lower() == ".png" else "image/jpeg"
 
+def _serve_file_or_304(
+    path: Path, media_type: str, cache: str, etag: Optional[str], if_none_match: Optional[str]
+) -> Response:
+    """Returns 304 when ``if_none_match`` matches ``etag``, otherwise serves ``path`` with cache + ETag headers."""
+    if etag and lidarr_library.etag_matches(if_none_match, etag):
+        return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=_image_headers(cache, etag))
+    return FileResponse(str(path), media_type=media_type, headers=_image_headers(cache, etag))
+
+
 def _native_art(
     src: Path, media_type: str, size: Optional[int], if_none_match: Optional[str], version: Optional[str] = None
 ) -> Response:
-    """Serves native artwork. ``size`` 250/500 returns a cached JPEG derivative (generated once, off the event loop
-    because the routes are sync), with a strong ETag and a body-less 304 on a match; any other size serves the original."""
+    """Serves native artwork. ``size`` 64/250/500 returns a cached JPEG derivative (generated once, off the event loop
+    because the routes are sync), with a strong ETag and a body-less 304 on a match; cold 64px requests never block on
+    resize and fall back to 250px or the original while scheduling background pre-generation."""
     cache = _art_cache_control(version, art_thumbs.art_version(src))
     wanted = art_thumbs.normalize_size(size)
+    thumbs_dir = mediacover_service.base_dir / "mediacover" / "thumbs"
+    if wanted == 64:
+        existing_64 = art_thumbs.existing_thumb(src, 64, thumbs_dir)
+        if existing_64:
+            return _serve_file_or_304(existing_64[0], "image/jpeg", cache, existing_64[1], if_none_match)
+        art_thumbs.schedule_pregenerate(src, thumbs_dir)
+        existing_250 = art_thumbs.existing_thumb(src, 250, thumbs_dir)
+        if existing_250:
+            return _serve_file_or_304(
+                existing_250[0], "image/jpeg", _NATIVE_ART_CACHE, existing_250[1], if_none_match
+            )
+        return _serve_file_or_304(src, media_type, _NATIVE_ART_CACHE, art_thumbs.original_etag(src), if_none_match)
     if wanted:
         key = art_thumbs.thumb_key(src, wanted)
         if key and lidarr_library.etag_matches(if_none_match, key[1]):
             return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=_image_headers(cache, key[1]))
-        made = art_thumbs.ensure_thumb(src, wanted, mediacover_service.base_dir / "mediacover" / "thumbs")
+        made = art_thumbs.ensure_thumb(src, wanted, thumbs_dir, prune=False)
         if made:
-            return FileResponse(
-                str(made[0]), media_type="image/jpeg", headers=_image_headers(cache, made[1])
-            )
-    original = art_thumbs.original_etag(src)
-    if original and lidarr_library.etag_matches(if_none_match, original):
-        return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=_image_headers(cache, original))
-    return FileResponse(str(src), media_type=media_type, headers=_image_headers(cache, original))
+            return FileResponse(str(made[0]), media_type="image/jpeg", headers=_image_headers(cache, made[1]))
+    return _serve_file_or_304(src, media_type, cache, art_thumbs.original_etag(src), if_none_match)
 
 def _library_sort_key(kind: str, sort_key: Optional[str]) -> str:
     return validate_sort_key(sort_key, paging.sort_keys(kind), paging.default_sort_key(kind))

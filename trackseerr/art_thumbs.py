@@ -1,4 +1,4 @@
-"""Cached JPEG thumbnails (250/500px) for native library artwork.
+"""Cached JPEG thumbnails (64/250/500px) for native library artwork.
 
 A derivative is generated once from the local original, written atomically into the mediacover cache, and keyed by
 the original's path, mtime and size, so a replaced original produces a new key (and a new strong ETag) while an
@@ -21,8 +21,7 @@ from PIL import Image, ImageOps
 
 logger = logging.getLogger(__name__)
 
-THUMB_SIZES = (250, 500)
-ON_DEMAND_SIZES = (64,)
+THUMB_SIZES = (64, 250, 500)
 _JPEG_QUALITY = 85
 # Resizing is CPU bound; a fast scroll must not fan out into dozens of simultaneous decodes.
 _RESIZE_SLOTS = threading.BoundedSemaphore(4)
@@ -30,7 +29,7 @@ _RESIZE_SLOTS = threading.BoundedSemaphore(4)
 
 def normalize_size(size: Optional[int]) -> Optional[int]:
     """Returns ``size`` when supported, else None (callers then serve the original)."""
-    return size if size in THUMB_SIZES + ON_DEMAND_SIZES else None
+    return size if size in THUMB_SIZES else None
 
 
 def thumb_key(src: Path, size: int) -> Optional[tuple[str, str]]:
@@ -78,8 +77,8 @@ def _resize(src: Path, dest: Path, size: int) -> None:
             raise
 
 
-def ensure_thumb(src: Path, size: int, cache_dir: Path) -> Optional[tuple[Path, str]]:
-    """Returns ``(derivative_path, etag)``, generating the derivative on first use; None means serve the original."""
+def existing_thumb(src: Path, size: int, cache_dir: Path) -> Optional[tuple[Path, str]]:
+    """Returns ``(derivative_path, etag)`` if a non-empty cached derivative exists on disk (stat only), else None."""
     key = thumb_key(src, size)
     if key is None:
         return None
@@ -90,6 +89,19 @@ def ensure_thumb(src: Path, size: int, cache_dir: Path) -> Optional[tuple[Path, 
             return dest, etag
     except OSError:
         pass
+    return None
+
+
+def ensure_thumb(src: Path, size: int, cache_dir: Path, prune: bool = True) -> Optional[tuple[Path, str]]:
+    """Returns ``(derivative_path, etag)``, generating the derivative on first use; None means serve the original."""
+    existing = existing_thumb(src, size, cache_dir)
+    if existing is not None:
+        return existing
+    key = thumb_key(src, size)
+    if key is None:
+        return None
+    stem, etag = key
+    dest = cache_dir / f"{stem}.jpg"
     try:
         cache_dir.mkdir(parents=True, exist_ok=True)
         with _RESIZE_SLOTS:
@@ -97,14 +109,15 @@ def ensure_thumb(src: Path, size: int, cache_dir: Path) -> Optional[tuple[Path, 
     except (OSError, ValueError, Image.DecompressionBombError) as exc:
         logger.warning("Thumbnail generation failed for %s (%dpx): %s", src, size, exc)
         return None
-    # Drop derivatives of earlier versions of this original (same path hash and size, different mtime/size).
-    prefix, suffix = stem.split("-", 1)[0] + "-", f"-{size}.jpg"
-    try:
-        for old in cache_dir.glob(f"{prefix}*{suffix}"):
-            if old != dest:
-                old.unlink(missing_ok=True)
-    except OSError as exc:
-        logger.debug("Could not prune stale thumbnails for %s: %s", src, exc)
+    if prune:
+        # Drop derivatives of earlier versions of this original (same path hash and size, different mtime/size).
+        prefix, suffix = stem.split("-", 1)[0] + "-", f"-{size}.jpg"
+        try:
+            for old in cache_dir.glob(f"{prefix}*{suffix}"):
+                if old != dest:
+                    old.unlink(missing_ok=True)
+        except OSError as exc:
+            logger.debug("Could not prune stale thumbnails for %s: %s", src, exc)
     return dest, etag
 
 
@@ -140,17 +153,7 @@ def pregenerate(src: Path, cache_dir: Path, stop: Optional[threading.Event] = No
 
 def has_all_thumbs(src: Path, cache_dir: Path) -> bool:
     """True when every derivative of ``src`` already exists (stat only, no decode)."""
-    for size in THUMB_SIZES:
-        key = thumb_key(src, size)
-        if key is None:
-            return False
-        try:
-            dest = cache_dir / f"{key[0]}.jpg"
-            if not (dest.is_file() and dest.stat().st_size > 0):
-                return False
-        except OSError:
-            return False
-    return True
+    return all(existing_thumb(src, size, cache_dir) is not None for size in THUMB_SIZES)
 
 
 # Background pre-generation: two workers and a bounded backlog; anything dropped is generated lazily on first request

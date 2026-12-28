@@ -1,4 +1,4 @@
-"""Native library art: ?size=250|500 cached JPEG thumbnails, private revalidated caching, strong ETag + 304."""
+"""Native library art: ?size=64|250|500 cached JPEG thumbnails, private revalidated caching, strong ETag + 304."""
 
 import io
 import time
@@ -8,7 +8,7 @@ from unittest.mock import patch
 from PIL import Image
 import pytest
 
-from trackseerr import art_thumbs
+from trackseerr import art_pipeline, art_thumbs
 from trackseerr.mediacover import mediacover_service
 from tests.test_library_api import (  # noqa: F401  (fixtures + helpers shared with the library API suite)
     _auth_headers,
@@ -108,13 +108,17 @@ def test_changed_original_regenerates_and_prunes(app_and_client, test_db, test_c
     _, client = app_and_client
     h = _auth_headers(seeded_users["admin"], test_db, test_config)
     alb, original = album
+    thumbs_dir = mediacover_service.base_dir / "mediacover" / "thumbs"
     e1 = _get(client, h, alb["id"], size=250).headers["etag"]
     _big_jpeg(original, 1800, 1200)
     r = _get(client, h, alb["id"], size=250)
     assert r.headers["etag"] != e1
     assert max(Image.open(io.BytesIO(r.content)).size) == 250
-    thumbs = list((mediacover_service.base_dir / "mediacover" / "thumbs").glob("*-250.jpg"))
-    assert len(thumbs) == 1
+    # Request path leaves stale derivatives in place; background pregenerate prunes them on regeneration.
+    assert len(list(thumbs_dir.glob("*-250.jpg"))) == 2
+    _big_jpeg(original, 1600, 1000)
+    art_thumbs.pregenerate(original, thumbs_dir)
+    assert len(list(thumbs_dir.glob("*-250.jpg"))) == 1
 
 
 def test_corrupt_original_falls_back_to_original(app_and_client, test_db, test_config, seeded_users, tmp_path):
@@ -182,24 +186,63 @@ def test_artist_banner_is_private_with_etag_and_304(app_and_client, test_db, tes
     assert r2.status_code == 304
 
 
-def test_64px_thumbnail_generated_on_demand(app_and_client, test_db, test_config, seeded_users, album):
+def test_64_is_pregenerated(album):
+    _, original = album
+    thumbs_dir = mediacover_service.base_dir / "mediacover" / "thumbs"
+
+    assert art_thumbs.ensure_thumb(original, 250, thumbs_dir) is not None
+    assert art_thumbs.ensure_thumb(original, 500, thumbs_dir) is not None
+    assert not art_thumbs.has_all_thumbs(original, thumbs_dir)
+
+    assert art_thumbs.pregenerate(original, thumbs_dir) == len(art_thumbs.THUMB_SIZES)
+    assert art_thumbs.has_all_thumbs(original, thumbs_dir)
+    assert len(list(thumbs_dir.glob("*-64.jpg"))) == 1
+    assert len(list(thumbs_dir.glob("*-250.jpg"))) == 1
+    assert len(list(thumbs_dir.glob("*-500.jpg"))) == 1
+
+
+def test_cold_64_request_serves_250_without_generating(
+    app_and_client, test_db, test_config, seeded_users, album, monkeypatch, art_scheduler_calls
+):
     _, client = app_and_client
     h = _auth_headers(seeded_users["admin"], test_db, test_config)
     alb, original = album
     thumbs_dir = mediacover_service.base_dir / "mediacover" / "thumbs"
 
-    assert art_thumbs.pregenerate(original, thumbs_dir) == len(art_thumbs.THUMB_SIZES)
+    thumb_250_path, etag_250 = art_thumbs.ensure_thumb(original, 250, thumbs_dir)
+    version = art_thumbs.art_version(original)
+
+    def _fail_resize(*_args, **_kwargs):
+        raise AssertionError("_resize must not be called synchronously for a cold 64px request")
+
+    monkeypatch.setattr(art_thumbs, "_resize", _fail_resize)
+
+    r = _get(client, h, alb["id"], size=64, v=version)
+    assert r.status_code == 200
+    assert r.headers["content-type"] == "image/jpeg"
+    assert r.content == thumb_250_path.read_bytes()
+    assert r.headers["etag"] == etag_250
+    assert "immutable" not in r.headers["cache-control"]
+    assert r.headers["cache-control"] == IMMUTABLE
     assert not list(thumbs_dir.glob("*-64.jpg"))
-    assert len(list(thumbs_dir.glob("*-250.jpg"))) == 1
-    assert len(list(thumbs_dir.glob("*-500.jpg"))) == 1
+    assert len(art_scheduler_calls.pregenerate) >= 1
+    assert art_scheduler_calls.pregenerate[-1][0] == (original, thumbs_dir)
 
-    with patch.object(art_thumbs, "_resize", wraps=art_thumbs._resize) as spy:
-        r1 = _get(client, h, alb["id"], size=64)
-        r2 = _get(client, h, alb["id"], size=64)
 
-    assert r1.status_code == 200 and r2.status_code == 200
-    assert r1.headers["content-type"] == "image/jpeg"
-    assert max(Image.open(io.BytesIO(r1.content)).size) <= 64
-    assert r1.headers["etag"] == r2.headers["etag"]
-    assert spy.call_count == 1
-    assert len(list(thumbs_dir.glob("*-64.jpg"))) == 1
+def test_request_path_does_not_prune(album):
+    _, original = album
+    thumbs_dir = mediacover_service.base_dir / "mediacover" / "thumbs"
+
+    first = art_thumbs.ensure_thumb(original, 250, thumbs_dir, prune=False)
+    assert first is not None
+    _big_jpeg(original, 1800, 1200)
+    second = art_thumbs.ensure_thumb(original, 250, thumbs_dir, prune=False)
+    assert second is not None
+    assert first[0] != second[0]
+    assert first[0].is_file()
+    assert second[0].is_file()
+
+
+def test_pipeline_version_bump_triggers_backfill(test_db):
+    test_db.set_kv(art_pipeline.BACKFILL_MARKER_KEY, "1")
+    assert art_pipeline.backfill_needed(test_db) is True
