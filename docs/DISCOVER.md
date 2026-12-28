@@ -70,7 +70,13 @@ Press **Map** at the top of Discover to see your taste drawn as a city at night.
 - Gold lights are artists and genres you liked.
 - White points are artists to discover.
 
-Pick a window: 30 days, this year or all time. Tap a light, a name or a genre to open it, like it or hide it. Pinch or scroll to zoom. Zoomed out you see genre names; zoom in and the artist names appear as the lights spread apart. The legend under the map shows which color is which. Labels follow the **Text size** setting in Account. The first build can take a few minutes. After that the map opens ready.
+Pick a view at the top of the map:
+
+- **30 days** and **This year** show your recent taste, with artists to discover.
+- **Lifetime** shows every play you've ever recorded, each counted once. Bigger islands are where you've spent the most listening, and the brightest lights are your most played artists.
+- **Timeline** has a scrubber on the right edge. Drag it to go back in time: each step shows the three months ending that month, so genres from years ago rise and fade. Islands keep their places while you scrub.
+
+Lifetime and Timeline need recorded plays (see [Your listening](#your-listening)). Tap a light, a name or a genre to open it, like it or hide it. Pinch or scroll to zoom. Zoomed out you see genre names; zoom in and the artist names appear as the lights spread apart. The legend under the map shows which color is which. Labels follow the **Text size** setting in Account. The first build can take a few minutes. After that the map opens ready.
 
 ## Artist and album pages
 
