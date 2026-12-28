@@ -12,14 +12,39 @@
 """
 
 import os
+import re
+from typing import Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, SerializerFunctionWrapHandler, model_serializer
 
 _TRUTHY = {"1", "true", "yes", "on"}
+_NAIVE_TS_RE = re.compile(r"^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(\.\d+)?$")
 
 
 def _strict_enabled() -> bool:
     return os.environ.get("TRACKSEERR_STRICT_RESPONSES", "").strip().lower() in _TRUTHY
+
+
+def _utc_marker(value: str) -> str:
+    """Append 'Z' (and normalize space separator to 'T') on zone-less ISO-like timestamps."""
+    if len(value) < 19 or value[4] != "-" or value[10] not in (" ", "T") or (len(value) > 19 and value[19] != "."):
+        return value
+    if _NAIVE_TS_RE.match(value):
+        return f"{value[:10]}T{value[11:]}Z"
+    return value
+
+
+def _mark_naive_timestamps(obj: Any) -> Any:
+    """Recursively attach UTC 'Z' markers to naive timestamp strings in serialized payloads."""
+    if isinstance(obj, str):
+        return _utc_marker(obj)
+    if isinstance(obj, dict):
+        return {k: _mark_naive_timestamps(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_mark_naive_timestamps(item) for item in obj]
+    if isinstance(obj, tuple):
+        return tuple(_mark_naive_timestamps(item) for item in obj)
+    return obj
 
 
 _EXTRA = "forbid" if _strict_enabled() else "ignore"
@@ -29,3 +54,7 @@ class ApiModel(BaseModel):
     """Base for every response model."""
 
     model_config = ConfigDict(extra=_EXTRA, from_attributes=True)
+
+    @model_serializer(mode="wrap")
+    def _serialize_with_utc_markers(self, handler: SerializerFunctionWrapHandler) -> Any:
+        return _mark_naive_timestamps(handler(self))

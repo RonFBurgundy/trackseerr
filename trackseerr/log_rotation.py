@@ -15,7 +15,7 @@ import re
 import sqlite3
 import time
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Optional
 
@@ -69,7 +69,7 @@ def _first_line_time(path: Path) -> Optional[float]:
 
 
 def _iso(epoch: float) -> str:
-    return datetime.fromtimestamp(epoch).strftime("%Y-%m-%dT%H:%M:%S")
+    return datetime.fromtimestamp(epoch, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 class TimedLogFileHandler(logging.FileHandler):
@@ -391,7 +391,7 @@ def list_log_files(log_dir: Path) -> list[LogFileInfo]:
             sort_key = float("inf")
         elif rotated:
             start_dt = datetime.strptime(rotated.group(1), _STAMP_FORMAT)
-            info = LogFileInfo(entry.name, st.st_size, start_dt.strftime("%Y-%m-%dT%H:%M:%S"), _iso(st.st_mtime), path)
+            info = LogFileInfo(entry.name, st.st_size, _iso(start_dt.timestamp()), _iso(st.st_mtime), path)
             sort_key = st.st_mtime
         else:  # legacy size-rotated backup
             info = LogFileInfo(entry.name, st.st_size, None, _iso(st.st_mtime), path)

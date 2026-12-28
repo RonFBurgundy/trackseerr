@@ -1,7 +1,7 @@
 """Service for background artist metadata refresh and filesystem reconciliation."""
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone
 import json
 import logging
 from pathlib import Path
@@ -1149,7 +1149,7 @@ def _refresh_result(
     res_dict = {
         "success": True,
         "artist_id": st.artist_id,
-        "refreshed_at": datetime.now().isoformat(),
+        "refreshed_at": datetime.now(timezone.utc).isoformat(),
         "network_requests": net_reqs,
         "cache_hits": c_hits,
         "deezer_requests": dz_reqs,
