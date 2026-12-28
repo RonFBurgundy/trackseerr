@@ -467,8 +467,14 @@ def test_feedback_read_error_marks_nothing(db: Database) -> None:
         assert taste_map._liked_keys(db, uid, view) == (set(), set())
 
 
-def test_map_cache_key_v4(db: Database) -> None:
-    assert taste_map._cache_key(db, "u1", "all").startswith("taste_map:v4:")
+def test_map_cache_key_v5(db: Database) -> None:
+    uid = _user(db, "u1")
+    all_key = taste_map._cache_key(db, uid, "all")
+    time_key_before = taste_map._cache_key(db, uid, "time")
+    assert all_key.startswith("taste_map:v5:")
+    assert time_key_before.startswith("taste_map:v5:")
+    _listen(db, uid, "Alpha", 1, 1)
+    assert taste_map._cache_key(db, uid, "time") != time_key_before
 
 
 def _pick(name: str, total: float, seeds: tuple[str, ...]):
@@ -504,3 +510,58 @@ def test_map_real_scorer_keeps_owned_and_familiar_out(db: Database) -> None:
     assert "new rock" not in by or by["new rock"]["owned"] is False
     assert "new jazz" in by and by["new jazz"]["reason"].startswith("Like ")
     assert by["alpha"]["reason"] is None
+
+
+def test_all_window_uses_whole_history(db: Database) -> None:
+    uid = _user(db, "u1")
+    for i in range(10):
+        db.insert_listen(uid, "Gamma", f"Old-{i}", played_at=datetime(2019, 6, 1, 12, 0, tzinfo=timezone.utc) - timedelta(minutes=i))
+    _listen(db, uid, "Alpha", 2, 3)
+
+    all_map = taste_map.build_taste_map(db, MagicMock(), uid, "all")
+    recent_map = taste_map.build_taste_map(db, MagicMock(), uid, "365d")
+
+    assert "Jazz" in {g["name"] for g in all_map["genres"]}
+    assert "gamma" in _by_key(all_map)
+    assert _by_key(all_map)["gamma"]["weight"] > _by_key(all_map)["alpha"]["weight"]
+    assert "Jazz" not in {g["name"] for g in recent_map["genres"]}
+    assert "gamma" not in _by_key(recent_map)
+
+
+def test_all_window_without_listens_keeps_fallback(db: Database) -> None:
+    uid = _user(db, "u1")
+    db.replace_favorite_artists(uid, [{"name": "Alpha", "rating": 5}])
+
+    result = taste_map.build_taste_map(db, MagicMock(), uid, "all")
+    assert "Rock" in {g["name"] for g in result["genres"]}
+    assert "alpha" in _by_key(result)
+
+
+def test_time_window_route_accepts_time(db: Database, tmp_path: Path) -> None:
+    config = Config(plex_url="http://127.0.0.1:32400", plex_token="t", data_dir=str(tmp_path))
+    app = create_app(db=db, config=config)
+    app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[get_config] = lambda: config
+    app.dependency_overrides[get_discovery_client] = lambda: MagicMock()
+    app.dependency_overrides[get_media_client] = lambda: None
+    client = TestClient(app)
+    user = db.upsert_user("u1", "u1", "u1@x.test", is_admin=False)
+    _seed(db, user["id"])
+    headers = _auth(user, db, config)
+
+    resp = client.get("/api/discovery/map?window=time", headers=headers)
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["window"] == "time"
+    assert {"genres", "artists", "links", "built_at", "status", "profile_source"} <= set(body)
+
+
+def test_time_map_has_no_links_or_discover(db: Database) -> None:
+    uid = _user(db, "u1")
+    _seed(db, uid)
+    result = taste_map.build_taste_map(db, MagicMock(), uid, "time")
+    assert result["window"] == "time"
+    assert result["profile_source"] == "personal"
+    assert result["links"] == []
+    assert result["artists"]
+    assert all(a["reason"] is None for a in result["artists"])

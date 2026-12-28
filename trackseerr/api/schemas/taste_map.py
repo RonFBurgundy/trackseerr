@@ -47,10 +47,10 @@ class TasteMap(ApiModel):
 
 
 class TasteMapTimeline(ApiModel):
-    """Monthly rolling-12-month taste weights for scrubbing the taste map through time.
+    """Monthly snapshots of the trailing three months, keyed to the Through time map (window=time).
 
     ``genres`` is keyed by ``genre_key(name)`` (the layout identity, as ``TasteMapGenre`` has no key field).
-    ``artists`` is keyed by ``TasteMapArtist.key`` (clean artist name) for familiar all-time map artists only.
+    ``artists`` is keyed by ``TasteMapArtist.key`` (clean artist name) for artists on the ``time`` map.
     """
 
     months: list[str]

@@ -15,7 +15,7 @@ import logging
 import math
 import sqlite3
 import threading
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 import httpx
 import requests
@@ -35,11 +35,15 @@ logger = logging.getLogger(__name__)
 WINDOWS: dict[str, Optional[tuple[tuple[int, float], ...]]] = {
     "30d": ((30, 1.0),),
     "365d": ((30, 2.0), (365, 1.0)),
-    "all": None,
+    "all": ((36500, 1.0),),
+    "time": ((90, 1.0),),
 }
 CACHE_TTL_SECONDS = 6 * 3600.0
 DEGRADED_TTL_SECONDS = 15 * 60.0
 MAX_GENRES = 24
+MAX_TIME_GENRES = 32
+SEASON_TOP_GENRES = 6
+SEASON_TOP_ARTISTS = 8
 MAX_FAMILIAR = 250
 SEED_ARTISTS = 15
 SIMILAR_LIMIT = 60
@@ -68,9 +72,13 @@ def _spiral_point(index: int) -> tuple[float, float]:
     return round(dist * math.cos(angle), 2), round(dist * math.sin(angle), 2)
 
 
-def _layout_islands(window_genres: list[tuple[str, float]], all_genres: list[tuple[str, float]]) -> dict[str, _Island]:
+def _layout_islands(
+    window_genres: list[tuple[str, float]],
+    all_genres: list[tuple[str, float]],
+    limit: int = MAX_GENRES,
+) -> dict[str, _Island]:
     """Islands keyed by genre key, laid out by all-time rank so the spiral never moves between windows."""
-    top = window_genres[:MAX_GENRES]
+    top = window_genres[:limit]
     all_rank = {genre_key(name): i for i, (name, _w) in enumerate(all_genres)}
     ordered = sorted(
         ((name, weight, all_rank.get(genre_key(name), len(all_rank) + i)) for i, (name, weight) in enumerate(top)),
@@ -297,18 +305,16 @@ def _liked_keys(db: Any, user_id: str, view: FeedbackView) -> tuple[set[str], se
     return artists, genres
 
 
-def _compute(db: Any, discovery: Any, user_id: str, window: str, config: Optional[Any] = None) -> dict[str, Any]:
-    view = load_feedback(db, user_id)
-    profile = build_taste_profile(db, user_id, view, windows=WINDOWS[window], fetch_remote=True)
-    all_profile = profile if window == "all" else build_taste_profile(db, user_id, view, windows=WINDOWS["all"], fetch_remote=True)
-    islands = _layout_islands(list(profile.genres), list(all_profile.genres))
-    genre_memo: dict[str, list[str]] = {}
-    familiar = _familiar_artists(db, profile, islands, view.hidden_genres, genre_memo)
-    seeds = tuple(profile.artists[:SEED_ARTISTS])
-    lists = _collect_similar(db, discovery, seeds, config)
-    discover = _discover_artists(db, discovery, seeds, lists, familiar, profile, view, islands, config, genre_memo)
-    artists = {**discover, **familiar}
-    owned = _library_clean_names(db, set(familiar), config)
+def _decorate_artists(
+    db: Any,
+    user_id: str,
+    view: FeedbackView,
+    artists: dict[str, dict[str, Any]],
+    familiar_keys: set[str],
+    config: Optional[Any] = None,
+) -> set[str]:
+    """Marks owned, library id and liked flags on ``artists`` in-place; returns liked genre keys."""
+    owned = _library_clean_names(db, familiar_keys, config)
     ids = _library_ids(db, owned)
     for clean in owned:
         artists[clean]["owned"] = True
@@ -316,6 +322,18 @@ def _compute(db: Any, discovery: Any, user_id: str, window: str, config: Optiona
     liked_artists, liked_genres = _liked_keys(db, user_id, view)
     for clean, row in artists.items():
         row["liked"] = clean in liked_artists
+    return liked_genres
+
+
+def _map_payload(
+    islands: dict[str, _Island],
+    liked_genres: set[str],
+    artists: dict[str, dict[str, Any]],
+    links: list[dict[str, Any]],
+    window: str,
+    profile_source: str,
+    degraded: bool,
+) -> dict[str, Any]:
     return {
         "genres": [
             {
@@ -329,17 +347,129 @@ def _compute(db: Any, discovery: Any, user_id: str, window: str, config: Optiona
             for key, i in islands.items()
         ],
         "artists": sorted(artists.values(), key=lambda a: (-a["weight"], a["key"])),
-        "links": _links(lists, set(artists)),
+        "links": links,
         "window": window,
         "built_at": datetime.now(timezone.utc).isoformat(),
         "status": "ready",
-        "profile_source": profile.source,
-        "_degraded": any(not sims for sims in lists.values()),
+        "profile_source": profile_source,
+        "_degraded": degraded,
     }
 
 
+def _all_profile(db: Any, user_id: str, view: FeedbackView) -> TasteProfile:
+    """True listen-only all-time profile when the user has local plays; mixed fallback otherwise."""
+    if _listens_summary(db, user_id)[0] > 0:
+        return build_taste_profile(db, user_id, view, windows=WINDOWS["all"], fetch_remote=True, listens_only=True)
+    return build_taste_profile(db, user_id, view, windows=None, fetch_remote=True)
+
+
+def _season_profiles(
+    db: Any,
+    user_id: str,
+    view: FeedbackView,
+    month_ends: list[tuple[str, datetime]],
+    genre_memo: dict[str, list[str]],
+) -> list[TasteProfile]:
+    """One trailing-season listen-only taste profile per ``(label, end_of_month)``."""
+    return [
+        build_taste_profile(
+            db,
+            user_id,
+            view,
+            now=end_of_month,
+            windows=WINDOWS["time"],
+            fetch_remote=False,
+            listens_only=True,
+            genre_memo=genre_memo,
+        )
+        for _label, end_of_month in month_ends
+    ]
+
+
+def _era_union(
+    lists: list[list[tuple[str, float]]],
+    top: int,
+    key_fn: Callable[[str], str],
+) -> list[tuple[str, float]]:
+    """Union of each snapshot's top entries (normalised per snapshot), summed per key, best first."""
+    totals: dict[str, float] = {}
+    names: dict[str, str] = {}
+    for entries in lists:
+        head = entries[:top]
+        best = max((w for _name, w in head), default=0.0)
+        if best <= 0.0:
+            continue
+        for name, weight in head:
+            if weight <= 0.0:
+                continue
+            key = key_fn(name)
+            if not key:
+                continue
+            names.setdefault(key, name)
+            totals[key] = totals.get(key, 0.0) + weight / best
+    ranked = sorted(totals.items(), key=lambda kv: (-kv[1], kv[0]))
+    return [(names[k], round(w, 4)) for k, w in ranked]
+
+
+def _compute_time_map(
+    db: Any,
+    user_id: str,
+    config: Optional[Any] = None,
+    now: Optional[datetime] = None,
+) -> dict[str, Any]:
+    """Through-time map whose islands and familiar artists are the union of every season's peaks."""
+    count, first_iso, _newest = _listens_summary(db, user_id)
+    first_dt = _parse_utc(first_iso) if count > 0 and first_iso else None
+    if first_dt is None:
+        return _empty_map("time", status="ready")
+    month_ends = _month_ends(first_dt, now or datetime.now(timezone.utc))
+    if not month_ends:
+        return _empty_map("time", status="ready")
+    view = load_feedback(db, user_id)
+    memo: dict[str, list[str]] = {}
+    profiles = _season_profiles(db, user_id, view, month_ends, memo)
+    genres_raw = _era_union([list(p.genres) for p in profiles], SEASON_TOP_GENRES, genre_key)
+    genres = [(name, w) for name, w in genres_raw if genre_key(name) not in view.hidden_genres][:MAX_TIME_GENRES]
+    islands = _layout_islands(genres, genres, limit=MAX_TIME_GENRES)
+    artists_union = _era_union([list(p.artists) for p in profiles], SEASON_TOP_ARTISTS, clean_library_name)
+    synthetic = TasteProfile(artists=tuple(artists_union), genres=tuple(genres))
+    artists = _familiar_artists(db, synthetic, islands, view.hidden_genres, memo)
+    liked_genres = _decorate_artists(db, user_id, view, artists, set(artists), config)
+    return _map_payload(islands, liked_genres, artists, [], "time", "personal", False)
+
+
+def _compute(db: Any, discovery: Any, user_id: str, window: str, config: Optional[Any] = None) -> dict[str, Any]:
+    if window == "time":
+        return _compute_time_map(db, user_id, config)
+    view = load_feedback(db, user_id)
+    all_profile = _all_profile(db, user_id, view)
+    profile = (
+        all_profile
+        if window == "all"
+        else build_taste_profile(db, user_id, view, windows=WINDOWS[window], fetch_remote=True)
+    )
+    islands = _layout_islands(list(profile.genres), list(all_profile.genres))
+    genre_memo: dict[str, list[str]] = {}
+    familiar = _familiar_artists(db, profile, islands, view.hidden_genres, genre_memo)
+    seeds = tuple(profile.artists[:SEED_ARTISTS])
+    lists = _collect_similar(db, discovery, seeds, config)
+    discover = _discover_artists(db, discovery, seeds, lists, familiar, profile, view, islands, config, genre_memo)
+    artists = {**discover, **familiar}
+    liked_genres = _decorate_artists(db, user_id, view, artists, set(familiar), config)
+    return _map_payload(
+        islands,
+        liked_genres,
+        artists,
+        _links(lists, set(artists)),
+        window,
+        profile.source,
+        any(not sims for sims in lists.values()),
+    )
+
+
 def _cache_key(db: Any, user_id: str, window: str) -> str:
-    return f"taste_map:v4:{user_id}:{window}:{_feedback_stamp(db, user_id)}"
+    key = f"taste_map:v5:{user_id}:{window}:{_feedback_stamp(db, user_id)}"
+    return f"{key}:{_listens_stamp(db, user_id)}" if window == "time" else key
 
 
 def _build_and_store(
@@ -355,7 +485,7 @@ def _build_and_store(
 def build_taste_map(
     db: Any, discovery: Any, user_id: str, window: str, config: Optional[Any] = None
 ) -> dict[str, Any]:
-    """The user's taste map for ``window`` (30d, 365d or all); cached per user until their feedback changes."""
+    """The user's taste map for ``window`` (30d, 365d, all or time); cached per user."""
     if window not in WINDOWS:
         raise ValueError(f"unknown taste map window: {window}")
     user_id = str(user_id)
@@ -370,14 +500,15 @@ _BUILDING: set[tuple[str, str]] = set()
 _BUILDING_LOCK = threading.Lock()
 
 
-def _empty_map(window: str) -> dict[str, Any]:
+def _empty_map(window: str, status: str = "building") -> dict[str, Any]:
     return {
         "genres": [],
         "artists": [],
         "links": [],
         "window": window,
         "built_at": datetime.now(timezone.utc).isoformat(),
-        "status": "building",
+        "status": status,
+        "profile_source": "personal",
     }
 
 
@@ -485,10 +616,10 @@ def get_taste_map(
 
 
 # --------------------------------------------------------------------------------------------------------------
-# Monthly taste-map timeline (rolling 12-month snapshots keyed by the all-time map's islands & familiar artists)
+# Monthly taste-map timeline (trailing 3-month season snapshots, keyed to the time map's islands & artists)
 # --------------------------------------------------------------------------------------------------------------
 
-TIMELINE_WINDOWS: tuple[tuple[int, float], ...] = ((365, 1.0),)
+TIMELINE_WINDOWS: tuple[tuple[int, float], ...] = ((90, 1.0),)
 _TIMELINE_BUILDING: set[str] = set()
 
 
@@ -515,7 +646,7 @@ def _listens_stamp(db: Any, user_id: str) -> str:
 
 
 def _timeline_cache_key(db: Any, user_id: str) -> str:
-    return f"taste_map_timeline:v1:{user_id}:{_feedback_stamp(db, user_id)}:{_listens_stamp(db, user_id)}"
+    return f"taste_map_timeline:v2:{user_id}:{_feedback_stamp(db, user_id)}:{_listens_stamp(db, user_id)}"
 
 
 def _empty_timeline(status: str = "building") -> dict[str, Any]:
@@ -596,7 +727,7 @@ def _compute_timeline(
     config: Optional[Any] = None,
     now: Optional[datetime] = None,
 ) -> dict[str, Any]:
-    """Monthly rolling-12-month taste weights for every island and familiar artist on the user's all-time map."""
+    """Monthly trailing 3-month season taste weights for every island and artist on the user's time map."""
     count, first_iso, _newest = _listens_summary(db, user_id)
     first_dt = _parse_utc(first_iso) if count > 0 and first_iso else None
     if first_dt is None:
@@ -604,23 +735,13 @@ def _compute_timeline(
     month_ends = _month_ends(first_dt, now or datetime.now(timezone.utc))
     if not month_ends:
         return _empty_timeline("ready")
-    all_map = build_taste_map(db, discovery, user_id, "all", config)
-    genre_keys, artist_keys = _all_time_keys(all_map)
+    time_map = build_taste_map(db, discovery, user_id, "time", config)
+    genre_keys, artist_keys = _all_time_keys(time_map)
     genre_series: dict[str, list[float]] = {k: [] for k in genre_keys}
     artist_series: dict[str, list[float]] = {k: [] for k in artist_keys}
     view = load_feedback(db, user_id)
     genre_memo: dict[str, list[str]] = {}
-    for _label, end_of_month in month_ends:
-        profile = build_taste_profile(
-            db,
-            user_id,
-            view,
-            now=end_of_month,
-            windows=TIMELINE_WINDOWS,
-            fetch_remote=False,
-            listens_only=True,
-            genre_memo=genre_memo,
-        )
+    for profile in _season_profiles(db, user_id, view, month_ends, genre_memo):
         genre_raw = {genre_key(name): weight for name, weight in profile.genres}
         artist_raw = {clean_library_name(name): weight for name, weight in profile.artists}
         _append_normalised(genre_series, genre_raw, genre_keys)
