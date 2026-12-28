@@ -4,6 +4,7 @@ import logging
 import os
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -197,7 +198,8 @@ def test_listing_newest_first_with_current_and_legacy(tmp_path):
     current = files[0]
     assert current.end_at is None and current.start_at is not None and current.size_bytes > 0
     rotated = next(f for f in files if f.name == "trackseerr.20260109-0000.txt")
-    assert rotated.start_at == "2026-01-09T00:00:00Z" and rotated.end_at is not None
+    expected_start = datetime(2026, 1, 9, 0, 0).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    assert rotated.start_at == expected_start and rotated.end_at is not None
 
 
 @pytest.mark.parametrize(
