@@ -231,6 +231,12 @@ body,
   -webkit-overflow-scrolling: touch;
 }
 
+/* Clip PageFrame's scrolling body when it hosts a self-scrolling .virtual-scroll list
+   so fractional browser zoom (e.g. 80%/90%) cannot trigger a stray second scrollbar. */
+.page-frame-body:has(.virtual-scroll) {
+  overflow-y: hidden;
+}
+
 /* Overlay rail (narrow screens) sits over the list's right edge: rows reserve its full footprint
    (width from ScrubberRail's OVERLAY_WIDTH_PX via --overlay-rail-w, plus 1px inset and a 3px gap). */
 .virtual-scroll[data-rail='overlay'] {

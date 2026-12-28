@@ -104,7 +104,7 @@ export const PageFrame: React.FC<PageFrameProps> = ({
           ref={setBody}
           data-page-body=""
           aria-label={ariaLabel}
-          className={`flex-1 min-h-0 ${
+          className={`page-frame-body flex-1 min-h-0 ${
             scroll ? 'overflow-y-auto overscroll-y-contain' : 'flex flex-col overflow-hidden'
           } ${bodyClassName}`}
         >
