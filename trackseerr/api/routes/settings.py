@@ -6,10 +6,9 @@ from typing import Any, Literal
 
 import requests
 from fastapi import APIRouter, Depends, HTTPException, status
-from fastapi.responses import JSONResponse
 from plexapi.exceptions import PlexApiException
 from pydantic import BaseModel, Field, field_validator, model_validator
-from trackseerr.api.response_models import ApiModel
+from trackseerr.api.response_models import ApiModel, UtcJSONResponse
 
 from trackseerr import library_manager, lidarr_library, recycle_bin
 from trackseerr.download_roots import allowed_roots_for_all_clients
@@ -1173,7 +1172,7 @@ def set_library_manager(
         library_manager.switch_mode(db, payload.mode, source="Settings", user=admin_user.get("username"))
     except library_manager.SwitchRefused as refused:
         body = library_manager.get_status(db, config)
-        return JSONResponse(
+        return UtcJSONResponse(
             status_code=status.HTTP_409_CONFLICT,
             content={**body, "can_switch": False, "blocking_reason": refused.reason, "detail": refused.reason},
         )

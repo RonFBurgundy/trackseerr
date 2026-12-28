@@ -1,60 +1,64 @@
 """Regression tests for UTC markers on API timestamps and UTC log/timestamp producers."""
 
 from datetime import datetime, timezone
+import json
 import logging
-from typing import Any, Optional
 
 from fastapi.testclient import TestClient
 
 from trackseerr.api.app import create_app
 from trackseerr.api.dependencies import get_config, get_db
-from trackseerr.api.response_models import ApiModel
+from trackseerr.api.response_models import UtcJSONResponse, _mark_naive_timestamps
 from trackseerr.api.routes.system.logs import LogRingBuffer
 from trackseerr.auth import create_session_token, get_or_create_secret_key
 from trackseerr.config import Config
 from trackseerr.storage import Database
 
 
-class _SimpleModel(ApiModel):
-    created_at: str
-
-
-class _OptionalModel(ApiModel):
-    ts: Optional[str] = None
-    count: int = 0
-
-
-class _OuterModel(ApiModel):
-    items: list[_SimpleModel]
-    meta: dict[str, Any]
-
-
 def test_naive_timestamp_gets_utc_marker():
-    m = _SimpleModel(created_at="2026-12-28 13:10:19")
-    assert m.model_dump() == {"created_at": "2026-12-28T13:10:19Z"}
-    assert m.model_dump(mode="json") == {"created_at": "2026-12-28T13:10:19Z"}
+    payload = {"created_at": "2026-12-28 13:10:19"}
+    assert _mark_naive_timestamps(payload) == {"created_at": "2026-12-28T13:10:19Z"}
+    assert json.loads(UtcJSONResponse(payload).body) == {"created_at": "2026-12-28T13:10:19Z"}
 
 
 def test_fractional_and_t_separator():
-    m = _SimpleModel(created_at="2026-12-28T13:10:19.123456")
-    assert m.model_dump() == {"created_at": "2026-12-28T13:10:19.123456Z"}
+    assert _mark_naive_timestamps({"created_at": "2026-12-28T13:10:19.123456"}) == {
+        "created_at": "2026-12-28T13:10:19.123456Z"
+    }
 
 
 def test_aware_and_date_only_untouched():
     for raw in ("2026-12-28T13:10:19Z", "2026-12-28T13:10:19+00:00", "2026-12-28", "hello"):
-        assert _OptionalModel(ts=raw, count=7).model_dump() == {"ts": raw, "count": 7}
-    assert _OptionalModel(ts=None, count=0).model_dump() == {"ts": None, "count": 0}
+        assert _mark_naive_timestamps({"ts": raw, "count": 7}) == {"ts": raw, "count": 7}
+    assert _mark_naive_timestamps({"ts": None, "count": 0}) == {"ts": None, "count": 0}
 
 
 def test_nested_model_list_and_dict_any():
-    m = _OuterModel(
-        items=[_SimpleModel(created_at="2026-12-28 13:10:19")],
-        meta={"nested": {"at": "2026-12-28 07:05:00"}, "tags": ["2026-12-28T01:02:03", "keep"]},
-    )
-    assert m.model_dump() == {
+    payload = {
+        "items": [{"created_at": "2026-12-28 13:10:19"}],
+        "meta": {"nested": {"at": "2026-12-28 07:05:00"}, "tags": ["2026-12-28T01:02:03", "keep"]},
+    }
+    assert _mark_naive_timestamps(payload) == {
         "items": [{"created_at": "2026-12-28T13:10:19Z"}],
         "meta": {"nested": {"at": "2026-12-28T07:05:00Z"}, "tags": ["2026-12-28T01:02:03Z", "keep"]},
     }
+
+
+def test_openapi_keeps_response_fields(tmp_path, monkeypatch):
+    monkeypatch.setenv("ENABLE_API_DOCS", "1")
+    db = Database(":memory:")
+    try:
+        config = Config(plex_url="http://127.0.0.1:32400", plex_token="t", data_dir=str(tmp_path))
+        app = create_app(db=db, config=config)
+        api = TestClient(app)
+
+        res = api.get("/api/openapi.json")
+        assert res.status_code == 200
+        schemas = res.json()["components"]["schemas"]
+        assert "records" in schemas["SearchLogPage"]["properties"]
+        assert "display_timezone" in schemas["MeResponse"]["properties"]
+    finally:
+        db.close()
 
 
 def test_searches_endpoint_marks_created_at(tmp_path):

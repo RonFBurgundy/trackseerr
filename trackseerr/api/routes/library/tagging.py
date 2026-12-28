@@ -9,7 +9,6 @@ from pathlib import Path
 from typing import Any, Callable, Iterator, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from fastapi.responses import JSONResponse
 
 import httpx
 from mutagen import MutagenError
@@ -31,6 +30,7 @@ from trackseerr.api.dependencies import (
     require_core_tier,
     track_admin_actor,
 )
+from trackseerr.api.response_models import UtcJSONResponse
 from trackseerr.api.schemas.system import TaskActionResult
 from trackseerr.api.schemas.library import (
     AcoustidContributionsResponse,
@@ -505,7 +505,7 @@ def rename_relink(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
     except RelinkConflict as exc:
         fields = RenameRelinkFile.model_fields
-        return JSONResponse(status_code=status.HTTP_409_CONFLICT, content={
+        return UtcJSONResponse(status_code=status.HTTP_409_CONFLICT, content={
             "detail": "The right track already has a file \u2014 choose which to keep",
             "existing": {k: exc.existing.get(k) for k in fields},
             "incoming": {k: exc.incoming.get(k) for k in fields},

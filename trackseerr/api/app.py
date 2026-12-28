@@ -16,6 +16,7 @@ from starlette.middleware.gzip import GZipMiddleware
 from starlette.staticfiles import StaticFiles
 
 from trackseerr import __version__
+from trackseerr.api.response_models import UtcJSONResponse
 from trackseerr.boot import boot_state
 from trackseerr.media_server import MediaServerUnavailable, media_server_unavailable_response
 from trackseerr.api.routes import (
@@ -451,6 +452,7 @@ def create_app(
     app = FastAPI(
         title="TrackSeerr API",
         version=__version__,
+        default_response_class=UtcJSONResponse,
         docs_url="/api/docs" if docs_enabled else None,
         redoc_url="/api/redoc" if docs_enabled else None,
         openapi_url="/api/openapi.json" if docs_enabled else None,
