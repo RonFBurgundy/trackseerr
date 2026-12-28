@@ -211,6 +211,8 @@ After you sign in, a typical setup order is:
 
 If users reach TrackSeerr through a domain name, set the application URL. Use the `APPLICATION_URL` variable or **Settings > General > Application URL**. Example: `https://music.example.com`.
 
+Times in TrackSeerr are shown in the time zone from the `TZ` variable. Set `TZ` to your zone (for example `America/Regina`), or choose one under **Settings > General > Display time zone**. If you run the two-container setup, set the same `TZ` on both containers.
+
 TrackSeerr uses it for:
 
 - links in notifications
