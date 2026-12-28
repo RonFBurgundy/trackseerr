@@ -93,7 +93,7 @@ def test_derivatives_generated_when_remote_art_is_cached_and_no_lazy_resize_afte
             test_db, "album", test_db.get_library_album("alb-r"), test_db.get_media_management_settings()
         )
         assert mediacover_service.wait_idle(5)
-    assert len(_thumb_files(tmp_path)) == 2  # 250 + 500, made by the download hook
+    assert len(_thumb_files(tmp_path)) == len(art_thumbs.THUMB_SIZES)  # made by the download hook
     version = test_db.get_library_album("alb-r")["art_version"]
     assert version
 
@@ -121,7 +121,7 @@ def test_backfill_is_idempotent_and_resumable(test_db, album, tmp_path):
     first = art_pipeline.backfill(test_db, delay=0)
     assert first["scanned"] >= 2 and first["generated"] == 2 and first["versioned"] == 2
     before = {p: p.stat().st_mtime_ns for p in _thumb_files(tmp_path)}
-    assert len(before) == 4
+    assert len(before) == 2 * len(art_thumbs.THUMB_SIZES)
 
     with patch.object(art_thumbs, "_resize") as resize:
         second = art_pipeline.backfill(test_db, delay=0)
@@ -134,7 +134,7 @@ def test_backfill_is_idempotent_and_resumable(test_db, album, tmp_path):
     test_db.set_library_art_version("album", alb["id"], None)
     third = art_pipeline.backfill(test_db, delay=0)
     assert third["generated"] == 1 and third["versioned"] == 1
-    assert len(_thumb_files(tmp_path)) == 4
+    assert len(_thumb_files(tmp_path)) == 2 * len(art_thumbs.THUMB_SIZES)
 
 
 def test_backfill_stops_when_asked(test_db, album):
@@ -184,7 +184,7 @@ def test_precache_downloads_artist_image_and_every_album_cover(test_db, tmp_path
     )
     assert test_db.get_library_artist("pa")["art_version"]
     assert all(test_db.get_library_album(f"pb{i}")["art_version"] for i in range(3))
-    assert art_thumbs.wait_idle(5) and len(_thumb_files(tmp_path)) == 8
+    assert art_thumbs.wait_idle(5) and len(_thumb_files(tmp_path)) == 4 * len(art_thumbs.THUMB_SIZES)
 
 
 def test_ingest_and_refresh_schedule_precache(app_and_client, test_db, test_config, seeded_users):
