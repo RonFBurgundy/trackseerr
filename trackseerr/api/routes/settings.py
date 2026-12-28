@@ -19,6 +19,7 @@ from trackseerr.api.schemas.auth import PlexPinResponse
 from trackseerr.auth import PlexAuthError, check_plex_pin, create_plex_pin
 from trackseerr.clients.plex import PlexAccountNotOwner, PlexClient
 from trackseerr.config import Config, set_plex_account_token
+from trackseerr.display_timezone import is_valid_timezone, server_timezone
 from trackseerr.library_monitoring import accept_deprecated_profile_keys, validate_monitor_option
 from trackseerr.redaction import redact_text, safe_exc
 from trackseerr.clients.lidarr import LidarrApiError, LidarrClient, invalidate_add_defaults
@@ -161,11 +162,24 @@ def _declared(model: type[BaseModel], data: dict[str, Any]) -> dict[str, Any]:
 
 class GeneralSettingsModel(ApiModel):
     application_url: str = Field("", description="External application URL for redirects and notifications")
+    display_timezone: str = Field(
+        "",
+        description="IANA time zone used to show times, e.g. America/Regina; empty = the server's TZ",
+    )
+    server_timezone: str = Field(
+        "",
+        description="The container's TZ (used when display_timezone is empty)",
+    )
     updated_at: str | None = None
 
 
 class GeneralSettingsUpdateModel(BaseModel):
     application_url: str | None = Field(None, description="External application URL (e.g. https://trackseerr.mydomain.com)")
+    display_timezone: str | None = Field(
+        None,
+        max_length=64,
+        description="IANA time zone used to show times, e.g. America/Regina; empty = automatic (server TZ)",
+    )
 
 
 class MediaManagementSettingsModel(ApiModel):
@@ -1009,7 +1023,7 @@ def get_general_settings(
 ) -> GeneralSettingsModel:
     """Retrieves general system settings including application URL."""
     settings = db.get_general_settings()
-    return GeneralSettingsModel(**_declared(GeneralSettingsModel, settings))
+    return GeneralSettingsModel(**_declared(GeneralSettingsModel, settings), server_timezone=server_timezone())
 
 
 @router.post(
@@ -1033,10 +1047,18 @@ def update_general_settings(
                     detail="Application URL must start with http:// or https://",
                 )
         updates["application_url"] = url
+    if "display_timezone" in updates and updates["display_timezone"] is not None:
+        tz = updates["display_timezone"].strip()
+        if tz and not is_valid_timezone(tz):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Unknown time zone: {tz}. Use a name like America/Regina.",
+            )
+        updates["display_timezone"] = tz
 
     try:
         updated = db.update_general_settings(updates)
-        return GeneralSettingsModel(**_declared(GeneralSettingsModel, updated))
+        return GeneralSettingsModel(**_declared(GeneralSettingsModel, updated), server_timezone=server_timezone())
     except Exception as e:
         logger.error("Failed to update general settings: %s", redact_text(str(e)))
         raise HTTPException(

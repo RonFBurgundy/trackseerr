@@ -409,20 +409,22 @@ class SettingsStoreMixin:
                 self.conn.commit()
                 cur = self.conn.execute("SELECT * FROM general_settings WHERE id = 1")
                 row = cur.fetchone()
-            res = dict(row) if row else {"id": 1, "application_url": "", "updated_at": None}
+            res = dict(row) if row else {"id": 1, "application_url": "", "display_timezone": "", "updated_at": None}
             res["application_url"] = str(res.get("application_url") or "").strip().rstrip("/")
             if not res["application_url"]:
                 env_url = (os.getenv("APPLICATION_URL") or os.getenv("APP_URL") or "").strip().rstrip("/")
                 res["application_url"] = env_url
+            res["display_timezone"] = str(res.get("display_timezone") or "").strip()
             return res
 
     def update_general_settings(self, settings: dict[str, Any]) -> dict[str, Any]:
         """Updates general system settings (singleton row id=1)."""
-        allowed_keys = {"application_url"}
+        allowed_keys = {"application_url", "display_timezone"}
         updates: dict[str, Any] = {}
         for k, v in settings.items():
             if k in allowed_keys and v is not None:
-                updates[k] = str(v).strip().rstrip("/")
+                val = str(v).strip()
+                updates[k] = val.rstrip("/") if k == "application_url" else val
 
         if updates:
             set_clauses = [f"{k} = ?" for k in updates.keys()]
