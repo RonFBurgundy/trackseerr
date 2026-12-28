@@ -111,7 +111,7 @@ def _parse_time(value: Any) -> Optional[datetime]:
 
 def _ms(value: Any) -> int:
     try:
-        return max(0, int(value))
+        return min(MAX_MS_PLAYED, max(0, int(value)))
     except (TypeError, ValueError, OverflowError):
         return 0
 
@@ -120,7 +120,7 @@ def _clean(value: Any) -> str:
     return str(value).strip() if isinstance(value, str) else ""
 
 
-def _row_to_play(row: dict[str, Any]) -> tuple[Optional[Play], bool]:
+def _row_to_play(row: dict[str, Any], latest: Optional[datetime] = None) -> tuple[Optional[Play], bool]:
     """(play, is_short) for one JSON row; (None, False) for rows that are not music plays."""
     if "master_metadata_track_name" in row or "ts" in row:
         title = _clean(row.get("master_metadata_track_name"))
@@ -137,12 +137,24 @@ def _row_to_play(row: dict[str, Any]) -> tuple[Optional[Play], bool]:
         ended = _parse_time(row.get("endTime"))
         ms = _ms(row.get("msPlayed"))
         spotify_id = None
-    if not title or not artist or ended is None:
+    if (
+        not title
+        or not artist
+        or ended is None
+        or len(artist) > MAX_TEXT_LEN
+        or len(title) > MAX_TEXT_LEN
+        or (album is not None and len(album) > MAX_TEXT_LEN)
+        or not _encodable(artist, title, album)
+    ):
         return None, False
     if ms < MIN_PLAY_MS:
         return None, True
     # Spotify stamps the END of the play; listens are recorded by when they began.
-    return Play(artist, title, album, ended - timedelta(milliseconds=ms), ms, spotify_id), False
+    played = ended - timedelta(milliseconds=ms)
+    cutoff = latest if latest is not None else datetime.now(timezone.utc) + timedelta(days=1)
+    if played < MIN_PLAYED_AT or played > cutoff:
+        return None, False
+    return Play(artist, title, album, played, ms, spotify_id), False
 
 
 def _parse_json_bytes(data: bytes, out: ParsedHistory) -> None:
@@ -159,12 +171,15 @@ def _parse_json_bytes(data: bytes, out: ParsedHistory) -> None:
     if ytmusic_history.is_takeout_history(rows):
         ytmusic_history.parse_watch_history(rows, out)
         return
+    latest = datetime.now(timezone.utc) + timedelta(days=1)
     for row in rows:
+        if len(out.plays) >= MAX_JOB_PLAYS:
+            break
         if not isinstance(row, dict):
             out.skipped_other += 1
             continue
         out.rows_seen += 1
-        play, short = _row_to_play(row)
+        play, short = _row_to_play(row, latest)
         if play is not None:
             out.plays.append(play)
         elif short:
@@ -257,7 +272,8 @@ def store_plays(
                     SELECT ?, ?, ?, ?, ?, ?, ?, 'skipped', 'skipped'
                     WHERE NOT EXISTS (
                         SELECT 1 FROM user_listens
-                        WHERE user_id = ? AND artist = ? AND title = ? AND played_at = ?
+                        WHERE user_id = ? AND lower(artist) = lower(?) AND lower(title) = lower(?)
+                          AND ABS(julianday(played_at) - julianday(?)) * 1440.0 <= 10.0
                     )
                     """,
                     (uid, play.artist, play.title, play.album, play.ms_played or None, played, play.source,
@@ -523,7 +539,8 @@ def run_import(
             except OSError as exc:
                 logger.warning("Could not remove history upload %s: %s", path, exc)
         _update(job_id, parsed=len(parsed.plays), skipped_short=parsed.skipped_short)
-        imported, duplicates = store_plays(db, user_id, parsed.plays)
+        new_plays: list[Play] = []
+        imported, duplicates = store_plays(db, user_id, parsed.plays, new_plays=new_plays)
         _update(job_id, imported=imported, duplicates=duplicates)
         try:
             invalidate_user_discovery(db, user_id)
@@ -531,7 +548,7 @@ def run_import(
             logger.warning("Could not refresh discovery caches for %s after a history import: %s", user_id, exc)
         message: Optional[str] = None
         token = str((db.get_scrobble_config(user_id) or {}).get("listenbrainz_token") or "").strip()
-        if send_to_listenbrainz and parsed.plays:
+        if send_to_listenbrainz and new_plays:
             if not token:
                 message = "Imported here. Nothing was sent to ListenBrainz because no ListenBrainz token is saved."
             else:
@@ -539,7 +556,7 @@ def run_import(
                     push_to_listenbrainz(
                         client or ListenBrainzClient(timeout=30),
                         token,
-                        parsed.plays,
+                        new_plays,
                         lambda n: _update(job_id, sent_to_listenbrainz=n),
                     )
                 except ListenBrainzError as exc:
@@ -737,7 +754,9 @@ def finish_batch(
         job = _owned_open_batch_job(job_id, user_id)
         job["closing"] = True
         # let a batch that is still being stored land before Discover is refreshed
-        _JOBS_COND.wait_for(lambda: job["inflight"] == 0, timeout=60)
+        if not _JOBS_COND.wait_for(lambda: job["inflight"] == 0, timeout=60):
+            job["closing"] = False
+            raise BatchJobError(409, "A batch is still being saved; try finishing again in a moment.")
         want_push = bool(job["send_to_listenbrainz"]) and job["min_id"] is not None
         min_id = int(job["min_id"] or 0)
         source = str(job["source"])

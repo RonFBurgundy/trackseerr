@@ -467,3 +467,36 @@ def test_timeline_66_months_performance(db: Database) -> None:
     assert result["months"][0] == "2021-07"
     assert result["months"][-1] == "2026-12"
     assert elapsed < 10.0, f"66-month timeline build took {elapsed:.2f}s (budget: 10s)"
+
+
+def test_finding_5_timeline_memo_and_single_season_compute(db: Database) -> None:
+    uid = _user(db, "u1")
+    anchor = datetime(2026, 3, 15, 12, 0, tzinfo=timezone.utc)
+    _listen_at(db, uid, "Alpha", 5, datetime(2026, 1, 10, 12, 0, tzinfo=timezone.utc))
+    _listen_at(db, uid, "Gamma", 5, datetime(2026, 2, 10, 12, 0, tzinfo=timezone.utc))
+
+    season_calls = 0
+    real_season = taste_map._season_profiles
+
+    def spy_season(*args: Any, **kwargs: Any):
+        nonlocal season_calls
+        season_calls += 1
+        return real_season(*args, **kwargs)
+
+    genre_calls: dict[str, int] = {}
+
+    def spy_genres(_db, name, mbid=None, **_kw):
+        genre_calls[name] = genre_calls.get(name, 0) + 1
+        return list(GENRES.get(name, []))
+
+    with (
+        patch.object(taste_map, "_season_profiles", spy_season),
+        patch.object(taste_map, "artist_genres", spy_genres),
+        patch.object(taste_profile, "artist_genres", spy_genres),
+        patch("trackseerr.artist_genres.artist_genres", spy_genres),
+    ):
+        taste_map.build_taste_map_timeline(db, MagicMock(), uid, now=anchor)
+
+    assert season_calls == 1
+    assert genre_calls.get("Alpha") == 1
+    assert genre_calls.get("Gamma") == 1

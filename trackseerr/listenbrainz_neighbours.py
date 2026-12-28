@@ -16,6 +16,7 @@ from urllib.parse import quote
 from trackseerr import listenbrainz_auth
 from trackseerr.clients.import_lists.base import ImportListError, get_json
 from trackseerr.mb_metadata_store import MbMetadataStore, ttl_with_jitter
+from trackseerr.storage_common import clean_library_name
 
 logger = logging.getLogger(__name__)
 
@@ -103,7 +104,7 @@ def _aggregate(neighbours: list[tuple[float, list[dict[str, Any]]]], own: str) -
         if total <= 0:
             continue
         for r in rows:
-            key = r["mbid"] or f"name:{r['name'].lower()}"
+            key = r["mbid"] or f"name:{clean_library_name(r['name'])}"
             scores[key] = scores.get(key, 0.0) + sim * (r["count"] / total)
             supports[key] = supports.get(key, 0) + 1
             meta.setdefault(key, (r["name"], r["mbid"]))
@@ -123,7 +124,7 @@ def neighbour_artists(
     if not username:
         return []
     store = MbMetadataStore(db)
-    cache_key = f"lb_neighbour_artists:v1:{user_id}"
+    cache_key = f"lb_neighbour_artists:v1:{user_id}:{username.lower()}"
     hit, cached = store.get(cache_key)
     if hit:
         return [

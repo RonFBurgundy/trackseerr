@@ -112,12 +112,7 @@ def _place(island: _Island, clean: str, familiar: bool) -> tuple[float, float]:
 
 def _memo_genres(memo: Optional[dict[str, list[str]]], db: Any, name: str, mbid: Optional[str]) -> list[str]:
     """``artist_genres`` shared across one build: the same artist is looked up once however often it appears."""
-    if memo is None:
-        return artist_genres(db, name, mbid)
-    key = mbid or clean_library_name(name)
-    if key not in memo:
-        memo[key] = artist_genres(db, name, mbid)
-    return memo[key]
+    return memo_artist_genres(memo, db, name, mbid, lookup=artist_genres)
 
 
 def _assign_island(
@@ -413,6 +408,25 @@ def _era_union(
     return [(names[k], round(w, 4)) for k, w in ranked]
 
 
+def _time_map_from_profiles(
+    db: Any,
+    user_id: str,
+    view: FeedbackView,
+    profiles: list[TasteProfile],
+    memo: dict[str, list[str]],
+    config: Optional[Any] = None,
+) -> dict[str, Any]:
+    """Build the through-time map from precomputed season profiles."""
+    genres_raw = _era_union([list(p.genres) for p in profiles], SEASON_TOP_GENRES, genre_key)
+    genres = [(name, w) for name, w in genres_raw if genre_key(name) not in view.hidden_genres][:MAX_TIME_GENRES]
+    islands = _layout_islands(genres, genres, limit=MAX_TIME_GENRES)
+    artists_union = _era_union([list(p.artists) for p in profiles], SEASON_TOP_ARTISTS, clean_library_name)
+    synthetic = TasteProfile(artists=tuple(artists_union), genres=tuple(genres))
+    artists = _familiar_artists(db, synthetic, islands, view.hidden_genres, memo)
+    liked_genres = _decorate_artists(db, user_id, view, artists, set(artists), config)
+    return _map_payload(islands, liked_genres, artists, [], "time", "personal", False)
+
+
 def _compute_time_map(
     db: Any,
     user_id: str,
@@ -430,14 +444,7 @@ def _compute_time_map(
     view = load_feedback(db, user_id)
     memo: dict[str, list[str]] = {}
     profiles = _season_profiles(db, user_id, view, month_ends, memo)
-    genres_raw = _era_union([list(p.genres) for p in profiles], SEASON_TOP_GENRES, genre_key)
-    genres = [(name, w) for name, w in genres_raw if genre_key(name) not in view.hidden_genres][:MAX_TIME_GENRES]
-    islands = _layout_islands(genres, genres, limit=MAX_TIME_GENRES)
-    artists_union = _era_union([list(p.artists) for p in profiles], SEASON_TOP_ARTISTS, clean_library_name)
-    synthetic = TasteProfile(artists=tuple(artists_union), genres=tuple(genres))
-    artists = _familiar_artists(db, synthetic, islands, view.hidden_genres, memo)
-    liked_genres = _decorate_artists(db, user_id, view, artists, set(artists), config)
-    return _map_payload(islands, liked_genres, artists, [], "time", "personal", False)
+    return _time_map_from_profiles(db, user_id, view, profiles, memo, config)
 
 
 def _lifetime_genre_totals(
@@ -446,24 +453,29 @@ def _lifetime_genre_totals(
     view: FeedbackView,
 ) -> tuple[list[tuple[str, float]], list[tuple[str, str, str, float]]]:
     """Aggregate play counts by primary genre and collect eligible lifetime artist rows."""
+    aggregated: dict[str, float] = {}
+    display_names: dict[str, str] = {}
+    for row in rows:
+        name = str(row.get("artist") or "")
+        plays = float(row.get("plays") or 0)
+        clean = clean_library_name(name)
+        if not clean or plays <= 0 or clean in view.hidden_artists:
+            continue
+        display_names.setdefault(clean, name)
+        aggregated[clean] = aggregated.get(clean, 0.0) + plays
+    ranked_artists = sorted(aggregated.items(), key=lambda kv: (-kv[1], kv[0]))
     memo: dict[str, list[str]] = {}
     genre_plays: dict[str, float] = {}
     genre_names: dict[str, str] = {}
     candidates: list[tuple[str, str, str, float]] = []
-    seen_artists: set[str] = set()
-    for i, row in enumerate(rows):
-        name = str(row.get("artist") or "")
-        plays = float(row.get("plays") or 0)
-        clean = clean_library_name(name)
-        if not clean or plays <= 0 or clean in view.hidden_artists or clean in seen_artists:
-            continue
+    for i, (clean, plays) in enumerate(ranked_artists):
+        name = display_names[clean]
         genres = memo_artist_genres(
             memo, db, name, library_only=i >= LIFETIME_LOOKUPS, lookup=artist_genres
         )[:GENRES_PER_ARTIST]
         keys = [genre_key(g) for g in genres]
         if not genres or not keys[0] or any(k in view.hidden_genres for k in keys):
             continue
-        seen_artists.add(clean)
         pkey = keys[0]
         genre_plays[pkey] = genre_plays.get(pkey, 0.0) + plays
         genre_names.setdefault(pkey, genres[0])
@@ -691,11 +703,18 @@ _TIMELINE_BUILDING: set[str] = set()
 
 def _listens_summary(db: Any, user_id: str) -> tuple[int, Optional[str], Optional[str]]:
     """``(count, first_played_at, newest_played_at)`` for the user's recorded listens."""
+    uid = str(user_id)
     try:
         with db._lock:
             row = db.conn.execute(
-                "SELECT COUNT(*), MIN(played_at), MAX(played_at) FROM user_listens WHERE user_id = ?",
-                (str(user_id),),
+                """
+                SELECT
+                    COUNT(*),
+                    (SELECT played_at FROM user_listens WHERE user_id = ? ORDER BY julianday(played_at) ASC LIMIT 1),
+                    (SELECT played_at FROM user_listens WHERE user_id = ? ORDER BY julianday(played_at) DESC LIMIT 1)
+                FROM user_listens WHERE user_id = ?
+                """,
+                (uid, uid, uid),
             ).fetchone()
     except sqlite3.Error as exc:
         logger.warning("Taste map timeline could not read listens summary for user %s: %s", user_id, exc)
@@ -801,13 +820,22 @@ def _compute_timeline(
     month_ends = _month_ends(first_dt, now or datetime.now(timezone.utc))
     if not month_ends:
         return _empty_timeline("ready")
-    time_map = build_taste_map(db, discovery, user_id, "time", config)
+    view = load_feedback(db, user_id)
+    genre_memo: dict[str, list[str]] = {}
+    profiles = _season_profiles(db, user_id, view, month_ends, genre_memo)
+    time_cache_key = _cache_key(db, str(user_id), "time")
+    hit, cached = MbMetadataStore(db).get(time_cache_key)
+    if hit and isinstance(cached, dict):
+        time_map = cached
+    else:
+        time_map = _time_map_from_profiles(db, str(user_id), view, profiles, genre_memo, config)
+        store_payload = dict(time_map)
+        store_payload.pop("_degraded", None)
+        MbMetadataStore(db).put(time_cache_key, "taste_map", store_payload, CACHE_TTL_SECONDS)
     genre_keys, artist_keys = _all_time_keys(time_map)
     genre_series: dict[str, list[float]] = {k: [] for k in genre_keys}
     artist_series: dict[str, list[float]] = {k: [] for k in artist_keys}
-    view = load_feedback(db, user_id)
-    genre_memo: dict[str, list[str]] = {}
-    for profile in _season_profiles(db, user_id, view, month_ends, genre_memo):
+    for profile in profiles:
         genre_raw = {genre_key(name): weight for name, weight in profile.genres}
         artist_raw = {clean_library_name(name): weight for name, weight in profile.artists}
         _append_normalised(genre_series, genre_raw, genre_keys)

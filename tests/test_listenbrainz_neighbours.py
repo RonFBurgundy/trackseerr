@@ -144,3 +144,20 @@ def test_later_neighbours_still_fetched(db):
         out = ln.neighbour_artists(db, "u1")
     assert any("/stats/user/c/" in c for c in calls)
     assert [a.mbid for a in out] == ["mz"]
+
+
+def test_finding_12_folds_artist_names_and_keys_cache_by_username(db):
+    similar = [{"user_name": "a", "similarity": 0.5}, {"user_name": "b", "similarity": 0.5}]
+    tops = {
+        "a": [_a("Beyoncé", "", 10)],
+        "b": [_a("Beyonce", "", 10)],
+    }
+    with _link(db, username="alice"), patch.object(ln, "get_json", side_effect=_fake(similar, tops)):
+        out = ln.neighbour_artists(db, "u1")
+    assert len(out) == 1
+    assert len(out[0].supporters) == 2
+
+    calls: list[str] = []
+    with _link(db, username="bob"), patch.object(ln, "get_json", side_effect=_fake(similar, tops, calls)):
+        ln.neighbour_artists(db, "u1")
+    assert any("/user/bob/similar-users" in c for c in calls)

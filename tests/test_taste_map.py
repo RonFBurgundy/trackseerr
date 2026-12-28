@@ -635,3 +635,33 @@ def test_lifetime_hidden_genre_and_artist_skipped(db: Database) -> None:
     result = taste_map.build_taste_map(db, MagicMock(), uid, "all")
     assert [g["name"] for g in result["genres"]] == ["Rock"]
     assert list(_by_key(result)) == ["beta"]
+
+
+def test_finding_9_lifetime_sums_folded_artist_variants(db: Database) -> None:
+    uid = _user(db, "u1")
+    _listen(db, uid, "Beyoncé", 40, 5)
+    _listen(db, uid, "Beyonce", 35, 10)
+    with (
+        patch.object(taste_map, "artist_genres", lambda _db, _name, _mbid=None, **_kw: ["Pop"]),
+        patch("trackseerr.artist_genres.artist_genres", lambda _db, _name, _mbid=None, **_kw: ["Pop"]),
+    ):
+        result = taste_map.build_taste_map(db, MagicMock(), uid, "all")
+    pop = next(g for g in result["genres"] if g["name"] == "Pop")
+    assert pop["weight"] == pytest.approx(75.0)
+
+
+def test_finding_14_listens_summary_uses_julianday(db: Database) -> None:
+    uid = _user(db, "u1")
+    with db._lock:
+        db.conn.executemany(
+            "INSERT INTO user_listens (user_id, artist, title, played_at, source) VALUES (?, ?, ?, ?, ?)",
+            [
+                (uid, "Alpha", "Earlier", "2024-01-01T07:00:00+00:00", "plex"),
+                (uid, "Alpha", "Later", "2024-01-01 10:00:00+00:00", "plex"),
+            ],
+        )
+        db.conn.commit()
+    count, first, newest = taste_map._listens_summary(db, uid)
+    assert count == 2
+    assert first == "2024-01-01T07:00:00+00:00"
+    assert newest == "2024-01-01 10:00:00+00:00"

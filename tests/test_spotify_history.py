@@ -948,3 +948,76 @@ def test_lb_push_uses_own_token_only(db: Database, uid: str, monkeypatch: pytest
             break
         time.sleep(0.05)
     assert seen == [(LB_TOKEN, 2)]
+
+
+def test_finding_1a_store_plays_dedups_case_and_ten_min_window(db: Database, uid: str) -> None:
+    t0 = datetime(2025, 1, 10, 12, 0, 5, tzinfo=timezone.utc)
+    db.insert_listen(uid, "Daft Punk", "One More Time", played_at=t0)
+    plays = [
+        spotify_history.Play("daft punk", "one more time", None, t0 - timedelta(seconds=25), 180_000),
+        spotify_history.Play("Daft Punk", "One More Time", None, t0 + timedelta(minutes=15), 180_000),
+    ]
+    new_plays: list[spotify_history.Play] = []
+    imported, duplicates = spotify_history.store_plays(db, uid, plays, new_plays=new_plays)
+    assert (imported, duplicates) == (1, 1)
+    assert len(new_plays) == 1
+    assert new_plays[0].played_at == t0 + timedelta(minutes=15)
+
+
+def test_finding_1b_run_import_pushes_only_new_plays(
+    db: Database, uid: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(db, "get_scrobble_config", lambda user_id: {"listenbrainz_token": LB_TOKEN})
+    existing = datetime(2024, 3, 1, 12, 6, 40, tzinfo=timezone.utc)
+    db.insert_listen(uid, "Alpha", "Song One", played_at=existing)
+    rows = [
+        {"endTime": "2024-03-01 12:10", "artistName": "alpha", "trackName": "song one", "msPlayed": 200000},
+        {"endTime": "2024-03-01 13:10", "artistName": "Beta", "trackName": "Song Two", "msPlayed": 200000},
+    ]
+    path = _write(tmp_path, "StreamingHistory_music_0.json", json.dumps(rows).encode())
+    sent: list[Any] = []
+
+    class FakeClient:
+        def submit_import(self, token: str, payload: list[dict[str, Any]]) -> tuple[None, None]:
+            sent.extend(payload)
+            return None, None
+
+    job_id = spotify_history.start_job(uid, send_to_listenbrainz=True)
+    assert job_id
+    spotify_history.run_import(db, job_id, uid, path, True, client=FakeClient())  # type: ignore[arg-type]
+    assert len(sent) == 1
+    assert sent[0]["track_metadata"]["track_name"] == "Song Two"
+
+
+def test_finding_4_raw_upload_row_bounds(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    future = (datetime.now(timezone.utc) + timedelta(days=5)).isoformat()
+    rows = [
+        {"ts": "2024-03-02T10:00:00Z", "ms_played": 10**16, "master_metadata_track_name": "Huge Ms", "master_metadata_album_artist_name": "A"},
+        {"ts": "2024-03-02T10:05:00Z", "ms_played": 60_000, "master_metadata_track_name": "Too Long", "master_metadata_album_artist_name": "A" * 501},
+        {"ts": "2024-03-02T10:10:00Z", "ms_played": 60_000, "master_metadata_track_name": "Bad\ud800Utf8", "master_metadata_album_artist_name": "A"},
+        {"ts": "1970-01-01T00:05:00Z", "ms_played": 60_000, "master_metadata_track_name": "Too Old", "master_metadata_album_artist_name": "A"},
+        {"ts": future, "ms_played": 60_000, "master_metadata_track_name": "Too Future", "master_metadata_album_artist_name": "A"},
+        {"ts": "2024-03-02T10:15:00Z", "ms_played": 60_000, "master_metadata_track_name": "Valid 1", "master_metadata_album_artist_name": "B"},
+        {"ts": "2024-03-02T10:20:00Z", "ms_played": 60_000, "master_metadata_track_name": "Valid 2", "master_metadata_album_artist_name": "C"},
+    ]
+    raw = json.dumps(rows, ensure_ascii=False).encode("utf-8", errors="surrogatepass")
+    # Write raw JSON with escaped surrogate for valid JSON
+    raw = raw.replace(b"Bad\xed\xa0\x80Utf8", b"Bad\\ud800Utf8")
+    monkeypatch.setattr(spotify_history, "MAX_JOB_PLAYS", 2)
+    parsed = spotify_history.parse_history_file(_write(tmp_path, "Streaming_History_Audio_0.json", raw))
+    assert len(parsed.plays) == 2
+    assert parsed.plays[0].ms_played == spotify_history.MAX_MS_PLAYED
+    assert parsed.plays[1].title == "Valid 1"
+
+
+def test_finding_11_finish_batch_timeout_resets_closing_and_raises_409(
+    db: Database, uid: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    job_id = spotify_history.start_job(uid, batch=True)
+    assert job_id
+    spotify_history._JOBS[job_id]["inflight"] = 1
+    monkeypatch.setattr(spotify_history._JOBS_COND, "wait_for", lambda *args, **kwargs: False)
+    with pytest.raises(spotify_history.BatchJobError) as err:
+        spotify_history.finish_batch(db, job_id, uid)
+    assert err.value.status == 409
+    assert spotify_history._JOBS[job_id]["closing"] is False
