@@ -10864,6 +10864,18 @@ export interface components {
              * @default
              */
             application_url: string;
+            /**
+             * Display Timezone
+             * @description IANA time zone used to show times, e.g. America/Regina; empty = the server's TZ
+             * @default
+             */
+            display_timezone: string;
+            /**
+             * Server Timezone
+             * @description The container's TZ (used when display_timezone is empty)
+             * @default
+             */
+            server_timezone: string;
             /** Updated At */
             updated_at?: string | null;
         };
@@ -10874,6 +10886,11 @@ export interface components {
              * @description External application URL (e.g. https://trackseerr.mydomain.com)
              */
             application_url?: string | null;
+            /**
+             * Display Timezone
+             * @description IANA time zone used to show times, e.g. America/Regina; empty = automatic (server TZ)
+             */
+            display_timezone?: string | null;
         };
         /** GrabResponse */
         GrabResponse: {
@@ -13664,6 +13681,11 @@ export interface components {
         };
         /** MeResponse */
         MeResponse: {
+            /**
+             * Display Timezone
+             * @default
+             */
+            display_timezone: string;
             /** Tier */
             tier: string;
             user: components["schemas"]["UserRecord"];

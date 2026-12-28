@@ -6,6 +6,7 @@ import { useSystemLogs } from '@/hooks/useSystemLogs';
 import { useToast } from '@/hooks/useToast';
 import { LogFilesModal } from './LogFilesModal';
 import { LogSettingsModal } from './LogSettingsModal';
+import { formatTimestamp } from './formatters';
 
 const LEVELS = ['all', 'info', 'warning', 'error', 'debug', 'trace'] as const;
 
@@ -158,7 +159,7 @@ export const SystemLogsPanel: React.FC = () => {
 
             return (
               <div key={log.id || idx} className="hover:bg-[#121212] px-1 py-0.5 rounded flex flex-wrap sm:flex-nowrap items-start gap-x-2">
-                <span className="text-neutral-500 whitespace-nowrap shrink-0">{log.timestamp}</span>
+                <span className="text-neutral-500 whitespace-nowrap shrink-0">{formatTimestamp(log.timestamp)}</span>
                 <span className={`w-20 text-center shrink-0 uppercase ${lvlColor}`}>[{lvl}]</span>
                 <span className="text-neutral-400 whitespace-nowrap shrink-0">{log.name}:</span>
                 <span className="text-neutral-200 break-all flex-1 min-w-[50%]">{log.message}</span>

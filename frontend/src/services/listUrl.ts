@@ -1,3 +1,4 @@
+import { displayUtcOffsetMinutes } from '@/lib/time';
 import type { IndexQuery, ListQuery } from '@/types/activity';
 
 function appendFilters(
@@ -31,6 +32,6 @@ export function buildListUrl(path: string, q: ListQuery): string {
 export function buildIndexUrl(path: string, q: IndexQuery): string {
   const params = new URLSearchParams({ sort_key: q.sortKey, sort_dir: q.sortDir });
   appendFilters(params, q.filters);
-  params.set('tz_offset', String(-new Date().getTimezoneOffset()));
+  params.set('tz_offset', String(displayUtcOffsetMinutes()));
   return `${path}/index?${params.toString()}`;
 }

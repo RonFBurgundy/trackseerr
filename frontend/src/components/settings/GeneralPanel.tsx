@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Check, Copy, Eye, EyeOff, Loader2, RotateCw, Save } from 'lucide-react';
 import { TapeDeckButton, MachinedCard, ActionBar } from '@/components/ui';
 import type { GeneralSettings } from '@/types/models';
 import { copyText } from '@/lib/clipboard';
+import { setDisplayTimeZone } from '@/lib/time';
 import { getApiKey,regenerateApiKey, updateGeneralSettings } from '@/services/settingsService';
 import { inputClass, labelClass } from './formClasses';
 
@@ -30,6 +31,12 @@ export const GeneralPanel: React.FC<GeneralPanelProps> = ({
   const [confirmRegenerate, setConfirmRegenerate] = useState<boolean>(false);
 
   const showApiKeyBlock = isAdmin && !isGateway;
+  const timeZones = useMemo<string[]>(() => {
+    if (typeof Intl.supportedValuesOf === 'function') {
+      return Intl.supportedValuesOf('timeZone');
+    }
+    return [];
+  }, []);
 
   useEffect(() => {
     if (!showApiKeyBlock) return;
@@ -54,11 +61,18 @@ export const GeneralPanel: React.FC<GeneralPanelProps> = ({
     if (!settings) return;
     setIsSaving(true);
     try {
-      const saved = await updateGeneralSettings({ application_url: settings.application_url });
+      const saved = await updateGeneralSettings({
+        application_url: settings.application_url,
+        display_timezone: settings.display_timezone,
+      });
       onChange(saved);
+      setDisplayTimeZone(saved.display_timezone || saved.server_timezone);
       onToast('General settings saved successfully');
-    } catch {
-      onToast('Failed to save settings', 'error');
+    } catch (err) {
+      onToast(
+        err instanceof Error && err.message ? err.message : 'Failed to save settings',
+        'error'
+      );
     } finally {
       setIsSaving(false);
     }
@@ -107,6 +121,27 @@ export const GeneralPanel: React.FC<GeneralPanelProps> = ({
             />
             <p className="mt-1 text-tiny font-mono text-neutral-500">
               External address used in invite links, Plex sign-in redirects and notifications.
+            </p>
+          </div>
+          <div className="col-span-full">
+            <label htmlFor="general-display-timezone" className={labelClass}>Display time zone</label>
+            <input
+              id="general-display-timezone"
+              name="display_timezone"
+              type="text"
+              list="general-display-timezone-list"
+              value={settings?.display_timezone ?? ''}
+              onChange={(e) => onChange((prev) => (prev ? { ...prev, display_timezone: e.target.value } : null))}
+              placeholder={settings?.server_timezone || 'Browser time zone'}
+              className={inputClass}
+            />
+            <datalist id="general-display-timezone-list">
+              {timeZones.map((tz) => (
+                <option key={tz} value={tz} />
+              ))}
+            </datalist>
+            <p className="mt-1 text-tiny font-mono text-neutral-500">
+              Times across TrackSeerr are shown in this zone. Leave empty to use the server&apos;s TZ ({settings?.server_timezone || 'not set'}).
             </p>
           </div>
           <ActionBar align="end" className="pt-3 col-span-full">
