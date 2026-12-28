@@ -9,7 +9,7 @@ import type { CardFeedbackHandler } from '@/hooks/useDiscoverFeedback';
 import { capitalizeGenre } from '@/hooks/useDiscoverFeedback';
 import { CassetteLoader, MachinedCard, TabStrip, TapeDeckButton } from '@/components/ui';
 import { ListViewportContext, type ListViewport } from '@/components/lists/ListViewportContext';
-import { ScrubberRail } from '@/components/lists/ScrubberRail';
+import { OVERLAY_WIDTH_PX, ScrubberRail } from '@/components/lists/ScrubberRail';
 import { genreFeedbackKey } from './CustomizeRowsModal';
 import { TasteMapCanvas } from './TasteMapCanvas';
 import { LIBRARY_TASTE_NOTE } from './TasteSetupLine';
@@ -221,7 +221,11 @@ export const TasteMapPanel: React.FC<TasteMapPanelProps> = ({
       </div>
       <ListViewportContext.Provider value={syntheticViewport}>
         <div className="relative flex min-h-[320px] flex-1 overflow-hidden rounded-[4px] border border-[#222222] bg-[var(--bg-canvas)]">
-          <div ref={setMapEl} className="relative min-w-0 flex-1">
+          <div
+            ref={setMapEl}
+            className="relative min-w-0 flex-1"
+            style={overlayRail && showScrubber ? { paddingRight: OVERLAY_WIDTH_PX } : undefined}
+          >
             {data !== null && !isBuilding && !isEmpty && (
               <>
                 <TasteMapCanvas
