@@ -11,6 +11,7 @@ import {
 import { StatusMessage } from '@/components/ui/FormField';
 import { useImportListItems, IMPORT_ITEMS_PAGE_SIZE } from '@/hooks/useImportListItems';
 import { LIST_MONITOR_MODE_LABELS, type ImportList, type ImportListItemStatus } from '@/types/importLists';
+import { formatDate as formatDisplayDate } from '@/lib';
 
 export interface ImportListHistoryModalProps {
   list: ImportList | null;
@@ -36,8 +37,7 @@ const STATUS_TONE: Readonly<Record<ImportListItemStatus, StatusTone>> = {
 
 function formatDate(iso: string | null | undefined): string | null {
   if (!iso) return null;
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString();
+  return formatDisplayDate(iso);
 }
 
 export const ImportListHistoryModal: React.FC<ImportListHistoryModalProps> = ({ list, onClose }) => {

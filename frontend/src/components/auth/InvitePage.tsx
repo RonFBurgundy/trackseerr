@@ -9,6 +9,7 @@ import {
 } from '@/services/localAuthService';
 import { PasswordSetupFields } from './PasswordSetupFields';
 import { checkPassword } from './passwordPolicy';
+import { formatTimestamp } from '@/lib';
 
 export interface InvitePageProps {
   token: string;
@@ -22,8 +23,7 @@ type LoadState =
 
 function formatExpiry(iso: string | null | undefined): string {
   if (!iso) return '';
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString();
+  return formatTimestamp(iso);
 }
 
 /** Standalone page for /invite/:token. Works without a session. */

@@ -4,6 +4,7 @@ import type { Playlist, User } from '@/types/models';
 import { MachinedCard, StatusChip, TapeDeckButton, CassetteLoader } from '@/components/ui';
 import { parseTrackCount } from '@/lib/trackCount';
 import { SmartCollectionModal } from '@/components/playlists/SmartCollectionModal';
+import { formatTimestamp } from '@/lib';
 
 export interface SmartCollectionsSectionProps {
   collections: Playlist[];
@@ -99,7 +100,7 @@ export const SmartCollectionsSection: React.FC<SmartCollectionsSectionProps> = (
                   </div>
                   {col.last_synced_at && (
                     <div className="text-tiny text-neutral-500 truncate" title={col.last_synced_at}>
-                      Last synced: {new Date(col.last_synced_at).toLocaleString()}
+                      Last synced: {formatTimestamp(col.last_synced_at)}
                     </div>
                   )}
                 </div>

@@ -18,6 +18,7 @@ import {
   TapeDeckButton,
 } from '@/components/ui';
 import { GenreChoiceGrid, nextGenreChoice } from '@/components/discovery/GenreChoiceGrid';
+import { formatTimestamp } from '@/lib';
 
 const TYPE_LABEL: Record<MixConfig['mix_type'], string> = {
   discover_weekly: 'Discover Weekly',
@@ -318,7 +319,7 @@ export const MixCard: React.FC<MixCardProps> = ({
 
       {result && (
         <div className="border-t border-[#222222] pt-3 space-y-1 text-xs font-mono text-neutral-300">
-          <div className="text-neutral-500">Last run: {new Date(result.generated_at).toLocaleString()}</div>
+          <div className="text-neutral-500">Last run: {formatTimestamp(result.generated_at)}</div>
           <div>
             {result.total} tracks, {result.available} available, {result.missing} missing,{' '}
             {result.acquisitions_queued} queued, quota left {result.quota_remaining}
