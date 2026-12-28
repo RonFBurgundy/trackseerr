@@ -12,6 +12,7 @@ heading becomes the version and date.
 ## [Unreleased]
 
 ### Added
+- Settings > General has a Display time zone. Every time in TrackSeerr is shown in that zone, whatever your browser reports. Leave it empty to use the server's TZ.
 - The listening-history import (Settings > Account > Music identity, and the Discover setup step) now also takes your YouTube Music history from Google Takeout: pick only YouTube and YouTube Music history in JSON format, then choose the ZIP with the same button as Spotify. TrackSeerr tells the two apart on its own. Skips count as listens because YouTube Music doesn't record play length.
 - Each song's menu now has Rename file, Retag file and Delete file, which open the usual windows for just that song instead of the whole album.
 - The Discover taste map can travel back in time: on All time, drag the rail on the map's right edge to see your taste over any 12 months since your listening began, with genres and artists growing and fading as you go.
@@ -57,6 +58,7 @@ heading becomes the version and date.
 - Library opens faster: the filter options and library totals are remembered until the library changes, the list loads before everything else, switching between Artists, Albums and Tracks shows the rows you had straight away, and the small covers in the Tracks list are a tenth of the size.
 
 ### Fixed
+- Times on Searches, Blocklist, Exclusions, Requests, Playlists, the library, Users, Settings and System events were shown hours off (in UTC instead of your time). The Logs page also showed server time. All of them now show your local time.
 - Plays read from Plex play history were saved several hours off (by the server's time zone offset) and sent to ListenBrainz with the wrong time. New plays now get the right time.
 - A Retag that fixes an album now clears its Needs review item right away instead of waiting for the next weekly Self-Heal.
 - Edition items in Needs review no longer show a Dismiss folder button that did nothing; Dismiss file covers the album.
