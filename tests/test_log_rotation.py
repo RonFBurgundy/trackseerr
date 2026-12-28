@@ -197,7 +197,7 @@ def test_listing_newest_first_with_current_and_legacy(tmp_path):
     current = files[0]
     assert current.end_at is None and current.start_at is not None and current.size_bytes > 0
     rotated = next(f for f in files if f.name == "trackseerr.20260109-0000.txt")
-    assert rotated.start_at == "2026-01-09T00:00:00" and rotated.end_at is not None
+    assert rotated.start_at == "2026-01-09T00:00:00Z" and rotated.end_at is not None
 
 
 @pytest.mark.parametrize(

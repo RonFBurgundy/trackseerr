@@ -5,6 +5,7 @@ import asyncio
 import collections
 from datetime import (
     datetime,
+    timezone,
 )
 import json
 import logging
@@ -87,7 +88,7 @@ class LogRingBuffer(logging.Handler):
             msg = record.getMessage()
             entry = {
                 "id": str(uuid.uuid4()),
-                "timestamp": datetime.fromtimestamp(record.created).strftime("%Y-%m-%d %H:%M:%S"),
+                "timestamp": datetime.fromtimestamp(record.created, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "level": record.levelname,
                 "name": record.name,
                 "message": msg,
@@ -248,7 +249,7 @@ async def stream_system_logs(
 
     async def event_generator():
         try:
-            yield f"data: {json.dumps({'type': 'connected', 'timestamp': time.strftime('%Y-%m-%d %H:%M:%S')})}\n\n"
+            yield f"data: {json.dumps({'type': 'connected', 'timestamp': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')})}\n\n"
             while True:
                 if await request.is_disconnected():
                     break

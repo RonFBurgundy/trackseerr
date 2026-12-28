@@ -3,6 +3,7 @@
 import json
 import logging
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from typing import Any, Iterator, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
@@ -149,6 +150,10 @@ def _context(
 def _iso(value: Any) -> Optional[str]:
     if value is None:
         return None
+    if isinstance(value, datetime):
+        if value.tzinfo is None:
+            return value.astimezone().astimezone(timezone.utc).isoformat()
+        return value.astimezone(timezone.utc).isoformat()
     if hasattr(value, "isoformat"):
         return str(value.isoformat())
     return str(value)
