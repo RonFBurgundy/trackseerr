@@ -325,7 +325,7 @@ def backfill(
 
 
 # Bump when derivatives or version tokens change shape so existing libraries are backfilled once more.
-ART_PIPELINE_VERSION = 1
+ART_PIPELINE_VERSION = 2
 BACKFILL_MARKER_KEY = "art_backfill_done_version"
 _startup_stop = threading.Event()
 _startup_thread: Optional[threading.Thread] = None
