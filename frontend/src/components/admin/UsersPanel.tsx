@@ -19,6 +19,7 @@ import { PlexCheckModal } from './PlexCheckModal';
 import { CreateUserModal } from './CreateUserModal';
 import { UserEditModal } from './UserEditModal';
 import { AccountDefaultsPanel } from './AccountDefaultsPanel';
+import { formatDate as formatDisplayDate } from '@/lib';
 
 export interface UsersPanelProps {
   adminHook: UseAdminUsersReturn;
@@ -37,8 +38,7 @@ const STATUS_LABELS: Record<StatusFilter, string> = {
 
 function formatDate(iso: string | null): string {
   if (!iso) return 'Never';
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString();
+  return formatDisplayDate(iso);
 }
 
 export const UsersPanel: React.FC<UsersPanelProps> = ({ adminHook, currentUserId }) => {

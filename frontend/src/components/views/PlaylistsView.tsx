@@ -19,6 +19,7 @@ import {
 import type { Schema } from '@/types/apiSchema';
 import type { DiscoveryItem, DiscoveryStatus, Playlist, User } from '@/types/models';
 import { parseTrackCount } from '@/lib/trackCount';
+import { formatTimestamp } from '@/lib';
 import type { ImportPlaylistPayload } from '@/services/playlistService';
 import { setPlaylistServers } from '@/services/playlistService';
 import type { MediaServerItem, MediaServerLinksGroup, MediaServerType } from '@/types/mediaServer';
@@ -764,7 +765,7 @@ const SyncPlaylistsPanel: React.FC<PlaylistsViewProps> = ({
 
                   {pl.last_synced_at && (
                     <p className="text-micro text-neutral-500 font-mono mt-1">
-                      Last sync: {new Date(pl.last_synced_at).toLocaleString()}
+                      Last sync: {formatTimestamp(pl.last_synced_at)}
                     </p>
                   )}
                 </div>

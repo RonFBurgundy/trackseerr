@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { History, Loader2, RotateCcw } from 'lucide-react';
 import { ListRow, ObsidianModal, PageLoader, StatusChip, TapeDeckButton } from '@/components/ui';
+import { formatTimestamp } from '@/lib';
 import type { MatchOverride } from '@/services/missingService';
 import { errorMessage } from '@/services/apiClient';
 
@@ -127,7 +128,7 @@ export const MatchOverridesModal: React.FC<MatchOverridesModalProps> = ({
                       <div className="space-y-1 font-mono text-xs text-neutral-300">
                         {override.created_at && (
                           <div className="text-neutral-400">
-                            Matched on {new Date(override.created_at).toLocaleString()}
+                            Matched on {formatTimestamp(override.created_at)}
                           </div>
                         )}
                         <div className="break-words">

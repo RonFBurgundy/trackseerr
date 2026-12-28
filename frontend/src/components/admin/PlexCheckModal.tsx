@@ -14,6 +14,7 @@ import type { Schema } from '@/types/apiSchema';
 import type { UseAdminUsersReturn } from '@/hooks/useAdminUsers';
 import { plexCheckUsers } from '@/services/adminUsersService';
 import { errorMessage } from '@/services/apiClient';
+import { formatDate } from '@/lib';
 
 type MissingUser = Schema<'PlexCheckMissingUser'>;
 
@@ -24,8 +25,7 @@ export interface PlexCheckModalProps {
 
 function formatSeen(iso: string | null | undefined): string {
   if (!iso) return 'Never signed in';
-  const d = new Date(iso);
-  return `Last login ${Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString()}`;
+  return `Last login ${formatDate(iso)}`;
 }
 
 /** Lists Plex sign-in users who are no longer on the Plex server's account; the admin disables or deletes them. */

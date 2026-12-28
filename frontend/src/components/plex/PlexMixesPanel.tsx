@@ -2,6 +2,7 @@ import React, { useId, useState } from 'react';
 import { Save, Trash2 } from 'lucide-react';
 import type { PlexMix, PlexMixSnapshot } from '@/types/models';
 import { MachinedCard, TapeDeckButton, TactileSwitch, CassetteLoader } from '@/components/ui';
+import { formatTimestamp } from '@/lib';
 
 export interface PlexMixesPanelProps {
   mixes: PlexMix[];
@@ -103,7 +104,7 @@ export const PlexMixesPanel: React.FC<PlexMixesPanelProps> = ({
                   <p className="text-sm text-white font-bold truncate">{s.playlist_title}</p>
                   <p className="text-tiny text-neutral-500 font-mono truncate">
                     From {s.mix_title}
-                    {s.last_refreshed_at ? ` · refreshed ${new Date(s.last_refreshed_at).toLocaleString()}` : ''}
+                    {s.last_refreshed_at ? ` · refreshed ${formatTimestamp(s.last_refreshed_at)}` : ''}
                   </p>
                 </div>
                 <div className="flex items-center gap-3">

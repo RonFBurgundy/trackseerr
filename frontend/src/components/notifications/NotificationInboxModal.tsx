@@ -3,6 +3,7 @@ import { Bell, CheckCheck, Trash2, ExternalLink, RefreshCw } from 'lucide-react'
 import { ObsidianModal, TapeDeckButton, CassetteLoader } from '@/components/ui';
 import type { UserNotificationItem } from '@/types/userNotifications';
 import type { UseUserNotificationsReturn } from '@/hooks/useUserNotifications';
+import { getDisplayTimeZone, parseServerTime } from '@/lib';
 
 export interface NotificationInboxModalProps {
   isOpen: boolean;
@@ -12,7 +13,8 @@ export interface NotificationInboxModalProps {
 
 function formatNotificationTime(isoString: string): string {
   try {
-    const date = new Date(isoString);
+    const date = parseServerTime(isoString);
+    if (!date) return isoString;
     const now = new Date();
     const diffSec = Math.floor((now.getTime() - date.getTime()) / 1000);
 
@@ -22,6 +24,7 @@ function formatNotificationTime(isoString: string): string {
     if (diffSec < 604800) return `${Math.floor(diffSec / 86400)}d ago`;
 
     return date.toLocaleDateString(undefined, {
+      timeZone: getDisplayTimeZone(),
       month: 'short',
       day: 'numeric',
     });

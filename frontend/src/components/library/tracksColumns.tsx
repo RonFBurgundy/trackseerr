@@ -1,6 +1,7 @@
 import React from 'react';
 import type { TrackItem } from '@/types/models';
 import { formatBytes, formatDateTime, orDash, type FlatListColumn } from '@/components/lists';
+import { formatDate } from '@/lib';
 import { StatusChip } from '@/components/ui';
 import { CoverImage } from './CoverImage';
 import { sizedArtUrl } from './artSrc';
@@ -90,9 +91,7 @@ export function formatTrackTime(seconds: number | null | undefined): string {
 /** Formats an ISO timestamp as a short calendar date for the Added column. */
 export function formatAddedDate(iso: string | null | undefined): string {
   if (!iso) return '—';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+  return formatDate(iso);
 }
 
 const UPPER_GENRE_WORDS: ReadonlySet<string> = new Set(['edm', 'uk', 'us', 'idm', 'r&b', 'dnb']);

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { RefreshCw, X } from 'lucide-react';
 import { usePlexPlaylists } from '@/hooks/usePlexPlaylists';
 import { TabStrip, TapeDeckButton, MachinedCard, TactileSwitch, CassetteLoader } from '@/components/ui';
+import { formatDate } from '@/lib';
 import { PlexKindBadge, PlexOwnerBadge } from './PlexBadges';
 import { PlexPlaylistDetailModal } from './PlexPlaylistDetailModal';
 import { PlexMixesPanel } from './PlexMixesPanel';
@@ -130,7 +131,7 @@ export const PlexPlaylistsSection: React.FC<PlexPlaylistsSectionProps> = ({ isAd
                     {pl.updated_at && (
                       <>
                         <span>&middot;</span>
-                        <span>{new Date(pl.updated_at).toLocaleDateString()}</span>
+                        <span>{formatDate(pl.updated_at)}</span>
                       </>
                     )}
                   </div>
