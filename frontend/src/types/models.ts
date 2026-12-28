@@ -59,7 +59,7 @@ export type TasteMapGenre = Schema<'TasteMapGenre'>;
 export type TasteMapArtist = Schema<'TasteMapArtist'>;
 export type TasteMapLink = Schema<'TasteMapLink'>;
 export type TasteMapTimeline = Schema<'TasteMapTimeline'>;
-export type TasteMapWindow = '30d' | '365d' | 'all';
+export type TasteMapWindow = '30d' | '365d' | 'all' | 'time';
 
 export type ForMeFeed = Omit<Schema<'ForMeFeed'>, 'rows'> & { rows: ForMeRow[] };
 

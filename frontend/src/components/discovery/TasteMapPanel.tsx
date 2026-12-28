@@ -27,11 +27,12 @@ function formatTimelineMonth(ym: string): string {
 const WINDOW_OPTIONS: ReadonlyArray<{ id: TasteMapWindow; label: string }> = [
   { id: '30d', label: '30 days' },
   { id: '365d', label: 'This year' },
-  { id: 'all', label: 'All time' },
+  { id: 'all', label: 'Lifetime' },
+  { id: 'time', label: 'Timeline' },
 ];
 
 function isWindow(id: string): id is TasteMapWindow {
-  return id === '30d' || id === '365d' || id === 'all';
+  return id === '30d' || id === '365d' || id === 'all' || id === 'time';
 }
 
 /** A card-shaped stand-in for a map light, so the Discover feedback handler can treat it like any artist card. */
@@ -68,18 +69,18 @@ export const TasteMapPanel: React.FC<TasteMapPanelProps> = ({
   const [selectedMonth, setSelectedMonth] = useState<number | null>(null);
   const overlayRail = useMediaQuery('(max-width: 1023px)');
 
-  // Leaving All Time exits time travel; returning to All Time starts at now.
+  // Leaving Timeline resets the scrubber to the latest month; returning starts at the end.
   useEffect(() => {
-    if (taste.window !== 'all') setSelectedMonth(null);
+    if (taste.window !== 'time') setSelectedMonth(null);
   }, [taste.window]);
 
   const months = useMemo(
     () => (timeline.data?.status === 'ready' ? timeline.data.months : []),
     [timeline.data],
   );
-  const hasTimeline = taste.window === 'all' && months.length >= 2;
+  const hasTimeline = taste.window === 'time' && months.length >= 2;
   const activeMonthIndex = months.length > 0 ? Math.min(selectedMonth ?? months.length - 1, months.length - 1) : 0;
-  const isTimeTravel = hasTimeline && activeMonthIndex < months.length - 1;
+  const isTimeTravel = hasTimeline;
 
   const genres = useMemo(
     () => (data?.genres ?? []).filter((g) => !hiddenGenres.has(g.name.trim().toLowerCase())),
@@ -93,93 +94,36 @@ export const TasteMapPanel: React.FC<TasteMapPanelProps> = ({
   }, [data, genres, hiddenArtists]);
   const links = data?.links ?? [];
 
-  const { nowGenreWeights, nowArtistWeights, totalNowGenres, totalNowArtists } = useMemo(() => {
-    const genreMap = new Map<string, number>();
-    const artistMap = new Map<string, number>();
-    let maxGenre = 0;
-    for (const g of genres) {
-      if (g.weight > maxGenre) maxGenre = g.weight;
-    }
-    let genreTotal = 0;
-    for (const g of genres) {
-      const w = maxGenre > 0 ? g.weight / maxGenre : 0;
-      genreMap.set(g.name, w);
-      genreTotal += w;
-    }
-    let maxOwned = 0;
-    for (const a of artists) {
-      if (a.owned && a.weight > maxOwned) maxOwned = a.weight;
-    }
-    let ownedTotal = 0;
-    for (const a of artists) {
-      const w = maxOwned > 0 ? Math.min(1, a.weight / maxOwned) : 0;
-      artistMap.set(a.key, w);
-      if (a.owned) ownedTotal += w;
-    }
-    return {
-      nowGenreWeights: genreMap,
-      nowArtistWeights: artistMap,
-      totalNowGenres: genreTotal,
-      totalNowArtists: ownedTotal,
-    };
-  }, [genres, artists]);
-
   const { targetGenreWeights, targetArtistWeights, isThinMonth } = useMemo<{
     targetGenreWeights: ReadonlyMap<string, number> | null;
     targetArtistWeights: ReadonlyMap<string, number> | null;
     isThinMonth: boolean;
   }>(() => {
-    if (!hasTimeline) {
+    if (!hasTimeline || !timeline.data || timeline.data.status !== 'ready') {
       return { targetGenreWeights: null, targetArtistWeights: null, isThinMonth: false };
     }
-    if (!isTimeTravel || !timeline.data) {
-      return {
-        targetGenreWeights: nowGenreWeights,
-        targetArtistWeights: nowArtistWeights,
-        isThinMonth: false,
-      };
-    }
 
-    let monthGenreTotal = 0;
-    for (const g of genres) {
-      monthGenreTotal += timeline.data.genres[genreFeedbackKey(g.name)]?.[activeMonthIndex] ?? 0;
-    }
-    const genreScale = monthGenreTotal > 0 ? Math.min(1, totalNowGenres / monthGenreTotal) : 1;
     const gWeights = new Map<string, number>();
+    let anyGenreNonZero = false;
     for (const g of genres) {
       const raw = timeline.data.genres[genreFeedbackKey(g.name)]?.[activeMonthIndex] ?? 0;
-      gWeights.set(g.name, Math.min(1, raw * genreScale));
+      const clamped = Math.max(0, Math.min(1, raw));
+      if (clamped > 0) anyGenreNonZero = true;
+      gWeights.set(g.name, clamped);
     }
 
-    let monthArtistTotal = 0;
-    for (const a of artists) {
-      if (a.owned) monthArtistTotal += timeline.data.artists[a.key]?.[activeMonthIndex] ?? 0;
-    }
-    const artistScale = monthArtistTotal > 0 ? Math.min(1, totalNowArtists / monthArtistTotal) : 1;
     const aWeights = new Map<string, number>();
     for (const a of artists) {
       const raw = timeline.data.artists[a.key]?.[activeMonthIndex] ?? 0;
-      aWeights.set(a.key, Math.min(1, raw * artistScale));
+      aWeights.set(a.key, Math.max(0, Math.min(1, raw)));
     }
 
-    const thin =
-      totalNowArtists > 0
-        ? monthArtistTotal < totalNowArtists * 0.05
-        : totalNowGenres > 0 && monthGenreTotal < totalNowGenres * 0.05;
-
-    return { targetGenreWeights: gWeights, targetArtistWeights: aWeights, isThinMonth: thin };
-  }, [
-    hasTimeline,
-    isTimeTravel,
-    timeline.data,
-    genres,
-    artists,
-    activeMonthIndex,
-    nowGenreWeights,
-    nowArtistWeights,
-    totalNowGenres,
-    totalNowArtists,
-  ]);
+    return {
+      targetGenreWeights: gWeights,
+      targetArtistWeights: aWeights,
+      isThinMonth: !anyGenreNonZero,
+    };
+  }, [hasTimeline, timeline.data, genres, artists, activeMonthIndex]);
 
   const timelineGroups = useMemo<GroupIndexGroup[]>(
     () => months.map((ym, i) => ({ offset: i, count: 1, label: formatTimelineMonth(ym) })),
@@ -223,7 +167,7 @@ export const TasteMapPanel: React.FC<TasteMapPanelProps> = ({
   const showGenre = selectedGenre && genres.some((g) => g.name === selectedGenre.name) ? selectedGenre : null;
   const isBuilding = taste.isBuilding;
   const isEmpty = data !== null && !isBuilding && genres.length === 0;
-  const showScrubber = taste.window === 'all' && months.length >= 2 && data !== null && !isBuilding && !isEmpty;
+  const showScrubber = taste.window === 'time' && months.length >= 2 && data !== null && !isBuilding && !isEmpty;
 
   const hideArtist = (artist: TasteMapArtist): void => {
     onFeedback(artistItem(artist), 'hide_artist');
@@ -253,15 +197,21 @@ export const TasteMapPanel: React.FC<TasteMapPanelProps> = ({
             </TapeDeckButton>
           ))}
         </TabStrip>
-        {taste.window === 'all' ? (
+        {taste.window === 'time' ? (
           <p className="h-[1.35em] truncate font-mono text-xs leading-[1.35em] text-[var(--text-secondary)]">
-            {isTimeTravel
+            {hasTimeline
               ? isThinMonth
-                ? `Not much listening recorded in the 12 months ending ${formatTimelineMonth(months[activeMonthIndex])}.`
-                : `Showing the 12 months ending ${formatTimelineMonth(months[activeMonthIndex])}.`
+                ? `No listening recorded in the 3 months ending ${formatTimelineMonth(months[activeMonthIndex])}.`
+                : `Showing the 3 months ending ${formatTimelineMonth(months[activeMonthIndex])}.`
               : data?.profile_source === 'library'
                 ? LIBRARY_TASTE_NOTE
-                : 'Showing all your listening.'}
+                : null}
+          </p>
+        ) : taste.window === 'all' ? (
+          <p className="h-[1.35em] truncate font-mono text-xs leading-[1.35em] text-[var(--text-secondary)]">
+            {data?.profile_source === 'library'
+              ? LIBRARY_TASTE_NOTE
+              : "Every play you've recorded, brightest = most played."}
           </p>
         ) : (
           data?.profile_source === 'library' && (
