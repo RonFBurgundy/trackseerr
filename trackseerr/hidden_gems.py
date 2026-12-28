@@ -438,7 +438,7 @@ def build_gems(
         blocked = seed_clean | rested | {clean_library_name(g.pick.name) for g in pool}
         pool += _neighbour_gems(db, user_id, ctx, blocked, floor, cap, (min(scores), max(scores)))
     pool = _dedupe(pool)
-    today = datetime.date.today()
+    today = datetime.datetime.now(datetime.timezone.utc).date()
     for gem in pool:
         gem.new = floor.is_new(gem.pick, today)
     row = _assemble(pool, _wildcard(pool, [g for g, _w in ctx.profile_genres]), limit)

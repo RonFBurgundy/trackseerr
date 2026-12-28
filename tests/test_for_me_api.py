@@ -1241,3 +1241,50 @@ def test_account_reports_unlinked_media_account(app_and_client, seeded_user, tes
         seeded_user["id"], artist="Portishead", title="Roads", played_at=datetime.now(timezone.utc).isoformat(timespec="seconds")
     )
     assert client.get("/api/account", headers=headers).json()["plays_recorded"] is True
+
+
+def test_finding_3_lb_row_page_runs_shape_chart(app_and_client, seeded_user, test_db, test_config):
+    _, client = app_and_client
+    headers = _auth_headers(seeded_user, test_db, test_config)
+    lb_row = {
+        "key": "lb_recordings",
+        "title": "Top songs on ListenBrainz",
+        "kind": "tracks",
+        "items": [
+            {"id": f"lbrec-{i}", "item_type": "track", "title": f"Track {i}", "artist": "Same Artist"}
+            for i in range(4)
+        ] + [{"id": "lbrec-other", "item_type": "track", "title": "Other", "artist": "Other Artist"}],
+    }
+
+    with (
+        patch("trackseerr.discover_charts.get_row", return_value=lb_row),
+        patch("trackseerr.api.routes.discovery.annotate_item_statuses", side_effect=lambda items, **_kw: [dict(i) for i in items]),
+    ):
+        resp = client.get("/api/discovery/for-me/rows/lb_recordings?offset=1&limit=5", headers=headers)
+
+    assert resp.status_code == 200
+    data = resp.json()
+    # shape_chart caps Same Artist at 2 items, so total is 3 (not 5) and offset=1 returns 2 items
+    assert data["total"] == 3
+    assert [i["id"] for i in data["items"]] == ["lbrec-1", "lbrec-other"]
+
+
+def test_finding_3_chart_row_filters_hidden_before_slicing(app_and_client, seeded_user, test_db, test_config):
+    app, client = app_and_client
+    headers = _auth_headers(seeded_user, test_db, test_config)
+    mock_discovery = MagicMock()
+    mock_discovery.get_trending.return_value = _make_items(5, prefix="trend")
+    app.dependency_overrides[get_discovery_client] = lambda: mock_discovery
+    test_db.add_discovery_feedback(seeded_user["id"], "hide_artist", "Artist 0")
+    test_db.add_discovery_feedback(seeded_user["id"], "hide_artist", "Artist 1")
+
+    with patch(
+        "trackseerr.api.routes.discovery.annotate_item_statuses",
+        side_effect=lambda items, **_kw: [dict(i) for i in items],
+    ):
+        resp = client.get("/api/discovery/for-me/rows/trending?offset=0&limit=2", headers=headers)
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["total"] == 3
+    assert [i["artist"] for i in data["items"]] == ["Artist 2", "Artist 3"]

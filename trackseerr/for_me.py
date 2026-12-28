@@ -534,7 +534,11 @@ def resolve_album_discovery(discovery: Any, artist: str, title: str) -> Optional
         if not isinstance(res, dict):
             continue
         res_id = str(res.get("id") or "")
-        if not (res_id.startswith("deezer:album:") or res_id.startswith("itunes:album:")):
+        if not (
+            res_id.startswith("deezer:album:")
+            or res_id.startswith("itunes:album:")
+            or res_id.startswith("musicbrainz:release-group:")
+        ):
             continue
         if clean_library_name(str(res.get("artist") or "")) == target_artist and titles_match(
             res.get("title"), title

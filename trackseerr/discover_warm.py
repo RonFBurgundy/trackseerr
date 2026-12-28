@@ -6,7 +6,7 @@ import logging
 import sqlite3
 import threading
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from typing import Any, Callable, Optional
 
 import httpx
@@ -110,7 +110,7 @@ def _has_personal_data(db: Any, user_id: str) -> bool:
         _has_row(db, _RECENT_LISTENS_SQL, user_id)
         or str(cfg.get("listenbrainz_username") or "").strip()
         or db.list_favorite_artists(user_id)
-        or db.list_saved_concert_shows(user_id, from_date=date.today().isoformat())
+        or db.list_saved_concert_shows(user_id, from_date=datetime.now(timezone.utc).date().isoformat())
         or _has_row(db, _FEEDBACK_SQL, user_id)
     )
 
@@ -123,7 +123,7 @@ def _candidate(db: Any, user: dict[str, Any]) -> _Candidate:
             row = conn.execute(_ACTIVITY_SQL, (user_id,)).fetchone()
         activity = float(row[0]) if row and row[0] is not None else 0.0
         shareable = False
-        if not personal and not _has_row(db, _EVENTS_SQL, user_id):
+        if not user.get("is_admin") and not personal and not _has_row(db, _EVENTS_SQL, user_id):
             cfg = db.get_scrobble_config(user_id) or {}
             has_lastfm = bool(str(cfg.get("lastfm_username") or "").strip())
             shareable = not has_lastfm and taste_profile.profile_source(db, user_id) == "library"
@@ -202,8 +202,7 @@ def _warm_user(
             result.maps_built += 1
             if cand.shareable and shared.donor_id is None:
                 shared.donor_id = user_id
-        if not cand.shareable:
-            _warm_history(db, discovery, user_id, config, result)
+        _warm_history(db, discovery, user_id, config, result)
     except _WARM_ERRORS as exc:
         result.failed += 1
         logger.warning("Discover warm-up failed for user %s: %s", user_id, safe_exc(exc))
