@@ -233,3 +233,31 @@ def test_core_and_all_in_one_unchanged(db: Database, tmp_path: Path, monkeypatch
         res = client.get("/api/auth/me", headers=_user_headers(db, cfg))
         assert res.status_code == 200, res.text
         assert res.json()["display_timezone"] == "Europe/Paris"
+
+
+def test_failed_fetch_backs_off(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    now = [100.0]
+    monkeypatch.setattr(core_shared_settings.time, "monotonic", lambda: now[0])
+
+    cfg = _cfg(tmp_path, "gateway")
+    calls = 0
+
+    def boom(self):
+        nonlocal calls
+        calls += 1
+        raise httpx.ConnectError("core unreachable")
+
+    monkeypatch.setattr(CoreClient, "shared_settings", boom)
+
+    assert core_shared_settings.get_shared_settings(cfg) is None
+    assert calls == 1
+
+    # Within the 15s backoff window, no additional network call is made.
+    now[0] = 110.0
+    assert core_shared_settings.get_shared_settings(cfg) is None
+    assert calls == 1
+
+    # Past the 15s backoff window, it retries.
+    now[0] = 116.0
+    assert core_shared_settings.get_shared_settings(cfg) is None
+    assert calls == 2
