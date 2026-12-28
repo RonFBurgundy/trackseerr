@@ -166,7 +166,7 @@ function libraryDetailSegments(detail: LibraryDetail | undefined): string[] {
 export function routeToHash(route: AppRoute): string {
   const parts: string[] = [route.tab];
   if ('sub' in route && route.sub !== undefined) {
-    if (route.tab !== 'discover' || route.sub === 'map') parts.push(route.sub);
+    parts.push(route.sub);
   }
   if ('leaf' in route) parts.push(route.leaf);
   if (route.tab === 'library') parts.push(...libraryDetailSegments(route.detail));
