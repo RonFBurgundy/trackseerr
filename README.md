@@ -116,7 +116,7 @@ One scrolling page of music you don't have yet: albums just out or coming soon f
 
 Press **Map** to see your taste drawn as a city at night. Each genre is an island. Amber lights are artists you play, gold ones are artists you liked, and white points are artists to discover. Pick 30 days, this year or all time, zoom in to read the names, and tap any light to open it.
 
-Search artists, albums and tracks, and play 30-second previews. Similar artists come from ListenBrainz and MusicBrainz, with no API keys needed. [Connect ListenBrainz](docs/USERS_AND_REQUESTS.md#connect-listenbrainz) for much better picks. See the [Discover guide](docs/DISCOVER.md).
+Picks made from what you play, Hidden gems, charts, and a taste map of your genres that you can scroll back through the years. Similar artists come from ListenBrainz and MusicBrainz, with no API keys needed. [Connect ListenBrainz](docs/USERS_AND_REQUESTS.md#connect-listenbrainz) for much better picks, and [bring your Spotify or YouTube Music history](docs/LISTENING_HISTORY.md) so Discover knows your taste from day one. See the [Discover guide](docs/DISCOVER.md).
 
 </details>
 
@@ -283,7 +283,9 @@ It owes a lot to:
 - [MusicBrainz](https://musicbrainz.org) and the MetaBrainz Foundation, for the open music database behind every match.
 - BrainzMash, the community-run MusicBrainz mirror at `api.brainzmash.cc`, for fast metadata lookups and for letting TrackSeerr use it.
 - [fflate](https://github.com/101arrowz/fflate) (MIT), for reading a Spotify history ZIP in the browser.
-- [Wikidata](https://www.wikidata.org) (CC0), for the genre family tree that lets TrackSeerr treat neighbouring genres like deep house and house as related.
+- [ListenBrainz](https://listenbrainz.org), for the listening data, similar-artist links and listener counts behind Discover, Hidden gems and the taste map.
+- [Wikidata](https://www.wikidata.org) (CC0), for the genre family tree that lets TrackSeerr treat neighbouring genres like deep house and house as related, and [Wikipedia](https://www.wikipedia.org), whose coverage across languages feeds the artist popularity score.
+- MusicBrainz's community-voted genres, for the official genre list the taste map's islands are built from.
 - [Wikimedia Commons](https://commons.wikimedia.org), for artist photos (each image keeps its own licence).
 
 A lot of what TrackSeerr does rests on libraries and services built by independent developers, often one person in their spare time. Thank you:
