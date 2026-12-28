@@ -1148,6 +1148,44 @@ def test_worker_history_poll_inserts_through_resolver(db, config, users):
     assert worker.get_status()["listens_ingested"] == 3
 
 
+def test_worker_history_poll_converts_plex_local_time_to_utc(db, config, users, monkeypatch):
+    import os
+    import time
+
+    orig_tz = os.environ.get("TZ")
+    monkeypatch.setenv("TZ", "America/Regina")
+    time.tzset()
+    try:
+        epoch = datetime(2026, 12, 26, 23, 57, 30, tzinfo=timezone.utc)
+        naive_local = datetime.fromtimestamp(epoch.timestamp())
+        entries = [history_entry(1, "Owner Artist", "Owner Song", naive_local, 11)]
+        plex = fake_plex(entries, {1: "ronadmin"})
+        worker = ScrobbleWorker()
+        with patch("trackseerr.scrobble_worker.forward_listen"):
+            worker.run_iteration(db, config, plex, now=epoch + timedelta(minutes=2), force=True)
+        owner = db.list_listens("u-admin")
+        assert len(owner) == 1
+        assert owner[0]["played_at"] == "2026-12-26T23:57:30+00:00"
+    finally:
+        if orig_tz is None:
+            monkeypatch.delenv("TZ", raising=False)
+        else:
+            monkeypatch.setenv("TZ", orig_tz)
+        time.tzset()
+
+
+def test_worker_history_poll_keeps_aware_viewed_at(db, config, users):
+    epoch = datetime(2026, 12, 26, 23, 57, 30, tzinfo=timezone.utc)
+    entries = [history_entry(1, "Owner Artist", "Owner Song", epoch, 11)]
+    plex = fake_plex(entries, {1: "ronadmin"})
+    worker = ScrobbleWorker()
+    with patch("trackseerr.scrobble_worker.forward_listen"):
+        worker.run_iteration(db, config, plex, now=epoch + timedelta(minutes=2), force=True)
+    owner = db.list_listens("u-admin")
+    assert len(owner) == 1
+    assert owner[0]["played_at"] == "2026-12-26T23:57:30+00:00"
+
+
 def test_worker_history_poll_respects_interval_and_disable(db, config, users):
     now = datetime(2026, 3, 1, 12, 0, tzinfo=timezone.utc)
     plex = fake_plex([], {})
