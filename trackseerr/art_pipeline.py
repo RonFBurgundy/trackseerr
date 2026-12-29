@@ -399,11 +399,18 @@ def run_backfill_task(
                     job.message = f"{stage}: {s['scanned']:,} of {total:,} checked, {s['generated']:,} made"
 
                 register_manual_run(_BACKFILL_TASK, run)
+
+                def _stop() -> bool:
+                    return run.stop_event.is_set() or bool(should_stop is not None and should_stop())
+
                 try:
-                    stats = backfill(db, should_stop=should_stop, handle=run, on_progress=_update_job)
+                    stats = backfill(db, should_stop=_stop, handle=run, on_progress=_update_job)
                 finally:
                     unregister_manual_run(_BACKFILL_TASK, run)
-                interrupted = bool(should_stop is not None and should_stop())
+                interrupted = _stop()
+                if interrupted:
+                    stats["interrupted"] = 1
+                cancelled = interrupted
                 message = (
                     "interrupted; will resume"
                     if interrupted
@@ -416,7 +423,7 @@ def run_backfill_task(
                 _backfill_lock.release()
                 again = _event_rerun
                 _event_rerun = False
-        if not again or (should_stop is not None and should_stop()):
+        if not again or cancelled:
             return stats
         trigger = "event"
 
@@ -470,9 +477,10 @@ def start_startup_backfill(db: Database) -> Optional[threading.Thread]:
 
     def _run() -> None:
         try:
-            if run_backfill_task(db, "startup", should_stop=_startup_stop.is_set) is None:
+            result = run_backfill_task(db, "startup", should_stop=_startup_stop.is_set)
+            if result is None:
                 return  # another backfill is running; the marker stays unset so the next boot retries
-            if not _startup_stop.is_set():
+            if not _startup_stop.is_set() and not result.get("interrupted"):
                 db.set_kv(BACKFILL_MARKER_KEY, str(ART_PIPELINE_VERSION))
         except Exception as exc:
             from trackseerr.redaction import safe_exc

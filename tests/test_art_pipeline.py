@@ -177,6 +177,50 @@ def test_backfill_progress_visible_in_tasks_api_while_running(test_db):
     assert task_manager.manual_run_progress("art_thumbnail_backfill") is None
 
 
+def test_cancel_button_stops_backfill(test_db):
+    from trackseerr import task_manager
+
+    def fake_backfill(db, should_stop=None, handle=None, on_progress=None):
+        assert should_stop is not None
+        assert task_manager.request_cancel("art_thumbnail_backfill") is True
+        assert should_stop() is True
+        return {"scanned": 1, "generated": 0, "versioned": 0}
+
+    with patch.object(art_pipeline, "backfill", side_effect=fake_backfill):
+        stats = art_pipeline.run_backfill_task(test_db, "manual")
+
+    assert stats is not None
+    assert stats.get("interrupted") == 1
+    runs = test_db.list_task_runs("art_thumbnail_backfill", "", limit=1)
+    assert runs and runs[0]["status"] == "cancelled"
+
+
+def test_cancelled_startup_backfill_keeps_marker_unset(test_db):
+    test_db.set_kv(art_pipeline.BACKFILL_MARKER_KEY, "")
+    with patch.object(
+        art_pipeline,
+        "run_backfill_task",
+        return_value={"scanned": 1, "generated": 0, "versioned": 0, "interrupted": 1},
+    ):
+        thread = art_pipeline.start_startup_backfill(test_db)
+        assert thread is not None
+        thread.join(5)
+    assert art_pipeline.backfill_needed(test_db) is True
+
+
+def test_uncancelled_startup_backfill_sets_marker(test_db):
+    test_db.set_kv(art_pipeline.BACKFILL_MARKER_KEY, "")
+    with patch.object(
+        art_pipeline,
+        "run_backfill_task",
+        return_value={"scanned": 1, "generated": 0, "versioned": 0},
+    ):
+        thread = art_pipeline.start_startup_backfill(test_db)
+        assert thread is not None
+        thread.join(5)
+    assert art_pipeline.backfill_needed(test_db) is False
+
+
 def test_backfill_on_progress_called(test_db, album):
     _jpeg(mediacover_service.get_artist_poster_path("art-p"))
     calls: list[tuple[dict[str, int], int, str]] = []
