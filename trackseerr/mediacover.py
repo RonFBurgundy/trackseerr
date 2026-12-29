@@ -62,6 +62,8 @@ class MediaCoverService:
             logger.warning("MediaCoverService: Failed to ensure cache directories: %s", exc)
 
         self._state_lock = threading.Lock()
+        self._root_cache_key: Optional[tuple[Path, Path]] = None
+        self._root_cache_val: Optional[Path] = None
         self._negative: dict[str, float] = {}
         self._host_failures: dict[str, int] = {}
         self._host_open_until: dict[str, float] = {}
@@ -208,7 +210,12 @@ class MediaCoverService:
     def _confine(self, path: Path) -> Path:
         """Returns the resolved path, or raises ValueError if it falls outside the artwork cache folder."""
         resolved = Path(path).resolve()
-        root = Path(os.path.commonpath([self.artists_dir.resolve(), self.albums_dir.resolve()]))
+        key = (self.artists_dir, self.albums_dir)
+        root = getattr(self, "_root_cache_val", None)
+        if root is None or getattr(self, "_root_cache_key", None) != key:
+            root = Path(os.path.commonpath([key[0].resolve(), key[1].resolve()]))
+            self._root_cache_key = key
+            self._root_cache_val = root
         if not resolved.is_relative_to(root):
             logger.warning("MediaCoverService: Refusing artwork path outside the cache folder: %s", path)
             raise ValueError("Artwork path escapes the cache folder")

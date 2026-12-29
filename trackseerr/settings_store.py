@@ -44,6 +44,7 @@ from trackseerr.track_credits import (
 
 COMPILATION_ALBUM_ARTIST_MODES = ("various", "series_label")
 INTERRUPTED_RUN_MESSAGE = "interrupted by restart"
+PAUSED_RUN_MESSAGE = "paused; will resume"
 IMPORT_FINGERPRINT_MODES = ("off", "unsure", "all")
 
 _TAG_OPTION_CHOICES: tuple[tuple[str, tuple[str, ...]], ...] = (
@@ -636,13 +637,13 @@ class SettingsStoreMixin:
         return {str(r["task_id"]): dict(r) for r in rows}
 
     def latest_schedulable_task_runs(self) -> dict[str, dict[str, Any]]:
-        """The newest finished run row of every task, excluding runs interrupted by a restart."""
+        """The newest finished run row of every task, excluding runs interrupted by a restart or paused."""
         with self.reader() as conn:
             rows = conn.execute(
                 "SELECT * FROM task_runs WHERE id IN "
                 "(SELECT MAX(id) FROM task_runs WHERE status != 'running' "
-                "AND COALESCE(message, '') != ? GROUP BY task_id)",
-                (INTERRUPTED_RUN_MESSAGE,),
+                "AND COALESCE(message, '') NOT IN (?, ?) GROUP BY task_id)",
+                (INTERRUPTED_RUN_MESSAGE, PAUSED_RUN_MESSAGE),
             ).fetchall()
         return {str(r["task_id"]): dict(r) for r in rows}
 
@@ -708,13 +709,13 @@ class SettingsStoreMixin:
         return dict(row) if row else None
 
     def get_last_schedulable_task_run(self, task_id: str) -> Optional[dict[str, Any]]:
-        """Newest finished run excluding runs closed as interrupted by a restart."""
+        """Newest finished run excluding runs closed as interrupted by a restart or paused."""
         with self.reader() as conn:
             row = conn.execute(
                 "SELECT * FROM task_runs WHERE task_id = ? AND status != 'running' "
-                "AND COALESCE(message, '') != ? "
+                "AND COALESCE(message, '') NOT IN (?, ?) "
                 "ORDER BY id DESC LIMIT 1",
-                (str(task_id), INTERRUPTED_RUN_MESSAGE),
+                (str(task_id), INTERRUPTED_RUN_MESSAGE, PAUSED_RUN_MESSAGE),
             ).fetchone()
         return dict(row) if row else None
 

@@ -21,7 +21,7 @@ from trackseerr.api.dependencies import (
     verify_feed_access,
 )
 from trackseerr.api.routes.activity import require_lidarr
-from trackseerr.api.routes.library._shared import _versioned_art_url
+from trackseerr.api.routes.library._shared import album_cover_url
 from trackseerr.api.schemas.calendar import CalendarItem, CalendarStatus
 from trackseerr.clients.lidarr import LidarrClient
 from trackseerr.config import Config
@@ -194,7 +194,7 @@ def _get_native_calendar(
         stored_tracks, file_count = counts_data.get(aid, (0, 0))
         total_tracks = int(al.get("total_tracks") or stored_tracks or 0)
         status_val = derive_calendar_status(file_count, total_tracks, rdate, today)
-        cover = _versioned_art_url("album", aid, al.get("art_version"), al.get("cover_url"))
+        cover = album_cover_url(aid, al.get("art_version"))
 
         items.append(
             CalendarItem(

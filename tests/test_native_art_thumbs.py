@@ -250,3 +250,88 @@ def test_request_path_does_not_prune(album):
 def test_pipeline_version_bump_triggers_backfill(test_db):
     test_db.set_kv(art_pipeline.BACKFILL_MARKER_KEY, "1")
     assert art_pipeline.backfill_needed(test_db) is True
+
+
+def test_uncached_album_payload_uses_cover_route(app_and_client, test_db, test_config, seeded_users):
+    _, client = app_and_client
+    h = _auth_headers(seeded_users["admin"], test_db, test_config)
+    art = test_db.upsert_library_artist({"id": "art-uncached", "name": "Uncached Band"})
+    test_db.upsert_library_album(
+        {
+            "id": "alb-uncached",
+            "artist_id": art["id"],
+            "title": "Uncached Album",
+            "cover_url": "https://cdn.example.invalid/cover.jpg",
+        }
+    )
+
+    listed = client.get("/api/library/albums", headers=h)
+    assert listed.status_code == 200
+    item = next(a for a in listed.json() if a["id"] == "alb-uncached")
+    assert item["cover_url"] == "/api/library/albums/alb-uncached/cover"
+
+    detail = client.get("/api/library/albums/alb-uncached", headers=h)
+    assert detail.status_code == 200
+    assert detail.json()["cover_url"] == "/api/library/albums/alb-uncached/cover"
+
+
+def test_cover_route_redirects_and_queues_on_miss(app_and_client, test_db, test_config, seeded_users):
+    _, client = app_and_client
+    h = _auth_headers(seeded_users["admin"], test_db, test_config)
+    art = test_db.upsert_library_artist({"id": "art-miss", "name": "Miss Band"})
+    remote = "https://cdn.example.invalid/miss-cover.jpg"
+    test_db.upsert_library_album(
+        {
+            "id": "alb-miss",
+            "artist_id": art["id"],
+            "title": "Miss Album",
+            "cover_url": remote,
+        }
+    )
+
+    with patch.object(mediacover_service, "schedule_cache") as mock_schedule:
+        r = client.get("/api/library/albums/alb-miss/cover", headers=h, follow_redirects=False)
+
+    assert r.status_code == 307
+    assert r.headers["location"] == remote
+    mock_schedule.assert_called_once()
+    updated = test_db.get_library_album("alb-miss")
+    assert updated is not None and updated.get("art_last_served_at") is not None
+
+
+def test_cached_album_payload_keeps_versioned_url(app_and_client, test_db, test_config, seeded_users):
+    _, client = app_and_client
+    h = _auth_headers(seeded_users["admin"], test_db, test_config)
+    art = test_db.upsert_library_artist({"id": "art-cached", "name": "Cached Band"})
+    test_db.upsert_library_album(
+        {
+            "id": "alb-cached",
+            "artist_id": art["id"],
+            "title": "Cached Album",
+            "cover_url": "https://cdn.example.invalid/cached.jpg",
+        }
+    )
+    with test_db._lock:
+        test_db.conn.execute("UPDATE library_albums SET art_version = 'abc123' WHERE id = 'alb-cached'")
+        test_db.conn.commit()
+
+    detail = client.get("/api/library/albums/alb-cached", headers=h)
+    assert detail.status_code == 200
+    assert detail.json()["cover_url"] == "/api/library/albums/alb-cached/cover?v=abc123"
+
+
+def test_mediacover_confine_honours_changed_albums_dir(tmp_path, monkeypatch):
+    dir_a = tmp_path / "cache_a" / "albums"
+    dir_b = tmp_path / "cache_b" / "albums"
+    dir_a.mkdir(parents=True)
+    dir_b.mkdir(parents=True)
+
+    monkeypatch.setattr(mediacover_service, "artists_dir", tmp_path / "cache_a" / "artists")
+    monkeypatch.setattr(mediacover_service, "albums_dir", dir_a)
+    assert mediacover_service.get_album_cover_path("alb1") == (dir_a / "alb1_cover.jpg").resolve()
+
+    monkeypatch.setattr(mediacover_service, "albums_dir", dir_b)
+    assert mediacover_service.get_album_cover_path("alb1") == (dir_b / "alb1_cover.jpg").resolve()
+    with pytest.raises(ValueError):
+        mediacover_service._confine(tmp_path.parent / "outside" / "alb1_cover.jpg")
+

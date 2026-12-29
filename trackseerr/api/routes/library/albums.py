@@ -97,7 +97,7 @@ def get_album_server_links(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Album not found")
     return server_links(db, config, "album", album_id)
 
-from ._shared import (_is_lidarr, native_only, _lidarr_fetch, _lidarr_mutation, _lidarr_image, _versioned_art_url, _art_media_type, _native_art, _unlink_library_file, _enrich_albums, _attach_album_at_home, _cutoff_unmet_counts, _missing_monitored_counts, _collecting_missing_counts, _chunked)
+from ._shared import (_is_lidarr, native_only, _lidarr_fetch, _lidarr_mutation, _lidarr_image, album_cover_url, _art_media_type, _native_art, _unlink_library_file, _enrich_albums, _attach_album_at_home, _cutoff_unmet_counts, _missing_monitored_counts, _collecting_missing_counts, _chunked)
 from .models import (AlbumBulkExcludeRequest, AlbumSearchBulkRequest, AlbumPhysicalRequest, AlbumCollectingRequest, AlbumMonitoredRequest, AlbumBulkEditRequest)
 
 # Most albums whose tracklists one bulk "monitor" request will fetch on demand.
@@ -131,7 +131,7 @@ def _build_native_album_record(db: Database, album_id: str, album: dict[str, Any
     art = db.get_library_artist(result["artist_id"]) if result.get("artist_id") else None
     artist_name = art["name"] if art else None
     result["artist_name"] = artist_name
-    result["cover_url"] = _versioned_art_url("album", album_id, album.get("art_version"), album.get("cover_url"))
+    result["cover_url"] = album_cover_url(album_id, album.get("art_version"))
     tracks = db.list_library_tracks(album_id=album_id, limit=500)
     for t in tracks:
         t["file"] = db.get_library_file_for_track(t["id"])

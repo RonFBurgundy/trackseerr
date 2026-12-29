@@ -96,7 +96,7 @@ class LibrarySource:
     def _from_native(self, artist_id: str) -> Optional[tuple[dict[str, Any], list[dict[str, Any]]]]:
         from trackseerr.api.routes.library._shared import (
             _enrich_artists,
-            _versioned_art_url,
+            album_cover_url,
         )
         from trackseerr.artist_refresh import _album_track_counts
 
@@ -124,9 +124,7 @@ class LibrarySource:
                 "title": alb.get("title") or "",
                 "year": alb.get("year") or _year(alb.get("release_date")),
                 "release_date": alb.get("release_date"),
-                "cover_url": _versioned_art_url(
-                    "album", alb["id"], alb.get("art_version"), alb.get("cover_url")
-                ),
+                "cover_url": album_cover_url(alb["id"], alb.get("art_version")),
                 "track_count": int(alb.get("total_tracks") or stored.get(alb["id"], 0) or 0),
                 "track_file_count": with_files.get(alb["id"], 0),
                 "monitored": bool(alb.get("monitored", True)),
