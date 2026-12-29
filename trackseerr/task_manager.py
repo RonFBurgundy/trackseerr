@@ -618,6 +618,15 @@ class RunHandle:
 
 _manual_runs: dict[str, RunHandle] = {}
 _manual_runs_lock = threading.Lock()
+_shutting_down = threading.Event()
+
+
+def begin_shutdown() -> None:
+    _shutting_down.set()
+
+
+def is_shutting_down() -> bool:
+    return _shutting_down.is_set()
 
 
 def register_manual_run(task_id: str, handle: RunHandle) -> None:

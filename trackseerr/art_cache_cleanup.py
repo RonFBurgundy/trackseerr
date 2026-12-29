@@ -63,6 +63,20 @@ def _collect_thumb_paths(src: Path, thumb_dir: Path) -> list[Path]:
     return paths
 
 
+def _still_eligible_for_deletion(db: Database, kind: str, item_id: str, cutoff: datetime) -> bool:
+    """Re-reads the row immediately before unlink to avoid deleting art that was just viewed or monitored."""
+    current = db.get_library_artist(item_id) if kind == "artist" else db.get_library_album(item_id)
+    if current is None or current.get("monitored"):
+        return False
+    raw_served = current.get("art_last_served_at")
+    if not raw_served:
+        return False
+    served_at = _parse_served_at(str(raw_served))
+    if served_at is None or served_at >= cutoff:
+        return False
+    return True
+
+
 def _clean_row(
     db: Database,
     kind: str,
@@ -94,6 +108,9 @@ def _clean_row(
     if served_at >= cutoff:
         return
 
+    if not _still_eligible_for_deletion(db, kind, item_id, cutoff):
+        return
+
     # Compute thumbnail keys before unlinking src because thumb_key depends on src.stat().
     thumb_dir = art_pipeline.thumb_dir()
     thumb_paths = _collect_thumb_paths(src, thumb_dir)
@@ -105,6 +122,10 @@ def _clean_row(
     for thumb_path in thumb_paths:
         _, thumb_bytes = _unlink_file(thumb_path)
         freed += thumb_bytes
+
+    if kind == "artist":
+        _, banner_bytes = _unlink_file(mediacover_service.get_artist_banner_path(item_id))
+        freed += banner_bytes
 
     stats["removed"] += 1
     stats["bytes_freed"] += freed
@@ -256,6 +277,7 @@ def run_cleanup_task(
     db: Database, trigger: str, should_stop: Optional[Callable[[], bool]] = None
 ) -> Optional[dict[str, int]]:
     """Runs one recorded unowned artwork cleanup pass (task history + job queue)."""
+    from trackseerr import task_manager
     from trackseerr.job_tracker import track_job
     from trackseerr.task_manager import record_task_run, register_manual_run, unregister_manual_run
 
@@ -273,21 +295,23 @@ def run_cleanup_task(
                 return bool(should_stop is not None and should_stop())
 
             def _stop() -> bool:
-                return run.stop_event.is_set() or _shutdown_requested()
+                return run.stop_event.is_set() or _shutdown_requested() or task_manager.is_shutting_down()
 
             try:
                 stats = cleanup(db, should_stop=_stop, handle=run)
             finally:
                 unregister_manual_run(TASK_ID, run)
 
-            user_cancelled = run.stop_event.is_set()
-            shutdown_stopped = _shutdown_requested()
+            shutdown_stopped = _shutdown_requested() or task_manager.is_shutting_down()
+            user_cancelled = run.stop_event.is_set() and not task_manager.is_shutting_down()
             interrupted = user_cancelled or shutdown_stopped
             run.message = job.message = _format_cleanup_message(stats, user_cancelled, shutdown_stopped)
             run.cancelled = job.cancelled = interrupted
             return stats
     finally:
         art_pipeline.ART_MAINTENANCE_LOCK.release()
+        if not task_manager.is_shutting_down():
+            art_pipeline.drain_event_rerun(db)
 
 
 class ArtCacheCleanupScheduler:

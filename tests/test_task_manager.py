@@ -50,6 +50,13 @@ def _reset_prune_throttle(monkeypatch):
     monkeypatch.setattr(task_manager, "_last_prune_monotonic", None)
 
 
+@pytest.fixture(autouse=True)
+def _reset_shutting_down():
+    task_manager._shutting_down.clear()
+    yield
+    task_manager._shutting_down.clear()
+
+
 # ----------------------------------------------------------------------------- migration
 
 
@@ -1668,6 +1675,12 @@ def test_manual_run_does_not_steal_running_handle(app_and_client, test_db, test_
         assert task_manager.is_cancellable("art_thumbnail_backfill") is True
     finally:
         task_manager.unregister_manual_run("art_thumbnail_backfill", original_handle)
+
+
+def test_begin_shutdown_flag():
+    assert task_manager.is_shutting_down() is False
+    task_manager.begin_shutdown()
+    assert task_manager.is_shutting_down() is True
 
 
 
